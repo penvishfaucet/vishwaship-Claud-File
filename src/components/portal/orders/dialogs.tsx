@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { statusLabel } from "@/lib/status";
 import { COD_DISPLAY, codDisplay } from "@/lib/order-view";
 import type { OrderRow } from "@/server/orders/view";
+import { ShareTrackingBtn } from "@/components/tracking/ShareTracking";
 import { CodStatusText, CopyBtn, Dialog, ago, inr, istFull } from "./ui";
 import { OneShipment, type PodCardData } from "@/components/tracking/ShipmentTracking";
 import type { Milestone, ScanLine } from "@/lib/tracking-timeline";
@@ -68,12 +69,13 @@ export function TrackDialog({ shipmentId, onClose, onChanged, admin }: { shipmen
             </div>
           </div>
           <dl className="ov-kv">
-            {d.awb && <><dt>AWB</dt><dd className="ov-awb"><span className="mono">{d.awb}</span><CopyBtn value={d.awb} label="AWB" /></dd></>}
+            {d.awb && <><dt>AWB</dt><dd className="ov-awb"><span className="mono">{d.awb}</span><CopyBtn value={d.awb} label="AWB" /><ShareTrackingBtn shipmentId={shipmentId} /></dd></>}
             {d.lr && <><dt>LR / LRN</dt><dd className="ov-awb"><span className="mono">{d.lr}</span><CopyBtn value={d.lr} label="LR number" /></dd></>}
             <dt>Destination</dt><dd>{[d.destination.city, d.destination.state, d.destination.pincode].filter(Boolean).join(", ") || "—"}</dd>
             <dt>Last sync</dt><dd className={d.lastSyncError ? "t-bad" : undefined}>{d.lastSyncAt ? `${ago(d.lastSyncAt)} (${istFull(d.lastSyncAt)})` : "Not synced yet"}{d.lastSyncError ? ` · Failed: ${d.lastSyncError}` : ""}</dd>
           </dl>
           <div className="row wrap" style={{ gap: 8 }}>
+            {d.awb && <ShareTrackingBtn shipmentId={shipmentId} label="Share tracking" className="ov-btn orange sm" />}
             <button type="button" className="ov-btn ghost sm" onClick={retry} disabled={busy || !d.awb}><RefreshCw size={14} aria-hidden /> {busy ? "Checking courier…" : d.lastSyncError ? "Retry sync" : "Refresh from courier"}</button>
             {note && <span className="small muted" role="status">{note}</span>}
           </div>

@@ -10,6 +10,7 @@ import { LabelDownload } from "@/components/labels/LabelDownload";
 import { labelFormatsFor } from "@/server/labels/formats";
 import { PodCard } from "@/components/tracking/ShipmentTracking";
 import { PodRetry } from "@/components/tracking/PodRetry";
+import { ShareTrackingBtn } from "@/components/tracking/ShareTracking";
 import { podView } from "@/server/tracking/pod";
 
 export default async function AdminShipment({ params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +39,7 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
     <>
       <div className="page-h">
         <div><Link className="small link-navy" href={`/admin/customers/${org.id}/`}>{org.businessName}</Link><h1>{o.orderNumber} <span className="mono small muted">{x.awb}</span></h1></div>
-        <div className="actions"><StatusChip status={x.status} />{x.provider === "demo" && <span className="demo-badge">DEMO</span>}</div>
+        <div className="actions">{x.awb && <ShareTrackingBtn shipmentId={x.id} label="Share tracking" className="ov-btn orange sm" />}<StatusChip status={x.status} />{x.provider === "demo" && <span className="demo-badge">DEMO</span>}</div>
       </div>
       {x.status !== "cancelled" && (
         <section className="card mb12" style={{ padding: 14 }} aria-label="Label">

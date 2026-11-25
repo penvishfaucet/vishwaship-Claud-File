@@ -3,6 +3,7 @@ import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/compon
 import Link from "next/link";
 import { and, desc, eq, or } from "drizzle-orm";
 import { RefreshTracking } from "@/components/portal/RefreshTracking";
+import { ShareTrackingBtn } from "@/components/tracking/ShareTracking";
 import { carrierLogo } from "@/lib/site";
 import { StatusChip, statusLabel } from "@/lib/status";
 import { t } from "@/server/content";
@@ -51,7 +52,7 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
             <div className="row between wrap" style={{ gap: 12 }}>
               <div className="row" style={{ gap: 12, alignItems: "center" }}>
                 {carrierLogo(s.carrierCode) && <img src={carrierLogo(s.carrierCode)!} alt={s.carrierName} style={{ height: 30 }} />}
-                <div><OrderIdLink value={o.orderNumber} href={portalOrderHref(o.id)} /><div className="small id-row"><AwbLink value={s.awb} href={portalTrackHref(s.awb)} />{s.awb && <CopyBtn value={s.awb} label="AWB" />}</div></div>
+                <div><OrderIdLink value={o.orderNumber} href={portalOrderHref(o.id)} /><div className="small id-row"><AwbLink value={s.awb} href={portalTrackHref(s.awb)} />{s.awb && <CopyBtn value={s.awb} label="AWB" />}{s.awb && <ShareTrackingBtn shipmentId={s.id} />}</div></div>
               </div>
               <div style={{ textAlign: "right" }}>
                 <StatusChip status={s.status} />
@@ -61,7 +62,7 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
             <dl className="kv-list mt12">
               <dt>Carrier status (original)</dt><dd className="mono small">{latest?.rawStatus ? hideProviders(latest.rawStatus) : "—"}{latest?.location ? ` · ${latest.location}` : ""}</dd>
               <dt>Last update</dt><dd>{s.lastEventAt ? fmt(s.lastEventAt) : "—"}</dd>
-              <dt>Buyer tracking link</dt><dd className="small" style={{ wordBreak: "break-all" }}><a className="link" href={shareUrl} target="_blank" rel="noopener">{shareUrl}</a></dd>
+              <dt>Buyer tracking link</dt><dd className="small" style={{ wordBreak: "break-all" }}><a className="link" href={shareUrl} target="_blank" rel="noopener">{shareUrl}</a><div className="mt8"><ShareTrackingBtn shipmentId={s.id} label="Share on WhatsApp / SMS" className="ov-btn orange sm" /></div></dd>
             </dl>
             <RefreshTracking shipmentId={s.id} />
             <div className="st-dialog mt12">

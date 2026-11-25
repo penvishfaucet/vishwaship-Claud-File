@@ -18,6 +18,7 @@ import {
 import type { OrderFilters, OrderRow } from "@/server/orders/view";
 import { BreakdownDialog, CodDialog, PickupDialog, TrackDialog } from "./dialogs";
 import { DailyManifest, openManifest } from "@/components/portal/ManifestActions";
+import { ShareTrackingBtn } from "@/components/tracking/ShareTracking";
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
 
 interface Props {
@@ -543,7 +544,7 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
     <div>
       <div className="row" style={{ gap: 6 }}>{logo && <img src={logo} alt="" width={22} height={22} style={{ objectFit: "contain" }} />}<span>{s.carrierName} {s.serviceName && s.serviceName !== s.carrierName ? <span className="muted">· {s.serviceName}</span> : null}</span></div>
       <div className="ov-awb">AWB: {s.awb
-        ? <><button type="button" className="ov-amt" style={{ textDecoration: "none" }} onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></>
+        ? <><button type="button" className="ov-amt" style={{ textDecoration: "none" }} onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /><ShareTrackingBtn shipmentId={s.id} /></>
         : <span className="ov-badge orange">AWB Pending</span>}</div>
       {s.lr && <div className="ov-awb">LR Number: <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
       <div>Status: <b>{statusLabel(s.status)}</b></div>
@@ -730,7 +731,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       </div>
       <WeightMark r={r} />
       <div className="ov-awb">
-        {s ? <><span className="muted small">AWB</span> {s.awb ? <><b className="mono">{s.awb}</b><CopyBtn value={s.awb} label="AWB" /></> : <span className="ov-badge orange">AWB Pending</span>}</> : <span className="muted small">Not shipped yet</span>}
+        {s ? <><span className="muted small">AWB</span> {s.awb ? <><b className="mono">{s.awb}</b><CopyBtn value={s.awb} label="AWB" /><ShareTrackingBtn shipmentId={s.id} /></> : <span className="ov-badge orange">AWB Pending</span>}</> : <span className="muted small">Not shipped yet</span>}
       </div>
       {s?.lr && <div className="ov-awb small"><span className="muted">LR</span> <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
       {s && <div className="r small"><span>{s.carrierName}</span><b>{statusLabel(s.status)}</b></div>}
@@ -841,7 +842,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
         <div className="oc-svc">{s ? (s.serviceName && s.serviceName !== s.carrierName ? `${s.carrierName} ${s.serviceName}` : s.carrierName) : "Courier not assigned"}</div>
         {s && (
           <div className="oc-awb">AWB:{" "}
-            {s.awb ? <><button type="button" className="oc-link" onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></> : <span className="muted">Pending</span>}
+            {s.awb ? <><button type="button" className="oc-link" onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /><ShareTrackingBtn shipmentId={s.id} /></> : <span className="muted">Pending</span>}
           </div>
         )}
         <div>Status: <span className={`oc-st ${status.tone}`}>{status.text}</span></div>
