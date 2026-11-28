@@ -51,6 +51,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   const [dPin, setDPin] = useState<PinState>({ state: "idle" });
   const [boxes, setBoxes] = useState<Box[]>([{ ...blank }]);
   const [pay, setPay] = useState<Pay>("prepaid");
+  const [dir, setDir] = useState<"forward" | "reverse">("forward");
   const [cod, setCod] = useState("");
   const [value, setValue] = useState("");
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -90,7 +91,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   useEffect(() => { if (!fodOk && pay === "fod") setPay("prepaid"); }, [fodOk, pay]);
 
   // Any change after a result marks it out of date (results stay hidden until rechecked).
-  const sig = JSON.stringify({ origin, dest, boxes, pay, cod, value });
+  const sig = JSON.stringify({ origin, dest, boxes, pay, cod, value, dir });
   const lastSig = useRef<string | null>(null);
   useEffect(() => {
     if (lastSig.current && lastSig.current !== sig && (phase === "done" || phase === "error")) { setPhase("stale"); setBanner(null); }
@@ -152,7 +153,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
       const r = await fetch(endpoint, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: pay === "cod" ? num(cod) : 0, declaredValueRupees: num(value),
+          originPincode: origin, destinationPincode: dest, direction: dir, paymentType: dir === "reverse" ? "prepaid" : pay, codAmountRupees: dir !== "reverse" && pay === "cod" ? num(cod) : 0, declaredValueRupees: num(value),
           packages: boxes.map((b) => ({ count: Math.floor(num(b.count)), lengthCm: num(b.l), breadthCm: num(b.b), heightCm: num(b.h), weightKg: num(b.w) })),
         }),
       });
@@ -229,9 +230,13 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
       <form className="rc-form" onSubmit={submit} noValidate>
         <section className="rc-panel" aria-labelledby="rc-route-h">
           <h2 id="rc-route-h" className="rc-ph"><span className="n">1</span>Route</h2>
+          <div className="rc-pay" role="radiogroup" aria-label="Direction" style={{ marginBottom: 14 }}>
+            <button type="button" role="radio" aria-checked={dir === "forward"} className={dir === "forward" ? "on" : ""} onClick={() => setDir("forward")}><b>Forward</b><span>Seller → buyer delivery</span></button>
+            <button type="button" role="radio" aria-checked={dir === "reverse"} className={dir === "reverse" ? "on" : ""} onClick={() => { setDir("reverse"); setPay("prepaid"); }}><b>Reverse</b><span>Return pickup from the buyer</span></button>
+          </div>
           <div className="rc-grid2">
-            {PinField({ id: "rc-o", label: "Pickup Pincode", which: "origin", value: origin, set: setOrigin, st: oPin, ph: "e.g. 249402" })}
-            {PinField({ id: "rc-d", label: "Delivery Pincode", which: "dest", value: dest, set: setDest, st: dPin, ph: "e.g. 400001" })}
+            {PinField({ id: "rc-o", label: dir === "reverse" ? "Pickup Pincode (buyer)" : "Pickup Pincode", which: "origin", value: origin, set: setOrigin, st: oPin, ph: "e.g. 249402" })}
+            {PinField({ id: "rc-d", label: dir === "reverse" ? "Return to Pincode (your warehouse)" : "Delivery Pincode", which: "dest", value: dest, set: setDest, st: dPin, ph: "e.g. 400001" })}
           </div>
         </section>
 
@@ -277,6 +282,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
         <section className="rc-panel" aria-labelledby="rc-pay-h">
           <h2 id="rc-pay-h" className="rc-ph"><span className="n">3</span>Payment</h2>
+          {dir === "reverse" ? <p className="rc-loc"><span className="hint">Reverse pickup is prepaid — you pay the return freight.</span></p> : (
           <div className="rc-pay" role="radiogroup" aria-labelledby="rc-pay-h">
             {([["prepaid", "Prepaid", "You pay the freight"], ["cod", "Cash on Delivery", "Courier collects the goods amount"], ["fod", "FOD", fodOk ? "Receiver pays the freight (B2B)" : FOD_RULE_TEXT]] as const).map(([k, l, d]) => {
               const dis = k === "fod" && !fodOk;
@@ -287,13 +293,14 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
               );
             })}
           </div>
+          )}
           <div className="rc-grid2" style={{ marginTop: 14 }}>
             <div className="rc-fld">
               <label htmlFor="rc-val">Invoice value</label>
               <div className="rc-unit pre"><span>₹</span><input id="rc-val" inputMode="decimal" placeholder="Goods value" value={value} onChange={(e) => { setValue(e.target.value.replace(/[^\d.]/g, "").slice(0, 9)); setErrs((x) => ({ ...x, value: "" })); }} {...inv("value")} /></div>
               {err("value")}
             </div>
-          {pay === "cod" && (
+          {dir !== "reverse" && pay === "cod" && (
             <div className="rc-fld">
               <label htmlFor="rc-cod">COD amount to collect</label>
               <div className="rc-unit pre"><span>₹</span><input id="rc-cod" inputMode="decimal" placeholder="0" value={cod} onChange={(e) => { setCod(e.target.value.replace(/[^\d.]/g, "").slice(0, 9)); setErrs((x) => ({ ...x, cod: "" })); }} {...inv("cod")} /></div>

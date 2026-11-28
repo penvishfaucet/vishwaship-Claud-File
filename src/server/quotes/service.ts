@@ -17,6 +17,8 @@ import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
 import { hideProviders } from "@/server/customer-safe";
 import { isNszPin } from "@/server/carriers/nsz";
 import type { QuoteRequest } from "@/server/providers/types";
+import { applyFlatPlan, flatSlab } from "@/lib/rate-chart";
+import type { PriceList } from "@/server/price-list";
 
 export const QUOTE_TTL_MS = 30 * 60 * 1000;
 /** Each provider gets its own budget; a slow provider never holds back the others' verified quotes. */
@@ -141,7 +143,7 @@ export type ServiceStatus = {
   category?: string; message?: string; count: number;
 };
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List: exact margin on the courier cost instead of the markup rules. */ markupBps?: number; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List: exact margin on the courier cost instead of the markup rules. */ markupBps?: number; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
@@ -150,6 +152,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const rules = await getSetting("component_rules", DEFAULT_COMPONENT_RULES);
   const markupRows = await loadMarkupRows();
   const nonKyc = await nonKycRule(orgId);
+  // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
+  const flat = orgId && opts.markupBps === undefined && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -191,7 +195,13 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const provRules = { value: ALL_ELIGIBLE_COMPONENT_RULES, version: 2 };
     for (const q of res.value) {
       if (!allowed(q.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
-      const priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
+      let priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
+      if (flat) {
+        const row = flat.rows.find((r) => r.carrierCode === q.carrierCode && r.serviceName === q.serviceName);
+        const slab = row ? flatSlab(flat.slabs, priced.chargeableWeightGrams) : null;
+        const f = row && slab != null ? row.flat[slab] : undefined;
+        if (f) priced = { ...applyFlatPlan(priced, f.flat), flatPlan: { slabGrams: slab!, flatPaise: f.flat } };
+      }
       const payer = payerSplit(priced, req.paymentType, pay.fodBasis, gst.value);
       const pricingSource = q.providerQuoteRef?.split(":")[0] ?? acct.adapter;
       const quoteId = newId("qt");
@@ -240,4 +250,14 @@ export function sameService(a: { carrierCode: string; serviceName: string; provi
   const id = (r?: string) => (r?.startsWith("shipmozo_api:") ? r.split(":")[1] : null);
   if (id(a.providerQuoteRef) || id(b.providerQuoteRef)) return id(a.providerQuoteRef) === id(b.providerQuoteRef);
   return a.carrierCode === b.carrierCode && a.serviceName === b.serviceName;
+}
+
+/** The client's Flat plan price list (their B2C Rate Chart), or null when the plan is off or no chart is built yet. */
+export async function flatPlanList(orgId: string): Promise<PriceList | null> {
+  const { orgSetting } = await import("@/server/couriers");
+  const plan = await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan");
+  if (!plan?.enabled) return null;
+  const cache = await orgSetting<{ B2C?: PriceList }>(orgId, "price_list_cache");
+  const list = cache?.B2C;
+  return list && (list.v ?? 0) >= 3 && Array.isArray(list.rows) ? list : null;
 }

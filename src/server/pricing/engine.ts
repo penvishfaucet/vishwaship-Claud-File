@@ -98,6 +98,8 @@ export interface PricedQuote {
   gst: Paise;
   total: Paise;
   componentRulesVersion: number;
+  /** Set when the client is on the Flat plan: the all-India slab price replaced the zone price. */
+  flatPlan?: { slabGrams: number; flatPaise: number };
 }
 
 /** Remove tax from a tax-inclusive amount: amount * 10000 / (10000 + rate). */

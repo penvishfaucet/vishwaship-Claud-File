@@ -86,3 +86,28 @@ export function flatRate(cells: Array<{ zone: Zone; sell: number; cost: number }
   const floor = Math.max(...served.map((c) => c.cost));
   return { flat: ceilRupee(Math.max(average, floor)), average: Math.round(average), floor };
 }
+
+/** Flat plan: the Flat rate slab for a chargeable weight — the smallest chart slab that covers it, else none. */
+export function flatSlab(slabs: number[], chargeableGrams: number): number | null {
+  return [...slabs].sort((a, b) => a - b).find((s) => s >= chargeableGrams) ?? null;
+}
+
+type Priced = { lines: Array<{ code: string; costPreTax: number; sellPreTax: number }>; sellingSubtotal: number; gst: number; total: number; gstBps: number; costPreTax: number };
+
+/**
+ * Flat plan at booking: the client pays the Flat (all-India) rate for this courier and weight slab instead of the zone
+ * price, plus the COD charge when it is a COD order. Never below Vishwaship's actual cost for this very shipment
+ * — so a costlier-than-usual lane is never shipped at a loss. GST once on the result.
+ * The difference goes on the largest non-COD line, so the breakdown still adds up exactly.
+ */
+export function applyFlatPlan<T extends Priced>(p: T, flatInclGst: number): T {
+  const cod = p.lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0);
+  const flatPre = Math.round((flatInclGst * 10_000) / (10_000 + p.gstBps));
+  const target = Math.max(flatPre + cod, p.costPreTax);
+  const delta = target - p.sellingSubtotal;
+  const lines = p.lines.map((l) => ({ ...l }));
+  const main = lines.filter((l) => l.code !== "cod_fee").sort((a, b) => b.sellPreTax - a.sellPreTax)[0] ?? lines[0];
+  if (main) main.sellPreTax += delta;
+  const gst = Math.round((target * p.gstBps) / 10_000);
+  return { ...p, lines, sellingSubtotal: target, gst, total: target + gst };
+}

@@ -86,7 +86,7 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
   };
 
   for (const z of zones) {
-    const results = await Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false })));
+    const results = await Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false })));
     results.forEach(({ offers }, i) => {
       for (const o of offers) {
         const r = rowFor(o);
@@ -99,7 +99,7 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
     // percentage from a large one (₹20,000), when the fee grows with the amount. First zone is enough.
     if (z === zones[0]) {
       const codFees = async (codPaise: number) => {
-        const { offers: cod } = await getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "cod", codAmount: codPaise, declaredValue: codPaise, direction: "forward", packages: pkg(slabs[0]) }, orgId, { persist: false });
+        const { offers: cod } = await getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "cod", codAmount: codPaise, declaredValue: codPaise, direction: "forward", packages: pkg(slabs[0]) }, orgId, { persist: false, flat: false });
         return new Map(cod.map((o) => [`${o.carrierCode}|${o.serviceName}`, o.lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0)]));
       };
       const [small, large] = await Promise.all([codFees(10_000), codFees(2_000_000)]);

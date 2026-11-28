@@ -64,9 +64,11 @@ function PinPlace({ pin }: { pin: string }) {
 export interface CalcInput {
   mode: "B2C" | "B2B"; origin: string; destination: string; weightKg: string;
   payment: "prepaid" | "cod" | "fod"; codAmount: string; l: string; b: string; h: string;
+  /** forward = to the buyer; reverse = return pickup from the buyer back to the seller (prepaid only) */
+  direction: "forward" | "reverse";
 }
 
-const DEFAULTS: CalcInput = { mode: "B2C", origin: "110034", destination: "411001", weightKg: "1.2", payment: "prepaid", codAmount: "", l: "20", b: "15", h: "10" };
+const DEFAULTS: CalcInput = { mode: "B2C", origin: "110034", destination: "411001", weightKg: "1.2", payment: "prepaid", codAmount: "", l: "20", b: "15", h: "10", direction: "forward" };
 
 export function RateCalculator({ scope, layout = "stacked", bookHref, initial, endpoint, limit, bookLabel, pinLookup, hidePartnerCode }: Props) {
   const [showAll, setShowAll] = useState(false);
@@ -87,8 +89,9 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       const r = await fetch(endpoint ?? (scope === "public" ? "/api/public/quote" : "/api/portal/quote"), {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          mode: f.mode, originPincode: f.origin, destinationPincode: f.destination, paymentType: f.payment,
-          codAmountRupees: f.payment === "cod" ? Number(f.codAmount || 0) : 0,
+          mode: f.mode, originPincode: f.origin, destinationPincode: f.destination, direction: f.direction,
+          paymentType: f.direction === "reverse" ? "prepaid" : f.payment,
+          codAmountRupees: f.direction !== "reverse" && f.payment === "cod" ? Number(f.codAmount || 0) : 0,
           packages: [{ count: 1, lengthCm: Number(f.l || 1), breadthCm: Number(f.b || 1), heightCm: Number(f.h || 1), weightKg: Number(f.weightKg) }],
         }),
       });
@@ -108,18 +111,24 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   const best = offers[0];
   const form = (
     <form onSubmit={submit} aria-describedby="calc-status">
+      <div className="seg2 mb12" role="radiogroup" aria-label="Direction">
+        <button type="button" role="radio" aria-checked={f.direction === "forward"} className={f.direction === "forward" ? "on" : ""} onClick={() => set("direction", "forward")}><b>Forward</b><span>Seller → buyer delivery</span></button>
+        <button type="button" role="radio" aria-checked={f.direction === "reverse"} className={f.direction === "reverse" ? "on" : ""} onClick={() => setF((s) => ({ ...s, direction: "reverse", payment: "prepaid" }))}><b>Reverse</b><span>Return pickup from buyer</span></button>
+      </div>
       <div className="seg2 mb12" role="radiogroup" aria-label="Shipment type">
         <button type="button" role="radio" aria-checked={f.mode === "B2C"} className={f.mode === "B2C" ? "on" : ""} onClick={() => set("mode", "B2C")}><b>B2C</b><span>Under 10 kg parcel</span></button>
         <button type="button" role="radio" aria-checked={f.mode === "B2B"} className={f.mode === "B2B" ? "on" : ""} onClick={() => set("mode", "B2B")}><b>B2B</b><span>More than 10 kg parcel</span></button>
       </div>
       <div className="grid2" style={{ gap: 12 }}>
-        <div className="field"><label htmlFor="c-o">Pickup pincode</label><input id="c-o" className="input" inputMode="numeric" maxLength={6} required value={f.origin} onChange={(e) => set("origin", e.target.value.replace(/\D/g, ""))} />{pinLookup && <PinPlace pin={f.origin} />}</div>
-        <div className="field"><label htmlFor="c-d">Delivery pincode</label><input id="c-d" className="input hl" inputMode="numeric" maxLength={6} required value={f.destination} onChange={(e) => set("destination", e.target.value.replace(/\D/g, ""))} />{pinLookup && <PinPlace pin={f.destination} />}</div>
+        <div className="field"><label htmlFor="c-o">{f.direction === "reverse" ? "Pickup pincode (buyer)" : "Pickup pincode"}</label><input id="c-o" className="input" inputMode="numeric" maxLength={6} required value={f.origin} onChange={(e) => set("origin", e.target.value.replace(/\D/g, ""))} />{pinLookup && <PinPlace pin={f.origin} />}</div>
+        <div className="field"><label htmlFor="c-d">{f.direction === "reverse" ? "Return to pincode (your warehouse)" : "Delivery pincode"}</label><input id="c-d" className="input hl" inputMode="numeric" maxLength={6} required value={f.destination} onChange={(e) => set("destination", e.target.value.replace(/\D/g, ""))} />{pinLookup && <PinPlace pin={f.destination} />}</div>
         <div className="field"><label htmlFor="c-w">Weight (kg)</label><input id="c-w" className="input" type="number" step="0.01" min="0.01" required value={f.weightKg} onChange={(e) => set("weightKg", e.target.value)} /></div>
         <div className="field"><label htmlFor="c-p">Payment</label>
-          <select id="c-p" className="select" value={f.payment} onChange={(e) => set("payment", e.target.value as "prepaid" | "cod" | "fod")}><option value="prepaid">Prepaid</option><option value="cod">COD</option><option value="fod">FOD — freight paid by receiver</option></select>
+          {f.direction === "reverse"
+            ? <select id="c-p" className="select" value="prepaid" disabled><option value="prepaid">Prepaid (reverse pickup)</option></select>
+            : <select id="c-p" className="select" value={f.payment} onChange={(e) => set("payment", e.target.value as "prepaid" | "cod" | "fod")}><option value="prepaid">Prepaid</option><option value="cod">COD</option><option value="fod">FOD — freight paid by receiver</option></select>}
         </div>
-        {f.payment === "cod" && (
+        {f.direction !== "reverse" && f.payment === "cod" && (
           <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="c-cod">COD amount to collect (₹)</label><input id="c-cod" className="input" type="number" min="1" required value={f.codAmount} onChange={(e) => set("codAmount", e.target.value)} /></div>
         )}
       </div>

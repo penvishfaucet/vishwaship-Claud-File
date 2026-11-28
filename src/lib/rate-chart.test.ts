@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ZONE_MIX, ceilRupee, flatRate, rtoOf, withinStatePin, zoneMixFrom, zoneOf } from "./rate-chart";
+import { DEFAULT_ZONE_MIX, applyFlatPlan, ceilRupee, flatRate, flatSlab, rtoOf, withinStatePin, zoneMixFrom, zoneOf } from "./rate-chart";
 
 describe("zones", () => {
   it("classifies lanes like a courier rate card", () => {
@@ -57,5 +57,33 @@ describe("Flat (all-India) rate", () => {
     expect(r.flat).toBe(3100);
     expect(flatRate([], DEFAULT_ZONE_MIX)).toBeNull();
     expect(ceilRupee(3001)).toBe(3100);
+  });
+});
+
+describe("Flat plan at booking", () => {
+  const priced = (sell: number, cost: number, cod = 0) => ({
+    lines: [{ code: "freight", costPreTax: cost, sellPreTax: sell }, ...(cod ? [{ code: "cod_fee", costPreTax: cod, sellPreTax: cod }] : [])],
+    sellingSubtotal: sell + cod, gst: Math.round(((sell + cod) * 1800) / 10_000), total: 0, gstBps: 1800, costPreTax: cost + cod,
+  });
+  it("charges the flat rate (incl. GST) whatever the zone", () => {
+    const near = applyFlatPlan(priced(3000, 2500), 5900); // flat ₹59 incl GST = ₹50 + GST
+    expect(near.sellingSubtotal).toBe(5000);
+    expect(near.total).toBe(5900);
+    const far = applyFlatPlan(priced(7000, 4500), 5900);
+    expect(far.total).toBe(5900);
+    expect(far.lines.reduce((t, l) => t + l.sellPreTax, 0)).toBe(far.sellingSubtotal); // breakdown adds up
+  });
+  it("adds the COD charge on top", () => {
+    const r = applyFlatPlan(priced(3000, 2500, 3000), 5900);
+    expect(r.sellingSubtotal).toBe(8000);
+  });
+  it("is never below the actual cost of this shipment", () => {
+    const r = applyFlatPlan(priced(9000, 6010), 5900);
+    expect(r.sellingSubtotal).toBe(6010); // the cost (₹60.10), above the ₹50 flat
+  });
+  it("picks the slab that covers the chargeable weight", () => {
+    expect(flatSlab([500, 1000, 2000, 5000, 10000], 500)).toBe(500);
+    expect(flatSlab([500, 1000, 2000, 5000, 10000], 1200)).toBe(2000);
+    expect(flatSlab([500, 1000, 2000, 5000, 10000], 12000)).toBeNull();
   });
 });

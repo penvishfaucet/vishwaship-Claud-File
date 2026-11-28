@@ -118,6 +118,20 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   }
   const shiporaOn = (await shiporaOrgIds()).includes(id);
 
+  /** Flat plan: B2C forward bookings pay the customer's all-India Flat rate (Rate Chart), never below courier cost. */
+  async function setFlatPlan(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const on = String(fd.get("on")) === "1";
+    const { saveOrgSetting } = await import("@/server/couriers");
+    await saveOrgSetting(id, "flat_plan", { enabled: on, at: new Date().toISOString() }, st.userId);
+    await audit({ actorUserId: st.userId, actorKind: "staff", orgId: id, action: on ? "pricing.flat_plan_on" : "pricing.flat_plan_off" });
+    // the Flat prices come from the customer's B2C Rate Chart: build it now (in the background) so bookings can use it
+    if (on) void (await import("@/server/price-list")).priceList(id, true, "B2C").catch((e) => console.error("[flat-plan] rate chart", (e as Error).message));
+    redirect(`/admin/customers/${id}/?tab=pricing`);
+  }
+  const flatOn = !!(await (await import("@/server/couriers")).orgSetting<{ enabled?: boolean }>(id, "flat_plan"))?.enabled;
+
   const nk = await nonKycRule(id);
   const perms = { docs: can(s.role, "kyc.documents.read"), wallet: can(s.role, "finance.read"), adjust: can(s.role, "finance.adjust"), ship: can(s.role, "shipments.read") };
   const ob = await onboardingState(id);
@@ -182,6 +196,17 @@ export default async function CustomerDetail({ params, searchParams }: { params:
               <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 640 }}>{shiporaOn ? "This customer sees and can book Shipora X rates." : "Hidden from this customer. Switch on only for bulk clients — everyone else never sees Shipora X rates."}</p>
             </div>
             {can(s.role, "pricing.write") && <form action={setShipora}><input type="hidden" name="on" value={shiporaOn ? "0" : "1"} /><button className={`btn btn-sm ${shiporaOn ? "btn-outline" : "btn-orange"}`}>{shiporaOn ? "Turn off Shipora X" : "Turn on Shipora X"}</button></form>}
+          </div>
+        </section>
+        <section className="card mb16" style={{ padding: 18 }}>
+          <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
+            <div>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Flat plan (All India) <span className={`chip ${flatOn ? "c-active" : "c-cancelled"}`} style={{ marginLeft: 6 }}>{flatOn ? "On" : "Off"}</span></h2>
+              <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 680 }}>{flatOn
+                ? "B2C forward bookings are charged this customer's Flat rate for the courier and weight slab (up to 10 kg) — one price for every zone, plus COD charges. Never below the courier cost of the shipment. Heavier parcels, B2B and reverse stay zone-priced."
+                : "Off: every booking is priced by zone. On: B2C forward bookings pay one all-India price per courier and weight slab — the customer's average over their own zone mix, never below courier cost."}</p>
+            </div>
+            {can(s.role, "pricing.write") && <form action={setFlatPlan}><input type="hidden" name="on" value={flatOn ? "0" : "1"} /><button className={`btn btn-sm ${flatOn ? "btn-outline" : "btn-orange"}`}>{flatOn ? "Turn off Flat plan" : "Turn on Flat plan"}</button></form>}
           </div>
         </section>
         <div className="split" style={{ gap: 16, alignItems: "start" }}>

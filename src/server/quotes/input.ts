@@ -19,13 +19,17 @@ export const QuoteInput = z.object({
     heightCm: z.number().positive().max(500),
     weightKg: z.number().positive().max(5000),
   })).min(1).max(50),
+  /** forward (default) = to the buyer; reverse = return pickup from the buyer, prepaid only */
+  direction: z.enum(["forward", "reverse"]).optional(),
 }).refine((v) => v.paymentType !== "cod" || (v.codAmountRupees ?? 0) > 0, { message: "COD amount is required for COD", path: ["codAmountRupees"] })
+  .refine((v) => v.direction !== "reverse" || v.paymentType === "prepaid", { message: "Reverse pickup is prepaid only", path: ["paymentType"] })
   .refine((v) => v.paymentType !== "fod" || v.mode === "B2B", { message: "FOD is only for B2B orders", path: ["paymentType"] })
   .refine((v) => v.paymentType !== "fod" || fodAllowed(chargeableKg(v.packages)), { message: `FOD is ${FOD_RULE_TEXT.toLowerCase()}`, path: ["paymentType"] });
 
 export function toQuoteRequest(v: z.infer<typeof QuoteInput>): QuoteRequest {
   return {
     mode: v.mode,
+    direction: v.direction ?? "forward",
     originPincode: v.originPincode,
     destinationPincode: v.destinationPincode,
     paymentType: v.paymentType,

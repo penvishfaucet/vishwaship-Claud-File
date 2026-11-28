@@ -7,7 +7,7 @@ import { accountHref } from "@/lib/site-content";
 import { LIVE_ORIGIN, LIVE_ROUTES, getLivePriceList } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { getSiteContent } from "@/server/site/content";
-import type { RateLink } from "@/server/franchise-rates/links";
+import { type RateLink, linkMargin } from "@/server/franchise-rates/links";
 import "@/styles/franchise.css";
 import "@/styles/franchise-integrations.css";
 import "@/styles/franchise-live.css";
@@ -22,7 +22,10 @@ const AUDIENCE = [
 
 /** The Franchise Rate List page. With `link`, a personal copy for one firm: its name on the page, and Shipora X rates when that link includes them. */
 export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
-  const [c, s, live] = await Promise.all([getSiteContent(), getFranchiseRateSettings(), getLivePriceList(!!link?.shipora)]);
+  const [c, s] = await Promise.all([getSiteContent(), getFranchiseRateSettings()]);
+  // a personal link with its own margin gets a price list at that margin; the same margin as the page shares its list
+  const margin = linkMargin(link, s.marginBps);
+  const live = await getLivePriceList(!!link?.shipora, margin === s.marginBps ? undefined : margin);
   const firm = link?.firm;
   const wa = `https://wa.me/${c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`;
   return (
@@ -94,7 +97,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
         <div className="w-wrap">
           <span className="w-eyebrow">Shipping price list</span>
           <h2 className="w-h2">Zone-wise shipping rates.</h2>
-          <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={s.marginBps} />
+          <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={margin} />
         </div>
       </section>
     </div>

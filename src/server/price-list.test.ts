@@ -65,3 +65,30 @@ describe("Rate Chart", () => {
     expect(b2c.mode).toBe("B2C"); // the B2B build did not replace the B2C cache
   });
 });
+
+describe("Flat plan at booking", () => {
+  const req = (dest: string, direction: "forward" | "reverse" = "forward") => ({ mode: "B2C" as const, direction, originPincode: "400001", destinationPincode: dest, paymentType: "prepaid" as const, codAmount: 0, declaredValue: 100_000, packages: [{ count: 1, lengthMm: 100, breadthMm: 100, heightMm: 100, actualWeightGrams: 900 }] });
+  it("charges one all-India price per courier and slab, never below cost; reverse and opted-out quotes stay zone-priced", async () => {
+    const { getQuotes } = await import("@/server/quotes/service");
+    const { saveOrgSetting } = await import("@/server/couriers");
+    const chart = (await priceList(ORG, true, "B2C")) as List;
+    await saveOrgSetting(ORG, "flat_plan", { enabled: true });
+    const near = (await getQuotes(req("400070"), ORG, { persist: false })).offers;
+    const far = (await getQuotes(req("781001"), ORG, { persist: false })).offers;
+    expect(near.length).toBeGreaterThan(0);
+    for (const o of near) {
+      const f = far.find((x) => x.carrierCode === o.carrierCode && x.serviceName === o.serviceName);
+      const row = chart.rows.find((r) => r.carrierCode === o.carrierCode && r.serviceName === o.serviceName)!;
+      expect(o.flatPlan?.slabGrams).toBe(1000);
+      expect(o.total).toBeGreaterThanOrEqual(o.costPreTax); // never below cost
+      if (f) expect(Math.abs(f.total - o.total)).toBeLessThanOrEqual(1); // same price near and far (paise rounding)
+      expect(Math.abs(o.total - row.flat[1000].flat)).toBeLessThanOrEqual(1);
+    }
+    const rev = (await getQuotes(req("781001", "reverse"), ORG, { persist: false })).offers;
+    expect(rev.every((o) => !o.flatPlan)).toBe(true);
+    const zoned = (await getQuotes(req("781001"), ORG, { persist: false, flat: false })).offers;
+    expect(zoned.every((o) => !o.flatPlan)).toBe(true);
+    await saveOrgSetting(ORG, "flat_plan", { enabled: false });
+    expect((await getQuotes(req("781001"), ORG, { persist: false })).offers.every((o) => !o.flatPlan)).toBe(true);
+  });
+});

@@ -5,6 +5,7 @@ import { formatINR } from "@/lib/money";
 import { type ChartMode, type Cell, type PriceRow, priceList } from "@/server/price-list";
 import { portalContext } from "@/server/portal/context";
 import { rateLimit } from "@/server/security/rate-limit";
+import { orgSetting } from "@/server/couriers";
 
 type View = "forward" | "rto" | "both" | "flat";
 const VIEWS: Array<{ key: View; label: string; help: string }> = [
@@ -26,6 +27,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   let refresh = false;
   if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}:${mode}`, 1, 600)).ok;
   const pl = await priceList(ctx.org.id, refresh, mode);
+  const flatPlanOn = !!(await orgSetting<{ enabled?: boolean }>(ctx.org.id, "flat_plan"))?.enabled;
   const href = (m: ChartMode, v: View) => `/portal/tools/price-list/?mode=${m}&view=${v}`;
   const rows: PriceRow[] = "error" in pl ? [] : pl.rows;
   const sameName = (r: PriceRow) => rows.filter((x) => x.carrierName === r.carrierName).length > 1;
@@ -51,7 +53,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
             <span className="small">{pl.personalized ? <><span className="chip c-active">Personalized rates</span>{pl.effectiveFrom && <> effective {new Date(pl.effectiveFrom).toLocaleDateString("en-IN")}</>}</> : <span className="chip c-draft">Standard rates</span>}</span>
             <span className="small muted">GST {pl.gstPct}% included · updated {new Date(pl.generatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
           </div>
-          <p className="small mb12"><b>{current.label}:</b> {current.help}</p>
+          <p className="small mb12"><b>{current.label}:</b> {current.help}{view === "flat" && flatPlanOn && <span className="chip c-active" style={{ marginLeft: 8 }}>Your plan: Flat rate</span>}</p>
           {rows.length === 0 ? <div className="card empty"><p className="muted">No {mode} courier is serviceable for these sample routes right now.</p></div> : (
             <div className="card p0 rc-card">
               {view === "flat" ? (
@@ -103,7 +105,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
           )}
           <p className="tiny muted mt8">
             {view !== "rto" && "COD charges are before GST: the flat amount or the percentage of the COD value, whichever is higher. "}
-            {view === "flat" && "The Flat rate is your average price over the zones your orders go to, never lower than the highest courier cost on any zone. Bookings are charged by zone unless your account is on a Flat plan — ask Vishwaship to switch. "}
+            {view === "flat" && (flatPlanOn ? "Your account is on the Flat plan: B2C bookings up to 10 kg are charged these prices (plus COD charges) for every zone. " : "The Flat rate is your average price over the zones your orders go to, never lower than the highest courier cost on any zone. Bookings are charged by zone unless your account is on the Flat plan — ask Vishwaship to switch. ")}
             {view !== "forward" && view !== "flat" && "RTO is an estimate from the courier's forward freight; the final RTO charge follows the courier's invoice. "}
             “—” means the courier does not serve that zone or weight from your pickup PIN. Volumetric weight (L×B×H ÷ divisor) applies when larger than actual weight. Surcharges such as ODA or docket are added at booking when they apply. Couriers you switched off in Manage Courier are not listed.
           </p>
