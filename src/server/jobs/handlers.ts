@@ -8,7 +8,8 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { decrypt, hmacSha256Hex } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
-import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sweepNoResponse } from "@/server/whatsapp/service";
+import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendShipmentEvent, sweepNoResponse } from "@/server/whatsapp/service";
+import type { JourneyEvent } from "@/lib/journey-templates";
 import { type JobResult, enqueue, registerHandler } from "./runner";
 
 /**
@@ -141,6 +142,17 @@ registerHandler("ndr.whatsapp", async (p, attempt): Promise<JobResult> => {
   return { done: true };
 });
 
+
+/** whatsapp.event — buyer-journey message for one shipment (order placed … delivered, review request). */
+registerHandler("whatsapp.event", async (p, attempt): Promise<JobResult> => {
+  const { event, shipmentId } = p as { event: JourneyEvent; shipmentId: string };
+  const r = await sendShipmentEvent(event, shipmentId);
+  if (r.retryable) {
+    if (attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
+    await giveUp(`wa:${event}:${shipmentId}`, r.reason ?? "Gave up after retries");
+  }
+  return { done: true };
+});
 registerHandler("cod.cancel", async (p, attempt): Promise<JobResult> => {
   const { confirmationId, shipmentId } = p as { confirmationId: string; shipmentId: string };
   return runCarrierCancellation(confirmationId, shipmentId, attempt);

@@ -39,6 +39,7 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
   if (!r.ok) return { ok: false, state: "failed", message: `Courier did not cancel: ${r.error.message}` };
   if (!r.value.acknowledged) return { ok: false, state: "failed", message: "Courier did not acknowledge the cancellation. Contact support." };
   await db.update(schema.shipments).set({ bookingStatus: "cancelled", status: "cancelled", pickupStatus: "cancelled" }).where(eq(schema.shipments.id, ship.id));
+  await (await import("@/server/whatsapp/service")).queueShipmentEvent("cancelled", ship.id, a.orgId).catch(() => null);
   // Take it out of its pickup request; a request with nothing left is closed so no pickup is expected for it.
   if (ship.pickupRequestId) {
     const [pr] = await db.select().from(schema.pickupRequests).where(eq(schema.pickupRequests.id, ship.pickupRequestId));

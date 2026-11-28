@@ -4,6 +4,7 @@ import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { metaCodTemplate, retryWhatsapp, saveCodSettings, saveTemplateMapping, fillDefaultCodTemplate } from "@/server/admin/module-actions";
 import { COD_BUTTONS, COD_TEMPLATE, numbered } from "@/lib/cod-template";
 import { NDR_BUTTONS, NDR_TEMPLATE } from "@/lib/ndr-template";
+import { JOURNEY_EVENTS, JOURNEY_LABEL, JOURNEY_TEMPLATE } from "@/lib/journey-templates";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -80,7 +81,7 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
       <section className="card p0 mt16">
         <h2 className="b small card-h" style={{ margin: 0 }}>Template mapping (approved templates)</h2>
         <div className="col" style={{ gap: 12, padding: 16 }}>
-          {(["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"] as const).map((ev) => {
+          {([...(["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"] as const), ...JOURNEY_EVENTS]).map((ev) => {
             const t = templates.find((x) => x.event === ev);
             return (
               <form key={ev} action={saveTemplateMapping} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
@@ -129,6 +130,24 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
               </div>
             )}
             <p className="tiny muted" style={{ margin: "6px 0 0" }}>Re-attempt goes to the courier&apos;s NDR API where one exists (Delhivery); otherwise — and for every return — it lands in Admin → NDR / RTO → push queue for the team to pass on. Uses the store name, help number and language from the client&apos;s COD Confirmation settings.</p>
+          </div>
+          <div className="note small" style={{ whiteSpace: "normal" }} id="journey">
+            <b>Ready-made buyer updates</b> — one WhatsApp per shipment step and a review request after delivery (category Utility, no buttons). Clients switch each one on in Notifications → WhatsApp; each message costs 1 credit.
+            <div className="tbl-wrap mt8"><table className="tbl"><thead><tr><th>Message</th><th>Template</th><th>Status</th>{write && <th>Actions</th>}</tr></thead>
+              <tbody>{JOURNEY_EVENTS.map((ev) => { const t = templates.find((x) => x.event === ev); return (
+                <tr key={ev}>
+                  <td className="small"><b>{JOURNEY_LABEL[ev]}</b><details><summary className="tiny link">Text</summary><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{JOURNEY_TEMPLATE[ev][t?.language === "hi" ? "hi" : "en"]}</pre></details></td>
+                  <td className="small mono">{t?.providerTemplateName ?? "—"}{t && <span className="tiny muted"> · {t.language}</span>}</td>
+                  <td><span className={`chip ${t?.approvalState === "approved" ? "c-active" : t?.approvalState === "rejected" ? "c-failed" : t ? "c-pending" : "c-draft"}`}>{t?.approvalState ?? "not set"}</span></td>
+                  {write && <td><div className="row wrap" style={{ gap: 6 }}>
+                    <form action={fillDefaultCodTemplate}><input type="hidden" name="event" value={ev} /><input type="hidden" name="language" value="en" /><button className="btn btn-sm btn-outline">English</button></form>
+                    <form action={fillDefaultCodTemplate}><input type="hidden" name="event" value={ev} /><input type="hidden" name="language" value="hi" /><button className="btn btn-sm btn-outline">Hindi</button></form>
+                    {isMeta && <form action={metaCodTemplate}><input type="hidden" name="event" value={ev} /><input type="hidden" name="op" value="create" /><button className="btn btn-sm btn-orange">Create on Meta</button></form>}
+                    {isMeta && <form action={metaCodTemplate}><input type="hidden" name="event" value={ev} /><input type="hidden" name="op" value="check" /><button className="btn btn-sm btn-navy">Check</button></form>}
+                  </div></td>}
+                </tr>
+              ); })}</tbody></table></div>
+            <p className="tiny muted" style={{ margin: "6px 0 0" }}>Order: English or Hindi → Create on Meta (once) → Check after a few minutes. Only templates marked Approved are sent. Online Store orders skip “Order placed”, “Order cancelled” and “Picked up” (the store already sends those).</p>
           </div>
           <p className="tiny muted">Live sending only uses templates marked <b>Approved</b>. Template variables sent: buyer_name, order_id, merchant_name, cod_amount; COD also store_name, delivery_address, expected_delivery, store_note, support_phone (+ carrier, awb, tracking_link for Out for Delivery). COD templates need quick-reply buttons exactly “Confirm Order” and “Cancel Order”.</p>
         </div>

@@ -16,12 +16,13 @@ import { aisensySendTemplate, parseAisensyWebhook } from "./aisensy";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { roughDelivery } from "@/lib/cod-template";
 import { ndrDecisionFromReply } from "@/lib/ndr-template";
+import { JOURNEY_EVENTS, JOURNEY_LABEL, type JourneyEvent, STORE_SKIPS } from "@/lib/journey-templates";
 import { orgSetting } from "@/server/couriers";
 import { orgInFreeTrial } from "@/server/free-trial";
 
-export type WaEvent = "out_for_delivery" | "cod_confirmation" | "ndr_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched";
+export type WaEvent = "out_for_delivery" | "cod_confirmation" | "ndr_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched" | JourneyEvent;
 export const WA_EVENT_LABEL: Record<WaEvent, string> = {
-  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation", ndr_confirmation: "Failed delivery (NDR)",
+  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation", ndr_confirmation: "Failed delivery (NDR)", ...JOURNEY_LABEL,
   store_order_accepted: "Online Store: order confirmed", store_order_cancelled: "Online Store: order cancelled", store_order_dispatched: "Online Store: order dispatched",
 };
 /** Online Store buyer updates: on unless the merchant switched the event off (no toggle row = on). */
@@ -155,9 +156,11 @@ export async function sendEvent(a: {
   const freeTrial = await orgInFreeTrial(a.orgId);
   if (!freeTrial && !(await eventIncluded(a.orgId, `whatsapp:${a.event}`))) return finish("skipped", { error: "Not included in the customer's plan" });
   const [toggle] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, a.event)));
+  // buyer-journey messages are opt-in per event (Notifications → WhatsApp), like Out for Delivery
+  const journey = (JOURNEY_EVENTS as readonly string[]).includes(a.event);
   const onByDefault = storeEvent || a.event === "cod_confirmation" || a.event === "ndr_confirmation";
   if (onByDefault ? toggle && !toggle.enabled : !toggle?.enabled) return finish("skipped", { error: "Turned off by the customer" });
-  if (a.event === "out_for_delivery" || storeEvent) {
+  if (a.event === "out_for_delivery" || storeEvent || journey) {
     const [master] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "*")));
     if (master && !master.enabled) return finish("skipped", { error: "WhatsApp notifications switched off by the customer" });
   }
@@ -577,4 +580,68 @@ export async function sendOutForDelivery(shipmentId: string, dedupeKey: string):
   const [ship] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
   if (!ship || ship.status !== "out_for_delivery") return { status: "skipped", reason: "Shipment no longer out for delivery" };
   return sendEvent({ event: "out_for_delivery", orgId: ship.orgId, orderId: ship.orderId, shipmentId, dedupeKey });
+}
+
+/** Review settings (Notifications → WhatsApp): where buyers rate the order, and how many days after delivery to ask. */
+export interface ReviewSettings { googleReviewUrl?: string; delayDays?: number }
+export const REVIEW_DELAY_DAYS = 2;
+
+/**
+ * Where a buyer reviews this order: the product page of the client's Online Store (the review shows there at once, marked
+ * "Verified buyer" when the mobile matches), else the client's Google review link. Null = nowhere to send them.
+ */
+export async function reviewLinkFor(orgId: string, orderId: string): Promise<string | null> {
+  const db = await getDb();
+  const [so] = await db.select({ storeId: schema.storeOrders.storeId, lines: schema.storeOrders.lines }).from(schema.storeOrders)
+    .where(and(eq(schema.storeOrders.orgId, orgId), eq(schema.storeOrders.shippingOrderId, orderId))).limit(1);
+  if (so) {
+    const productId = ((so.lines ?? []) as Array<{ productId?: string }>).find((l) => l.productId)?.productId;
+    const [st] = await db.select({ slug: schema.stores.slug }).from(schema.stores).where(eq(schema.stores.id, so.storeId));
+    const [p] = productId ? await db.select({ slug: schema.storeProducts.slug }).from(schema.storeProducts).where(eq(schema.storeProducts.id, productId)) : [];
+    if (st && p) return `${appUrl()}/s/${st.slug}/products/${p.slug}/#reviews`;
+  }
+  const g = (await orgSetting<ReviewSettings>(orgId, "review_settings"))?.googleReviewUrl?.trim();
+  return g && /^https:\/\/\S+$/.test(g) ? g : null;
+}
+
+/**
+ * Buyer-journey message for a shipment (job whatsapp.event): order placed, pickup scheduled, picked up, in transit,
+ * delivered, cancelled, and the review request a few days after delivery. Each goes once per shipment (dedupe key);
+ * the shipment must still be in that state, so a late job never sends an out-of-date message.
+ */
+export async function sendShipmentEvent(event: JourneyEvent, shipmentId: string): Promise<SendOutcome> {
+  const db = await getDb();
+  const [ship] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
+  if (!ship) return { status: "skipped", reason: "Shipment not found" };
+  const [order] = await db.select({ source: schema.orders.source }).from(schema.orders).where(eq(schema.orders.id, ship.orderId));
+  if (order?.source === "online_store" && STORE_SKIPS.includes(event)) return { status: "skipped", reason: "The Online Store already sends this update" };
+  const stillTrue: Record<JourneyEvent, boolean> = {
+    order_placed: ship.bookingStatus === "confirmed" && ship.status !== "cancelled",
+    pickup_pending: ["booked", "pickup_pending"].includes(ship.status) && ship.bookingStatus === "confirmed",
+    picked_up: ["picked_up", "in_transit"].includes(ship.status),
+    in_transit: ["in_transit", "at_delivery_center"].includes(ship.status),
+    delivered: ship.status === "delivered",
+    cancelled: ship.status === "cancelled",
+    review_request: ship.status === "delivered",
+  };
+  if (!stillTrue[event]) return { status: "skipped", reason: "Shipment moved on" };
+  const params: Record<string, string> = {};
+  if (event === "review_request") {
+    const link = await reviewLinkFor(ship.orgId, ship.orderId);
+    if (!link) return { status: "skipped", reason: "No review link: add a Google review link or an Online Store" };
+    params.review_link = link;
+  }
+  return sendEvent({ event, orgId: ship.orgId, orderId: ship.orderId, shipmentId, dedupeKey: `wa:${event}:${shipmentId}`, params });
+}
+
+/** Queue a journey message (the review request waits the client's chosen number of days after delivery). */
+export async function queueShipmentEvent(event: JourneyEvent, shipmentId: string, orgId: string) {
+  if (event === "review_request") {
+    const days = Math.min(10, Math.max(1, Math.round((await orgSetting<ReviewSettings>(orgId, "review_settings"))?.delayDays ?? REVIEW_DELAY_DAYS)));
+    // a friendly hour: 11:00 IST on that day
+    const at = new Date(Date.now() + days * 86400_000);
+    const ist = new Date(at.getTime() + 5.5 * 3600_000); ist.setUTCHours(11, 0, 0, 0);
+    return enqueue("whatsapp.event", { event, shipmentId }, { dedupeKey: `wa.event:${event}:${shipmentId}`, runAt: new Date(ist.getTime() - 5.5 * 3600_000) });
+  }
+  return enqueue("whatsapp.event", { event, shipmentId }, { dedupeKey: `wa.event:${event}:${shipmentId}` });
 }

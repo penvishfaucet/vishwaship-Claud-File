@@ -42,6 +42,11 @@ export const ORG_SETTING_SCHEMAS = {
     provider: z.enum(["unicommerce", "easyecom", "vinculum", "browntape", "custom"]), accountName: z.string().trim().min(2).max(80),
     pushShipmentUpdates: z.boolean().default(true), notes: z.string().trim().max(300).default(""),
   }),
+  /** WhatsApp review request after delivery: the client's Google review link (used when there is no Online Store) and the delay. */
+  review_settings: z.object({
+    googleReviewUrl: z.string().trim().max(500).regex(/^$|^https:\/\/\S+$/, "Paste the full https:// link of your Google review page").default(""),
+    delayDays: z.number().int().min(1).max(10).default(2),
+  }),
 } as const;
 export type OrgSettingKey = keyof typeof ORG_SETTING_SCHEMAS;
 export type OrgSettingValue<K extends OrgSettingKey> = z.output<(typeof ORG_SETTING_SCHEMAS)[K]>;

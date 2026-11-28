@@ -85,7 +85,8 @@ export async function setTrackingPageDisabled(fd: FormData) {
 export async function saveTemplateMapping(fd: FormData) {
   const s = await requireStaff("notifications.write");
   const event = str(fd, "event");
-  if (!["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
+  const { JOURNEY_EVENTS } = await import("@/lib/journey-templates");
+  if (![...["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"], ...JOURNEY_EVENTS].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
   const providerTemplateName = str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").slice(0, 80) || null;
   const approvalState = ["draft", "submitted", "approved", "rejected"].includes(str(fd, "approval")) ? str(fd, "approval") : "draft";
   const language = ["en", "hi"].includes(str(fd, "language")) ? str(fd, "language") : "en";
@@ -98,8 +99,13 @@ export async function saveTemplateMapping(fd: FormData) {
   redirect("/admin/whatsapp/?ok=Template+saved");
 }
 
-/** Ready-made templates with quick-reply buttons: COD confirmation and failed delivery (NDR). */
-async function readyMade(event: "cod_confirmation" | "ndr_confirmation") {
+/** Ready-made templates: COD confirmation and failed delivery (NDR) with quick-reply buttons; buyer-journey updates without. */
+async function readyMade(event: string) {
+  const { JOURNEY_EVENTS, JOURNEY_TEMPLATE, JOURNEY_LABEL, JOURNEY_SAMPLE } = await import("@/lib/journey-templates");
+  if ((JOURNEY_EVENTS as readonly string[]).includes(event)) {
+    const e = event as (typeof JOURNEY_EVENTS)[number];
+    return { label: JOURNEY_LABEL[e], prefix: `vs_${e}`, text: JOURNEY_TEMPLATE[e], buttons: [] as string[], sample: JOURNEY_SAMPLE };
+  }
   if (event === "ndr_confirmation") {
     const { NDR_TEMPLATE, NDR_BUTTONS, NDR_SAMPLE } = await import("@/lib/ndr-template");
     return { label: "NDR", prefix: "vs_ndr_confirm", text: NDR_TEMPLATE, buttons: [NDR_BUTTONS.reattempt, NDR_BUTTONS.rto], sample: NDR_SAMPLE as Record<string, string> };
@@ -107,7 +113,8 @@ async function readyMade(event: "cod_confirmation" | "ndr_confirmation") {
   const { COD_TEMPLATE, COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
   return { label: "COD", prefix: "vs_cod_confirm", text: COD_TEMPLATE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel], sample: COD_SAMPLE as Record<string, string> };
 }
-const readyEvent = (fd: FormData) => (str(fd, "event") === "ndr_confirmation" ? "ndr_confirmation" : "cod_confirmation");
+const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
+const readyEvent = (fd: FormData) => (READY_EVENTS.includes(str(fd, "event")) ? str(fd, "event") : "cod_confirmation");
 
 /** COD confirmation / NDR: put the ready-made template text (English or Hindi) into the mapping, as a draft. */
 export async function fillDefaultCodTemplate(fd: FormData) {

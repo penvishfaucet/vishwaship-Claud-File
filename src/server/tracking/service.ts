@@ -1,4 +1,5 @@
 import "server-only";
+import { STATUS_TO_JOURNEY } from "@/lib/journey-templates";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
@@ -115,6 +116,13 @@ async function onStatusChange(orgId: string, orderId: string, shipmentId: string
   await enqueue("email.shipment", { shipmentId, status }, { dedupeKey: `email:${shipmentId}:${status}` });
   // Proof of Delivery: copy it from the courier (retried later when the courier has not published it yet)
   if (status === "delivered") await (await import("@/server/tracking/pod")).queuePodFetch(shipmentId).catch((e) => console.error("[pod]", (e as Error).message));
+  // buyer-journey WhatsApp (each one only when the client switched it on): this step, and the review request after delivery
+  const journey = STATUS_TO_JOURNEY[status];
+  if (journey || status === "delivered") {
+    const wa = await import("@/server/whatsapp/service");
+    if (journey) await wa.queueShipmentEvent(journey, shipmentId, orgId).catch((e) => console.error("[wa.event]", (e as Error).message));
+    if (status === "delivered") await wa.queueShipmentEvent("review_request", shipmentId, orgId).catch((e) => console.error("[wa.review]", (e as Error).message));
+  }
   if (status === "out_for_delivery") {
     // dedupe per shipment+day so a re-attempt next day can notify again, but retries never double-send
     const day = new Date().toISOString().slice(0, 10);

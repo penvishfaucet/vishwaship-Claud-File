@@ -10,7 +10,7 @@ import { newId } from "@/server/util/ids";
 
 const Body = z.object({
   channel: z.enum(CHANNELS),
-  event: z.string().refine((e) => e === "*" || e === "cod_confirmation" || e === "ndr_confirmation" || NOTIFY_EVENTS.some((x) => x.key === e), "Unknown event"),
+  event: z.string().refine((e) => e === "*" || e === "cod_confirmation" || e === "ndr_confirmation" || e === "order_placed" || e === "review_request" || NOTIFY_EVENTS.some((x) => x.key === e), "Unknown event"),
   enabled: z.boolean(),
 });
 
@@ -19,7 +19,7 @@ export async function PUT(req: Request) {
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;
-  if ((p.data.event === "cod_confirmation" || p.data.event === "ndr_confirmation") && p.data.channel !== "whatsapp") return apiError(422, "validation_error", "This message is WhatsApp only");
+  if (["cod_confirmation", "ndr_confirmation", "order_placed", "review_request"].includes(p.data.event) && p.data.channel !== "whatsapp") return apiError(422, "validation_error", "This message is WhatsApp only");
   // WhatsApp OFD / COD confirmation are plan features: enforce on the server, not just in the UI.
   if (p.data.enabled && p.data.channel === "whatsapp" && (p.data.event === "cod_confirmation" || p.data.event === "ndr_confirmation" || p.data.event === "out_for_delivery")
     && !(await (await import("@/server/free-trial")).orgInFreeTrial(s.orgId)) && !(await eventIncluded(s.orgId, `whatsapp:${p.data.event}`))) {

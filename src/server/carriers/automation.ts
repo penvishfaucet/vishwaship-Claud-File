@@ -123,6 +123,7 @@ export async function requestPickup(shipmentId: string, date: string, actor: { u
 async function markShipment(sh: InferSelectModel<typeof schema.shipments>, date: string, ref: string | null, prId: string, agentName: string | null, agentPhone: string | null) {
   const db = await getDb();
   await db.update(schema.shipments).set({ pickupStatus: "scheduled", pickupRef: ref, pickupRequestId: prId, pickupAgentName: agentName, pickupAgentPhone: agentPhone, pickupDate: new Date(`${date}T12:00:00+05:30`), status: sh.status === "booked" ? "pickup_pending" : sh.status }).where(eq(schema.shipments.id, sh.id));
+  if (sh.status === "booked") await (await import("@/server/whatsapp/service")).queueShipmentEvent("pickup_pending", sh.id, sh.orgId).catch(() => null);
   await db.insert(schema.shipmentEvents).values({ id: newId("ev"), shipmentId: sh.id, dedupeKey: `pickup_req:${sh.id}:${date}`, status: "pickup_pending", rawStatus: `Pickup requested for ${date}${ref ? ` (PR ${ref})` : ""}`, occurredAt: new Date(), source: "manual" }).onConflictDoNothing();
 }
 

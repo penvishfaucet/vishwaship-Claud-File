@@ -4,6 +4,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/server/db/client";
 import { MODULES, type ModuleKey, type NotificationEventKey } from "@/lib/modules";
+import { JOURNEY_EVENTS } from "@/lib/journey-templates";
 
 /** The customer's current active subscription (if any). */
 export async function activeSubscription(orgId: string) {
@@ -50,7 +51,8 @@ export async function hasFeature(orgId: string, module: ModuleKey) {
 /** Event is allowed only if the module is on AND the active plan includes the event. */
 export async function eventIncluded(orgId: string, event: NotificationEventKey) {
   const f = await resolveFeatures(orgId);
-  if (event === "whatsapp:cod_confirmation" || event === "whatsapp:ndr_confirmation" || event.startsWith("whatsapp:store_order_")) {
+  // COD, NDR, Online Store and buyer-journey messages: available unless the customer's WhatsApp module is switched off
+  if (event === "whatsapp:cod_confirmation" || event === "whatsapp:ndr_confirmation" || event.startsWith("whatsapp:store_order_") || (JOURNEY_EVENTS as readonly string[]).includes(event.slice(9))) {
     const m = f.modules.whatsapp_notifications;
     return !(m.source === "customer" && !m.enabled);
   }
