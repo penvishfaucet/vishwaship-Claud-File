@@ -7,7 +7,8 @@ import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
 import { Suspense } from "react";
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { COD_ACTION_STATUSES } from "@/server/whatsapp/service";
 import { Boxes, CalendarCheck, Download, PackageOpen, PackagePlus, RotateCcw, ShieldAlert, Truck, Undo2 } from "lucide-react";
 import { DateRangePicker } from "@/components/portal/DateRangePicker";
 import { formatINR } from "@/lib/money";
@@ -77,12 +78,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {step.action && <Link className="btn btn-orange" href={step.action.href}>{step.action.label}</Link>}
     </div>
   ) : null;
+  // COD orders whose buyer did not answer the WhatsApp confirmation (or the send failed): the customer decides
+  const [codWaiting] = await (await getDb()).select({ n: sql<number>`count(*)::int` }).from(schema.codConfirmations)
+    .where(and(eq(schema.codConfirmations.orgId, ctx.org.id), inArray(schema.codConfirmations.status, [...COD_ACTION_STATUSES]), isNull(schema.codConfirmations.cancellationStatus)));
+  const codNote = codWaiting?.n ? (
+    <div className="ob-card" role="status">
+      <Bell size={22} aria-hidden />
+      <div className="grow">
+        <b>{codWaiting.n} COD {codWaiting.n === 1 ? "order has" : "orders have"} no reply from the buyer</b>
+        <p>The buyer did not confirm on WhatsApp, so the {codWaiting.n === 1 ? "order is" : "orders are"} on hold. Ship, cancel, resend the message, or chat with the buyer on WhatsApp.</p>
+      </div>
+      <Link className="btn btn-orange" href="/portal/notifications/cod/?status=action">Review orders</Link>
+    </div>
+  ) : null;
   return (
     <>
       {/* phone: search, then wallet + notification credits */}
       {(sp.password === "changed" || sp.google === "linked") && <p className="note small mb12" role="status">{sp.password === "changed" ? "Your password has been changed. Other devices were signed out." : "Your Google account is now linked — next time you can use Continue with Google."}</p>}
       <div className="dash-m">
         {kycNote /* activation step first, so cards → Analytics stay together */}
+        {codNote}
         <DashSearch />
         <div className="dash-m-cards">
           <Link href="/portal/billing/passbook/" className="dm-card"><IcoWallet size={56} /><b>{formatINR(ctx.walletAvailable)}</b><span>Wallet Balance</span></Link>
@@ -96,6 +111,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <FreeTrialBanner orgId={ctx.org.id} />
         <div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div>
         {kycNote}
+        {codNote}
       </div>
       <div className="row between wrap mb12 dash-desk" style={{ gap: 12 }}>
         <nav className="seg-tabs" aria-label="Dashboard view">

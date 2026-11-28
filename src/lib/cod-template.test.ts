@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COD_TEMPLATE, COD_VARS, fillTemplate, numbered, roughDelivery } from "./cod-template";
+import { COD_TEMPLATE, COD_VARS, buyerChatLink, fillTemplate, numbered, roughDelivery } from "./cod-template";
 import { codDisplay } from "./order-view";
 
 describe("COD confirmation template", () => {
@@ -36,5 +36,25 @@ describe("COD template for Meta", () => {
       expect(body.trim().startsWith("{{")).toBe(false);
       expect(body.trim().endsWith("}}")).toBe(false);
     }
+  });
+});
+
+describe("buyerChatLink", () => {
+  const v = { buyerName: "Ravi Kumar", storeName: "My Store", orderId: "VS1001", codAmount: "₹1,499" };
+  it("opens a chat with the buyer's Indian mobile and a typed note", () => {
+    const l = buyerChatLink("+91 98765-43210", v)!;
+    expect(l.startsWith("https://wa.me/919876543210?text=")).toBe(true);
+    const text = decodeURIComponent(l.split("text=")[1]);
+    expect(text).toContain("Hello Ravi,");
+    expect(text).toContain("VS1001");
+    expect(text).toContain("₹1,499");
+  });
+  it("uses Hindi when asked", () => {
+    expect(decodeURIComponent(buyerChatLink("9876543210", { ...v, language: "hi" })!)).toContain("नमस्ते Ravi");
+  });
+  it("returns null for a missing or invalid number", () => {
+    expect(buyerChatLink("", v)).toBeNull();
+    expect(buyerChatLink("12345", v)).toBeNull();
+    expect(buyerChatLink(undefined, v)).toBeNull();
   });
 });

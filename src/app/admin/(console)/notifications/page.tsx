@@ -32,7 +32,7 @@ async function savePrice(fd: FormData) {
   await db.insert(schema.pricingSettings).values({ key: "notification_credit_cost", value: costs }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: costs, updatedAt: new Date() } });
   // COD confirmation cost lives with the COD settings (used when sending)
   const [cur] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "cod_confirmation"));
-  const cod = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "release", ...((cur?.value as object) ?? {}), credits: costs.cod_confirmation };
+  const cod = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "hold_for_review", ...((cur?.value as object) ?? {}), credits: costs.cod_confirmation };
   await db.insert(schema.pricingSettings).values({ key: "cod_confirmation", value: cod }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: cod, updatedAt: new Date() } });
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "notifications.credit_price", details: { ...value, ...costs } });
   redirect("/admin/notifications/?ok=1");
@@ -41,7 +41,7 @@ async function savePrice(fd: FormData) {
 export default async function AdminNotifications({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("notifications.read");
-  const cfg = await getSetting("cod_confirmation", { reminderMinutes: 120, expiryMinutes: 1440, noReply: "release", credits: 1 });
+  const cfg = await getSetting("cod_confirmation", { reminderMinutes: 120, expiryMinutes: 1440, noReply: "hold_for_review", credits: 1 });
   const costs = await getSetting("notification_credit_cost", { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 1 });
   const price = await creditPrice();
   const db = await getDb();

@@ -52,6 +52,20 @@ export function numbered(body: string) {
 /** Fill a template body with values (preview / plain text). */
 export const fillTemplate = (body: string, v: Partial<Record<string, string>>) => body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, n: string) => v[n] ?? "");
 
+/**
+ * wa.me link that opens a chat with the buyer from the seller's own WhatsApp, with a short COD
+ * confirmation note typed in. Null when the mobile is not a valid Indian mobile number.
+ */
+export function buyerChatLink(mobile: string | undefined | null, v: { buyerName?: string; storeName: string; orderId: string; codAmount: string; language?: "en" | "hi" }) {
+  const digits = String(mobile ?? "").replace(/\D/g, "").slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) return null;
+  const name = String(v.buyerName ?? "").trim().split(" ")[0];
+  const text = v.language === "hi"
+    ? `नमस्ते${name ? ` ${name}` : ""}, ${v.storeName} से आपका COD ऑर्डर ${v.orderId} (राशि ${v.codAmount}) भेजने के लिए तैयार है। कृपया ऑर्डर और पता कन्फर्म करें — कन्फर्म करने के लिए YES, कैंसिल करने के लिए NO लिखें।`
+    : `Hello${name ? ` ${name}` : ""}, your COD order ${v.orderId} (${v.codAmount}) from ${v.storeName} is ready to ship. Please confirm the order and delivery address — reply YES to confirm or NO to cancel.`;
+  return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
+}
+
 /** Sample values for previews. */
 export const COD_SAMPLE: Record<CodVar, string> = {
   buyer_name: "Ravi", store_name: "Your Store", order_id: "VS1001", cod_amount: "₹1,499",
