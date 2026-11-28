@@ -1,0 +1,88 @@
+/**
+ * Rate Chart math (pure, no server code): zones, RTO from a priced quote, and the Flat (all-India average) rate.
+ *
+ * Never a loss:
+ *   - Forward and RTO cells come from the same pricing engine as booking: cost × (1 + the client's margin), margin ≥ 0.
+ *   - The Flat rate is the client's average over their own zone mix, but never below Vishwaship's highest
+ *     cost on any zone — so even an order to the costliest zone is not shipped at a loss.
+ */
+import { guessPincode } from "./pincodes";
+
+export type Zone = "A" | "B" | "C" | "D" | "E";
+
+const METRO = new Set(["110", "400", "560", "600", "700", "500", "411", "380"]);
+const isNeJk = (pin: string) => /^(78|79|18|19)/.test(pin) || pin.startsWith("744");
+
+/** Zone of a lane, the way Indian courier rate cards define it. */
+export function zoneOf(origin: string, dest: string): Zone {
+  if (isNeJk(dest)) return "E";
+  if (origin.slice(0, 3) === dest.slice(0, 3)) return "A";
+  const so = guessPincode(origin).state, sd = guessPincode(dest).state;
+  if (so && so === sd) return "B";
+  if (METRO.has(origin.slice(0, 3)) && METRO.has(dest.slice(0, 3))) return "C";
+  return "D";
+}
+
+/** Two big cities per state (head-office PINs) — a "within state" sample destination for any pickup PIN. */
+const STATE_PINS: Record<string, string[]> = {
+  "Delhi": ["110092", "110001"], "Haryana": ["122001", "132001"], "Punjab": ["141001", "143001"], "Chandigarh": ["140301", "141001"],
+  "Himachal Pradesh": ["171001", "176001"], "Jammu & Kashmir": ["190001", "180001"], "Ladakh": ["194101", "190001"],
+  "Uttar Pradesh": ["226001", "208001"], "Uttarakhand": ["248001", "249401"], "Rajasthan": ["302001", "342001"], "Gujarat": ["380001", "395003"],
+  "Maharashtra": ["400001", "411001"], "Goa": ["403001", "403601"], "Madhya Pradesh": ["452001", "462001"], "Chhattisgarh": ["492001", "490001"],
+  "Telangana": ["500001", "506002"], "Andhra Pradesh": ["520001", "530001"], "Karnataka": ["560001", "570001"], "Tamil Nadu": ["600001", "641001"],
+  "Kerala": ["682001", "695001"], "West Bengal": ["700001", "734001"], "Sikkim": ["737101", "734001"], "Odisha": ["751001", "753001"],
+  "Assam": ["781001", "786001"], "Bihar": ["800001", "842001"], "Jharkhand": ["834001", "831001"],
+};
+
+/** A PIN in the pickup's state but another city, or null when the state is unknown. */
+export function withinStatePin(origin: string): string | null {
+  const st = guessPincode(origin).state;
+  const pins = st ? STATE_PINS[st] : undefined;
+  return pins?.find((p) => p.slice(0, 3) !== origin.slice(0, 3)) ?? null;
+}
+
+/** Where orders usually go when the client has too little history (percent per zone). Admin can change it. */
+export const DEFAULT_ZONE_MIX: Record<Zone, number> = { A: 10, B: 20, C: 20, D: 40, E: 10 };
+
+/** The client's own zone mix from their recent orders (origin → destination PINs); null below `min` orders. */
+export function zoneMixFrom(lanes: Array<{ origin: string; dest: string }>, min = 20): Record<Zone, number> | null {
+  const valid = lanes.filter((l) => /^[1-9]\d{5}$/.test(l.origin) && /^[1-9]\d{5}$/.test(l.dest));
+  if (valid.length < min) return null;
+  const n: Record<Zone, number> = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+  for (const l of valid) n[zoneOf(l.origin, l.dest)]++;
+  const pct = {} as Record<Zone, number>;
+  for (const z of Object.keys(n) as Zone[]) pct[z] = Math.round((n[z] / valid.length) * 1000) / 10;
+  return pct;
+}
+
+type Line = { code: string; costPreTax: number; sellPreTax: number };
+
+/**
+ * RTO charge for a priced forward quote, incl. GST — the same rule Vishwaship uses to estimate an RTO charge
+ * (src/server/rto/charges.ts): the quote's RTO line when the courier gives one, otherwise the forward freight + fuel.
+ * Returns the client's price and Vishwaship's cost.
+ */
+export function rtoOf(lines: Line[], gstBps: number): { sell: number; cost: number } {
+  const sum = (codes: string[], k: "costPreTax" | "sellPreTax") => lines.filter((l) => codes.includes(l.code)).reduce((t, l) => t + l[k], 0);
+  const withGst = (x: number) => Math.round((x * (10_000 + gstBps)) / 10_000);
+  const codes = sum(["rto"], "sellPreTax") > 0 ? ["rto"] : ["freight", "fuel"];
+  return { sell: withGst(sum(codes, "sellPreTax")), cost: withGst(sum(codes, "costPreTax")) };
+}
+
+/** Whole rupees, rounded up (a chart price never rounds below the real rate). */
+export const ceilRupee = (paise: number) => Math.ceil(paise / 100) * 100;
+
+/**
+ * Flat (all-India) rate for one courier service and weight: the client's average price over their zone mix,
+ * never below Vishwaship's highest cost on any served zone. Zones the courier does not serve are left out.
+ */
+export function flatRate(cells: Array<{ zone: Zone; sell: number; cost: number }>, mix: Record<Zone, number>): { flat: number; average: number; floor: number } | null {
+  const served = cells.filter((c) => c.sell > 0);
+  if (!served.length) return null;
+  const weight = served.reduce((t, c) => t + (mix[c.zone] ?? 0), 0);
+  const average = weight > 0
+    ? served.reduce((t, c) => t + c.sell * (mix[c.zone] ?? 0), 0) / weight
+    : served.reduce((t, c) => t + c.sell, 0) / served.length;
+  const floor = Math.max(...served.map((c) => c.cost));
+  return { flat: ceilRupee(Math.max(average, floor)), average: Math.round(average), floor };
+}

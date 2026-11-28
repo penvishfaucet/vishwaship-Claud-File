@@ -24,7 +24,7 @@ const bool = z.union([z.boolean(), z.literal("on"), z.literal("true"), z.literal
 
 const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("courier_availability"), disabled: z.array(code).max(80) }),
-  z.object({ op: z.literal("price_list_zones"), zones: z.array(z.object({ zone: z.string().regex(/^[A-Z]$/), label: z.string().trim().min(2).max(40), pin: z.string().regex(/^$|^[1-9]\d{5}$/) })).max(8), zone: z.string().regex(/^[A-Z]$/).optional(), label: z.string().trim().min(2).max(40).optional(), pin: z.string().regex(/^$|^[1-9]\d{5}$/, "Sample PIN must be 6 digits or empty").optional() }),
+  z.object({ op: z.literal("price_list_zones"), zones: z.array(z.object({ zone: z.string().regex(/^[A-Z]$/), label: z.string().trim().min(2).max(40), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/) })).max(8), zone: z.string().regex(/^[A-Z]$/).optional(), label: z.string().trim().min(2).max(40).optional(), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/, "Sample PIN must be 6 digits, empty (the pickup PIN) or the word state").optional() }),
   z.object({ op: z.literal("early_cod_terms"), enabled: bool, feePct: z.coerce.number().min(0).max(10), cycleDays: z.coerce.number().int().min(0).max(15), standardCycleDays: z.coerce.number().int().min(1).max(30), minDelivered: z.coerce.number().int().min(0).max(10_000), requireKyc: bool }),
   z.object({ op: z.literal("company_billing"), legalName: z.string().trim().min(2).max(120), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Invalid GSTIN"), address: z.string().trim().max(300), stateCode: z.string().trim().max(2), email: z.string().trim().email(), sac: z.string().trim().regex(/^\d{6}$/) }),
   z.object({ op: z.literal("remittance_create"), orgId: z.string().min(3), early: bool, payoutDate: day }),
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     case "price_list_zones": {
       const zones = [...b.zones.filter((z) => z.zone !== b.zone), ...(b.zone && b.label ? [{ zone: b.zone, label: b.label, pin: b.pin ?? "" }] : [])].sort((x, y) => x.zone.localeCompare(y.zone));
       if (!zones.length) return apiError(422, "validation_error", "At least one zone is required");
-      await setSetting("price_list_zones", zones);
+      await setSetting("price_list_zones_v2", zones);
       return done("Price list zones saved", { zones });
     }
     case "early_cod_terms": {

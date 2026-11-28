@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_ZONE_MIX, ceilRupee, flatRate, rtoOf, withinStatePin, zoneMixFrom, zoneOf } from "./rate-chart";
+
+describe("zones", () => {
+  it("classifies lanes like a courier rate card", () => {
+    expect(zoneOf("400001", "400070")).toBe("A"); // Mumbai → Mumbai
+    expect(zoneOf("400001", "411001")).toBe("B"); // Mumbai → Pune (same state)
+    expect(zoneOf("400001", "560001")).toBe("C"); // metro → metro
+    expect(zoneOf("400001", "302001")).toBe("D"); // rest of India
+    expect(zoneOf("400001", "781001")).toBe("E"); // North-East
+    expect(zoneOf("400001", "190001")).toBe("E"); // J&K
+  });
+  it("finds a within-state PIN in another city", () => {
+    const p = withinStatePin("400001")!;
+    expect(zoneOf("400001", p)).toBe("B");
+    expect(withinStatePin("411001")).toBe("400001");
+  });
+  it("builds the client's zone mix from their orders, or none with too little history", () => {
+    expect(zoneMixFrom([{ origin: "400001", dest: "400070" }])).toBeNull();
+    const mix = zoneMixFrom([...Array(15).fill({ origin: "400001", dest: "302001" }), ...Array(5).fill({ origin: "400001", dest: "781001" })])!;
+    expect(mix).toMatchObject({ D: 75, E: 25, A: 0 });
+  });
+});
+
+describe("RTO", () => {
+  it("uses the RTO line when the courier gives one, else forward freight + fuel; GST included", () => {
+    expect(rtoOf([{ code: "freight", costPreTax: 4000, sellPreTax: 5000 }, { code: "rto", costPreTax: 3000, sellPreTax: 3600 }], 1800)).toEqual({ sell: 4248, cost: 3540 });
+    expect(rtoOf([{ code: "freight", costPreTax: 4000, sellPreTax: 5000 }, { code: "fuel", costPreTax: 500, sellPreTax: 600 }, { code: "cod_fee", costPreTax: 3000, sellPreTax: 3000 }], 1800))
+      .toEqual({ sell: 6608, cost: 5310 }); // COD fee is not charged again on RTO
+  });
+});
+
+describe("Flat (all-India) rate", () => {
+  const cells = [
+    { zone: "A" as const, sell: 3000, cost: 2500 }, { zone: "B" as const, sell: 3500, cost: 2900 }, { zone: "C" as const, sell: 4000, cost: 3300 },
+    { zone: "D" as const, sell: 4500, cost: 3700 }, { zone: "E" as const, sell: 6000, cost: 5000 },
+  ];
+  it("is the client's average over their zone mix", () => {
+    const r = flatRate(cells, DEFAULT_ZONE_MIX)!;
+    // 0.1×3000 + 0.2×3500 + 0.2×4000 + 0.4×4500 + 0.1×6000 = 4200
+    expect(r.average).toBe(4200);
+    expect(r.flat).toBe(5000); // but never below the highest cost (zone E costs ₹50)
+    expect(r.floor).toBe(5000);
+  });
+  it("uses the average when it already covers every zone's cost", () => {
+    const r = flatRate(cells.map((c) => (c.zone === "E" ? { ...c, cost: 4000 } : c)), DEFAULT_ZONE_MIX)!;
+    expect(r.flat).toBe(4200);
+  });
+  it("never sells any served zone below cost, whatever the mix", () => {
+    for (const mix of [DEFAULT_ZONE_MIX, { A: 100, B: 0, C: 0, D: 0, E: 0 }, { A: 0, B: 0, C: 0, D: 0, E: 100 }]) {
+      const r = flatRate(cells, mix)!;
+      for (const c of cells) expect(r.flat).toBeGreaterThanOrEqual(c.cost);
+    }
+  });
+  it("leaves out zones the courier does not serve, and rounds up to whole rupees", () => {
+    const r = flatRate([{ zone: "A", sell: 3010, cost: 2000 }, { zone: "E", sell: 0, cost: 0 }], DEFAULT_ZONE_MIX)!;
+    expect(r.flat).toBe(3100);
+    expect(flatRate([], DEFAULT_ZONE_MIX)).toBeNull();
+    expect(ceilRupee(3001)).toBe(3100);
+  });
+});

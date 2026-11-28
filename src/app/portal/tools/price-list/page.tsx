@@ -2,43 +2,47 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
 import { formatINR } from "@/lib/money";
-import { SLABS_GRAMS, priceList, type PriceRow } from "@/server/price-list";
+import { type ChartMode, type Cell, type PriceRow, priceList } from "@/server/price-list";
 import { portalContext } from "@/server/portal/context";
 import { rateLimit } from "@/server/security/rate-limit";
 
+type View = "forward" | "rto" | "both" | "flat";
+const VIEWS: Array<{ key: View; label: string; help: string }> = [
+  { key: "forward", label: "Forward", help: "Delivery charge to the buyer (prepaid)." },
+  { key: "rto", label: "RTO (Return)", help: "Charged when a delivery fails and the parcel returns to you. COD charges are not charged again on RTO." },
+  { key: "both", label: "Forward + RTO", help: "What one parcel costs in total if it goes out and comes back (forward + RTO)." },
+  { key: "flat", label: "Flat rate (All India)", help: "One price for every zone in India — your average over where your orders go, never below our cost on any zone." },
+];
 const slabLabel = (g: number) => `${g / 1000} kg`;
 /** Whole rupees print without paise ("₹28"), like a printed rate chart. */
 const inr = (p: number) => (p % 100 === 0 ? formatINR(p).replace(/\.00$/, "") : formatINR(p));
+const valueOf = (c: Cell | undefined, view: View) => (!c ? null : view === "forward" ? c.fwd : view === "rto" ? c.rto : c.fwd + c.rto);
 
-interface CourierGroup { key: string; carrierCode: string; carrierName: string; serviceName: string; byZone: Map<string, PriceRow>; codFee: number | null; codPct: number | null }
-
-export default async function PriceListPage({ searchParams }: { searchParams: Promise<{ refresh?: string }> }) {
+export default async function PriceListPage({ searchParams }: { searchParams: Promise<{ refresh?: string; mode?: string; view?: string }> }) {
   const sp = await searchParams;
+  const mode: ChartMode = sp.mode === "B2B" ? "B2B" : "B2C";
+  const view: View = VIEWS.some((v) => v.key === sp.view) ? (sp.view as View) : "forward";
   const ctx = await portalContext();
   let refresh = false;
-  if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}`, 1, 600)).ok;
-  const pl = await priceList(ctx.org.id, refresh);
-
-  // one block per courier service: a row per weight slab, a column per zone
-  const groups: CourierGroup[] = [];
-  if (!("error" in pl)) {
-    const byKey = new Map<string, CourierGroup>();
-    for (const r of pl.rows) {
-      const key = `${r.carrierCode}|${r.serviceName}`;
-      let g = byKey.get(key);
-      if (!g) { g = { key, carrierCode: r.carrierCode, carrierName: r.carrierName, serviceName: r.serviceName, byZone: new Map(), codFee: null, codPct: null }; byKey.set(key, g); groups.push(g); }
-      g.byZone.set(r.zone, r);
-      if (g.codFee == null && r.codFee != null) { g.codFee = r.codFee; g.codPct = r.codPct ?? null; }
-    }
-    groups.sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName));
-  }
-  const sameName = (g: CourierGroup) => groups.filter((x) => x.carrierName === g.carrierName).length > 1;
+  if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}:${mode}`, 1, 600)).ok;
+  const pl = await priceList(ctx.org.id, refresh, mode);
+  const href = (m: ChartMode, v: View) => `/portal/tools/price-list/?mode=${m}&view=${v}`;
+  const rows: PriceRow[] = "error" in pl ? [] : pl.rows;
+  const sameName = (r: PriceRow) => rows.filter((x) => x.carrierName === r.carrierName).length > 1;
+  const current = VIEWS.find((v) => v.key === view)!;
 
   return (
     <>
       <div className="page-h">
-        <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight slab and zone — prepaid B2C, including GST. These are the same prices you pay when booking.</p></div>
-        <div className="actions"><Link className="btn btn-outline" href="/portal/tools/price-list/?refresh=1"><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
+        <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight and zone, including GST — the same prices you pay when booking.</p></div>
+        <div className="actions"><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
+      </div>
+      <nav className="tabs" aria-label="Shipment type">
+        <Link href={href("B2C", view)} className={mode === "B2C" ? "on" : ""} aria-current={mode === "B2C" ? "page" : undefined}>B2C (single parcel)</Link>
+        <Link href={href("B2B", view)} className={mode === "B2B" ? "on" : ""} aria-current={mode === "B2B" ? "page" : undefined}>B2B (cartons / heavy)</Link>
+      </nav>
+      <div className="pills mb12" role="tablist" aria-label="Charge type">
+        {VIEWS.map((v) => <Link key={v.key} role="tab" aria-selected={view === v.key} className={view === v.key ? "pill on" : "pill"} href={href(mode, v.key)}>{v.label}</Link>)}
       </div>
       {"error" in pl ? <div className="card empty"><p className="muted">{pl.error}</p><Link className="btn btn-navy" href="/portal/addresses/">Add warehouse</Link></div> : (
         <>
@@ -47,38 +51,48 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
             <span className="small">{pl.personalized ? <><span className="chip c-active">Personalized rates</span>{pl.effectiveFrom && <> effective {new Date(pl.effectiveFrom).toLocaleDateString("en-IN")}</>}</> : <span className="chip c-draft">Standard rates</span>}</span>
             <span className="small muted">GST {pl.gstPct}% included · updated {new Date(pl.generatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
           </div>
-          {groups.length === 0 ? <div className="card empty"><p className="muted">No courier is serviceable for these sample routes right now.</p></div> : (
+          <p className="small mb12"><b>{current.label}:</b> {current.help}</p>
+          {rows.length === 0 ? <div className="card empty"><p className="muted">No {mode} courier is serviceable for these sample routes right now.</p></div> : (
             <div className="card p0 rc-card">
-              <div className="rc-legend">
-                {pl.zones.map((z) => <span key={z.zone}><b>Zone {z.zone}</b> — {z.label}</span>)}
-              </div>
+              {view === "flat" ? (
+                <div className="rc-legend">
+                  <span>Your order mix {pl.mixFromOrders ? "(last 90 days)" : "(typical — until you have 20+ orders)"}:</span>
+                  {pl.zones.map((z) => <span key={z.zone}><b>Zone {z.zone}</b> {pl.zoneMix[z.zone as keyof typeof pl.zoneMix] ?? 0}%</span>)}
+                </div>
+              ) : (
+                <div className="rc-legend">{pl.zones.map((z) => <span key={z.zone}><b>Zone {z.zone}</b> — {z.label}</span>)}</div>
+              )}
               <div className="tbl-wrap">
                 <table className="rc-tbl">
                   <thead>
                     <tr>
                       <th>Courier Partner</th>
-                      <th className="r">Slab Weight</th>
-                      {pl.zones.map((z) => <th key={z.zone} className="r">Zone {z.zone}</th>)}
-                      <th className="r">COD Charges</th>
+                      <th className="r">Weight up to</th>
+                      {view === "flat" ? <th className="r">All India</th> : pl.zones.map((z) => <th key={z.zone} className="r">Zone {z.zone}<div className="tiny muted" style={{ fontWeight: 400 }}>{z.label}</div></th>)}
+                      {view !== "rto" && <th className="r">COD Charges</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {groups.flatMap((g) => {
-                      const logo = carrierLogo(g.carrierCode);
-                      return SLABS_GRAMS.map((w, i) => (
-                        <tr key={`${g.key}|${w}`} className={i === 0 ? "rc-first" : undefined}>
+                    {rows.flatMap((r) => {
+                      const logo = carrierLogo(r.carrierCode);
+                      return pl.slabs.map((w, i) => (
+                        <tr key={`${r.carrierCode}|${r.serviceName}|${w}`} className={i === 0 ? "rc-first" : undefined}>
                           <td>
-                            <span className="rc-courier">
-                              <span className="rc-logo">{logo ? <img src={logo} alt="" /> : <b>{g.carrierName.slice(0, 2).toUpperCase()}</b>}</span>
-                              <span>{g.carrierName}{sameName(g) && <span className="rc-svc"> · {g.serviceName}</span>}</span>
-                            </span>
+                            {i === 0 && (
+                              <span className="rc-courier">
+                                <span className="rc-logo">{logo ? <img src={logo} alt="" /> : <b>{r.carrierName.slice(0, 2).toUpperCase()}</b>}</span>
+                                <span>{r.carrierName}{sameName(r) && <span className="rc-svc"> · {r.serviceName}</span>}</span>
+                              </span>
+                            )}
                           </td>
                           <td className="r rc-slab">{slabLabel(w)}</td>
-                          {pl.zones.map((z) => {
-                            const v = g.byZone.get(z.zone)?.cells[w];
-                            return <td key={z.zone} className="r">{v != null ? inr(v) : <span className="rc-dash">—</span>}</td>;
-                          })}
-                          <td className="r rc-cod">{g.codFee != null ? <>{inr(g.codFee)}{g.codPct != null && <small> or {g.codPct}%</small>}</> : <span className="rc-dash">—</span>}</td>
+                          {view === "flat"
+                            ? <td className="r">{r.flat[w] ? <b>{inr(r.flat[w].flat)}</b> : <span className="rc-dash">—</span>}</td>
+                            : pl.zones.map((z) => {
+                              const v = valueOf(r.zones[z.zone]?.[w], view);
+                              return <td key={z.zone} className="r">{v != null ? inr(v) : <span className="rc-dash">—</span>}</td>;
+                            })}
+                          {view !== "rto" && <td className="r rc-cod">{i === 0 && (r.codFee != null ? <>{inr(r.codFee)}{r.codPct != null && <small> or {r.codPct}%</small>}</> : <span className="rc-dash">—</span>)}</td>}
                         </tr>
                       ));
                     })}
@@ -87,7 +101,12 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
               </div>
             </div>
           )}
-          <p className="tiny muted mt8">COD charges are before GST: the flat amount or the percentage of the COD value, whichever is higher. “—” means the courier does not serve that zone or weight from your pickup PIN. Volumetric weight (L×B×H ÷ divisor) applies when larger than actual weight. Surcharges such as ODA, docket or reverse pickup are added at booking when they apply. Couriers you switched off in Manage Courier are not listed.</p>
+          <p className="tiny muted mt8">
+            {view !== "rto" && "COD charges are before GST: the flat amount or the percentage of the COD value, whichever is higher. "}
+            {view === "flat" && "The Flat rate is your average price over the zones your orders go to, never lower than the highest courier cost on any zone. Bookings are charged by zone unless your account is on a Flat plan — ask Vishwaship to switch. "}
+            {view !== "forward" && view !== "flat" && "RTO is an estimate from the courier's forward freight; the final RTO charge follows the courier's invoice. "}
+            “—” means the courier does not serve that zone or weight from your pickup PIN. Volumetric weight (L×B×H ÷ divisor) applies when larger than actual weight. Surcharges such as ODA or docket are added at booking when they apply. Couriers you switched off in Manage Courier are not listed.
+          </p>
         </>
       )}
     </>
