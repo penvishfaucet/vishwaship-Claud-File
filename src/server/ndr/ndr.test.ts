@@ -115,3 +115,51 @@ describe("reading the buyer's answer", () => {
     expect(decisionOf({ extracted_data: {} }).outcome).toBe("unclear");
   });
 });
+
+describe("NDR WhatsApp to the buyer", () => {
+  const press = (contextId: string, text: string, id: string) => ({ entry: [{ changes: [{ value: { messages: [{ from: "919876543210", id, type: "button", button: { text }, context: { id: contextId } }] } }] }] });
+  const sentMessage = async (caseId: string) => (await db.select().from(schema.whatsappMessages).where(eq(schema.whatsappMessages.dedupeKey, `wa:ndr:${caseId}`)))[0];
+
+  it("is queued when a case opens, then sent once", async () => {
+    const { sendNdrWhatsapp } = await import("@/server/whatsapp/service");
+    const id = (await openNdrCase(await shipment("demo")))!;
+    const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "ndr.whatsapp"));
+    expect(jobs.map((j) => (j.payload as { caseId: string }).caseId)).toContain(id);
+    expect((await sendNdrWhatsapp(id)).status).toBe("sent");
+    expect((await sendNdrWhatsapp(id)).status).toBe("duplicate");
+    expect(((await caseOf(id)).requestPayload as { whatsapp?: { state: string } }).whatsapp?.state).toBe("sent");
+  });
+
+  it("“Return the order” requests RTO; a second tap changes nothing", async () => {
+    const { sendNdrWhatsapp, handleMetaWebhook } = await import("@/server/whatsapp/service");
+    const id = (await openNdrCase(await shipment("delhivery_b2b")))!;
+    await sendNdrWhatsapp(id);
+    const m = await sentMessage(id);
+    expect(m.providerMessageId).toBeTruthy();
+    const r = await handleMetaWebhook(press(m.providerMessageId!, "Return the order", "wamid.rto1"));
+    expect(r.result).toBe("ok:ndr:rto:queued"); // Delhivery B2B has no NDR API → Vishwaship push queue
+    expect(await caseOf(id)).toMatchObject({ status: "action_requested", requestedAction: "rto" });
+    expect(((await caseOf(id)).requestPayload as { source?: string }).source).toBe("whatsapp");
+    expect((await handleMetaWebhook(press(m.providerMessageId!, "Deliver again", "wamid.rto2"))).result).toBe("ignored:ndr_already_decided");
+    const alerts = await db.select().from(schema.inAppAlerts).where(and(eq(schema.inAppAlerts.orgId, ORG), eq(schema.inAppAlerts.kind, "ndr")));
+    expect(alerts.some((a) => a.title.includes("Return the order"))).toBe(true);
+  });
+
+  it("“Deliver again” requests a re-attempt", async () => {
+    const { sendNdrWhatsapp, handleMetaWebhook } = await import("@/server/whatsapp/service");
+    const id = (await openNdrCase(await shipment("demo")))!;
+    await sendNdrWhatsapp(id);
+    const m = await sentMessage(id);
+    const r = await handleMetaWebhook(press(m.providerMessageId!, "Deliver again", "wamid.re1"));
+    expect(r.result).toMatch(/^ok:ndr:reattempt:/);
+    expect((await caseOf(id)).requestedAction).toBe("reattempt");
+  });
+
+  it("is not sent when the client switched it off", async () => {
+    const { sendNdrWhatsapp } = await import("@/server/whatsapp/service");
+    await db.insert(schema.notificationSettings).values({ id: "ns_ndr_wa", orgId: ORG, channel: "whatsapp", event: "ndr_confirmation", enabled: false });
+    const id = (await openNdrCase(await shipment("demo")))!;
+    expect((await sendNdrWhatsapp(id)).status).toBe("skipped");
+    expect(((await caseOf(id)).requestPayload as { whatsapp?: { state: string } }).whatsapp?.state).toBe("skipped");
+  });
+});

@@ -22,7 +22,8 @@ export type AiCall = {
   attempts: number; executionId?: string; outcome?: "reattempt" | "rto" | "unclear"; preferredDate?: string; newAddress?: string;
   note?: string; durationSec?: number; credits?: number; chargedKey?: string; updatedAt: string;
 };
-export type CasePayload = { line1?: string; mobile?: string; source?: "client" | "ai_call" | "admin"; manual?: boolean; pushedAt?: string; aiCall?: AiCall };
+export type NdrWhatsapp = { state: "sent" | "failed" | "skipped"; note?: string; updatedAt: string };
+export type CasePayload = { line1?: string; mobile?: string; source?: "client" | "ai_call" | "admin" | "whatsapp"; manual?: boolean; pushedAt?: string; aiCall?: AiCall; whatsapp?: NdrWhatsapp; buyerSaid?: string };
 
 export type NdrCallSettings = { pricePaise: number; maxAttempts: number; retryMinutes: number };
 export const NDR_CALL_DEFAULTS: NdrCallSettings = { pricePaise: 800, maxAttempts: 2, retryMinutes: 120 };
@@ -59,6 +60,8 @@ export async function openNdrCase(shipmentId: string) {
   await db.insert(schema.ndrCases).values({ id, orgId: sh.orgId, shipmentId, kind: "ndr", reason: (ev?.remark || ev?.raw || "Delivery attempt failed").slice(0, 200), attempt: Number(n) + 1, deadlineAt: new Date(Date.now() + 36 * 3600_000) });
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "ndr", title: `Delivery failed for AWB ${sh.awb ?? ""} — choose re-attempt or return`, href: "/portal/ndr/" });
   if (await aiCallingEnabled(sh.orgId)) await enqueue("ndr.ai_call", { caseId: id }, { dedupeKey: `ndr.ai_call:${id}:1` });
+  // WhatsApp "Deliver again / Return the order" — sendEvent checks the toggle, plan, template and credits
+  await enqueue("ndr.whatsapp", { caseId: id }, { dedupeKey: `ndr.whatsapp:${id}` });
   return id;
 }
 
@@ -66,7 +69,7 @@ export async function openNdrCase(shipmentId: string) {
  * Apply a decision to an open case: courier API first; if the courier has no NDR API (or refuses), the request
  * waits for the Vishwaship operations team, who push it to the courier. Returns what happened, in client words.
  */
-export async function requestNdrAction(a: { caseId: string; orgId?: string; kind: NdrKind; payload?: { line1?: string; mobile?: string }; source: "client" | "ai_call" | "admin"; actorUserId?: string }): Promise<{ ok: boolean; status: "acknowledged" | "queued" | "error"; message: string }> {
+export async function requestNdrAction(a: { caseId: string; orgId?: string; kind: NdrKind; payload?: { line1?: string; mobile?: string; buyerSaid?: string }; source: "client" | "ai_call" | "admin" | "whatsapp"; actorUserId?: string }): Promise<{ ok: boolean; status: "acknowledged" | "queued" | "error"; message: string }> {
   const db = await getDb();
   const [row] = await db.select({ c: schema.ndrCases, sh: schema.shipments }).from(schema.ndrCases)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.ndrCases.shipmentId))
@@ -92,7 +95,7 @@ export async function requestNdrAction(a: { caseId: string; orgId?: string; kind
   }
   // no API / refused: the operations team passes it on
   await db.update(schema.ndrCases).set({ requestPayload: { ...base, manual: true, ...(r && !r.ok && r.error.category !== "unsupported" ? { note: hideProviders(r.error.message).slice(0, 200) } : {}) } }).where(eq(schema.ndrCases.id, a.caseId));
-  await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ndr_push", title: `NDR ${a.kind.replace("_", " ")} to push to the courier — AWB ${row.sh.awb ?? ""}${a.source === "ai_call" ? " (buyer said so on the AI call)" : ""}`.slice(0, 200), href: "/admin/ndr/?queue=push", perm: "shipments.read" });
+  await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ndr_push", title: `NDR ${a.kind.replace("_", " ")} to push to the courier — AWB ${row.sh.awb ?? ""}${a.source === "ai_call" ? " (buyer said so on the AI call)" : a.source === "whatsapp" ? " (buyer chose it on WhatsApp)" : ""}`.slice(0, 200), href: "/admin/ndr/?queue=push", perm: "shipments.read" });
   return { ok: true, status: "queued", message: a.kind === "reattempt" ? "Re-attempt request received — Vishwaship is passing it to the courier" : a.kind === "rto" ? "Return request received — Vishwaship is passing it to the courier" : "New address received — Vishwaship is passing it to the courier" };
 }
 

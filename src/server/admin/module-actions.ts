@@ -85,7 +85,7 @@ export async function setTrackingPageDisabled(fd: FormData) {
 export async function saveTemplateMapping(fd: FormData) {
   const s = await requireStaff("notifications.write");
   const event = str(fd, "event");
-  if (!["out_for_delivery", "cod_confirmation"].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
+  if (!["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
   const providerTemplateName = str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").slice(0, 80) || null;
   const approvalState = ["draft", "submitted", "approved", "rejected"].includes(str(fd, "approval")) ? str(fd, "approval") : "draft";
   const language = ["en", "hi"].includes(str(fd, "language")) ? str(fd, "language") : "en";
@@ -98,40 +98,53 @@ export async function saveTemplateMapping(fd: FormData) {
   redirect("/admin/whatsapp/?ok=Template+saved");
 }
 
-/** COD confirmation: put the ready-made template text (English or Hindi) into the mapping, as a draft. */
+/** Ready-made templates with quick-reply buttons: COD confirmation and failed delivery (NDR). */
+async function readyMade(event: "cod_confirmation" | "ndr_confirmation") {
+  if (event === "ndr_confirmation") {
+    const { NDR_TEMPLATE, NDR_BUTTONS, NDR_SAMPLE } = await import("@/lib/ndr-template");
+    return { label: "NDR", prefix: "vs_ndr_confirm", text: NDR_TEMPLATE, buttons: [NDR_BUTTONS.reattempt, NDR_BUTTONS.rto], sample: NDR_SAMPLE as Record<string, string> };
+  }
+  const { COD_TEMPLATE, COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
+  return { label: "COD", prefix: "vs_cod_confirm", text: COD_TEMPLATE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel], sample: COD_SAMPLE as Record<string, string> };
+}
+const readyEvent = (fd: FormData) => (str(fd, "event") === "ndr_confirmation" ? "ndr_confirmation" : "cod_confirmation");
+
+/** COD confirmation / NDR: put the ready-made template text (English or Hindi) into the mapping, as a draft. */
 export async function fillDefaultCodTemplate(fd: FormData) {
   const s = await requireStaff("notifications.write");
-  const { COD_TEMPLATE } = await import("@/lib/cod-template");
+  const event = readyEvent(fd);
+  const rm = await readyMade(event);
   const language = str(fd, "language") === "hi" ? "hi" : "en";
-  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || `vs_cod_confirm_${language}`).slice(0, 60);
+  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || `${rm.prefix}_${language}`).slice(0, 60);
   const db = await getDb();
-  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, "cod_confirmation")));
-  const v = { providerTemplateName: name, language, body: COD_TEMPLATE[language], approvalState: "draft", updatedAt: new Date() };
+  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
+  const v = { providerTemplateName: name, language, body: rm.text[language], approvalState: "draft", updatedAt: new Date() };
   if (row) await db.update(schema.notificationTemplates).set(v).where(eq(schema.notificationTemplates.id, row.id));
-  else await db.insert(schema.notificationTemplates).values({ id: newId("tpl"), channel: "whatsapp", event: "cod_confirmation", ...v });
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: "whatsapp.template_default", targetType: "template", targetId: "cod_confirmation", details: { language, name } });
-  redirect("/admin/whatsapp/?ok=Ready-made+COD+template+filled+in+(draft)");
+  else await db.insert(schema.notificationTemplates).values({ id: newId("tpl"), channel: "whatsapp", event, ...v });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "whatsapp.template_default", targetType: "template", targetId: event, details: { language, name } });
+  redirect(`/admin/whatsapp/?ok=${encodeURIComponent(`Ready-made ${rm.label} template filled in (draft)`)}`);
 }
 
-/** Meta Cloud API: create the COD template on Meta, or read its approval status (APPROVED → mapping becomes Approved). */
+/** Meta Cloud API: create the COD / NDR template on Meta, or read its approval status (APPROVED → mapping becomes Approved). */
 export async function metaCodTemplate(fd: FormData) {
   const s = await requireStaff("notifications.write");
   const { metaCreateTemplate, metaTemplateStatus } = await import("@/server/whatsapp/meta");
-  const { COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
   const { whatsappAccount } = await import("@/server/whatsapp/service");
   const { providerContext } = await import("@/server/providers/registry");
+  const event = readyEvent(fd);
+  const rm = await readyMade(event);
   const acct = await whatsappAccount();
   if (!acct || acct.adapter !== "meta_whatsapp") redirect("/admin/whatsapp/?err=Turn+on+Meta+WhatsApp+Cloud+API+first");
   const db = await getDb();
-  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, "cod_confirmation")));
-  if (!row?.providerTemplateName || !row.body) redirect("/admin/whatsapp/?err=Fill+in+the+COD+template+first");
+  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
+  if (!row?.providerTemplateName || !row.body) redirect(`/admin/whatsapp/?err=${encodeURIComponent(`Fill in the ${rm.label} template first`)}`);
   const ctx = await providerContext(acct!);
   const check = str(fd, "op") === "check";
-  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: COD_SAMPLE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel] });
+  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons });
   const st = (r as { status?: string }).status?.toUpperCase();
   const approvalState = st === "APPROVED" ? "approved" : st === "REJECTED" ? "rejected" : r.ok ? "submitted" : row!.approvalState;
   await db.update(schema.notificationTemplates).set({ approvalState, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: "cod_confirmation", details: { ok: r.ok, status: st ?? null } });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: event, details: { ok: r.ok, status: st ?? null } });
   redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(r.message)}`);
 }
 
@@ -140,7 +153,7 @@ export async function saveCodSettings(fd: FormData) {
   const value = {
     reminderMinutes: Math.max(15, Math.min(1440, Number(fd.get("reminder")) || 120)),
     expiryMinutes: Math.max(30, Math.min(4320, Number(fd.get("expiry")) || 1440)),
-    noReply: ["release", "hold_for_review", "cancel"].includes(str(fd, "noReply")) ? str(fd, "noReply") : "release",
+    noReply: ["release", "hold_for_review", "cancel"].includes(str(fd, "noReply")) ? str(fd, "noReply") : "hold_for_review",
     credits: Math.max(0, Math.min(10, Number(fd.get("credits")) || 0)),
   };
   const db = await getDb();

@@ -15,19 +15,21 @@ import { type InboundWa, metaSendTemplate, parseMetaWebhook } from "./meta";
 import { aisensySendTemplate, parseAisensyWebhook } from "./aisensy";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { roughDelivery } from "@/lib/cod-template";
+import { ndrDecisionFromReply } from "@/lib/ndr-template";
 import { orgSetting } from "@/server/couriers";
 import { orgInFreeTrial } from "@/server/free-trial";
 
-export type WaEvent = "out_for_delivery" | "cod_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched";
+export type WaEvent = "out_for_delivery" | "cod_confirmation" | "ndr_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched";
 export const WA_EVENT_LABEL: Record<WaEvent, string> = {
-  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation",
+  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation", ndr_confirmation: "Failed delivery (NDR)",
   store_order_accepted: "Online Store: order confirmed", store_order_cancelled: "Online Store: order cancelled", store_order_dispatched: "Online Store: order dispatched",
 };
 /** Online Store buyer updates: on unless the merchant switched the event off (no toggle row = on). */
 export const STORE_WA_EVENTS: WaEvent[] = ["store_order_accepted", "store_order_cancelled", "store_order_dispatched"];
 
 export interface CodSettings { reminderMinutes: number; expiryMinutes: number; noReply: "release" | "hold_for_review" | "cancel"; credits: number }
-export const COD_DEFAULTS: CodSettings = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "release", credits: 1 };
+// no reply → the order waits for the client's decision (owner 2026-11-28), never ships on its own
+export const COD_DEFAULTS: CodSettings = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "hold_for_review", credits: 1 };
 export const codSettings = async () => ({ ...COD_DEFAULTS, ...(await getSetting<Partial<CodSettings>>("cod_confirmation", COD_DEFAULTS)).value }) as CodSettings;
 
 /** Shipment states where a carrier will still accept a cancellation (before pickup). */
@@ -77,7 +79,17 @@ export async function codConfirmationOn(orgId: string): Promise<boolean> {
   return !!(await whatsappAccount());
 }
 
-async function creditCost(event: WaEvent) {
+/** NDR WhatsApp ("Deliver again / Return the order"): ON by default once a sender exists; a client who switches it off keeps it off. */
+export async function ndrWhatsappOn(orgId: string): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "ndr_confirmation")));
+  if (row) return row.enabled;
+  if (await (await import("@/server/own-providers")).ownWhatsapp(orgId, "ndr_confirmation")) return true;
+  return !!(await whatsappAccount());
+}
+
+/** Credits one message of this event costs (before free-trial / own-account exemptions). */
+export async function creditCost(event: WaEvent) {
   if (event === "cod_confirmation") return (await codSettings()).credits;
   const c = await getSetting("notification_credit_cost", { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 1 });
   return c.value.whatsapp ?? 1;
@@ -143,7 +155,7 @@ export async function sendEvent(a: {
   const freeTrial = await orgInFreeTrial(a.orgId);
   if (!freeTrial && !(await eventIncluded(a.orgId, `whatsapp:${a.event}`))) return finish("skipped", { error: "Not included in the customer's plan" });
   const [toggle] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, a.event)));
-  const onByDefault = storeEvent || a.event === "cod_confirmation";
+  const onByDefault = storeEvent || a.event === "cod_confirmation" || a.event === "ndr_confirmation";
   if (onByDefault ? toggle && !toggle.enabled : !toggle?.enabled) return finish("skipped", { error: "Turned off by the customer" });
   if (a.event === "out_for_delivery" || storeEvent) {
     const [master] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "*")));
@@ -175,7 +187,8 @@ export async function sendEvent(a: {
     cod_amount: `₹${((order?.codAmountPaise ?? 0) / 100).toLocaleString("en-IN")}`,
     ...(a.params ?? {}),
   };
-  if (a.event === "cod_confirmation" && order) {
+  // COD and NDR messages share the store details (NDR adds ndr_reason through a.params)
+  if ((a.event === "cod_confirmation" || a.event === "ndr_confirmation") && order) {
     const snap = (order.pickupSnapshot ?? null) as { state?: string; mobile?: string } | null;
     const [wh] = order.warehouseId ? await db.select({ state: schema.warehouses.state, mobile: schema.warehouses.mobile }).from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
     const [sh] = await db.select({ eta: schema.shipments.etaDate }).from(schema.shipments).where(eq(schema.shipments.orderId, order.id)).orderBy(desc(schema.shipments.createdAt)).limit(1);
@@ -238,6 +251,43 @@ export async function sendCodConfirmation(orderId: string): Promise<SendOutcome>
   if (r.retryable) return r;
   await codSendFailed(orderId, r.reason ?? "Send failed");
   return r;
+}
+
+/** At most this many COD confirmation messages per order (the first send + resends). */
+export const COD_MAX_SENDS = 3;
+/** Statuses where the customer has to act (ship / cancel / resend) — shown on the dashboard. */
+export const COD_ACTION_STATUSES = ["no_response", "needs_review", "send_failed"] as const;
+
+/**
+ * Customer resends the COD confirmation to a buyer who has not answered (or whose send failed).
+ * The order must still be on hold. The previous message row is kept as history under a retired key
+ * (a reply to it still matches the order), the reply window restarts, and one new message is queued
+ * (charged like the first one).
+ */
+export async function resendCodConfirmation(confirmationId: string, orgId: string, actorUserId?: string): Promise<DecisionResult> {
+  const db = await getDb();
+  const [c] = await db.select().from(schema.codConfirmations).where(and(eq(schema.codConfirmations.id, confirmationId), eq(schema.codConfirmations.orgId, orgId)));
+  if (!c) return { ok: false, message: "Not found" };
+  if (!(COD_ACTION_STATUSES as readonly string[]).includes(c.status) || c.cancellationStatus) return { ok: false, message: "This confirmation is waiting for the buyer or already decided" };
+  const [order] = await db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, c.orderId));
+  if (order?.status !== "cod_hold") return { ok: false, message: "The order is no longer on hold, so the message cannot be resent" };
+  const sent = await db.select({ id: schema.whatsappMessages.id, status: schema.whatsappMessages.status }).from(schema.whatsappMessages)
+    .where(and(eq(schema.whatsappMessages.orderId, c.orderId), eq(schema.whatsappMessages.event, "cod_confirmation")));
+  if (sent.some((m) => m.status === "queued")) return { ok: false, message: "A message to this buyer is already being sent" };
+  if (sent.filter((m) => ["sent", "delivered", "read"].includes(m.status)).length >= COD_MAX_SENDS) return { ok: false, message: `Already sent ${COD_MAX_SENDS} times — chat with the buyer on WhatsApp, or ship / cancel the order` };
+
+  const cfg = await codSettings();
+  const now = Date.now(), n = now.toString(36);
+  const [armed] = await db.update(schema.codConfirmations)
+    .set({ status: "pending", sentAt: null, reminderAt: new Date(now + cfg.reminderMinutes * 60_000), expiresAt: new Date(now + cfg.expiryMinutes * 60_000) })
+    .where(and(eq(schema.codConfirmations.id, c.id), eq(schema.codConfirmations.status, c.status))).returning();
+  if (!armed) return { ok: false, message: "This confirmation changed just now — refresh the page" };
+  // sendCodConfirmation always uses the key wa:cod:<orderId>; free it so the resend is one new message
+  const live = `wa:cod:${c.orderId}`;
+  await db.update(schema.whatsappMessages).set({ dedupeKey: `${live}:retired:${n}`, updatedAt: new Date() }).where(eq(schema.whatsappMessages.dedupeKey, live));
+  await enqueue("cod.send", { orderId: c.orderId }, { dedupeKey: `cod.send:${c.orderId}:resend:${n}` });
+  await audit({ actorUserId, actorKind: "customer", orgId, action: "cod.resent", targetType: "order", targetId: c.orderId, details: { previousStatus: c.status } });
+  return { ok: true, status: "pending", message: "Message queued — the buyer gets a fresh reply window" };
 }
 
 /** Order stays on hold; customer is told so they can release or cancel it manually. */
@@ -439,12 +489,64 @@ async function handleInbound(provider: string, p: InboundWa, key: string): Promi
     return done("ok:status");
   }
   if (!p.isReply) return done("ignored:event");
+  // a reply to an NDR message: the replied-to message names the case (wa:ndr:<caseId>)
+  const ndrCaseId = await matchNdrCase(p.replyContextId);
+  if (ndrCaseId) {
+    const kind = ndrDecisionFromReply(p.replyText);
+    if (!kind) return done("ignored:not_a_button");
+    const { requestNdrAction } = await import("@/server/ndr/service");
+    const r = await requestNdrAction({ caseId: ndrCaseId, kind, source: "whatsapp", payload: { buyerSaid: kind === "reattempt" ? "No call received / wants the parcel — deliver again" : "Does not want the parcel — return it" } });
+    if (r.ok) {
+      const [c] = await db.select({ orgId: schema.ndrCases.orgId }).from(schema.ndrCases).where(eq(schema.ndrCases.id, ndrCaseId));
+      if (c) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "ndr", href: "/portal/ndr/",
+        title: kind === "reattempt" ? `Buyer tapped “Deliver again” on WhatsApp — ${r.message.toLowerCase()}.` : `Buyer tapped “Return the order” on WhatsApp — ${r.message.toLowerCase()}.` });
+    }
+    return done(r.ok ? `ok:ndr:${kind}:${r.status}` : "ignored:ndr_already_decided");
+  }
   const decision = decisionFromReply(p.replyText);
   if (!decision) return done("ignored:not_a_button");
   const c = await matchConfirmation(p.replyContextId, p.waId);
   if (!c) return done("unmatched");
   const r = await applyDecision({ confirmationId: c.id, decision, source: "buyer", replyMessageId: p.msgId });
   return done(r.ok ? `ok:${r.status}` : "ignored:already_decided");
+}
+
+/** NDR case a reply belongs to, from the replied-to message (only exact context matches — never by phone). */
+async function matchNdrCase(contextId: string): Promise<string | null> {
+  if (!contextId) return null;
+  const db = await getDb();
+  const [m] = await db.select({ key: schema.whatsappMessages.dedupeKey }).from(schema.whatsappMessages)
+    .where(and(eq(schema.whatsappMessages.providerMessageId, contextId), eq(schema.whatsappMessages.event, "ndr_confirmation")));
+  const id = m?.key.match(/^wa:ndr:([^:]+)/)?.[1];
+  return id ?? null;
+}
+
+/**
+ * NDR WhatsApp (job ndr.whatsapp): ask the buyer of a failed delivery "Deliver again" or "Return the order".
+ * One message per NDR case. The outcome is kept on the case so the client sees it on the NDR page.
+ */
+export async function sendNdrWhatsapp(caseId: string): Promise<SendOutcome> {
+  const db = await getDb();
+  const [row] = await db.select({ c: schema.ndrCases, sh: schema.shipments }).from(schema.ndrCases)
+    .innerJoin(schema.shipments, eq(schema.shipments.id, schema.ndrCases.shipmentId)).where(eq(schema.ndrCases.id, caseId));
+  if (!row || row.c.status !== "open" || row.c.kind !== "ndr") return { status: "skipped", reason: "NDR case already decided" };
+  const r = await sendEvent({
+    event: "ndr_confirmation", orgId: row.c.orgId, orderId: row.sh.orderId, shipmentId: row.sh.id, dedupeKey: `wa:ndr:${caseId}`,
+    params: { ndr_reason: (row.c.reason || "Delivery attempt failed").slice(0, 120) },
+  });
+  if (r.status === "sent" || r.status === "failed" || r.status === "skipped") {
+    if (!r.retryable) await noteNdrWhatsapp(caseId, r.status, r.reason);
+  }
+  return r;
+}
+
+/** Record what happened to the NDR WhatsApp on the case (shown to the client). */
+export async function noteNdrWhatsapp(caseId: string, state: "sent" | "failed" | "skipped", note?: string) {
+  const db = await getDb();
+  const [c] = await db.select({ p: schema.ndrCases.requestPayload }).from(schema.ndrCases).where(eq(schema.ndrCases.id, caseId));
+  if (!c) return;
+  const whatsapp = { state, ...(note ? { note: note.slice(0, 160) } : {}), updatedAt: new Date().toISOString() };
+  await db.update(schema.ndrCases).set({ requestPayload: { ...((c.p as object) ?? {}), whatsapp } }).where(eq(schema.ndrCases.id, caseId));
 }
 
 async function matchConfirmation(contextId: string, waId: string) {

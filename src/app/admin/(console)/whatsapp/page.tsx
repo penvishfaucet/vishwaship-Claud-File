@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { metaCodTemplate, retryWhatsapp, saveCodSettings, saveTemplateMapping, fillDefaultCodTemplate } from "@/server/admin/module-actions";
 import { COD_BUTTONS, COD_TEMPLATE, numbered } from "@/lib/cod-template";
+import { NDR_BUTTONS, NDR_TEMPLATE } from "@/lib/ndr-template";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -14,6 +15,7 @@ const fmt = (d: Date | null) => d?.toLocaleString("en-IN", { timeZone: "Asia/Kol
 const WA_DEFAULT_BODY: Record<string, string> = {
   cod_confirmation: "Hi {{buyer_name}}, please confirm your COD order {{order_id}} from {{merchant_name}} for {{cod_amount}}. [Confirm Order] [Cancel Order]",
   out_for_delivery: "Hi {{buyer_name}}, your order {{order_id}} from {{merchant_name}} is out for delivery with {{carrier}} (AWB {{awb}}). Track: {{tracking_link}}",
+  ndr_confirmation: "Hi {{buyer_name}}, our courier could not deliver your order {{order_id}} ({{ndr_reason}}). [Deliver again] [Return the order]",
   store_order_accepted: "Hi {{buyer_name}}, thank you! {{store_name}} has confirmed your order {{order_id}} ({{order_total}}). We will dispatch it by {{dispatch_by}}; expected delivery {{expected_delivery}}. {{payment_line}}",
   store_order_cancelled: "Hi {{buyer_name}}, sorry — {{store_name}} could not fulfil your order {{order_id}} and has cancelled it. Reason: {{reason}}. {{refund_line}}",
   store_order_dispatched: "Hi {{buyer_name}}, your order {{order_id}} from {{store_name}} is on its way with {{courier_name}} (AWB {{awb_number}}). Expected delivery {{expected_delivery}}. Track: {{tracking_link}}",
@@ -78,7 +80,7 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
       <section className="card p0 mt16">
         <h2 className="b small card-h" style={{ margin: 0 }}>Template mapping (approved templates)</h2>
         <div className="col" style={{ gap: 12, padding: 16 }}>
-          {(["out_for_delivery", "cod_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"] as const).map((ev) => {
+          {(["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"] as const).map((ev) => {
             const t = templates.find((x) => x.event === ev);
             return (
               <form key={ev} action={saveTemplateMapping} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
@@ -109,6 +111,24 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
               </div>
             )}
             <p className="tiny muted" style={{ margin: "6px 0 0" }}>{isMeta ? "Meta: one click creates the template; when Meta approves it (usually minutes), click Check Meta approval — the mapping turns Approved and sending starts." : "WATI: create the template with the named text (same variable names). AiSensy: use the numbered text. Add the two quick-reply buttons, get it approved, enter its name above (AiSensy: the API campaign name) and set Approval to Approved."} Clients choose the store name, help number, note and language on their COD Confirmation page.</p>
+          </div>
+          <div className="note small" style={{ whiteSpace: "normal" }}>
+            <b>Ready-made failed delivery (NDR) template</b> — sent when a delivery fails. Buttons “{NDR_BUTTONS.reattempt}” (re-attempt request to the courier — the buyer got no call or still wants the parcel) and “{NDR_BUTTONS.rto}” (return to origin). Category Utility.
+            {(() => { const t = templates.find((x) => x.event === "ndr_confirmation"); const lang = t?.language === "hi" ? "hi" : "en"; const n = numbered(NDR_TEMPLATE[lang]); return (
+              <div className="split mt8" style={{ gap: 12, alignItems: "start" }}>
+                <div><div className="tiny b">Named variables (Meta / WATI)</div><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{NDR_TEMPLATE[lang]}</pre></div>
+                <div><div className="tiny b">Numbered variables (AiSensy)</div><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{n.text}</pre><div className="tiny muted">{n.order.map((v, i) => `{{${i + 1}}} ${v}`).join(" · ")}</div></div>
+              </div>
+            ); })()}
+            {write && (
+              <div className="row wrap mt8" style={{ gap: 8 }}>
+                <form action={fillDefaultCodTemplate} className="row" style={{ gap: 6 }}><input type="hidden" name="event" value="ndr_confirmation" /><input type="hidden" name="language" value="en" /><button className="btn btn-sm btn-outline">Use English NDR template</button></form>
+                <form action={fillDefaultCodTemplate} className="row" style={{ gap: 6 }}><input type="hidden" name="event" value="ndr_confirmation" /><input type="hidden" name="language" value="hi" /><button className="btn btn-sm btn-outline">Use Hindi NDR template</button></form>
+                {isMeta && <form action={metaCodTemplate}><input type="hidden" name="event" value="ndr_confirmation" /><input type="hidden" name="op" value="create" /><button className="btn btn-sm btn-orange">Create NDR on Meta (send for approval)</button></form>}
+                {isMeta && <form action={metaCodTemplate}><input type="hidden" name="event" value="ndr_confirmation" /><input type="hidden" name="op" value="check" /><button className="btn btn-sm btn-navy">Check NDR approval</button></form>}
+              </div>
+            )}
+            <p className="tiny muted" style={{ margin: "6px 0 0" }}>Re-attempt goes to the courier&apos;s NDR API where one exists (Delhivery); otherwise — and for every return — it lands in Admin → NDR / RTO → push queue for the team to pass on. Uses the store name, help number and language from the client&apos;s COD Confirmation settings.</p>
           </div>
           <p className="tiny muted">Live sending only uses templates marked <b>Approved</b>. Template variables sent: buyer_name, order_id, merchant_name, cod_amount; COD also store_name, delivery_address, expected_delivery, store_note, support_phone (+ carrier, awb, tracking_link for Out for Delivery). COD templates need quick-reply buttons exactly “Confirm Order” and “Cancel Order”.</p>
         </div>

@@ -8,7 +8,7 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { decrypt, hmacSha256Hex } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
-import { codSendFailed, giveUp, runCarrierCancellation, sendCodConfirmation, sendOutForDelivery, sweepNoResponse } from "@/server/whatsapp/service";
+import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sweepNoResponse } from "@/server/whatsapp/service";
 import { type JobResult, enqueue, registerHandler } from "./runner";
 
 /**
@@ -125,6 +125,18 @@ registerHandler("whatsapp.send", async (p, attempt): Promise<JobResult> => {
   if (r.retryable) {
     if (attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
     await giveUp(key, r.reason ?? "Gave up after retries");
+  }
+  return { done: true };
+});
+
+/** ndr.whatsapp — failed delivery: ask the buyer "Deliver again" or "Return the order" on WhatsApp. */
+registerHandler("ndr.whatsapp", async (p, attempt): Promise<JobResult> => {
+  const { caseId } = p as { caseId: string };
+  const r = await sendNdrWhatsapp(caseId);
+  if (r.retryable) {
+    if (attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
+    await giveUp(`wa:ndr:${caseId}`, r.reason ?? "Gave up after retries");
+    await noteNdrWhatsapp(caseId, "failed", r.reason ?? "Gave up after retries");
   }
   return { done: true };
 });
