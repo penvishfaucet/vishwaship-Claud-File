@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
 import { formatINR } from "@/lib/money";
 import { type ChartMode, type Cell, type PriceRow, priceList } from "@/server/price-list";
@@ -37,7 +37,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     <>
       <div className="page-h">
         <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight and zone, including GST — the same prices you pay when booking.</p></div>
-        <div className="actions"><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
+        <div className="actions"><a className="btn btn-navy" href="/api/portal/rate-chart/" download title="Your rate chart as a printable PDF (B2C and B2B, every view)"><Download size={16} /> Download PDF</a><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
       </div>
       <nav className="tabs" aria-label="Shipment type">
         <Link href={href("B2C", view)} className={mode === "B2C" ? "on" : ""} aria-current={mode === "B2C" ? "page" : undefined}>B2C (single parcel)</Link>

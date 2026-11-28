@@ -118,6 +118,7 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
         <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
           <div style={{ flex: "1 1 420px", minWidth: 0 }}><CopyLink path="/franchise-rate-list/" /></div>
           <a className="btn btn-sm btn-outline" href="/franchise-rate-list/" target="_blank" rel="noreferrer">Open page</a>
+          <a className="btn btn-sm btn-outline" href="/api/franchise-rate-list/pdf/" download>Download PDF</a>
         </div>
       </section>
 
@@ -149,7 +150,7 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
                   ? <form action={linkShipora}><input type="hidden" name="id" value={l.id} /><button className={`btn btn-sm ${l.shipora ? "btn-orange" : "btn-outline"}`} title="Switch Shipora X rates on this link">{l.shipora ? "On" : "Off"}</button></form>
                   : <span className={`chip ${l.shipora ? "c-active" : "c-cancelled"}`}>{l.shipora ? "On" : "Off"}</span>}</td>
                 <td className="tiny muted">{new Date(l.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</td>
-                <td><div className="row" style={{ gap: 6 }}><a className="btn btn-sm btn-outline" href={`/franchise-rate-list/for/${l.id}/`} target="_blank" rel="noreferrer">Open</a>{canWrite && <form action={removeLink}><input type="hidden" name="id" value={l.id} /><button className="btn btn-sm btn-outline" title="Delete this link — it stops working">Delete</button></form>}</div></td>
+                <td><div className="row" style={{ gap: 6 }}><a className="btn btn-sm btn-outline" href={`/franchise-rate-list/for/${l.id}/`} target="_blank" rel="noreferrer">Open</a><a className="btn btn-sm btn-outline" href={`/api/franchise-rate-list/pdf/?link=${encodeURIComponent(l.id)}`} download title="This link's rate list as a PDF, at its margin">PDF</a>{canWrite && <form action={removeLink}><input type="hidden" name="id" value={l.id} /><button className="btn btn-sm btn-outline" title="Delete this link — it stops working">Delete</button></form>}</div></td>
               </tr>
             ))}</tbody></table></div>
         )}

@@ -201,6 +201,15 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <section className="card mb16" style={{ padding: 18 }}>
           <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
             <div>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Rate chart PDF</h2>
+              <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 680 }}>This customer’s own prices — with their margin — for B2C and B2B: Forward, RTO, Forward + RTO and Flat rate, ready to send or print. The first download can take up to a minute while live rates load.</p>
+            </div>
+            <a className="btn btn-sm btn-navy" href={`/api/admin/customers/${id}/rate-chart/`} download>Download PDF</a>
+          </div>
+        </section>
+        <section className="card mb16" style={{ padding: 18 }}>
+          <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
+            <div>
               <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Flat plan (All India) <span className={`chip ${flatOn ? "c-active" : "c-cancelled"}`} style={{ marginLeft: 6 }}>{flatOn ? "On" : "Off"}</span></h2>
               <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 680 }}>{flatOn
                 ? "B2C forward bookings are charged this customer's Flat rate for the courier and weight slab (up to 10 kg) — one price for every zone, plus COD charges. Never below the courier cost of the shipment. Heavier parcels, B2B and reverse stay zone-priced."

@@ -97,6 +97,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
         <div className="w-wrap">
           <span className="w-eyebrow">Shipping price list</span>
           <h2 className="w-h2">Zone-wise shipping rates.</h2>
+          <p style={{ margin: "0 0 18px" }}><a className="w-btn fr-btn-ghost" href={`/api/franchise-rate-list/pdf/${link ? `?link=${encodeURIComponent(link.id)}` : ""}`} download>Download rate list (PDF)</a></p>
           <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={margin} />
         </div>
       </section>
