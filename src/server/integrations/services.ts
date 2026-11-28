@@ -231,11 +231,11 @@ export function serviceInfo(adapter: string): Array<{ label: string; value: stri
   const u = appUrl();
   if (adapter === "google_oauth") return [{ label: "Authorized JavaScript origin", value: u }, { label: "Authorized redirect URI", value: `${u}/api/auth/google/callback` }];
   if (adapter === "firebase_phone") return [{ label: "Authorized domain to add in Firebase", value: new URL(u).hostname }];
-  if (adapter === "wati") return [{ label: "Webhook URL", value: `${u}/api/webhooks/wati?token=<your webhook token>` }];
-  if (adapter === "aisensy") return [{ label: "Webhook URL", value: `${u}/api/webhooks/aisensy?token=<your webhook token>` }];
-  if (adapter === "bolna") return [{ label: "Webhook URL", value: `${u}/api/webhooks/bolna?token=<your webhook token>` }];
-  if (adapter === "meta_whatsapp" || adapter === "crm_whatsapp") return [{ label: "Callback URL", value: `${u}/api/webhooks/meta-whatsapp` }, { label: "Verify token", value: "the Webhook verify token you entered below" }];
-  if (adapter === "meta_leads") return [{ label: "Webhook callback URL", value: `${u}/api/webhooks/meta-leads` }, { label: "Verify token", value: "the Webhook verify token you entered below" }];
+  if (adapter === "wati") return [{ label: "Webhook URL", value: `${u}/api/webhooks/wati/?token=<your webhook token>` }];
+  if (adapter === "aisensy") return [{ label: "Webhook URL", value: `${u}/api/webhooks/aisensy/?token=<your webhook token>` }];
+  if (adapter === "bolna") return [{ label: "Webhook URL", value: `${u}/api/webhooks/bolna/?token=<your webhook token>` }];
+  if (adapter === "meta_whatsapp" || adapter === "crm_whatsapp") return [{ label: "Callback URL", value: `${u}/api/webhooks/meta-whatsapp/` }, { label: "Verify token", value: "the Webhook verify token you entered below" }];
+  if (adapter === "meta_leads") return [{ label: "Webhook callback URL", value: `${u}/api/webhooks/meta-leads/` }, { label: "Verify token", value: "the Webhook verify token you entered below" }];
   return [];
 }
 

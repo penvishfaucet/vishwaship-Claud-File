@@ -57,7 +57,7 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
             <dt>Last send</dt><dd className="small">{fmt(acct?.lastSuccessAt ?? null)}</dd>
           </dl>
           <p className="small mt8">Webhook URL for the provider:</p>
-          <p className="small mono" style={{ wordBreak: "break-all" }}>{isMeta ? `${appUrl}/api/webhooks/meta-whatsapp` : isAisensy ? `${appUrl}/api/webhooks/aisensy?token=<webhookToken>` : `${appUrl}/api/webhooks/wati?token=<webhookToken>`}</p>
+          <p className="small mono" style={{ wordBreak: "break-all" }}>{isMeta ? `${appUrl}/api/webhooks/meta-whatsapp/` : isAisensy ? `${appUrl}/api/webhooks/aisensy/?token=<webhookToken>` : `${appUrl}/api/webhooks/wati/?token=<webhookToken>`}</p>
           <p className="tiny muted">Keys are stored encrypted and never shown again. Add, change or switch provider (WATI / AiSensy / Meta) in <Link className="link" href="/admin/services/">API Keys &amp; Services</Link>.</p>
           {unmatched > 0 && <p className="small t-debit">{unmatched} recent inbound event(s) could not be matched — see below.</p>}
         </section>

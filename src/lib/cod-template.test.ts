@@ -29,3 +29,12 @@ describe("FOD orders that also collect COD get the confirmation", () => {
     expect(codDisplay({ ...base, paymentType: "fod", codPaise: 0 }).buyer).toBe("not_applicable");
   });
 });
+
+describe("COD template for Meta", () => {
+  it("does not start or end with a variable (Meta rejects such templates)", () => {
+    for (const body of Object.values(COD_TEMPLATE)) {
+      expect(body.trim().startsWith("{{")).toBe(false);
+      expect(body.trim().endsWith("}}")).toBe(false);
+    }
+  });
+});

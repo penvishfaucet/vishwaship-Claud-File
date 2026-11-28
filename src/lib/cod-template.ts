@@ -23,6 +23,7 @@ export const COD_TEMPLATE: Record<"en" | "hi", string> = {
     "",
     "Please confirm the order and address so we can ship it. Tap Confirm Order or Cancel Order below.",
     "Help: {{support_phone}}",
+    "Thank you!",
   ].join("\n"),
   hi: [
     "नमस्ते {{buyer_name}},",
@@ -37,6 +38,7 @@ export const COD_TEMPLATE: Record<"en" | "hi", string> = {
     "",
     "कृपया ऑर्डर और पता कन्फर्म करें ताकि हम इसे भेज सकें। नीचे Confirm Order या Cancel Order दबाएँ।",
     "मदद: {{support_phone}}",
+    "धन्यवाद!",
   ].join("\n"),
 };
 
