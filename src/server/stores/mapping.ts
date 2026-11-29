@@ -171,3 +171,49 @@ export function mapCsCartOrder(o: CsCartOrder, warehouseId: string, def: Default
     },
   };
 }
+
+// ---------------- Flipkart (Seller API v3, Self Ship shipments) ----------------
+export interface FlipkartOrderItem {
+  orderId: string; orderItemId: string; quantity: number; status?: string; sku?: string; fsn?: string; title?: string;
+  paymentType?: string; priceComponents?: { sellingPrice?: number; totalPrice?: number; customerPrice?: number; shippingCharge?: number } | null;
+}
+export interface FlipkartShipment {
+  shipmentId: string; shipmentType?: string; hold?: boolean;
+  orderItems: FlipkartOrderItem[];
+  subShipments?: Array<{ packageTitle?: string; packageSku?: string }> | null;
+  deliveryAddress?: { firstName?: string; lastName?: string; addressLine1?: string; addressLine2?: string; landmark?: string; city?: string; state?: string; stateName?: string; pincode?: string; contactNumber?: string } | null;
+  buyerDetails?: { firstName?: string; lastName?: string } | null;
+}
+
+/** One Flipkart shipment = one Vishwaship order. Price is what the buyer pays (totalPrice per line). */
+export function mapFlipkartShipment(s: FlipkartShipment, warehouseId: string, def: DefaultPackage): MapResult {
+  const externalId = s.shipmentId;
+  const name = s.orderItems[0]?.orderId ?? s.shipmentId;
+  if (s.shipmentType && s.shipmentType !== "SELF") return { ok: false, externalId, name, reason: "Not a Self Ship order — Flipkart's courier picks it up", skip: true };
+  if (s.hold) return { ok: false, externalId, name, reason: "On hold at Flipkart", skip: true };
+  const items = s.orderItems.filter((i) => !i.status || !/CANCEL|RETURN/i.test(i.status));
+  if (!items.length) return { ok: false, externalId, name, reason: "All items cancelled", skip: true };
+  const a = s.deliveryAddress;
+  if (!a?.addressLine1 && !a?.pincode) return { ok: false, externalId, name, reason: "Flipkart did not share the delivery address for this shipment" };
+  const cod = items.some((i) => (i.paymentType ?? "").toUpperCase() === "COD");
+  const lines = items.map((i, n) => {
+    const total = Number(i.priceComponents?.totalPrice ?? i.priceComponents?.customerPrice ?? (i.priceComponents?.sellingPrice ?? 0) * i.quantity);
+    return { name: (i.title || s.subShipments?.[n]?.packageTitle || i.sku || i.fsn || "Item").slice(0, 120), sku: i.sku || undefined, qty: Math.max(1, i.quantity), unitPriceRupees: money(total / Math.max(1, i.quantity)) };
+  });
+  const total = money(lines.reduce((t, l) => t + l.unitPriceRupees * l.qty, 0));
+  return {
+    ok: true, externalId, name,
+    input: {
+      orderNumber: `FK-${name}`.replace(/[^\w\-/#]/g, "").slice(0, 40), mode: "B2C", direction: "forward",
+      paymentType: cod ? "cod" : "prepaid", codAmountRupees: cod ? total : 0, declaredValueRupees: Math.max(total, 1), warehouseId,
+      consignee: {
+        name: `${a?.firstName ?? s.buyerDetails?.firstName ?? ""} ${a?.lastName ?? s.buyerDetails?.lastName ?? ""}`.trim(),
+        mobile: mobile10(a?.contactNumber),
+        line1: a?.addressLine1 ?? "", line2: [a?.addressLine2, a?.landmark].filter(Boolean).join(", ") || undefined,
+        pincode: digits(a?.pincode), city: a?.city ?? "", state: a?.stateName || a?.state || "",
+      },
+      products: lines,
+      packages: pkg(def, 0),
+    },
+  };
+}
