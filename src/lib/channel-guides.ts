@@ -14,7 +14,7 @@ export type GuideStep = {
   hi: string;           // Hindi caption
 };
 export type ChannelGuide = {
-  key: "shopify" | "woocommerce" | "cscart" | "opencart" | "amazon" | "flipkart" | "meesho" | "custom";
+  key: "shopify" | "woocommerce" | "cscart" | "opencart" | "amazon" | "flipkart" | "custom";
   name: string;
   time: string;
   intro: string;
@@ -178,20 +178,6 @@ export const CHANNEL_GUIDES: ChannelGuide[] = [
         ],
       },
     ],
-  },
-  {
-    key: "meesho", name: "Meesho", time: "About 2 minutes",
-    intro: "Meesho normally ships orders with its own courier. Use this only for orders Meesho allows you to ship yourself. Meesho has no public API, so orders come in by file upload.",
-    needs: ["Meesho Supplier Panel login"],
-    methods: [{
-      name: "Upload the order sheet",
-      steps: [
-        { app: "Meesho Supplier Panel", path: ["Orders", "Pending"], title: "Open Orders and download the order sheet", click: "Download", hi: "Supplier Panel में Orders खोलें और ऑर्डर शीट डाउनलोड करें।" },
-        openChannel("Meesho"),
-        { app: V, path: ["Integrate Meesho", "Upload orders"], title: "Choose the file, Check file, then Add orders", detail: "City and state are filled from the PIN code if the sheet doesn’t have them. Orders with no phone number are shown in red to fix.", click: "Add orders", hi: "फ़ाइल चुनें, Check file और फिर Add orders दबाएँ।" },
-        { app: V, path: ["Orders", "New"], title: "Book the courier, then update courier and AWB in the Supplier Panel", click: "Ship Now", hi: "कूरियर बुक करें और Supplier Panel में कूरियर व AWB अपडेट करें।" },
-      ],
-    }],
   },
   {
     key: "custom", name: "Custom website / API", time: "Developer: about 1 hour",

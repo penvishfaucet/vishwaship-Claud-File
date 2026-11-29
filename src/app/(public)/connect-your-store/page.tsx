@@ -5,7 +5,7 @@ import { CHANNEL_GUIDES } from "@/lib/channel-guides";
 
 export const metadata = {
   title: "Connect your store — Vishwaship",
-  description: "Step-by-step guides and video walkthroughs to connect Shopify, WooCommerce, CS-Cart, OpenCart, Amazon, Flipkart and Meesho to Vishwaship yourself.",
+  description: "Step-by-step guides and video walkthroughs to connect Shopify, WooCommerce, CS-Cart, OpenCart, Amazon and Flipkart to Vishwaship yourself.",
 };
 
 /** Public, shareable how-to page: every channel's steps + video, no login needed. */

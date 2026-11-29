@@ -1,5 +1,5 @@
 /** Lightweight text wordmarks for sales channels (no third-party image files). */
-export type ChannelKey = "shopify" | "woocommerce" | "cscart" | "opencart" | "amazon" | "flipkart" | "meesho" | "custom";
+export type ChannelKey = "shopify" | "woocommerce" | "cscart" | "opencart" | "amazon" | "flipkart" | "custom";
 
 export function ChannelLogo({ k, size = "lg" }: { k: ChannelKey | string; size?: "lg" | "sm" }) {
   const big = size === "lg";
@@ -17,8 +17,6 @@ export function ChannelLogo({ k, size = "lg" }: { k: ChannelKey | string; size?:
       return <span style={{ ...base, color: "#111", display: "inline-flex", flexDirection: "column", alignItems: "center" }}>amazon<span aria-hidden style={{ display: "block", width: "70%", height: big ? 5 : 2, marginTop: big ? 4 : 2, borderRadius: "0 0 50% 50%", background: "#FF9900" }} /></span>;
     case "flipkart":
       return <span style={{ ...base, color: "#2874F0", fontStyle: "italic" }}><Badge bg="#FFE11B" color="#2874F0" big={big}>f</Badge> Flipkart</span>;
-    case "meesho":
-      return <span style={{ ...base, color: "#9F2089", fontWeight: 800, textTransform: "lowercase" }}>meesho</span>;
     default:
       return <span style={{ ...base, color: "#0B3C5D", fontSize: big ? 26 : 14 }}>{"</>"} API</span>;
   }
