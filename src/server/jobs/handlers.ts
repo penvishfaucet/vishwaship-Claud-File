@@ -235,6 +235,8 @@ export async function scheduleSweeps() {
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
   // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
+  // WhatsApp templates still in Meta's review: refresh their status (every 15 minutes)
+  if (minute % 15 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
   // Online Store weekly WhatsApp offers (daytime only, every 30 minutes)
   if (minute % 30 === 0) { try { await (await import("@/server/store/promos")).sweepStorePromos(); } catch (e) { console.error("[store promo]", (e as Error).message); } }
   // online store: expire unpaid checkouts (after re-checking Razorpay) and mirror cancelled shipping orders

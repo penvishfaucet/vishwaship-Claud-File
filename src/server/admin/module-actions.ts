@@ -157,7 +157,8 @@ export async function metaCodTemplate(fd: FormData) {
   const check = str(fd, "op") === "check";
   const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY" });
   const st = (r as { status?: string }).status?.toUpperCase();
-  const approvalState = st === "APPROVED" ? "approved" : st === "REJECTED" ? "rejected" : r.ok ? "submitted" : row!.approvalState;
+  const { stateFromMeta } = await import("@/server/whatsapp/template-sync");
+  const approvalState = (st && stateFromMeta(st)) || (r.ok ? "submitted" : row!.approvalState);
   await db.update(schema.notificationTemplates).set({ approvalState, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
   await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: event, details: { ok: r.ok, status: st ?? null } });
   redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(r.message)}`);

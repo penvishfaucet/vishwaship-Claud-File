@@ -47,6 +47,10 @@ export async function POST(req: Request) {
     results.push(`crm:${r.messages}m/${r.statuses}s`);
   }
   if (codOk) {
+    // template review results (field message_template_status_update) → Admin → WhatsApp Ops
+    const { handleTemplateStatusWebhook } = await import("@/server/whatsapp/template-sync");
+    const t = await handleTemplateStatusWebhook(body);
+    if (t) results.push(`templates:${t}`);
     // the COD / shipment flow sees only events that are not for the CRM number
     const entries = (Array.isArray(body.entry) ? body.entry : []) as Entry[];
     const rest = entries.map((e) => ({ ...e, changes: (e.changes ?? []).filter((c) => !crmPhone || c.value?.metadata?.phone_number_id !== crmPhone) })).filter((e) => e.changes.length);

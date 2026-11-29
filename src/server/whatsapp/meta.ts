@@ -74,14 +74,16 @@ export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string
   } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}` }; }
 }
 
-export async function metaTemplateStatus(ctx: ProviderContext, name: string): Promise<{ ok: boolean; status?: string; message: string }> {
+export async function metaTemplateStatus(ctx: ProviderContext, name: string): Promise<{ ok: boolean; status?: string; reason?: string; message: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };
   try {
-    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates?name=${encodeURIComponent(name)}&fields=name,status,language`, { headers: { authorization: `Bearer ${token}` }, timeoutMs: 15_000 });
-    const j = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string }>; error?: { message?: string } };
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates?name=${encodeURIComponent(name)}&fields=name,status,language,category,rejected_reason`, { headers: { authorization: `Bearer ${token}` }, timeoutMs: 15_000 });
+    const j = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string; category?: string; rejected_reason?: string }>; error?: { message?: string } };
     const t = j.data?.find((x) => x.name === name);
     if (!r.ok) return { ok: false, message: `Meta: ${j.error?.message ?? `HTTP ${r.status}`}` };
-    return t ? { ok: true, status: t.status, message: `Meta status: ${t.status}` } : { ok: false, message: "Template not found on Meta yet" };
+    if (!t) return { ok: false, message: `Template ${name} not found on Meta. Click Create on Meta to send it for approval.` };
+    const reason = t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : undefined;
+    return { ok: true, status: t.status, reason, message: `Meta status: ${t.status}${t.category ? ` (${t.category})` : ""}${reason ? ` · reason: ${reason}` : ""}${t.status === "PENDING" ? " · still in Meta's review" : ""}` };
   } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}` }; }
 }
