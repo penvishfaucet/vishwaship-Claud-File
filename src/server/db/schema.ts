@@ -232,7 +232,7 @@ export const orders = pgTable("orders", {
   id: id(),
   orgId: text("org_id").notNull().references(() => orgs.id),
   orderNumber: text("order_number").notNull(),
-  source: text("source").notNull().default("manual"), // manual | bulk | api | shopify | woocommerce | custom
+  source: text("source").notNull().default("manual"), // manual | bulk | api | shopify | woocommerce | amazon | flipkart | meesho | custom
   externalStoreId: text("external_store_id"),
   externalOrderId: text("external_order_id"),
   status: text("status").notNull().default("draft"),
@@ -627,7 +627,7 @@ export const inAppAlerts = pgTable("in_app_alerts", {
 export const storeConnections = pgTable("store_connections", {
   id: id(),
   orgId: text("org_id").notNull().references(() => orgs.id),
-  platform: text("platform").notNull(), // shopify | woocommerce
+  platform: text("platform").notNull(), // shopify | woocommerce | amazon
   storeUrl: text("store_url").notNull(), // https://shop.myshopify.com or https://store.example.com
   credentialsEnc: text("credentials_enc").notNull(), // write-only
   credentialsHint: text("credentials_hint"),
