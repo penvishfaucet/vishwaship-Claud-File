@@ -7,22 +7,22 @@ import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { requireStaff } from "@/server/auth/session";
 import { crmStaff, isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
-import { CLOSED_STATUSES, LEAD_SOURCES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, type LeadStatus, callOutcome, istShort } from "@/lib/crm";
+import { CLOSED_STATUSES, CONNECTION_LABEL, LEAD_SOURCES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, TEMPS, TEMP_LABEL, type LeadStatus, callOutcome, istShort, leadConnection, leadTemp, messageKeyFor } from "@/lib/crm";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "CRM Leads — Vishwaship Admin" };
 
 const TABS = [
-  ["due", "Aaj ke follow-ups"], ["wa", "WhatsApp replies"], ["new", "New"], ["open", "All open"], ["won", "Signed up"], ["closed", "Lost / not interested"], ["all", "All"],
+  ["fresh", "🆕 New"], ["nc", "Not connected"], ["conn", "Connected ✅"], ["due", "Aaj ke follow-ups"], ["wa", "WhatsApp replies"], ["open", "All open"], ["won", "Signed up"], ["closed", "Lost / not interested"], ["all", "All"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 /** Admin → CRM Leads: every enquiry (Meta ad forms come in automatically), worked with WhatsApp / call, notes and follow-ups. */
-export default async function CrmLeads({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; who?: string; src?: string }> }) {
+export default async function CrmLeads({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; who?: string; src?: string; t?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("crm.read");
   const manager = isManager(s);
-  const tab: Tab = TABS.some(([k]) => k === sp.tab) ? (sp.tab as Tab) : "open";
+  const tab: Tab = TABS.some(([k]) => k === sp.tab) ? (sp.tab as Tab) : "fresh";
   const q = (sp.q ?? "").trim().slice(0, 60);
   const who = manager ? (sp.who ?? "") : "me";
   const src = (LEAD_SOURCES as readonly string[]).includes(sp.src ?? "") ? sp.src! : "";
@@ -37,12 +37,20 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
   else if (who === "none") scope.push(isNull(L.assignedTo));
   else if (who) scope.push(eq(L.assignedTo, who));
   if (src) scope.push(eq(L.source, src));
+  // Hot / Potential / Cold: what staff set, else from the volume (priority)
+  const temp = (TEMPS as readonly string[]).includes(sp.t ?? "") ? sp.t! : "";
+  const tempSql = sql`coalesce(${L.temperature}, case when ${L.priority} >= 3 then 'hot' when ${L.priority} <= 0 then 'cold' else 'potential' end)`;
+  if (temp) scope.push(sql`${tempSql} = ${temp}`);
   if (q) { const like = `%${q.replace(/[%_\\]/g, "")}%`; scope.push(or(ilike(L.name, like), ilike(L.mobile, like), ilike(L.city, like), ilike(L.company, like), ilike(L.interest, like))!); }
   const open = notInArray(L.status, [...CLOSED_STATUSES]);
+  const reached = sql`(${L.connectedAt} is not null or ${L.lastWaInAt} is not null)`;
+  const touched = sql`(${L.firstMessagedAt} is not null or ${L.lastWaOutAt} is not null or ${L.callAttempts} > 0)`;
   const tabCond: Record<Tab, SQL | undefined> = {
+    fresh: and(open, sql`not ${reached}`, sql`not ${touched}`),
+    nc: and(open, sql`not ${reached}`, touched),
+    conn: and(open, reached),
     due: and(open, isNotNull(L.nextFollowUpAt), lte(L.nextFollowUpAt, endOfDay)),
     wa: gt(L.waUnread, 0),
-    new: eq(L.status, "new"),
     open,
     won: eq(L.status, "signed_up"),
     closed: inArray(L.status, ["not_interested", "lost"]),
@@ -57,7 +65,7 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
   const staff = await crmStaff();
   const names = await staffNames([...new Set(rows.map((r) => r.assignedTo).filter(Boolean) as string[])]);
   const qs = (patch: Record<string, string | undefined>) => {
-    const p = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}), ...(manager && who ? { who } : {}), ...(src ? { src } : {}) });
+    const p = new URLSearchParams({ ...(tab !== "fresh" ? { tab } : {}), ...(q ? { q } : {}), ...(manager && who ? { who } : {}), ...(src ? { src } : {}), ...(temp ? { t: temp } : {}) });
     for (const [k, v] of Object.entries(patch)) { if (v) p.set(k, v); else p.delete(k); }
     const x = p.toString();
     return `/admin/crm/${x ? `?${x}` : ""}`;
@@ -98,17 +106,19 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
 
       <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
         <nav className="seg-tabs crm-tabs" aria-label="Lead filter">
-          {TABS.map(([k, label]) => <a key={k} href={qs({ tab: k === "open" ? undefined : k })} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{label} <span className="crm-n">{counts[k]}</span></a>)}
+          {TABS.map(([k, label]) => <a key={k} href={qs({ tab: k === "fresh" ? undefined : k })} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{label} <span className="crm-n">{counts[k]}</span></a>)}
         </nav>
       </div>
       <form className="row wrap crm-filters" style={{ gap: 6, marginBottom: 12 }} action="/admin/crm/" role="search">
-        {tab !== "open" && <input type="hidden" name="tab" value={tab} />}
+        {tab !== "fresh" && <input type="hidden" name="tab" value={tab} />}
         <label className="sr-only" htmlFor="crq">Search leads</label>
         <input id="crq" name="q" defaultValue={q} className="input" placeholder="Name, mobile, city, business" style={{ minWidth: 200, flex: 1 }} />
         {manager && <><label className="sr-only" htmlFor="crw">Assigned to</label><select id="crw" name="who" className="select" defaultValue={who}>
           <option value="">Everyone</option><option value="me">Mine</option><option value="none">Unassigned</option>
           {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select></>}
+        <label className="sr-only" htmlFor="crt">Hot / Potential / Cold</label>
+        <select id="crt" name="t" className="select" defaultValue={temp}><option value="">Hot / Potential / Cold — all</option>{TEMPS.map((x) => <option key={x} value={x}>{TEMP_LABEL[x]}</option>)}</select>
         <label className="sr-only" htmlFor="crs">Source</label>
         <select id="crs" name="src" className="select" defaultValue={src}><option value="">All sources</option>{LEAD_SOURCES.map((x) => <option key={x} value={x}>{SOURCE_LABEL[x]}</option>)}</select>
         <button className="btn btn-sm btn-navy">Filter</button>
@@ -124,6 +134,8 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
                   <Link href={`/admin/crm/${l.id}/`} className="crm-name">{l.name}</Link>
                   <span className="row" style={{ gap: 4 }}>
                     {l.waUnread > 0 && <span className="crm-unread" title="New WhatsApp replies">💬 {l.waUnread}</span>}
+                    <span className={`chip ${leadTemp(l) === "hot" ? "c-failed" : leadTemp(l) === "cold" ? "c-draft" : "c-pending"}`}>{TEMP_LABEL[leadTemp(l)]}</span>
+                    <span className={`chip ${leadConnection(l) === "connected" ? "c-active" : "c-draft"}`}>{CONNECTION_LABEL[leadConnection(l)]}</span>
                     <span className={`crm-st st-${l.status}`}>{STATUS_LABEL[l.status as LeadStatus] ?? l.status}</span>
                   </span>
                 </div>
@@ -147,7 +159,8 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
                     <span className="muted"> · {l.assignedTo ? names.get(l.assignedTo) ?? "Staff" : "Unassigned"}</span>
                   </span>
                   <span className="row" style={{ gap: 6 }}>
-                    {l.mobile && <CrmQuickActions messages={messages} id={l.id} mobile={l.mobile} name={l.name} template={l.status === "new" ? (/b2b|cargo/i.test(l.campaign ?? "") ? "b2b" : "intro") : "followup"} />}
+                    {l.firstMessagedAt && <span className="tiny green">✓ Message bhej diya {istShort(l.firstMessagedAt)}</span>}
+                    {l.mobile && <CrmQuickActions messages={messages} id={l.id} mobile={l.mobile} name={l.name} template={messageKeyFor(l)} />}
                     <Link className="btn btn-sm btn-navy" href={`/admin/crm/${l.id}/`}>Open</Link>
                   </span>
                 </div>

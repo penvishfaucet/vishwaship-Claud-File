@@ -23,6 +23,8 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wa_template"), id: z.string().max(40), template: z.string().min(1).max(512), mediaUrl: str(1000) }),
   z.object({ op: z.literal("wa_text"), id: z.string().max(40), text: str(4096), mediaType: z.enum(["", "image", "video"]).optional().default(""), mediaUrl: str(1000) }),
   z.object({ op: z.literal("wa_media"), template: z.string().min(1).max(512), url: str(1000) }),
+  z.object({ op: z.literal("temp"), id: z.string().max(40), temperature: z.enum(["hot", "potential", "cold", ""]) }),
+  z.object({ op: z.literal("connected"), id: z.string().max(40), note: str(1000) }),
   z.object({ op: z.literal("auto_intro_save"), enabled: z.boolean(), template: str(512), b2bTemplate: str(512) }),
   z.object({ op: z.literal("messages_save"), messages: z.array(z.object({ key: z.string().max(40), label: z.string().trim().min(1).max(60), text: z.string().max(1000) })).max(20) }),
 ]);
@@ -130,6 +132,17 @@ export async function POST(req: Request) {
     await addActivity(lead.id, "follow_up", `${at ? `Next follow-up: ${istShort(at)}` : "Follow-up cleared"}${b.preferredTime ? ` · Best time: ${b.preferredTime}` : ""}${b.note ? ` — ${b.note}` : ""}`, s.userId, { at: at?.toISOString() ?? null });
     return NextResponse.json({ ok: true, message: at ? `Follow-up set for ${istShort(at)}` : "Follow-up cleared" });
   }
+  if (b.op === "temp") {
+    await db.update(L).set({ temperature: b.temperature || null, updatedAt: new Date() }).where(eq(L.id, lead.id));
+    await addActivity(lead.id, "note", b.temperature ? `Marked ${b.temperature.toUpperCase()}` : "Hot / Potential / Cold back to automatic", s.userId, { temperature: b.temperature || null });
+    return NextResponse.json({ ok: true, message: b.temperature ? `Marked ${b.temperature}` : "Automatic" });
+  }
+  if (b.op === "connected") {
+    // they replied on WhatsApp on the phone (not through the CRM number) or we spoke another way
+    await db.update(L).set({ connectedAt: lead.connectedAt ?? new Date(), ...(["new", "contacted"].includes(lead.status) ? { status: "follow_up" } : {}), updatedAt: new Date() }).where(eq(L.id, lead.id));
+    await addActivity(lead.id, "whatsapp", `✅ Connected — reply aaya${b.note.trim() ? `: ${b.note.trim()}` : ""}`, s.userId, { connected: true });
+    return NextResponse.json({ ok: true, message: "Marked Connected" });
+  }
   if (b.op === "log") {
     const oc = b.kind === "call" ? callOutcome(b.outcome) : undefined;
     if (b.kind === "call" && !oc) return apiError(422, "validation_error", "Pick what happened on the call");
@@ -164,6 +177,7 @@ export async function POST(req: Request) {
   // wa_open: the WhatsApp chat was opened from the CRM (the message itself is sent from the staff member's WhatsApp)
   const t = (await quickMessages()).find((x) => x.key === b.template);
   await addActivity(lead.id, "whatsapp", `💬 WhatsApp chat opened${t && t.key !== "blank" ? ` — “${t.label}” message` : ""}`, s.userId, { template: b.template });
-  if (lead.status === "new") await db.update(L).set({ status: "contacted", updatedAt: new Date() }).where(eq(L.id, lead.id));
-  return NextResponse.json({ ok: true });
+  // the lead is now "messaged": the next WhatsApp click offers the follow-up message
+  await db.update(L).set({ ...(lead.status === "new" ? { status: "contacted" } : {}), firstMessagedAt: lead.firstMessagedAt ?? new Date(), lastWaOutAt: new Date(), updatedAt: new Date() }).where(eq(L.id, lead.id));
+  return NextResponse.json({ ok: true, message: "✓ Message bhej diya" });
 }

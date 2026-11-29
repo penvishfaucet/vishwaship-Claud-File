@@ -104,7 +104,7 @@ async function recordOut(leadId: string, by: string, body: string, meta: Record<
   const db = await getDb();
   const lead = await getLead(leadId);
   await addActivity(leadId, "wa_out", body, by, meta);
-  await db.update(schema.crmLeads).set({ lastWaOutAt: new Date(), waUnread: 0, ...(lead?.status === "new" ? { status: "contacted" } : {}), updatedAt: new Date() })
+  await db.update(schema.crmLeads).set({ lastWaOutAt: new Date(), firstMessagedAt: lead?.firstMessagedAt ?? new Date(), waUnread: 0, ...(lead?.status === "new" ? { status: "contacted" } : {}), updatedAt: new Date() })
     .where(eq(schema.crmLeads.id, leadId));
 }
 

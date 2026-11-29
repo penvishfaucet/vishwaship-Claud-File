@@ -435,6 +435,13 @@
       "when": 1797100000000,
       "tag": "0061_crm_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0062_crm_temperature",
+      "breakpoints": true
     }
   ]
 }

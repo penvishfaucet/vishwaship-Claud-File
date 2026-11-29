@@ -1066,5 +1066,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797100000000,
   "hash": "c294d3dba04f228cb88e3400a44abcba366e406e59ed797b1e7420b32b7371a3"
+ },
+ {
+  "tag": "0062_crm_temperature",
+  "sql": [
+   "-- CRM (owner 2026-11-29): each lead is Hot / Potential / Cold (set by staff, else from the volume it gave), and we\n-- remember when it was first messaged, so the list can show New / Not connected / Connected.\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"temperature\" text;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"first_messaged_at\" timestamp with time zone;",
+   "\nUPDATE \"crm_leads\" l SET \"first_messaged_at\" = a.first FROM (\n  SELECT lead_id, min(created_at) AS first FROM crm_activities WHERE kind IN ('whatsapp', 'wa_out') GROUP BY lead_id\n) a WHERE a.lead_id = l.id AND l.\"first_messaged_at\" IS NULL;",
+   "\nUPDATE \"crm_leads\" SET \"priority\" = CASE\n  WHEN coalesce(\"volume\", '') ~* '1000\\+|200\\s*[-–]\\s*1000|200\\+|50 se zyada carton|10\\s*[-–]\\s*50 carton' OR (coalesce(\"volume\", '') ~* 'parcel' AND coalesce(\"volume\", '') ~* '50\\s*[-–]\\s*200') THEN 3\n  WHEN coalesce(\"volume\", '') ~* '50\\s*[-–]\\s*200|1\\s*[-–]\\s*10 carton' OR (coalesce(\"volume\", '') ~* 'parcel' AND coalesce(\"volume\", '') ~* '10\\s*[-–]\\s*50') THEN 2\n  WHEN coalesce(\"volume\", '') ~* 'just starting' THEN 0\n  ELSE 1 END;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797200000000,
+  "hash": "c1becc4676a57a2e4f2d96ce1a1e219a4e8c707f71fe21f8746dccc11eba3b79"
  }
 ];

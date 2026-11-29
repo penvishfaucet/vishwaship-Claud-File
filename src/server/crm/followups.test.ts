@@ -131,3 +131,25 @@ describe("waiting-lead email", () => {
     expect(await leads.sweepWaitingLeads(new Date("2026-12-01T16:00:00Z"))).toBe(0); // 9:30 PM IST
   });
 });
+
+describe("first message, connected, hot / potential / cold", () => {
+  it("first WhatsApp is the intro with Hi + name; after it the follow-up; labels move New → Not connected → Connected", async () => {
+    const { WA_TEMPLATES, fillTemplate, leadConnection, leadTemp, messageKeyFor } = await import("@/lib/crm");
+    const intro = WA_TEMPLATES.find((m) => m.key === "intro")!;
+    expect(fillTemplate(intro.text, "Ravi Kumar").startsWith("Hi Ravi! 👋\nVishwaShip se contact karne ke liye thank you so much")).toBe(true);
+    const { id } = await leads.createLead({ name: "Meera", mobile: "9811111120", volume: "0 - 50 orders" }, null);
+    let l = (await leads.getLead(id))!;
+    expect([leadConnection(l), messageKeyFor(l), leadTemp(l)]).toEqual(["new", "intro", "potential"]);
+    expect((await post({ op: "wa_open", id, template: "intro" })).j.message).toMatch(/Message bhej diya/);
+    l = (await leads.getLead(id))!;
+    expect([leadConnection(l), messageKeyFor(l)]).toEqual(["not_connected", "followup"]);
+    expect(l.firstMessagedAt).toBeTruthy();
+    await post({ op: "connected", id, note: "rates maange" });
+    l = (await leads.getLead(id))!;
+    expect(leadConnection(l)).toBe("connected");
+    await post({ op: "temp", id, temperature: "hot" });
+    expect(leadTemp((await leads.getLead(id))!)).toBe("hot");
+    await post({ op: "temp", id, temperature: "" });
+    expect(leadTemp((await leads.getLead(id))!)).toBe("potential");
+  });
+});

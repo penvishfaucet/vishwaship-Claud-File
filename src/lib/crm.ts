@@ -52,7 +52,7 @@ export const telLink = (mobile: string) => { const m = normMobile(mobile); retur
 
 /** Ready WhatsApp messages; {name} becomes the lead's first name. */
 export const WA_TEMPLATES: Array<{ key: string; label: string; text: string }> = [
-  { key: "intro", label: "Pehla message (seller)", text: "Namaste {name} ji 🙏\nMain Vishwaship se baat kar raha hoon. Aapne hamare ad par details bheji thi — dhanyavaad!\nVishwaship pe: ₹28 se shipping*, WhatsApp COD confirmation (fake orders band), NDR calling aur COD D+5.\nAap mahine me kitne orders bhejte ho, aur abhi kaunsa courier use karte ho?" },
+  { key: "intro", label: "Pehla message", text: "Hi {name}! 👋\nVishwaShip se contact karne ke liye thank you so much 🚚\nHum poore India mein fast aur affordable courier service dete hain.\n\nBest rates share karne ke liye bas ye batayein:\n\n1️⃣ Aapke parcel ka weight 10 kg se kam hai ya 10 kg se zyada?\n2️⃣ Aapka pickup pincode kya hai?\n3️⃣ Aap daily kitne parcels ship karte hain?\n\nDetails milte hi hum aapko jaldi se best rates bhej denge! 😊" },
   { key: "b2b", label: "B2B cargo", text: "Namaste {name} ji 🙏\nVishwaship se — aapne B2B cargo ke liye enquiry ki thi. Cargo ₹8/kg se* shuru hota hai, poore India me, godown se pickup.\nPickup PIN code, approx weight aur delivery city bata dijiye, main aapko exact rate bhejta hoon." },
   { key: "signup", label: "Signup link", text: "{name} ji, free account yahan 2 minute me ban jayega 👉 https://vishwaship.in/signup/\nKoi dikkat aaye to isi number pe message kar dijiye, hum help karenge." },
   { key: "followup", label: "Follow-up", text: "Namaste {name} ji, Vishwaship se follow-up 🙏 Aapse shipping ke baare me baat hui thi — kya aaj 5 minute baat ho sakti hai? Aapke liye sahi time bata dijiye." },
@@ -111,3 +111,25 @@ export function waited(since: Date, now = new Date()) {
 /** Editable quick WhatsApp messages (Admin → CRM → Messages); the built-in ones are the default. */
 export type QuickMessage = { key: string; label: string; text: string };
 export const QUICK_MESSAGES_SETTING = "crm_quick_messages";
+
+/** Hot / Potential / Cold: what staff set, else from the volume the lead gave. */
+export const TEMPS = ["hot", "potential", "cold"] as const;
+export type Temp = (typeof TEMPS)[number];
+export const TEMP_LABEL: Record<Temp, string> = { hot: "Hot 🔥", potential: "Potential", cold: "Cold ❄️" };
+export const autoTemp = (priority: number): Temp => (priority >= 3 ? "hot" : priority <= 0 ? "cold" : "potential");
+export const leadTemp = (l: { temperature?: string | null; priority?: number | null }): Temp =>
+  (TEMPS as readonly string[]).includes(l.temperature ?? "") ? (l.temperature as Temp) : autoTemp(l.priority ?? 1);
+
+/**
+ * New = nobody has messaged or called yet · Not connected = we messaged / called but have not spoken or got a reply ·
+ * Connected = we spoke on a call, or they replied on WhatsApp.
+ */
+export type Connection = "new" | "not_connected" | "connected";
+export const CONNECTION_LABEL: Record<Connection, string> = { new: "New", not_connected: "Not connected", connected: "Connected ✅" };
+export function leadConnection(l: { connectedAt?: Date | null; lastWaInAt?: Date | null; firstMessagedAt?: Date | null; lastWaOutAt?: Date | null; callAttempts?: number }): Connection {
+  if (l.connectedAt || l.lastWaInAt) return "connected";
+  if (l.firstMessagedAt || l.lastWaOutAt || (l.callAttempts ?? 0) > 0) return "not_connected";
+  return "new";
+}
+/** The ready message for the WhatsApp button: the first message for a lead never messaged, else the follow-up. */
+export const messageKeyFor = (l: { firstMessagedAt?: Date | null; lastWaOutAt?: Date | null }) => (l.firstMessagedAt || l.lastWaOutAt ? "followup" : "intro");

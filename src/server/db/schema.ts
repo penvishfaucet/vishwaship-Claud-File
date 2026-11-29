@@ -2093,6 +2093,10 @@ export const crmLeads = pgTable("crm_leads", {
   connectedAt: ts("connected_at"),
   /** 3 hot · 2 warm · 1 normal · 0 cold — from the volume they gave (lib/crm leadPriority). */
   priority: integer("priority").notNull().default(1),
+  /** hot | potential | cold as set by staff; null = from priority (migration 0062). */
+  temperature: text("temperature"),
+  /** First WhatsApp to this lead (CRM button or Cloud API). */
+  firstMessagedAt: ts("first_messaged_at"),
   orgId: text("org_id"), // the customer account once they sign up
   createdBy: text("created_by"),
   createdAt: created(),

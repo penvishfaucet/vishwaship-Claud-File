@@ -5,7 +5,7 @@ import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { requireStaff } from "@/server/auth/session";
 import { isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
-import { CLOSED_STATUSES, CONNECTED_OUTCOMES, istShort, leadPriority, waited } from "@/lib/crm";
+import { CLOSED_STATUSES, CONNECTED_OUTCOMES, istShort, leadConnection, leadPriority, leadTemp, messageKeyFor, waited } from "@/lib/crm";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Aaj ka kaam — CRM — Vishwaship Admin" };
@@ -63,6 +63,7 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
     priority: pri(l), attempts: l.callAttempts, spoken: !!l.connectedAt, lastNote: l.lastNote, waiting: waited(l.createdAt, now),
     due: l.nextFollowUpAt ? istShort(l.nextFollowUpAt) : null, overdue: !!l.nextFollowUpAt && l.nextFollowUpAt <= now, waUnread: l.waUnread,
     preferredTime: l.preferredTime, owner: manager && !mineOnly ? (l.assignedTo ? names.get(l.assignedTo) ?? "Staff" : "Unassigned") : null,
+    temp: leadTemp({ temperature: l.temperature, priority: pri(l) }), connection: leadConnection(l), messagedAt: l.firstMessagedAt ? istShort(l.firstMessagedAt) : null, messageKey: messageKeyFor(l),
   });
   const section = (title: string, hint: string, rows: Lead[], tone?: string) => rows.length > 0 && (
     <section className="mb16" aria-label={title}>

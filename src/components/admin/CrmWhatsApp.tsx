@@ -20,8 +20,8 @@ export function CrmQuickActions({ id, mobile, name, template = "intro", messages
 }
 
 /** Lead page: pick a ready message (editable), then open the chat in WhatsApp — phone app or WhatsApp Web / Desktop. */
-export function CrmWhatsAppComposer({ id, mobile, name, b2b, messages = WA_TEMPLATES }: { id: string; mobile: string; name: string; b2b?: boolean; messages?: QuickMessage[] }) {
-  const first = (messages.find((x) => x.key === (b2b ? "b2b" : "intro")) ?? messages[0]).key;
+export function CrmWhatsAppComposer({ id, mobile, name, b2b, messages = WA_TEMPLATES, firstKey }: { id: string; mobile: string; name: string; b2b?: boolean; messages?: QuickMessage[]; firstKey?: string }) {
+  const first = (messages.find((x) => x.key === (firstKey ?? (b2b ? "b2b" : "intro"))) ?? messages[0]).key;
   const [key, setKey] = useState(first);
   const [text, setText] = useState(fillTemplate(messages.find((x) => x.key === first)!.text, name));
   const router = useRouter();

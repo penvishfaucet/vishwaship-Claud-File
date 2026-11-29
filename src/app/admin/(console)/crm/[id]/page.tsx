@@ -7,7 +7,7 @@ import { CrmDeleteLead } from "@/components/admin/CrmDeleteLead";
 import { requireStaff } from "@/server/auth/session";
 import { canSee, crmStaff, getLead, isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
-import { ACTIVITY_LABEL, CALL_OUTCOMES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, type LeadStatus, callOutcome, istInput, istShort } from "@/lib/crm";
+import { ACTIVITY_LABEL, CALL_OUTCOMES, CONNECTION_LABEL, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, TEMP_LABEL, type LeadStatus, callOutcome, istInput, istShort, leadConnection, leadTemp, messageKeyFor } from "@/lib/crm";
 import { CrmWaChat, type ChatMsg, type TemplateOpt } from "@/components/admin/CrmWaChat";
 import { type CrmWaMedia, MEDIA_SETTING, WA_WINDOW_MS, approvedTemplates, crmWaConfig, markSeen, windowOpen } from "@/server/crm/whatsapp";
 import { getSetting } from "@/server/quotes/service";
@@ -49,7 +49,8 @@ export default async function CrmLead({ params }: { params: Promise<{ id: string
     <>
       <p className="small"><Link className="link" href="/admin/crm/">← CRM Leads</Link></p>
       <div className="page-h crm-head"><div>
-        <h1>{l.name} <span className={`crm-st st-${l.status}`}>{STATUS_LABEL[l.status as LeadStatus] ?? l.status}</span></h1>
+        <h1>{l.name} <span className={`crm-st st-${l.status}`}>{STATUS_LABEL[l.status as LeadStatus] ?? l.status}</span> <span className="chip c-pending">{TEMP_LABEL[leadTemp(l)]}</span> <span className={`chip ${leadConnection(l) === "connected" ? "c-active" : "c-draft"}`}>{CONNECTION_LABEL[leadConnection(l)]}</span></h1>
+        {l.firstMessagedAt && <p className="tiny green" style={{ margin: "2px 0 0" }}>✓ Pehla message bhej diya {istShort(l.firstMessagedAt)} — ab follow-up message jayega</p>}
         <p className="small muted" style={{ margin: "4px 0 0" }}>
           {SOURCE_LABEL[l.source] ?? l.source}{l.campaign ? ` · ${l.campaign}` : ""}{l.adName ? ` · ad ${l.adName}` : ""} · added {istShort(l.createdAt)} · {l.assignedTo ? `Owner: ${names.get(l.assignedTo) ?? "Staff"}` : "Unassigned"}
           {l.orgId && <> · <Link className="link" href={`/admin/customers/${l.orgId}/`}>Customer account →</Link></>}
@@ -64,7 +65,7 @@ export default async function CrmLead({ params }: { params: Promise<{ id: string
               : wa ? <CrmWaChat id={l.id} mobile={l.mobile} name={l.name} chat={chat} templates={templates} templatesError={tl && !tl.ok ? tl.message : undefined}
                   windowOpen={windowOpen(l.lastWaInAt)} windowEndsAt={l.lastWaInAt ? new Date(l.lastWaInAt.getTime() + WA_WINDOW_MS).toISOString() : null} firstTemplate={firstTemplate} />
               : <>
-                  <CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={b2b} messages={messages} />
+                  <CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={b2b} messages={messages} firstKey={messageKeyFor(l)} />
                   {manager && <p className="tiny muted" style={{ margin: "8px 0 0" }}>To send the intro with photo / video in one click and see replies here, connect <Link className="link" href="/admin/services/">WhatsApp for CRM Leads</Link> in API Keys &amp; Services.</p>}
                 </>}
           </section>
