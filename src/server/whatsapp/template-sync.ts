@@ -6,7 +6,7 @@ import { getDb, schema } from "@/server/db/client";
  * Keep Admin → WhatsApp Ops in step with Meta's template review (owner 2026-11-30: COD / NDR stayed "pending" in the
  * panel because the status only changed when someone clicked Check). Two ways in:
  *  - Meta's webhook field message_template_status_update (instant, when subscribed in the Meta app), and
- *  - a sweep every 15 minutes that asks Meta about every template still "submitted".
+ *  - a sweep every 30 minutes that reads the whole template list in one call (Meta limits calls per account).
  * APPROVED → approved (sending starts); REJECTED / PAUSED / DISABLED → rejected (nothing is sent with it).
  */
 export function stateFromMeta(status: string | undefined): "approved" | "rejected" | "submitted" | null {
@@ -39,7 +39,7 @@ export async function handleTemplateStatusWebhook(body: Record<string, unknown>)
   return n;
 }
 
-/** Every 15 minutes: ask Meta about each template still waiting for review. */
+/** Every 30 minutes: one call for the whole list, then update every template still waiting for review. */
 export async function syncSubmittedTemplates() {
   const { whatsappAccount } = await import("@/server/whatsapp/service");
   const acct = await whatsappAccount();
@@ -49,17 +49,19 @@ export async function syncSubmittedTemplates() {
     .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), inArray(schema.notificationTemplates.approvalState, ["submitted"]))).limit(40);
   if (!waiting.length) return 0;
   const { providerContext } = await import("@/server/providers/registry");
-  const { metaPaused, metaTemplateStatus } = await import("@/server/whatsapp/meta");
+  const { metaPaused, metaTemplateList } = await import("@/server/whatsapp/meta");
   if (metaPaused()) return 0;
   const ctx = await providerContext(acct);
+  // one call for the whole list (Meta's per-account limit is tight)
+  const list = await metaTemplateList(ctx);
+  if (!list.ok) return 0;
   let changed = 0;
   for (const w of waiting) {
     if (!w.name) continue;
-    const r = await metaTemplateStatus(ctx, w.name);
-    if (metaPaused()) break;
-    if (r.ok && stateFromMeta(r.status) !== "submitted") changed += await applyTemplateStatus(w.name, r.status);
+    const t = list.templates.get(w.name);
+    if (t && stateFromMeta(t.status) !== "submitted") changed += await applyTemplateStatus(w.name, t.status);
     // not on this WhatsApp account (e.g. it went to the test account): back to draft so Create on Meta sends it here
-    if (!r.ok && /not found on Meta/.test(r.message)) {
+    if (!t) {
       await db.update(schema.notificationTemplates).set({ approvalState: "draft", updatedAt: new Date() })
         .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.providerTemplateName, w.name)));
       changed++;

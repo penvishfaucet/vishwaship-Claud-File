@@ -105,6 +105,29 @@ export async function metaSubscribeApp(ctx: ProviderContext): Promise<{ ok: bool
   } catch (e) { return { ok: false, message: `Webhooks not connected: ${(e as Error).message}` }; }
 }
 
+/**
+ * All templates of the WhatsApp account in ONE call (name → status). Meta limits calls per account hard (#80008),
+ * so the background check reads the list once instead of asking template by template.
+ */
+export async function metaTemplateList(ctx: ProviderContext): Promise<{ ok: boolean; message: string; templates: Map<string, { status: string; reason?: string }> }> {
+  const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
+  const templates = new Map<string, { status: string; reason?: string }>();
+  if (!waba || !token) return { ok: false, message: "WhatsApp Business Account ID missing", templates };
+  if (metaPaused()) return { ok: false, message: PAUSED_MSG, templates };
+  try {
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates?fields=name,status,rejected_reason&limit=250`, { headers: { authorization: `Bearer ${token}` }, timeoutMs: 20_000 });
+    const j = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string; rejected_reason?: string }>; error?: { message?: string; code?: number } };
+    if (noteThrottle(j)) return { ok: false, message: PAUSED_MSG, templates };
+    if (!r.ok) return { ok: false, message: `Meta: ${j.error?.message ?? `HTTP ${r.status}`}`, templates };
+    for (const t of j.data ?? []) {
+      // one name can have several languages: an approved one wins
+      const cur = templates.get(t.name);
+      if (!cur || t.status === "APPROVED") templates.set(t.name, { status: t.status, reason: t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : undefined });
+    }
+    return { ok: true, message: `${templates.size} templates`, templates };
+  } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}`, templates }; }
+}
+
 export async function metaTemplateStatus(ctx: ProviderContext, name: string): Promise<{ ok: boolean; status?: string; reason?: string; message: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };

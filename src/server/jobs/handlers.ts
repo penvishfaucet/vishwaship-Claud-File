@@ -235,8 +235,8 @@ export async function scheduleSweeps() {
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
   // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
-  // WhatsApp templates still in Meta's review: refresh their status (every 15 minutes)
-  if (minute % 15 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
+  // WhatsApp templates still in Meta's review: refresh their status (every 30 minutes, one call for the whole list)
+  if (minute % 30 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
   if (minute % 360 === 41) { try { await (await import("@/server/franchise/marketing")).syncMetaAdSpend(); } catch (e) { console.error("[franchise ads]", (e as Error).message); } }
