@@ -14,7 +14,7 @@ export default async function FranchiseReferral() {
         <div className="row wrap" style={{ gap: 8 }}>
           <input id="ref" className="input mono" readOnly value={link} style={{ flex: "1 1 260px", width: "auto" }} />
           <CopyButton text={link} />
-          <a className="btn btn-outline" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+          <a className="btn btn-outline" href={`https://api.whatsapp.com/send/?text=${encodeURIComponent(msg)}&app_absent=0`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
         </div>
         <p className="small" style={{ margin: 0 }}>Referral code: <b className="mono">{f.code}</b> (for the Vishwaship Android app sign-up)</p>
       </div>

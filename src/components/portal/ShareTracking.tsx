@@ -10,7 +10,7 @@ export function ShareTracking({ url, orderNumber, business, buyerMobile }: { url
   const [copied, setCopied] = useState(false);
   const text = `Hi! Your order ${orderNumber} from ${business} has been shipped. Track it here: ${url}`;
   const digits = (buyerMobile ?? "").replace(/\D/g, "").slice(-10);
-  const wa = `https://wa.me/${digits.length === 10 ? `91${digits}` : ""}?text=${encodeURIComponent(text)}`;
+  const wa = `https://api.whatsapp.com/send/?${digits.length === 10 ? `phone=91${digits}&` : ""}text=${encodeURIComponent(text)}&type=phone_number&app_absent=0`;
   const [canShare, setCanShare] = useState(false);
   useEffect(() => setCanShare(typeof navigator.share === "function"), []);
   const copy = () => navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => undefined);

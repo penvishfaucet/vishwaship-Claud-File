@@ -42,11 +42,22 @@ export function normMobile(raw: string): string {
   return /^[6-9]\d{9}$/.test(m) ? m : d;
 }
 
-/** wa.me link: opens a chat with this number in the WhatsApp installed on the phone / laptop (WhatsApp Web or Desktop). */
+/**
+ * WhatsApp chat link with the message typed in: opens the WhatsApp on this phone / laptop (app, Web or Desktop).
+ * Not wa.me: its redirect turns every emoji (👋 🚚 1️⃣) into "�" (checked 2026-11-29); api.whatsapp.com keeps them.
+ */
+export function waSendLink(phone: string | null, text = "") {
+  const q = new URLSearchParams();
+  if (phone) q.set("phone", phone);
+  if (text) q.set("text", text);
+  q.set("type", "phone_number");
+  q.set("app_absent", "0");
+  return `https://api.whatsapp.com/send/?${q.toString().replace(/\+/g, "%20")}`;
+}
 export function waLink(mobile: string, text = "") {
   const m = normMobile(mobile);
   const num = /^[6-9]\d{9}$/.test(m) ? `91${m}` : m;
-  return `https://wa.me/${num}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+  return waSendLink(num, text);
 }
 export const telLink = (mobile: string) => { const m = normMobile(mobile); return `tel:${/^[6-9]\d{9}$/.test(m) ? `+91${m}` : m}`; };
 

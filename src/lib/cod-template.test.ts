@@ -43,7 +43,7 @@ describe("buyerChatLink", () => {
   const v = { buyerName: "Ravi Kumar", storeName: "My Store", orderId: "VS1001", codAmount: "₹1,499" };
   it("opens a chat with the buyer's Indian mobile and a typed note", () => {
     const l = buyerChatLink("+91 98765-43210", v)!;
-    expect(l.startsWith("https://wa.me/919876543210?text=")).toBe(true);
+    expect(l.startsWith("https://api.whatsapp.com/send/?phone=919876543210&text=")).toBe(true);
     const text = decodeURIComponent(l.split("text=")[1]);
     expect(text).toContain("Hello Ravi,");
     expect(text).toContain("VS1001");

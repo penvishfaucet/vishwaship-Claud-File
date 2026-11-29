@@ -28,7 +28,9 @@ describe("CRM Leads", () => {
   it("helpers: mobile, WhatsApp link, IST times", () => {
     expect(normMobile("+91 98765-43210")).toBe("9876543210");
     expect(normMobile("09876543210")).toBe("9876543210");
-    expect(waLink("+91 98765 43210", "Hi Ram")).toBe("https://wa.me/919876543210?text=Hi%20Ram");
+    expect(waLink("+91 98765 43210", "Hi Ram")).toBe("https://api.whatsapp.com/send/?phone=919876543210&text=Hi%20Ram&type=phone_number&app_absent=0");
+    // emojis survive (wa.me turned them into "�")
+    expect(decodeURIComponent(new URL(waLink("9876543210", "Hi! 👋 Ravi 1️⃣ 🚚")).searchParams.get("text")!)).toBe("Hi! 👋 Ravi 1️⃣ 🚚");
     expect(fillTemplate("Namaste {name} ji", "Ramesh Kumar")).toBe("Namaste Ramesh ji");
     const d = fromIstInput("2026-11-28T19:30")!;
     expect(d.toISOString()).toBe("2026-11-28T14:00:00.000Z");

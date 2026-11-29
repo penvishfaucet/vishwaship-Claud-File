@@ -63,7 +63,8 @@ export function buyerChatLink(mobile: string | undefined | null, v: { buyerName?
   const text = v.language === "hi"
     ? `नमस्ते${name ? ` ${name}` : ""}, ${v.storeName} से आपका COD ऑर्डर ${v.orderId} (राशि ${v.codAmount}) भेजने के लिए तैयार है। कृपया ऑर्डर और पता कन्फर्म करें — कन्फर्म करने के लिए YES, कैंसिल करने के लिए NO लिखें।`
     : `Hello${name ? ` ${name}` : ""}, your COD order ${v.orderId} (${v.codAmount}) from ${v.storeName} is ready to ship. Please confirm the order and delivery address — reply YES to confirm or NO to cancel.`;
-  return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
+  // not wa.me: its redirect breaks emoji / Hindi text (api.whatsapp.com keeps it)
+  return `https://api.whatsapp.com/send/?phone=91${digits}&text=${encodeURIComponent(text)}&type=phone_number&app_absent=0`;
 }
 
 /** Sample values for previews. */
