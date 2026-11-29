@@ -19,7 +19,7 @@ const DEP_CHIP: Record<string, string> = { held: "c-active", not_required: "c-dr
 export default async function AdminFranchises({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const staff = await requireStaff("customers.read");
-  const tab = ["area", "terms", "payouts", "map"].includes(sp.tab ?? "") ? sp.tab! : "list";
+  const tab = ["area", "terms", "payouts", "map", "moves"].includes(sp.tab ?? "") ? sp.tab! : "list";
   const head = (
     <div className="page-h">
       <div><h1>Franchises</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Franchise partners, their exclusive areas, security deposits and agreements. Every change is in the audit log.</p></div>
@@ -30,6 +30,7 @@ export default async function AdminFranchises({ searchParams }: { searchParams: 
     <nav className="tabs mb12" aria-label="Franchises">
       <a className={tab === "list" ? "on" : ""} href="/admin/franchises/">All franchises</a>
       <a className={tab === "map" ? "on" : ""} href="/admin/franchises/?tab=map">India map</a>
+      <a className={tab === "moves" ? "on" : ""} href="/admin/franchises/?tab=moves">Customer moves</a>
       <a className={tab === "area" ? "on" : ""} href="/admin/franchises/?tab=area">Check an area</a>
       <a className={tab === "payouts" ? "on" : ""} href="/admin/franchises/?tab=payouts">Commission payouts</a>
       {can(staff.role, "shipments.cost.read") && <a href="/admin/franchises/report/">Business report (P&amp;L)</a>}
@@ -39,6 +40,54 @@ export default async function AdminFranchises({ searchParams }: { searchParams: 
   const notes = <>{sp.ok && <p className="note small mb12">{sp.ok}</p>}{sp.err && <p className="err-box small mb12" role="alert">{sp.err}</p>}</>;
 
   if (tab === "map") return <>{head}{tabs}{notes}<IndiaMap selected={sp.state} /></>;
+
+  if (tab === "moves") {
+    const { transfersList } = await import("@/server/franchise/transfers");
+    const { decideFranchiseTransfer, moveCustomerNow } = await import("@/server/admin/franchise-actions");
+    const [moves, frs] = await Promise.all([transfersList(), listFranchises()]);
+    const fname = new Map(frs.map((r) => [r.f.id, `${r.f.businessName} (${r.f.code})`]));
+    const who = (id: string | null) => (id ? fname.get(id) ?? id : "Vishwaship direct");
+    const write = can(staff.role, "customers.write");
+    return (
+      <>{head}{tabs}{notes}
+        <p className="small muted mb12">Only future bookings move with a customer. Past shipments, commission, invoices and disputes stay with whoever owned the customer when they were booked. The old franchise&apos;s customer price is removed; the new franchise&apos;s default (or Vishwaship standard) applies.</p>
+        <div className="card p0 mb12"><div className="card-h"><b>Requests and moves</b></div>
+          {moves.length === 0 ? <p className="small muted" style={{ padding: 16, margin: 0 }}>No requests yet.</p> : (
+            <div className="tbl-wrap"><table className="tbl">
+              <thead><tr><th>Customer</th><th>From → To</th><th>Why</th><th>Status</th><th></th></tr></thead>
+              <tbody>{moves.map(({ t, business }) => (
+                <tr key={t.id}>
+                  <td className="small"><a href={`/admin/customers/${t.orgId}/`}>{business}</a><div className="tiny muted">{day(t.createdAt)} · asked by {t.requestedKind === "franchise" ? "franchise" : "Vishwaship"}</div></td>
+                  <td className="small">{who(t.fromFranchiseId)} → <b>{who(t.toFranchiseId)}</b></td>
+                  <td className="small" style={{ maxWidth: 280 }}>{t.reason}{t.decisionNote && <div className="tiny muted">Note: {t.decisionNote}</div>}</td>
+                  <td><span className={`chip ${t.status === "approved" ? "c-active" : t.status === "pending" ? "c-draft" : "c-failed"}`}>{t.status}</span></td>
+                  <td>{write && t.status === "pending" && (
+                    <form action={decideFranchiseTransfer} className="row wrap" style={{ gap: 6 }}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <input name="note" className="input" placeholder="Note (optional)" maxLength={300} style={{ width: 160 }} aria-label="Decision note" />
+                      <button name="decision" value="approve" className="btn btn-sm btn-orange">Approve</button>
+                      <button name="decision" value="reject" className="btn btn-sm btn-ghost">Reject</button>
+                    </form>
+                  )}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+        </div>
+        {write && (
+          <form action={moveCustomerNow} className="card" style={{ padding: 16, display: "grid", gap: 8, maxWidth: 640 }}>
+            <h3 style={{ fontSize: 14, margin: 0 }}>Move a customer now</h3>
+            <div className="row wrap" style={{ gap: 10 }}>
+              <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor="mw">Customer email or mobile</label><input id="mw" name="who" className="input" required /></div>
+              <div className="field" style={{ flex: "1 1 160px" }}><label htmlFor="mt">To franchise code, or “direct”</label><input id="mt" name="to" className="input mono" placeholder="VSF-0001 / direct" required /></div>
+            </div>
+            <div className="field"><label htmlFor="mr">Reason</label><input id="mr" name="reason" className="input" maxLength={500} required /></div>
+            <div><button className="btn btn-sm btn-orange">Move</button></div>
+          </form>
+        )}
+      </>
+    );
+  }
 
   if (tab === "payouts") {
     const finance = can(staff.role, "finance.adjust");

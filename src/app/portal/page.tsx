@@ -20,6 +20,7 @@ import { BUCKETS, type BucketKey, bucketCounts, dashRange, isBucket } from "@/se
 import { portalContext } from "@/server/portal/context";
 import { OfferStrip } from "@/components/site/OfferStrip";
 import { FreeTrialBanner } from "@/components/portal/FreeTrialBanner";
+import { PartnerCard } from "@/components/portal/PartnerCard";
 import { DEFAULTS } from "@/lib/site-content";
 import { getSiteContent } from "@/server/site/content";
 import { listOrders } from "@/server/portal/queries";
@@ -109,6 +110,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="dash-desk">
         {announcement && <p className="note small mb12">{announcement}</p>}
         <FreeTrialBanner orgId={ctx.org.id} />
+        <PartnerCard orgId={ctx.org.id} />
         <div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div>
         {kycNote}
         {codNote}

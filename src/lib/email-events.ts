@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update";
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert";
 
 export type EmailEventDef = {
   key: EmailEventKey; label: string; audience: "signup" | "shipment";
@@ -123,6 +123,17 @@ Team Vishwaship`,
 {{message}}
 
 Your dashboard, orders, labels, refunds, RTO, COD, inventory and reports keep working either way. Renewing reopens the same store, products and design.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "franchise_alert", label: "Franchise: alert to the franchise owner", audience: "signup",
+    placeholders: ["franchise_name", "title", "link"],
+    subject: "{{title}}",
+    body: `Hello {{franchise_name}},
+
+{{title}}
+
+Open your franchise dashboard: {{link}}
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
@@ -26,20 +26,24 @@ import { FranchiseError, getFranchise, type Franchise } from "./service";
  */
 export type BillingModel = "vishwaship" | "franchise";
 
-/** Shipments of this org booked at/after this time are billed by the franchise (null = Vishwaship bills the org). */
-export function franchiseBillingStart(f: Pick<Franchise, "billingModel" | "billingFrom" | "status"> | null | undefined, org: { franchiseLinkedAt: Date | null; createdAt: Date }) {
-  if (!f || f.billingModel !== "franchise" || !f.billingFrom) return null;
-  const linked = org.franchiseLinkedAt ?? org.createdAt;
-  return linked > f.billingFrom ? linked : f.billingFrom;
+/**
+ * From when this franchise bills its own customers (null = Vishwaship bills them). Which shipments are the franchise's
+ * is fixed at booking (shipments.franchise_id), so a customer who moves keeps old shipments with the old owner.
+ */
+export function franchiseBillingStart(f: Pick<Franchise, "billingModel" | "billingFrom" | "status"> | null | undefined) {
+  return f && f.billingModel === "franchise" && f.billingFrom ? f.billingFrom : null;
 }
 
-/** For one customer org: its franchise (when on the franchise model) and from when the franchise bills it. */
-export async function orgBilling(orgId: string) {
+/** Is this shipment billed by its franchise (and which one)? */
+export async function shipmentBiller(ships: Array<{ franchiseId: string | null; createdAt: Date }>) {
+  const ids = [...new Set(ships.map((s) => s.franchiseId).filter((x): x is string => !!x))];
   const db = await getDb();
-  const [r] = await db.select({ o: schema.orgs, f: schema.franchises }).from(schema.orgs).leftJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId)).where(eq(schema.orgs.id, orgId));
-  if (!r) return { franchise: null, start: null };
-  const start = franchiseBillingStart(r.f, r.o);
-  return { franchise: start ? r.f! : null, start };
+  const frs = ids.length ? await db.select().from(schema.franchises).where(inArray(schema.franchises.id, ids)) : [];
+  return (s: { franchiseId: string | null; createdAt: Date }) => {
+    const f = frs.find((x) => x.id === s.franchiseId);
+    const start = franchiseBillingStart(f);
+    return f && start && s.createdAt >= start ? f.id : null;
+  };
 }
 
 // ---------------- admin: switch the model ----------------
@@ -133,11 +137,13 @@ export async function issueCustomerInvoices(actor: { userId: string; kind: "staf
   const { getSetting } = await import("@/server/quotes/service");
   const { collectInvoiceLines } = await import("@/server/gst/invoicing");
   const bps = (await getSetting<number>("gst_bps", 1800)).value;
-  const orgs = await db.select().from(schema.orgs).where(eq(schema.orgs.franchiseId, f.id));
+  // every customer with a shipment this franchise owns (also customers who have since moved away)
+  const orgIds = (await db.selectDistinct({ id: schema.shipments.orgId }).from(schema.shipments).where(and(eq(schema.shipments.franchiseId, f.id), lte(schema.shipments.createdAt, to)))).map((r) => r.id);
+  const orgs = orgIds.length ? await db.select().from(schema.orgs).where(inArray(schema.orgs.id, orgIds)) : [];
   const sup = supplierOf(f);
   let made = 0;
   for (const o of orgs) {
-    const { lines } = await collectInvoiceLines(o.id, from, to, bps, "franchise");
+    const { lines } = await collectInvoiceLines(o.id, from, to, bps, "franchise", f.id);
     if (!lines.length) continue;
     const docDate = new Date();
     const snap = snapshotFrom(sup, o, lines, docDate);
@@ -167,9 +173,9 @@ export async function franchisePurchaseLines(f: Franchise, from: Date, to: Date,
   const lines: DocLine[] = [];
   const ships = await db.select({ s: schema.shipments, q: schema.quotes.priced, o: schema.orgs }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId)).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
-    .where(and(eq(schema.orgs.franchiseId, f.id), eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)));
+    .where(and(eq(schema.shipments.franchiseId, f.id), eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)));
   for (const { s, q, o } of ships) {
-    const start = franchiseBillingStart(f, o);
+    const start = franchiseBillingStart(f);
     if (!start || s.createdAt < start) continue;
     const key = `fbuy:${s.id}`;
     if (done.has(key)) continue;
@@ -180,9 +186,9 @@ export async function franchisePurchaseLines(f: Franchise, from: Date, to: Date,
   }
   const rto = await db.select({ r: schema.rtoCharges, s: schema.shipments, o: schema.orgs }).from(schema.rtoCharges)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.rtoCharges.shipmentId)).innerJoin(schema.orgs, eq(schema.orgs.id, schema.rtoCharges.orgId))
-    .where(and(eq(schema.orgs.franchiseId, f.id), gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)));
+    .where(and(eq(schema.shipments.franchiseId, f.id), gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)));
   for (const { r, s, o } of rto) {
-    const start = franchiseBillingStart(f, o);
+    const start = franchiseBillingStart(f);
     const key = `frto:${r.id}`;
     if (!start || s.createdAt < start || r.chargedPaise <= 0 || done.has(key)) continue;
     const gst = r.gstPaise != null && r.finalPaise === r.chargedPaise ? r.gstPaise : fromInclusive(r.chargedPaise, bps).gstPaise;
@@ -225,9 +231,9 @@ export async function issueFranchisePurchaseInvoices(actor: string, period: stri
 export async function franchiseNotes(a: { orgId: string; shipmentId: string; kind: "credit_note" | "debit_note"; totalPaise: number; reason: string; refType: string; refId: string; actor?: string | null }) {
   const db = await getDb();
   const [s] = await db.select({ s: schema.shipments, o: schema.orgs }).from(schema.shipments).innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId)).where(eq(schema.shipments.id, a.shipmentId));
-  if (!s?.o.franchiseId) return false;
-  const f = await getFranchise(s.o.franchiseId);
-  const start = franchiseBillingStart(f, s.o);
+  if (!s?.s.franchiseId) return false;
+  const f = await getFranchise(s.s.franchiseId);
+  const start = franchiseBillingStart(f);
   if (!f || !start || s.s.createdAt < start || !f.invoicePrefix) return false;
   const { getSetting } = await import("@/server/quotes/service");
   const { nextDocNumber } = await import("@/server/billing");

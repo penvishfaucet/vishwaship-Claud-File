@@ -302,6 +302,8 @@ export const shipments = pgTable("shipments", {
   labelStatus: text("label_status").notNull().default("not_generated"),
   status: text("status").notNull().default("booked"), // normalized tracking status
   quoteId: text("quote_id").notNull(),
+  /** Franchise the customer belonged to when this was booked (set by a DB trigger on insert, migration 0060). */
+  franchiseId: text("franchise_id"),
   sellPaise: paise("sell_paise").notNull(),
   costPaise: paise("cost_paise").notNull(),
   /** Carrier-confirmed pre-tax charge (when the carrier reports it) and the check against the quoted cost: ok / higher / resolved. */
@@ -1921,6 +1923,11 @@ export const franchises = pgTable("franchises", {
   legalName: text("legal_name"),
   /** Short series prefix for the franchise's own invoice numbers (e.g. NGP1 → NGP1/2627/0001). */
   invoicePrefix: text("invoice_prefix"),
+  /** Branding shown to the franchise's own customers: { name, logo (data URL), phone, email, whatsapp, show } (migration 0060). */
+  branding: jsonb("branding"),
+  /** Meta Ads account (act_…) whose daily spend per campaign is pulled into the franchise's campaign spend. */
+  metaAdAccountId: text("meta_ad_account_id"),
+  metaAdsSyncedAt: ts("meta_ads_synced_at"),
   metaPageId: text("meta_page_id"),
   metaTokenEnc: text("meta_token_enc"),
   metaPageName: text("meta_page_name"),
@@ -2169,3 +2176,46 @@ export const franchiseLeads = pgTable("franchise_leads", {
   uniqueIndex("franchise_leads_meta").on(t.metaLeadId).where(sql`meta_lead_id is not null`),
   index("franchise_leads_fr_status").on(t.franchiseId, t.status),
 ]);
+
+/** Ownership history: which franchise had a customer, from when to when. source: referral | admin | transfer | campaign. */
+export const franchiseOrgLinks = pgTable("franchise_org_links", {
+  id: id(),
+  orgId: text("org_id").notNull(),
+  franchiseId: text("franchise_id").notNull(),
+  fromAt: ts("from_at").notNull(),
+  toAt: ts("to_at"),
+  source: text("source").notNull(),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [index("franchise_org_links_org").on(t.orgId)]);
+
+/**
+ * Moving a customer between franchises (or between a franchise and Vishwaship direct). A franchise can only ask;
+ * Admin approves or rejects. from/to null = Vishwaship direct. status: pending | approved | rejected | cancelled.
+ */
+export const franchiseTransfers = pgTable("franchise_transfers", {
+  id: id(),
+  orgId: text("org_id").notNull(),
+  fromFranchiseId: text("from_franchise_id"),
+  toFranchiseId: text("to_franchise_id"),
+  reason: text("reason").notNull().default(""),
+  status: text("status").notNull().default("pending"),
+  requestedBy: text("requested_by"),
+  requestedKind: text("requested_kind").notNull(),
+  decidedBy: text("decided_by"),
+  decidedAt: ts("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("franchise_transfers_pending").on(t.orgId).where(sql`status = 'pending'`)]);
+
+/** Franchise in-app notifications (also emailed to the owner); one per franchise + dedupe key. */
+export const franchiseAlerts = pgTable("franchise_alerts", {
+  id: id(),
+  franchiseId: text("franchise_id").notNull(),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  href: text("href"),
+  dedupeKey: text("dedupe_key").notNull(),
+  readAt: ts("read_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("franchise_alerts_dedupe").on(t.franchiseId, t.dedupeKey)]);

@@ -44,25 +44,25 @@ export async function shipmentPnl(opts: { range: PnlRange; franchiseId?: string;
   const db = await getDb();
   const scope = opts.franchiseId ? "franchise" : opts.scope ?? "all";
   const rows = await db.select({
-    shipmentId: schema.shipments.id, orgId: schema.shipments.orgId, business: schema.orgs.businessName, franchiseId: schema.orgs.franchiseId,
+    shipmentId: schema.shipments.id, orgId: schema.shipments.orgId, business: schema.orgs.businessName, franchiseId: schema.shipments.franchiseId,
     orderNumber: schema.orders.orderNumber, awb: schema.shipments.awb, carrierName: schema.shipments.carrierName, status: schema.shipments.status,
     createdAt: schema.shipments.createdAt, deliveredAt: schema.shipments.deliveredAt, costPaise: schema.shipments.costPaise, carrierChargePaise: schema.shipments.carrierChargePaise,
-    priced: schema.quotes.priced, baseBps: schema.franchises.baseMarkupBps, linkedAt: schema.orgs.franchiseLinkedAt, orgCreatedAt: schema.orgs.createdAt,
+    priced: schema.quotes.priced, baseBps: schema.franchises.baseMarkupBps,
   }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
     .innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
-    .leftJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
+    .leftJoin(schema.franchises, eq(schema.franchises.id, schema.shipments.franchiseId))
     .where(and(
       eq(schema.shipments.bookingStatus, "confirmed"), ne(schema.shipments.status, "cancelled"),
       opts.range ? gte(schema.shipments.createdAt, opts.range.from) : undefined, opts.range ? lte(schema.shipments.createdAt, opts.range.to) : undefined,
-      opts.franchiseId ? eq(schema.orgs.franchiseId, opts.franchiseId) : scope === "franchise" ? sql`${schema.orgs.franchiseId} is not null` : scope === "direct" ? isNull(schema.orgs.franchiseId) : undefined,
+      opts.franchiseId ? eq(schema.shipments.franchiseId, opts.franchiseId) : scope === "franchise" ? sql`${schema.shipments.franchiseId} is not null` : scope === "direct" ? isNull(schema.shipments.franchiseId) : undefined,
       opts.orgId ? eq(schema.shipments.orgId, opts.orgId) : undefined,
     ))
     .orderBy(desc(schema.shipments.createdAt)).limit(Math.min(opts.limit ?? 5000, 20000));
   return rows.map((r) => {
-    // a shipment booked before the customer joined the franchise stays Vishwaship's alone (ownership at booking time)
-    const fr = r.franchiseId && r.createdAt >= (r.linkedAt ?? r.orgCreatedAt) ? r.franchiseId : null;
+    // ownership at booking time (stamped on the shipment): a customer who moved keeps its old shipments with the old owner
+    const fr = r.franchiseId;
     const split = splitShipment(r.priced as Priced, r, fr ? r.baseBps : null);
     return {
       shipmentId: r.shipmentId, orgId: r.orgId, business: r.business, franchiseId: fr, orderNumber: r.orderNumber, awb: r.awb, carrierName: r.carrierName,
@@ -143,6 +143,8 @@ export async function addExpense(actorUserId: string, franchiseId: string, input
   if (e.campaignId) {
     const [c] = await db.select({ id: schema.franchiseCampaigns.id }).from(schema.franchiseCampaigns).where(and(eq(schema.franchiseCampaigns.id, e.campaignId), eq(schema.franchiseCampaigns.franchiseId, franchiseId)));
     if (!c) throw new Error("Campaign not found");
+    // spend synced from Meta for this campaign: adding it by hand too would count it twice
+    if (e.category === "ads" && (await (await import("./marketing")).campaignHasMetaSpend(e.campaignId))) throw new Error("Campaign not found or its spend already comes from Meta Ads (do not add it by hand)");
   }
   const id = newId("fex");
   await db.insert(schema.franchiseExpenses).values({ id, franchiseId, campaignId: e.campaignId, category: e.category, spentOn: new Date(`${e.spentOn}T12:00:00+05:30`), amountPaise: Math.round(e.amountRupees * 100), note: e.note, source: "manual", createdBy: actorUserId });
@@ -154,7 +156,7 @@ export async function addExpense(actorUserId: string, franchiseId: string, input
 export async function deleteExpense(actorUserId: string, franchiseId: string, id: string) {
   const db = await getDb();
   const r = await db.update(schema.franchiseExpenses).set({ deletedAt: new Date() })
-    .where(and(eq(schema.franchiseExpenses.id, id), eq(schema.franchiseExpenses.franchiseId, franchiseId), isNull(schema.franchiseExpenses.deletedAt))).returning({ id: schema.franchiseExpenses.id });
+    .where(and(eq(schema.franchiseExpenses.id, id), eq(schema.franchiseExpenses.franchiseId, franchiseId), eq(schema.franchiseExpenses.source, "manual"), isNull(schema.franchiseExpenses.deletedAt))).returning({ id: schema.franchiseExpenses.id });
   if (r.length) await audit({ actorUserId, actorKind: "franchise", action: "franchise.expense_delete", targetType: "franchise", targetId: franchiseId, details: { id } });
   return r.length > 0;
 }

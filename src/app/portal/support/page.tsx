@@ -1,4 +1,5 @@
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
+import { PartnerCard } from "@/components/portal/PartnerCard";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, notInArray, or, type SQL } from "drizzle-orm";
 import { ChevronLeft, MessageSquarePlus } from "lucide-react";
@@ -34,6 +35,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="tk-page">
+      <PartnerCard orgId={ctx.org.id} />
       <header className="tk-top">
         <Link href="/portal/" className="tk-back" aria-label="Back to dashboard"><ChevronLeft size={24} aria-hidden /></Link>
         <h1>Tickets</h1>

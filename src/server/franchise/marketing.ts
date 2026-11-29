@@ -293,3 +293,74 @@ export async function networkMarketing(range: PnlRange) {
   for (const f of frs) out.set(f.id, (await funnel(f.id, range)).all);
   return out;
 }
+
+// ---------------- Meta Ads spend (the franchise's own ad account) ----------------
+/**
+ * Connect the franchise's Meta ad account (act_…). Uses the same encrypted token as the lead form (it needs the
+ * ads_read permission too). Spend is read per campaign per day and lands in the franchise's expenses (source "meta",
+ * category ads), matched to a franchise campaign of the same name — so cost per lead / shipping customer is automatic.
+ */
+export async function connectMetaAds(ctx: FrContext, adAccountIn: string) {
+  if (!ctx.owner) throw new FranchiseError("Only the franchise owner can connect the ad account");
+  if (!ctx.franchise.metaTokenEnc) throw new FranchiseError("Connect your Facebook Page first (the same token is used)");
+  const id = adAccountIn.trim().replace(/^act_/, "");
+  if (!/^\d{5,25}$/.test(id)) throw new FranchiseError("Enter the numeric ad account ID (Ads Manager → account ID)");
+  let name = "", currency = "";
+  try {
+    const j = await graph<{ name?: string; currency?: string }>(`act_${id}?fields=name,currency`, decrypt(ctx.franchise.metaTokenEnc));
+    name = j.name ?? id; currency = j.currency ?? "";
+  } catch (e) { throw new FranchiseError(`Could not read this ad account. Give the token the ads_read permission. ${(e as Error).message}`); }
+  if (currency && currency !== "INR") throw new FranchiseError(`This ad account is in ${currency}. Only INR ad accounts can be added.`);
+  const db = await getDb();
+  await db.update(schema.franchises).set({ metaAdAccountId: id, metaAdsSyncedAt: null, updatedAt: new Date() }).where(eq(schema.franchises.id, ctx.franchise.id));
+  await audit({ actorUserId: ctx.franchise.userId, actorKind: "franchise", action: "franchise.meta_ads_connect", targetType: "franchise", targetId: ctx.franchise.id, details: { adAccount: id, name } });
+  return name;
+}
+
+/** Does this campaign already get its spend from Meta (then hand-entered ad spend for it would count twice)? */
+export async function campaignHasMetaSpend(campaignId: string) {
+  const db = await getDb();
+  const [r] = await db.select({ id: schema.franchiseExpenses.id }).from(schema.franchiseExpenses)
+    .where(and(eq(schema.franchiseExpenses.campaignId, campaignId), eq(schema.franchiseExpenses.source, "meta"), isNull(schema.franchiseExpenses.deletedAt))).limit(1);
+  return !!r;
+}
+
+/**
+ * Every 6 hours: the last 7 days (first run: 30) of spend per campaign per day for each connected ad account.
+ * The synced days are replaced (Meta finalises spend a day or two later), so a day is never counted twice.
+ */
+export async function syncMetaAdSpend(now = new Date()) {
+  const db = await getDb();
+  const frs = await db.select().from(schema.franchises).where(and(eq(schema.franchises.status, "active"), sql`${schema.franchises.metaAdAccountId} is not null`, sql`${schema.franchises.metaTokenEnc} is not null`));
+  const day = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  let rows = 0;
+  for (const f of frs) {
+    try {
+      const since = day(new Date(now.getTime() - (f.metaAdsSyncedAt ? 7 : 30) * 86400_000)), until = day(now);
+      const token = decrypt(f.metaTokenEnc!);
+      const camps = await campaignsOf(f.id, true);
+      const range = encodeURIComponent(JSON.stringify({ since, until }));
+      type Row = { campaign_name?: string; spend?: string; date_start?: string };
+      let page = await graph<{ data: Row[]; paging?: { next?: string } }>(`act_${f.metaAdAccountId}/insights?level=campaign&fields=campaign_name,spend&time_increment=1&time_range=${range}&limit=500`, token);
+      const got: Row[] = [];
+      for (let i = 0; i < 20; i++) { got.push(...(page.data ?? [])); if (!page.paging?.next) break; page = await graph<typeof page>(page.paging.next, token); }
+      await db.transaction(async (tx) => {
+        // replace the synced window
+        await tx.delete(schema.franchiseExpenses).where(and(eq(schema.franchiseExpenses.franchiseId, f.id), eq(schema.franchiseExpenses.source, "meta"),
+          gte(schema.franchiseExpenses.spentOn, new Date(`${since}T00:00:00+05:30`)), lte(schema.franchiseExpenses.spentOn, new Date(`${until}T23:59:59+05:30`))));
+        for (const r of got) {
+          const paise = Math.round(Number(r.spend ?? 0) * 100);
+          if (!(paise > 0) || !r.date_start) continue;
+          const camp = camps.find((c) => r.campaign_name && c.name.toLowerCase() === r.campaign_name.toLowerCase());
+          await tx.insert(schema.franchiseExpenses).values({ id: newId("fex"), franchiseId: f.id, category: "ads", spentOn: new Date(`${r.date_start}T12:00:00+05:30`), amountPaise: paise,
+            note: `Meta: ${(r.campaign_name ?? "").slice(0, 150)}`, source: "meta", campaignId: camp?.id ?? null, createdBy: null });
+          rows++;
+        }
+      });
+      await db.update(schema.franchises).set({ metaAdsSyncedAt: now, metaError: null }).where(eq(schema.franchises.id, f.id));
+    } catch (e) {
+      await db.update(schema.franchises).set({ metaError: `Ads: ${(e as Error).message}`.slice(0, 300) }).where(eq(schema.franchises.id, f.id));
+    }
+  }
+  return rows;
+}

@@ -89,6 +89,14 @@ async function writeOverride(db: Db, orgId: string, bps: number | null, actorUse
   return id;
 }
 
+/** Remove the customer's own price (it leaves a franchise): back to Vishwaship's standard until a new default applies. */
+export async function resetCustomerPrice(orgId: string, actorUserId: string) {
+  const db = await getDb();
+  if (!(await activeOverride(db, orgId))) return;
+  await writeOverride(db, orgId, null, actorUserId);
+  await audit({ actorUserId, actorKind: "system", orgId, action: "franchise.customer_price_reset", details: {} });
+}
+
 /** Vishwaship's standard customer markup (what a customer without its own rate pays on most services). */
 export async function standardBps() {
   const db = await getDb();
@@ -154,7 +162,7 @@ export async function accrueCommissions(franchiseId?: string) {
     billingModel: schema.franchises.billingModel, billingFrom: schema.franchises.billingFrom, fstatus: schema.franchises.status,
   }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
-    .innerJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
+    .innerJoin(schema.franchises, eq(schema.franchises.id, schema.shipments.franchiseId))
     .leftJoin(schema.franchiseCommissions, and(eq(schema.franchiseCommissions.shipmentId, schema.shipments.id), eq(schema.franchiseCommissions.kind, "markup")))
     .where(and(
       franchiseId ? eq(schema.franchises.id, franchiseId) : undefined,
@@ -166,7 +174,6 @@ export async function accrueCommissions(franchiseId?: string) {
       sql`coalesce(${schema.shipments.deliveredAt}, ${schema.shipments.lastEventAt}) is not null`,
       isNull(schema.franchiseCommissions.id),
       sql`${schema.shipments.createdAt} >= ${schema.franchises.commissionFrom}`,
-      sql`${schema.shipments.createdAt} >= coalesce(${schema.orgs.franchiseLinkedAt}, ${schema.orgs.createdAt})`,
     )).limit(2000);
   const incentives = await accrueIncentives(franchiseId);
   if (!rows.length) return incentives;
@@ -179,7 +186,7 @@ export async function accrueCommissions(franchiseId?: string) {
     const q = quotes.find((x) => x.id === r.quoteId)?.priced as { eligibleCostPreTax?: number; markup?: { bps?: number } } | undefined;
     const eligible = Number(q?.eligibleCostPreTax ?? NaN), customerBps = Number(q?.markup?.bps ?? NaN);
     if (!Number.isSafeInteger(eligible) || !Number.isSafeInteger(customerBps)) continue;
-    const start = franchiseBillingStart({ billingModel: r.billingModel, billingFrom: r.billingFrom, status: r.fstatus }, { franchiseLinkedAt: r.linkedAt, createdAt: r.orgCreatedAt });
+    const start = franchiseBillingStart({ billingModel: r.billingModel, billingFrom: r.billingFrom, status: r.fstatus });
     const franchiseBilled = !!start && r.createdAt >= start;
     // Vishwaship billed the customer: commission on delivered shipments only, never negative (as before)
     if (!franchiseBilled && r.status !== "delivered") continue;
@@ -211,7 +218,7 @@ async function accrueIncentives(franchiseId?: string) {
     shipmentId: schema.shipments.id, orgId: schema.shipments.orgId, deliveredAt: schema.shipments.deliveredAt, franchiseId: schema.franchises.id, amount: schema.franchises.incentivePerShipmentPaise,
   }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
-    .innerJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
+    .innerJoin(schema.franchises, eq(schema.franchises.id, schema.shipments.franchiseId))
     .leftJoin(schema.franchiseCommissions, and(eq(schema.franchiseCommissions.shipmentId, schema.shipments.id), eq(schema.franchiseCommissions.kind, "incentive")))
     .where(and(
       franchiseId ? eq(schema.franchises.id, franchiseId) : undefined,
@@ -220,7 +227,6 @@ async function accrueIncentives(franchiseId?: string) {
       eq(schema.shipments.status, "delivered"), sql`${schema.shipments.bookingStatus} <> 'cancelled'`, sql`${schema.shipments.deliveredAt} is not null`,
       isNull(schema.franchiseCommissions.id),
       sql`${schema.shipments.createdAt} >= ${schema.franchises.incentiveFrom}`,
-      sql`${schema.shipments.createdAt} >= coalesce(${schema.orgs.franchiseLinkedAt}, ${schema.orgs.createdAt})`,
     )).limit(2000);
   let n = 0;
   for (const r of rows) {

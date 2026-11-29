@@ -3,7 +3,7 @@ import { CopyButton } from "@/components/franchise/FranchiseShell";
 import { rupeesText } from "@/lib/franchise";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
 import {
-  addCampaignAction, addCampaignSpendAction, addLeadAction, archiveCampaignAction, connectMetaAction, disconnectMetaAction, updateLeadAction,
+  addCampaignAction, addCampaignSpendAction, addLeadAction, archiveCampaignAction, connectMetaAction, connectMetaAdsAction, disconnectMetaAction, updateLeadAction,
 } from "@/server/franchise/franchise-actions";
 import { CHANNELS, LEAD_STATUS, campaignLink, campaignsOf, costPer, funnel, leadsOf, type FunnelRow } from "@/server/franchise/marketing";
 import { referralLink, siteBase } from "@/server/franchise/referral";
@@ -178,6 +178,15 @@ export default async function FranchiseMarketing({ searchParams }: { searchParam
                 {f.metaError && <><dt>Problem</dt><dd className="red">{f.metaError}</dd></>}
               </dl>
               <p className="small muted">Leads from every lead form on this Page come into <a href="/franchise/marketing/?tab=leads">Leads</a> by themselves. Name a campaign here exactly like the Meta campaign to count its leads there.</p>
+              <h3 style={{ fontSize: 14, margin: "14px 0 6px" }}>Ad spend from Meta Ads</h3>
+              {f.metaAdAccountId ? <p className="small">Ad account <b className="mono">act_{f.metaAdAccountId}</b> · spend per campaign per day is read every 6 hours{f.metaAdsSyncedAt ? ` (last: ${f.metaAdsSyncedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })})` : ""}. Name your campaigns here exactly like in Meta to match them; unmatched spend still counts as ad spend.</p>
+                : owner ? (
+                  <form action={connectMetaAdsAction} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
+                    <div className="field"><label htmlFor="aa">Ad account ID</label><input id="aa" name="adAccount" className="input mono" maxLength={30} placeholder="act_1234567890" required /></div>
+                    <button className="btn btn-sm btn-outline">Connect ad account</button>
+                  </form>
+                ) : <p className="small muted">Ask your franchise owner to connect the ad account.</p>}
+              <p className="tiny muted">The token needs the <b>ads_read</b> permission too. Spend from Meta is never added by hand as well (that would count it twice).</p>
               {owner && <form action={disconnectMetaAction}><button className="btn btn-sm btn-ghost">Disconnect</button></form>}
             </>
           ) : owner ? (

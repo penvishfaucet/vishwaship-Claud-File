@@ -15,6 +15,7 @@ export const FR_PERMS = {
   "referral.share": "See and share the referral link",
   "marketing.manage": "Marketing: campaigns, tracked links, leads and the funnel",
   "billing.manage": "Billing: make invoices to customers, see Vishwaship's invoices",
+  "branding.edit": "Show its own name, logo and contact to its customers (owner only)",
 } as const;
 export type FrPerm = keyof typeof FR_PERMS;
 export const ALL_FR_PERMS = Object.keys(FR_PERMS) as FrPerm[];
@@ -54,6 +55,7 @@ export const PAGE_PERM: Record<string, FrPerm | "owner" | null> = {
   "/franchise/marketing/": "marketing.manage",
   "/franchise/billing/": "billing.manage",
   "/franchise/team/": "owner",
+  "/franchise/brand/": "owner",
   "/franchise/agreement/": "owner",
 };
 export const canSee = (href: string, perms: ReadonlySet<string>, owner: boolean) => {

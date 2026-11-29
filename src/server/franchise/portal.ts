@@ -109,6 +109,7 @@ export async function linkCustomer(actor: string, franchiseId: string, identifie
   const db = await getDb();
   const res = await db.update(schema.orgs).set({ franchiseId: f.id, franchiseLinkedAt: new Date(), franchiseLinkSource: "admin" }).where(and(eq(schema.orgs.id, o.id), isNull(schema.orgs.franchiseId))).returning({ id: schema.orgs.id });
   if (!res.length) throw new FranchiseError("This customer was just linked to another franchise");
+  await (await import("./transfers")).openLink(db, o.id, f.id, "admin", actor);
   await applyDefaultPrice(o.id, f.id);
   await audit({ actorUserId: actor, actorKind: "staff", orgId: o.id, action: "franchise.customer_linked", targetType: "franchise", targetId: f.id, details: { business: o.businessName } });
   return o.businessName;
@@ -119,6 +120,8 @@ export async function unlinkCustomer(actor: string, franchiseId: string, orgId: 
   const res = await db.update(schema.orgs).set({ franchiseId: null, franchiseLinkedAt: null, franchiseLinkSource: null })
     .where(and(eq(schema.orgs.id, orgId), eq(schema.orgs.franchiseId, franchiseId))).returning({ name: schema.orgs.businessName });
   if (!res.length) throw new FranchiseError("This customer is not with this franchise");
+  await (await import("./transfers")).closeLink(db, orgId);
+  await (await import("./commission")).resetCustomerPrice(orgId, actor);
   await audit({ actorUserId: actor, actorKind: "staff", orgId, action: "franchise.customer_unlinked", targetType: "franchise", targetId: franchiseId, details: { business: res[0].name } });
 }
 

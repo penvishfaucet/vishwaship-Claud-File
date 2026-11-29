@@ -1029,5 +1029,29 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796900000000,
   "hash": "70c6f639d4eebc38da110f3a73818a7c75cd55e846ac6b1af8fbcc1ab588006a"
+ },
+ {
+  "tag": "0060_franchise_ownership",
+  "sql": [
+   "-- Franchise ownership at booking time (owner 2026-11-29): every shipment remembers the franchise its customer belonged\n-- to when it was booked, so after a customer moves (Admin-approved transfer) old shipments, commission, invoices and\n-- disputes stay with the old franchise and only new bookings go to the new one. A trigger sets it on every insert\n-- (all booking paths). franchise_org_links keeps the ownership history; franchise_transfers the requests and approvals.\nALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"franchise_id\" text;",
+   "\nCREATE INDEX IF NOT EXISTS \"shipments_franchise\" ON \"shipments\" USING btree (\"franchise_id\",\"created_at\");",
+   "\nUPDATE \"shipments\" s SET \"franchise_id\" = o.\"franchise_id\" FROM \"orgs\" o\n  WHERE o.\"id\" = s.\"org_id\" AND o.\"franchise_id\" IS NOT NULL AND s.\"franchise_id\" IS NULL\n  AND s.\"created_at\" >= coalesce(o.\"franchise_linked_at\", o.\"created_at\");",
+   "\nCREATE OR REPLACE FUNCTION shipments_set_franchise() RETURNS trigger AS $$\nBEGIN\n  IF NEW.franchise_id IS NULL THEN\n    SELECT franchise_id INTO NEW.franchise_id FROM orgs WHERE id = NEW.org_id;\n  END IF;\n  RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql;",
+   "\nDROP TRIGGER IF EXISTS shipments_franchise_on_insert ON \"shipments\";",
+   "\nCREATE TRIGGER shipments_franchise_on_insert BEFORE INSERT ON \"shipments\" FOR EACH ROW EXECUTE FUNCTION shipments_set_franchise();",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_org_links\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"franchise_id\" text NOT NULL,\n\t\"from_at\" timestamp with time zone NOT NULL,\n\t\"to_at\" timestamp with time zone,\n\t\"source\" text NOT NULL,\n\t\"created_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE INDEX IF NOT EXISTS \"franchise_org_links_org\" ON \"franchise_org_links\" USING btree (\"org_id\");",
+   "\nINSERT INTO \"franchise_org_links\" (\"id\", \"org_id\", \"franchise_id\", \"from_at\", \"source\")\n  SELECT 'fol_' || o.\"id\", o.\"id\", o.\"franchise_id\", coalesce(o.\"franchise_linked_at\", o.\"created_at\"), coalesce(o.\"franchise_link_source\", 'admin')\n  FROM \"orgs\" o WHERE o.\"franchise_id\" IS NOT NULL ON CONFLICT DO NOTHING;",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_transfers\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"from_franchise_id\" text,\n\t\"to_franchise_id\" text,\n\t\"reason\" text DEFAULT '' NOT NULL,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"requested_by\" text,\n\t\"requested_kind\" text NOT NULL,\n\t\"decided_by\" text,\n\t\"decided_at\" timestamp with time zone,\n\t\"decision_note\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_transfers_pending\" ON \"franchise_transfers\" USING btree (\"org_id\") WHERE \"status\" = 'pending';\n",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_alerts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"franchise_id\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"href\" text,\n\t\"dedupe_key\" text NOT NULL,\n\t\"read_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_alerts_dedupe\" ON \"franchise_alerts\" USING btree (\"franchise_id\",\"dedupe_key\");",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"branding\" jsonb;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_ad_account_id\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_ads_synced_at\" timestamp with time zone;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797000000000,
+  "hash": "8adcbc5f6cda70239af18e8cd0267ced7ec5dc0762ff6657834b00b5994fe321"
  }
 ];

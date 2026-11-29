@@ -4,10 +4,14 @@ import { franchiseShipments, franchiseSummary } from "@/server/franchise/portal"
 import { referralLink, siteBase } from "@/server/franchise/referral";
 import { requireFranchise } from "@/server/franchise/session";
 import { ShipmentTable } from "./parts";
+import { ALERT_LABEL, alertsOf, type AlertKind } from "@/server/franchise/alerts";
+import { markAlertsReadAction } from "@/server/franchise/franchise-actions";
 
 export default async function FranchiseHome({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
   const { franchise: f, perms } = await requireFranchise();
   const sp = await searchParams;
+  const alerts = await alertsOf(f.id, 8);
+  const unread = alerts.filter((a) => !a.readAt).length;
   const [sum, ships, base] = await Promise.all([franchiseSummary(f.id), franchiseShipments(f.id, { limit: 8 }), siteBase()]);
   const link = referralLink(base, f.code);
   const month = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" });
@@ -22,6 +26,14 @@ export default async function FranchiseHome({ searchParams }: { searchParams: Pr
     <>
       <div className="page-h"><div><h1>Dashboard</h1><p className="small muted" style={{ margin: "4px 0 0" }}>{f.businessName} · {f.code}</p></div></div>
       {sp.err === "access" && <p className="err-box small mb12" role="alert">You do not have access to that page. Ask your franchise owner.</p>}
+      {alerts.length > 0 && (
+        <div className="card p0 mb12">
+          <div className="card-h row between"><b>Updates{unread ? ` (${unread} new)` : ""}</b>{unread > 0 && <form action={markAlertsReadAction}><button className="btn btn-sm btn-ghost">Mark all read</button></form>}</div>
+          <ul className="small" style={{ margin: 0, padding: "8px 16px 12px", listStyle: "none" }}>{alerts.map((a) => (
+            <li key={a.id} style={{ padding: "4px 0", fontWeight: a.readAt ? 400 : 600 }}><span className="chip c-draft" style={{ marginRight: 6 }}>{ALERT_LABEL[a.kind as AlertKind] ?? a.kind}</span>{a.href ? <a href={a.href}>{a.title}</a> : a.title} <span className="tiny muted">{a.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></li>
+          ))}</ul>
+        </div>
+      )}
       <div className="grid3 mb12" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         {tiles.map(([k, v, sub]) => (
           <div key={k} className="card" style={{ padding: 14 }}>

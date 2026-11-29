@@ -355,6 +355,9 @@ export async function setStatus(actor: string, franchiseId: string, next: Franch
       await db.update(schema.franchiseAreas).set({ releasedAt: new Date(), releasedBy: actor }).where(and(eq(schema.franchiseAreas.franchiseId, f.id), isNull(schema.franchiseAreas.releasedAt)));
       // Customers continue with Vishwaship directly (Terms 7.4); the login stops working.
       const freed = await db.update(schema.orgs).set({ franchiseId: null, franchiseLinkedAt: null, franchiseLinkSource: null }).where(eq(schema.orgs.franchiseId, f.id)).returning({ id: schema.orgs.id });
+      const { closeLink } = await import("./transfers");
+      for (const o of freed) await closeLink(db, o.id);
+      await db.update(schema.franchiseTransfers).set({ status: "cancelled", decisionNote: "Franchise terminated", decidedAt: new Date() }).where(and(eq(schema.franchiseTransfers.toFranchiseId, f.id), eq(schema.franchiseTransfers.status, "pending")));
       if (freed.length) await log(actor, "customers_released", f, { count: freed.length });
       if (f.userId) {
         await db.update(schema.users).set({ active: false }).where(eq(schema.users.id, f.userId));

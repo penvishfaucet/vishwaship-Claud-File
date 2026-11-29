@@ -40,6 +40,7 @@ export async function attributeReferral(orgId: string, rawCode: string | null | 
     const res = await db.update(schema.orgs).set({ franchiseId: f.id, franchiseLinkedAt: new Date(), franchiseLinkSource: "referral" })
       .where(and(eq(schema.orgs.id, orgId), isNull(schema.orgs.franchiseId))).returning({ id: schema.orgs.id });
     if (!res.length) return null;
+    await (await import("./transfers")).openLink(db, orgId, f.id, "referral", null);
     await applyDefaultPrice(orgId, f.id);
     // campaign the signup came from (tracked link), and the matching lead moves to Signed up
     let campaignId: string | null = null;

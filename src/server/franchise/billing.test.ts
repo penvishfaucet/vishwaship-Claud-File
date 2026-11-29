@@ -57,7 +57,7 @@ describe("two-step invoicing", () => {
   it("Vishwaship's own invoice skips franchise-billed shipments; the franchise's takes only those", async () => {
     const vs = await inv.collectInvoiceLines("org_c", new Date("2026-09-01T00:00:00Z"), new Date("2026-10-31T23:59:59Z"), 1800);
     expect(vs.lines.map((l) => l.shipmentId)).toEqual(["s_sep"]);
-    const fr = await inv.collectInvoiceLines("org_c", new Date("2026-09-01T00:00:00Z"), new Date("2026-10-31T23:59:59Z"), 1800, "franchise");
+    const fr = await inv.collectInvoiceLines("org_c", new Date("2026-09-01T00:00:00Z"), new Date("2026-10-31T23:59:59Z"), 1800, "franchise", "fr_n");
     expect(fr.lines.map((l) => l.shipmentId).sort()).toEqual(["s_oct", "s_oct_rto"]);
   });
 

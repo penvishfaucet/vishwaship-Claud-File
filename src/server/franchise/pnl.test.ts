@@ -45,6 +45,8 @@ beforeAll(async () => {
   await ship("s_a_under", "org_a1", 10_000, 1000);
   // booked before the customer joined franchise A: all Vishwaship's
   await ship("s_a_before", "org_a1", 10_000, 3000, { at: new Date("2026-11-02T06:00:00Z") });
+  // booked while the customer was still direct: the owner stamped at booking is none
+  await db.update(schema.shipments).set({ franchiseId: null }).where(eq(schema.shipments.id, "s_a_before"));
   await ship("s_b1", "org_b1", 20_000, 4000);
   await ship("s_d1", "org_d1", 10_000, 3000, { carrier: 9_000 });
   await ship("s_cancel", "org_a1", 10_000, 5000, { status: "cancelled" });

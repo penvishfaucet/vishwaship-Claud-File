@@ -176,3 +176,33 @@ export async function makeCustomerInvoicesAction(fd: FormData) {
   catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
   redirect(`/franchise/billing/?${q}`);
 }
+
+// ---------------- branding, customer moves, ad account, alerts ----------------
+export async function saveBrandingAction(fd: FormData) {
+  const ctx = await requireFranchise("owner");
+  const { saveBranding } = await import("./branding");
+  let q = `ok=${encodeURIComponent("Saved. Your customers see it on their dashboard and support page.")}`;
+  try {
+    await saveBranding(ctx, { name: String(fd.get("name") ?? ""), phone: String(fd.get("phone") ?? ""), whatsapp: String(fd.get("whatsapp") ?? ""), email: String(fd.get("email") ?? ""), logo: String(fd.get("logo") ?? ""), show: fd.get("show") === "on" });
+  } catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
+  redirect(`/franchise/brand/?${q}`);
+}
+
+export async function requestTransferAction(fd: FormData) {
+  const ctx = await requireFranchise("customers.view");
+  const { requestTransfer } = await import("./transfers");
+  let q: string;
+  try { const name = await requestTransfer(ctx, String(fd.get("who") ?? ""), String(fd.get("reason") ?? "")); q = `ok=${encodeURIComponent(`Request sent to Vishwaship for ${name}. You will be told when it is decided.`)}`; }
+  catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
+  redirect(`/franchise/customers/?${q}`);
+}
+
+export async function connectMetaAdsAction(fd: FormData) {
+  await mktRun("meta", "Ad account connected. Spend per campaign is read every 6 hours.", async (ctx) => (await import("./marketing")).connectMetaAds(ctx, String(fd.get("adAccount") ?? "")));
+}
+
+export async function markAlertsReadAction() {
+  const ctx = await requireFranchise();
+  await (await import("./alerts")).markAlertsRead(ctx.franchise.id);
+  redirect("/franchise/");
+}

@@ -214,3 +214,14 @@ export async function makeFranchiseInvoices(fd: FormData) {
     await issueFranchisePurchaseInvoices(actor, period, id);
   });
 }
+
+/** Customer moves between franchises / Vishwaship direct: approve or reject a request, or move directly. */
+export async function decideFranchiseTransfer(fd: FormData) {
+  const { decideTransfer } = await import("@/server/franchise/transfers");
+  const approve = str(fd, "decision") === "approve";
+  await run("customers.write", "/admin/franchises/?tab=moves", approve ? "Move approved — new bookings go to the new owner; old shipments stay with the old one" : "Request rejected", (actor) => decideTransfer(actor, str(fd, "id"), approve, str(fd, "note")));
+}
+export async function moveCustomerNow(fd: FormData) {
+  const { adminMove } = await import("@/server/franchise/transfers");
+  await run("customers.write", "/admin/franchises/?tab=moves", "Customer moved", (actor) => adminMove(actor, str(fd, "who"), str(fd, "to"), str(fd, "reason")));
+}
