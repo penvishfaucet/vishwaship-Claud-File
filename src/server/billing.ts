@@ -133,6 +133,12 @@ export async function issueAutoNote(a: { orgId: string; kind: "credit_note" | "d
   const db = await getDb();
   const [dup] = await db.select({ id: schema.billingDocuments.id }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, a.orgId), eq(schema.billingDocuments.kind, a.kind), eq(schema.billingDocuments.refType, a.refType), eq(schema.billingDocuments.refId, a.refId)));
   if (dup) return dup.id;
+  // a shipment the franchise bills: the franchise's note to the customer + Vishwaship's note to the franchise
+  if (a.refType === "dispute") {
+    const [wd] = await db.select({ shipmentId: schema.weightDisputes.shipmentId }).from(schema.weightDisputes).where(eq(schema.weightDisputes.id, a.refId));
+    const { franchiseNotes } = await import("@/server/franchise/billing");
+    if (wd && (await franchiseNotes({ ...a, shipmentId: wd.shipmentId, actor: a.actor ?? null }))) return a.refId;
+  }
   // GST snapshot, AWB and original-invoice link (gst/notes.ts)
   const { postNote } = await import("@/server/gst/notes");
   return (await postNote({ orgId: a.orgId, kind: a.kind, totalPaise: a.totalPaise, reason: a.reason, refType: a.refType, refId: a.refId, actor: a.actor ?? null })).id;

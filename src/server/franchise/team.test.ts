@@ -62,7 +62,7 @@ describe("team", () => {
     const [m] = await db.select().from(schema.franchiseMembers).innerJoin(schema.users, eq(schema.users.id, schema.franchiseMembers.userId)).where(eq(schema.users.email, "acc@example.test"));
     expect(m.franchise_members.permissions).toEqual(["earnings.view"]);
     // all ticked = no limit stored
-    await team.saveFranchisePermissions("u_admin", "fr_a", ["customers.view", "customers.finance", "customers.act", "pricing.edit", "earnings.view", "expenses.edit", "referral.share", "marketing.manage"]);
+    await team.saveFranchisePermissions("u_admin", "fr_a", ["customers.view", "customers.finance", "customers.act", "pricing.edit", "earnings.view", "expenses.edit", "referral.share", "marketing.manage", "billing.manage"]);
     expect((await db.select().from(schema.franchises).where(eq(schema.franchises.id, "fr_a")))[0].permissions).toBeNull();
   });
 

@@ -1012,7 +1012,15 @@ export const orgPayoutAccounts = pgTable("org_payout_accounts", {
 // ---------- Vishwaship billing documents (tax invoices, credit / debit notes) ----------
 export const billingDocuments = pgTable("billing_documents", {
   id: id(),
-  orgId: text("org_id").notNull().references(() => orgs.id),
+  /** Customer the document is for; null only for a Vishwaship invoice / note to a franchise (recipient_franchise_id). */
+  orgId: text("org_id").references(() => orgs.id),
+  /** Set when a franchise issued it to its own customer (franchise billing model); null = issued by Vishwaship. Migration 0058. */
+  issuerFranchiseId: text("issuer_franchise_id"),
+  /** Set when Vishwaship issued it to a franchise (the franchise's purchase invoice). */
+  recipientFranchiseId: text("recipient_franchise_id"),
+  /** Supplier printed on the document when it is not Vishwaship (the franchise's legal name and address, at posting time). */
+  supplierName: text("supplier_name"),
+  supplierAddress: text("supplier_address"),
   kind: text("kind").notNull(), // invoice | credit_note | debit_note
   number: text("number").notNull().unique(),
   docDate: ts("doc_date").notNull(),
@@ -1903,6 +1911,16 @@ export const franchises = pgTable("franchises", {
   incentivePerShipmentPaise: integer("incentive_per_shipment_paise").notNull().default(0),
   incentiveFrom: ts("incentive_from"),
   /** The franchise's own Meta Lead Ads Page: leads land in its Marketing → Leads (token encrypted, never shown). Migration 0057. */
+  /**
+   * Billing model (migration 0058): vishwaship = Vishwaship invoices the franchise's customers (as before);
+   * franchise = Vishwaship invoices the franchise, the franchise invoices its customers (needs GSTIN + prefix).
+   * Applies to shipments booked from billing_from.
+   */
+  billingModel: text("billing_model").notNull().default("vishwaship"),
+  billingFrom: ts("billing_from"),
+  legalName: text("legal_name"),
+  /** Short series prefix for the franchise's own invoice numbers (e.g. NGP1 → NGP1/2627/0001). */
+  invoicePrefix: text("invoice_prefix"),
   metaPageId: text("meta_page_id"),
   metaTokenEnc: text("meta_token_enc"),
   metaPageName: text("meta_page_name"),

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { stateName, type GstSplit } from "@/lib/gst";
 import { companyTax, docTax, type DocTax } from "./posting";
@@ -11,14 +11,19 @@ import { awbReconciliation, billBalances, supplierSummary } from "./courier";
  */
 export async function outward(from: Date, to: Date, f: { orgId?: string; gstin?: string; q?: string } = {}) {
   const db = await getDb();
-  const conds = [gte(schema.billingDocuments.docDate, from), lte(schema.billingDocuments.docDate, to)];
+  // a franchise's invoices to its customers are the franchise's supplies, not Vishwaship's
+  const conds = [gte(schema.billingDocuments.docDate, from), lte(schema.billingDocuments.docDate, to), isNull(schema.billingDocuments.issuerFranchiseId)];
   if (f.orgId) conds.push(eq(schema.billingDocuments.orgId, f.orgId));
   const q = f.q?.trim().replace(/[%_]/g, "").slice(0, 60);
-  if (q) conds.push(or(ilike(schema.billingDocuments.number, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`))!);
+  if (q) conds.push(or(ilike(schema.billingDocuments.number, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), ilike(schema.billingDocuments.recipientName, `%${q}%`))!);
   const rows = await db.select({ d: schema.billingDocuments, org: { businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, address: schema.orgs.address } })
-    .from(schema.billingDocuments).innerJoin(schema.orgs, eq(schema.orgs.id, schema.billingDocuments.orgId)).where(and(...conds)).orderBy(desc(schema.billingDocuments.docDate)).limit(5000);
+    .from(schema.billingDocuments).leftJoin(schema.orgs, eq(schema.orgs.id, schema.billingDocuments.orgId)).where(and(...conds)).orderBy(desc(schema.billingDocuments.docDate)).limit(5000);
   const company = await companyTax();
-  let docs: Array<typeof schema.billingDocuments.$inferSelect & { tax: DocTax; customer: string }> = rows.map(({ d, org }) => ({ ...d, tax: docTax(d, company, org), customer: org.businessName }));
+  // documents to a franchise have no customer org: their posted snapshot carries the recipient
+  let docs: Array<typeof schema.billingDocuments.$inferSelect & { tax: DocTax; customer: string }> = rows.map(({ d, org }) => {
+    const o = org?.businessName != null ? org : { businessName: d.recipientName ?? "Franchise", gstin: d.recipientGstin, address: null };
+    return { ...d, tax: docTax(d, company, o), customer: d.recipientFranchiseId ? `${o.businessName} (franchise)` : o.businessName };
+  });
   if (f.gstin) docs = docs.filter((d) => (d.tax.recipientGstin ?? "") === f.gstin!.toUpperCase());
   const sign = (k: string) => (k === "credit_note" ? -1 : 1);
   const tot = docs.reduce((t, d) => ({

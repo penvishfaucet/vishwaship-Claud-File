@@ -13,7 +13,9 @@ const latin = (s: unknown) => String(s ?? "").replace(/â‚¹/g, "Rs.").replace(/[â
 const money = (p: number) => (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
 
-export async function documentPdf(doc: DocRow, company: { legalName: string; gstin: string; address: string; email: string }): Promise<Uint8Array> {
+export async function documentPdf(doc: DocRow, vishwaship: { legalName: string; gstin: string; address: string; email: string }): Promise<Uint8Array> {
+  // a franchise's own invoice / note to its customer: the franchise is the supplier on the document
+  const company = doc.supplierName ? { legalName: doc.supplierName, gstin: doc.supplierGstin ?? "", address: doc.supplierAddress ?? "", email: "" } : vishwaship;
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${TITLE[doc.kind] ?? "Document"} ${doc.number}`); pdf.setAuthor(company.legalName || "Vishwaship"); pdf.setCreationDate(doc.docDate);
   const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);

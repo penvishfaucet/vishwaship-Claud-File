@@ -149,7 +149,9 @@ export async function accrueCommissions(franchiseId?: string) {
   const db = await getDb();
   const rows = await db.select({
     shipmentId: schema.shipments.id, orgId: schema.shipments.orgId, deliveredAt: schema.shipments.deliveredAt, createdAt: schema.shipments.createdAt, quoteId: schema.shipments.quoteId,
-    franchiseId: schema.franchises.id, baseBps: schema.franchises.baseMarkupBps, from: schema.franchises.commissionFrom, linkedAt: schema.orgs.franchiseLinkedAt,
+    status: schema.shipments.status, lastEventAt: schema.shipments.lastEventAt,
+    franchiseId: schema.franchises.id, baseBps: schema.franchises.baseMarkupBps, from: schema.franchises.commissionFrom, linkedAt: schema.orgs.franchiseLinkedAt, orgCreatedAt: schema.orgs.createdAt,
+    billingModel: schema.franchises.billingModel, billingFrom: schema.franchises.billingFrom, fstatus: schema.franchises.status,
   }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
     .innerJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
@@ -158,9 +160,10 @@ export async function accrueCommissions(franchiseId?: string) {
       franchiseId ? eq(schema.franchises.id, franchiseId) : undefined,
       inArray(schema.franchises.status, ["active", "suspended"]),
       sql`${schema.franchises.baseMarkupBps} is not null`,
-      eq(schema.shipments.status, "delivered"),
+      // delivered; RTO-delivered too, but only for franchise-billed shipments (checked below)
+      sql`(${schema.shipments.status} = 'delivered' or (${schema.shipments.status} = 'rto_delivered' and ${schema.franchises.billingModel} = 'franchise' and ${schema.shipments.createdAt} >= ${schema.franchises.billingFrom}))`,
       sql`${schema.shipments.bookingStatus} <> 'cancelled'`,
-      sql`${schema.shipments.deliveredAt} is not null`,
+      sql`coalesce(${schema.shipments.deliveredAt}, ${schema.shipments.lastEventAt}) is not null`,
       isNull(schema.franchiseCommissions.id),
       sql`${schema.shipments.createdAt} >= ${schema.franchises.commissionFrom}`,
       sql`${schema.shipments.createdAt} >= coalesce(${schema.orgs.franchiseLinkedAt}, ${schema.orgs.createdAt})`,
@@ -168,14 +171,29 @@ export async function accrueCommissions(franchiseId?: string) {
   const incentives = await accrueIncentives(franchiseId);
   if (!rows.length) return incentives;
   const quotes = await db.select({ id: schema.quotes.id, priced: schema.quotes.priced }).from(schema.quotes).where(inArray(schema.quotes.id, [...new Set(rows.map((r) => r.quoteId))]));
+  const { franchiseBillingStart } = await import("./billing");
+  const { splitShipment } = await import("./pnl");
+  const gstBps = Number((await getSetting<number>("gst_bps", 1800)).value) || 1800;
   let n = 0;
   for (const r of rows) {
     const q = quotes.find((x) => x.id === r.quoteId)?.priced as { eligibleCostPreTax?: number; markup?: { bps?: number } } | undefined;
     const eligible = Number(q?.eligibleCostPreTax ?? NaN), customerBps = Number(q?.markup?.bps ?? NaN);
     if (!Number.isSafeInteger(eligible) || !Number.isSafeInteger(customerBps)) continue;
+    const start = franchiseBillingStart({ billingModel: r.billingModel, billingFrom: r.billingFrom, status: r.fstatus }, { franchiseLinkedAt: r.linkedAt, createdAt: r.orgCreatedAt });
+    const franchiseBilled = !!start && r.createdAt >= start;
+    // Vishwaship billed the customer: commission on delivered shipments only, never negative (as before)
+    if (!franchiseBilled && r.status !== "delivered") continue;
+    // the franchise billed its customer (its own sale, delivered or returned): its margin + the GST on it, which it pays
+    // itself; a price below its buy rate gives a negative line that is taken back in the statement
+    let amount = commissionFor(eligible, customerBps, r.baseBps!);
+    if (franchiseBilled) {
+      const margin = splitShipment(q as never, { costPaise: 0, carrierChargePaise: null }, r.baseBps).franchiseMarginPaise;
+      amount = margin + pctOf(margin, gstBps);
+    }
+    const at = r.deliveredAt ?? r.lastEventAt!;
     const res = await db.insert(schema.franchiseCommissions).values({
       id: newId("frc"), franchiseId: r.franchiseId, orgId: r.orgId, shipmentId: r.shipmentId, eligiblePaise: eligible, customerBps, baseBps: r.baseBps!,
-      amountPaise: commissionFor(eligible, customerBps, r.baseBps!), deliveredAt: r.deliveredAt!, period: periodOf(r.deliveredAt!),
+      amountPaise: amount, deliveredAt: at, period: periodOf(at),
     }).onConflictDoNothing().returning({ id: schema.franchiseCommissions.id });
     n += res.length;
   }

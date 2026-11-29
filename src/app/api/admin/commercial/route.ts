@@ -150,7 +150,7 @@ export async function POST(req: Request) {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");
       const from = new Date(`${b.from}T00:00:00+05:30`), to = new Date(`${b.to}T23:59:59.999+05:30`);
       if (from > to) return apiError(422, "validation_error", "From must be before To");
-      const overlap = await db.select({ id: schema.billingDocuments.id }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, b.orgId), eq(schema.billingDocuments.kind, "invoice"), lte(schema.billingDocuments.periodFrom, to), gte(schema.billingDocuments.periodTo, from)));
+      const overlap = await db.select({ id: schema.billingDocuments.id }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, b.orgId), eq(schema.billingDocuments.kind, "invoice"), isNull(schema.billingDocuments.issuerFranchiseId), lte(schema.billingDocuments.periodFrom, to), gte(schema.billingDocuments.periodTo, from)));
       if (overlap.length) return apiError(409, "conflict", "An invoice already covers part of this period");
       const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
       // per-AWB charge lines (freight, fuel, COD fee …), RTO charges and non-shipment services; nothing already invoiced

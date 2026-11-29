@@ -49,31 +49,42 @@ export function shipmentLines(s: { id: string; awb: string | null; sellPaise: nu
   return s.sellPaise > 0 ? [{ ...base, key: `ship:${s.id}`, chargeType: "forward", description: `Shipping — ${s.carrierName} ${s.serviceName}`.trim(), taxablePaise, gstPaise, rateBps: rate }] : [];
 }
 
-export async function collectInvoiceLines(orgId: string, from: Date, to: Date, defaultBps: number) {
+/**
+ * scope "vishwaship" (default) = Vishwaship's own invoice to the customer: everything except shipments its franchise
+ * bills (franchise billing model). scope "franchise" = the franchise's invoice: only those shipments (and their RTO);
+ * non-shipment services (notification credits, Online Store) are always Vishwaship's.
+ */
+export async function collectInvoiceLines(orgId: string, from: Date, to: Date, defaultBps: number, scope: "vishwaship" | "franchise" = "vishwaship") {
   const db = await getDb();
   const { keys, legacyRefs } = await invoicedKeys(orgId);
+  const { orgBilling } = await import("@/server/franchise/billing");
+  const { start } = await orgBilling(orgId);
+  const franchiseBills = (bookedAt: Date) => !!start && bookedAt >= start;
+  const mine = (bookedAt: Date) => (scope === "franchise" ? franchiseBills(bookedAt) : !franchiseBills(bookedAt));
   const lines: DocLine[] = [];
   let shipments = 0;
 
   const ships = await db.select({ s: schema.shipments, q: schema.quotes }).from(schema.shipments).leftJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
     .where(and(eq(schema.shipments.orgId, orgId), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to), eq(schema.shipments.bookingStatus, "confirmed")));
   for (const { s, q } of ships) {
+    if (!mine(s.createdAt)) continue;
     if (legacyRefs.has(s.id) || (s.awb && legacyRefs.has(s.awb))) continue; // on an invoice issued before line keys existed
     const ls = shipmentLines(s, q?.priced as PricedQuote | undefined, defaultBps).filter((l) => !keys.has(l.key!));
     if (ls.length) { lines.push(...ls); shipments++; }
   }
 
-  const rto = await db.select({ r: schema.rtoCharges, awb: schema.shipments.awb, carrier: schema.shipments.carrierName }).from(schema.rtoCharges)
+  const rto = await db.select({ r: schema.rtoCharges, awb: schema.shipments.awb, carrier: schema.shipments.carrierName, bookedAt: schema.shipments.createdAt }).from(schema.rtoCharges)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.rtoCharges.shipmentId))
     .where(and(eq(schema.rtoCharges.orgId, orgId), gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)));
-  for (const { r, awb, carrier } of rto) {
+  for (const { r, awb, carrier, bookedAt } of rto) {
+    if (!mine(bookedAt)) continue;
     const key = `rto:${r.id}`;
     if (r.chargedPaise <= 0 || keys.has(key)) continue;
     const gst = r.gstPaise != null && r.finalPaise === r.chargedPaise ? r.gstPaise : fromInclusive(r.chargedPaise, defaultBps).gstPaise;
     lines.push({ key, chargeType: "rto", awb, shipmentId: r.shipmentId, ref: awb ?? r.shipmentId, description: `RTO charge — ${carrier}`, taxablePaise: r.chargedPaise - gst, gstPaise: gst, rateBps: defaultBps });
   }
 
-  const [w] = await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+  const [w] = scope === "franchise" ? [] : await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
   if (w) {
     const led = await db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, w.id), inArray(schema.ledgerEntries.kind, Object.keys(NON_SHIPMENT)), gte(schema.ledgerEntries.createdAt, from), lte(schema.ledgerEntries.createdAt, to)));
     for (const e of led) {

@@ -165,3 +165,14 @@ export async function disconnectMetaAction() {
     return (await import("./marketing")).disconnectMeta(ctx.session.userId, ctx.franchise.id, "franchise");
   });
 }
+
+/** Franchise → Invoices: make this franchise's tax invoices to its customers for a finished month. */
+export async function makeCustomerInvoicesAction(fd: FormData) {
+  const ctx = await requireFranchise("billing.manage");
+  const period = String(fd.get("period") ?? "");
+  const { issueCustomerInvoices } = await import("./billing");
+  let q: string;
+  try { const n = await issueCustomerInvoices({ userId: ctx.session.userId, kind: "franchise" }, ctx.franchise.id, period); q = `ok=${encodeURIComponent(n ? `${n} invoice${n === 1 ? "" : "s"} made for ${period}. Your customers see them in their portal.` : `Nothing new to invoice for ${period}`)}`; }
+  catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
+  redirect(`/franchise/billing/?${q}`);
+}

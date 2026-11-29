@@ -4,7 +4,7 @@ import { CheckCircle2, Circle } from "lucide-react";
 import { and, desc, eq } from "drizzle-orm";
 import { DEPOSIT_METHOD_LABEL, DEPOSIT_STATE_LABEL, STATUS_CHIP, STATUS_LABEL, activationChecklist, depositSummary, rupeesText, termState } from "@/lib/franchise";
 import {
-  addFranchiseArea, createFranchiseLogin, saveFranchisePortalAccess, disconnectFranchiseMeta, saveFranchiseCommission, voidFranchiseCommission, disableFranchiseLogin, linkFranchiseCustomer, unlinkFranchiseCustomer, recordFranchiseAgreement, recordFranchiseDeposit, releaseFranchiseArea, setFranchiseKyc, setFranchiseStatus, settleFranchiseDeposit,
+  addFranchiseArea, createFranchiseLogin, saveFranchisePortalAccess, disconnectFranchiseMeta, saveFranchiseBilling, makeFranchiseInvoices, saveFranchiseCommission, voidFranchiseCommission, disableFranchiseLogin, linkFranchiseCustomer, unlinkFranchiseCustomer, recordFranchiseAgreement, recordFranchiseDeposit, releaseFranchiseArea, setFranchiseKyc, setFranchiseStatus, settleFranchiseDeposit,
 } from "@/server/admin/franchise-actions";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
@@ -16,6 +16,9 @@ import { referralLink, siteBase } from "@/server/franchise/referral";
 import { DistrictFields, FranchiseForm } from "../forms";
 import { FR_PERMS, FR_ROLES, franchiseAllowed, type FrPerm } from "@/lib/franchise-perms";
 import { teamOf } from "@/server/franchise/team";
+import { franchiseDocuments } from "@/server/franchise/billing";
+import { lastClosedPeriod } from "@/server/franchise/commission";
+import { isGstin } from "@/lib/gst";
 
 const day = (d: Date | null) => (d ? d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "—");
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -27,7 +30,7 @@ const ACTION_LABEL: Record<string, string> = {
   "franchise.agreement_recorded": "Signed agreement recorded", "franchise.login_created": "Login created", "franchise.login_link_reissued": "New set-password link",
   "franchise.login_disabled": "Login turned off", "franchise.customer_linked": "Customer linked", "franchise.customer_unlinked": "Customer removed", "franchise.customer_referred": "Customer signed up via referral",
   "franchise.customers_released": "Customers released", "franchise.commission_settings": "Commission settings", "franchise.customer_price": "Customer price changed by franchise", "franchise.customer_price_default": "Default price applied", "franchise.commission_void": "Commission removed",
-  "franchise.payout_created": "Statement prepared", "franchise.payout_adjusted": "Statement adjusted", "franchise.payout_approved": "Statement approved", "franchise.payout_paid": "Payout paid", "franchise.payout_cancelled": "Statement cancelled", "franchise.password_set": "Franchise set password", "franchise.status_active": "Activated", "franchise.status_suspended": "Suspended", "franchise.status_terminated": "Terminated", "franchise.permissions": "Portal access changed", "franchise.staff_added": "Staff login added by franchise", "franchise.staff_access": "Staff access changed by franchise", "franchise.staff_disabled": "Staff login turned off", "franchise.staff_enabled": "Staff login turned on", "franchise.expense_add": "Expense added by franchise", "franchise.expense_delete": "Expense deleted by franchise", "franchise.campaign_add": "Campaign added by franchise", "franchise.meta_connect": "Facebook Page connected", "franchise.meta_disconnect": "Facebook Page disconnected", "franchise.customer_act_start": "Franchise opened a customer account", "franchise.customer_act_end": "Franchise left a customer account",
+  "franchise.payout_created": "Statement prepared", "franchise.payout_adjusted": "Statement adjusted", "franchise.payout_approved": "Statement approved", "franchise.payout_paid": "Payout paid", "franchise.payout_cancelled": "Statement cancelled", "franchise.password_set": "Franchise set password", "franchise.status_active": "Activated", "franchise.status_suspended": "Suspended", "franchise.status_terminated": "Terminated", "franchise.permissions": "Portal access changed", "franchise.staff_added": "Staff login added by franchise", "franchise.staff_access": "Staff access changed by franchise", "franchise.staff_disabled": "Staff login turned off", "franchise.staff_enabled": "Staff login turned on", "franchise.expense_add": "Expense added by franchise", "franchise.expense_delete": "Expense deleted by franchise", "franchise.campaign_add": "Campaign added by franchise", "franchise.meta_connect": "Facebook Page connected", "franchise.meta_disconnect": "Facebook Page disconnected", "franchise.customer_act_start": "Franchise opened a customer account", "franchise.customer_act_end": "Franchise left a customer account", "franchise.billing_model": "Billing model changed", "franchise.customer_invoices": "Invoices to customers made", "franchise.purchase_invoice": "Vishwaship invoice to franchise made",
 };
 
 export default async function FranchiseDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; edit?: string }> }) {
@@ -45,6 +48,8 @@ export default async function FranchiseDetail({ params, searchParams }: { params
   ]);
   const pricingWrite = can(staff.role, "pricing.write");
   const team = await teamOf(f.id);
+  const [frIssued, frReceived] = await Promise.all([franchiseDocuments(f.id, "issued", 10), franchiseDocuments(f.id, "received", 10)]);
+  const lastPeriod = lastClosedPeriod();
   const allowedPerms = new Set(franchiseAllowed(f.permissions));
   const bp = (v: number | null) => (v == null ? "" : String(v / 100));
   const flash = (await cookies()).get("vs_fr_link")?.value ?? "";
@@ -311,6 +316,41 @@ export default async function FranchiseDetail({ params, searchParams }: { params
               <dt>Default</dt><dd>{f.defaultCustomerBps == null ? "Vishwaship standard" : pctText(f.defaultCustomerBps)}</dd>
               <dt>Payout account</dt><dd>{f.payoutAccountLast4 ? `${f.payoutAccountName ?? ""} ••${f.payoutAccountLast4} · ${f.payoutIfsc}` : "Not added"}</dd>
             </dl>
+          )}
+          <h3 style={{ fontSize: 14, margin: "18px 0 8px" }}>Who invoices this franchise&apos;s customers</h3>
+          <p className="tiny muted" style={{ marginTop: 0 }}>
+            <b>Franchise model:</b> Vishwaship invoices the franchise (its buy price); the franchise invoices its customers under its own GSTIN and number series. Customers still pay into their Vishwaship wallet; the franchise is paid its margin + GST on it in the monthly statement.
+            {f.billingModel === "franchise" && f.billingFrom ? ` Active for shipments booked from ${day(f.billingFrom)}.` : " Now: Vishwaship invoices the customers."}
+          </p>
+          {finance && !closed ? (
+            <form action={saveFranchiseBilling} style={{ display: "grid", gap: 8 }}>
+              <input type="hidden" name="franchiseId" value={f.id} />
+              <div className="row wrap" style={{ gap: 12 }}>
+                <label className="check small"><input type="radio" name="model" value="vishwaship" defaultChecked={f.billingModel !== "franchise"} /> Vishwaship invoices the customers</label>
+                <label className="check small"><input type="radio" name="model" value="franchise" defaultChecked={f.billingModel === "franchise"} /> Franchise invoices its customers</label>
+              </div>
+              <div className="grid3">
+                <div className="field"><label htmlFor="ln">Legal name (as on GST)</label><input id="ln" name="legalName" className="input" maxLength={120} defaultValue={f.legalName ?? f.businessName} /></div>
+                <div className="field"><label htmlFor="px">Invoice prefix</label><input id="px" name="prefix" className="input mono" maxLength={5} defaultValue={f.invoicePrefix ?? ""} placeholder="e.g. NGP1" style={{ textTransform: "uppercase" }} /></div>
+                <div className="field"><label htmlFor="bf">Starts for shipments booked from</label><input id="bf" name="from" type="date" className="input" defaultValue={f.billingFrom ? ist(f.billingFrom) : ""} /></div>
+              </div>
+              {!isGstin(f.gstin) && <p className="tiny red" style={{ margin: 0 }}>Add the franchise&apos;s GSTIN in its details first — the franchise model needs it.</p>}
+              <p className="tiny muted" style={{ margin: 0 }}>Empty start date = the 1st of next month. Numbers look like {f.invoicePrefix || "NGP1"}/2627/0001. Confirm TDS / TCS on franchise payouts with your CA.</p>
+              <div><button className="btn btn-sm btn-orange">Save billing</button></div>
+            </form>
+          ) : <p className="small">{f.billingModel === "franchise" ? `Franchise invoices (${f.invoicePrefix}/…)` : "Vishwaship invoices the customers"}</p>}
+          {f.billingModel === "franchise" && finance && (
+            <form action={makeFranchiseInvoices} className="row wrap" style={{ gap: 8, alignItems: "end", marginTop: 10 }}>
+              <input type="hidden" name="franchiseId" value={f.id} /><input type="hidden" name="period" value={lastPeriod} />
+              <button className="btn btn-sm btn-outline">Make {periodLabel(lastPeriod)} invoices (franchise → customers, Vishwaship → franchise)</button>
+            </form>
+          )}
+          {(frIssued.length > 0 || frReceived.length > 0) && (
+            <ul className="small" style={{ margin: "10px 0 0", paddingLeft: 16 }}>
+              {[...frReceived.map((x) => ({ ...x, dir: "Vishwaship → franchise" })), ...frIssued.map((x) => ({ ...x, dir: `Franchise → ${x.customer ?? "customer"}` }))].slice(0, 12).map(({ d, dir }) => (
+                <li key={d.id}><a href={`/api/franchise-docs/${d.id}/`} target="_blank" rel="noreferrer" className="mono">{d.number}</a> · {dir} · {rupeesText(d.totalPaise)} <span className="tiny muted">{day(d.docDate)}</span></li>
+              ))}
+            </ul>
           )}
         </div>
         <div className="card" style={{ padding: 16 }}>

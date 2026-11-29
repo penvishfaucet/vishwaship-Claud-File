@@ -199,3 +199,18 @@ export async function disconnectFranchiseMeta(fd: FormData) {
   await disconnectMeta(staff.userId, id, "staff");
   redirect(`${detail(id)}?${q("ok", "Facebook Page disconnected")}`);
 }
+
+/** Franchise billing model (who invoices the franchise's customers) and the invoices of the two steps. */
+export async function saveFranchiseBilling(fd: FormData) {
+  const id = str(fd, "franchiseId");
+  const { saveBillingSettings } = await import("@/server/franchise/billing");
+  await run("finance.adjust", detail(id), "Billing settings saved", (actor) => saveBillingSettings(actor, id, { model: str(fd, "model") as "vishwaship" | "franchise", legalName: str(fd, "legalName"), prefix: str(fd, "prefix"), from: str(fd, "from") }));
+}
+export async function makeFranchiseInvoices(fd: FormData) {
+  const id = str(fd, "franchiseId"), period = str(fd, "period");
+  const { issueCustomerInvoices, issueFranchisePurchaseInvoices } = await import("@/server/franchise/billing");
+  await run("finance.adjust", detail(id), `Invoices for ${period} made (franchise → customers, then Vishwaship → franchise)`, async (actor) => {
+    await issueCustomerInvoices({ userId: actor, kind: "staff" }, id, period);
+    await issueFranchisePurchaseInvoices(actor, period, id);
+  });
+}

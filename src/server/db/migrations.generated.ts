@@ -997,5 +997,25 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796700000000,
   "hash": "58cd792bfe6f6041a46f5ff3c2fc65416e8f6aeb267afc7ee438906bc882ea9e"
+ },
+ {
+  "tag": "0058_franchise_billing",
+  "sql": [
+   "-- Franchise invoicing (owner 2026-11-29): for a franchise on the \"franchise\" billing model, Vishwaship invoices the\n-- franchise (its buy price) and the franchise invoices its own customers (their price), under the franchise's GSTIN and\n-- its own number series. Money still comes into the customer's Vishwaship wallet; the franchise is paid its margin + the\n-- GST on it. billing_documents now also holds documents issued BY a franchise (issuer_franchise_id) and documents\n-- issued TO a franchise (recipient_franchise_id, no customer org).\nALTER TABLE \"billing_documents\" ALTER COLUMN \"org_id\" DROP NOT NULL;",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"issuer_franchise_id\" text;",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"recipient_franchise_id\" text;",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"supplier_name\" text;",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"supplier_address\" text;",
+   "\nCREATE INDEX IF NOT EXISTS \"billing_documents_issuer_fr\" ON \"billing_documents\" USING btree (\"issuer_franchise_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"billing_documents_recipient_fr\" ON \"billing_documents\" USING btree (\"recipient_franchise_id\");",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"billing_model\" text DEFAULT 'vishwaship' NOT NULL;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"billing_from\" timestamp with time zone;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"legal_name\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"invoice_prefix\" text;",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchises_invoice_prefix\" ON \"franchises\" USING btree (\"invoice_prefix\") WHERE \"invoice_prefix\" is not null;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796800000000,
+  "hash": "aed26aa251360146e5a294ad4ba15949f7d4435513b01e7dd775b4958ff82122"
  }
 ];
