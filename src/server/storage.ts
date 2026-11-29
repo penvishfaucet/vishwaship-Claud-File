@@ -1,5 +1,7 @@
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { dirname, join, normalize } from "node:path";
 import { decrypt, encrypt, hmacSha256Hex, safeEqual } from "@/server/security/crypto";
 import { randomToken } from "@/server/util/ids";
@@ -50,11 +52,32 @@ function safePath(key: string) {
   return p;
 }
 
+/** PUT a buffer with an explicit Content-Length (some S3-compatible stores, e.g. Backblaze B2, require it). */
+function sendWithLength(url: string, headers: Headers, body: Buffer): Promise<{ ok: boolean; status: number }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const h: Record<string, string> = {};
+    headers.forEach((v, k) => { h[k] = v; });
+    h["content-length"] = String(body.length);
+    const req = (u.protocol === "http:" ? httpRequest : httpsRequest)(u, { method: "PUT", headers: h, timeout: 30_000 }, (res) => {
+      res.resume();
+      res.on("end", () => resolve({ ok: (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300, status: res.statusCode ?? 0 }));
+    });
+    req.on("timeout", () => req.destroy(new Error("File storage timed out")));
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
 export async function putPrivate(key: string, data: Buffer) {
   const body = encrypt(data.toString("base64"));
   const b = await s3();
   if (b) {
-    const res = await b.client.fetch(objectUrl(b.c, safeKey(key)), { method: "PUT", body, headers: { "content-type": "application/octet-stream" } });
+    // Sign, then send the bytes with Node's own HTTP client and an explicit Content-Length: inside the app a signed
+    // Request reaches the network as a stream (no Content-Length), which Backblaze B2 rejects with HTTP 411.
+    const bytes = Buffer.from(body, "utf8");
+    const signed = await b.client.sign(objectUrl(b.c, safeKey(key)), { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } });
+    const res = await sendWithLength(signed.url, signed.headers, bytes);
     if (!res.ok) throw new Error(`File storage rejected the upload (HTTP ${res.status}). Check the S3_* settings.`);
     return;
   }

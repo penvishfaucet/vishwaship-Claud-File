@@ -9,7 +9,14 @@ export async function GET(req: Request) {
   if (!verifyLink(key, exp, sig)) return apiError(403, "forbidden", "Link expired or invalid");
   const s = await apiStaff("kyc.documents.read");
   if (!s) return apiError(403, "forbidden", "Not allowed");
-  const buf = await getPrivate(key);
+  let buf: Buffer;
+  try {
+    buf = await getPrivate(key);
+  } catch (e) {
+    // Typically a file saved on the server disk before cloud storage was set up, lost on a redeploy.
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return apiError(404, "not_found", "File not found — it was lost before cloud storage was set up. Ask the customer to upload it again.");
+    throw e;
+  }
   const type = key.endsWith(".pdf") ? "application/pdf" : key.endsWith(".png") ? "image/png" : "image/jpeg";
   return new Response(new Uint8Array(buf), { headers: { "content-type": type, "cache-control": "private, no-store", "content-disposition": "inline", "x-content-type-options": "nosniff" } });
 }
