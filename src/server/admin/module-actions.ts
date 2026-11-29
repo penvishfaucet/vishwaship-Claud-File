@@ -156,7 +156,7 @@ export async function metaCodTemplate(fd: FormData) {
   const ctx = await providerContext(acct!);
   const check = str(fd, "op") === "check";
   // make sure this WhatsApp account sends its webhooks (buyer replies, template results) to our app
-  const sub = await metaSubscribeApp(ctx);
+  const sub = check ? { ok: true, message: "" } : await metaSubscribeApp(ctx);
   const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY" });
   const st = (r as { status?: string }).status?.toUpperCase();
   const { stateFromMeta } = await import("@/server/whatsapp/template-sync");

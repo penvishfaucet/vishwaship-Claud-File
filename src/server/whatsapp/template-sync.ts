@@ -49,13 +49,21 @@ export async function syncSubmittedTemplates() {
     .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), inArray(schema.notificationTemplates.approvalState, ["submitted"]))).limit(40);
   if (!waiting.length) return 0;
   const { providerContext } = await import("@/server/providers/registry");
-  const { metaTemplateStatus } = await import("@/server/whatsapp/meta");
+  const { metaPaused, metaTemplateStatus } = await import("@/server/whatsapp/meta");
+  if (metaPaused()) return 0;
   const ctx = await providerContext(acct);
   let changed = 0;
   for (const w of waiting) {
     if (!w.name) continue;
     const r = await metaTemplateStatus(ctx, w.name);
+    if (metaPaused()) break;
     if (r.ok && stateFromMeta(r.status) !== "submitted") changed += await applyTemplateStatus(w.name, r.status);
+    // not on this WhatsApp account (e.g. it went to the test account): back to draft so Create on Meta sends it here
+    if (!r.ok && /not found on Meta/.test(r.message)) {
+      await db.update(schema.notificationTemplates).set({ approvalState: "draft", updatedAt: new Date() })
+        .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.providerTemplateName, w.name)));
+      changed++;
+    }
   }
   return changed;
 }

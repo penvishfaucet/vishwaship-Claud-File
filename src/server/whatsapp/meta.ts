@@ -63,12 +63,14 @@ export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string
   const names = templateVars(a.body);
   const components: Array<Record<string, unknown>> = [{ type: "BODY", text: a.body, ...(names.length ? { example: { body_text_named_params: names.map((n) => ({ param_name: n, example: a.examples[n] ?? n })) } } : {}) }];
   if (a.buttons.length) components.push({ type: "BUTTONS", buttons: a.buttons.map((t) => ({ type: "QUICK_REPLY", text: t })) });
+  if (metaPaused()) return { ok: false, message: PAUSED_MSG };
   try {
     const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates`, {
       method: "POST", timeoutMs: 20_000, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ name: a.name, language: a.language, category: a.category ?? "UTILITY", parameter_format: "NAMED", components }),
     });
-    const j = (await r.json().catch(() => ({}))) as { id?: string; status?: string; error?: { message?: string; error_user_msg?: string } };
+    const j = (await r.json().catch(() => ({}))) as { id?: string; status?: string; error?: { message?: string; error_user_msg?: string; code?: number } };
+    if (noteThrottle(j)) return { ok: false, message: PAUSED_MSG };
     if (r.ok && j.id) return { ok: true, message: `Submitted to Meta (${j.status ?? "PENDING"})`, status: j.status };
     return { ok: false, message: `Meta: ${j.error?.error_user_msg ?? j.error?.message ?? `HTTP ${r.status}`}`.slice(0, 250) };
   } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}` }; }
@@ -79,12 +81,26 @@ export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string
  * account so buyer replies (COD Confirm / Cancel, NDR, STOP) and template results reach us; Meta does it by itself only
  * for the test account. Safe to repeat.
  */
+/** Meta's rate limit on the WhatsApp Business Account (error #80008 / #4 / #80004): back off for an hour. */
+let pausedUntil = 0;
+export const metaPaused = () => Date.now() < pausedUntil;
+const PAUSED_MSG = "Meta is limiting calls to this WhatsApp account right now (#80008). Nothing is lost — wait about an hour, then click again.";
+function noteThrottle(j: { error?: { code?: number } }) {
+  if ([4, 80004, 80008].includes(Number(j.error?.code))) { pausedUntil = Date.now() + 3600_000; return true; }
+  return false;
+}
+const subscribed = new Set<string>();
+
 export async function metaSubscribeApp(ctx: ProviderContext): Promise<{ ok: boolean; message: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "WhatsApp Business Account ID missing" };
+  if (subscribed.has(waba)) return { ok: true, message: "Webhooks connected" };
+  if (metaPaused()) return { ok: false, message: "Webhooks will be connected on the next click" };
   try {
     const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/subscribed_apps`, { method: "POST", timeoutMs: 15_000, headers: { authorization: `Bearer ${token}` } });
-    const j = (await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+    const j = (await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number } };
+    noteThrottle(j);
+    if (r.ok && j.success !== false) subscribed.add(waba);
     return r.ok && j.success !== false ? { ok: true, message: "Webhooks connected" } : { ok: false, message: `Webhooks not connected: ${j.error?.message ?? `HTTP ${r.status}`}` };
   } catch (e) { return { ok: false, message: `Webhooks not connected: ${(e as Error).message}` }; }
 }
@@ -93,8 +109,10 @@ export async function metaTemplateStatus(ctx: ProviderContext, name: string): Pr
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };
   try {
+    if (metaPaused()) return { ok: false, message: PAUSED_MSG };
     const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates?name=${encodeURIComponent(name)}&fields=name,status,language,category,rejected_reason`, { headers: { authorization: `Bearer ${token}` }, timeoutMs: 15_000 });
-    const j = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string; category?: string; rejected_reason?: string }>; error?: { message?: string } };
+    const j = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string; category?: string; rejected_reason?: string }>; error?: { message?: string; code?: number } };
+    if (noteThrottle(j)) return { ok: false, message: PAUSED_MSG };
     const t = j.data?.find((x) => x.name === name);
     if (!r.ok) return { ok: false, message: `Meta: ${j.error?.message ?? `HTTP ${r.status}`}` };
     if (!t) return { ok: false, message: `Template ${name} not found on Meta. Click Create on Meta to send it for approval.` };
