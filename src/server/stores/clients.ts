@@ -1,6 +1,6 @@
 import "server-only";
 import { safeFetch } from "@/server/security/safe-fetch";
-import type { AmazonOrder, AmazonOrderItem, CsCartOrder, ShopifyOrder, WooOrder } from "./mapping";
+import type { AmazonOrder, AmazonOrderItem, CsCartOrder, FlipkartShipment, ShopifyOrder, WooOrder } from "./mapping";
 
 /**
  * Store API clients. Auth per platform docs:
@@ -33,25 +33,44 @@ async function call(url: string, init: RequestInit & { allowedHosts?: string[] }
   return r;
 }
 
+const shopifyTokens = new Map<string, { token: string; until: number }>();
+
 export const shopify = {
   headers: (c: StoreCreds) => ({ "x-shopify-access-token": c.token ?? "", accept: "application/json", "content-type": "application/json" }),
+  /**
+   * Two ways to sign in:
+   *  - legacy custom app (made in Shopify admin before 2026): fixed Admin API token shpat_…
+   *  - Dev Dashboard app (all new stores since 1 Jan 2026): Client ID + secret → client-credentials grant, token valid ~24 h.
+   */
+  async auth(base: string, c: StoreCreds) {
+    if (c.token) return shopify.headers(c);
+    if (!c.clientId || !c.clientSecret) throw new Error("Shopify credentials are incomplete. Reconnect Shopify.");
+    const k = `${base}|${c.clientId}`;
+    const hit = shopifyTokens.get(k);
+    if (hit && hit.until > Date.now()) return shopify.headers({ token: hit.token });
+    const r = await safeFetch(`${base}/admin/oauth/access_token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ grant_type: "client_credentials", client_id: c.clientId, client_secret: c.clientSecret }).toString(), timeoutMs: 20_000 });
+    const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string; error?: string };
+    if (!r.ok || !j.access_token) throw new Error(r.status === 400 || r.status === 401 ? "Shopify rejected the Client ID / secret (is the app installed on this store with the right scopes?)" : `Shopify login failed: ${j.error_description ?? j.error ?? `HTTP ${r.status}`}`);
+    shopifyTokens.set(k, { token: j.access_token, until: Date.now() + Math.min((j.expires_in ?? 86_400) * 1000, 86_400_000) - 300_000 });
+    return shopify.headers({ token: j.access_token });
+  },
   async test(base: string, c: StoreCreds) {
-    const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/shop.json`, { headers: shopify.headers(c) });
+    const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/shop.json`, { headers: await shopify.auth(base, c) });
     const j = (await r.json()) as { shop: { name: string; currency: string } };
     return `Connected to “${j.shop.name}” (${j.shop.currency})`;
   },
   async openOrders(base: string, c: StoreCreds, sinceId?: string) {
     const q = new URLSearchParams({ status: "open", fulfillment_status: "unfulfilled", limit: "100", ...(sinceId ? { since_id: sinceId } : {}) });
-    const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders.json?${q}`, { headers: shopify.headers(c) });
+    const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders.json?${q}`, { headers: await shopify.auth(base, c) });
     return ((await r.json()) as { orders: ShopifyOrder[] }).orders;
   },
   /** Create a fulfillment with tracking for all open fulfillment orders of the order. */
   async pushTracking(base: string, c: StoreCreds, orderId: string, t: { number: string; company: string; url: string }) {
-    const fo = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders/${encodeURIComponent(orderId)}/fulfillment_orders.json`, { headers: shopify.headers(c) });
+    const fo = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders/${encodeURIComponent(orderId)}/fulfillment_orders.json`, { headers: await shopify.auth(base, c) });
     const fos = ((await fo.json()) as { fulfillment_orders: Array<{ id: number; status: string }> }).fulfillment_orders.filter((f) => f.status === "open" || f.status === "in_progress");
     if (!fos.length) return "No open fulfillment orders (already fulfilled?)";
     await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/fulfillments.json`, {
-      method: "POST", headers: shopify.headers(c),
+      method: "POST", headers: await shopify.auth(base, c),
       body: JSON.stringify({ fulfillment: { line_items_by_fulfillment_order: fos.map((f) => ({ fulfillment_order_id: f.id })), tracking_info: { number: t.number, company: t.company, url: t.url }, notify_customer: true } }),
     });
     return "Fulfilled with tracking";
@@ -205,5 +224,59 @@ export const cscart = {
       body: JSON.stringify({ status: "C", notes: `Shipped via ${t.company}. AWB ${t.number}. Track: ${t.url}`, notify_user: "Y" }),
     });
     return "Order completed with tracking note";
+  },
+};
+
+// ---------------- Flipkart Seller API v3 (Self Ship) ----------------
+// Auth: self-access application (App ID + App secret) → client-credentials token, sent as Bearer.
+const FK_API = "https://api.flipkart.net/sellers";
+const fkTokens = new Map<string, { token: string; until: number }>();
+async function flipkartToken(c: StoreCreds) {
+  if (!c.key || !c.secret) throw new Error("Flipkart App ID and secret are missing. Reconnect Flipkart.");
+  const hit = fkTokens.get(c.key);
+  if (hit && hit.until > Date.now()) return hit.token;
+  const r = await safeFetch("https://api.flipkart.net/oauth-service/oauth/token?grant_type=client_credentials&scope=Seller_Api", {
+    headers: { authorization: `Basic ${Buffer.from(`${c.key}:${c.secret}`).toString("base64")}`, accept: "application/json" }, timeoutMs: 20_000,
+  });
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string; error?: string };
+  if (!r.ok || !j.access_token) throw new Error(r.status === 401 ? "Flipkart rejected the App ID or App secret" : `Flipkart login failed: ${j.error_description ?? j.error ?? `HTTP ${r.status}`}`);
+  fkTokens.set(c.key, { token: j.access_token, until: Date.now() + Math.min((j.expires_in ?? 3600) * 1000, 24 * 3_600_000) - 60_000 });
+  return j.access_token;
+}
+async function fk(path: string, c: StoreCreds, init: RequestInit = {}) {
+  const url = path.startsWith("http") ? path : `${FK_API}${path.startsWith("/sellers/") ? path.slice(8) : path}`;
+  const r = await safeFetch(url, { ...init, headers: { authorization: `Bearer ${await flipkartToken(c)}`, accept: "application/json", "content-type": "application/json" }, timeoutMs: 25_000, allowedHosts: ["api.flipkart.net"] });
+  if (r.status === 401 || r.status === 403) { fkTokens.delete(c.key ?? ""); throw new Error("Flipkart refused access (check the app is a Self Access application and is active)"); }
+  if (r.status === 429) throw new Error("Flipkart rate-limited us; will retry on the next sync");
+  if (!r.ok) throw new Error(`Flipkart API error HTTP ${r.status}`);
+  return r.json();
+}
+
+export const flipkart = {
+  async test(c: StoreCreds) {
+    await fk("/v3/shipments/filter/", c, { method: "POST", body: JSON.stringify({ filter: { type: "preDispatch", states: ["APPROVED"] }, pagination: { pageSize: 1 } }) });
+    return "Connected to Flipkart Seller API";
+  },
+  /** Self Ship shipments waiting to be packed/dispatched, with delivery addresses (fetched 25 at a time). */
+  async openShipments(c: StoreCreds): Promise<FlipkartShipment[]> {
+    const found: FlipkartShipment[] = [];
+    let page = (await fk("/v3/shipments/filter/", c, { method: "POST", body: JSON.stringify({
+      filter: { type: "preDispatch", states: ["APPROVED", "PACKING_IN_PROGRESS", "PACKED", "FORM_FAILED", "READY_TO_DISPATCH"], shipmentTypes: ["SELF"] },
+      pagination: { pageSize: 20 }, sort: { field: "orderDate", order: "asc" },
+    }) })) as { shipments?: FlipkartShipment[]; hasMore?: boolean; nextPageUrl?: string };
+    for (let n = 0; n < 10; n++) {
+      found.push(...(page.shipments ?? []));
+      if (!page.hasMore || !page.nextPageUrl) break;
+      page = (await fk(page.nextPageUrl, c)) as typeof page;
+    }
+    for (let i = 0; i < found.length; i += 25) {
+      const batch = found.slice(i, i + 25);
+      const d = (await fk(`/v3/shipments/${batch.map((s) => encodeURIComponent(s.shipmentId)).join(",")}`, c)) as { shipments?: FlipkartShipment[] };
+      for (const det of d.shipments ?? []) {
+        const s = batch.find((b) => b.shipmentId === det.shipmentId);
+        if (s) { s.deliveryAddress = det.deliveryAddress ?? s.deliveryAddress; s.buyerDetails = det.buyerDetails ?? s.buyerDetails; }
+      }
+    }
+    return found;
   },
 };

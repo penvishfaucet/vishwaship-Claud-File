@@ -4,10 +4,12 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ChannelLogo, type ChannelKey } from "./ChannelLogo";
 import { MarketplaceImport, type MarketplaceKey } from "./MarketplaceImport";
+import { ChannelGuideView } from "@/components/guides/ChannelGuideView";
+import { guideFor } from "@/lib/channel-guides";
 
 type Conn = { id: string; platform: string; storeUrl: string; status: string; hint: string | null; warehouseId: string | null; autoSync: boolean; pushTracking: boolean; lastSyncAt: string | null; lastError: string | null; defaultPackage: { lengthCm: number; breadthCm: number; heightCm: number; weightKg: number } };
 type Log = { id: string; connectionId: string; name: string | null; outcome: string; message: string | null; orderId: string | null; at: string };
-type ApiPlatform = "shopify" | "woocommerce" | "cscart" | "amazon";
+type ApiPlatform = "shopify" | "woocommerce" | "cscart" | "amazon" | "flipkart";
 
 const CHANNELS: Array<{ key: ChannelKey; name: string }> = [
   { key: "shopify", name: "Shopify" },
@@ -19,11 +21,11 @@ const CHANNELS: Array<{ key: ChannelKey; name: string }> = [
   { key: "meesho", name: "Meesho" },
   { key: "custom", name: "Custom Website / API" },
 ];
-const NAME: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce", cscart: "CSCart", amazon: "Amazon" };
+const NAME: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce", cscart: "CSCart", amazon: "Amazon", flipkart: "Flipkart" };
 
-const HELP: Record<Exclude<ApiPlatform, "amazon">, { url: string; urlPh: string; key?: string; keyPh?: string; secret: string; secretPh: string; steps: string }> = {
+const HELP: Record<"shopify" | "woocommerce" | "cscart", { url: string; urlPh: string; key?: string; keyPh?: string; secret: string; secretPh: string; steps: string }> = {
   shopify: { url: "Store address (…myshopify.com)", urlPh: "yourstore.myshopify.com", secret: "Admin API access token", secretPh: "shpat_…",
-    steps: "Shopify admin → Settings → Apps and sales channels → Develop apps → Create an app. Give it Admin API scopes read_orders, read_merchant_managed_fulfillment_orders and write_merchant_managed_fulfillment_orders, install it, and copy the Admin API access token." },
+    steps: "Create an app in Shopify’s Dev Dashboard with the scopes read_orders, read_merchant_managed_fulfillment_orders and write_merchant_managed_fulfillment_orders, install it on your store, and paste its Client ID and Client secret. The full steps and video are below." },
   woocommerce: { url: "Store URL (https)", urlPh: "https://yourstore.in", key: "Consumer key", keyPh: "ck_…", secret: "Consumer secret", secretPh: "cs_…",
     steps: "WordPress → WooCommerce → Settings → Advanced → REST API → Add key with Read/Write permission. Your site must use HTTPS." },
   cscart: { url: "Store URL (https)", urlPh: "https://yourstore.in", key: "Admin email", keyPh: "admin@yourstore.in", secret: "API key", secretPh: "API key from the admin profile",
@@ -43,13 +45,14 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
   const [expanded, setExpanded] = useState<string | null>(null);
   const [f, setF] = useState({ storeUrl: "", token: "", key: "", secret: "", sellerId: "", clientId: "", clientSecret: "", refreshToken: "", warehouseId: warehouses[0]?.id ?? "" });
   const [busy, setBusy] = useState<string | null>(null);
+  const [shopifyLegacy, setShopifyLegacy] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(notice ?? null);
   const active = conns.filter((c) => c.status !== "disconnected");
 
   function choose(k: ChannelKey) {
     const c = active.find((x) => x.platform === k);
     setMsg(null); setPick(k);
-    setUpload(k === "flipkart" || k === "meesho" ? k : null);
+    setUpload(k === "meesho" ? k : null);
     setF({ ...f, storeUrl: c && k !== "amazon" ? c.storeUrl : "", token: "", key: "", secret: "", clientSecret: "", refreshToken: "" });
     setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }
@@ -57,7 +60,8 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
   async function connect(e: React.FormEvent) {
     e.preventDefault(); setBusy("connect"); setMsg(null);
     const p = pick as ApiPlatform;
-    const body = p === "shopify" ? { platform: p, storeUrl: f.storeUrl, token: f.secret, warehouseId: f.warehouseId }
+    const body = p === "shopify" ? (shopifyLegacy ? { platform: p, storeUrl: f.storeUrl, token: f.secret, warehouseId: f.warehouseId } : { platform: p, storeUrl: f.storeUrl, clientId: f.clientId, clientSecret: f.clientSecret, warehouseId: f.warehouseId })
+      : p === "flipkart" ? { platform: p, key: f.key, secret: f.secret, warehouseId: f.warehouseId }
       : p === "amazon" ? { platform: p, sellerId: f.sellerId.trim().toUpperCase(), clientId: f.clientId, clientSecret: f.clientSecret, refreshToken: f.refreshToken, warehouseId: f.warehouseId }
       : { platform: p, storeUrl: f.storeUrl, key: f.key, secret: f.secret, warehouseId: f.warehouseId };
     const r = await fetch("/api/portal/stores", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -142,7 +146,9 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
                       <div className="grid4 mt12" style={{ gap: 10, alignItems: "end" }}>
                         <div className="field"><label htmlFor={`w-${c.id}`}>Pickup address</label><select id={`w-${c.id}`} className="select" defaultValue={c.warehouseId ?? ""} onChange={(e) => patch(c.id, { warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select></div>
                         <label className="check small"><input type="checkbox" defaultChecked={c.autoSync} onChange={(e) => patch(c.id, { autoSync: e.target.checked })} /> Auto-sync every 15 min</label>
-                        <label className="check small"><input type="checkbox" defaultChecked={c.pushTracking} onChange={(e) => patch(c.id, { pushTracking: e.target.checked })} /> Send tracking back to {NAME[c.platform] ?? "store"}</label>
+                        {c.platform === "flipkart"
+                          ? <span className="tiny muted">After booking, mark dispatched in Flipkart Seller Hub with the courier and AWB.</span>
+                          : <label className="check small"><input type="checkbox" defaultChecked={c.pushTracking} onChange={(e) => patch(c.id, { pushTracking: e.target.checked })} /> Send tracking back to {NAME[c.platform] ?? "store"}</label>}
                         <div className="tiny muted">Default box {c.defaultPackage.lengthCm}×{c.defaultPackage.breadthCm}×{c.defaultPackage.heightCm} cm, min {c.defaultPackage.weightKg} kg (used when the store has no dimensions)</div>
                       </div>
                       <h3 className="small b mt16">Import history</h3>
@@ -163,7 +169,10 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
 
       {/* ---------- Channel picker ---------- */}
       <section className="card mt16" style={{ padding: 0 }}>
-        <h2 style={{ fontSize: 14, margin: 0, padding: "14px 18px", borderBottom: "1px solid var(--line, #e3e8f2)" }}>Select the channel to integrate</h2>
+        <div className="row between wrap" style={{ gap: 8, padding: "14px 18px", borderBottom: "1px solid var(--line, #e3e8f2)" }}>
+          <h2 style={{ fontSize: 14, margin: 0 }}>Select the channel to integrate</h2>
+          <a className="small link-navy" href="/connect-your-store/" target="_blank" rel="noopener">▶ Watch how to connect (video guides)</a>
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16, padding: 18 }}>
           {CHANNELS.map((ch) => {
             const integrated = active.some((c) => c.platform === ch.key);
@@ -191,13 +200,36 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
               <div className="grid2" style={{ gap: 10 }}>
                 <div className="field"><label htmlFor="su">{h.url}</label><input id="su" className="input" required value={f.storeUrl} onChange={(e) => setF({ ...f, storeUrl: e.target.value })} placeholder={h.urlPh} /></div>
                 {whSelect("sw")}
+                {pick === "shopify" && !shopifyLegacy ? <>
+                  <div className="field"><label htmlFor="sh-cid">Client ID</label><input id="sh-cid" className="input" autoComplete="off" required value={f.clientId} onChange={(e) => setF({ ...f, clientId: e.target.value })} placeholder="From Dev Dashboard → your app → Settings" /></div>
+                  <div className="field"><label htmlFor="sh-cs">Client secret</label><input id="sh-cs" className="input" type="password" autoComplete="off" required value={f.clientSecret} onChange={(e) => setF({ ...f, clientSecret: e.target.value })} /></div>
+                </> : <>
                 {h.key && <div className="field"><label htmlFor="sk">{h.key}</label><input id="sk" className="input" type={pick === "cscart" ? "email" : "password"} autoComplete="off" required value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} placeholder={h.keyPh} /></div>}
                 <div className="field" style={h.key ? undefined : { gridColumn: "1 / -1" }}><label htmlFor="ss">{h.secret}</label><input id="ss" className="input" type="password" autoComplete="off" required value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} placeholder={h.secretPh} /></div>
+                </>}
               </div>
+              {pick === "shopify" && <button type="button" className="tiny link-navy mt8" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyLegacy(!shopifyLegacy)}>{shopifyLegacy ? "I have a Client ID and Client secret (app made in Dev Dashboard)" : "I have an older app with an Admin API access token (shpat_…)"}</button>}
               {submitRow}
             </form>
           );
         })()}
+
+        {pick === "flipkart" && (
+          <section className="card mt12" style={{ padding: 18 }}>
+            <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Integrate Flipkart (Self Ship)</h2>
+            <p className="tiny muted" style={{ marginTop: 0 }}>Only Self Ship shipments are imported — orders Flipkart’s own courier picks up are not. New orders come in automatically every 15 minutes.</p>
+            <form onSubmit={connect}>
+              <div className="grid2" style={{ gap: 10 }}>
+                <div className="field"><label htmlFor="fk-id">Application ID</label><input id="fk-id" className="input" autoComplete="off" required value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} placeholder="Seller Hub → Developer Access" /></div>
+                <div className="field"><label htmlFor="fk-sec">Application Secret</label><input id="fk-sec" className="input" type="password" autoComplete="off" required value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} /></div>
+                {whSelect("fk-wh")}
+              </div>
+              {submitRow}
+            </form>
+            <p className="tiny muted mt8">After booking, mark the shipment dispatched in Seller Hub with the courier name and AWB (Flipkart asks for the invoice there).</p>
+            <button type="button" className="btn btn-sm btn-outline" onClick={() => setUpload(upload === "flipkart" ? null : "flipkart")}>Or upload the orders sheet instead</button>
+          </section>
+        )}
 
         {pick === "amazon" && (
           <section className="card mt12" style={{ padding: 18 }}>
@@ -223,7 +255,15 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
           </section>
         )}
 
-        {upload && <MarketplaceImport marketplace={upload} warehouses={warehouses} onClose={() => { setUpload(null); if (pick !== "amazon") setPick(null); }} />}
+        {upload && <MarketplaceImport marketplace={upload} warehouses={warehouses} onClose={() => { setUpload(null); if (pick === "meesho") setPick(null); }} />}
+
+        {pick && guideFor(pick) && (
+          <details className="card mt12" style={{ padding: 18 }} open>
+            <summary className="b" style={{ cursor: "pointer", fontSize: 15 }}>How to connect {guideFor(pick)!.name} — step-by-step guide &amp; video</summary>
+            <div className="mt12"><ChannelGuideView guide={guideFor(pick)!} /></div>
+            <p className="tiny muted mt8">Share these steps with your team: <a className="link-navy" href={`/connect-your-store/#${pick}`} target="_blank" rel="noopener">vishwaship.com/connect-your-store</a></p>
+          </details>
+        )}
 
         {pick === "opencart" && (
           <section className="card mt12" style={{ padding: 18 }}>

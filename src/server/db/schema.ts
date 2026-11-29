@@ -627,7 +627,7 @@ export const inAppAlerts = pgTable("in_app_alerts", {
 export const storeConnections = pgTable("store_connections", {
   id: id(),
   orgId: text("org_id").notNull().references(() => orgs.id),
-  platform: text("platform").notNull(), // shopify | woocommerce | cscart | amazon
+  platform: text("platform").notNull(), // shopify | woocommerce | cscart | amazon | flipkart
   storeUrl: text("store_url").notNull(), // https://shop.myshopify.com or https://store.example.com
   credentialsEnc: text("credentials_enc").notNull(), // write-only
   credentialsHint: text("credentials_hint"),

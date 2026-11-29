@@ -85,3 +85,25 @@ describe("CS-Cart mapping", () => {
     expect(mapCsCartOrder({ order_id: 1, status: "C", total: 1 }, "wh1", def)).toMatchObject({ ok: false, skip: true });
   });
 });
+
+describe("Flipkart mapping", () => {
+  const ship = {
+    shipmentId: "SHP-1", shipmentType: "SELF",
+    orderItems: [{ orderId: "OD123", orderItemId: "1", quantity: 2, sku: "MUG-1", title: "Sample mug", paymentType: "COD", priceComponents: { sellingPrice: 300, totalPrice: 600 } }],
+    deliveryAddress: { firstName: "Test", lastName: "Buyer", addressLine1: "4 Synthetic Lane", landmark: "Near Park", city: "Pune", stateName: "Maharashtra", pincode: "411001", contactNumber: "9876543210" },
+  };
+  it("maps a Self Ship COD shipment", async () => {
+    const { mapFlipkartShipment } = await import("./mapping");
+    const m = mapFlipkartShipment(ship, "wh1", def);
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.input).toMatchObject({ orderNumber: "FK-OD123", paymentType: "cod", codAmountRupees: 600 });
+    expect(m.input.products[0]).toMatchObject({ qty: 2, unitPriceRupees: 300 });
+    expect(OrderInput.safeParse(m.input).success).toBe(true);
+  });
+  it("skips shipments Flipkart's courier picks up, and flags a missing address", async () => {
+    const { mapFlipkartShipment } = await import("./mapping");
+    expect(mapFlipkartShipment({ ...ship, shipmentType: "NORMAL" }, "wh1", def)).toMatchObject({ ok: false, skip: true });
+    expect(mapFlipkartShipment({ ...ship, deliveryAddress: null }, "wh1", def)).toMatchObject({ ok: false });
+  });
+});
