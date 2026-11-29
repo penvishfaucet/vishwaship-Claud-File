@@ -2059,3 +2059,17 @@ export const crmActivities = pgTable("crm_activities", {
   byUserId: text("by_user_id"),
   createdAt: created(),
 }, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
+
+/** A franchise's own business expenses (rent, staff, ads…) for its net P&L (migration 0053). source: manual | meta. */
+export const franchiseExpenses = pgTable("franchise_expenses", {
+  id: id(),
+  franchiseId: text("franchise_id").notNull().references(() => franchises.id),
+  category: text("category").notNull(),
+  spentOn: ts("spent_on").notNull(),
+  amountPaise: paise("amount_paise").notNull(),
+  note: text("note").notNull().default(""),
+  source: text("source").notNull().default("manual"),
+  createdBy: text("created_by"),
+  deletedAt: ts("deleted_at"),
+  createdAt: created(),
+}, (t) => [index("franchise_expenses_fr_date").on(t.franchiseId, t.spentOn)]);

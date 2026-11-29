@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { FileText, Home, IndianRupee, Link2, Menu, Package, Tags, Users, X } from "lucide-react";
+import { FileText, Home, IndianRupee, Link2, Menu, Package, Tags, TrendingUp, Users, X } from "lucide-react";
 import { SidebarBrand } from "@/components/BrandLogo";
 
 const NAV = [
@@ -10,6 +10,7 @@ const NAV = [
   { href: "/franchise/customers/", label: "My customers", icon: Users },
   { href: "/franchise/shipments/", label: "Shipments", icon: Package },
   { href: "/franchise/pricing/", label: "Customer pricing", icon: Tags },
+  { href: "/franchise/profit/", label: "Profit & loss", icon: TrendingUp },
   { href: "/franchise/earnings/", label: "Commission", icon: IndianRupee },
   { href: "/franchise/referral/", label: "Referral link", icon: Link2 },
   { href: "/franchise/agreement/", label: "Agreement", icon: FileText },

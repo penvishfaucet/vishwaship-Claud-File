@@ -32,6 +32,7 @@ export default async function AdminFranchises({ searchParams }: { searchParams: 
       <a className={tab === "map" ? "on" : ""} href="/admin/franchises/?tab=map">India map</a>
       <a className={tab === "area" ? "on" : ""} href="/admin/franchises/?tab=area">Check an area</a>
       <a className={tab === "payouts" ? "on" : ""} href="/admin/franchises/?tab=payouts">Commission payouts</a>
+      {can(staff.role, "shipments.cost.read") && <a href="/admin/franchises/report/">Business report (P&amp;L)</a>}
       <a className={tab === "terms" ? "on" : ""} href="/admin/franchises/?tab=terms">Terms &amp; Conditions</a>
     </nav>
   );

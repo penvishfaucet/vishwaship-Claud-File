@@ -931,5 +931,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796200000000,
   "hash": "c6372c3cf11c58e823643a0e40316bee30c88e3b6142d88fb289d07741b71149"
+ },
+ {
+  "tag": "0053_franchise_pnl",
+  "sql": [
+   "-- Franchise P&L (owner 2026-11-29): the franchise's own business expenses (rent, staff, ads…) for its net profit.\n-- Shipment margins come from the booking price snapshot (quotes.priced); nothing else changes.\nCREATE TABLE IF NOT EXISTS \"franchise_expenses\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"franchise_id\" text NOT NULL REFERENCES \"franchises\"(\"id\"),\n\t\"category\" text NOT NULL,\n\t\"spent_on\" timestamp with time zone NOT NULL,\n\t\"amount_paise\" bigint NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"source\" text DEFAULT 'manual' NOT NULL,\n\t\"created_by\" text,\n\t\"deleted_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE INDEX IF NOT EXISTS \"franchise_expenses_fr_date\" ON \"franchise_expenses\" USING btree (\"franchise_id\",\"spent_on\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796300000000,
+  "hash": "324134adf1ebbc3a1cdcd693a48443530195b0fbc4a38245027a482b4dd527cb"
  }
 ];
