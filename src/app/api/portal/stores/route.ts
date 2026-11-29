@@ -7,13 +7,14 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
 import { encryptJson, maskSecret } from "@/server/security/crypto";
-import { AMAZON_IN, amazon, normalizeStoreUrl, shopify, woo } from "@/server/stores/clients";
+import { AMAZON_IN, amazon, cscart, normalizeStoreUrl, shopify, woo } from "@/server/stores/clients";
 import { newId } from "@/server/util/ids";
 
 const Connect = z.discriminatedUnion("platform", [
   z.object({ platform: z.literal("shopify"), storeUrl: z.string().min(4).max(200), token: z.string().min(10).max(200), warehouseId: z.string() }),
   /** Amazon with the seller's own private SP-API app (self-authorised). One-click OAuth uses /api/portal/stores/amazon/authorize instead. */
   z.object({ platform: z.literal("amazon"), sellerId: z.string().trim().regex(/^[A-Z0-9]{8,20}$/, "Seller ID (Merchant Token) looks like A1B2C3D4E5F6G7"), clientId: z.string().trim().regex(/^amzn1\.application-oa2-client\.[a-z0-9]+$/i, "LWA Client ID starts with amzn1.application-oa2-client."), clientSecret: z.string().trim().min(20).max(200), refreshToken: z.string().trim().regex(/^Atzr\|/,"Refresh token starts with Atzr|").max(2000), warehouseId: z.string() }),
+  z.object({ platform: z.literal("cscart"), storeUrl: z.string().min(4).max(200), key: z.string().trim().email("Enter the admin email used for the API"), secret: z.string().trim().min(10, "Paste the API key from the administrator profile").max(200), warehouseId: z.string() }),
   z.object({ platform: z.literal("woocommerce"), storeUrl: z.string().min(4).max(200), key: z.string().regex(/^ck_[a-f0-9]{20,}$/i, "Consumer key starts with ck_"), secret: z.string().regex(/^cs_[a-f0-9]{20,}$/i, "Consumer secret starts with cs_"), warehouseId: z.string() }),
 ]);
 
@@ -32,9 +33,9 @@ export async function POST(req: Request) {
   try { base = d.platform === "amazon" ? `${AMAZON_IN.sellerCentral}/seller/${d.sellerId}` : normalizeStoreUrl(d.platform, d.storeUrl); } catch (e) { return apiError(422, "validation_error", (e as Error).message); }
   const creds = d.platform === "shopify" ? { token: d.token } : d.platform === "amazon" ? { sellerId: d.sellerId, clientId: d.clientId, clientSecret: d.clientSecret, refreshToken: d.refreshToken } : { key: d.key, secret: d.secret };
   let message: string;
-  try { message = d.platform === "shopify" ? await shopify.test(base, creds) : d.platform === "amazon" ? await amazon.test(creds) : await woo.test(base, creds); }
+  try { message = d.platform === "shopify" ? await shopify.test(base, creds) : d.platform === "amazon" ? await amazon.test(creds) : d.platform === "cscart" ? await cscart.test(base, creds) : await woo.test(base, creds); }
   catch (e) { return apiError(422, "provider_error", `Connection test failed: ${(e as Error).message}`); }
-  const hint = d.platform === "shopify" ? maskSecret(d.token) : d.platform === "amazon" ? `Seller ${d.sellerId}` : maskSecret(d.key);
+  const hint = d.platform === "shopify" ? maskSecret(d.token) : d.platform === "amazon" ? `Seller ${d.sellerId}` : d.platform === "cscart" ? d.key.replace(/^(.).*(@.*)$/, "$1***$2") : maskSecret(d.key);
   const [existing] = await db.select().from(schema.storeConnections).where(and(eq(schema.storeConnections.orgId, s.orgId), eq(schema.storeConnections.storeUrl, base)));
   const id = existing?.id ?? newId("store");
   if (existing) await db.update(schema.storeConnections).set({ credentialsEnc: encryptJson(creds), credentialsHint: hint, status: "connected", warehouseId: wh.id, lastError: null }).where(eq(schema.storeConnections.id, id));

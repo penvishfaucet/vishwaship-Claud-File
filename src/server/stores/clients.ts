@@ -1,6 +1,6 @@
 import "server-only";
 import { safeFetch } from "@/server/security/safe-fetch";
-import type { AmazonOrder, AmazonOrderItem, ShopifyOrder, WooOrder } from "./mapping";
+import type { AmazonOrder, AmazonOrderItem, CsCartOrder, ShopifyOrder, WooOrder } from "./mapping";
 
 /**
  * Store API clients. Auth per platform docs:
@@ -22,7 +22,7 @@ export function normalizeStoreUrl(platform: string, raw: string): string {
   try { u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { throw new Error("Enter a valid store address"); }
   if (u.protocol !== "https:") throw new Error("Store address must use https");
   if (platform === "shopify" && !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(u.hostname)) throw new Error("Use your permanent Shopify address, e.g. yourstore.myshopify.com");
-  return `https://${u.hostname.toLowerCase()}${platform === "woocommerce" ? u.pathname.replace(/\/+$/, "") : ""}`;
+  return `https://${u.hostname.toLowerCase()}${platform === "woocommerce" || platform === "cscart" ? u.pathname.replace(/\/+$/, "") : ""}`;
 }
 
 async function call(url: string, init: RequestInit & { allowedHosts?: string[] }) {
@@ -169,5 +169,41 @@ export const amazon = {
       body: JSON.stringify({ marketplaceId: AMAZON_IN.marketplaceId, packageDetail: { packageReferenceId: "1", carrierCode: "Other", carrierName: t.company, shippingMethod: "Standard", trackingNumber: t.number, shipDate: new Date().toISOString(), orderItems: items } }),
     });
     return "Shipment confirmed on Amazon with tracking";
+  },
+};
+
+// ---------------- CS-Cart REST API ----------------
+// Auth: HTTP Basic with the admin's email + API key (Administration → Administrators → edit → API access).
+// The api.php?_d= form works with and without SEO URL rewriting.
+export const cscart = {
+  headers: (c: StoreCreds) => ({ authorization: `Basic ${Buffer.from(`${c.key}:${c.secret}`).toString("base64")}`, accept: "application/json", "content-type": "application/json" }),
+  url: (base: string, path: string, q?: Record<string, string>) => `${base}/api.php?${new URLSearchParams({ _d: path, ...(q ?? {}) })}`,
+  async test(base: string, c: StoreCreds) {
+    const r = await call(cscart.url(base, "orders", { items_per_page: "1" }), { headers: cscart.headers(c) })
+      .catch((e: Error) => { throw /HTTP 404/.test(e.message) ? new Error("No CS-Cart API found at this address. Check the store URL (use the address where CS-Cart is installed).") : e; });
+    const j = (await r.json().catch(() => null)) as { orders?: unknown[] } | null;
+    if (!j || !Array.isArray(j.orders)) throw new Error("This address did not answer like a CS-Cart store API");
+    return "Connected to CS-Cart REST API";
+  },
+  /** Open (O) and Processed (P) orders with full details (the list endpoint has no address or products). */
+  async openOrders(base: string, c: StoreCreds) {
+    const out: CsCartOrder[] = [];
+    for (const status of ["P", "O"]) {
+      const r = await call(cscart.url(base, "orders", { status, items_per_page: "50", sort_by: "date", sort_order: "asc" }), { headers: cscart.headers(c) });
+      const list = ((await r.json()) as { orders?: Array<{ order_id: string | number }> }).orders ?? [];
+      for (const o of list) {
+        const d = await call(cscart.url(base, `orders/${encodeURIComponent(String(o.order_id))}`), { headers: cscart.headers(c) });
+        out.push((await d.json()) as CsCartOrder);
+      }
+    }
+    return out;
+  },
+  /** Marks the order Complete with a note carrying courier, AWB and tracking link. */
+  async pushTracking(base: string, c: StoreCreds, orderId: string, t: { number: string; company: string; url: string }) {
+    await call(cscart.url(base, `orders/${encodeURIComponent(orderId)}`), {
+      method: "PUT", headers: cscart.headers(c),
+      body: JSON.stringify({ status: "C", notes: `Shipped via ${t.company}. AWB ${t.number}. Track: ${t.url}`, notify_user: "Y" }),
+    });
+    return "Order completed with tracking note";
   },
 };

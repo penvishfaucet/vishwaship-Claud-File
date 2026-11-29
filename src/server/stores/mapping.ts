@@ -131,3 +131,43 @@ export function mapAmazonOrder(o: AmazonOrder, items: AmazonOrderItem[], warehou
     },
   };
 }
+
+// ---------------- CS-Cart (REST API, GET /api.php?_d=orders/{id}) ----------------
+export interface CsCartOrder {
+  order_id: string | number; status: string; total: string | number; secondary_currency?: string;
+  s_firstname?: string; s_lastname?: string; s_address?: string; s_address_2?: string; s_city?: string; s_state?: string; s_state_descr?: string; s_country?: string; s_zipcode?: string; s_phone?: string;
+  b_firstname?: string; b_lastname?: string; b_address?: string; b_address_2?: string; b_city?: string; b_state_descr?: string; b_zipcode?: string; b_phone?: string; phone?: string;
+  payment_method?: { payment?: string } | null;
+  products?: Record<string, { product?: string; product_code?: string; amount?: string | number; price?: string | number; weight?: string | number }> | null;
+}
+
+/** CS-Cart status codes: O = Open, P = Processed (paid). Anything else is not ready to ship. */
+export function mapCsCartOrder(o: CsCartOrder, warehouseId: string, def: DefaultPackage): MapResult {
+  const externalId = String(o.order_id), name = `#${o.order_id}`;
+  if (!["O", "P"].includes(o.status)) return { ok: false, externalId, name, reason: `Status "${o.status}" is not ready to ship`, skip: true };
+  const ship = !!(o.s_address || o.s_zipcode);
+  const country = ship ? o.s_country : undefined;
+  if (country && country !== "IN") return { ok: false, externalId, name, reason: "International order (not enabled)", skip: true };
+  if (o.secondary_currency && o.secondary_currency !== "INR") return { ok: false, externalId, name, reason: `Currency ${o.secondary_currency} is not supported` };
+  const items = Object.values(o.products ?? {});
+  if (!items.length) return { ok: false, externalId, name, reason: "No products in the order", skip: true };
+  const cod = /cash on delivery|\bcod\b/i.test(o.payment_method?.payment ?? "");
+  const total = money(o.total);
+  const grams = items.reduce((t, i) => t + Number(i.weight ?? 0) * 1000 * Number(i.amount ?? 1), 0);
+  return {
+    ok: true, externalId, name,
+    input: {
+      orderNumber: `CS-${externalId}`.slice(0, 40), mode: "B2C", direction: "forward",
+      paymentType: cod ? "cod" : "prepaid", codAmountRupees: cod ? total : 0, declaredValueRupees: Math.max(total, 1), warehouseId,
+      consignee: {
+        name: `${(ship ? o.s_firstname : o.b_firstname) ?? ""} ${(ship ? o.s_lastname : o.b_lastname) ?? ""}`.trim(),
+        mobile: mobile10(o.s_phone || o.b_phone || o.phone),
+        line1: (ship ? o.s_address : o.b_address) ?? "", line2: (ship ? o.s_address_2 : o.b_address_2) || undefined,
+        pincode: digits(ship ? o.s_zipcode : o.b_zipcode), city: (ship ? o.s_city : o.b_city) ?? "",
+        state: (ship ? (o.s_state_descr || IN_STATES[(o.s_state ?? "").toUpperCase()] || o.s_state) : o.b_state_descr) ?? "",
+      },
+      products: items.map((i) => ({ name: (i.product || i.product_code || "Item").slice(0, 120), sku: i.product_code || undefined, qty: Math.max(1, Math.round(Number(i.amount ?? 1))), unitPriceRupees: money(i.price) })),
+      packages: pkg(def, grams),
+    },
+  };
+}

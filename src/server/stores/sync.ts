@@ -5,8 +5,8 @@ import { audit } from "@/server/audit";
 import { OrderInput, createOrder } from "@/server/orders/create";
 import { decryptJson } from "@/server/security/crypto";
 import { newId } from "@/server/util/ids";
-import { type StoreCreds, amazon, shopify, woo } from "./clients";
-import { type DefaultPackage, type MapResult, mapAmazonOrder, mapShopifyOrder, mapWooOrder } from "./mapping";
+import { type StoreCreds, amazon, cscart, shopify, woo } from "./clients";
+import { type DefaultPackage, type MapResult, mapAmazonOrder, mapCsCartOrder, mapShopifyOrder, mapWooOrder } from "./mapping";
 
 /**
  * Pull open orders from one store connection. Dedupe is enforced by the unique index on
@@ -29,7 +29,9 @@ export async function syncStore(connectionId: string, actor: { userId?: string; 
         ? (await amazon.openOrders(creds)).map((x) => x.items.length || x.order.EasyShipShipmentStatus
           ? mapAmazonOrder(x.order, x.items, c.warehouseId!, def)
           : { ok: false as const, externalId: x.order.AmazonOrderId, name: x.order.AmazonOrderId, reason: "Waiting — Amazon limits how fast we can read orders; picked up on the next sync", skip: true })
-        : (await woo.openOrders(c.storeUrl, creds)).map((o) => mapWooOrder(o, c.warehouseId!, def));
+        : c.platform === "cscart"
+          ? (await cscart.openOrders(c.storeUrl, creds)).map((o) => mapCsCartOrder(o, c.warehouseId!, def))
+          : (await woo.openOrders(c.storeUrl, creds)).map((o) => mapWooOrder(o, c.warehouseId!, def));
   } catch (e) {
     await db.update(schema.storeConnections).set({ status: "error", lastError: (e as Error).message.slice(0, 300) }).where(eq(schema.storeConnections.id, c.id));
     return { ok: false as const, message: (e as Error).message };
@@ -47,7 +49,7 @@ export async function syncStore(connectionId: string, actor: { userId?: string; 
     const p = OrderInput.safeParse(m.input);
     if (!p.success) { await log("error", p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")); continue; }
     try {
-      const r = await createOrder(c.orgId, p.data, c.platform as "shopify" | "woocommerce" | "amazon", { storeId: c.id, orderId: m.externalId });
+      const r = await createOrder(c.orgId, p.data, c.platform as "shopify" | "woocommerce" | "amazon" | "cscart", { storeId: c.id, orderId: m.externalId });
       if (r.ok) await log("imported", r.codHold ? "Waiting for COD confirmation" : undefined, r.orderId);
       else await log("error", r.message);
     } catch (e) {
@@ -74,5 +76,6 @@ export async function pushTrackingForOrder(orderId: string) {
   const t = { number: row.s.awb, company: row.s.carrierName, url: `${process.env.APP_URL ?? "https://vishwaship.com"}/track/?awb=${encodeURIComponent(row.s.awb)}` };
   return row.c.platform === "shopify" ? shopify.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t)
     : row.c.platform === "amazon" ? amazon.pushTracking(creds, row.o.externalOrderId, t)
+    : row.c.platform === "cscart" ? cscart.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t)
     : woo.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t);
 }
