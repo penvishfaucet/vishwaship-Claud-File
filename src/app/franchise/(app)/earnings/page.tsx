@@ -7,7 +7,7 @@ const PAYOUT: Record<string, string> = { draft: "Being prepared", approved: "App
 const LINE: Record<string, string> = { earned: "Unpaid", in_payout: "In statement", paid: "Paid", void: "Removed" };
 
 export default async function FranchiseEarnings() {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("earnings.view");
   await accrueCommissions(f.id).catch(() => 0);
   const [months, payouts, lines] = await Promise.all([commissionByPeriod(f.id), payoutsList({ franchiseId: f.id }), commissionLines(f.id, { limit: 100 })]);
   const cur = periodOf(new Date());

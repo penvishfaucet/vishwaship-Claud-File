@@ -6,7 +6,7 @@ import { requireFranchise } from "./session";
 
 /** Franchise dashboard: set one customer's price (percent), or reset it to Vishwaship's standard rate. */
 export async function saveCustomerPrice(fd: FormData) {
-  const { session, franchise } = await requireFranchise();
+  const { session, franchise } = await requireFranchise("pricing.edit");
   const orgId = String(fd.get("orgId") ?? "");
   const reset = String(fd.get("reset") ?? "") === "1";
   const raw = String(fd.get("percent") ?? "").trim();
@@ -23,7 +23,7 @@ export async function saveCustomerPrice(fd: FormData) {
 
 /** Franchise P&L: add / delete one of the franchise's own expenses. */
 export async function saveFranchiseExpense(fd: FormData) {
-  const { session, franchise } = await requireFranchise();
+  const { session, franchise } = await requireFranchise("expenses.edit");
   const { ExpenseInput, addExpense } = await import("./pnl");
   const p = ExpenseInput.safeParse({ category: fd.get("category"), spentOn: fd.get("spentOn"), amountRupees: fd.get("amount"), note: fd.get("note") ?? "" });
   const back = String(fd.get("back") ?? "");
@@ -34,8 +34,60 @@ export async function saveFranchiseExpense(fd: FormData) {
 }
 
 export async function removeFranchiseExpense(fd: FormData) {
-  const { session, franchise } = await requireFranchise();
+  const { session, franchise } = await requireFranchise("expenses.edit");
   const { deleteExpense } = await import("./pnl");
   await deleteExpense(session.userId, franchise.id, String(fd.get("id") ?? ""));
   redirect(`/franchise/profit/?ok=${encodeURIComponent("Expense removed")}`);
+}
+
+// ---------------- team (owner only) ----------------
+async function teamCtx() {
+  const r = await requireFranchise("owner");
+  return r;
+}
+const teamBack = (q: string) => redirect(`/franchise/team/?${q}`);
+/** The set-password link is shown once to the owner (short-lived cookie read by the Team page), never put in a URL. */
+const TEAM_FLASH_COOKIE = "vs_frt_link"; // same name in the Team page
+async function flashLink(email: string, token: string) {
+  const { cookies } = await import("next/headers");
+  const { siteBase } = await import("./referral");
+  (await cookies()).set(TEAM_FLASH_COOKIE, `${email}|${await siteBase()}/franchise/setup-password/?token=${token}`, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/franchise/team/", maxAge: 300 });
+  return `ok=${encodeURIComponent(`Set-password link ready for ${email}. Share it privately (valid 72 hours, works once).`)}`;
+}
+
+export async function addFranchiseStaff(fd: FormData) {
+  const ctx = await teamCtx();
+  const { addStaff } = await import("./team");
+  let q: string;
+  try {
+    const r = await addStaff(ctx, { name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? ""), role: String(fd.get("role") ?? "custom") as never, perms: fd.getAll("perm").map(String) });
+    q = await flashLink(r.email, r.token);
+  } catch (e) {
+    const { ZodError } = await import("zod");
+    if (e instanceof ZodError) q = `err=${encodeURIComponent(e.issues[0].message)}`;
+    else if (e instanceof FranchiseError) q = `err=${encodeURIComponent(e.message)}`;
+    else throw e;
+  }
+  teamBack(q);
+}
+
+export async function updateFranchiseStaff(fd: FormData) {
+  const ctx = await teamCtx();
+  const { updateStaff } = await import("./team");
+  let q = `ok=${encodeURIComponent("Access saved")}`;
+  try { await updateStaff(ctx, String(fd.get("id") ?? ""), String(fd.get("role") ?? "custom") as never, fd.getAll("perm").map(String)); }
+  catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
+  teamBack(q);
+}
+
+export async function toggleFranchiseStaff(fd: FormData) {
+  const ctx = await teamCtx();
+  const { setStaffActive } = await import("./team");
+  const on = String(fd.get("on") ?? "") === "1";
+  let q: string;
+  try {
+    const token = await setStaffActive(ctx, String(fd.get("id") ?? ""), on);
+    q = token ? await flashLink(String(fd.get("email") ?? ""), token) : `ok=${encodeURIComponent("Login turned off and signed out")}`;
+  } catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
+  teamBack(q);
 }

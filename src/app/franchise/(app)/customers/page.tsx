@@ -6,7 +6,7 @@ import { day } from "../parts";
 const KYC: Record<string, string> = { not_started: "Not started", pending: "In review", approved: "Approved", changes_requested: "Changes needed", rejected: "Rejected" };
 
 export default async function FranchiseCustomers({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("customers.view");
   const { q } = await searchParams;
   const all = await franchiseCustomers(f.id);
   const term = q?.trim().toLowerCase().slice(0, 60);

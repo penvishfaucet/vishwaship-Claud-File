@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { FileText, Home, IndianRupee, Link2, Menu, Package, Tags, TrendingUp, Users, X } from "lucide-react";
+import { FileText, Home, IndianRupee, Link2, Menu, Package, Tags, TrendingUp, UserCog, Users, X } from "lucide-react";
 import { SidebarBrand } from "@/components/BrandLogo";
 
 const NAV = [
@@ -13,11 +13,12 @@ const NAV = [
   { href: "/franchise/profit/", label: "Profit & loss", icon: TrendingUp },
   { href: "/franchise/earnings/", label: "Commission", icon: IndianRupee },
   { href: "/franchise/referral/", label: "Referral link", icon: Link2 },
+  { href: "/franchise/team/", label: "Team", icon: UserCog },
   { href: "/franchise/agreement/", label: "Agreement", icon: FileText },
 ];
 
 /** Franchise dashboard frame (same look as the admin portal, own menu). */
-export function FranchiseShell({ user, franchise, logout, children }: { user: { name: string }; franchise: { code: string; name: string; status: string }; logout: () => Promise<void>; children: React.ReactNode }) {
+export function FranchiseShell({ pages, user, franchise, logout, children }: { pages: string[]; user: { name: string; role: string }; franchise: { code: string; name: string; status: string }; logout: () => Promise<void>; children: React.ReactNode }) {
   const path = usePathname();
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -28,7 +29,7 @@ export function FranchiseShell({ user, franchise, logout, children }: { user: { 
         <SidebarBrand href="/franchise/" label="FRANCHISE" onClick={() => setDrawer(false)} />
         <nav>
           <div className="grp">{franchise.code}</div>
-          {NAV.map((i) => <Link key={i.href} href={i.href} className={isOn(i.href) ? "item on" : "item"} aria-current={isOn(i.href) ? "page" : undefined} onClick={() => setDrawer(false)}><i.icon aria-hidden />{i.label}</Link>)}
+          {NAV.filter((i) => pages.includes(i.href)).map((i) => <Link key={i.href} href={i.href} className={isOn(i.href) ? "item on" : "item"} aria-current={isOn(i.href) ? "page" : undefined} onClick={() => setDrawer(false)}><i.icon aria-hidden />{i.label}</Link>)}
         </nav>
       </aside>
       {drawer && <div className="backdrop on" onClick={() => setDrawer(false)} aria-hidden />}
@@ -40,7 +41,7 @@ export function FranchiseShell({ user, franchise, logout, children }: { user: { 
           <div style={{ position: "relative" }}>
             <button className="row" style={{ gap: 8, background: "none", border: 0, cursor: "pointer" }} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
               <span className="avatar">{user.name.split(" ").map((s) => s[0]).join("").slice(0, 2)}</span>
-              <span className="hide-sm" style={{ textAlign: "left" }}><span className="small b" style={{ display: "block" }}>{user.name}</span><span className="tiny muted">Franchise partner</span></span>
+              <span className="hide-sm" style={{ textAlign: "left" }}><span className="small b" style={{ display: "block" }}>{user.name}</span><span className="tiny muted">{user.role}</span></span>
             </button>
             {menu && <div className="dropdown" role="menu"><form action={logout}><button className="dd" role="menuitem">Log out</button></form></div>}
           </div>

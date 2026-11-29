@@ -1899,6 +1899,8 @@ export const franchises = pgTable("franchises", {
   payoutAccountName: text("payout_account_name"),
   payoutAccountLast4: text("payout_account_last4"),
   payoutIfsc: text("payout_ifsc"),
+  /** What Admin lets this franchise do in its portal (lib/franchise-perms keys); null = everything. Migration 0054. */
+  permissions: jsonb("permissions"),
   createdBy: text("created_by"),
   activatedAt: ts("activated_at"),
   createdAt: created(),
@@ -2073,3 +2075,16 @@ export const franchiseExpenses = pgTable("franchise_expenses", {
   deletedAt: ts("deleted_at"),
   createdAt: created(),
 }, (t) => [index("franchise_expenses_fr_date").on(t.franchiseId, t.spentOn)]);
+
+/** Franchise staff logins (users.kind = "franchise"); the owner is franchises.user_id. role: operations | support | sales | accounts | custom. */
+export const franchiseMembers = pgTable("franchise_members", {
+  id: id(),
+  franchiseId: text("franchise_id").notNull().references(() => franchises.id),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(),
+  permissions: jsonb("permissions").notNull().default([]),
+  active: boolean("active").notNull().default(true),
+  invitedBy: text("invited_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("franchise_members_user").on(t.userId), index("franchise_members_franchise").on(t.franchiseId)]);

@@ -179,3 +179,14 @@ export async function payFranchisePayout(fd: FormData) {
 export async function cancelFranchisePayout(fd: FormData) {
   await run("finance.adjust", PAYOUTS, "Statement cancelled; its commission goes into the next statement", (actor) => cancelPayout(actor, str(fd, "payoutId"), str(fd, "reason")));
 }
+
+/** Franchise portal access: what this franchise (and so its staff) may do. */
+export async function saveFranchisePortalAccess(fd: FormData) {
+  const staff = await requireStaff("customers.write");
+  const id = str(fd, "franchiseId");
+  const { saveFranchisePermissions } = await import("@/server/franchise/team");
+  let msg: string;
+  try { await saveFranchisePermissions(staff.userId, id, fd.getAll("perm").map(String)); msg = q("ok", "Portal access saved. It applies to the franchise and its staff at once."); }
+  catch (e) { if (!(e instanceof FranchiseError)) throw e; msg = q("err", e.message); }
+  redirect(`${detail(id)}?${msg}`);
+}

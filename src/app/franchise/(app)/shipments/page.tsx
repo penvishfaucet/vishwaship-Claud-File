@@ -5,7 +5,7 @@ import { ShipmentTable } from "../parts";
 const FILTERS: Array<[string, string]> = [["", "All"], ["in_transit", "In transit"], ["out_for_delivery", "Out for delivery"], ["delivered", "Delivered"], ["ndr", "Delivery failed"], ["rto_initiated", "RTO"]];
 
 export default async function FranchiseShipments({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("customers.view");
   const { status } = await searchParams;
   const st = FILTERS.some(([k]) => k === status) ? status : "";
   const rows = await franchiseShipments(f.id, { status: st || undefined, limit: 300 });

@@ -77,11 +77,10 @@ export async function consumeSetupToken(token: string, password: string) {
   return u.id;
 }
 
-/** The franchise that a signed-in franchise user runs (null when none or terminated). */
+/** The franchise a signed-in franchise user (owner or active staff) works for (null when none or terminated). */
 export async function franchiseForUser(userId: string) {
-  const db = await getDb();
-  const [f] = await db.select().from(schema.franchises).where(eq(schema.franchises.userId, userId));
-  return f && f.status !== "terminated" ? f : null;
+  const { franchiseContext } = await import("./team");
+  return (await franchiseContext(userId))?.franchise ?? null;
 }
 
 // ---------------- customers (admin link / unlink) ----------------

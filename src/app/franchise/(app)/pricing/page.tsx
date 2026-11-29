@@ -5,7 +5,7 @@ import { rupeesText } from "@/lib/franchise";
 import { day } from "../parts";
 
 export default async function FranchisePricing({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("pricing.edit");
   const sp = await searchParams;
   const ready = f.baseMarkupBps != null && f.minCustomerBps != null && f.maxCustomerBps != null;
   const [rows, std] = await Promise.all([customerPrices(f.id), standardBps()]);

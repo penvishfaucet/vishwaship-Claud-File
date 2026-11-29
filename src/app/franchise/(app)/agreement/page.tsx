@@ -6,7 +6,7 @@ import { requireFranchise } from "@/server/franchise/session";
 import { day } from "../parts";
 
 export default async function FranchiseAgreement() {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("owner");
   const db = await getDb();
   const [areas, deps, terms] = await Promise.all([
     areasOf(f.id), depositsOf(f.id),

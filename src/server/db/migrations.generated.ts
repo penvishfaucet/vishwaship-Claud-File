@@ -941,5 +941,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796300000000,
   "hash": "324134adf1ebbc3a1cdcd693a48443530195b0fbc4a38245027a482b4dd527cb"
+ },
+ {
+  "tag": "0054_franchise_team",
+  "sql": [
+   "-- Franchise team and access (owner 2026-11-29): Admin limits what a franchise may do (permissions, null = all);\n-- the franchise owner adds staff logins with a role or picked permissions, never beyond the franchise's own.\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"permissions\" jsonb;",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_members\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"franchise_id\" text NOT NULL REFERENCES \"franchises\"(\"id\"),\n\t\"user_id\" text NOT NULL,\n\t\"role\" text NOT NULL,\n\t\"permissions\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"invited_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_members_user\" ON \"franchise_members\" USING btree (\"user_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"franchise_members_franchise\" ON \"franchise_members\" USING btree (\"franchise_id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796400000000,
+  "hash": "42d5a1b9ea7a43b32b85aaed8d8d4d3eef61f351ade6d26a4b9a7231028236cb"
  }
 ];

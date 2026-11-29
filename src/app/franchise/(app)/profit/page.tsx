@@ -13,7 +13,7 @@ const money = (p: number) => `${p < 0 ? "−" : ""}${rupeesText(Math.abs(p))}`;
 
 /** Franchise → Profit & loss: what each shipment earns the franchise, its expenses and its net profit. Never shows Vishwaship's courier cost. */
 export default async function FranchiseProfit({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; all?: string; only?: string; ok?: string; err?: string }> }) {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f, perms } = await requireFranchise("earnings.view");
   const sp = await searchParams;
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   // default: this month (IST)
@@ -72,7 +72,7 @@ export default async function FranchiseProfit({ searchParams }: { searchParams: 
       </div>
 
       <div className="grid2" style={{ alignItems: "start" }}>
-        <div className="card" style={{ padding: 16 }}>
+        {perms.has("expenses.edit") ? <div className="card" style={{ padding: 16 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Add an expense</h2>
           <form action={saveFranchiseExpense} className="col" style={{ gap: 10 }}>
             <input type="hidden" name="back" value={r.qs} />
@@ -84,13 +84,13 @@ export default async function FranchiseProfit({ searchParams }: { searchParams: 
             <div className="field"><label htmlFor="en">Note (optional)</label><input id="en" name="note" className="input" maxLength={200} /></div>
             <button className="btn btn-orange">Add expense</button>
           </form>
-        </div>
+        </div> : <div />}
         <div className="card p0"><div className="card-h"><b>Expenses in this period</b></div>
           {expenses.length === 0 ? <p className="small muted" style={{ padding: 16, margin: 0 }}>No expenses recorded.</p> : (
             <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th></th></tr></thead>
               <tbody>{expenses.map((e) => (
                 <tr key={e.id}><td className="small">{day(e.spentOn)}</td><td className="small">{EXPENSE_CATEGORIES[e.category as keyof typeof EXPENSE_CATEGORIES] ?? e.category}{e.note && <div className="tiny muted">{e.note}</div>}</td><td className="small">{rupeesText(e.amountPaise)}</td>
-                  <td><form action={removeFranchiseExpense}><input type="hidden" name="id" value={e.id} /><button className="btn btn-sm btn-ghost" aria-label={`Delete expense of ${rupeesText(e.amountPaise)}`}>Delete</button></form></td></tr>
+                  <td>{perms.has("expenses.edit") && <form action={removeFranchiseExpense}><input type="hidden" name="id" value={e.id} /><button className="btn btn-sm btn-ghost" aria-label={`Delete expense of ${rupeesText(e.amountPaise)}`}>Delete</button></form>}</td></tr>
               ))}</tbody></table></div>
           )}
         </div>

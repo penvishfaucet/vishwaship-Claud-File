@@ -3,7 +3,7 @@ import { referralLink, siteBase } from "@/server/franchise/referral";
 import { requireFranchise } from "@/server/franchise/session";
 
 export default async function FranchiseReferral() {
-  const { franchise: f } = await requireFranchise();
+  const { franchise: f } = await requireFranchise("referral.share");
   const link = referralLink(await siteBase(), f.code);
   const msg = `Ship with Vishwaship: compare courier rates, book pickups and track every parcel in one account. Sign up here: ${link}`;
   return (

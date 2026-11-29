@@ -5,8 +5,9 @@ import { referralLink, siteBase } from "@/server/franchise/referral";
 import { requireFranchise } from "@/server/franchise/session";
 import { ShipmentTable } from "./parts";
 
-export default async function FranchiseHome() {
-  const { franchise: f } = await requireFranchise();
+export default async function FranchiseHome({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
+  const { franchise: f, perms } = await requireFranchise();
+  const sp = await searchParams;
   const [sum, ships, base] = await Promise.all([franchiseSummary(f.id), franchiseShipments(f.id, { limit: 8 }), siteBase()]);
   const link = referralLink(base, f.code);
   const month = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" });
@@ -15,11 +16,12 @@ export default async function FranchiseHome() {
     ["Customers", sum.customers.toLocaleString("en-IN"), `${sum.newThisMonth} new this month`],
     [`Shipments (${month})`, sum.shipmentsMonth.toLocaleString("en-IN"), target ? `Target ${target.toLocaleString("en-IN")} · ${Math.min(100, Math.round((sum.shipmentsMonth / target) * 100))}%` : `${sum.deliveredMonth} delivered`],
     ["Shipping value this month", rupeesText(sum.valueMonthPaise), "What your customers paid, incl. GST"],
-    ["Customer wallet balance", rupeesText(sum.walletPaise), `${sum.activeThisMonth} customers shipped this month`],
+    ...(perms.has("customers.finance") ? [["Customer wallet balance", rupeesText(sum.walletPaise), `${sum.activeThisMonth} customers shipped this month`] as [string, string, string]] : []),
   ];
   return (
     <>
       <div className="page-h"><div><h1>Dashboard</h1><p className="small muted" style={{ margin: "4px 0 0" }}>{f.businessName} · {f.code}</p></div></div>
+      {sp.err === "access" && <p className="err-box small mb12" role="alert">You do not have access to that page. Ask your franchise owner.</p>}
       <div className="grid3 mb12" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         {tiles.map(([k, v, sub]) => (
           <div key={k} className="card" style={{ padding: 14 }}>
@@ -35,17 +37,17 @@ export default async function FranchiseHome() {
           </div>
         </div>
       )}
-      <div className="card mb12" style={{ padding: 14 }}>
+      {perms.has("referral.share") && <div className="card mb12" style={{ padding: 14 }}>
         <div className="small b" style={{ marginBottom: 6 }}>Your referral link</div>
         <div className="row wrap" style={{ gap: 8 }}>
           <input className="input mono" readOnly value={link} aria-label="Referral link" style={{ flex: "1 1 260px", width: "auto" }} />
           <CopyButton text={link} />
           <a className="btn btn-ghost" href="/franchise/referral/">How it works</a>
         </div>
-      </div>
-      <div className="card p0"><div className="card-h row" style={{ justifyContent: "space-between" }}><b>Latest shipments</b><a className="small" href="/franchise/shipments/">See all</a></div>
+      </div>}
+      {perms.has("customers.view") && <div className="card p0"><div className="card-h row" style={{ justifyContent: "space-between" }}><b>Latest shipments</b><a className="small" href="/franchise/shipments/">See all</a></div>
         <ShipmentTable rows={ships} showCustomer empty="No shipments by your customers yet." />
-      </div>
+      </div>}
     </>
   );
 }
