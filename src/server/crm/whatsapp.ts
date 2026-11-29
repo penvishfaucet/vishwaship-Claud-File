@@ -155,7 +155,7 @@ export async function sendSession(leadId: string, text: string, by: string, medi
 }
 
 // ---------- webhook (messages to / statuses from the CRM number) ----------
-type WaMsg = { from?: string; id?: string; type?: string; text?: { body?: string }; image?: { caption?: string }; video?: { caption?: string };
+type WaMsg = { from?: string; id?: string; type?: string; context?: { id?: string }; text?: { body?: string }; image?: { caption?: string }; video?: { caption?: string };
   document?: { caption?: string; filename?: string }; audio?: unknown; sticker?: unknown; location?: { name?: string; address?: string };
   button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }; reaction?: { emoji?: string };
   /** Set when the chat was opened from a Click-to-WhatsApp ad (or a Page post): which ad it came from. */
@@ -215,8 +215,23 @@ async function leadFor(mobile: string, profileName: string, ad: ReturnType<typeo
 
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
 
+/**
+ * The same number also sends buyers' COD / NDR / order updates (one business number for everything): a buyer's reply
+ * to one of those messages (a button tap, STOP, or a reply quoting it) is for the COD flow, not a sales lead.
+ */
+export async function isBuyerReply(m: WaMsg): Promise<boolean> {
+  if (m.type === "button" || m.type === "interactive") return true;
+  if (m.type === "text" && /^\s*(stop|unsubscribe|बंद|बंद करें)\s*[.!]?\s*$/i.test(m.text?.body ?? "")) return true;
+  if (m.context?.id) {
+    const db = await getDb();
+    const [w] = await db.select({ id: schema.whatsappMessages.id }).from(schema.whatsappMessages).where(eq(schema.whatsappMessages.providerMessageId, m.context.id)).limit(1);
+    if (w) return true;
+  }
+  return false;
+}
+
 /** Entries of a Meta webhook for the CRM number. Returns how many messages / statuses were stored. */
-export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumberId: string): Promise<{ messages: number; statuses: number }> {
+export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumberId: string, opts: { sharedNumber?: boolean } = {}): Promise<{ messages: number; statuses: number }> {
   const db = await getDb();
   let messages = 0, statuses = 0;
   const entries = Array.isArray(body.entry) ? (body.entry as Array<{ changes?: Array<{ field?: string; value?: WaValue }> }>) : [];
@@ -225,6 +240,7 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
     if (v.metadata?.phone_number_id !== phoneNumberId) continue;
     for (const m of v.messages ?? []) {
       if (!m.id || !m.from || (await findActivity(m.id))) continue;
+      if (opts.sharedNumber && !m.referral && (await isBuyerReply(m))) continue; // handled by the COD / order flow
       const profile = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name ?? "";
       const leadId = await leadFor(m.from, profile, adReferral(m));
       const text = messageText(m).slice(0, 2000);
@@ -252,4 +268,26 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
 export async function markSeen(leadId: string) {
   const db = await getDb();
   await db.update(schema.crmLeads).set({ waUnread: 0 }).where(and(eq(schema.crmLeads.id, leadId), sql`${schema.crmLeads.waUnread} > 0`));
+}
+
+/**
+ * Automatic first WhatsApp (owner 2026-11-29): a new ad lead gets the approved intro template within a minute, so it
+ * hears from Vishwaship before it forgets the ad — staff still call. B2B / cargo campaigns get the B2B template.
+ * Off until the owner switches it on in CRM → Messages (needs WhatsApp for CRM connected and approved templates).
+ */
+export type AutoIntro = { enabled: boolean; template: string; b2bTemplate: string };
+export const AUTO_INTRO_SETTING = "crm_auto_intro";
+export async function autoIntroSettings(): Promise<AutoIntro> {
+  const v = (await getSetting<Partial<AutoIntro>>(AUTO_INTRO_SETTING, {})).value;
+  return { enabled: !!v.enabled, template: v.template ?? "", b2bTemplate: v.b2bTemplate ?? "" };
+}
+export async function sendAutoIntro(leadId: string): Promise<SendResult | null> {
+  const cfg = await autoIntroSettings();
+  if (!cfg.enabled) return null;
+  const lead = await getLead(leadId);
+  if (!lead?.mobile || lead.lastWaOutAt) return null; // someone already wrote to them
+  const b2b = /b2b|cargo/i.test(`${lead.campaign ?? ""} ${lead.interest ?? ""}`);
+  const name = (b2b && cfg.b2bTemplate) || cfg.template;
+  if (!name) return null;
+  return sendTemplate(leadId, name, "");
 }

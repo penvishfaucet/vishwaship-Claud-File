@@ -5,6 +5,7 @@ import type { Permission } from "@/server/auth/rbac";
 
 export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; label: string; icon: typeof Home; perm: Permission }> }> = [
   { group: "SALES", items: [
+    { href: "/admin/crm/today/", label: "Aaj ka kaam", icon: Contact, perm: "crm.read" },
     { href: "/admin/crm/", label: "CRM Leads", icon: Contact, perm: "crm.read" },
   ] },
   { group: "OPERATIONS", items: [

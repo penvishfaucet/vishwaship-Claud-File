@@ -2087,6 +2087,12 @@ export const crmLeads = pgTable("crm_leads", {
   lastWaOutAt: ts("last_wa_out_at"),
   waUnread: integer("wa_unread").notNull().default(0),
   lastCallOutcome: text("last_call_outcome"), // CALL_OUTCOMES key of the latest logged call
+  /** Calls made so far (Call 1, 2, 3 …), the latest one, and the first time we actually spoke (migration 0061). */
+  callAttempts: integer("call_attempts").notNull().default(0),
+  lastCallAt: ts("last_call_at"),
+  connectedAt: ts("connected_at"),
+  /** 3 hot · 2 warm · 1 normal · 0 cold — from the volume they gave (lib/crm leadPriority). */
+  priority: integer("priority").notNull().default(1),
   orgId: text("org_id"), // the customer account once they sign up
   createdBy: text("created_by"),
   createdAt: created(),

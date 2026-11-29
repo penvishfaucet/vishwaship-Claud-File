@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { newId } from "@/server/util/ids";
-import { CLOSED_STATUSES, normMobile } from "@/lib/crm";
+import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, type QuickMessage } from "@/lib/crm";
 
 /**
  * Admin → CRM Leads. Leads come from Meta Lead Ads forms (see server/marketing/meta-leads.ts) or are added by staff.
@@ -62,7 +62,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     metaLeadId: input.metaLeadId ?? null, interest: input.interest?.trim() || null, volume: input.volume?.trim() || null,
     currentCourier: input.currentCourier?.trim() || null, answers: input.answers ?? [], assignedTo: input.assignedTo || null,
     nextFollowUpAt: input.nextFollowUpAt ?? null, preferredTime: input.preferredTime?.trim() || null, createdBy: by,
-    lastActivityAt: new Date(),
+    lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
   }).onConflictDoNothing();
   await addActivity(id, "created", null, by, { source: input.source ?? "manual" });
   if (input.note?.trim()) await addActivity(id, "note", input.note.trim(), by);
@@ -119,6 +119,10 @@ export async function ingestMetaLead(l: MetaLead): Promise<{ id: string; created
   const r = await createLead(nl, null);
   await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId: r.id, kind: "form", body: summary, meta: { metaLeadId: l.id }, byUserId: null });
   await db.update(schema.crmLeads).set({ lastNote: summary.slice(0, 300) }).where(eq(schema.crmLeads.id, r.id));
+  if (!r.existing) {
+    const { enqueue } = await import("@/server/jobs/runner");
+    await enqueue("crm.auto_intro", { leadId: r.id }, { dedupeKey: `crm.auto_intro:${r.id}` });
+  }
   return { id: r.id, created: true };
 }
 
@@ -160,7 +164,7 @@ export async function crmToday(s: Staff, limit = 12) {
 /** Active staff who can be given leads (CRM access). */
 export async function crmStaff() {
   const db = await getDb();
-  const all = await db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole }).from(schema.users)
+  const all = await db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole, email: schema.users.email }).from(schema.users)
     .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
   return all.filter((u) => can(u.role as StaffRole, "crm.read"));
 }
@@ -170,4 +174,45 @@ export async function staffNames(ids: string[]) {
   const db = await getDb();
   const r = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, ids));
   return new Map(r.map((u) => [u.id, u.name]));
+}
+
+/** The quick WhatsApp messages (editable in Admin → CRM → Messages); the built-in set until someone edits them. */
+export async function quickMessages(): Promise<QuickMessage[]> {
+  const { getSetting } = await import("@/server/quotes/service");
+  const v = (await getSetting<QuickMessage[] | null>(QUICK_MESSAGES_SETTING, null)).value;
+  const list = Array.isArray(v) ? v.filter((m) => m && typeof m.key === "string" && typeof m.text === "string") : [];
+  return list.length ? list : WA_TEMPLATES;
+}
+
+/**
+ * Every 10 minutes (10 AM–8 PM IST): leads nobody has called 30+ minutes after they came in. Each staff member gets at
+ * most one email every 2 hours listing their waiting leads (hot first); unassigned leads go to the CRM managers.
+ */
+export async function sweepWaitingLeads(now = new Date()) {
+  const h = new Date(now.getTime() + 5.5 * 3600_000).getUTCHours();
+  if (h < 10 || h >= 20) return 0;
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const waiting = await db.select().from(L).where(and(eq(L.callAttempts, 0), inArray(L.status, ["new", "contacted"]), sql`${L.nextFollowUpAt} is null`,
+    sql`${L.createdAt} <= ${new Date(now.getTime() - 30 * 60_000)}`, sql`${L.createdAt} >= ${new Date(now.getTime() - 3 * 86400_000)}`)).limit(300);
+  if (!waiting.length) return 0;
+  const staff = await crmStaff();
+  const managers = staff.filter((u) => can(u.role as StaffRole, "crm.manage"));
+  const byUser = new Map<string, Lead[]>();
+  for (const l of waiting) for (const u of l.assignedTo ? staff.filter((x) => x.id === l.assignedTo) : managers) byUser.set(u.id, [...(byUser.get(u.id) ?? []), l]);
+  const { sendEmail } = await import("@/server/email/service");
+  const { leadPriority, PRIORITY_LABEL, waited } = await import("@/lib/crm");
+  const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+  const slot = Math.floor(now.getTime() / (2 * 3600_000));
+  let sent = 0;
+  for (const [uid, list] of byUser) {
+    const u = staff.find((x) => x.id === uid);
+    if (!u?.email) continue;
+    const rows = [...list].sort((a, b) => leadPriority(b) - leadPriority(a) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, 15)
+      .map((l) => `• ${l.name} (${PRIORITY_LABEL[leadPriority(l)]}) — ${l.mobile ?? "no mobile"} — ${l.volume ?? l.campaign ?? l.source} — waiting ${waited(l.createdAt, now)}`);
+    const r = await sendEmail({ event: "crm_lead_alert", to: u.email, toKind: "client", dedupeKey: `crm-wait:${uid}:${slot}`,
+      vars: { staff_name: u.name.split(" ")[0] || "there", count: String(list.length), lead_list: rows.join("\n"), link: `${base}/admin/crm/today/` } });
+    if (r.status === "sent") sent++;
+  }
+  return sent;
 }

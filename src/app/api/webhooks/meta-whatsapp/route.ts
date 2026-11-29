@@ -41,9 +41,12 @@ export async function POST(req: Request) {
   try { body = JSON.parse(raw); } catch { return NextResponse.json({ error: "bad_json" }, { status: 400 }); }
 
   const crmPhone = crmOk ? crm!.phoneNumberId : "";
+  // one business number for both (99974 04427): the CRM records the sales chats, the COD flow still gets every
+  // event so buyers' COD / NDR button replies and STOP keep working
+  const shared = !!crmPhone && !!cod?.phoneNumberId && cod.phoneNumberId === crmPhone;
   const results: string[] = [];
   if (crmPhone) {
-    const r = await handleCrmWebhook(body, crmPhone);
+    const r = await handleCrmWebhook(body, crmPhone, { sharedNumber: shared });
     results.push(`crm:${r.messages}m/${r.statuses}s`);
   }
   if (codOk) {
@@ -53,7 +56,7 @@ export async function POST(req: Request) {
     if (t) results.push(`templates:${t}`);
     // the COD / shipment flow sees only events that are not for the CRM number
     const entries = (Array.isArray(body.entry) ? body.entry : []) as Entry[];
-    const rest = entries.map((e) => ({ ...e, changes: (e.changes ?? []).filter((c) => !crmPhone || c.value?.metadata?.phone_number_id !== crmPhone) })).filter((e) => e.changes.length);
+    const rest = shared ? entries : entries.map((e) => ({ ...e, changes: (e.changes ?? []).filter((c) => !crmPhone || c.value?.metadata?.phone_number_id !== crmPhone) })).filter((e) => e.changes.length);
     if (rest.length) results.push((await handleMetaWebhook({ ...body, entry: rest })).result);
   }
   return NextResponse.json({ ok: true, result: results.join(",") || "ignored:empty" });

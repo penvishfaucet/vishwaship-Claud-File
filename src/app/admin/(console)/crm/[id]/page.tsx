@@ -5,7 +5,7 @@ import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
 import { CrmDeleteLead } from "@/components/admin/CrmDeleteLead";
 import { requireStaff } from "@/server/auth/session";
-import { canSee, crmStaff, getLead, isManager, staffNames } from "@/server/crm/leads";
+import { canSee, crmStaff, getLead, isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
 import { ACTIVITY_LABEL, CALL_OUTCOMES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, type LeadStatus, callOutcome, istInput, istShort } from "@/lib/crm";
 import { CrmWaChat, type ChatMsg, type TemplateOpt } from "@/components/admin/CrmWaChat";
@@ -29,6 +29,7 @@ export default async function CrmLead({ params }: { params: Promise<{ id: string
   const answers = (l.answers as Array<{ q: string; a: string }>) ?? [];
   const b2b = /b2b|cargo/i.test(`${l.campaign ?? ""} ${l.interest ?? ""}`);
   const overdue = l.nextFollowUpAt && l.nextFollowUpAt < new Date();
+  const messages = await quickMessages();
 
   // WhatsApp for CRM (Cloud API): the chat with this lead and the approved templates
   const wa = await crmWaConfig();
@@ -63,7 +64,7 @@ export default async function CrmLead({ params }: { params: Promise<{ id: string
               : wa ? <CrmWaChat id={l.id} mobile={l.mobile} name={l.name} chat={chat} templates={templates} templatesError={tl && !tl.ok ? tl.message : undefined}
                   windowOpen={windowOpen(l.lastWaInAt)} windowEndsAt={l.lastWaInAt ? new Date(l.lastWaInAt.getTime() + WA_WINDOW_MS).toISOString() : null} firstTemplate={firstTemplate} />
               : <>
-                  <CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={b2b} />
+                  <CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={b2b} messages={messages} />
                   {manager && <p className="tiny muted" style={{ margin: "8px 0 0" }}>To send the intro with photo / video in one click and see replies here, connect <Link className="link" href="/admin/services/">WhatsApp for CRM Leads</Link> in API Keys &amp; Services.</p>}
                 </>}
           </section>
@@ -77,7 +78,7 @@ export default async function CrmLead({ params }: { params: Promise<{ id: string
               { name: "followUp", label: "Next follow-up (optional)", type: "datetime-local" },
               { name: "body", label: "What happened", type: "textarea", placeholder: "e.g. 150 orders/month, uses Delhivery, wants COD D+5. Call back Monday evening." },
             ]} />
-            {l.lastCallOutcome && <p className="tiny muted" style={{ margin: "6px 0 0" }}>Last call: <b>{callOutcome(l.lastCallOutcome)?.label ?? l.lastCallOutcome}</b></p>}
+            {l.lastCallOutcome && <p className="tiny muted" style={{ margin: "6px 0 0" }}>Calls so far: <b>{l.callAttempts}</b> · last: <b>{callOutcome(l.lastCallOutcome)?.label ?? l.lastCallOutcome}</b>{l.connectedAt ? " · spoken to" : " · not spoken to yet"}</p>}
           </section>
 
           <section className="card crm-box" aria-labelledby="h-tl">

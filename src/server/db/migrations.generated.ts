@@ -1053,5 +1053,18 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797000000000,
   "hash": "8adcbc5f6cda70239af18e8cd0267ced7ec5dc0762ff6657834b00b5994fe321"
+ },
+ {
+  "tag": "0061_crm_followups",
+  "sql": [
+   "-- CRM follow-up system (owner 2026-11-29): every call is counted (Call 1, 2, 3 …) with a fixed retry plan, and every\n-- lead gets a priority (hot / warm / cold) from what it told us, so the \"Aaj ka kaam\" screen shows whom to call first.\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"call_attempts\" integer DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"last_call_at\" timestamp with time zone;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"connected_at\" timestamp with time zone;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"priority\" integer DEFAULT 1 NOT NULL;",
+   "\nUPDATE \"crm_leads\" l SET \"call_attempts\" = c.n, \"last_call_at\" = c.last FROM (\n  SELECT lead_id, count(*)::int AS n, max(created_at) AS last FROM crm_activities WHERE kind = 'call' GROUP BY lead_id\n) c WHERE c.lead_id = l.id;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797100000000,
+  "hash": "c294d3dba04f228cb88e3400a44abcba366e406e59ed797b1e7420b32b7371a3"
  }
 ];

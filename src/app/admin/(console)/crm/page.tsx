@@ -5,7 +5,7 @@ import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { CrmQuickActions } from "@/components/admin/CrmWhatsApp";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { requireStaff } from "@/server/auth/session";
-import { crmStaff, isManager, staffNames } from "@/server/crm/leads";
+import { crmStaff, isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
 import { CLOSED_STATUSES, LEAD_SOURCES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, type LeadStatus, callOutcome, istShort } from "@/lib/crm";
 
@@ -29,6 +29,7 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
   const db = await getDb();
   const L = schema.crmLeads;
   const now = new Date();
+  const messages = await quickMessages();
   const endOfDay = new Date(Math.ceil((now.getTime() + 5.5 * 3600_000) / 86400_000) * 86400_000 - 5.5 * 3600_000);
 
   const scope: SQL[] = [];
@@ -69,7 +70,12 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
       <div className="page-h"><div>
         <h1>CRM Leads</h1>
         <p className="small muted" style={{ margin: "4px 0 0" }}>{manager ? "Every enquiry in one place. Meta ad-form leads arrive automatically; add WhatsApp / call enquiries with “Add lead”." : "The leads assigned to you."} Tap WhatsApp to open the chat with a ready message.</p>
-      </div></div>
+      </div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Link className="btn btn-orange" href="/admin/crm/today/">📋 Aaj ka kaam</Link>
+          <Link className="btn btn-outline" href="/admin/crm/messages/">WhatsApp messages</Link>
+        </div>
+      </div>
 
       <details className="card crm-add mb12">
         <summary className="b">+ Add lead</summary>
@@ -141,7 +147,7 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
                     <span className="muted"> · {l.assignedTo ? names.get(l.assignedTo) ?? "Staff" : "Unassigned"}</span>
                   </span>
                   <span className="row" style={{ gap: 6 }}>
-                    {l.mobile && <CrmQuickActions id={l.id} mobile={l.mobile} name={l.name} template={l.status === "new" ? (/b2b|cargo/i.test(l.campaign ?? "") ? "b2b" : "intro") : "followup"} />}
+                    {l.mobile && <CrmQuickActions messages={messages} id={l.id} mobile={l.mobile} name={l.name} template={l.status === "new" ? (/b2b|cargo/i.test(l.campaign ?? "") ? "b2b" : "intro") : "followup"} />}
                     <Link className="btn btn-sm btn-navy" href={`/admin/crm/${l.id}/`}>Open</Link>
                   </span>
                 </div>

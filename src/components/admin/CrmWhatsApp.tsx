@@ -1,15 +1,15 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { WA_TEMPLATES, fillTemplate, telLink, waLink } from "@/lib/crm";
+import { WA_TEMPLATES, fillTemplate, telLink, waLink, type QuickMessage } from "@/lib/crm";
 
 const log = (body: Record<string, string>) => {
   try { void fetch("/api/admin/crm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true }); } catch { /* logging only */ }
 };
 
 /** Quick buttons on a lead card: WhatsApp (first message ready) and Call. The chat opens in the staff member's own WhatsApp. */
-export function CrmQuickActions({ id, mobile, name, template = "intro" }: { id: string; mobile: string; name: string; template?: string }) {
-  const t = WA_TEMPLATES.find((x) => x.key === template) ?? WA_TEMPLATES[0];
+export function CrmQuickActions({ id, mobile, name, template = "intro", messages = WA_TEMPLATES }: { id: string; mobile: string; name: string; template?: string; messages?: QuickMessage[] }) {
+  const t = messages.find((x) => x.key === template) ?? messages[0];
   return (
     <span className="row" style={{ gap: 6 }}>
       <a className="btn btn-sm crm-wa" href={waLink(mobile, fillTemplate(t.text, name))} target="_blank" rel="noopener noreferrer"
@@ -20,15 +20,15 @@ export function CrmQuickActions({ id, mobile, name, template = "intro" }: { id: 
 }
 
 /** Lead page: pick a ready message (editable), then open the chat in WhatsApp — phone app or WhatsApp Web / Desktop. */
-export function CrmWhatsAppComposer({ id, mobile, name, b2b }: { id: string; mobile: string; name: string; b2b?: boolean }) {
-  const first = b2b ? "b2b" : "intro";
+export function CrmWhatsAppComposer({ id, mobile, name, b2b, messages = WA_TEMPLATES }: { id: string; mobile: string; name: string; b2b?: boolean; messages?: QuickMessage[] }) {
+  const first = (messages.find((x) => x.key === (b2b ? "b2b" : "intro")) ?? messages[0]).key;
   const [key, setKey] = useState(first);
-  const [text, setText] = useState(fillTemplate(WA_TEMPLATES.find((x) => x.key === first)!.text, name));
+  const [text, setText] = useState(fillTemplate(messages.find((x) => x.key === first)!.text, name));
   const router = useRouter();
   return (
     <div className="col" style={{ gap: 8 }}>
       <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="Ready messages">
-        {WA_TEMPLATES.map((t) => (
+        {messages.map((t) => (
           <button key={t.key} type="button" className={`pill${key === t.key ? " on" : ""}`} aria-pressed={key === t.key}
             onClick={() => { setKey(t.key); setText(fillTemplate(t.text, name)); }}>{t.label}</button>
         ))}

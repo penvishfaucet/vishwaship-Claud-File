@@ -66,3 +66,48 @@ export const istShort = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia
 export const istInput = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 16);
 /** "2026-11-28T19:30" typed in IST → Date. */
 export const fromIstInput = (s: string) => { const d = new Date(`${s}:00+05:30`); return isNaN(+d) ? null : d; };
+
+// ---------------- follow-up system (owner 2026-11-29) ----------------
+/**
+ * Priority from what the lead told us: 3 hot (big shipper), 2 warm, 1 normal, 0 cold (just starting).
+ * Reads the volume / form answers loosely: "1000+ orders", "200 - 1000", "50 – 200 parcels" (per day), "10 - 50 carton".
+ */
+export function leadPriority(l: { volume?: string | null; source?: string | null; answers?: unknown }): 0 | 1 | 2 | 3 {
+  const text = `${l.volume ?? ""} ${((l.answers as Array<{ a?: string }> | null) ?? []).map((x) => x.a ?? "").join(" ")}`.toLowerCase().replace(/[–—]/g, "-");
+  const perDay = /parcels?|per day|daily/.test(l.volume ?? "") && !/order/.test(l.volume ?? "");
+  if (/1000\+|200\s*-\s*1000|50 se zyada carton|10\s*-\s*50 carton|200\+/.test(text) || (perDay && /50\s*-\s*200/.test(text))) return 3;
+  if (/50\s*-\s*200|1\s*-\s*10 carton/.test(text) || (perDay && /10\s*-\s*50/.test(text))) return 2;
+  if (/just starting|0\s*-\s*1\b/.test(text)) return 0;
+  return 1;
+}
+export const PRIORITY_LABEL = ["Cold", "Normal", "Warm", "Hot"] as const;
+
+/** Calls before a lead that never picks up is closed as "not reachable". */
+export const MAX_CALL_ATTEMPTS = 5;
+/** Outcomes where we actually spoke to the person. */
+export const CONNECTED_OUTCOMES = ["interested", "callback", "info_sent", "not_interested"];
+
+/**
+ * When to try again after a call nobody answered (attempt = calls made so far, incl. this one):
+ * 1 → in 3 hours (or tomorrow 11 AM if that is after 7 PM) · 2 → next day 11 AM · 3 → 2 days later 11 AM · 4 → 4 days later 11 AM.
+ * All in IST.
+ */
+export function nextAttemptAt(attempt: number, now = new Date()): Date {
+  const at11 = (days: number) => fromIstInput(`${istInput(new Date(now.getTime() + days * 86400_000)).slice(0, 10)}T11:00`)!;
+  if (attempt <= 1) {
+    const later = new Date(now.getTime() + 3 * 3600_000);
+    const istHour = new Date(later.getTime() + 5.5 * 3600_000).getUTCHours();
+    return istHour >= 10 && istHour < 19 ? later : at11(istHour >= 19 ? 1 : 0);
+  }
+  return at11(attempt === 2 ? 1 : attempt === 3 ? 2 : 4);
+}
+
+/** How long a lead has waited, for the screen: "12 min", "3 h", "2 days". */
+export function waited(since: Date, now = new Date()) {
+  const m = Math.max(0, Math.round((now.getTime() - since.getTime()) / 60_000));
+  return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
+}
+
+/** Editable quick WhatsApp messages (Admin → CRM → Messages); the built-in ones are the default. */
+export type QuickMessage = { key: string; label: string; text: string };
+export const QUICK_MESSAGES_SETTING = "crm_quick_messages";

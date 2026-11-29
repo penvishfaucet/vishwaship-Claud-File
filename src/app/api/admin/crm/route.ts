@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
-import { addActivity, canSee, createLead, crmStaff, getLead, isManager } from "@/server/crm/leads";
+import { addActivity, canSee, createLead, crmStaff, getLead, isManager, quickMessages } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
-import { LEAD_SOURCES, STATUS_LABEL, WA_TEMPLATES, callOutcome, fromIstInput, isLeadStatus, istInput, istShort, normMobile } from "@/lib/crm";
+import { CONNECTED_OUTCOMES, LEAD_SOURCES, MAX_CALL_ATTEMPTS, QUICK_MESSAGES_SETTING, STATUS_LABEL, callOutcome, fromIstInput, isLeadStatus, istShort, leadPriority, nextAttemptAt, normMobile } from "@/lib/crm";
 import { type CrmWaMedia, MEDIA_SETTING, sendSession, sendTemplate } from "@/server/crm/whatsapp";
 import { getSetting } from "@/server/quotes/service";
 
@@ -23,6 +23,8 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wa_template"), id: z.string().max(40), template: z.string().min(1).max(512), mediaUrl: str(1000) }),
   z.object({ op: z.literal("wa_text"), id: z.string().max(40), text: str(4096), mediaType: z.enum(["", "image", "video"]).optional().default(""), mediaUrl: str(1000) }),
   z.object({ op: z.literal("wa_media"), template: z.string().min(1).max(512), url: str(1000) }),
+  z.object({ op: z.literal("auto_intro_save"), enabled: z.boolean(), template: str(512), b2bTemplate: str(512) }),
+  z.object({ op: z.literal("messages_save"), messages: z.array(z.object({ key: z.string().max(40), label: z.string().trim().min(1).max(60), text: z.string().max(1000) })).max(20) }),
 ]);
 
 /** Admin → CRM Leads. crm.read works the caller's own leads; crm.manage works every lead and assigns them. */
@@ -45,6 +47,23 @@ export async function POST(req: Request) {
     if (r.existing) return apiError(409, "conflict", `This mobile is already an open lead — open it: /admin/crm/${r.id}/`);
     await audit({ actorUserId: s.userId, actorKind: "staff", action: "crm.lead_created", targetType: "crm_lead", targetId: r.id, details: {} });
     return NextResponse.json({ ok: true, id: r.id, message: "Lead added" });
+  }
+
+  if (b.op === "auto_intro_save") {
+    if (!isManager(s)) return apiError(403, "forbidden", "Only the owner / a CRM manager can change this");
+    if (b.enabled && !b.template.trim()) return apiError(422, "validation_error", "Pick the intro template first");
+    const value = { enabled: b.enabled, template: b.template.trim(), b2bTemplate: b.b2bTemplate.trim() };
+    await db.insert(schema.pricingSettings).values({ key: "crm_auto_intro", value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
+    await audit({ actorUserId: s.userId, actorKind: "staff", action: "crm.auto_intro", targetType: "setting", targetId: "crm_auto_intro", details: value });
+    return NextResponse.json({ ok: true, message: b.enabled ? "Automatic first WhatsApp is ON for new ad leads" : "Automatic first WhatsApp is OFF" });
+  }
+  if (b.op === "messages_save") {
+    if (!isManager(s)) return apiError(403, "forbidden", "Only the owner / a CRM manager can change the messages");
+    const value = b.messages.map((m, i) => ({ key: m.key.replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || `m${i + 1}`, label: m.label, text: m.text }));
+    if (!value.length) return apiError(422, "validation_error", "Keep at least one message");
+    await db.insert(schema.pricingSettings).values({ key: QUICK_MESSAGES_SETTING, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
+    await audit({ actorUserId: s.userId, actorKind: "staff", action: "crm.quick_messages", targetType: "setting", targetId: QUICK_MESSAGES_SETTING, details: { count: value.length } });
+    return NextResponse.json({ ok: true, message: "Messages saved — everyone sees them at once" });
   }
 
   if (b.op === "wa_media") {
@@ -81,6 +100,7 @@ export async function POST(req: Request) {
   }
 
   if (b.op === "update") {
+    await db.update(L).set({ priority: leadPriority({ volume: b.volume, source: lead.source, answers: lead.answers }) }).where(eq(L.id, lead.id));
     const mobile = b.mobile ? normMobile(b.mobile) : null;
     await db.update(L).set({ name: b.name.trim(), mobile, email: b.email.trim() || null, city: b.city.trim() || null, company: b.company.trim() || null, interest: b.interest.trim() || null, volume: b.volume.trim() || null, currentCourier: b.currentCourier.trim() || null, preferredTime: b.preferredTime.trim() || null, updatedAt: new Date() }).where(eq(L.id, lead.id));
     return NextResponse.json({ ok: true, message: "Details saved" });
@@ -115,28 +135,34 @@ export async function POST(req: Request) {
     if (b.kind === "call" && !oc) return apiError(422, "validation_error", "Pick what happened on the call");
     if (b.kind !== "call" && !b.body.trim()) return apiError(422, "validation_error", "Write what happened");
     const label = { note: "", call: `📞 Call — ${oc?.label ?? ""}${b.body.trim() ? ": " : ""}`, whatsapp: "💬 WhatsApp: " }[b.kind];
-    await addActivity(lead.id, b.kind, `${label}${b.body.trim()}`, s.userId, oc ? { outcome: oc.key } : {});
+    // every call is counted: Call 1, 2, 3 …
+    const attempt = b.kind === "call" ? lead.callAttempts + 1 : lead.callAttempts;
+    const connected = !!oc && CONNECTED_OUTCOMES.includes(oc.key);
+    await addActivity(lead.id, b.kind, `${b.kind === "call" ? `📞 Call ${attempt} — ${oc?.label ?? ""}${b.body.trim() ? ": " : ""}` : label}${b.body.trim()}`, s.userId, oc ? { outcome: oc.key, attempt } : {});
+    if (b.kind === "call") await db.update(L).set({ callAttempts: attempt, lastCallAt: new Date(), ...(connected && !lead.connectedAt ? { connectedAt: new Date() } : {}) }).where(eq(L.id, lead.id));
     let at = b.followUp ? fromIstInput(b.followUp) : null;
     if (b.followUp && !at) return apiError(422, "validation_error", "Pick a valid date and time");
-    // no answer / busy / call back without a date → try again tomorrow at 11 AM (IST)
-    if (!at && oc && oc.retryDays) at = fromIstInput(`${istInput(new Date(Date.now() + oc.retryDays * 86400_000)).slice(0, 10)}T11:00`);
-    const closing = oc && (oc.status === "not_interested" || oc.status === "lost");
+    // nobody answered: the retry plan (3 h → next day → 2 days → 4 days); after the 5th unanswered call the lead closes
+    const unanswered = !!oc && ["no_answer", "busy", "switched_off"].includes(oc.key);
+    const giveUp = unanswered && attempt >= MAX_CALL_ATTEMPTS && !lead.connectedAt;
+    if (!at && oc && oc.retryDays && !giveUp) at = unanswered ? nextAttemptAt(attempt) : nextAttemptAt(2);
+    const closing = (oc && (oc.status === "not_interested" || oc.status === "lost")) || giveUp;
     if (at && !closing) {
       await db.update(L).set({ nextFollowUpAt: at, updatedAt: new Date() }).where(eq(L.id, lead.id));
       await addActivity(lead.id, "follow_up", `Next follow-up: ${istShort(at)}`, s.userId, { at: at.toISOString() });
     }
     const movable = ["new", "contacted", "follow_up"].includes(lead.status);
-    const next = lead.status === "signed_up" ? null : oc ? (closing ? oc.status : movable ? (at && oc.status === "contacted" ? "follow_up" : oc.status) : null)
+    const next = lead.status === "signed_up" ? null : giveUp ? "lost" : oc ? (closing ? oc.status : movable ? (at && oc.status === "contacted" ? "follow_up" : oc.status) : null)
       : lead.status === "new" && b.kind !== "note" ? (at ? "follow_up" : "contacted") : null;
     await db.update(L).set({
       ...(next && next !== lead.status ? { status: next } : {}), ...(closing ? { nextFollowUpAt: null } : {}),
       ...(oc ? { lastCallOutcome: oc.key } : {}), updatedAt: new Date(),
     }).where(eq(L.id, lead.id));
-    if (next && next !== lead.status) await addActivity(lead.id, "status", `${STATUS_LABEL[lead.status as keyof typeof STATUS_LABEL] ?? lead.status} → ${STATUS_LABEL[next as keyof typeof STATUS_LABEL]} (call: ${oc?.label ?? b.kind})`, s.userId, { from: lead.status, to: next, auto: true });
-    return NextResponse.json({ ok: true, message: at && !closing ? `Saved — next follow-up ${istShort(at)}` : "Saved to the timeline" });
+    if (next && next !== lead.status) await addActivity(lead.id, "status", `${STATUS_LABEL[lead.status as keyof typeof STATUS_LABEL] ?? lead.status} → ${STATUS_LABEL[next as keyof typeof STATUS_LABEL]} (${giveUp ? `not reachable after ${attempt} calls` : `call: ${oc?.label ?? b.kind}`})`, s.userId, { from: lead.status, to: next, auto: true });
+    return NextResponse.json({ ok: true, message: giveUp ? `Closed — no answer on ${attempt} calls` : at && !closing ? `Saved — Call ${attempt + 1} on ${istShort(at)}` : "Saved to the timeline" });
   }
   // wa_open: the WhatsApp chat was opened from the CRM (the message itself is sent from the staff member's WhatsApp)
-  const t = WA_TEMPLATES.find((x) => x.key === b.template);
+  const t = (await quickMessages()).find((x) => x.key === b.template);
   await addActivity(lead.id, "whatsapp", `💬 WhatsApp chat opened${t && t.key !== "blank" ? ` — “${t.label}” message` : ""}`, s.userId, { template: b.template });
   if (lead.status === "new") await db.update(L).set({ status: "contacted", updatedAt: new Date() }).where(eq(L.id, lead.id));
   return NextResponse.json({ ok: true });

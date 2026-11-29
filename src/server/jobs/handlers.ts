@@ -98,6 +98,13 @@ registerHandler("metaleads.poll", async (): Promise<JobResult> => {
 });
 
 /** metaleads.lead — one Meta lead added to Admin → CRM Leads (once per lead). */
+/** crm.auto_intro — the automatic first WhatsApp to a new ad lead (when switched on in CRM → Messages). */
+registerHandler("crm.auto_intro", async (p, attempt): Promise<JobResult> => {
+  const { sendAutoIntro } = await import("@/server/crm/whatsapp");
+  const r = await sendAutoIntro((p as { leadId: string }).leadId);
+  if (r && !r.ok && attempt < 3 && /reach|timeout|HTTP 5|rate|80008/i.test(r.message)) return { retryInSec: 120 * (attempt + 1), error: r.message };
+  return { done: true };
+});
 registerHandler("metaleads.lead", async (p, attempt): Promise<JobResult> => {
   const { deliverLead } = await import("@/server/marketing/meta-leads");
   try {
@@ -237,6 +244,8 @@ export async function scheduleSweeps() {
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
   // WhatsApp templates still in Meta's review: refresh their status (every 30 minutes, one call for the whole list)
   if (minute % 30 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
+  // CRM: email staff whose leads are waiting for a first call (at most every 2 hours each)
+  if (minute % 10 === 5) { try { await (await import("@/server/crm/leads")).sweepWaitingLeads(); } catch (e) { console.error("[crm waiting]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
   if (minute % 360 === 41) { try { await (await import("@/server/franchise/marketing")).syncMetaAdSpend(); } catch (e) { console.error("[franchise ads]", (e as Error).message); } }
