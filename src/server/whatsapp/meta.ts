@@ -74,6 +74,21 @@ export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string
   } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}` }; }
 }
 
+/**
+ * Subscribe our Meta app to the WhatsApp Business Account's webhooks (POST /<waba>/subscribed_apps). Needed once per
+ * account so buyer replies (COD Confirm / Cancel, NDR, STOP) and template results reach us; Meta does it by itself only
+ * for the test account. Safe to repeat.
+ */
+export async function metaSubscribeApp(ctx: ProviderContext): Promise<{ ok: boolean; message: string }> {
+  const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
+  if (!waba || !token) return { ok: false, message: "WhatsApp Business Account ID missing" };
+  try {
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/subscribed_apps`, { method: "POST", timeoutMs: 15_000, headers: { authorization: `Bearer ${token}` } });
+    const j = (await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+    return r.ok && j.success !== false ? { ok: true, message: "Webhooks connected" } : { ok: false, message: `Webhooks not connected: ${j.error?.message ?? `HTTP ${r.status}`}` };
+  } catch (e) { return { ok: false, message: `Webhooks not connected: ${(e as Error).message}` }; }
+}
+
 export async function metaTemplateStatus(ctx: ProviderContext, name: string): Promise<{ ok: boolean; status?: string; reason?: string; message: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };

@@ -143,7 +143,7 @@ export async function fillDefaultCodTemplate(fd: FormData) {
 /** Meta Cloud API: create the COD / NDR template on Meta, or read its approval status (APPROVED → mapping becomes Approved). */
 export async function metaCodTemplate(fd: FormData) {
   const s = await requireStaff("notifications.write");
-  const { metaCreateTemplate, metaTemplateStatus } = await import("@/server/whatsapp/meta");
+  const { metaCreateTemplate, metaSubscribeApp, metaTemplateStatus } = await import("@/server/whatsapp/meta");
   const { whatsappAccount } = await import("@/server/whatsapp/service");
   const { providerContext } = await import("@/server/providers/registry");
   const event = readyEvent(fd);
@@ -155,13 +155,15 @@ export async function metaCodTemplate(fd: FormData) {
   if (!row?.providerTemplateName || !row.body) redirect(`/admin/whatsapp/?err=${encodeURIComponent(`Fill in the ${rm.label} template first`)}`);
   const ctx = await providerContext(acct!);
   const check = str(fd, "op") === "check";
+  // make sure this WhatsApp account sends its webhooks (buyer replies, template results) to our app
+  const sub = await metaSubscribeApp(ctx);
   const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY" });
   const st = (r as { status?: string }).status?.toUpperCase();
   const { stateFromMeta } = await import("@/server/whatsapp/template-sync");
   const approvalState = (st && stateFromMeta(st)) || (r.ok ? "submitted" : row!.approvalState);
   await db.update(schema.notificationTemplates).set({ approvalState, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
   await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: event, details: { ok: r.ok, status: st ?? null } });
-  redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(r.message)}`);
+  redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(sub.ok ? r.message : `${r.message} · ${sub.message}`)}`);
 }
 
 export async function saveCodSettings(fd: FormData) {
