@@ -237,6 +237,8 @@ export async function scheduleSweeps() {
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
   // WhatsApp templates still in Meta's review: refresh their status (every 15 minutes)
   if (minute % 15 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
+  // franchises' own Meta lead forms → their Marketing → Leads (every 10 minutes)
+  if (minute % 10 === 3) { try { await (await import("@/server/franchise/marketing")).pollFranchiseMeta(); } catch (e) { console.error("[franchise meta]", (e as Error).message); } }
   // Online Store weekly WhatsApp offers (daytime only, every 30 minutes)
   if (minute % 30 === 0) { try { await (await import("@/server/store/promos")).sweepStorePromos(); } catch (e) { console.error("[store promo]", (e as Error).message); } }
   // online store: expire unpaid checkouts (after re-checking Razorpay) and mirror cancelled shipping orders

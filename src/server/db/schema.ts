@@ -38,6 +38,8 @@ export const orgs = pgTable("orgs", {
   franchiseLinkedAt: ts("franchise_linked_at"),
   /** referral | admin */
   franchiseLinkSource: text("franchise_link_source"),
+  /** Franchise campaign the customer signed up from (tracked link ?c=), migration 0057. */
+  franchiseCampaignId: text("franchise_campaign_id"),
   createdAt: created(),
 }, (t) => [index("orgs_franchise").on(t.franchiseId)]);
 
@@ -1900,6 +1902,12 @@ export const franchises = pgTable("franchises", {
   /** Extra incentive per delivered shipment, paid by Vishwaship on top of the markup commission (migration 0056); 0 = none. */
   incentivePerShipmentPaise: integer("incentive_per_shipment_paise").notNull().default(0),
   incentiveFrom: ts("incentive_from"),
+  /** The franchise's own Meta Lead Ads Page: leads land in its Marketing → Leads (token encrypted, never shown). Migration 0057. */
+  metaPageId: text("meta_page_id"),
+  metaTokenEnc: text("meta_token_enc"),
+  metaPageName: text("meta_page_name"),
+  metaPolledAt: ts("meta_polled_at"),
+  metaError: text("meta_error"),
   /** Payout bank details: holder name, last 4 digits only, IFSC (payment itself is made outside Vishwaship). */
   payoutAccountName: text("payout_account_name"),
   payoutAccountLast4: text("payout_account_last4"),
@@ -2080,6 +2088,8 @@ export const franchiseExpenses = pgTable("franchise_expenses", {
   amountPaise: paise("amount_paise").notNull(),
   note: text("note").notNull().default(""),
   source: text("source").notNull().default("manual"),
+  /** Ad spend for one of the franchise's campaigns (category ads). */
+  campaignId: text("campaign_id"),
   createdBy: text("created_by"),
   deletedAt: ts("deleted_at"),
   createdAt: created(),
@@ -2097,3 +2107,41 @@ export const franchiseMembers = pgTable("franchise_members", {
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [uniqueIndex("franchise_members_user").on(t.userId), index("franchise_members_franchise").on(t.franchiseId)]);
+
+/** Franchise marketing campaigns: each has a tracked signup link /r/<code>/?c=<slug> (and QR). channel: meta | google | instagram | whatsapp | offline | other. */
+export const franchiseCampaigns = pgTable("franchise_campaigns", {
+  id: id(),
+  franchiseId: text("franchise_id").notNull().references(() => franchises.id),
+  slug: text("slug").notNull(),
+  name: text("name").notNull(),
+  channel: text("channel").notNull(),
+  archivedAt: ts("archived_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("franchise_campaigns_slug").on(t.franchiseId, t.slug)]);
+
+/**
+ * A franchise's sales leads (manual, Meta lead form, or matched on signup). One per franchise + mobile (duplicates merge).
+ * status: new | contacted | interested | signed_up | lost — later stages (KYC, first shipment, repeat) come from the linked account.
+ */
+export const franchiseLeads = pgTable("franchise_leads", {
+  id: id(),
+  franchiseId: text("franchise_id").notNull().references(() => franchises.id),
+  campaignId: text("campaign_id"),
+  name: text("name").notNull().default(""),
+  mobile: text("mobile"),
+  email: text("email"),
+  city: text("city"),
+  source: text("source").notNull(),
+  metaLeadId: text("meta_lead_id"),
+  status: text("status").notNull().default("new"),
+  orgId: text("org_id"),
+  notes: text("notes").notNull().default(""),
+  followUpOn: ts("follow_up_on"),
+  assignedUserId: text("assigned_user_id"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [
+  uniqueIndex("franchise_leads_mobile").on(t.franchiseId, t.mobile).where(sql`mobile is not null`),
+  uniqueIndex("franchise_leads_meta").on(t.metaLeadId).where(sql`meta_lead_id is not null`),
+  index("franchise_leads_fr_status").on(t.franchiseId, t.status),
+]);

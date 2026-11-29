@@ -976,5 +976,26 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796600000000,
   "hash": "7dca99ff468cf1b86b18a591ccb26f30c54cd70125d919a3ee157a2fbb650acc"
+ },
+ {
+  "tag": "0057_franchise_marketing",
+  "sql": [
+   "-- Franchise marketing (owner 2026-11-29): campaigns with tracked links / QR, leads with follow-up, the funnel\n-- Lead -> Signup -> KYC approved -> First shipment -> Repeat, campaign spend, and each franchise's own Meta Lead Ads form.\nCREATE TABLE IF NOT EXISTS \"franchise_campaigns\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"franchise_id\" text NOT NULL REFERENCES \"franchises\"(\"id\"),\n\t\"slug\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"channel\" text NOT NULL,\n\t\"archived_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_campaigns_slug\" ON \"franchise_campaigns\" USING btree (\"franchise_id\",\"slug\");",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_leads\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"franchise_id\" text NOT NULL REFERENCES \"franchises\"(\"id\"),\n\t\"campaign_id\" text,\n\t\"name\" text DEFAULT '' NOT NULL,\n\t\"mobile\" text,\n\t\"email\" text,\n\t\"city\" text,\n\t\"source\" text NOT NULL,\n\t\"meta_lead_id\" text,\n\t\"status\" text DEFAULT 'new' NOT NULL,\n\t\"org_id\" text,\n\t\"notes\" text DEFAULT '' NOT NULL,\n\t\"follow_up_on\" timestamp with time zone,\n\t\"assigned_user_id\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_leads_mobile\" ON \"franchise_leads\" USING btree (\"franchise_id\",\"mobile\") WHERE \"mobile\" is not null;",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_leads_meta\" ON \"franchise_leads\" USING btree (\"meta_lead_id\") WHERE \"meta_lead_id\" is not null;",
+   "\nCREATE INDEX IF NOT EXISTS \"franchise_leads_fr_status\" ON \"franchise_leads\" USING btree (\"franchise_id\",\"status\");",
+   "\nALTER TABLE \"franchise_expenses\" ADD COLUMN IF NOT EXISTS \"campaign_id\" text;",
+   "\nALTER TABLE \"orgs\" ADD COLUMN IF NOT EXISTS \"franchise_campaign_id\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_page_id\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_token_enc\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_page_name\" text;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_polled_at\" timestamp with time zone;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"meta_error\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796700000000,
+  "hash": "58cd792bfe6f6041a46f5ff3c2fc65416e8f6aeb267afc7ee438906bc882ea9e"
  }
 ];

@@ -117,3 +117,51 @@ export async function actForCustomer(fd: FormData) {
   await audit({ actorUserId: ctx.session.userId, actorKind: "franchise", orgId: org.id, action: "franchise.customer_act_start", targetType: "franchise", targetId: ctx.franchise.id, details: { business: org.businessName, customerUserId: user.id } });
   redirect("/portal/");
 }
+
+// ---------------- marketing ----------------
+const mktBack = (tab: string, q: string) => redirect(`/franchise/marketing/?tab=${tab}&${q}`);
+async function mktRun(tab: string, ok: string, fn: (ctx: Awaited<ReturnType<typeof requireFranchise>>) => Promise<unknown>) {
+  const ctx = await requireFranchise("marketing.manage");
+  let q = `ok=${encodeURIComponent(ok)}`;
+  try { await fn(ctx); }
+  catch (e) {
+    const { ZodError } = await import("zod");
+    if (e instanceof ZodError) q = `err=${encodeURIComponent(e.issues[0].message)}`;
+    else if (e instanceof FranchiseError || (e instanceof Error && /Campaign not found/.test(e.message))) q = `err=${encodeURIComponent(e.message)}`;
+    else throw e;
+  }
+  mktBack(tab, q);
+}
+
+export async function addCampaignAction(fd: FormData) {
+  await mktRun("campaigns", "Campaign added. Copy its link or download the QR.", async (ctx) => (await import("./marketing")).createCampaign(ctx, { name: String(fd.get("name") ?? ""), channel: String(fd.get("channel") ?? "") as never }));
+}
+export async function archiveCampaignAction(fd: FormData) {
+  await mktRun("campaigns", "Campaign archived", async (ctx) => (await import("./marketing")).archiveCampaign(ctx, String(fd.get("id") ?? "")));
+}
+export async function addCampaignSpendAction(fd: FormData) {
+  await mktRun("campaigns", "Ad spend added", async (ctx) => {
+    if (!ctx.perms.has("expenses.edit")) throw new FranchiseError("Adding spend needs the “expenses” permission");
+    const { addExpense } = await import("./pnl");
+    return addExpense(ctx.session.userId, ctx.franchise.id, { category: "ads", spentOn: String(fd.get("spentOn") ?? ""), amountRupees: Number(fd.get("amount")), note: String(fd.get("note") ?? ""), campaignId: String(fd.get("campaignId") ?? "") });
+  });
+}
+export async function addLeadAction(fd: FormData) {
+  await mktRun("leads", "Lead saved", async (ctx) => {
+    const { addLead } = await import("./marketing");
+    const r = await addLead(ctx.franchise.id, { name: String(fd.get("name") ?? ""), mobile: String(fd.get("mobile") ?? ""), email: String(fd.get("email") ?? ""), city: String(fd.get("city") ?? ""), campaignId: String(fd.get("campaignId") ?? ""), notes: String(fd.get("notes") ?? "") }, "manual", ctx.session.userId);
+    if (r.duplicate) throw new FranchiseError("This mobile is already in your leads — the note was added to it");
+  });
+}
+export async function updateLeadAction(fd: FormData) {
+  await mktRun("leads", "Lead updated", async (ctx) => (await import("./marketing")).updateLead(ctx, String(fd.get("id") ?? ""), { status: String(fd.get("status") ?? "new") as never, notes: String(fd.get("notes") ?? ""), followUpOn: String(fd.get("followUpOn") ?? "") }));
+}
+export async function connectMetaAction(fd: FormData) {
+  await mktRun("meta", "Facebook Page connected. New leads arrive every 10 minutes.", async (ctx) => (await import("./marketing")).connectMeta(ctx, String(fd.get("pageId") ?? ""), String(fd.get("token") ?? "")));
+}
+export async function disconnectMetaAction() {
+  await mktRun("meta", "Facebook Page disconnected", async (ctx) => {
+    if (!ctx.owner) throw new FranchiseError("Only the franchise owner can disconnect Facebook");
+    return (await import("./marketing")).disconnectMeta(ctx.session.userId, ctx.franchise.id, "franchise");
+  });
+}

@@ -40,8 +40,18 @@ export async function attributeReferral(orgId: string, rawCode: string | null | 
     const res = await db.update(schema.orgs).set({ franchiseId: f.id, franchiseLinkedAt: new Date(), franchiseLinkSource: "referral" })
       .where(and(eq(schema.orgs.id, orgId), isNull(schema.orgs.franchiseId))).returning({ id: schema.orgs.id });
     if (!res.length) return null;
-    await audit({ actorKind: "system", orgId, action: "franchise.customer_referred", targetType: "franchise", targetId: f.id, details: { code: f.code } });
     await applyDefaultPrice(orgId, f.id);
+    // campaign the signup came from (tracked link), and the matching lead moves to Signed up
+    let campaignId: string | null = null;
+    try {
+      const { CAMPAIGN_COOKIE, campaignBySlug, leadSignedUp } = await import("./marketing");
+      const raw = (await cookies()).get(CAMPAIGN_COOKIE)?.value ?? "";
+      const [code, slug] = raw.split(":");
+      const c = code === f.code ? await campaignBySlug(f.id, slug) : null;
+      if (c) { campaignId = c.id; await db.update(schema.orgs).set({ franchiseCampaignId: c.id }).where(eq(schema.orgs.id, orgId)); }
+      await leadSignedUp(f.id, orgId, campaignId);
+    } catch { /* outside a request (mobile app) or no campaign: the signup itself is already linked */ }
+    await audit({ actorKind: "system", orgId, action: "franchise.customer_referred", targetType: "franchise", targetId: f.id, details: { code: f.code, campaignId } });
     return f.id;
   } catch {
     return null;

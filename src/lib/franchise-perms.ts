@@ -13,6 +13,7 @@ export const FR_PERMS = {
   "earnings.view": "See commission, statements and profit & loss",
   "expenses.edit": "Add and delete business expenses",
   "referral.share": "See and share the referral link",
+  "marketing.manage": "Marketing: campaigns, tracked links, leads and the funnel",
 } as const;
 export type FrPerm = keyof typeof FR_PERMS;
 export const ALL_FR_PERMS = Object.keys(FR_PERMS) as FrPerm[];
@@ -21,7 +22,7 @@ export const ALL_FR_PERMS = Object.keys(FR_PERMS) as FrPerm[];
 export const FR_ROLES = {
   operations: { label: "Operations", perms: ["customers.view", "customers.act", "referral.share"] },
   support: { label: "Support", perms: ["customers.view", "customers.act"] },
-  sales: { label: "Sales", perms: ["customers.view", "referral.share"] },
+  sales: { label: "Sales", perms: ["customers.view", "referral.share", "marketing.manage"] },
   accounts: { label: "Accounts", perms: ["customers.view", "customers.finance", "earnings.view", "expenses.edit"] },
   custom: { label: "Custom", perms: [] },
 } as const satisfies Record<string, { label: string; perms: readonly FrPerm[] }>;
@@ -49,6 +50,7 @@ export const PAGE_PERM: Record<string, FrPerm | "owner" | null> = {
   "/franchise/profit/": "earnings.view",
   "/franchise/earnings/": "earnings.view",
   "/franchise/referral/": "referral.share",
+  "/franchise/marketing/": "marketing.manage",
   "/franchise/team/": "owner",
   "/franchise/agreement/": "owner",
 };

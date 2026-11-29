@@ -4,7 +4,7 @@ import { CheckCircle2, Circle } from "lucide-react";
 import { and, desc, eq } from "drizzle-orm";
 import { DEPOSIT_METHOD_LABEL, DEPOSIT_STATE_LABEL, STATUS_CHIP, STATUS_LABEL, activationChecklist, depositSummary, rupeesText, termState } from "@/lib/franchise";
 import {
-  addFranchiseArea, createFranchiseLogin, saveFranchisePortalAccess, saveFranchiseCommission, voidFranchiseCommission, disableFranchiseLogin, linkFranchiseCustomer, unlinkFranchiseCustomer, recordFranchiseAgreement, recordFranchiseDeposit, releaseFranchiseArea, setFranchiseKyc, setFranchiseStatus, settleFranchiseDeposit,
+  addFranchiseArea, createFranchiseLogin, saveFranchisePortalAccess, disconnectFranchiseMeta, saveFranchiseCommission, voidFranchiseCommission, disableFranchiseLogin, linkFranchiseCustomer, unlinkFranchiseCustomer, recordFranchiseAgreement, recordFranchiseDeposit, releaseFranchiseArea, setFranchiseKyc, setFranchiseStatus, settleFranchiseDeposit,
 } from "@/server/admin/franchise-actions";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
@@ -27,7 +27,7 @@ const ACTION_LABEL: Record<string, string> = {
   "franchise.agreement_recorded": "Signed agreement recorded", "franchise.login_created": "Login created", "franchise.login_link_reissued": "New set-password link",
   "franchise.login_disabled": "Login turned off", "franchise.customer_linked": "Customer linked", "franchise.customer_unlinked": "Customer removed", "franchise.customer_referred": "Customer signed up via referral",
   "franchise.customers_released": "Customers released", "franchise.commission_settings": "Commission settings", "franchise.customer_price": "Customer price changed by franchise", "franchise.customer_price_default": "Default price applied", "franchise.commission_void": "Commission removed",
-  "franchise.payout_created": "Statement prepared", "franchise.payout_adjusted": "Statement adjusted", "franchise.payout_approved": "Statement approved", "franchise.payout_paid": "Payout paid", "franchise.payout_cancelled": "Statement cancelled", "franchise.password_set": "Franchise set password", "franchise.status_active": "Activated", "franchise.status_suspended": "Suspended", "franchise.status_terminated": "Terminated", "franchise.permissions": "Portal access changed", "franchise.staff_added": "Staff login added by franchise", "franchise.staff_access": "Staff access changed by franchise", "franchise.staff_disabled": "Staff login turned off", "franchise.staff_enabled": "Staff login turned on", "franchise.expense_add": "Expense added by franchise", "franchise.expense_delete": "Expense deleted by franchise",
+  "franchise.payout_created": "Statement prepared", "franchise.payout_adjusted": "Statement adjusted", "franchise.payout_approved": "Statement approved", "franchise.payout_paid": "Payout paid", "franchise.payout_cancelled": "Statement cancelled", "franchise.password_set": "Franchise set password", "franchise.status_active": "Activated", "franchise.status_suspended": "Suspended", "franchise.status_terminated": "Terminated", "franchise.permissions": "Portal access changed", "franchise.staff_added": "Staff login added by franchise", "franchise.staff_access": "Staff access changed by franchise", "franchise.staff_disabled": "Staff login turned off", "franchise.staff_enabled": "Staff login turned on", "franchise.expense_add": "Expense added by franchise", "franchise.expense_delete": "Expense deleted by franchise", "franchise.campaign_add": "Campaign added by franchise", "franchise.meta_connect": "Facebook Page connected", "franchise.meta_disconnect": "Facebook Page disconnected", "franchise.customer_act_start": "Franchise opened a customer account", "franchise.customer_act_end": "Franchise left a customer account",
 };
 
 export default async function FranchiseDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; edit?: string }> }) {
@@ -242,6 +242,11 @@ export default async function FranchiseDetail({ params, searchParams }: { params
             {write && <div><button className="btn btn-sm btn-outline" style={{ marginTop: 6 }}>Save access</button></div>}
           </form>
           <p className="tiny muted">Staff never get more than this. Team and agreement stay with the owner. Carrier cost, courier keys and Vishwaship margins are never shown in the franchise portal.</p>
+          <h3 style={{ fontSize: 14, margin: "16px 0 8px" }}>Facebook lead form</h3>
+          {f.metaPageId ? (
+            <div className="small">Connected: <b>{f.metaPageName ?? f.metaPageId}</b>{f.metaError && <div className="tiny red">{f.metaError}</div>}
+              {write && <form action={disconnectFranchiseMeta} style={{ marginTop: 6 }}><input type="hidden" name="franchiseId" value={f.id} /><button className="btn btn-sm btn-ghost">Disconnect</button></form>}</div>
+          ) : <p className="tiny muted" style={{ margin: 0 }}>Not connected (the franchise owner connects it under Marketing).</p>}
           <h3 style={{ fontSize: 14, margin: "16px 0 8px" }}>Franchise staff ({team.filter((t) => t.m.active).length})</h3>
           {team.length === 0 ? <p className="tiny muted">The owner has not added staff.</p> : (
             <ul className="small" style={{ margin: 0, paddingLeft: 16 }}>{team.map(({ m, name, email }) => (

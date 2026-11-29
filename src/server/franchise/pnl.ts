@@ -134,13 +134,18 @@ export const ExpenseInput = z.object({
   spentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date"),
   amountRupees: z.coerce.number().positive("Enter the amount").max(10_000_000, "Amount too large"),
   note: z.string().trim().max(200).default(""),
+  campaignId: z.string().max(40).nullish().transform((v) => v || null),
 });
 
 export async function addExpense(actorUserId: string, franchiseId: string, input: z.input<typeof ExpenseInput>) {
   const e = ExpenseInput.parse(input);
   const db = await getDb();
+  if (e.campaignId) {
+    const [c] = await db.select({ id: schema.franchiseCampaigns.id }).from(schema.franchiseCampaigns).where(and(eq(schema.franchiseCampaigns.id, e.campaignId), eq(schema.franchiseCampaigns.franchiseId, franchiseId)));
+    if (!c) throw new Error("Campaign not found");
+  }
   const id = newId("fex");
-  await db.insert(schema.franchiseExpenses).values({ id, franchiseId, category: e.category, spentOn: new Date(`${e.spentOn}T12:00:00+05:30`), amountPaise: Math.round(e.amountRupees * 100), note: e.note, source: "manual", createdBy: actorUserId });
+  await db.insert(schema.franchiseExpenses).values({ id, franchiseId, campaignId: e.campaignId, category: e.category, spentOn: new Date(`${e.spentOn}T12:00:00+05:30`), amountPaise: Math.round(e.amountRupees * 100), note: e.note, source: "manual", createdBy: actorUserId });
   await audit({ actorUserId, actorKind: "franchise", action: "franchise.expense_add", targetType: "franchise", targetId: franchiseId, details: { id, category: e.category, amountPaise: Math.round(e.amountRupees * 100) } });
   return id;
 }

@@ -3,6 +3,7 @@ import { rupeesText } from "@/lib/franchise";
 import { requireStaff } from "@/server/auth/session";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
 import { networkPnl, type PnlTotals } from "@/server/franchise/pnl";
+import { costPer, networkMarketing } from "@/server/franchise/marketing";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export default async function FranchiseReport({ searchParams }: { searchParams: 
   const sp = await searchParams;
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const r = pnlRange(sp.from || sp.to || sp.all ? sp : { from: `${today.slice(0, 7)}-01`, to: today });
-  const n = await networkPnl(r.range);
+  const [n, mkt] = await Promise.all([networkPnl(r.range), networkMarketing(r.range)]);
   return (
     <>
       <div className="page-h"><div><p className="small muted" style={{ margin: 0 }}><a href="/admin/franchises/">Franchises</a></p><h1>Franchise business report</h1>
@@ -72,6 +73,15 @@ export default async function FranchiseReport({ searchParams }: { searchParams: 
             ))}</tbody>
           </table></div>
         )}
+      </div>
+
+      <div className="card p0 mb12"><div className="card-h"><b>Marketing contribution</b> <span className="tiny muted">(leads by date added, signups by join date; spend = ad spend the franchise recorded)</span></div>
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th>Franchise</th><th>Leads</th><th>Signups</th><th>KYC approved</th><th>First shipment</th><th>Repeat</th><th>Ad spend</th><th>Per shipping customer</th></tr></thead>
+          <tbody>{n.per.map((f) => { const m = mkt.get(f.id); return m ? (
+            <tr key={f.id}><td className="small"><a href={`/admin/franchises/${f.id}/`}>{f.name}</a></td><td className="small">{m.leads}</td><td className="small">{m.signups}</td><td className="small">{m.kyc}</td><td className="small">{m.firstShipment}</td><td className="small">{m.repeat}</td><td className="small">{m.spendPaise ? money(m.spendPaise) : "—"}</td><td className="small">{costPer(m.spendPaise, m.firstShipment) != null ? money(costPer(m.spendPaise, m.firstShipment)!) : "—"}</td></tr>
+          ) : null; })}</tbody>
+        </table></div>
       </div>
 
       <div className="card p0"><div className="card-h"><b>Loss-making shipments</b> <span className="tiny muted">(either side below zero, newest 100)</span></div>

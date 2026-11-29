@@ -400,6 +400,13 @@
       "when": 1796600000000,
       "tag": "0056_franchise_incentive",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0057_franchise_marketing",
+      "breakpoints": true
     }
   ]
 }

@@ -190,3 +190,12 @@ export async function saveFranchisePortalAccess(fd: FormData) {
   catch (e) { if (!(e instanceof FranchiseError)) throw e; msg = q("err", e.message); }
   redirect(`${detail(id)}?${msg}`);
 }
+
+/** Admin can always cut a franchise's Facebook connection (integration policy). */
+export async function disconnectFranchiseMeta(fd: FormData) {
+  const staff = await requireStaff("customers.write");
+  const id = str(fd, "franchiseId");
+  const { disconnectMeta } = await import("@/server/franchise/marketing");
+  await disconnectMeta(staff.userId, id, "staff");
+  redirect(`${detail(id)}?${q("ok", "Facebook Page disconnected")}`);
+}
