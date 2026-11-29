@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { PRIVATE_PATHS, PUBLIC_PAGES, llmsTxt, pageMeta, siteUrl, structuredData } from "./seo";
+import { PRIVATE_PATHS, PUBLIC_PAGES, breadcrumbs, ldJson, llmsTxt, pageMeta, siteUrl, structuredData } from "./seo";
 import sitemap from "@/app/sitemap";
 import robots from "@/app/robots";
 
@@ -50,8 +50,34 @@ describe("SEO", () => {
 
   it("structured data names the organisation and the tracking search", () => {
     process.env.APP_URL = "https://vishwaship.com";
-    const [org, site] = structuredData() as Array<Record<string, unknown>>;
-    expect(org["@type"]).toBe("Organization");
+    const ld = structuredData() as Array<Record<string, unknown>>;
+    const site = ld.find((x) => x["@type"] === "WebSite");
+    expect(ld[0]["@type"]).toBe("Organization");
     expect(JSON.stringify(site)).toContain("https://vishwaship.com/track/?awb={awb}");
+  });
+
+  it("Haridwar head office is a LocalBusiness; geo and hours only when known", () => {
+    process.env.APP_URL = "https://vishwaship.com";
+    const find = (o?: Parameters<typeof structuredData>[0]) => (structuredData(o) as Array<Record<string, unknown>>).find((x) => x["@type"] === "LocalBusiness")!;
+    const lb = find();
+    expect(lb.address).toMatchObject({ addressLocality: "Haridwar", addressRegion: "Uttarakhand", postalCode: "249402" });
+    expect(lb.openingHoursSpecification).toBeTruthy();
+    expect(lb.geo).toBeUndefined();
+    const set = find({ lat: "29.93", lng: "78.07", hours: "24x7" });
+    expect(set.geo).toMatchObject({ latitude: 29.93, longitude: 78.07 });
+    expect(set.openingHoursSpecification).toBeUndefined();
+  });
+
+  it("breadcrumbs start at Home with absolute links; JSON-LD cannot close its script tag", () => {
+    process.env.APP_URL = "https://vishwaship.com";
+    const b = breadcrumbs([{ name: "Haridwar", path: "/courier-service-haridwar/" }]);
+    expect(b.itemListElement.map((i) => i.item)).toEqual(["https://vishwaship.com/", "https://vishwaship.com/courier-service-haridwar/"]);
+    expect(ldJson({ x: "</script>" })).not.toContain("</");
+  });
+
+  it("sitemap includes the Haridwar and connect-your-store pages", () => {
+    process.env.APP_URL = "https://vishwaship.com";
+    const urls = sitemap().map((e) => e.url);
+    expect(urls).toEqual(expect.arrayContaining(["https://vishwaship.com/courier-service-haridwar/", "https://vishwaship.com/connect-your-store/"]));
   });
 });

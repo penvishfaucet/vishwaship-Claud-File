@@ -12,7 +12,7 @@ import { b2bThresholdGrams, getSiteContent } from "@/server/site/content";
 import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-export const metadata = pageMeta("/", "Vishwaship — Big & Small, We Ship It All | Courier & Cargo Across India", "Compare courier rates, book parcels and cargo, schedule doorstep pickups and track shipments across India with Vishwaship — many courier partners, one account.");
+export const metadata = pageMeta("/", "Vishwaship — Big & Small, We Ship It All | Courier & Cargo Across India", "Compare courier rates, book parcels and cargo (prepaid & COD), schedule doorstep pickups and track shipments across India with Vishwaship — many courier partners, one account. Head office in Haridwar, Uttarakhand.");
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
   const sp = await searchParams;
@@ -172,6 +172,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             <h2 id="care-h" className="w-h2">{h.careHeading}</h2>
             <p className="w-lead">{h.careText}</p>
             <div className="w-btns"><Link className="w-btn navy" href="/customer-care/">Meet the support team <ArrowRight size={18} aria-hidden="true" /></Link></div>
+            <p style={{ marginTop: 14 }}><MapPin size={16} aria-hidden="true" style={{ verticalAlign: "-3px" }} /> Shipping from Uttarakhand? See our <Link href="/courier-service-haridwar/">courier service in Haridwar</Link> — SIDCUL, Roorkee, Rishikesh and Dehradun.</p>
           </div>
           <ul className="w-card" style={{ listStyle: "none", margin: 0, padding: 8 }}>
             {regions.map((m) => {

@@ -2,11 +2,9 @@ import Link from "next/link";
 import { ChannelGuideView } from "@/components/guides/ChannelGuideView";
 import { ChannelLogo } from "@/components/portal/ChannelLogo";
 import { CHANNEL_GUIDES } from "@/lib/channel-guides";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = {
-  title: "Connect your store — Vishwaship",
-  description: "Step-by-step guides and video walkthroughs to connect Shopify, WooCommerce, CS-Cart, OpenCart, Amazon and Flipkart to Vishwaship yourself.",
-};
+export const metadata = pageMeta("/connect-your-store/", "Connect Shopify, WooCommerce, Amazon & Flipkart for Shipping — Vishwaship", "Step-by-step guides and video walkthroughs to connect Shopify, WooCommerce, CS-Cart, OpenCart, Amazon and Flipkart to Vishwaship and ship every order with the best courier.");
 
 /** Public, shareable how-to page: every channel's steps + video, no login needed. */
 export default function ConnectYourStore() {

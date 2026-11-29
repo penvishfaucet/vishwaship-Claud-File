@@ -10,7 +10,7 @@ import { DEFAULTS, accountHref } from "@/lib/site-content";
 import { customerLogout, staffLogout } from "@/server/auth/actions";
 import { type SiteAuth, siteAuth } from "@/server/site/auth";
 import { getSiteContent } from "@/server/site/content";
-import { structuredData } from "@/lib/seo";
+import { type OfficeInfo, ldJson, structuredData } from "@/lib/seo";
 import { CookieConsent } from "@/components/site/CookieConsent";
 import { activeService } from "@/server/integrations/services";
 
@@ -20,10 +20,12 @@ export const dynamic = "force-dynamic";
 export default async function PublicLayout({ children }: { children: React.ReactNode }) {
   let links = DEFAULTS.links, footer = DEFAULTS.footer;
   let auth: SiteAuth = { customer: null, staff: null };
+  let office: Partial<OfficeInfo> | undefined;
   let gaId: string | null = null, pixelId: string | null = null;
   try {
     const [c, a] = await Promise.all([getSiteContent(), siteAuth()]);
     links = c.links; footer = c.footer; auth = a;
+    office = { lat: c.office.lat, lng: c.office.lng, mapUrl: c.office.mapUrl, phone: c.footer.phone, hours: c.footer.hours };
     gaId = (await activeService("google_analytics"))?.measurementId ?? null;
     pixelId = (await activeService("meta_pixel"))?.pixelId ?? null;
   } catch (e) {
@@ -33,8 +35,8 @@ export default async function PublicLayout({ children }: { children: React.React
   const acct = auth.customer ? "/portal/" : auth.staff ? "/admin/" : accountHref(links.customerLogin, "/login/");
   return (
     <div className="vs wv v4 v5">
-      {/* Organization + WebSite structured data for Google (logo, contact, address, tracking search box). */}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData()).replace(/</g, "\\u003c") }} />
+      {/* Organization + Haridwar LocalBusiness + WebSite structured data (logo, contact, address, hours, tracking search box). */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(structuredData(office)) }} />
       <a className="sr-only" href="#main">Skip to content</a>
       <GrowthRunBar />
       <div className="v4-top">

@@ -4,7 +4,7 @@ import { getSiteContent } from "@/server/site/content";
 import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-export const metadata = pageMeta("/about-us/", "About Us — Vishwaship", "Vishwaship brings shipping-rate comparison, booking, pickup coordination, tracking and support into one platform, run from our Haridwar head office.");
+export const metadata = pageMeta("/about-us/", "About Vishwaship — Courier & Cargo Shipping from Haridwar, Uttarakhand", "Vishwaship brings shipping-rate comparison, booking, pickup coordination, tracking and support into one platform, run from our Haridwar head office.");
 
 export default async function AboutPage({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
   const sp = await searchParams;

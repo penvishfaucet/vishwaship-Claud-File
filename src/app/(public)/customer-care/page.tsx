@@ -6,7 +6,7 @@ import { getSiteContent } from "@/server/site/content";
 import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-export const metadata = pageMeta("/customer-care/", "Customer Care — Vishwaship", "Contact the Vishwaship support manager for your region, or reach our Haridwar head office by phone, WhatsApp or email.");
+export const metadata = pageMeta("/customer-care/", "Customer Care & Head Office, Haridwar (Uttarakhand) — Vishwaship", "Contact the Vishwaship courier support manager for your region, or reach our head office in Bhadarabad, Haridwar, Uttarakhand by phone, WhatsApp or email.");
 
 export default async function CustomerCare({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
   const sp = await searchParams;
@@ -54,6 +54,7 @@ export default async function CustomerCare({ searchParams }: { searchParams: Pro
               {c.footer.phone && <a href={`tel:${tel}`} style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontWeight: 600, textDecoration: "none" }}><Phone size={18} aria-hidden="true" color="var(--o)" />{c.footer.phone}</a>}
               {c.footer.email && <a href={`mailto:${c.footer.email}`} style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontWeight: 600, textDecoration: "none", overflowWrap: "anywhere" }}><Mail size={18} aria-hidden="true" color="var(--o)" />{c.footer.email}</a>}
               {c.footer.hours && <p style={{ margin: 0, color: "var(--mut)" }}>Support hours: {c.footer.hours}</p>}
+              <Link href="/courier-service-haridwar/" style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontWeight: 600, textDecoration: "none" }}><MapPin size={18} aria-hidden="true" color="var(--o)" />Courier service in Haridwar &amp; Uttarakhand</Link>
               <Link href="/login/?next=%2Fportal%2Fsupport%2Fnew%2F" style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontWeight: 600, textDecoration: "none" }}><Ticket size={18} aria-hidden="true" color="var(--o)" />Existing customer? Raise a ticket</Link>
             </div>
             <div className="w-map">
