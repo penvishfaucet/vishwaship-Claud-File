@@ -14,7 +14,7 @@ function parsePk(v?: string) {
   return out.length ? out : undefined;
 }
 
-export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ quick?: string; direction?: string; dest?: string; weight?: string; mode?: string; pay?: string; cod?: string; pk?: string; qc?: string; qs?: string; qt?: string; draft?: string }> }) {
+export default async function NewOrderPage({ searchParams }: { searchParams: Promise<{ quick?: string; direction?: string; dest?: string; weight?: string; mode?: string; pay?: string; cod?: string; pk?: string; qc?: string; qs?: string; qt?: string; draft?: string; step?: string }> }) {
   const sp = await searchParams;
   const ctx = await portalContext();
   const db = await getDb();
@@ -23,9 +23,11 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   const otpRequired = await pickupOtpRequired();
   // Orders → Drafts → Edit draft (tenant-scoped; only orders that are not booked yet)
   let draft: DraftOrder | undefined;
+  let draftDirection: "forward" | "reverse" | null = null;
   if (sp.draft && /^[A-Za-z0-9_-]{4,64}$/.test(sp.draft)) {
     const [o] = await db.select().from(schema.orders).where(and(eq(schema.orders.id, sp.draft), eq(schema.orders.orgId, ctx.org.id)));
     if (o && ["draft", "ready", "booking_failed"].includes(o.status)) {
+      draftDirection = o.direction === "reverse" ? "reverse" : "forward";
       const pk = await db.select().from(schema.packages).where(eq(schema.packages.orderId, o.id));
       const cn = o.consignee as Record<string, string>;
       const rs = (paise: number) => (paise ? String(paise / 100) : "");
@@ -54,7 +56,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
     <>
       <div className="page-h">
         <div>
-          <h1>{draft ? `Edit ${draft.orderNumber}` : sp.direction === "reverse" ? "Create return" : sp.quick ? "Quick add" : "Create Order"}</h1>
+          <h1>{draft && sp.step === "courier" ? `Assign courier · ${draft.orderNumber}` : draft ? `Edit ${draft.orderNumber}` : sp.direction === "reverse" ? "Create return" : sp.quick ? "Quick add" : "Create Order"}</h1>
           <p className="small muted" style={{ margin: "4px 0 0" }}>Domestic shipments across India</p>
         </div>
         <Link className="btn btn-outline" href="/portal/orders/">Cancel</Link>
@@ -66,10 +68,10 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
           warehouses={warehouses.map((w) => ({ id: w.id, label: w.label, city: w.city, pincode: w.pincode, verified: !!w.mobileVerifiedAt || !otpRequired, isDefault: w.isDefault, mobileMasked: `••••••${w.mobile.slice(-4)}` }))}
           walletPaise={ctx.walletAvailable}
           b2bThresholdGrams={threshold.value}
-          direction={sp.direction === "reverse" ? "reverse" : "forward"}
+          direction={draftDirection ?? (sp.direction === "reverse" ? "reverse" : "forward")}
           initial={{ destination: sp.dest, weightKg: sp.weight, mode: sp.mode === "B2B" ? "B2B" : sp.mode === "B2C" ? "B2C" : undefined,
             payment: sp.pay === "cod" || sp.pay === "fod" || sp.pay === "prepaid" ? sp.pay : undefined, codAmount: sp.cod && /^\d{1,7}(\.\d{1,2})?$/.test(sp.cod) ? sp.cod : undefined,
-            packages: parsePk(sp.pk), draft,
+            packages: parsePk(sp.pk), draft, startCourier: !!draft && sp.step === "courier",
             calc: sp.qc && sp.qs && /^[0-9]{1,9}$/.test(sp.qt ?? "") ? { carrierCode: sp.qc.slice(0, 60), serviceName: sp.qs.slice(0, 120), totalPaise: Number(sp.qt) } : undefined }}
           library={library}
         />

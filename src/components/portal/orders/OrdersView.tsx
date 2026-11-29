@@ -535,9 +535,15 @@ function RowMenu({ r, open, onLabel, onCancel, onArchive, onMenu }: { r: OrderRo
 
 // ---------------------------------------------------------------- cells
 
+/** Where a row's main button goes: drafts open in the form; unbooked orders open straight at the courier step (lowest price first). */
+const orderHref = (r: OrderRow) =>
+  !r.shipment && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}`
+    : !r.shipment && ["ready", "booking_failed"].includes(r.orderStatus) ? `/portal/orders/new/?draft=${r.id}&step=courier`
+    : `/portal/orders/${r.id}/`;
+
 function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
   const s = r.shipment;
-  if (!s) return r.orderStatus === "cancelled" ? <span className="small muted">Order cancelled</span> : <div className="small"><span className="muted">Not shipped yet</span><div><Link className="ov-link" href={r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`}>{r.orderStatus === "draft" ? "Edit draft →" : "Assign Courier →"}</Link></div></div>;
+  if (!s) return r.orderStatus === "cancelled" ? <span className="small muted">Order cancelled</span> : <div className="small"><span className="muted">Not shipped yet</span><div><Link className="ov-link" href={orderHref(r)}>{r.orderStatus === "draft" ? "Edit draft →" : "Assign Courier →"}</Link></div></div>;
   const logo = carrierLogo(s.carrierCode);
   return (
     <div>
@@ -676,7 +682,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
   const s = r.shipment;
   const fmt = s?.labelFormats.find((x) => x.key === defaultLabel && x.ok) ?? s?.labelFormats.find((x) => x.ok);
   const admin = useContext(AdminMode);
-  const detail = admin ? adminHref(r) : !s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`;
+  const detail = admin ? adminHref(r) : orderHref(r);
   return (
     <>
       <tr className={`orow${selected ? " sel" : ""}${r.weight ? " has-wd" : ""}`}>
@@ -742,7 +748,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       </div>
       <div className="btns">
         {s?.awb ? <button type="button" className="ov-btn navy" onClick={() => open({ kind: "track", shipmentId: s.id })}><Truck size={16} aria-hidden /> Track</button>
-          : <Link className="ov-btn orange" href={!s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`}>{s || r.orderStatus === "cancelled" ? "View order" : r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
+          : <Link className="ov-btn orange" href={orderHref(r)}>{s || r.orderStatus === "cancelled" ? "View order" : r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
         {s?.awb && fmt && <button type="button" className="ov-btn ghost" onClick={() => onLabel(fmt.key)} disabled={busy === "labels"}><Download size={16} aria-hidden /> Download Label</button>}
       </div>
       <details>
@@ -793,7 +799,7 @@ function SimpleCard({ r, selected, onToggle, onCancel, onClone, busy }: { r: Ord
     <article className={`ov-sc${r.weight ? " has-wd" : ""}`} aria-label={`Order ${r.orderNumber}`} data-selected={selected || undefined}>
       <div className="ov-sc-top">
         <label className="ov-sc-id"><input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select order ${r.orderNumber}`} />
-          <Link href={!s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`}>{r.orderNumber}</Link></label>
+          <Link href={r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`}>{r.orderNumber}</Link></label>
         <span className={`ov-badge ${b.cls}`}>{b.text}</span>
       </div>
       <WeightMark r={r} />
@@ -824,7 +830,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
   const status = orderStatusText(r);
   const amount = r.payment === "cod" ? r.codPaise : r.payment === "fod" ? r.receiverFreightPaise : r.invoicePaise;
   const admin = useContext(AdminMode);
-  const detail = admin ? adminHref(r) : !s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`;
+  const detail = admin ? adminHref(r) : orderHref(r);
   return (
     <article className={`oc${r.weight ? " has-wd" : ""}`} aria-label={`Order ${r.orderNumber}`} data-selected={selected || undefined}>
       <header className="oc-top">

@@ -38,7 +38,7 @@ export type DraftOrder = {
   products: Prod[]; pkgs: Pkg[];
 };
 
-export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number }; draft?: DraftOrder }; library?: Library }) {
+export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number }; draft?: DraftOrder; startCourier?: boolean }; library?: Library }) {
   const dr = props.initial.draft;
   const lib = props.library ?? { buyers: [], products: [], presets: [], tags: [] };
   const myPresets: Array<{ label: string; pkg: Pkg }> = lib.presets.map((p) => ({ label: `${p.name} ${p.l}×${p.b}×${p.h}`, pkg: { count: "1", l: String(p.l), b: String(p.b), h: String(p.h), w: String(Math.max(p.tareKg, 0.1)) } }));
@@ -248,12 +248,29 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
-      setOffers(j.offers); setNotices(j.notices ?? []);
+      // cheapest first (what the customer pays), unavailable services last (owner 2026-11-30)
+      const pays = (o: OfferView) => o.payer?.sender ?? o.total;
+      const list = [...(j.offers as OfferView[])].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || pays(a) - pays(b));
+      setOffers(list); setNotices(j.notices ?? []);
       // Coming from the public Rate Calculator: preselect the same service so any price change is visible.
-      const same = props.initial.calc ? (j.offers as OfferView[]).find((o) => o.carrierCode === props.initial.calc!.carrierCode && o.serviceName === props.initial.calc!.serviceName) : undefined;
-      if (same) setSelected(same.quoteId); else if (j.offers[0]) setSelected(j.offers[0].quoteId);
+      const same = props.initial.calc ? list.find((o) => o.carrierCode === props.initial.calc!.carrierCode && o.serviceName === props.initial.calc!.serviceName) : undefined;
+      const first = list.find((o) => !o.pending);
+      if (same) setSelected(same.quoteId); else if (first) setSelected(first.quoteId);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
+
+  // Orders → "Assign Courier" on an unbooked order: open straight at the courier step with live rates (owner 2026-11-30).
+  // If the saved details are incomplete, stay on the step that needs fixing and say why.
+  useEffect(() => {
+    if (!props.initial.startCourier || !dr) return;
+    const e0 = validateStep(0);
+    if (e0) { setErr(e0); return; }
+    const e1 = validateStep(1);
+    if (e1) { setErr(e1); setStep(1); return; }
+    setStep(2);
+    void fetchQuotes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Create or update the order. "draft" → Drafts tab; "ready" → New tab, waiting for a courier. */
   async function saveOrder(as: "draft" | "ready"): Promise<{ orderId: string; codHold: boolean }> {
@@ -580,7 +597,16 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
           )}
           {step === 2 && (
             <section className="card" style={{ padding: 18 }} aria-busy={busy}>
-              <div className="row between"><h2 className="b" style={{ fontSize: 15, margin: 0 }}>Choose courier</h2><button type="button" className="btn btn-sm btn-outline" onClick={fetchQuotes} disabled={busy}>Refresh rates</button></div>
+              {/* actions at the top too, so a long list of rates never pushes "Save & Assign" out of sight (owner 2026-11-30) */}
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Choose courier <span className="tiny muted" style={{ fontWeight: 400 }}>· lowest price first</span></h2>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={fetchQuotes} disabled={busy}>Refresh rates</button>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => saveOnly("draft")} disabled={busy}>Save as Draft</button>
+                  <button type="button" className="btn btn-sm btn-navy" onClick={() => saveOnly("ready")} disabled={busy}>Save</button>
+                  <button type="button" className="btn btn-sm btn-orange" onClick={book} disabled={busy || !chosen}>{busy ? "Booking…" : chosen ? `Save & Assign · ${formatINR(chosen.payer?.sender ?? chosen.total)}${chosen.payer && chosen.payer.receiver > 0 ? " (FOD)" : ""}` : "Save & Assign Courier"}</button>
+                </div>
+              </div>
               {busy && !offers && <p className="muted mt12">Fetching live rates…</p>}
               {offers && offers.length === 0 && <p className="muted mt12">{payment === "fod" ? (codOn ? "FOD + COD is not available for this route — it is offered only on Delhivery B2B. Choose Prepaid with Cash on Delivery, or FOD without it." : "FOD (freight paid by the receiver) is not available for this route. It is offered only on Delhivery B2B — choose Prepaid for now.") : "No courier services this route for these details. Try changing payment, weight or B2C/B2B."}</p>}
               {offers && notices.length > 0 && <details className="mt8 small"><summary className="muted">{notices.length} service{notices.length === 1 ? "" : "s"} gave no rate — why?</summary><ul className="tiny muted" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{notices.map((n) => <li key={n}>{n}</li>)}</ul><button type="button" className="btn btn-sm btn-outline mt8" onClick={fetchQuotes} disabled={busy}>Retry</button></details>}

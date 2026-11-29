@@ -19,7 +19,9 @@ export function BookExisting({ orderId, held, autoAssign = false }: { orderId: s
     const r = await fetch(`/api/portal/orders/${orderId}/quote`, { method: "POST" });
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
-    setOffers(j.offers); setSel(j.offers[0]?.quoteId ?? null);
+    // cheapest first, unavailable last (owner 2026-11-30)
+    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || a.total - b.total);
+    setOffers(list as typeof j.offers); setSel(list.find((o) => !o.pending)?.quoteId ?? null);
   }
   async function runAuto() {
     setBusy(true); setErr(null);
@@ -54,6 +56,10 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
       {offers && offers.length === 0 && <p className="small muted">No courier services this route.</p>}
       {offers && offers.length > 0 && (
         <>
+          <div className="row between wrap mt12" style={{ gap: 8 }}>
+            <span className="tiny muted">Lowest price first</span>
+            <button className="btn btn-orange btn-sm" onClick={() => book()} disabled={busy || !sel}>{busy ? "Booking…" : "Assign Courier & Book"}</button>
+          </div>
           <div className="col mt12" style={{ gap: 8 }} role="radiogroup" aria-label="Courier options">
             {offers.map((o) => (
               <label key={o.quoteId} className={`ropt${sel === o.quoteId ? " on" : ""}`} style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
