@@ -53,17 +53,20 @@ export default async function FranchiseReport({ searchParams }: { searchParams: 
         <Block title="Combined" t={n.combined} franchise />
       </div>
 
+      {n.incentivePaise > 0 && <p className="note small mb12">Incentives earned by franchises in this period (by delivery date): <b>{money(n.incentivePaise)}</b> — paid from Vishwaship&apos;s margin, shown per franchise below.</p>}
       <div className="card p0 mb12"><div className="card-h"><b>By franchise</b></div>
         {n.per.length === 0 ? <p className="small muted" style={{ padding: 16, margin: 0 }}>No franchises yet.</p> : (
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Franchise</th><th>Customers</th><th>KYC approved</th><th>Shipped</th><th>Shipments</th><th>Customer freight</th><th>Carrier cost</th><th>Franchise margin</th><th>Vishwaship margin</th><th>Loss</th></tr></thead>
+            <thead><tr><th>Franchise</th><th>Customers</th><th>KYC approved</th><th>Shipped</th><th>Shipments</th><th>Customer freight</th><th>Carrier cost</th><th>Franchise margin</th><th>Incentive paid</th><th>Vishwaship margin</th><th>Vishwaship net</th><th>Loss</th></tr></thead>
             <tbody>{n.per.map((f) => (
               <tr key={f.id}>
                 <td className="small"><a href={`/admin/franchises/${f.id}/`}>{f.name}</a><div className="tiny muted">{f.code} · {f.status}{f.baseBps == null ? " · commission not set" : ""}</div></td>
                 <td className="small">{f.customers}</td><td className="small">{f.kycApproved}</td><td className="small">{f.activeShippers}</td><td className="small">{f.shipments}</td>
                 <td className="small">{money(f.revenuePaise)}</td><td className="small">{money(f.carrierCostPaise)}</td>
                 <td className={`small ${f.franchiseMarginPaise < 0 ? "red" : ""}`}>{money(f.franchiseMarginPaise)}</td>
-                <td className={`small b ${f.vishwashipMarginPaise < 0 ? "red" : "green"}`}>{money(f.vishwashipMarginPaise)}</td>
+                <td className="small">{f.incentivePaise ? money(f.incentivePaise) : "—"}</td>
+                <td className={`small ${f.vishwashipMarginPaise < 0 ? "red" : ""}`}>{money(f.vishwashipMarginPaise)}</td>
+                <td className={`small b ${f.vishwashipNetPaise < 0 ? "red" : "green"}`}>{money(f.vishwashipNetPaise)}</td>
                 <td className={`small ${f.lossShipments ? "red" : ""}`}>{f.lossShipments}</td>
               </tr>
             ))}</tbody>

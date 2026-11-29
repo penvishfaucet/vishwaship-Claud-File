@@ -25,7 +25,7 @@ export default async function FranchiseProfit({ searchParams }: { searchParams: 
     ["Customer freight", money(t.revenuePaise), `${t.shipments} shipments booked · before GST`],
     ["Your cost (Vishwaship price)", money(t.buyPaise), "Your buy rate for the same shipments"],
     ["Your margin on bookings", money(t.marginPaise), t.provisional ? `${t.provisional} still provisional (final weight / courier charge pending)` : "All final", t.marginPaise < 0],
-    ["Commission earned (delivered)", money(t.earnedPaise), `${t.earnedShipments} delivered shipments`],
+    ["Commission earned (delivered)", money(t.earnedPaise), `${t.earnedShipments} delivered shipments${t.incentivePaise ? ` · incl. ${money(t.incentivePaise)} incentive` : ""}`],
     ["Your expenses", money(t.expensePaise), `${expenses.length} entries`],
     ["Net profit / loss", money(t.netPaise), "Commission earned − expenses", t.netPaise < 0],
   ];

@@ -289,6 +289,8 @@ export default async function FranchiseDetail({ params, searchParams }: { params
                 <div className="field"><label htmlFor="mn">Customer minimum %</label><input id="mn" name="minPct" className="input" inputMode="decimal" defaultValue={bp(f.minCustomerBps)} required /></div>
                 <div className="field"><label htmlFor="mx">Customer maximum %</label><input id="mx" name="maxPct" className="input" inputMode="decimal" defaultValue={bp(f.maxCustomerBps)} required /></div>
               </div>
+              <div className="field" style={{ maxWidth: 320 }}><label htmlFor="inc">Extra incentive per delivered shipment (₹, optional)</label><input id="inc" name="incentiveRupees" className="input" inputMode="decimal" defaultValue={f.incentivePerShipmentPaise ? String(f.incentivePerShipmentPaise / 100) : ""} placeholder="0 = no incentive" />
+                <span className="tiny muted">Paid by Vishwaship on top of the commission, as its own line in the statement. Counts shipments booked from when it is set{f.incentiveFrom ? ` (now from ${day(f.incentiveFrom)})` : ""}.</span></div>
               <b className="small" style={{ marginTop: 4 }}>Payout bank account</b>
               <div className="grid3">
                 <div className="field"><label htmlFor="an">Account holder</label><input id="an" name="accountName" className="input" maxLength={80} defaultValue={f.payoutAccountName ?? ""} /></div>

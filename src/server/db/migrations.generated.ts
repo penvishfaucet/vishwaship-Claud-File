@@ -953,5 +953,28 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796400000000,
   "hash": "42d5a1b9ea7a43b32b85aaed8d8d4d3eef61f351ade6d26a4b9a7231028236cb"
+ },
+ {
+  "tag": "0055_franchise_act",
+  "sql": [
+   "-- Franchise \"act for customer\" (owner 2026-11-29): a customer session opened by a franchise user is tagged\n-- impersonator_kind = 'franchise' (admin \"Login as customer\" stays 'staff'), so KYC, bank, courier keys and\n-- webhooks stay closed to the franchise and the audit log names the franchise.\nALTER TABLE \"sessions\" ADD COLUMN IF NOT EXISTS \"impersonator_kind\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796500000000,
+  "hash": "3661b9403e9fabf2f3a5c4ae296204acc421d7f6f3c70f6177e665cba4db0a68"
+ },
+ {
+  "tag": "0056_franchise_incentive",
+  "sql": [
+   "-- Franchise incentive (owner 2026-11-29): Vishwaship may pay a franchise a fixed amount per delivered shipment on top of\n-- its markup commission. It is its own line (kind = 'incentive') next to the markup line in franchise_commissions, so\n-- statements, holds, voids and payouts work the same and reports keep markup and incentive apart.\nALTER TABLE \"franchise_commissions\" ADD COLUMN IF NOT EXISTS \"kind\" text DEFAULT 'markup' NOT NULL;",
+   "\nDROP INDEX IF EXISTS \"franchise_commissions_shipment\";",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_commissions_shipment_kind\" ON \"franchise_commissions\" USING btree (\"shipment_id\",\"kind\");",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"incentive_per_shipment_paise\" integer DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"franchises\" ADD COLUMN IF NOT EXISTS \"incentive_from\" timestamp with time zone;",
+   "\nALTER TABLE \"franchise_payouts\" ADD COLUMN IF NOT EXISTS \"incentive_paise\" bigint DEFAULT 0 NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796600000000,
+  "hash": "7dca99ff468cf1b86b18a591ccb26f30c54cd70125d919a3ee157a2fbb650acc"
  }
 ];

@@ -10,6 +10,7 @@ const d = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata",
 
 export default async function EarlyCodPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   await requireFeature(ctx.org.id, "early_cod");
   const st = await earlyCodState(ctx.org.id);
   const feePct = (st.sub?.feeBps ?? st.terms.feeBps) / 100;

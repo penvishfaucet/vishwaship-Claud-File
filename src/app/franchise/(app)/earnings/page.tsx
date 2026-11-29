@@ -31,7 +31,7 @@ export default async function FranchiseEarnings() {
             <tbody>{payouts.map(({ p }) => (
               <tr key={p.id}>
                 <td className="small">{periodLabel(p.period)}</td><td className="small mono">{p.statementNumber}</td><td className="small">{p.shipments}</td>
-                <td className="small">{rupeesText(p.grossPaise)}</td><td className="small">−{rupeesText(p.tdsPaise)} <span className="tiny muted">({pctText(p.tdsBps)})</span></td>
+                <td className="small">{rupeesText(p.grossPaise)}{p.incentivePaise > 0 && <div className="tiny muted">incl. {rupeesText(p.incentivePaise)} incentive</div>}</td><td className="small">−{rupeesText(p.tdsPaise)} <span className="tiny muted">({pctText(p.tdsBps)})</span></td>
                 <td className="small">{p.adjustmentPaise ? <>{p.adjustmentPaise > 0 ? "+" : "−"}{rupeesText(Math.abs(p.adjustmentPaise))}<div className="tiny muted">{p.adjustmentNote}</div></> : "—"}</td>
                 <td className="small"><b>{rupeesText(p.netPaise)}</b></td>
                 <td className="small">{PAYOUT[p.status]}{p.status === "paid" && <div className="tiny muted">{day(p.paidOn)} · UTR {p.utr}</div>}</td>
@@ -53,7 +53,7 @@ export default async function FranchiseEarnings() {
             <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Delivered</th><th>Customer</th><th>Order</th><th>Rate</th><th>Commission</th><th>Status</th></tr></thead>
               <tbody>{lines.map(({ c, business, orderNumber }) => (
                 <tr key={c.id}><td className="small">{day(c.deliveredAt)}</td><td className="small">{business}</td><td className="small mono">{orderNumber}</td>
-                  <td className="small">{pctText(c.customerBps)}</td><td className="small">{rupeesText(c.amountPaise)}</td><td className="small">{LINE[c.status]}{c.voidReason && <div className="tiny muted">{c.voidReason}</div>}</td></tr>
+                  <td className="small">{c.kind === "incentive" ? "Incentive" : pctText(c.customerBps)}</td><td className="small">{rupeesText(c.amountPaise)}</td><td className="small">{LINE[c.status]}{c.voidReason && <div className="tiny muted">{c.voidReason}</div>}</td></tr>
               ))}</tbody></table></div>
           )}
         </div>

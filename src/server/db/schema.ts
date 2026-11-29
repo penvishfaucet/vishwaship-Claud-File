@@ -75,6 +75,8 @@ export const sessions = pgTable("sessions", {
   revokedAt: ts("revoked_at"),
   mfaPassed: boolean("mfa_passed").notNull().default(false),
   impersonatorId: text("impersonator_id"), // staff user id when an admin uses "Login as customer"
+  /** staff | franchise: who opened this customer session for the customer (migration 0055; null = staff for old rows). */
+  impersonatorKind: text("impersonator_kind"),
   ip: text("ip"),
   userAgent: text("user_agent"),
 });
@@ -1895,6 +1897,9 @@ export const franchises = pgTable("franchises", {
   maxCustomerBps: integer("max_customer_bps"),
   defaultCustomerBps: integer("default_customer_bps"),
   commissionFrom: ts("commission_from"),
+  /** Extra incentive per delivered shipment, paid by Vishwaship on top of the markup commission (migration 0056); 0 = none. */
+  incentivePerShipmentPaise: integer("incentive_per_shipment_paise").notNull().default(0),
+  incentiveFrom: ts("incentive_from"),
   /** Payout bank details: holder name, last 4 digits only, IFSC (payment itself is made outside Vishwaship). */
   payoutAccountName: text("payout_account_name"),
   payoutAccountLast4: text("payout_account_last4"),
@@ -1967,6 +1972,8 @@ export const franchiseCommissions = pgTable("franchise_commissions", {
   franchiseId: text("franchise_id").notNull().references(() => franchises.id),
   orgId: text("org_id").notNull(),
   shipmentId: text("shipment_id").notNull(),
+  /** markup (customer % − base %) | incentive (fixed per shipment from Vishwaship). One line of each kind per shipment. */
+  kind: text("kind").notNull().default("markup"),
   /** Courier cost the markup applies to (pre-tax), from the booking quote. */
   eligiblePaise: paise("eligible_paise").notNull(),
   customerBps: integer("customer_bps").notNull(),
@@ -1980,7 +1987,7 @@ export const franchiseCommissions = pgTable("franchise_commissions", {
   period: text("period").notNull(),
   voidReason: text("void_reason"),
   createdAt: created(),
-}, (t) => [uniqueIndex("franchise_commissions_shipment").on(t.shipmentId), index("franchise_commissions_fr_period").on(t.franchiseId, t.period, t.status)]);
+}, (t) => [uniqueIndex("franchise_commissions_shipment_kind").on(t.shipmentId, t.kind), index("franchise_commissions_fr_period").on(t.franchiseId, t.period, t.status)]);
 
 /** Monthly commission statement and payout for one franchise. */
 export const franchisePayouts = pgTable("franchise_payouts", {
@@ -1990,6 +1997,8 @@ export const franchisePayouts = pgTable("franchise_payouts", {
   statementNumber: text("statement_number").notNull(),
   shipments: integer("shipments").notNull(),
   grossPaise: paise("gross_paise").notNull(),
+  /** Part of gross that is incentive (the rest is markup commission). */
+  incentivePaise: paise("incentive_paise").notNull().default(0),
   tdsBps: integer("tds_bps").notNull(),
   tdsPaise: paise("tds_paise").notNull(),
   adjustmentPaise: paise("adjustment_paise").notNull().default(0),

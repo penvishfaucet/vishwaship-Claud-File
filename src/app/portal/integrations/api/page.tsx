@@ -9,6 +9,7 @@ const fmt = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", d
 
 export default async function ApiIntegrationPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   await requireFeature(ctx.org.id, "api_integration");
   const db = await getDb();
   const keys = await db.select().from(schema.apiKeys).where(eq(schema.apiKeys.orgId, ctx.org.id)).orderBy(desc(schema.apiKeys.createdAt));

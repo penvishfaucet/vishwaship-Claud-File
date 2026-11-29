@@ -47,7 +47,7 @@ describe("team", () => {
     const staff = (await team.franchiseContext(u.id))!;
     expect(staff).toMatchObject({ owner: false, role: "operations" });
     expect(staff.franchise.id).toBe("fr_a");
-    expect([...staff.perms].sort()).toEqual(["customers.view", "referral.share"]);
+    expect([...staff.perms].sort()).toEqual(["customers.act", "customers.view", "referral.share"]);
     await expect(team.addStaff(staff, { name: "X", email: "x@example.test", role: "accounts" })).rejects.toThrow(/Only the franchise owner/);
     await expect(team.addStaff(owner, { name: "Dup", email: "ravi@example.test", role: "support" })).rejects.toThrow(/already has a franchise login/);
   });
@@ -62,7 +62,7 @@ describe("team", () => {
     const [m] = await db.select().from(schema.franchiseMembers).innerJoin(schema.users, eq(schema.users.id, schema.franchiseMembers.userId)).where(eq(schema.users.email, "acc@example.test"));
     expect(m.franchise_members.permissions).toEqual(["earnings.view"]);
     // all ticked = no limit stored
-    await team.saveFranchisePermissions("u_admin", "fr_a", ["customers.view", "customers.finance", "pricing.edit", "earnings.view", "expenses.edit", "referral.share"]);
+    await team.saveFranchisePermissions("u_admin", "fr_a", ["customers.view", "customers.finance", "customers.act", "pricing.edit", "earnings.view", "expenses.edit", "referral.share"]);
     expect((await db.select().from(schema.franchises).where(eq(schema.franchises.id, "fr_a")))[0].permissions).toBeNull();
   });
 

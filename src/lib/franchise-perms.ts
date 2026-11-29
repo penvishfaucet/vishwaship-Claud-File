@@ -8,6 +8,7 @@
 export const FR_PERMS = {
   "customers.view": "See customers and their shipments",
   "customers.finance": "See customers' wallet and payments",
+  "customers.act": "Work in a customer's account for them (book, labels, pickups, NDR, tickets) — never KYC, bank or courier accounts",
   "pricing.edit": "Change customer prices",
   "earnings.view": "See commission, statements and profit & loss",
   "expenses.edit": "Add and delete business expenses",
@@ -18,8 +19,8 @@ export const ALL_FR_PERMS = Object.keys(FR_PERMS) as FrPerm[];
 
 /** Ready-made staff roles. */
 export const FR_ROLES = {
-  operations: { label: "Operations", perms: ["customers.view", "referral.share"] },
-  support: { label: "Support", perms: ["customers.view"] },
+  operations: { label: "Operations", perms: ["customers.view", "customers.act", "referral.share"] },
+  support: { label: "Support", perms: ["customers.view", "customers.act"] },
   sales: { label: "Sales", perms: ["customers.view", "referral.share"] },
   accounts: { label: "Accounts", perms: ["customers.view", "customers.finance", "earnings.view", "expenses.edit"] },
   custom: { label: "Custom", perms: [] },

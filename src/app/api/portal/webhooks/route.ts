@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { apiCustomer } from "@/server/auth/session";
+import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
@@ -14,6 +14,7 @@ import { deliver } from "@/server/webhooks/outbound";
 /** Save endpoint (validates https + SSRF rules). A new signing secret is returned once. */
 export async function PUT(req: Request) {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, z.object({ url: z.string().url().max(500) }));
   if (!p.ok) return p.res;
@@ -34,6 +35,7 @@ export async function PUT(req: Request) {
 /** Send a signed test event. */
 export async function PATCH() {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const db = await getDb();
   const [ep] = await db.select().from(schema.webhookEndpoints).where(eq(schema.webhookEndpoints.orgId, s.orgId));

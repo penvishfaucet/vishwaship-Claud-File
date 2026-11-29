@@ -22,15 +22,17 @@ export interface SessionUser {
   role: StaffRole | null;
   mfaPassed: boolean;
   mustResetPassword: boolean;
-  /** Set when an admin is viewing this customer account via "Login as customer". */
+  /** Set when an admin is viewing this customer account via "Login as customer" (or a franchise via "Act for customer"). */
   impersonatorId: string | null;
+  /** "franchise" when a franchise user opened this customer session: KYC, bank, courier keys and webhooks stay closed. */
+  impersonatorKind: "staff" | "franchise" | null;
 }
 
-export async function createSession(userId: string, kind: Kind, meta: { ip?: string; ua?: string; mfaPassed?: boolean; impersonatorId?: string; ttlMs?: number }) {
+export async function createSession(userId: string, kind: Kind, meta: { ip?: string; ua?: string; mfaPassed?: boolean; impersonatorId?: string; impersonatorKind?: "staff" | "franchise"; ttlMs?: number }) {
   const token = randomToken();
   const db = await getDb();
   const expiresAt = new Date(Date.now() + (meta.ttlMs ?? TTL[kind]));
-  await db.insert(schema.sessions).values({ id: sha256(token), userId, expiresAt, ip: meta.ip, userAgent: meta.ua?.slice(0, 200), mfaPassed: !!meta.mfaPassed, impersonatorId: meta.impersonatorId ?? null });
+  await db.insert(schema.sessions).values({ id: sha256(token), userId, expiresAt, ip: meta.ip, userAgent: meta.ua?.slice(0, 200), mfaPassed: !!meta.mfaPassed, impersonatorId: meta.impersonatorId ?? null, impersonatorKind: meta.impersonatorId ? meta.impersonatorKind ?? "staff" : null });
   (await cookies()).set(COOKIE[kind], token, {
     httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: expiresAt,
   });
@@ -59,6 +61,7 @@ export async function readSession(kind: Kind): Promise<SessionUser | null> {
   return {
     sessionId: row.s.id, userId: row.u.id, kind, name: row.u.name, email: row.u.email, orgId: row.u.orgId,
     role: row.u.staffRole, mfaPassed: row.s.mfaPassed, mustResetPassword: row.u.mustResetPassword, impersonatorId: row.s.impersonatorId ?? null,
+    impersonatorKind: row.s.impersonatorId ? (row.s.impersonatorKind === "franchise" ? "franchise" : "staff") : null,
   };
 }
 
@@ -106,6 +109,10 @@ export async function apiStaff(perm?: Permission) {
   if (perm && !can(s.role, perm)) return null;
   return s as SessionUser & { role: StaffRole };
 }
+/** A franchise acting for its customer may not touch KYC, payout bank, courier keys, webhooks or API keys. */
+export const franchiseActing = (s: { impersonatorKind?: string | null } | null | undefined) => s?.impersonatorKind === "franchise";
+export const FRANCHISE_BLOCKED = "Your franchise cannot do this for the customer: KYC, bank, courier accounts and integrations stay with the customer and Vishwaship.";
+
 export async function apiCustomer() {
   const s = await readSession("customer");
   return s?.orgId ? (s as SessionUser & { orgId: string }) : null;

@@ -7,6 +7,7 @@ import { portalContext } from "@/server/portal/context";
 /** Client: connect your own WhatsApp (WATI / AiSensy) and AI calling (Bolna) — free of Vishwaship charges. */
 export default async function OwnApisPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   const o = await ownOverview(ctx.org.id);
   const n = numbered(COD_TEMPLATE.en);
   const fields = Object.fromEntries(Object.entries(OWN_FIELDS).map(([k, v]) => [k, v.map((f) => ({ ...f }))])) as Record<"wati" | "aisensy" | "bolna", Array<{ key: string; label: string; secret: boolean; placeholder: string }>>;

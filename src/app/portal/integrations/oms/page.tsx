@@ -11,6 +11,7 @@ const STATUS: Record<string, [string, string]> = { requested: ["Requested", "c-p
 
 export default async function OmsPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   await requireFeature(ctx.org.id, "oms");
   const oms = await orgSetting<Oms>(ctx.org.id, "oms");
   const st = await orgSetting<{ status: string; note?: string }>(ctx.org.id, "oms_status");

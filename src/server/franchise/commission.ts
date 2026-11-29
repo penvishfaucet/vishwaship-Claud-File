@@ -42,6 +42,7 @@ export const CommissionInput = z.object({
   accountName: z.string().trim().max(80).optional().transform((v) => v || null),
   accountLast4: z.string().trim().optional().transform((v) => v || null).refine((v) => !v || /^\d{4}$/.test(v), "Enter only the last 4 digits of the account"),
   ifsc: z.string().trim().toUpperCase().optional().transform((v) => v || null).refine((v) => !v || /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), "IFSC looks wrong (e.g. HDFC0001234)"),
+  incentiveRupees: z.union([z.literal(""), z.coerce.number().min(0, "Incentive cannot be negative").max(1000, "Incentive too high (max ₹1,000 per shipment)")]).optional().transform((v) => (v === "" || v == null ? 0 : v)),
 }).superRefine((v, ctx) => {
   if (v.minPct < v.basePct) ctx.addIssue({ code: "custom", message: "Customer minimum must be at least the base markup (so commission is never negative)" });
   if (v.maxPct < v.minPct) ctx.addIssue({ code: "custom", message: "Customer maximum must be at least the minimum" });
@@ -59,10 +60,13 @@ export async function saveCommissionSettings(actor: string, franchiseId: string,
   const next = {
     baseMarkupBps: pctToBps(v.basePct), minCustomerBps: pctToBps(v.minPct), maxCustomerBps: pctToBps(v.maxPct), defaultCustomerBps: v.defaultPct == null ? null : pctToBps(v.defaultPct),
     payoutAccountName: v.accountName, payoutAccountLast4: v.accountLast4, payoutIfsc: v.ifsc,
+    incentivePerShipmentPaise: Math.round((v.incentiveRupees ?? 0) * 100),
   };
-  await db.update(schema.franchises).set({ ...next, commissionFrom: f.commissionFrom ?? new Date(), updatedAt: new Date() }).where(eq(schema.franchises.id, f.id));
+  // an incentive counts shipments booked from when it was first switched on (or changed)
+  const incentiveFrom = next.incentivePerShipmentPaise > 0 && next.incentivePerShipmentPaise !== f.incentivePerShipmentPaise ? new Date() : f.incentiveFrom;
+  await db.update(schema.franchises).set({ ...next, incentiveFrom, commissionFrom: f.commissionFrom ?? new Date(), updatedAt: new Date() }).where(eq(schema.franchises.id, f.id));
   await audit({ actorUserId: actor, actorKind: "staff", action: "franchise.commission_settings", targetType: "franchise", targetId: f.id,
-    details: { baseBps: next.baseMarkupBps, minBps: next.minCustomerBps, maxBps: next.maxCustomerBps, defaultBps: next.defaultCustomerBps, bank: !!(v.accountLast4 && v.ifsc) } });
+    details: { baseBps: next.baseMarkupBps, minBps: next.minCustomerBps, maxBps: next.maxCustomerBps, defaultBps: next.defaultCustomerBps, incentivePaise: next.incentivePerShipmentPaise, bank: !!(v.accountLast4 && v.ifsc) } });
 }
 
 // ---------------- customer prices (markup rules) ----------------
@@ -149,7 +153,7 @@ export async function accrueCommissions(franchiseId?: string) {
   }).from(schema.shipments)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
     .innerJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
-    .leftJoin(schema.franchiseCommissions, eq(schema.franchiseCommissions.shipmentId, schema.shipments.id))
+    .leftJoin(schema.franchiseCommissions, and(eq(schema.franchiseCommissions.shipmentId, schema.shipments.id), eq(schema.franchiseCommissions.kind, "markup")))
     .where(and(
       franchiseId ? eq(schema.franchises.id, franchiseId) : undefined,
       inArray(schema.franchises.status, ["active", "suspended"]),
@@ -161,7 +165,8 @@ export async function accrueCommissions(franchiseId?: string) {
       sql`${schema.shipments.createdAt} >= ${schema.franchises.commissionFrom}`,
       sql`${schema.shipments.createdAt} >= coalesce(${schema.orgs.franchiseLinkedAt}, ${schema.orgs.createdAt})`,
     )).limit(2000);
-  if (!rows.length) return 0;
+  const incentives = await accrueIncentives(franchiseId);
+  if (!rows.length) return incentives;
   const quotes = await db.select({ id: schema.quotes.id, priced: schema.quotes.priced }).from(schema.quotes).where(inArray(schema.quotes.id, [...new Set(rows.map((r) => r.quoteId))]));
   let n = 0;
   for (const r of rows) {
@@ -171,6 +176,38 @@ export async function accrueCommissions(franchiseId?: string) {
     const res = await db.insert(schema.franchiseCommissions).values({
       id: newId("frc"), franchiseId: r.franchiseId, orgId: r.orgId, shipmentId: r.shipmentId, eligiblePaise: eligible, customerBps, baseBps: r.baseBps!,
       amountPaise: commissionFor(eligible, customerBps, r.baseBps!), deliveredAt: r.deliveredAt!, period: periodOf(r.deliveredAt!),
+    }).onConflictDoNothing().returning({ id: schema.franchiseCommissions.id });
+    n += res.length;
+  }
+  return n + incentives;
+}
+
+/**
+ * Incentive lines: the franchise's fixed amount per delivered shipment, for shipments booked after the incentive was
+ * switched on and after the customer joined. Same rules as commission (not cancelled, delivered). One line per shipment.
+ */
+async function accrueIncentives(franchiseId?: string) {
+  const db = await getDb();
+  const rows = await db.select({
+    shipmentId: schema.shipments.id, orgId: schema.shipments.orgId, deliveredAt: schema.shipments.deliveredAt, franchiseId: schema.franchises.id, amount: schema.franchises.incentivePerShipmentPaise,
+  }).from(schema.shipments)
+    .innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
+    .innerJoin(schema.franchises, eq(schema.franchises.id, schema.orgs.franchiseId))
+    .leftJoin(schema.franchiseCommissions, and(eq(schema.franchiseCommissions.shipmentId, schema.shipments.id), eq(schema.franchiseCommissions.kind, "incentive")))
+    .where(and(
+      franchiseId ? eq(schema.franchises.id, franchiseId) : undefined,
+      inArray(schema.franchises.status, ["active", "suspended"]),
+      sql`${schema.franchises.incentivePerShipmentPaise} > 0`, sql`${schema.franchises.incentiveFrom} is not null`,
+      eq(schema.shipments.status, "delivered"), sql`${schema.shipments.bookingStatus} <> 'cancelled'`, sql`${schema.shipments.deliveredAt} is not null`,
+      isNull(schema.franchiseCommissions.id),
+      sql`${schema.shipments.createdAt} >= ${schema.franchises.incentiveFrom}`,
+      sql`${schema.shipments.createdAt} >= coalesce(${schema.orgs.franchiseLinkedAt}, ${schema.orgs.createdAt})`,
+    )).limit(2000);
+  let n = 0;
+  for (const r of rows) {
+    const res = await db.insert(schema.franchiseCommissions).values({
+      id: newId("frc"), franchiseId: r.franchiseId, orgId: r.orgId, shipmentId: r.shipmentId, kind: "incentive", eligiblePaise: 0, customerBps: 0, baseBps: 0,
+      amountPaise: r.amount, deliveredAt: r.deliveredAt!, period: periodOf(r.deliveredAt!),
     }).onConflictDoNothing().returning({ id: schema.franchiseCommissions.id });
     n += res.length;
   }
@@ -263,9 +300,10 @@ export async function generatePayouts(actor: string, period: string, now = new D
         });
         const lines = await tx.update(schema.franchiseCommissions).set({ status: "in_payout", payoutId: id })
           .where(and(eq(schema.franchiseCommissions.franchiseId, d.franchiseId), eq(schema.franchiseCommissions.status, "earned"), lte(schema.franchiseCommissions.period, period)))
-          .returning({ amount: schema.franchiseCommissions.amountPaise });
+          .returning({ amount: schema.franchiseCommissions.amountPaise, kind: schema.franchiseCommissions.kind, shipmentId: schema.franchiseCommissions.shipmentId });
         const g = lines.reduce((s, l) => s + l.amount, 0), t = pctOf(g, cfg.tdsBps);
-        await tx.update(schema.franchisePayouts).set({ shipments: lines.length, grossPaise: g, tdsPaise: t, netPaise: g - t }).where(eq(schema.franchisePayouts.id, id));
+        const inc = lines.filter((l) => l.kind === "incentive").reduce((s, l) => s + l.amount, 0);
+        await tx.update(schema.franchisePayouts).set({ shipments: new Set(lines.map((l) => l.shipmentId)).size, grossPaise: g, incentivePaise: inc, tdsPaise: t, netPaise: g - t }).where(eq(schema.franchisePayouts.id, id));
       });
       made.push(id);
       await audit({ actorUserId: actor, actorKind: "staff", action: "franchise.payout_created", targetType: "franchise", targetId: d.franchiseId, details: { period, grossPaise: gross, tdsPaise: tds } });

@@ -146,7 +146,7 @@ export async function saveFranchiseCommission(fd: FormData) {
   const id = str(fd, "franchiseId");
   await run("pricing.write", detail(id), "Commission settings saved", (actor) => saveCommissionSettings(actor, id, {
     basePct: str(fd, "basePct"), minPct: str(fd, "minPct"), maxPct: str(fd, "maxPct"), defaultPct: str(fd, "defaultPct"),
-    accountName: str(fd, "accountName"), accountLast4: str(fd, "accountLast4"), ifsc: str(fd, "ifsc"),
+    accountName: str(fd, "accountName"), accountLast4: str(fd, "accountLast4"), ifsc: str(fd, "ifsc"), incentiveRupees: str(fd, "incentiveRupees"),
   }));
 }
 

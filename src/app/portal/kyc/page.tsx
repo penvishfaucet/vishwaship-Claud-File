@@ -6,6 +6,7 @@ import { KYC_DOCS } from "@/lib/kyc";
 
 export default async function KycPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   const db = await getDb();
   const docs = await db.select().from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, ctx.org.id)).orderBy(desc(schema.kycDocuments.createdAt));
   return (

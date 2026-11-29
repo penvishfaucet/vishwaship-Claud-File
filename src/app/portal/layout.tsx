@@ -31,6 +31,7 @@ export default async function PortalLayout({ children }: { children: React.React
   after(() => kickJobsIfIdle());
   const ctx = await portalContext();
   const viewingAsAdmin = !!ctx.session.impersonatorId;
+  const viewingAsFranchise = ctx.session.impersonatorKind === "franchise";
   const db = await getDb();
   // Sign-up details (mobile, business, parcels per day) are required once — Google / mobile-OTP sign-ups give them on /welcome/.
   if (!viewingAsAdmin) {
@@ -77,8 +78,10 @@ export default async function PortalLayout({ children }: { children: React.React
       {viewingAsAdmin && (
         <div className="impersonation-bar" role="status">
           <ShieldAlert size={18} aria-hidden />
-          <span><b>Admin view:</b> you are logged in as <b>{ctx.org.businessName}</b> ({ctx.session.email ?? ctx.session.name}). Everything you do here is recorded in the audit log.</span>
-          <form action={exitCustomerView}><button className="btn btn-sm btn-navy">Exit to Admin</button></form>
+          {viewingAsFranchise
+            ? <span><b>Franchise view:</b> you are working for <b>{ctx.org.businessName}</b>. Bookings, labels, tickets and tracking work as usual; KYC, bank and courier accounts stay with the customer. Everything is recorded.</span>
+            : <span><b>Admin view:</b> you are logged in as <b>{ctx.org.businessName}</b> ({ctx.session.email ?? ctx.session.name}). Everything you do here is recorded in the audit log.</span>}
+          <form action={exitCustomerView}><button className="btn btn-sm btn-navy">{viewingAsFranchise ? "Exit to Franchise" : "Exit to Admin"}</button></form>
         </div>
       )}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}

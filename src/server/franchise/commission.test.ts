@@ -158,3 +158,25 @@ describe("payouts", () => {
     await expect(c.voidCommission(ADMIN, paid.c.id, "Not allowed now")).rejects.toThrow(/not in a payout/);
   });
 });
+
+describe("incentive", () => {
+  it("a fixed amount per delivered shipment, as its own line next to the markup line, in the statement", async () => {
+    await svc.setStatus(ADMIN, F, "active");
+    await expect(c.saveCommissionSettings(ADMIN, F, { basePct: 15, minPct: 18, maxPct: 40, defaultPct: 25, incentiveRupees: 5000 })).rejects.toThrow(/too high/);
+    await c.saveCommissionSettings(ADMIN, F, { basePct: 15, minPct: 18, maxPct: 40, defaultPct: 25, accountName: "Indore Express", accountLast4: "4321", ifsc: "HDFC0001234", incentiveRupees: 5 });
+    const f = (await svc.getFranchise(F))!;
+    expect(f.incentivePerShipmentPaise).toBe(500);
+    await db.update(schema.franchises).set({ incentiveFrom: new Date("2027-01-01T00:00:00Z") }).where(eq(schema.franchises.id, F));
+    await delivered("sh_inc", ORG, 10_000, 3000, new Date("2027-01-10T06:00:00Z"), "delivered", "confirmed", new Date("2027-01-05T00:00:00Z"));
+    await delivered("sh_inc_old", ORG, 10_000, 3000, new Date("2027-01-10T06:00:00Z"), "delivered", "confirmed", new Date("2026-12-28T00:00:00Z")); // booked before the incentive
+    await c.accrueCommissions(F);
+    expect(await c.accrueCommissions(F)).toBe(0); // idempotent
+    const lines = (await c.commissionLines(F)).filter((l) => l.c.shipmentId.startsWith("sh_inc"));
+    expect(lines.map((l) => [l.c.shipmentId, l.c.kind, l.c.amountPaise]).sort()).toEqual([["sh_inc", "incentive", 500], ["sh_inc", "markup", 1500], ["sh_inc_old", "markup", 1500]]);
+    expect(await c.generatePayouts(ADMIN, "2027-01", new Date("2027-02-03T06:00:00Z"))).toBe(1);
+    const jan = (await c.payoutsList({ franchiseId: F, period: "2027-01" }))[0].p;
+    expect(jan).toMatchObject({ incentivePaise: 500 });
+    expect(jan.grossPaise).toBeGreaterThanOrEqual(3500);
+    expect(jan.shipments).toBeLessThan((await c.commissionLines(F, { payoutId: jan.id })).length); // two lines, one shipment counted once
+  });
+});

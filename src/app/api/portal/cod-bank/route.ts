@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { audit } from "@/server/audit";
-import { apiCustomer } from "@/server/auth/session";
+import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { payoutAccount, savePayoutAccount } from "@/server/cod/payouts";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
@@ -12,12 +12,14 @@ const Body = z.object({ holderName: z.string().trim().min(2).max(120), accountNu
 /** The client's COD payout bank account (account number stored encrypted; only the last 4 digits are ever shown). */
 export async function GET() {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   return NextResponse.json({ account: await payoutAccount(s.orgId) });
 }
 
 export async function POST(req: Request) {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;

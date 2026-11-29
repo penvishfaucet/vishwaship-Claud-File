@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { apiCustomer } from "@/server/auth/session";
+import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { earlyCodState } from "@/server/early-cod";
@@ -16,6 +16,7 @@ const Body = z.discriminatedUnion("action", [
 /** Subscribe to / cancel Early COD. Eligibility and terms are checked on the server; terms are snapshotted. */
 export async function POST(req: Request) {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;

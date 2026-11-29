@@ -9,6 +9,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const sp = await searchParams;
   if (sp.tab === "api" || sp.tab === "webhooks") redirect("/portal/integrations/api/");
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   await requireFeature(ctx.org.id, "store_channels");
   const db = await getDb();
   return (

@@ -91,3 +91,29 @@ export async function toggleFranchiseStaff(fd: FormData) {
   } catch (e) { if (!(e instanceof FranchiseError)) throw e; q = `err=${encodeURIComponent(e.message)}`; }
   teamBack(q);
 }
+
+/**
+ * "Act for customer": opens this franchise customer's portal in a 1-hour session tagged as the franchise, so the
+ * franchise can book, print labels, schedule pickups, act on NDR and raise tickets for them. KYC, bank, courier
+ * accounts and integrations stay closed (see franchiseActing). Start and end are in the audit log.
+ */
+export async function actForCustomer(fd: FormData) {
+  const ctx = await requireFranchise("customers.act");
+  const orgId = String(fd.get("orgId") ?? "");
+  const { getDb, schema } = await import("@/server/db/client");
+  const { and, asc, eq } = await import("drizzle-orm");
+  const { headers } = await import("next/headers");
+  const { createSession } = await import("@/server/auth/session");
+  const { ipFromHeaders } = await import("@/server/security/rate-limit");
+  const { audit } = await import("@/server/audit");
+  if (ctx.franchise.status !== "active") redirect(`/franchise/customers/${encodeURIComponent(orgId)}/?err=${encodeURIComponent("Only an active franchise can work for customers")}`);
+  const db = await getDb();
+  const [org] = await db.select().from(schema.orgs).where(and(eq(schema.orgs.id, orgId), eq(schema.orgs.franchiseId, ctx.franchise.id)));
+  if (!org) redirect("/franchise/customers/");
+  const [user] = await db.select().from(schema.users).where(and(eq(schema.users.orgId, org.id), eq(schema.users.kind, "customer"), eq(schema.users.active, true))).orderBy(asc(schema.users.createdAt)).limit(1);
+  if (!user) redirect(`/franchise/customers/${org.id}/?err=${encodeURIComponent("This customer has no active login")}`);
+  const h = await headers();
+  await createSession(user.id, "customer", { ip: ipFromHeaders(h), ua: h.get("user-agent") ?? "", impersonatorId: ctx.session.userId, impersonatorKind: "franchise", ttlMs: 60 * 60 * 1000 });
+  await audit({ actorUserId: ctx.session.userId, actorKind: "franchise", orgId: org.id, action: "franchise.customer_act_start", targetType: "franchise", targetId: ctx.franchise.id, details: { business: org.businessName, customerUserId: user.id } });
+  redirect("/portal/");
+}

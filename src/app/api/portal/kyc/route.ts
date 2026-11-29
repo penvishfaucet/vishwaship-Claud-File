@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { apiCustomer } from "@/server/auth/session";
+import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { apiError } from "@/server/http";
@@ -15,6 +15,7 @@ const mask = (s: string) => `${"•".repeat(Math.max(0, s.length - 4))}${s.slice
 
 export async function POST(req: Request) {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const rl = await rateLimit(`kyc:${s.orgId}`, 20, 3600);
   if (!rl.ok) return apiError(429, "rate_limited", "Too many uploads");

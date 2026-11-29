@@ -90,16 +90,16 @@ export async function franchisePnl(franchiseId: string, range: PnlRange) {
   const t = totals(rows);
   const expenses = await expensesOf(franchiseId, range);
   const expensePaise = expenses.reduce((s, e) => s + e.amountPaise, 0);
-  // earned (delivered) commission in the period — what is actually payable
+  // earned (delivered) commission + incentive in the period — what is actually payable
   const db = await getDb();
-  const [earned] = await db.select({ amt: sql<number>`coalesce(sum(${schema.franchiseCommissions.amountPaise}), 0)::bigint`, n: sql<number>`count(*)::int` })
+  const [earned] = await db.select({ amt: sql<number>`coalesce(sum(${schema.franchiseCommissions.amountPaise}), 0)::bigint`, n: sql<number>`count(distinct ${schema.franchiseCommissions.shipmentId})::int`, inc: sql<number>`coalesce(sum(${schema.franchiseCommissions.amountPaise}) filter (where ${schema.franchiseCommissions.kind} = 'incentive'), 0)::bigint` })
     .from(schema.franchiseCommissions).where(and(eq(schema.franchiseCommissions.franchiseId, franchiseId), ne(schema.franchiseCommissions.status, "void"),
       range ? gte(schema.franchiseCommissions.deliveredAt, range.from) : undefined, range ? lte(schema.franchiseCommissions.deliveredAt, range.to) : undefined));
   const earnedPaise = Number(earned?.amt ?? 0);
   return {
     ships, expenses,
     totals: { shipments: t.shipments, revenuePaise: t.revenuePaise, buyPaise: t.buyPaise, marginPaise: t.franchiseMarginPaise, lossShipments: ships.filter((s) => s.franchiseMarginPaise < 0).length,
-      provisional: t.provisional, earnedPaise, earnedShipments: Number(earned?.n ?? 0), expensePaise, netPaise: earnedPaise - expensePaise },
+      provisional: t.provisional, earnedPaise, incentivePaise: Number(earned?.inc ?? 0), earnedShipments: Number(earned?.n ?? 0), expensePaise, netPaise: earnedPaise - expensePaise },
   };
 }
 
@@ -111,13 +111,20 @@ export async function networkPnl(range: PnlRange) {
   const franchises = await db.select({ id: schema.franchises.id, code: schema.franchises.code, name: schema.franchises.businessName, status: schema.franchises.status, baseBps: schema.franchises.baseMarkupBps }).from(schema.franchises).orderBy(schema.franchises.code);
   const custCounts = await db.select({ fid: schema.orgs.franchiseId, n: sql<number>`count(*)::int`, kyc: sql<number>`count(*) filter (where ${schema.orgs.kycStatus} = 'approved')::int` })
     .from(schema.orgs).where(sql`${schema.orgs.franchiseId} is not null`).groupBy(schema.orgs.franchiseId);
+  const inc = await db.select({ fid: schema.franchiseCommissions.franchiseId, amt: sql<number>`coalesce(sum(${schema.franchiseCommissions.amountPaise}), 0)::bigint` })
+    .from(schema.franchiseCommissions).where(and(eq(schema.franchiseCommissions.kind, "incentive"), ne(schema.franchiseCommissions.status, "void"),
+      range ? gte(schema.franchiseCommissions.deliveredAt, range.from) : undefined, range ? lte(schema.franchiseCommissions.deliveredAt, range.to) : undefined))
+    .groupBy(schema.franchiseCommissions.franchiseId);
   const per = franchises.map((f) => {
     const mine = fr.filter((r) => r.franchiseId === f.id);
     const c = custCounts.find((x) => x.fid === f.id);
-    return { ...f, customers: c?.n ?? 0, kycApproved: c?.kyc ?? 0, activeShippers: new Set(mine.map((r) => r.orgId)).size, ...totals(mine) };
+    const t = totals(mine);
+    const incentivePaise = Number(inc.find((x) => x.fid === f.id)?.amt ?? 0);
+    return { ...f, customers: c?.n ?? 0, kycApproved: c?.kyc ?? 0, activeShippers: new Set(mine.map((r) => r.orgId)).size, ...t, incentivePaise, vishwashipNetPaise: t.vishwashipMarginPaise - incentivePaise };
   });
+  const incentivePaise = per.reduce((s, f) => s + f.incentivePaise, 0);
   const loss = rows.filter((r) => r.franchiseMarginPaise < 0 || r.vishwashipMarginPaise < 0).slice(0, 100);
-  return { direct: totals(direct), franchise: totals(fr), combined: totals(rows), per, loss, capped: rows.length >= 20000 };
+  return { direct: totals(direct), franchise: totals(fr), combined: totals(rows), incentivePaise, per, loss, capped: rows.length >= 20000 };
 }
 
 // ---------------- franchise expenses (manual, for the franchise's net P&L) ----------------

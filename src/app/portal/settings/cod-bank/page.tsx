@@ -5,6 +5,7 @@ import { portalContext } from "@/server/portal/context";
 
 export default async function CodBankPage() {
   const ctx = await portalContext();
+  if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
   const a = await payoutAccount(ctx.org.id);
   return (
     <>

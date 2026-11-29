@@ -222,3 +222,10 @@ export async function customerWallet(orgId: string, limit = 20) {
     .from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, w.id), ne(schema.ledgerEntries.amountPaise, 0))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(limit);
   return { balancePaise: w.postedPaise - w.reservedPaise, heldPaise: w.reservedPaise, entries };
 }
+
+/** Support tickets of one customer (subject, status, latest activity) — the franchise sees them read-only. */
+export async function customerTickets(orgId: string, limit = 20) {
+  const db = await getDb();
+  return db.select({ id: schema.tickets.id, number: schema.tickets.number, category: schema.tickets.category, subject: schema.tickets.subject, awb: schema.tickets.awb, status: schema.tickets.status, updatedAt: schema.tickets.updatedAt })
+    .from(schema.tickets).where(eq(schema.tickets.orgId, orgId)).orderBy(desc(schema.tickets.updatedAt)).limit(limit);
+}

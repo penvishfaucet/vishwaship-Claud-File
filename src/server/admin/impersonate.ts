@@ -36,9 +36,11 @@ export async function loginAsCustomer(fd: FormData) {
 /** Leave the customer account and go back to that customer's admin page. */
 export async function exitCustomerView() {
   const c = await readSession("customer");
+  const franchise = c?.impersonatorKind === "franchise";
   if (c?.impersonatorId) {
-    await audit({ actorUserId: c.impersonatorId, actorKind: "staff", orgId: c.orgId, action: "customer.impersonate_end", targetType: "user", targetId: c.userId });
+    await audit({ actorUserId: c.impersonatorId, actorKind: franchise ? "franchise" : "staff", orgId: c.orgId, action: franchise ? "franchise.customer_act_end" : "customer.impersonate_end", targetType: "user", targetId: c.userId });
   }
   await destroySession("customer");
+  if (franchise) redirect(c?.orgId ? `/franchise/customers/${c.orgId}/` : "/franchise/customers/");
   redirect(c?.orgId ? `/admin/customers/${c.orgId}/` : "/admin/customers/");
 }

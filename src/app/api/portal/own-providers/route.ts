@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { apiCustomer } from "@/server/auth/session";
+import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { apiError, parseJson } from "@/server/http";
 import { saveOwn, setOwn, testOwn } from "@/server/own-providers";
 
@@ -13,6 +13,7 @@ const Body = z.discriminatedUnion("op", [
 /** The client's own WhatsApp / AI calling accounts: save keys, test, switch on/off. */
 export async function POST(req: Request) {
   const s = await apiCustomer();
+  if (franchiseActing(s)) return apiError(403, "forbidden", FRANCHISE_BLOCKED);
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;
