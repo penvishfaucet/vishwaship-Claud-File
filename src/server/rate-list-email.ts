@@ -69,8 +69,8 @@ export async function sendRateList(a: RateListSend): Promise<{ ok: true; linkId:
   const replyTo = sender.replyTo || sender.email;
   const m = rateListEmail({
     name, business, replyTo,
-    calcLink: `${appUrl()}/franchise-rate-list/for/${link.id}/`,
-    pdfLink: `${appUrl()}/api/franchise-rate-list/pdf/?link=${link.id}`,
+    calcLink: `${appUrl()}/rate-list/${link.id}/`,
+    pdfLink: `${appUrl()}/api/rate-list/pdf/?link=${link.id}`,
   });
   const r = await deliver({
     from: `${sender.displayName} <${sender.email}>`, replyTo, to: email, subject: m.subject, html: m.html, text: m.text,

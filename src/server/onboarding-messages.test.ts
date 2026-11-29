@@ -21,7 +21,7 @@ describe("onboarding WhatsApp templates", async () => {
 
 describe("rate list email", async () => {
   const { rateListEmail } = await import("./rate-list-email");
-  const m = rateListEmail({ name: "Ravi <b>", business: "Ravi & Sons", calcLink: "https://vishwaship.in/franchise-rate-list/for/ravi-1/", pdfLink: "https://vishwaship.in/api/franchise-rate-list/pdf/?link=ravi-1", replyTo: "contact@vishwaship.in" });
+  const m = rateListEmail({ name: "Ravi <b>", business: "Ravi & Sons", calcLink: "https://vishwaship.in/rate-list/ravi-1/", pdfLink: "https://vishwaship.in/api/rate-list/pdf/?link=ravi-1", replyTo: "contact@vishwaship.in" });
   it("escapes customer-typed names and keeps both buttons", () => {
     expect(m.html).toContain("Ravi &lt;b&gt;");
     expect(m.html).toContain("Ravi &amp; Sons");
@@ -32,5 +32,6 @@ describe("rate list email", async () => {
   it("uses customer wording, not franchise", () => {
     expect(m.text.toLowerCase()).not.toContain("franchise rate");
     expect(m.html).toContain("valued customer");
+    expect(m.html.toLowerCase()).not.toContain("franchise");
   });
 });

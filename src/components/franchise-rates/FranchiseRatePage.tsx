@@ -48,7 +48,8 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
             </>
           )}
           <ul className="fr-aud fr-up" style={{ ["--i" as string]: 3 }}>
-            {AUDIENCE.map(({ icon: Icon, label }) => <li key={label}><Icon size={16} /> {label}</li>)}
+            {/* a customer's personal page never says "franchise" */}
+            {AUDIENCE.filter((a) => !(firm && /franchise/i.test(a.label))).map(({ icon: Icon, label }) => <li key={label}><Icon size={16} /> {label}</li>)}
           </ul>
           <nav className="fr-jump fr-up" style={{ ["--i" as string]: 4 }} aria-label="On this page">
             <a href="#calculator">Rate calculator</a><a href="#features">Features</a><a href="#integrations">Integrations</a><a href="#price-list">Price list</a>
@@ -97,7 +98,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
         <div className="w-wrap">
           <span className="w-eyebrow">Shipping price list</span>
           <h2 className="w-h2">Zone-wise shipping rates.</h2>
-          <p style={{ margin: "0 0 18px" }}><a className="w-btn fr-btn-ghost" href={`/api/franchise-rate-list/pdf/${link ? `?link=${encodeURIComponent(link.id)}` : ""}`} download>Download rate list (PDF)</a></p>
+          <p style={{ margin: "0 0 18px" }}><a className="w-btn fr-btn-ghost" href={link ? `/api/rate-list/pdf/?link=${encodeURIComponent(link.id)}` : "/api/franchise-rate-list/pdf/"} download>Download rate list (PDF)</a></p>
           <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={margin} />
         </div>
       </section>
