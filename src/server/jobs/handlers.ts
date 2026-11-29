@@ -8,7 +8,7 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { decrypt, hmacSha256Hex } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
-import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendCartRecovery, sendShipmentEvent, sweepNoResponse } from "@/server/whatsapp/service";
+import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendCartRecovery, sendShipmentEvent, sendStorePromo, sweepNoResponse } from "@/server/whatsapp/service";
 import type { JourneyEvent } from "@/lib/journey-templates";
 import { type JobResult, enqueue, registerHandler } from "./runner";
 
@@ -161,6 +161,13 @@ registerHandler("cart.recover", async (p, attempt): Promise<JobResult> => {
   if (r.retryable && attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
   return { done: true };
 });
+/** store.promo — the weekly WhatsApp offer for one Online Store buyer. */
+registerHandler("store.promo", async (p, attempt): Promise<JobResult> => {
+  const { cartId, at } = p as { cartId: string; at: number };
+  const r = await sendStorePromo(cartId, at);
+  if (r.retryable && attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
+  return { done: true };
+});
 registerHandler("cod.cancel", async (p, attempt): Promise<JobResult> => {
   const { confirmationId, shipmentId } = p as { confirmationId: string; shipmentId: string };
   return runCarrierCancellation(confirmationId, shipmentId, attempt);
@@ -228,6 +235,8 @@ export async function scheduleSweeps() {
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
   // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
+  // Online Store weekly WhatsApp offers (daytime only, every 30 minutes)
+  if (minute % 30 === 0) { try { await (await import("@/server/store/promos")).sweepStorePromos(); } catch (e) { console.error("[store promo]", (e as Error).message); } }
   // online store: expire unpaid checkouts (after re-checking Razorpay) and mirror cancelled shipping orders
   try { const { sweepStoreOrders } = await import("@/server/store/checkout"); await sweepStoreOrders(); }
   catch (e) { console.error("[store]", (e as Error).message); }

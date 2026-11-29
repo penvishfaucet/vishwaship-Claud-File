@@ -10,6 +10,7 @@ import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { orgSetting } from "@/server/couriers";
 import { ReviewSettings } from "@/components/portal/ReviewSettings";
 import { CartRecoverySettings } from "@/components/portal/CartRecoverySettings";
+import { PromoSettings } from "@/components/portal/PromoSettings";
 import { MARKETING_CREDITS } from "@/server/whatsapp/service";
 
 const LABEL: Record<string, string> = { email: "Email", sms: "SMS", whatsapp: "WhatsApp", webhook: "Webhook" };
@@ -30,7 +31,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   // WhatsApp: the buyer-journey messages that are really sent (each needs an approved template), 1 credit each;
   // Online Store accounts also get abandoned-cart recovery (marketing, 4 credits)
   const list: Array<{ key: string; label: string }> = tab === "whatsapp"
-    ? [...WA_JOURNEY_ORDER.map((k) => ({ key: k, label: WA_EVENT_LABEL[k] })), ...(hasStore ? [{ key: "cart_recovery", label: `${WA_EVENT_LABEL.cart_recovery} (Online Store · ${MARKETING_CREDITS} credits)` }] : [])]
+    ? [...WA_JOURNEY_ORDER.map((k) => ({ key: k, label: WA_EVENT_LABEL[k] })), ...(hasStore ? [{ key: "cart_recovery", label: `${WA_EVENT_LABEL.cart_recovery} (Online Store · ${MARKETING_CREDITS} credits)` }, { key: "store_promo", label: `${WA_EVENT_LABEL.store_promo} (Online Store · max 1 a week · ${MARKETING_CREDITS} credits)` }] : [])]
     : [...NOTIFY_EVENTS];
   const events = list.map((e) => {
     const r = pick(e.key);
@@ -38,6 +39,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   });
   const review = tab === "whatsapp" ? ORG_SETTING_SCHEMAS.review_settings.parse((await orgSetting(ctx.org.id, "review_settings")) ?? {}) : null;
   const cartCfg = hasStore ? ORG_SETTING_SCHEMAS.cart_recovery.parse((await orgSetting(ctx.org.id, "cart_recovery")) ?? {}) : null;
+  const promoCfg = hasStore ? ORG_SETTING_SCHEMAS.store_promo.parse((await orgSetting(ctx.org.id, "store_promo")) ?? {}) : null;
   const [endpoint] = tab === "webhook" ? await db.select().from(schema.webhookEndpoints).where(eq(schema.webhookEndpoints.orgId, ctx.org.id)) : [];
   const log = await db.select().from(schema.notificationDeliveries).where(and(eq(schema.notificationDeliveries.orgId, ctx.org.id), eq(schema.notificationDeliveries.channel, tab))).orderBy(desc(schema.notificationDeliveries.createdAt)).limit(20);
   const wa = tab === "whatsapp" ? {
@@ -74,6 +76,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       <NotificationTab channel={tab} master={master?.enabled ?? false} events={events} webhookUrl={endpoint?.url ?? ""} />
       {review && <ReviewSettings initial={review} hasStore={hasStore} />}
       {cartCfg && <CartRecoverySettings initial={cartCfg} credits={MARKETING_CREDITS} />}
+      {promoCfg && <PromoSettings initial={promoCfg} credits={MARKETING_CREDITS} />}
       {wa ? (
         <section className="card p0 mt16">
           <h2 className="b small card-h" style={{ margin: 0 }}>WhatsApp message log</h2>

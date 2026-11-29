@@ -41,7 +41,7 @@ export async function saveCart(slug: string, input: z.infer<typeof CartSaveInput
   const same = row && JSON.stringify(row.lines) === JSON.stringify(lines);
   const patch = {
     name: input.name || row?.name || "", lines, valuePaise: value, waOptIn: true, ...(row?.waOptIn ? {} : { optInAt: new Date() }),
-    status: lines.length && value > 0 ? "open" : "empty", updatedAt: new Date(),
+    status: lines.length && value > 0 ? "open" : "empty", updatedAt: new Date(), lastSeenAt: new Date(), waOptOutAt: null,
     // a changed cart gets a fresh set of reminders; the same cart saved again keeps its count
     ...(same ? {} : { remindersSent: 0, lastReminderAt: null }),
   };

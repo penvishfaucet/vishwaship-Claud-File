@@ -14,6 +14,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ slug: string }
   try { const j = await req.json(); vid = typeof j?.vid === "string" ? j.vid : null; } catch { /* empty beacon */ }
   const db = await getDb();
   const [s] = await db.select({ id: schema.stores.id, status: schema.stores.status }).from(schema.stores).where(eq(schema.stores.slug, slug));
-  if (s?.status === "live") await recordVisit(s.id, vid);
+  if (s?.status === "live") {
+    await recordVisit(s.id, vid);
+    // a logged-in buyer who said yes to WhatsApp offers came back: they may get this week's offer later
+    try {
+      const { currentBuyer } = await import("@/server/store/buyers");
+      const me = await currentBuyer(s.id);
+      if (me) { const { promoMobile, touchSeen } = await import("@/server/store/promos"); await touchSeen(s.id, promoMobile(me)); }
+    } catch { /* never block the beacon */ }
+  }
   return new NextResponse(null, { status: 204 });
 }

@@ -34,6 +34,7 @@ export const NOTIFICATION_EVENTS = [
   { key: "whatsapp:cancelled", label: "WhatsApp — Order cancelled", module: "whatsapp_notifications" },
   { key: "whatsapp:review_request", label: "WhatsApp — Review request after delivery", module: "whatsapp_notifications" },
   { key: "whatsapp:cart_recovery", label: "WhatsApp — Abandoned cart recovery (marketing)", module: "whatsapp_notifications" },
+  { key: "whatsapp:store_promo", label: "WhatsApp — Weekly offers to Online Store buyers (marketing)", module: "whatsapp_notifications" },
   { key: "whatsapp:store_order_accepted", label: "WhatsApp — Online Store: order confirmed", module: "whatsapp_notifications" },
   { key: "whatsapp:store_order_cancelled", label: "WhatsApp — Online Store: order cancelled", module: "whatsapp_notifications" },
   { key: "whatsapp:store_order_dispatched", label: "WhatsApp — Online Store: order dispatched", module: "whatsapp_notifications" },

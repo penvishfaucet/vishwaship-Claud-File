@@ -919,5 +919,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796100000000,
   "hash": "3481755bf73501492ef323c16de0cc4d4aec310accb19cd14c043f0188ee2d50"
+ },
+ {
+  "tag": "0052_store_promos",
+  "sql": [
+   "-- WhatsApp offers for Online Store buyers (owner 2026-11-29): a buyer who said yes (checkout box, login box or My Account)\n-- and came back without ordering gets at most one offer a week. last_seen_at = their last visit while logged in or cart\n-- save; last_promo_at / promos_sent = the weekly limit.\nALTER TABLE \"store_carts\" ADD COLUMN IF NOT EXISTS \"last_seen_at\" timestamp with time zone;",
+   "\nALTER TABLE \"store_carts\" ADD COLUMN IF NOT EXISTS \"last_promo_at\" timestamp with time zone;",
+   "\nALTER TABLE \"store_carts\" ADD COLUMN IF NOT EXISTS \"promos_sent\" integer DEFAULT 0 NOT NULL;",
+   "\nCREATE INDEX IF NOT EXISTS \"store_carts_seen\" ON \"store_carts\" USING btree (\"wa_opt_in\",\"last_seen_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796200000000,
+  "hash": "c6372c3cf11c58e823643a0e40316bee30c88e3b6142d88fb289d07741b71149"
  }
 ];

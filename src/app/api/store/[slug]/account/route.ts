@@ -5,6 +5,7 @@ import { PhoneTokenError, verifyFirebasePhoneToken } from "@/server/auth/firebas
 import { rateLimit, ipFromHeaders } from "@/server/security/rate-limit";
 import { AddressInput, BuyerError, buyerOtpConfig, chargeOtpCredits, currentBuyer, deleteAddress, loginWithEmailCode, loginWithPhoneToken, logoutBuyer, sendEmailCode, updateProfile, upsertAddress } from "@/server/store/buyers";
 import { CheckoutError, liveStore } from "@/server/store/checkout";
+import { promoMobile, setPromoOptIn } from "@/server/store/promos";
 
 /**
  * Store buyer account (My Account). Login: email_code → email_login, or phone_login with a Firebase ID token.
@@ -13,7 +14,8 @@ import { CheckoutError, liveStore } from "@/server/store/checkout";
 const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("email_code"), email: z.string().max(160) }),
   z.object({ op: z.literal("email_login"), email: z.string().max(160), code: z.string().max(10) }),
-  z.object({ op: z.literal("phone_login"), idToken: z.string().min(20).max(4096) }),
+  z.object({ op: z.literal("phone_login"), idToken: z.string().min(20).max(4096), waOffers: z.boolean().optional() }),
+  z.object({ op: z.literal("wa_offers"), optIn: z.boolean() }),
   z.object({ op: z.literal("logout") }),
   z.object({ op: z.literal("profile"), name: z.string().max(80) }),
   z.object({ op: z.literal("address_save"), address: z.record(z.string(), z.unknown()) }),
@@ -44,12 +46,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ slug: string }
       if (otp.source === "vishwaship" && !(await chargeOtpCredits(store.orgId, store.id, mobile))) {
         return apiError(402, "insufficient_balance", "Mobile OTP login is paused for this store right now. Please log in with your email.");
       }
-      await loginWithPhoneToken(store, mobile);
+      const me = await loginWithPhoneToken(store, mobile);
+      // the unticked-by-default "WhatsApp offers" box on the login form
+      if (b.waOffers) await setPromoOptIn(store, mobile, true, me.name);
       return NextResponse.json({ ok: true });
     }
     if (b.op === "logout") { await logoutBuyer(store.id); return NextResponse.json({ ok: true }); }
     const me = await currentBuyer(store.id);
     if (!me) return apiError(401, "unauthorized", "Please log in again.");
+    if (b.op === "wa_offers") {
+      const m = promoMobile(me);
+      if (!m) return apiError(422, "validation_error", "Add a mobile number (log in with mobile OTP or save an address) to get WhatsApp offers.");
+      return NextResponse.json({ ok: true, optIn: await setPromoOptIn(store, m, b.optIn, me.name) });
+    }
     if (b.op === "profile") { await updateProfile(me, b.name); return NextResponse.json({ ok: true }); }
     if (b.op === "address_save") {
       const parsed = AddressInput.safeParse(b.address);

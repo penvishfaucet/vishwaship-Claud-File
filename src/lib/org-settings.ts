@@ -54,6 +54,11 @@ export const ORG_SETTING_SCHEMAS = {
     firstAfterMinutes: z.number().int().min(30).max(360).default(60),
     secondReminder: z.boolean().default(true),
   }),
+  /** Online Store weekly WhatsApp offers: the coupon / offer line in the message. */
+  store_promo: z.object({
+    coupon: z.string().trim().toUpperCase().max(30).regex(/^[A-Z0-9_-]*$/, "Coupon codes use letters and numbers only").default(""),
+    offerText: z.string().trim().max(120).default(""),
+  }),
 } as const;
 export type OrgSettingKey = keyof typeof ORG_SETTING_SCHEMAS;
 export type OrgSettingValue<K extends OrgSettingKey> = z.output<(typeof ORG_SETTING_SCHEMAS)[K]>;

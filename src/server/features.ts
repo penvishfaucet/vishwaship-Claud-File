@@ -52,7 +52,7 @@ export async function hasFeature(orgId: string, module: ModuleKey) {
 export async function eventIncluded(orgId: string, event: NotificationEventKey) {
   const f = await resolveFeatures(orgId);
   // COD, NDR, Online Store and buyer-journey messages: available unless the customer's WhatsApp module is switched off
-  if (event === "whatsapp:cod_confirmation" || event === "whatsapp:ndr_confirmation" || event.startsWith("whatsapp:store_order_") || event === "whatsapp:cart_recovery" || (JOURNEY_EVENTS as readonly string[]).includes(event.slice(9))) {
+  if (event === "whatsapp:cod_confirmation" || event === "whatsapp:ndr_confirmation" || event.startsWith("whatsapp:store_order_") || event === "whatsapp:cart_recovery" || event === "whatsapp:store_promo" || (JOURNEY_EVENTS as readonly string[]).includes(event.slice(9))) {
     const m = f.modules.whatsapp_notifications;
     return !(m.source === "customer" && !m.enabled);
   }

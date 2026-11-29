@@ -1826,9 +1826,14 @@ export const storeCarts = pgTable("store_carts", {
   remindersSent: integer("reminders_sent").notNull().default(0),
   lastReminderAt: ts("last_reminder_at"),
   orderedAt: ts("ordered_at"),
+  /** Last visit while logged in, or last cart save (migration 0052): "came back without ordering". */
+  lastSeenAt: ts("last_seen_at"),
+  /** WhatsApp offers: at most one a week. */
+  lastPromoAt: ts("last_promo_at"),
+  promosSent: integer("promos_sent").notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: created(),
-}, (t) => [uniqueIndex("store_carts_store_mobile").on(t.storeId, t.mobile), uniqueIndex("store_carts_token").on(t.token), index("store_carts_due").on(t.status, t.updatedAt), index("store_carts_mobile").on(t.mobile)]);
+}, (t) => [index("store_carts_seen").on(t.waOptIn, t.lastSeenAt), uniqueIndex("store_carts_store_mobile").on(t.storeId, t.mobile), uniqueIndex("store_carts_token").on(t.token), index("store_carts_due").on(t.status, t.updatedAt), index("store_carts_mobile").on(t.mobile)]);
 
 export const storeReviews = pgTable("store_reviews", {
   id: id(),

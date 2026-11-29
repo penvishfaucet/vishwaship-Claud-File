@@ -1,5 +1,6 @@
 import { rupees } from "@/lib/store-themes";
-import { AddressBook, BuyerLogin, LogoutButton, ProfileName } from "@/components/store/BuyerAccount";
+import { AddressBook, BuyerLogin, LogoutButton, ProfileName, WhatsAppOffers } from "@/components/store/BuyerAccount";
+import { promoMobile, promoOptedIn } from "@/server/store/promos";
 import { StoreShell } from "@/components/store/Storefront";
 import { buyerOtpConfig, currentBuyer } from "@/server/store/buyers";
 import { getDb, schema } from "@/server/db/client";
@@ -33,6 +34,8 @@ export default async function Account({ params, searchParams }: { params: SfPara
     return <StoreShell sf={sf}><div className="sf-wrap sf-page" style={{ maxWidth: 480 }}><BuyerLogin store={sf.slug} phone={otp?.config ?? null} next={next} /></div></StoreShell>;
   }
   const orders = await buyerOrders(me);
+  const waMobile = promoMobile(me);
+  const waOn = await promoOptedIn(sf.id, waMobile);
   return (
     <StoreShell sf={sf}>
       <div className="sf-wrap sf-page sf-acct">
@@ -64,6 +67,10 @@ export default async function Account({ params, searchParams }: { params: SfPara
         <section aria-labelledby="acct-me">
           <h2 id="acct-me">Your name</h2>
           <ProfileName store={sf.slug} name={me.name} />
+        </section>
+        <section aria-labelledby="acct-wa">
+          <h2 id="acct-wa">WhatsApp offers</h2>
+          <WhatsAppOffers store={sf.slug} storeName={sf.name} mobile={waMobile} initial={waOn} />
         </section>
       </div>
     </StoreShell>

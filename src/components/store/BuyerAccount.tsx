@@ -22,6 +22,7 @@ export function BuyerLogin({ store, phone, next }: { store: string; phone: Phone
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [cool, setCool] = useState(0);
+  const [waOffers, setWaOffers] = useState(false); // never pre-ticked (WhatsApp marketing consent)
   const conf = useRef<Confirmation | null>(null);
   useEffect(() => { if (cool <= 0) return; const t = setTimeout(() => setCool((c) => c - 1), 1000); return () => clearTimeout(t); }, [cool]);
   const done = () => { window.location.href = next; };
@@ -45,7 +46,7 @@ export function BuyerLogin({ store, phone, next }: { store: string; phone: Phone
       if (mode === "mobile") {
         let token: string;
         try { token = await confirmPhoneOtp(phone!, conf.current!, code); } catch (x) { setErr(fbError(x)); setBusy(false); return; }
-        await post(store, { op: "phone_login", idToken: token });
+        await post(store, { op: "phone_login", idToken: token, waOffers });
       } else await post(store, { op: "email_login", email: val.trim(), code });
       done(); return;
     } catch (x) { setErr((x as Error).message); }
@@ -68,6 +69,7 @@ export function BuyerLogin({ store, phone, next }: { store: string; phone: Phone
           {mode === "mobile"
             ? <div className="sf-inrow"><span className="sf-input pre" aria-hidden>+91</span><input id="sfb-id" className="sf-input" inputMode="numeric" autoComplete="tel-national" maxLength={10} placeholder="10-digit mobile" value={val} onChange={(e) => setVal(e.target.value.replace(/\D/g, "").slice(0, 10))} autoFocus /></div>
             : <input id="sfb-id" className="sf-input" type="email" autoComplete="email" placeholder="you@example.com" value={val} onChange={(e) => setVal(e.target.value)} autoFocus />}
+          {mode === "mobile" && <label className="sf-note" style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}><input type="checkbox" checked={waOffers} onChange={(e) => setWaOffers(e.target.checked)} style={{ marginTop: 3 }} /><span>Send me offers from this store on WhatsApp (at most one a week). I can reply STOP anytime.</span></label>}
           <button className="sf-btn" disabled={!valid || busy}>{busy ? "Sending…" : mode === "mobile" ? "Send OTP" : "Send code"}</button>
         </form>
       ) : (
@@ -80,6 +82,26 @@ export function BuyerLogin({ store, phone, next }: { store: string; phone: Phone
         </form>
       )}
       {err && <p className="sf-err" role="alert">{err}{mode === "mobile" && phone ? <> · <button type="button" className="sf-link" onClick={() => { setMode("email"); setSent(false); setVal(""); setErr(""); }}>Use email instead</button></> : null}</p>}
+    </div>
+  );
+}
+
+/** My Account: the buyer's WhatsApp offers switch (at most one offer a week; STOP also works). */
+export function WhatsAppOffers({ store, storeName, mobile, initial }: { store: string; storeName: string; mobile: string | null; initial: boolean }) {
+  const [on, setOn] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  if (!mobile) return <p className="sf-note">Log in with your mobile number or save an address to get offers from {storeName} on WhatsApp.</p>;
+  async function toggle(v: boolean) {
+    setBusy(true); setMsg("");
+    try { const j = await post(store, { op: "wa_offers", optIn: v }); setOn(!!j.optIn); setMsg(j.optIn ? "You will get offers on WhatsApp." : "Offers switched off."); }
+    catch (x) { setMsg((x as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <div>
+      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}><input type="checkbox" checked={on} disabled={busy} onChange={(e) => void toggle(e.target.checked)} style={{ marginTop: 3 }} /><span>Send me offers from {storeName} on WhatsApp at +91 {mobile} (at most one a week). I can reply STOP anytime.</span></label>
+      {msg && <p className="sf-note" role="status" style={{ margin: "6px 0 0" }}>{msg}</p>}
     </div>
   );
 }
