@@ -15,7 +15,7 @@ import { MARKETPLACES, type Marketplace, mapReport, parseReport } from "@/server
 const Box = z.object({ lengthCm: z.coerce.number().positive().max(300), breadthCm: z.coerce.number().positive().max(300), heightCm: z.coerce.number().positive().max(300), weightKg: z.coerce.number().positive().max(100) });
 
 /**
- * POST multipart: marketplace (amazon|flipkart|meesho), file (CSV / TXT / XLSX order report), warehouseId,
+ * POST multipart: marketplace (amazon|flipkart), file (CSV / TXT / XLSX order report), warehouseId,
  * default box size, mode=preview|import. Import re-validates on the server; already-imported orders are never duplicated.
  */
 export async function POST(req: Request) {
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   if (!rl.ok) return apiError(429, "rate_limited", "Too many uploads. Try again later.");
   const fd = await req.formData();
   const mp = String(fd.get("marketplace") ?? "") as Marketplace;
-  if (!Object.hasOwn(MARKETPLACES, mp)) return apiError(422, "validation_error", "Choose Amazon, Flipkart or Meesho");
+  if (!Object.hasOwn(MARKETPLACES, mp)) return apiError(422, "validation_error", "Choose Amazon or Flipkart");
   const file = fd.get("file");
   if (!(file instanceof File)) return apiError(422, "validation_error", "Choose the order report file");
   if (file.size > 3 * 1024 * 1024) return apiError(422, "validation_error", "File is larger than 3 MB");
@@ -44,7 +44,7 @@ export async function POST(req: Request) {
   if (m.headerError) return apiError(422, "validation_error", m.headerError);
   if (m.orders.length > 1000) return apiError(422, "validation_error", "Too many orders in one file (max 1000)");
 
-  // Fill missing city/state from the PIN code (Meesho/Flipkart reports often put the whole address in one column).
+  // Fill missing city/state from the PIN code (some reports often put the whole address in one column).
   const pins = new Map<string, { city?: string; state?: string }>();
   for (const o of m.orders) {
     const c = o.input?.consignee;

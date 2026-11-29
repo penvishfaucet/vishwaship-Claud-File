@@ -18,7 +18,6 @@ const CHANNELS: Array<{ key: ChannelKey; name: string }> = [
   { key: "opencart", name: "OpenCart" },
   { key: "amazon", name: "Amazon Channel" },
   { key: "flipkart", name: "Flipkart" },
-  { key: "meesho", name: "Meesho" },
   { key: "custom", name: "Custom Website / API" },
 ];
 const NAME: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce", cscart: "CSCart", amazon: "Amazon", flipkart: "Flipkart" };
@@ -52,7 +51,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
   function choose(k: ChannelKey) {
     const c = active.find((x) => x.platform === k);
     setMsg(null); setPick(k);
-    setUpload(k === "meesho" ? k : null);
+    setUpload(null);
     setF({ ...f, storeUrl: c && k !== "amazon" ? c.storeUrl : "", token: "", key: "", secret: "", clientSecret: "", refreshToken: "" });
     setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }
@@ -255,7 +254,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
           </section>
         )}
 
-        {upload && <MarketplaceImport marketplace={upload} warehouses={warehouses} onClose={() => { setUpload(null); if (pick === "meesho") setPick(null); }} />}
+        {upload && <MarketplaceImport marketplace={upload} warehouses={warehouses} onClose={() => { setUpload(null); }} />}
 
         {pick && guideFor(pick) && (
           <details className="card mt12" style={{ padding: 18 }} open>

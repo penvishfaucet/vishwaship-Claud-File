@@ -1,8 +1,8 @@
 /**
- * Marketplace order-report import (Amazon, Flipkart, Meesho). Pure, no I/O (unit-tested).
+ * Marketplace order-report import (Amazon, Flipkart). Pure, no I/O (unit-tested).
  *
  * Sellers download the "pending / to be shipped" order report from their seller panel
- * (Amazon Seller Central, Flipkart Seller Hub, Meesho Supplier Panel) and upload it here.
+ * (Amazon Seller Central, Flipkart Seller Hub) and upload it here.
  * Column names differ per marketplace and change over time, so headers are matched by synonyms
  * instead of fixed positions. Rows with the same order ID become one order with several products.
  */
@@ -11,7 +11,7 @@ import type { OrderInput } from "@/server/orders/create";
 import { parseCsv } from "@/server/orders/bulk";
 import type { DefaultPackage } from "./mapping";
 
-export const MARKETPLACES = { amazon: { name: "Amazon", prefix: "AZ" }, flipkart: { name: "Flipkart", prefix: "FK" }, meesho: { name: "Meesho", prefix: "MS" } } as const;
+export const MARKETPLACES = { amazon: { name: "Amazon", prefix: "AZ" }, flipkart: { name: "Flipkart", prefix: "FK" } } as const;
 export type Marketplace = keyof typeof MARKETPLACES;
 
 type Input = z.input<typeof OrderInput>;

@@ -48,11 +48,11 @@ describe("Marketplace order reports", () => {
     expect(o.input?.codAmountRupees).toBe(1198);
     expect(OrderInput.safeParse(o.input).success).toBe(true);
   });
-  it("reads a Meesho-style CSV with sub-order numbers and prepaid payment", () => {
+  it("reads a CSV with sub-order numbers and prepaid payment", () => {
     const csv = "Sub Order No,Customer Name,Address,Pincode,Mobile,Product Name,SKU,Quantity,Supplier Listed Price,Payment Mode\n"
       + "SO-77_1,Test Buyer,\"2 Synthetic Road, Jaipur\",302001,09876543210,Sample lamp,L1,1,\"1,299\",Prepaid\n";
-    const r = mapReport(parseReport(csv), "meesho", "wh1", def);
-    expect(r.orders[0].input).toMatchObject({ orderNumber: "MS-SO-77_1", paymentType: "prepaid", declaredValueRupees: 1299 });
+    const r = mapReport(parseReport(csv), "flipkart", "wh1", def);
+    expect(r.orders[0].input).toMatchObject({ orderNumber: "FK-SO-77_1", paymentType: "prepaid", declaredValueRupees: 1299 });
     expect(r.orders[0].input?.consignee).toMatchObject({ mobile: "9876543210", pincode: "302001" });
   });
   it("explains missing columns", () => {

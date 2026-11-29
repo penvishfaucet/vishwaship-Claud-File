@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export type MarketplaceKey = "amazon" | "flipkart" | "meesho";
+export type MarketplaceKey = "amazon" | "flipkart";
 
 const HOW: Record<MarketplaceKey, { name: string; steps: string; after: string }> = {
   amazon: {
@@ -14,11 +14,6 @@ const HOW: Record<MarketplaceKey, { name: string; steps: string; after: string }
     name: "Flipkart",
     steps: "Seller Hub → Orders → Active Orders → Self Ship / “Upcoming” tab → Download orders (CSV/Excel). Only orders Flipkart has marked as Self Ship.",
     after: "After booking, mark the shipment as dispatched in Seller Hub (Self Ship → Mark dispatched) with the courier name and AWB.",
-  },
-  meesho: {
-    name: "Meesho",
-    steps: "Supplier Panel → Orders → Pending / Ready to Ship → Download order sheet. Use this only for orders Meesho lets you ship with your own courier.",
-    after: "After booking, update the courier name and AWB for the sub-order in the Supplier Panel.",
   },
 };
 
