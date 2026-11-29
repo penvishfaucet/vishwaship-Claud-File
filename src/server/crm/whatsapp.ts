@@ -29,7 +29,11 @@ export type CrmWaTemplate = {
 export type CrmWaMedia = Record<string, { url: string }>;
 export const MEDIA_SETTING = "crm_wa_media";
 
-export const crmWaConfig = () => activeService("crm_whatsapp");
+/**
+ * The business number's Cloud API keys: "WhatsApp for CRM Leads", or — when that is not set up — the "Meta WhatsApp Cloud API"
+ * account (owner 2026-11-30: 99974 04427 is connected there; one number for CRM + COD + onboarding messages).
+ */
+export const crmWaConfig = async () => (await activeService("crm_whatsapp")) ?? (await activeService("meta_whatsapp"));
 export const e164 = (mobile: string) => { const m = normMobile(mobile); return /^[6-9]\d{9}$/.test(m) ? `91${m}` : m; };
 export const windowOpen = (lastIn: Date | null | undefined, now = Date.now()) => !!lastIn && now - lastIn.getTime() < WA_WINDOW_MS;
 

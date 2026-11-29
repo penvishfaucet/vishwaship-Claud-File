@@ -95,7 +95,7 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
       <section className="card mt16" style={{ padding: 18 }} id="whatsapp">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Automatic WhatsApp to customers</h2>
         <p className="small muted" style={{ marginTop: 0, maxWidth: 780 }}>
-          Sent from your business number (“WhatsApp for CRM Leads”). Each customer gets each message once. Replies — like their parcels per day and
+          Sent from your business number (99974 04427, Meta WhatsApp). Each customer gets each message once. Replies — like their parcels per day and
           weight — appear on the customer&apos;s lead in CRM Leads. WhatsApp only sends after Meta approves the message (usually minutes, at most 24 hours).
         </p>
         {!states.ok && <p className="small err" role="alert">{states.message}</p>}

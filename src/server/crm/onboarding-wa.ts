@@ -74,7 +74,7 @@ async function graph<T>(cfg: Record<string, string>, path: string, body?: unknow
 /** Meta review state of each onboarding template: APPROVED / PENDING / REJECTED / … or "MISSING" (not created yet). */
 export async function onboardingTemplateStates(): Promise<{ ok: true; states: Record<OnboardingKind, string> } | { ok: false; message: string }> {
   const cfg = await crmWaConfig();
-  if (!cfg) return { ok: false, message: "Connect “WhatsApp for CRM Leads” in Admin → API Keys & Services first" };
+  if (!cfg) return { ok: false, message: "Connect WhatsApp (Meta WhatsApp Cloud API or WhatsApp for CRM Leads) in Admin → API Keys & Services first" };
   const r = await graph<{ data?: Array<{ name: string; status: string }> }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates?fields=name,status&limit=200`);
   if (!r.ok) return { ok: false, message: `WhatsApp: ${r.error}` };
   const by = new Map((r.j.data ?? []).map((t) => [t.name, t.status]));
@@ -84,7 +84,7 @@ export async function onboardingTemplateStates(): Promise<{ ok: true; states: Re
 /** Submit the onboarding templates that are not on the WhatsApp account yet (Utility, English, named variables). */
 export async function createOnboardingTemplates(): Promise<{ ok: boolean; message: string }> {
   const cfg = await crmWaConfig();
-  if (!cfg) return { ok: false, message: "Connect “WhatsApp for CRM Leads” in Admin → API Keys & Services first" };
+  if (!cfg) return { ok: false, message: "Connect WhatsApp (Meta WhatsApp Cloud API or WhatsApp for CRM Leads) in Admin → API Keys & Services first" };
   const st = await onboardingTemplateStates();
   if (!st.ok) return st;
   const out: string[] = [];

@@ -40,7 +40,8 @@ export async function POST(req: Request) {
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return NextResponse.json({ error: "bad_json" }, { status: 400 }); }
 
-  const crmPhone = crmOk ? crm!.phoneNumberId : "";
+  // no separate "WhatsApp for CRM Leads": the Meta account's number is the business number, so its chats also go to CRM
+  const crmPhone = crmOk ? crm!.phoneNumberId : !crm && codOk ? cod!.phoneNumberId ?? "" : "";
   // one business number for both (99974 04427): the CRM records the sales chats, the COD flow still gets every
   // event so buyers' COD / NDR button replies and STOP keep working
   const shared = !!crmPhone && !!cod?.phoneNumberId && cod.phoneNumberId === crmPhone;
