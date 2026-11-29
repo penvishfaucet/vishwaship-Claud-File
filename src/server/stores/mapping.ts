@@ -89,3 +89,45 @@ export function mapWooOrder(o: WooOrder, warehouseId: string, def: DefaultPackag
     },
   };
 }
+
+// ---------------- Amazon (SP-API Orders v0, India marketplace, Self Ship / MFN) ----------------
+export interface AmazonOrder {
+  AmazonOrderId: string; OrderStatus: string; FulfillmentChannel?: string; PaymentMethod?: string;
+  OrderTotal?: { CurrencyCode?: string; Amount?: string } | null;
+  /** Present only on Easy Ship orders (Amazon's own pickup). Self Ship orders do not have it. */
+  EasyShipShipmentStatus?: string | null;
+  ShippingAddress?: { Name?: string; AddressLine1?: string; AddressLine2?: string; AddressLine3?: string; City?: string; StateOrRegion?: string; PostalCode?: string; CountryCode?: string; Phone?: string } | null;
+  BuyerInfo?: { BuyerName?: string } | null;
+}
+export interface AmazonOrderItem { OrderItemId: string; SellerSKU?: string; Title?: string; QuantityOrdered: number; QuantityShipped?: number; ItemPrice?: { Amount?: string } | null }
+
+export function mapAmazonOrder(o: AmazonOrder, items: AmazonOrderItem[], warehouseId: string, def: DefaultPackage): MapResult {
+  const externalId = o.AmazonOrderId, name = o.AmazonOrderId;
+  if (o.FulfillmentChannel && o.FulfillmentChannel !== "MFN") return { ok: false, externalId, name, reason: "Fulfilled by Amazon (FBA)", skip: true };
+  if (o.EasyShipShipmentStatus) return { ok: false, externalId, name, reason: "Easy Ship order — Amazon arranges the pickup, so it can't be self-shipped", skip: true };
+  if (!["Unshipped", "PartiallyShipped"].includes(o.OrderStatus)) return { ok: false, externalId, name, reason: `Status "${o.OrderStatus}" is not ready to ship`, skip: true };
+  const a = o.ShippingAddress;
+  if (!a?.AddressLine1 && !a?.PostalCode) return { ok: false, externalId, name, reason: "Amazon did not share the buyer address (the app needs the Direct-to-Consumer Shipping role)" };
+  if (a?.CountryCode && a.CountryCode !== "IN") return { ok: false, externalId, name, reason: "International order (not enabled)", skip: true };
+  if (o.OrderTotal?.CurrencyCode && o.OrderTotal.CurrencyCode !== "INR") return { ok: false, externalId, name, reason: `Currency ${o.OrderTotal.CurrencyCode} is not supported` };
+  const open = items.map((i) => ({ ...i, qty: i.QuantityOrdered - (i.QuantityShipped ?? 0) })).filter((i) => i.qty > 0);
+  if (!open.length) return { ok: false, externalId, name, reason: "No items left to ship", skip: true };
+  const cod = (o.PaymentMethod ?? "").toUpperCase() === "COD";
+  // ItemPrice is the price for the whole quantity ordered.
+  const lines = open.map((i) => ({ name: (i.Title || i.SellerSKU || "Item").slice(0, 120), sku: i.SellerSKU || undefined, qty: i.qty, unitPriceRupees: money(Number(i.ItemPrice?.Amount ?? 0) / Math.max(1, i.QuantityOrdered)) }));
+  const total = money(o.OrderTotal?.Amount) || lines.reduce((t, l) => t + l.unitPriceRupees * l.qty, 0);
+  return {
+    ok: true, externalId, name,
+    input: {
+      orderNumber: `AZ-${o.AmazonOrderId}`.slice(0, 40), mode: "B2C", direction: "forward",
+      paymentType: cod ? "cod" : "prepaid", codAmountRupees: cod ? total : 0, declaredValueRupees: Math.max(total, 1), warehouseId,
+      consignee: {
+        name: (a?.Name || o.BuyerInfo?.BuyerName || "").trim(), mobile: mobile10(a?.Phone),
+        line1: a?.AddressLine1 || a?.AddressLine2 || "", line2: [a?.AddressLine1 ? a?.AddressLine2 : "", a?.AddressLine3].filter(Boolean).join(", ") || undefined,
+        pincode: digits(a?.PostalCode), city: a?.City ?? "", state: a?.StateOrRegion ?? "",
+      },
+      products: lines,
+      packages: pkg(def, 0),
+    },
+  };
+}

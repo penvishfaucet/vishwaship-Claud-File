@@ -1,6 +1,6 @@
 import "server-only";
 import { safeFetch } from "@/server/security/safe-fetch";
-import type { ShopifyOrder, WooOrder } from "./mapping";
+import type { AmazonOrder, AmazonOrderItem, ShopifyOrder, WooOrder } from "./mapping";
 
 /**
  * Store API clients. Auth per platform docs:
@@ -11,7 +11,11 @@ import type { ShopifyOrder, WooOrder } from "./mapping";
  */
 export const SHOPIFY_API_VERSION = process.env.SHOPIFY_API_VERSION ?? "2025-10";
 
-export type StoreCreds = { token?: string; key?: string; secret?: string };
+export type StoreCreds = {
+  token?: string; key?: string; secret?: string;
+  /** Amazon: LWA refresh token (Atzr|…). clientId/secret only for a seller's own private app; otherwise the platform app from env. */
+  refreshToken?: string; clientId?: string; clientSecret?: string; sellerId?: string;
+};
 
 export function normalizeStoreUrl(platform: string, raw: string): string {
   let u: URL;
@@ -69,5 +73,101 @@ export const woo = {
     await call(`${base}/wp-json/wc/v3/orders/${encodeURIComponent(orderId)}/notes`, { method: "POST", headers: woo.headers(c), body: JSON.stringify({ note: `Shipped via ${t.company}. AWB ${t.number}. Track: ${t.url}`, customer_note: true }) });
     await call(`${base}/wp-json/wc/v3/orders/${encodeURIComponent(orderId)}`, { method: "PUT", headers: woo.headers(c), body: JSON.stringify({ status: "completed" }) });
     return "Tracking note added, order completed";
+  },
+};
+
+// ---------------- Amazon Selling Partner API (India) ----------------
+/** India is served from the EU SP-API endpoint. No AWS request signing is needed, only the LWA access token. */
+export const AMAZON_IN = { endpoint: "https://sellingpartnerapi-eu.amazon.com", marketplaceId: "A21TJRUUN4KGV", sellerCentral: "https://sellercentral.amazon.in" };
+const LWA_TOKEN_URL = "https://api.amazon.com/auth/o2/token";
+
+/** Platform-level SP-API app (set once by Vishwaship after Amazon approves the app). Enables one-click "Connect with Amazon". */
+export function amazonAppConfig() {
+  const appId = process.env.AMAZON_SPAPI_APP_ID, clientId = process.env.AMAZON_LWA_CLIENT_ID, clientSecret = process.env.AMAZON_LWA_CLIENT_SECRET;
+  return appId && clientId && clientSecret ? { appId, clientId, clientSecret, draft: process.env.AMAZON_SPAPI_DRAFT === "1" } : null;
+}
+
+async function lwa(params: Record<string, string>) {
+  const r = await safeFetch(LWA_TOKEN_URL, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(params).toString(), timeoutMs: 20_000 });
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; error?: string; error_description?: string };
+  if (!r.ok || !j.access_token) throw new Error(`Amazon login failed: ${j.error_description ?? j.error ?? `HTTP ${r.status}`}`);
+  return j;
+}
+
+function lwaClient(c: StoreCreds) {
+  const app = amazonAppConfig();
+  const clientId = c.clientId || app?.clientId, clientSecret = c.clientSecret || app?.clientSecret;
+  if (!clientId || !clientSecret || !c.refreshToken) throw new Error("Amazon credentials are incomplete. Reconnect Amazon.");
+  return { clientId, clientSecret };
+}
+
+/** Exchange the one-time code from the Seller Central consent page for a long-lived refresh token. */
+export async function amazonExchangeCode(code: string) {
+  const app = amazonAppConfig();
+  if (!app) throw new Error("Amazon app is not configured");
+  const j = await lwa({ grant_type: "authorization_code", code, client_id: app.clientId, client_secret: app.clientSecret });
+  if (!j.refresh_token) throw new Error("Amazon did not return a refresh token");
+  return j.refresh_token;
+}
+
+const tokenCache = new Map<string, { token: string; until: number }>();
+async function amazonToken(c: StoreCreds) {
+  const key = c.refreshToken ?? "";
+  const hit = tokenCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.token;
+  const { clientId, clientSecret } = lwaClient(c);
+  const j = await lwa({ grant_type: "refresh_token", refresh_token: key, client_id: clientId, client_secret: clientSecret });
+  tokenCache.set(key, { token: j.access_token!, until: Date.now() + 50 * 60_000 }); // tokens live 60 min
+  return j.access_token!;
+}
+
+async function spapi(path: string, token: string, init: RequestInit = {}) {
+  const r = await safeFetch(`${AMAZON_IN.endpoint}${path}`, { ...init, headers: { "x-amz-access-token": token, accept: "application/json", "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) }, timeoutMs: 25_000 });
+  if (r.status === 429) throw new Error("Amazon rate-limited us; will retry on the next sync");
+  if (!r.ok) {
+    const j = (await r.json().catch(() => ({}))) as { errors?: Array<{ code?: string; message?: string }> };
+    const m = j.errors?.[0];
+    if (r.status === 401 || r.status === 403) throw new Error(`Amazon refused access${m?.message ? `: ${m.message}` : ""} (check the app's roles and that the seller authorised it)`);
+    throw new Error(`Amazon API error HTTP ${r.status}${m?.message ? `: ${m.message}` : ""}`);
+  }
+  return r.status === 204 ? null : r.json();
+}
+const pause = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+export const amazon = {
+  async test(c: StoreCreds) {
+    const j = (await spapi("/sellers/v1/marketplaceParticipations", await amazonToken(c))) as { payload?: Array<{ marketplace: { id: string } }> };
+    if (!j.payload?.some((p) => p.marketplace.id === AMAZON_IN.marketplaceId)) throw new Error("This Amazon account does not sell on Amazon.in");
+    return "Connected to Amazon.in Seller Central";
+  },
+  /** Unshipped Self Ship (MFN) orders of the last 30 days with their items. Buyer address needs a Restricted Data Token. */
+  async openOrders(c: StoreCreds, max = 25) {
+    const token = await amazonToken(c);
+    const rdt = ((await spapi("/tokens/2021-03-01/restrictedDataToken", token, { method: "POST", body: JSON.stringify({ restrictedResources: [{ method: "GET", path: "/orders/v0/orders", dataElements: ["buyerInfo", "shippingAddress"] }] }) })) as { restrictedDataToken: string }).restrictedDataToken;
+    const q = new URLSearchParams({ MarketplaceIds: AMAZON_IN.marketplaceId, CreatedAfter: new Date(Date.now() - 30 * 86_400_000).toISOString(), OrderStatuses: "Unshipped,PartiallyShipped", FulfillmentChannels: "MFN", MaxResultsPerPage: "100" });
+    const orders = ((await spapi(`/orders/v0/orders?${q}`, rdt)) as { payload: { Orders: AmazonOrder[] } }).payload.Orders ?? [];
+    const out: Array<{ order: AmazonOrder; items: AmazonOrderItem[] }> = [];
+    // Easy Ship orders are picked up by Amazon's courier; they are logged as skipped without fetching items.
+    // getOrderItems allows a burst of ~30 then 0.5/s, so take a batch per sync; the next sync picks up the rest.
+    for (const o of orders) {
+      if (o.EasyShipShipmentStatus || out.filter((x) => x.items.length).length >= max) { out.push({ order: o, items: [] }); continue; }
+      out.push({ order: o, items: await amazon.orderItems(token, o.AmazonOrderId) });
+      if (out.length > 20) await pause(2100);
+    }
+    return out;
+  },
+  async orderItems(token: string, orderId: string) {
+    return ((await spapi(`/orders/v0/orders/${encodeURIComponent(orderId)}/orderItems`, token)) as { payload: { OrderItems: AmazonOrderItem[] } }).payload.OrderItems;
+  },
+  /** Confirms the Self Ship shipment on Amazon with our courier + AWB, so the buyer sees tracking and the order leaves "Unshipped". */
+  async pushTracking(c: StoreCreds, orderId: string, t: { number: string; company: string; url: string }) {
+    const token = await amazonToken(c);
+    const items = (await amazon.orderItems(token, orderId)).map((i) => ({ orderItemId: i.OrderItemId, quantity: i.QuantityOrdered - (i.QuantityShipped ?? 0) })).filter((i) => i.quantity > 0);
+    if (!items.length) return "Already shipped on Amazon";
+    await spapi(`/orders/v0/orders/${encodeURIComponent(orderId)}/shipmentConfirmation`, token, {
+      method: "POST",
+      body: JSON.stringify({ marketplaceId: AMAZON_IN.marketplaceId, packageDetail: { packageReferenceId: "1", carrierCode: "Other", carrierName: t.company, shippingMethod: "Standard", trackingNumber: t.number, shipDate: new Date().toISOString(), orderItems: items } }),
+    });
+    return "Shipment confirmed on Amazon with tracking";
   },
 };
