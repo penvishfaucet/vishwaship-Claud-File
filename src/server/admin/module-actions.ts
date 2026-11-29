@@ -101,7 +101,8 @@ export async function saveTemplateMapping(fd: FormData) {
 
 /** Ready-made templates: COD confirmation and failed delivery (NDR) with quick-reply buttons; buyer-journey updates without. */
 async function readyMade(event: string) {
-  const { JOURNEY_EVENTS, JOURNEY_TEMPLATE, JOURNEY_LABEL, JOURNEY_SAMPLE } = await import("@/lib/journey-templates");
+  const { JOURNEY_EVENTS, JOURNEY_TEMPLATE, JOURNEY_LABEL, JOURNEY_SAMPLE, OFD_TEMPLATE } = await import("@/lib/journey-templates");
+  if (event === "out_for_delivery") return { label: "Out for Delivery", prefix: "vs_out_for_delivery", text: OFD_TEMPLATE, buttons: [] as string[], sample: JOURNEY_SAMPLE };
   if (event === "cart_recovery") {
     const { CART_TEMPLATE, CART_SAMPLE } = await import("@/lib/cart-template");
     return { label: "Abandoned cart", prefix: "vs_cart_recovery", text: CART_TEMPLATE, buttons: [] as string[], sample: CART_SAMPLE, category: "MARKETING" as const };
@@ -121,7 +122,7 @@ async function readyMade(event: string) {
   const { COD_TEMPLATE, COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
   return { label: "COD", prefix: "vs_cod_confirm", text: COD_TEMPLATE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel], sample: COD_SAMPLE as Record<string, string> };
 }
-const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "cart_recovery", "store_promo", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
+const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "cart_recovery", "store_promo", "out_for_delivery", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
 const readyEvent = (fd: FormData) => (READY_EVENTS.includes(str(fd, "event")) ? str(fd, "event") : "cod_confirmation");
 
 /** COD confirmation / NDR: put the ready-made template text (English or Hindi) into the mapping, as a draft. */

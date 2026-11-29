@@ -59,3 +59,12 @@ export const STATUS_TO_JOURNEY: Partial<Record<string, JourneyEvent>> = {
 
 /** Online Store orders already get their own confirmed / cancelled / dispatched messages — these would repeat them. */
 export const STORE_SKIPS: JourneyEvent[] = ["order_placed", "cancelled", "picked_up"];
+
+/**
+ * Out for Delivery (sent when the courier marks the shipment out for delivery; switched on per client in
+ * Notifications → WhatsApp). Same variables as the journey messages; starts and ends with fixed text. Category: Utility.
+ */
+export const OFD_TEMPLATE: Record<"en" | "hi", string> = {
+  en: ["Hello {{buyer_name}},", "Your order {{order_id}} from {{merchant_name}} is out for delivery today with {{carrier}} (AWB {{awb}}).", "Please keep your phone reachable. If it is Cash on Delivery, please keep the amount ready.", "Track: {{tracking_link}}", "Thank you!"].join("\n"),
+  hi: ["नमस्ते {{buyer_name}},", "{{merchant_name}} से आपका ऑर्डर {{order_id}} आज {{carrier}} से डिलीवरी के लिए निकल गया है (AWB {{awb}})।", "कृपया अपना फ़ोन चालू रखें। कैश ऑन डिलीवरी हो तो रकम तैयार रखें।", "ट्रैक करें: {{tracking_link}}", "धन्यवाद!"].join("\n"),
+};

@@ -16,3 +16,15 @@ describe("buyer journey templates", () => {
     expect(templateVars(JOURNEY_TEMPLATE.review_request.en)).toContain("review_link");
   });
 });
+
+describe("Out for Delivery template", () => {
+  it("fixed text at both ends, only variables the server fills, each with a sample", async () => {
+    const { OFD_TEMPLATE } = await import("./journey-templates");
+    const filled = new Set(["buyer_name", "order_id", "merchant_name", "carrier", "awb", "tracking_link"]);
+    for (const body of Object.values(OFD_TEMPLATE)) {
+      expect(body.trim().startsWith("{{")).toBe(false);
+      expect(body.trim().endsWith("}}")).toBe(false);
+      for (const v of templateVars(body)) { expect(filled.has(v), v).toBe(true); expect(JOURNEY_SAMPLE[v], v).toBeTruthy(); }
+    }
+  });
+});
