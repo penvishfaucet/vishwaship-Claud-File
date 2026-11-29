@@ -58,6 +58,9 @@ export async function signupLead(orgId: string, d: { name: string; mobile: strin
     const db = await getDb();
     await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, r.id));
     await addActivity(r.id, "form", `Signed up on vishwaship.in (${VIA_TEXT[d.via]}) — ${d.business}, ${d.dailyParcels} per day. Call back to help them start shipping.`, null, { signup: true, orgId });
+    // WhatsApp welcome: complete KYC + shipping questions (replies land on this lead). Never blocks the sign-up.
+    const { sendSignupWelcome } = await import("@/server/crm/onboarding-wa");
+    await sendSignupWelcome(r.id);
   } catch (e) {
     console.error("[signup-lead]", (e as Error).message);
   }

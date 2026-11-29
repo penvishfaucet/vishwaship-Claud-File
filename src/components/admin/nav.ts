@@ -20,6 +20,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
   { group: "CUSTOMERS", items: [
     { href: "/admin/customers/", label: "Customers", icon: Users, perm: "customers.read" },
     { href: "/admin/kyc/", label: "KYC", icon: ShieldCheck, perm: "kyc.review" },
+    { href: "/admin/customer-messages/", label: "Send Rate List", icon: Mail, perm: "pricing.read" },
     { href: "/admin/plans/", label: "Plans & Features", icon: Layers, perm: "customers.read" },
     { href: "/admin/warehouses/", label: "Warehouses", icon: MapPin, perm: "customers.read" },
     { href: "/admin/tracking-pages/", label: "Tracking Pages", icon: Palette, perm: "customers.read" },

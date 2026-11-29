@@ -11,7 +11,13 @@ export async function resendKey() {
  * Email provider (server-side only). Production: Resend (https://resend.com), key set in Admin → API Keys & Services.
  * Without a key, development keeps an outbox (nothing leaves the machine) and production reports a clear failure.
  */
-export type OutgoingEmail = { from: string; replyTo?: string | null; to: string; subject: string; html: string; text: string };
+export type OutgoingEmail = {
+  from: string; replyTo?: string | null; to: string; subject: string; html: string; text: string;
+  /** Hidden copies (the recipient does not see them). */
+  bcc?: string[];
+  /** Files sent with the email; content is base64. */
+  attachments?: Array<{ filename: string; content: string }>;
+};
 export type DeliveryResult = { ok: true; providerId: string } | { ok: false; error: string; retryable: boolean };
 
 export const devOutbox: Array<OutgoingEmail & { at: string }> = [];
@@ -33,7 +39,10 @@ export async function deliver(m: OutgoingEmail): Promise<DeliveryResult> {
     const r = await safeFetch("https://api.resend.com/emails", {
       method: "POST", allowedHosts: ["api.resend.com"], timeoutMs: 15_000,
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: m.from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}) }),
+      body: JSON.stringify({
+        from: m.from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+        ...(m.bcc?.length ? { bcc: m.bcc } : {}), ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+      }),
     });
     const j = (await r.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
     if (r.ok && j.id) return { ok: true, providerId: j.id };

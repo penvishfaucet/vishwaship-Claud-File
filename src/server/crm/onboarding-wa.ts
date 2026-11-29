@@ -1,0 +1,156 @@
+import "server-only";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { getDb, schema } from "@/server/db/client";
+import { getSetting } from "@/server/quotes/service";
+import { safeFetch } from "@/server/security/safe-fetch";
+import { createLead, getLead } from "./leads";
+import { crmWaConfig, sendTemplate, type SendResult } from "./whatsapp";
+
+/**
+ * Customer onboarding WhatsApp (owner 2026-11-30), from the business number on "WhatsApp for CRM Leads":
+ *  - Sign-up: welcome + "complete your KYC for the best rates" + questions (parcels per day, weight, box size,
+ *    prepaid / COD, pickup city). Replies land on the customer's CRM lead, so the team sees the answers there.
+ *  - KYC approved: "your KYC is approved and your rates are active".
+ * Both are Utility templates created on Meta from Admin → Send Rate List & Messages; nothing is sent until Meta approves them.
+ * Each message goes once per customer (checked on the lead's timeline).
+ */
+export const ONBOARDING_TEMPLATES = {
+  signup: {
+    name: "vishwaship_welcome_kyc",
+    label: "On sign-up: complete KYC + shipping questions",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    body: [
+      "Hello {{name}}, welcome to Vishwaship!",
+      "",
+      "To unlock our best courier rates, please complete your KYC (PAN, Aadhaar and cancelled cheque) in your account: https://vishwaship.in/portal/kyc/",
+      "",
+      "To set the right rates for you, please reply here with:",
+      "1. How many shipments do you send per day?",
+      "2. Usual parcel weight (for example 0.5 kg or 2 kg)?",
+      "3. Usual box size in cm (length x width x height)?",
+      "4. Mostly prepaid or COD?",
+      "5. Pickup city and PIN code?",
+      "",
+      "Our team will review your KYC and activate your rates.",
+    ].join("\n"),
+  },
+  kycApproved: {
+    name: "vishwaship_kyc_approved",
+    label: "On KYC approval: rates activated",
+    vars: ["name", "business"],
+    sample: { name: "Ravi", business: "Ravi Traders" },
+    body: [
+      "Hello {{name}}, good news!",
+      "",
+      "Your KYC for {{business}} is approved and your Vishwaship shipping rates are now active.",
+      "",
+      "Start booking your shipments here: https://vishwaship.in/portal/",
+      "",
+      "For any help, just reply to this message. Thank you for choosing Vishwaship!",
+    ].join("\n"),
+  },
+} as const;
+export type OnboardingKind = keyof typeof ONBOARDING_TEMPLATES;
+
+export type OnboardingSettings = { signup: boolean; kycApproved: boolean };
+export const ONBOARDING_SETTING = "onboarding_wa";
+export async function onboardingSettings(): Promise<OnboardingSettings> {
+  const v = (await getSetting<Partial<OnboardingSettings>>(ONBOARDING_SETTING, {})).value;
+  return { signup: v.signup ?? true, kycApproved: v.kycApproved ?? true };
+}
+
+const GRAPH = "https://graph.facebook.com/v21.0";
+async function graph<T>(cfg: Record<string, string>, path: string, body?: unknown) {
+  const r = await safeFetch(`${GRAPH}/${path}`, {
+    method: body ? "POST" : "GET", allowedHosts: ["graph.facebook.com"], timeoutMs: 20_000,
+    headers: { authorization: `Bearer ${cfg.accessToken}`, ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const j = (await r.json().catch(() => ({}))) as T & { error?: { message?: string; error_user_msg?: string } };
+  return { ok: r.ok && !j.error, j, error: j.error ? `${j.error.error_user_msg ?? j.error.message ?? `HTTP ${r.status}`}`.slice(0, 300) : r.ok ? "" : `HTTP ${r.status}` };
+}
+
+/** Meta review state of each onboarding template: APPROVED / PENDING / REJECTED / … or "MISSING" (not created yet). */
+export async function onboardingTemplateStates(): Promise<{ ok: true; states: Record<OnboardingKind, string> } | { ok: false; message: string }> {
+  const cfg = await crmWaConfig();
+  if (!cfg) return { ok: false, message: "Connect “WhatsApp for CRM Leads” in Admin → API Keys & Services first" };
+  const r = await graph<{ data?: Array<{ name: string; status: string }> }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates?fields=name,status&limit=200`);
+  if (!r.ok) return { ok: false, message: `WhatsApp: ${r.error}` };
+  const by = new Map((r.j.data ?? []).map((t) => [t.name, t.status]));
+  return { ok: true, states: { signup: by.get(ONBOARDING_TEMPLATES.signup.name) ?? "MISSING", kycApproved: by.get(ONBOARDING_TEMPLATES.kycApproved.name) ?? "MISSING" } };
+}
+
+/** Submit the onboarding templates that are not on the WhatsApp account yet (Utility, English, named variables). */
+export async function createOnboardingTemplates(): Promise<{ ok: boolean; message: string }> {
+  const cfg = await crmWaConfig();
+  if (!cfg) return { ok: false, message: "Connect “WhatsApp for CRM Leads” in Admin → API Keys & Services first" };
+  const st = await onboardingTemplateStates();
+  if (!st.ok) return st;
+  const out: string[] = [];
+  for (const kind of Object.keys(ONBOARDING_TEMPLATES) as OnboardingKind[]) {
+    const t = ONBOARDING_TEMPLATES[kind];
+    if (st.states[kind] !== "MISSING") { out.push(`${t.name}: already ${st.states[kind].toLowerCase()}`); continue; }
+    const r = await graph<{ id?: string; status?: string }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates`, {
+      name: t.name, language: "en", category: "UTILITY", allow_category_change: true, parameter_format: "NAMED",
+      components: [{ type: "BODY", text: t.body, example: { body_text_named_params: t.vars.map((v) => ({ param_name: v, example: (t.sample as Record<string, string>)[v] })) } }],
+    });
+    out.push(r.ok ? `${t.name}: submitted (${(r.j.status ?? "pending").toLowerCase()})` : `${t.name}: ${r.error}`);
+  }
+  const failed = out.some((l) => !/submitted|already/.test(l));
+  return { ok: !failed, message: out.join(" · ") };
+}
+
+/** Was this template already sent to this lead? (one welcome / one approval message per customer) */
+async function alreadySent(leadId: string, template: string) {
+  const db = await getDb();
+  const [row] = await db.select({ id: schema.crmActivities.id }).from(schema.crmActivities)
+    .where(and(eq(schema.crmActivities.leadId, leadId), eq(schema.crmActivities.kind, "wa_out"), sql`${schema.crmActivities.meta}->>'template' = ${template}`)).limit(1);
+  return !!row;
+}
+
+async function sendOnce(leadId: string, kind: OnboardingKind): Promise<SendResult | null> {
+  const name = ONBOARDING_TEMPLATES[kind].name;
+  if (await alreadySent(leadId, name)) return null;
+  return sendTemplate(leadId, name, "");
+}
+
+/** Sign-up welcome to the customer's lead (called from the sign-up flow). Never throws. */
+export async function sendSignupWelcome(leadId: string): Promise<SendResult | null> {
+  try {
+    if (!(await onboardingSettings()).signup || !(await crmWaConfig())) return null;
+    const r = await sendOnce(leadId, "signup");
+    if (r && !r.ok) console.warn("[onboarding-wa] signup", leadId, r.message);
+    return r;
+  } catch (e) {
+    console.error("[onboarding-wa] signup", (e as Error).message);
+    return null;
+  }
+}
+
+/** "KYC approved, rates active" to the customer's mobile (their CRM lead; one is made if missing). Never throws. */
+export async function sendKycApproved(orgId: string): Promise<SendResult | null> {
+  try {
+    if (!(await onboardingSettings()).kycApproved || !(await crmWaConfig())) return null;
+    const db = await getDb();
+    const [org] = await db.select({ businessName: schema.orgs.businessName, name: schema.orgs.name }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+    const [u] = await db.select({ name: schema.users.name, mobile: schema.users.mobile, email: schema.users.email }).from(schema.users)
+      .where(and(eq(schema.users.orgId, orgId), eq(schema.users.kind, "customer"))).orderBy(asc(schema.users.createdAt)).limit(1);
+    if (!org || !u?.mobile) return { ok: false, message: "The customer has no mobile number" };
+    const business = org.businessName || org.name;
+    let [lead] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.orgId, orgId)).limit(1);
+    if (!lead) {
+      const made = await createLead({ name: u.name, mobile: u.mobile, email: u.email, company: business, source: "website", campaign: "KYC approved" }, null);
+      await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, made.id));
+      lead = { id: made.id };
+    }
+    const l = await getLead(lead.id);
+    if (l && !l.company) await db.update(schema.crmLeads).set({ company: business }).where(eq(schema.crmLeads.id, lead.id));
+    const r = await sendOnce(lead.id, "kycApproved");
+    if (r && !r.ok) console.warn("[onboarding-wa] kyc", orgId, r.message);
+    return r;
+  } catch (e) {
+    console.error("[onboarding-wa] kyc", (e as Error).message);
+    return null;
+  }
+}
