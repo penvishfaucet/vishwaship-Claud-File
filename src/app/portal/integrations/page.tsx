@@ -14,7 +14,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const db = await getDb();
   return (
     <>
-      <div className="page-h"><div><h1>Order Channels</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Connect Shopify, WooCommerce or Amazon to import orders automatically, or upload your Amazon, Flipkart and Meesho Self Ship orders. Sync status, last sync time and import errors are shown per store; failed orders can be retried with Sync now.</p></div></div>
+      <div className="page-h"><div><h1>Order Channels</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Connect your store or marketplace once — new orders come into Orders → New automatically, ready to ship with our couriers.</p></div></div>
       {await (async () => {
         const conns = await db.select().from(schema.storeConnections).where(eq(schema.storeConnections.orgId, ctx.org.id));
         const ids = conns.map((c) => c.id);

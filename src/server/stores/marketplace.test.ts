@@ -65,3 +65,23 @@ describe("Marketplace order reports", () => {
     expect(r.orders[0].errors.join(" ")).toMatch(/phone/);
   });
 });
+
+describe("CS-Cart mapping", () => {
+  it("maps an open COD order with shipping address", async () => {
+    const { mapCsCartOrder } = await import("./mapping");
+    const m = mapCsCartOrder({
+      order_id: 105, status: "O", total: "750.00", s_firstname: "Test", s_lastname: "Buyer", s_address: "3 Synthetic Street", s_city: "Pune", s_state: "MH", s_country: "IN", s_zipcode: "411001", s_phone: "+91 98765 43210",
+      payment_method: { payment: "Cash on delivery" }, products: { "1": { product: "Sample bag", product_code: "BAG1", amount: "2", price: "375", weight: "0.4" } },
+    }, "wh1", def);
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.input).toMatchObject({ orderNumber: "CS-105", paymentType: "cod", codAmountRupees: 750 });
+    expect(m.input.consignee.state).toBe("Maharashtra");
+    expect(m.input.packages[0].weightKg).toBe(0.8);
+    expect(OrderInput.safeParse(m.input).success).toBe(true);
+  });
+  it("skips completed orders", async () => {
+    const { mapCsCartOrder } = await import("./mapping");
+    expect(mapCsCartOrder({ order_id: 1, status: "C", total: 1 }, "wh1", def)).toMatchObject({ ok: false, skip: true });
+  });
+});
