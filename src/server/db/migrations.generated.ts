@@ -1017,5 +1017,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1796800000000,
   "hash": "aed26aa251360146e5a294ad4ba15949f7d4435513b01e7dd775b4958ff82122"
+ },
+ {
+  "tag": "0059_franchise_tcs",
+  "sql": [
+   "-- Franchise billing model payouts, deducted like Amazon / Meesho deduct from their sellers (owner 2026-11-29):\n-- GST TCS (CGST Act s.52) 0.5% and income-tax TDS (s.194-O) 0.1% (5% without PAN) on the franchise's sales value\n-- collected through Vishwaship. supply_paise = the franchise's taxable sale on that shipment (its invoice value before GST).\nALTER TABLE \"franchise_commissions\" ADD COLUMN IF NOT EXISTS \"supply_paise\" bigint DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"franchise_payouts\" ADD COLUMN IF NOT EXISTS \"supply_paise\" bigint DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"franchise_payouts\" ADD COLUMN IF NOT EXISTS \"tds_194o_paise\" bigint DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"franchise_payouts\" ADD COLUMN IF NOT EXISTS \"tcs_paise\" bigint DEFAULT 0 NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796900000000,
+  "hash": "70c6f639d4eebc38da110f3a73818a7c75cd55e846ac6b1af8fbcc1ab588006a"
  }
 ];

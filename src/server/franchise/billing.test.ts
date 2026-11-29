@@ -106,3 +106,20 @@ describe("franchise payout under its own invoicing", () => {
     expect(by.s_sep).toBe(3_000); // before the switch: commission only (customer 50% − base 20% of ₹100)
   });
 });
+
+describe("statement deductions like Amazon / Meesho", () => {
+  it("GST TCS 0.5% + TDS 194-O on the franchise's sales (5% without PAN); TDS 194H only on commission", async () => {
+    expect(await commission.generatePayouts(ADMIN, "2026-10", new Date("2026-11-05T06:00:00Z"))).toBe(1);
+    const [p] = await db.select().from(schema.franchisePayouts).where(eq(schema.franchisePayouts.franchiseId, "fr_n"));
+    // lines: s_oct 3,540 + s_oct_rto 3,540 (franchise sales ₹150 each) and s_sep 3,000 commission
+    expect(p).toMatchObject({ grossPaise: 10_080, supplyPaise: 30_000, tcsPaise: 150, tds194oPaise: 1_500, tdsPaise: 60 + 1_500 });
+    expect(p.netPaise).toBe(10_080 - 1_560 - 150);
+    await commission.cancelPayout(ADMIN, p.id, "Redo with PAN");
+    await db.update(schema.franchises).set({ pan: "AAAPL1234C" }).where(eq(schema.franchises.id, "fr_n"));
+    expect(await commission.generatePayouts(ADMIN, "2026-10", new Date("2026-11-05T06:00:00Z"))).toBe(1);
+    const again = (await db.select().from(schema.franchisePayouts).where(eq(schema.franchisePayouts.franchiseId, "fr_n"))).find((x) => x.status === "draft")!;
+    expect(again).toMatchObject({ tds194oPaise: 30, tcsPaise: 150, tdsPaise: 90, netPaise: 10_080 - 90 - 150 });
+    await commission.adjustPayout(ADMIN, again.id, -10, "Branding kit");
+    expect((await db.select().from(schema.franchisePayouts).where(eq(schema.franchisePayouts.id, again.id)))[0].netPaise).toBe(10_080 - 90 - 150 - 1_000);
+  });
+});

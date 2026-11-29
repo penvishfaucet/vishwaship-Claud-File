@@ -64,9 +64,15 @@ export default async function AdminFranchises({ searchParams }: { searchParams: 
             {unpaid.length > 0 && <table className="tbl" style={{ marginTop: 10 }}><thead><tr><th>Unpaid, not in a statement</th><th>Shipments</th><th>Amount</th></tr></thead><tbody>{unpaid.map((u) => <tr key={u.franchiseId}><td className="small"><a href={`/admin/franchises/${u.franchiseId}/`}>{fname.get(u.franchiseId) ?? u.franchiseId}</a></td><td className="small">{u.n}</td><td className="small">{rupeesText(Number(u.sum))}</td></tr>)}</tbody></table>}
           </div>
           <form action={saveFranchisePayoutSettings} className="card" style={{ padding: 16, display: "grid", gap: 8 }}>
-            <h3 style={{ fontSize: 14, margin: 0 }}>TDS on commission</h3>
-            <div className="row" style={{ gap: 8 }}><input name="tdsPct" className="input" inputMode="decimal" defaultValue={cfg.tdsBps / 100} style={{ width: 90 }} aria-label="TDS percent" readOnly={!finance} /><span className="small">%</span>{finance && <button className="btn btn-sm btn-outline">Save</button>}</div>
-            <p className="tiny muted" style={{ margin: 0 }}>Deducted from each new statement. Confirm the rate with your CA (commission is usually under section 194H). Statements already prepared keep their rate.</p>
+            <h3 style={{ fontSize: 14, margin: 0 }}>Deductions from statements</h3>
+            <div className="row wrap" style={{ gap: 10 }}>
+              <div className="field"><label htmlFor="t1">TDS on commission (194H) %</label><input id="t1" name="tdsPct" className="input" inputMode="decimal" defaultValue={cfg.tdsBps / 100} style={{ width: 90 }} readOnly={!finance} /></div>
+              <div className="field"><label htmlFor="t2">GST TCS (s.52) %</label><input id="t2" name="tcsPct" className="input" inputMode="decimal" defaultValue={cfg.tcsBps / 100} style={{ width: 90 }} readOnly={!finance} /></div>
+              <div className="field"><label htmlFor="t3">TDS 194-O %</label><input id="t3" name="tds194oPct" className="input" inputMode="decimal" defaultValue={cfg.tds194oBps / 100} style={{ width: 90 }} readOnly={!finance} /></div>
+              <div className="field"><label htmlFor="t4">194-O without PAN %</label><input id="t4" name="noPanPct" className="input" inputMode="decimal" defaultValue={cfg.noPanBps / 100} style={{ width: 90 }} readOnly={!finance} /></div>
+            </div>
+            {finance && <div><button className="btn btn-sm btn-outline">Save</button></div>}
+            <p className="tiny muted" style={{ margin: 0 }}>Commission (Vishwaship invoices the customers): TDS 194H on the commission. Franchise billing model (the franchise invoices its customers): like Amazon / Meesho — GST TCS 0.5% and TDS 194-O 0.1% on the franchise&apos;s sales value (5% if no PAN). Vishwaship deposits them and files GSTR-8 / TDS returns; the franchise claims them back. Statements already prepared keep their figures.</p>
           </form>
         </div>
         <form className="row wrap mb12" style={{ gap: 8 }} method="get" action="/admin/franchises/"><input type="hidden" name="tab" value="payouts" />
@@ -75,13 +81,13 @@ export default async function AdminFranchises({ searchParams }: { searchParams: 
         </form>
         {list.length === 0 ? <div className="card empty"><p className="muted">No statements yet.</p></div> : (
           <div className="card p0 tbl-wrap"><table className="tbl">
-            <thead><tr><th>Statement</th><th>Franchise</th><th>Shipments</th><th>Commission</th><th>TDS</th><th>Adjustment</th><th>Net</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>Statement</th><th>Franchise</th><th>Shipments</th><th>Commission</th><th>TDS / TCS</th><th>Adjustment</th><th>Net</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>{list.map(({ p, code, name, last4, ifsc }) => (
               <tr key={p.id}>
                 <td className="small mono">{p.statementNumber}<div className="tiny muted">{periodLabel(p.period)}</div></td>
                 <td className="small"><a href={`/admin/franchises/${p.franchiseId}/`}>{name}</a><div className="tiny muted">{code} · {last4 ? `••${last4} ${ifsc}` : "no bank details"}</div></td>
                 <td className="small">{p.shipments}</td><td className="small">{rupeesText(p.grossPaise)}</td>
-                <td className="small">{rupeesText(p.tdsPaise)}<div className="tiny muted">{pctText(p.tdsBps)}</div></td>
+                <td className="small">{rupeesText(p.tdsPaise + p.tcsPaise)}<div className="tiny muted">{p.supplyPaise > 0 ? `TDS 194-O ${rupeesText(p.tds194oPaise)} · TCS ${rupeesText(p.tcsPaise)} on sales ${rupeesText(p.supplyPaise)}${p.tdsPaise - p.tds194oPaise > 0 ? ` · 194H ${rupeesText(p.tdsPaise - p.tds194oPaise)}` : ""}` : pctText(p.tdsBps)}</div></td>
                 <td className="small">{p.adjustmentPaise ? rupeesText(p.adjustmentPaise) : "—"}{p.adjustmentNote && <div className="tiny muted">{p.adjustmentNote}</div>}</td>
                 <td className="small"><b>{rupeesText(p.netPaise)}</b></td>
                 <td><span className={`chip ${STATUS[p.status]}`}>{p.status}</span>{p.status === "paid" && <div className="tiny muted">UTR {p.utr}</div>}{p.status === "cancelled" && p.note && <div className="tiny muted">{p.note}</div>}</td>

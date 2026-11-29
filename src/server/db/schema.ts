@@ -2000,6 +2000,8 @@ export const franchiseCommissions = pgTable("franchise_commissions", {
   shipmentId: text("shipment_id").notNull(),
   /** markup (customer % − base %) | incentive (fixed per shipment from Vishwaship). One line of each kind per shipment. */
   kind: text("kind").notNull().default("markup"),
+  /** Franchise billing model only: the franchise's taxable sale on this shipment (base for GST TCS and TDS 194-O). */
+  supplyPaise: paise("supply_paise").notNull().default(0),
   /** Courier cost the markup applies to (pre-tax), from the booking quote. */
   eligiblePaise: paise("eligible_paise").notNull(),
   customerBps: integer("customer_bps").notNull(),
@@ -2025,6 +2027,10 @@ export const franchisePayouts = pgTable("franchise_payouts", {
   grossPaise: paise("gross_paise").notNull(),
   /** Part of gross that is incentive (the rest is markup commission). */
   incentivePaise: paise("incentive_paise").notNull().default(0),
+  /** Franchise billing model: its sales value in this statement, and the deductions on it (like Amazon / Meesho). tds_paise includes tds_194o_paise. */
+  supplyPaise: paise("supply_paise").notNull().default(0),
+  tds194oPaise: paise("tds_194o_paise").notNull().default(0),
+  tcsPaise: paise("tcs_paise").notNull().default(0),
   tdsBps: integer("tds_bps").notNull(),
   tdsPaise: paise("tds_paise").notNull(),
   adjustmentPaise: paise("adjustment_paise").notNull().default(0),

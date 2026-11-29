@@ -155,7 +155,7 @@ export async function voidFranchiseCommission(fd: FormData) {
 }
 
 export async function saveFranchisePayoutSettings(fd: FormData) {
-  await run("finance.adjust", PAYOUTS, "Payout settings saved", (actor) => savePayoutConfig(actor, Number(str(fd, "tdsPct"))));
+  await run("finance.adjust", PAYOUTS, "Payout settings saved", (actor) => savePayoutConfig(actor, Number(str(fd, "tdsPct")), { tcsPct: Number(str(fd, "tcsPct")), tds194oPct: Number(str(fd, "tds194oPct")), noPanPct: Number(str(fd, "noPanPct")) }));
 }
 
 export async function generateFranchisePayouts(fd: FormData) {

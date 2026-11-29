@@ -185,15 +185,16 @@ export async function accrueCommissions(franchiseId?: string) {
     if (!franchiseBilled && r.status !== "delivered") continue;
     // the franchise billed its customer (its own sale, delivered or returned): its margin + the GST on it, which it pays
     // itself; a price below its buy rate gives a negative line that is taken back in the statement
-    let amount = commissionFor(eligible, customerBps, r.baseBps!);
+    let amount = commissionFor(eligible, customerBps, r.baseBps!), supply = 0;
     if (franchiseBilled) {
-      const margin = splitShipment(q as never, { costPaise: 0, carrierChargePaise: null }, r.baseBps).franchiseMarginPaise;
-      amount = margin + pctOf(margin, gstBps);
+      const sp = splitShipment(q as never, { costPaise: 0, carrierChargePaise: null }, r.baseBps);
+      amount = sp.franchiseMarginPaise + pctOf(sp.franchiseMarginPaise, gstBps);
+      supply = sp.revenuePaise;
     }
     const at = r.deliveredAt ?? r.lastEventAt!;
     const res = await db.insert(schema.franchiseCommissions).values({
       id: newId("frc"), franchiseId: r.franchiseId, orgId: r.orgId, shipmentId: r.shipmentId, eligiblePaise: eligible, customerBps, baseBps: r.baseBps!,
-      amountPaise: amount, deliveredAt: at, period: periodOf(at),
+      amountPaise: amount, supplyPaise: supply, deliveredAt: at, period: periodOf(at),
     }).onConflictDoNothing().returning({ id: schema.franchiseCommissions.id });
     n += res.length;
   }
@@ -269,16 +270,26 @@ export async function commissionByPeriod(franchiseId: string) {
 }
 
 // ---------------- payouts ----------------
-export type PayoutConfig = { tdsBps: number };
-export const PAYOUT_DEFAULTS: PayoutConfig = { tdsBps: 200 };
+/**
+ * Deductions from franchise statements.
+ *  - tdsBps: TDS on commission and incentive (Vishwaship invoices the customers; s.194H, 2%).
+ *  - Franchise billing model (the franchise invoices its customers through Vishwaship, like a marketplace seller):
+ *    GST TCS u/s 52 (tcsBps, 0.5% since 10 Jul 2024) and TDS u/s 194-O (tds194oBps, 0.1% since 1 Oct 2024; noPanBps 5%
+ *    without PAN, s.206AA) on the franchise's sales value — the same deductions Amazon and Meesho make from sellers.
+ */
+export type PayoutConfig = { tdsBps: number; tcsBps: number; tds194oBps: number; noPanBps: number };
+export const PAYOUT_DEFAULTS: PayoutConfig = { tdsBps: 200, tcsBps: 50, tds194oBps: 10, noPanBps: 500 };
 export async function payoutConfig(): Promise<PayoutConfig & { version: number }> {
   const s = await getSetting<Partial<PayoutConfig>>("franchise_payout", PAYOUT_DEFAULTS);
   return { ...PAYOUT_DEFAULTS, ...s.value, version: s.version };
 }
-export async function savePayoutConfig(actor: string, tdsPct: number) {
-  if (!Number.isFinite(tdsPct) || tdsPct < 0 || tdsPct > 30) throw new FranchiseError("TDS must be between 0% and 30%");
+export async function savePayoutConfig(actor: string, tdsPct: number, more: { tcsPct?: number; tds194oPct?: number; noPanPct?: number } = {}) {
+  const ok = (v: number | undefined, max: number) => v === undefined || (Number.isFinite(v) && v >= 0 && v <= max);
+  if (!ok(tdsPct, 30)) throw new FranchiseError("TDS must be between 0% and 30%");
+  if (!ok(more.tcsPct, 5) || !ok(more.tds194oPct, 5) || !ok(more.noPanPct, 30)) throw new FranchiseError("TCS / TDS 194-O rate looks wrong");
   const db = await getDb();
-  const value = { tdsBps: pctToBps(tdsPct) };
+  const cur = await payoutConfig();
+  const value = { tdsBps: pctToBps(tdsPct), tcsBps: more.tcsPct === undefined ? cur.tcsBps : pctToBps(more.tcsPct), tds194oBps: more.tds194oPct === undefined ? cur.tds194oBps : pctToBps(more.tds194oPct), noPanBps: more.noPanPct === undefined ? cur.noPanBps : pctToBps(more.noPanPct) };
   const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "franchise_payout"));
   if (row) await db.update(schema.pricingSettings).set({ value, version: row.version + 1, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, "franchise_payout"));
   else await db.insert(schema.pricingSettings).values({ key: "franchise_payout", value });
@@ -318,10 +329,18 @@ export async function generatePayouts(actor: string, period: string, now = new D
         });
         const lines = await tx.update(schema.franchiseCommissions).set({ status: "in_payout", payoutId: id })
           .where(and(eq(schema.franchiseCommissions.franchiseId, d.franchiseId), eq(schema.franchiseCommissions.status, "earned"), lte(schema.franchiseCommissions.period, period)))
-          .returning({ amount: schema.franchiseCommissions.amountPaise, kind: schema.franchiseCommissions.kind, shipmentId: schema.franchiseCommissions.shipmentId });
-        const g = lines.reduce((s, l) => s + l.amount, 0), t = pctOf(g, cfg.tdsBps);
+          .returning({ amount: schema.franchiseCommissions.amountPaise, kind: schema.franchiseCommissions.kind, shipmentId: schema.franchiseCommissions.shipmentId, supply: schema.franchiseCommissions.supplyPaise });
+        const g = lines.reduce((s, l) => s + l.amount, 0);
         const inc = lines.filter((l) => l.kind === "incentive").reduce((s, l) => s + l.amount, 0);
-        await tx.update(schema.franchisePayouts).set({ shipments: new Set(lines.map((l) => l.shipmentId)).size, grossPaise: g, incentivePaise: inc, tdsPaise: t, netPaise: g - t }).where(eq(schema.franchisePayouts.id, id));
+        // commission / incentive (Vishwaship-billed lines, incentives): TDS 194H on the amount
+        const commissionPart = lines.filter((l) => l.supply === 0).reduce((s, l) => s + l.amount, 0);
+        // the franchise's own sales through Vishwaship: GST TCS + TDS 194-O on the sales value (5% without PAN)
+        const supply = lines.reduce((s, l) => s + l.supply, 0);
+        const fr = await tx.select({ pan: schema.franchises.pan }).from(schema.franchises).where(eq(schema.franchises.id, d.franchiseId));
+        const panOk = /^[A-Z]{5}\d{4}[A-Z]$/.test((fr[0]?.pan ?? "").trim().toUpperCase());
+        const t194o = pctOf(supply, panOk ? cfg.tds194oBps : cfg.noPanBps), tcs = pctOf(supply, cfg.tcsBps);
+        const t = Math.max(0, pctOf(commissionPart, cfg.tdsBps)) + t194o;
+        await tx.update(schema.franchisePayouts).set({ shipments: new Set(lines.map((l) => l.shipmentId)).size, grossPaise: g, incentivePaise: inc, supplyPaise: supply, tds194oPaise: t194o, tcsPaise: tcs, tdsPaise: t, netPaise: g - t - tcs }).where(eq(schema.franchisePayouts.id, id));
       });
       made.push(id);
       await audit({ actorUserId: actor, actorKind: "staff", action: "franchise.payout_created", targetType: "franchise", targetId: d.franchiseId, details: { period, grossPaise: gross, tdsPaise: tds } });
@@ -346,7 +365,7 @@ export async function adjustPayout(actor: string, id: string, adjustmentRupees: 
   if (!Number.isFinite(adjustmentRupees) || Math.abs(adjustmentRupees) > 10_000_000) throw new FranchiseError("Enter the adjustment in rupees (minus for a deduction)");
   const adj = Math.round(adjustmentRupees * 100);
   if (adj !== 0 && note.trim().length < 5) throw new FranchiseError("Write what the adjustment is for");
-  const net = p.grossPaise - p.tdsPaise + adj;
+  const net = p.grossPaise - p.tdsPaise - p.tcsPaise + adj;
   if (net < 0) throw new FranchiseError("The statement cannot go below zero");
   const db = await getDb();
   await db.update(schema.franchisePayouts).set({ adjustmentPaise: adj, adjustmentNote: adj ? note.trim().slice(0, 300) : null, netPaise: net, updatedAt: new Date() }).where(eq(schema.franchisePayouts.id, id));

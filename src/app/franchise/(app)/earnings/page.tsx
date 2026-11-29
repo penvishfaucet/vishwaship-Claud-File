@@ -31,7 +31,7 @@ export default async function FranchiseEarnings() {
             <tbody>{payouts.map(({ p }) => (
               <tr key={p.id}>
                 <td className="small">{periodLabel(p.period)}</td><td className="small mono">{p.statementNumber}</td><td className="small">{p.shipments}</td>
-                <td className="small">{rupeesText(p.grossPaise)}{p.incentivePaise > 0 && <div className="tiny muted">incl. {rupeesText(p.incentivePaise)} incentive</div>}</td><td className="small">−{rupeesText(p.tdsPaise)} <span className="tiny muted">({pctText(p.tdsBps)})</span></td>
+                <td className="small">{rupeesText(p.grossPaise)}{p.incentivePaise > 0 && <div className="tiny muted">incl. {rupeesText(p.incentivePaise)} incentive</div>}</td><td className="small">−{rupeesText(p.tdsPaise + p.tcsPaise)}{p.supplyPaise > 0 ? <div className="tiny muted">TDS 194-O {rupeesText(p.tds194oPaise)} + GST TCS {rupeesText(p.tcsPaise)} on your sales {rupeesText(p.supplyPaise)} — claim both back in your returns</div> : <span className="tiny muted"> ({pctText(p.tdsBps)})</span>}</td>
                 <td className="small">{p.adjustmentPaise ? <>{p.adjustmentPaise > 0 ? "+" : "−"}{rupeesText(Math.abs(p.adjustmentPaise))}<div className="tiny muted">{p.adjustmentNote}</div></> : "—"}</td>
                 <td className="small"><b>{rupeesText(p.netPaise)}</b></td>
                 <td className="small">{PAYOUT[p.status]}{p.status === "paid" && <div className="tiny muted">{day(p.paidOn)} · UTR {p.utr}</div>}</td>
