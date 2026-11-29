@@ -227,7 +227,20 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
 
 export function CartView({ store, base, checkout, data }: { store: string; base: string; checkout: { codEnabled: boolean; shippingFeePaise: number; freeShippingAbovePaise: number; ready: boolean; demo: boolean }; data?: RecData }) {
   const state = useCartState(store);
-  if (state === null) return <p className="sf-note" role="status">Loading your cart…</p>;
+  // a WhatsApp reminder link (?r=…) puts the buyer's saved cart back, priced today, then the link is tidied away
+  const [restoring, setRestoring] = useState(false);
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("r");
+    if (!r) return;
+    setRestoring(true);
+    fetch(`/api/store/${store}/cart/?r=${encodeURIComponent(r)}`).then((x) => x.json()).then((j) => {
+      if (Array.isArray(j.lines) && j.lines.length) writeCart(store, j.lines);
+    }).catch(() => null).finally(() => {
+      setRestoring(false);
+      const u = new URL(window.location.href); u.searchParams.delete("r"); window.history.replaceState(null, "", u.toString());
+    });
+  }, [store]);
+  if (state === null || restoring) return <p className="sf-note" role="status">Loading your cart…</p>;
   const lines = state;
   const set = (id: string, qty: number) => writeCart(store, readCart(store).flatMap((l) => (l.id !== id ? [l] : qty > 0 ? [{ ...l, qty: Math.min(MAX_QTY, qty) }] : [])));
   if (!lines.length) {

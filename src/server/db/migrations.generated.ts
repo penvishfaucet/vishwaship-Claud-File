@@ -884,5 +884,40 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1795800000000,
   "hash": "26e7db5396beb1853ab150ae666b145d5377c8f89cb48ff477d66fcb55f3ab6a"
+ },
+ {
+  "tag": "0049_signup_details",
+  "sql": [
+   "-- Sign-up details (owner 2026-11-28): every new account gives mobile, name, business name and parcels per day,\n-- so the team can call back. Google / mobile-OTP sign-ups fill the same on /welcome/ before using the portal.\nALTER TABLE \"orgs\" ADD COLUMN IF NOT EXISTS \"daily_parcels\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1795900000000,
+  "hash": "3594ef340a0404767f5f3e439d031840b6b40d7ffc71747ede4f97e339d6b566"
+ },
+ {
+  "tag": "0050_crm_whatsapp",
+  "sql": [
+   "-- CRM WhatsApp (owner 2026-11-28): the business number on Meta's Cloud API sends the intro (photo / video) to leads from\n-- Admin → CRM Leads and every reply lands on the lead. Call outcomes are kept per call.\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"last_wa_in_at\" timestamp with time zone;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"last_wa_out_at\" timestamp with time zone;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"wa_unread\" integer DEFAULT 0 NOT NULL;",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"last_call_outcome\" text;",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_activities_wa_msg\" ON \"crm_activities\" ((meta->>'waMsgId'));\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796000000000,
+  "hash": "a44609b9df3e432d5d55df27fa318317976acbebf597672bd725fc6b23104297"
+ },
+ {
+  "tag": "0051_store_carts",
+  "sql": [
+   "-- Abandoned cart recovery (owner 2026-11-29): an Online Store buyer who ticked \"WhatsApp updates & offers\" at checkout\n-- has their cart kept on the server, so a reminder can bring them back. One row per store and mobile; the WhatsApp\n-- consent (and a later STOP) lives here too, so marketing messages only ever go to buyers who said yes.\nCREATE TABLE IF NOT EXISTS \"store_carts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"store_id\" text NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"mobile\" text NOT NULL,\n\t\"name\" text DEFAULT '' NOT NULL,\n\t\"lines\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"value_paise\" bigint DEFAULT 0 NOT NULL,\n\t\"wa_opt_in\" boolean DEFAULT false NOT NULL,\n\t\"opt_in_at\" timestamp with time zone,\n\t\"wa_opt_out_at\" timestamp with time zone,\n\t\"token\" text NOT NULL,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"reminders_sent\" integer DEFAULT 0 NOT NULL,\n\t\"last_reminder_at\" timestamp with time zone,\n\t\"ordered_at\" timestamp with time zone,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"store_carts_store_mobile\" ON \"store_carts\" USING btree (\"store_id\",\"mobile\");",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"store_carts_token\" ON \"store_carts\" USING btree (\"token\");",
+   "\nCREATE INDEX IF NOT EXISTS \"store_carts_due\" ON \"store_carts\" USING btree (\"status\",\"updated_at\");",
+   "\nCREATE INDEX IF NOT EXISTS \"store_carts_mobile\" ON \"store_carts\" USING btree (\"mobile\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1796100000000,
+  "hash": "3481755bf73501492ef323c16de0cc4d4aec310accb19cd14c043f0188ee2d50"
  }
 ];

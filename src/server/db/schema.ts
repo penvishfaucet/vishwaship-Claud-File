@@ -1803,6 +1803,33 @@ export const storeSaleEvents = pgTable("store_sale_events", {
 }, (t) => [index("store_sale_events_store").on(t.storeId, t.endsAt)]);
 
 /** Buyer product reviews. Published at once; the merchant can hide or delete. */
+/**
+ * Online Store carts kept on the server for abandoned-cart recovery (migration 0051). Only for buyers who ticked
+ * "WhatsApp updates & offers" at checkout; one row per store and mobile. status: open | ordered | empty.
+ * wa_opt_in / wa_opt_out_at is the buyer's WhatsApp marketing consent for this store (STOP sets the opt-out).
+ */
+export const storeCarts = pgTable("store_carts", {
+  id: id(),
+  storeId: text("store_id").notNull(),
+  orgId: text("org_id").notNull(),
+  mobile: text("mobile").notNull(),
+  name: text("name").notNull().default(""),
+  /** [{productId, variantId, qty}] */
+  lines: jsonb("lines").notNull().default([]),
+  valuePaise: paise("value_paise").notNull().default(0),
+  waOptIn: boolean("wa_opt_in").notNull().default(false),
+  optInAt: ts("opt_in_at"),
+  waOptOutAt: ts("wa_opt_out_at"),
+  /** Random token in the recovery link (restores the cart). */
+  token: text("token").notNull(),
+  status: text("status").notNull().default("open"),
+  remindersSent: integer("reminders_sent").notNull().default(0),
+  lastReminderAt: ts("last_reminder_at"),
+  orderedAt: ts("ordered_at"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("store_carts_store_mobile").on(t.storeId, t.mobile), uniqueIndex("store_carts_token").on(t.token), index("store_carts_due").on(t.status, t.updatedAt), index("store_carts_mobile").on(t.mobile)]);
+
 export const storeReviews = pgTable("store_reviews", {
   id: id(),
   storeId: text("store_id").notNull().references(() => stores.id),

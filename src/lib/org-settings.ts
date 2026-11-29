@@ -47,6 +47,13 @@ export const ORG_SETTING_SCHEMAS = {
     googleReviewUrl: z.string().trim().max(500).regex(/^$|^https:\/\/\S+$/, "Paste the full https:// link of your Google review page").default(""),
     delayDays: z.number().int().min(1).max(10).default(2),
   }),
+  /** Online Store abandoned-cart WhatsApp: the offer in the reminder and when it goes. */
+  cart_recovery: z.object({
+    coupon: z.string().trim().toUpperCase().max(30).regex(/^[A-Z0-9_-]*$/, "Coupon codes use letters and numbers only").default(""),
+    offerText: z.string().trim().max(120).default(""),
+    firstAfterMinutes: z.number().int().min(30).max(360).default(60),
+    secondReminder: z.boolean().default(true),
+  }),
 } as const;
 export type OrgSettingKey = keyof typeof ORG_SETTING_SCHEMAS;
 export type OrgSettingValue<K extends OrgSettingKey> = z.output<(typeof ORG_SETTING_SCHEMAS)[K]>;

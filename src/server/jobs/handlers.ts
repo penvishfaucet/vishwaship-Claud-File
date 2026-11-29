@@ -8,7 +8,7 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { decrypt, hmacSha256Hex } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
-import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendShipmentEvent, sweepNoResponse } from "@/server/whatsapp/service";
+import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendCartRecovery, sendShipmentEvent, sweepNoResponse } from "@/server/whatsapp/service";
 import type { JourneyEvent } from "@/lib/journey-templates";
 import { type JobResult, enqueue, registerHandler } from "./runner";
 
@@ -153,6 +153,14 @@ registerHandler("whatsapp.event", async (p, attempt): Promise<JobResult> => {
   }
   return { done: true };
 });
+
+/** cart.recover — abandoned cart WhatsApp reminder n for one buyer. */
+registerHandler("cart.recover", async (p, attempt): Promise<JobResult> => {
+  const { cartId, n } = p as { cartId: string; n: number };
+  const r = await sendCartRecovery(cartId, n);
+  if (r.retryable && attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
+  return { done: true };
+});
 registerHandler("cod.cancel", async (p, attempt): Promise<JobResult> => {
   const { confirmationId, shipmentId } = p as { confirmationId: string; shipmentId: string };
   return runCarrierCancellation(confirmationId, shipmentId, attempt);
@@ -218,6 +226,8 @@ export async function scheduleSweeps() {
   // CRM Leads: a lead whose mobile has signed up as a customer becomes "Signed up"
   if (minute % 5 === 0) { try { const { sweepSignedUp } = await import("@/server/crm/leads"); await sweepSignedUp(); } catch (e) { console.error("[crm]", (e as Error).message); } }
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
+  // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
+  if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
   // online store: expire unpaid checkouts (after re-checking Razorpay) and mirror cancelled shipping orders
   try { const { sweepStoreOrders } = await import("@/server/store/checkout"); await sweepStoreOrders(); }
   catch (e) { console.error("[store]", (e as Error).message); }

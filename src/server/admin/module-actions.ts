@@ -86,7 +86,7 @@ export async function saveTemplateMapping(fd: FormData) {
   const s = await requireStaff("notifications.write");
   const event = str(fd, "event");
   const { JOURNEY_EVENTS } = await import("@/lib/journey-templates");
-  if (![...["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched"], ...JOURNEY_EVENTS].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
+  if (![...["out_for_delivery", "cod_confirmation", "ndr_confirmation", "store_order_accepted", "store_order_cancelled", "store_order_dispatched", "cart_recovery"], ...JOURNEY_EVENTS].includes(event)) redirect("/admin/whatsapp/?err=Unknown+event");
   const providerTemplateName = str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").slice(0, 80) || null;
   const approvalState = ["draft", "submitted", "approved", "rejected"].includes(str(fd, "approval")) ? str(fd, "approval") : "draft";
   const language = ["en", "hi"].includes(str(fd, "language")) ? str(fd, "language") : "en";
@@ -102,6 +102,10 @@ export async function saveTemplateMapping(fd: FormData) {
 /** Ready-made templates: COD confirmation and failed delivery (NDR) with quick-reply buttons; buyer-journey updates without. */
 async function readyMade(event: string) {
   const { JOURNEY_EVENTS, JOURNEY_TEMPLATE, JOURNEY_LABEL, JOURNEY_SAMPLE } = await import("@/lib/journey-templates");
+  if (event === "cart_recovery") {
+    const { CART_TEMPLATE, CART_SAMPLE } = await import("@/lib/cart-template");
+    return { label: "Abandoned cart", prefix: "vs_cart_recovery", text: CART_TEMPLATE, buttons: [] as string[], sample: CART_SAMPLE, category: "MARKETING" as const };
+  }
   if ((JOURNEY_EVENTS as readonly string[]).includes(event)) {
     const e = event as (typeof JOURNEY_EVENTS)[number];
     return { label: JOURNEY_LABEL[e], prefix: `vs_${e}`, text: JOURNEY_TEMPLATE[e], buttons: [] as string[], sample: JOURNEY_SAMPLE };
@@ -113,7 +117,7 @@ async function readyMade(event: string) {
   const { COD_TEMPLATE, COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
   return { label: "COD", prefix: "vs_cod_confirm", text: COD_TEMPLATE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel], sample: COD_SAMPLE as Record<string, string> };
 }
-const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
+const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "cart_recovery", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
 const readyEvent = (fd: FormData) => (READY_EVENTS.includes(str(fd, "event")) ? str(fd, "event") : "cod_confirmation");
 
 /** COD confirmation / NDR: put the ready-made template text (English or Hindi) into the mapping, as a draft. */
@@ -147,7 +151,7 @@ export async function metaCodTemplate(fd: FormData) {
   if (!row?.providerTemplateName || !row.body) redirect(`/admin/whatsapp/?err=${encodeURIComponent(`Fill in the ${rm.label} template first`)}`);
   const ctx = await providerContext(acct!);
   const check = str(fd, "op") === "check";
-  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons });
+  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY" });
   const st = (r as { status?: string }).status?.toUpperCase();
   const approvalState = st === "APPROVED" ? "approved" : st === "REJECTED" ? "rejected" : r.ok ? "submitted" : row!.approvalState;
   await db.update(schema.notificationTemplates).set({ approvalState, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));

@@ -16,13 +16,14 @@ import { aisensySendTemplate, parseAisensyWebhook } from "./aisensy";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { roughDelivery } from "@/lib/cod-template";
 import { ndrDecisionFromReply } from "@/lib/ndr-template";
+import { isStopReply } from "@/lib/cart-template";
 import { JOURNEY_EVENTS, JOURNEY_LABEL, type JourneyEvent, STORE_SKIPS } from "@/lib/journey-templates";
 import { orgSetting } from "@/server/couriers";
 import { orgInFreeTrial } from "@/server/free-trial";
 
-export type WaEvent = "out_for_delivery" | "cod_confirmation" | "ndr_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched" | JourneyEvent;
+export type WaEvent = "out_for_delivery" | "cod_confirmation" | "ndr_confirmation" | "store_order_accepted" | "store_order_cancelled" | "store_order_dispatched" | JourneyEvent | "cart_recovery";
 export const WA_EVENT_LABEL: Record<WaEvent, string> = {
-  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation", ndr_confirmation: "Failed delivery (NDR)", ...JOURNEY_LABEL,
+  out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation", ndr_confirmation: "Failed delivery (NDR)", ...JOURNEY_LABEL, cart_recovery: "Abandoned cart recovery",
   store_order_accepted: "Online Store: order confirmed", store_order_cancelled: "Online Store: order cancelled", store_order_dispatched: "Online Store: order dispatched",
 };
 /** Online Store buyer updates: on unless the merchant switched the event off (no toggle row = on). */
@@ -89,10 +90,14 @@ export async function ndrWhatsappOn(orgId: string): Promise<boolean> {
   return !!(await whatsappAccount());
 }
 
+/** Default credits per WhatsApp marketing message (₹1 at 25 paise a credit; Meta charges about ₹0.80). */
+export const MARKETING_CREDITS = 4;
 /** Credits one message of this event costs (before free-trial / own-account exemptions). */
 export async function creditCost(event: WaEvent) {
   if (event === "cod_confirmation") return (await codSettings()).credits;
   const c = await getSetting("notification_credit_cost", { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 1 });
+  // Marketing messages (abandoned cart, offers) cost Meta about 7× a utility message: 4 credits by default (Admin can change it)
+  if (event === "cart_recovery") return Number((c.value as { whatsapp_marketing?: number }).whatsapp_marketing ?? MARKETING_CREDITS);
   return c.value.whatsapp ?? 1;
 }
 
@@ -157,7 +162,7 @@ export async function sendEvent(a: {
   if (!freeTrial && !(await eventIncluded(a.orgId, `whatsapp:${a.event}`))) return finish("skipped", { error: "Not included in the customer's plan" });
   const [toggle] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, a.event)));
   // buyer-journey messages are opt-in per event (Notifications → WhatsApp), like Out for Delivery
-  const journey = (JOURNEY_EVENTS as readonly string[]).includes(a.event);
+  const journey = (JOURNEY_EVENTS as readonly string[]).includes(a.event) || a.event === "cart_recovery";
   const onByDefault = storeEvent || a.event === "cod_confirmation" || a.event === "ndr_confirmation";
   if (onByDefault ? toggle && !toggle.enabled : !toggle?.enabled) return finish("skipped", { error: "Turned off by the customer" });
   if (a.event === "out_for_delivery" || storeEvent || journey) {
@@ -492,6 +497,11 @@ async function handleInbound(provider: string, p: InboundWa, key: string): Promi
     return done("ok:status");
   }
   if (!p.isReply) return done("ignored:event");
+  // STOP / unsubscribe: no marketing WhatsApp (cart reminders, offers) to this number from any store again
+  if (isStopReply(p.replyText)) {
+    const n = await (await import("@/server/store/carts")).optOutMobile(p.waId);
+    return done(`ok:opt_out:${n}`);
+  }
   // a reply to an NDR message: the replied-to message names the case (wa:ndr:<caseId>)
   const ndrCaseId = await matchNdrCase(p.replyContextId);
   if (ndrCaseId) {
@@ -644,4 +654,25 @@ export async function queueShipmentEvent(event: JourneyEvent, shipmentId: string
     return enqueue("whatsapp.event", { event, shipmentId }, { dedupeKey: `wa.event:${event}:${shipmentId}`, runAt: new Date(ist.getTime() - 5.5 * 3600_000) });
   }
   return enqueue("whatsapp.event", { event, shipmentId }, { dedupeKey: `wa.event:${event}:${shipmentId}` });
+}
+
+/** Abandoned cart reminder n (job cart.recover): the buyer's own cart, the store's link to put it back, the client's offer. */
+export async function sendCartRecovery(cartId: string, n: number): Promise<SendOutcome> {
+  const db = await getDb();
+  const [c] = await db.select().from(schema.storeCarts).where(eq(schema.storeCarts.id, cartId));
+  if (!c || c.status !== "open" || !c.waOptIn || c.waOptOutAt) return { status: "skipped", reason: "Cart ordered, emptied or opted out" };
+  const [st] = await db.select({ slug: schema.stores.slug, name: schema.stores.name }).from(schema.stores).where(eq(schema.stores.id, c.storeId));
+  if (!st) return { status: "skipped", reason: "Store not found" };
+  const { cartRecoverySettings, itemSummary } = await import("@/server/store/carts");
+  const { offerLine } = await import("@/lib/cart-template");
+  const cfg = await cartRecoverySettings(c.orgId);
+  const lines = (c.lines ?? []) as Array<{ productId: string }>;
+  const prods = lines.length ? await db.select({ id: schema.storeProducts.id, title: schema.storeProducts.title }).from(schema.storeProducts).where(inArray(schema.storeProducts.id, lines.map((l) => l.productId))) : [];
+  const titles = lines.map((l) => prods.find((p) => p.id === l.productId)?.title).filter((x): x is string => !!x);
+  const msgCfg = ORG_SETTING_SCHEMAS.cod_message.parse((await orgSetting(c.orgId, "cod_message")) ?? {});
+  return sendEvent({
+    event: "cart_recovery", orgId: c.orgId, orderId: null, dedupeKey: `wa:cart:${c.id}:${n}:${c.updatedAt.getTime()}`,
+    recipient: { name: c.name || "there", mobile: c.mobile, orderNumber: "" },
+    params: { item_name: itemSummary(titles), merchant_name: st.name.slice(0, 60), offer_line: offerLine(cfg, msgCfg.language), cart_link: `${appUrl()}/s/${st.slug}/cart/?r=${c.token}` },
+  });
 }

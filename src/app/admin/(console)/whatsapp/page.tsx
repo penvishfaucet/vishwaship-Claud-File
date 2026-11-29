@@ -5,6 +5,7 @@ import { metaCodTemplate, retryWhatsapp, saveCodSettings, saveTemplateMapping, f
 import { COD_BUTTONS, COD_TEMPLATE, numbered } from "@/lib/cod-template";
 import { NDR_BUTTONS, NDR_TEMPLATE } from "@/lib/ndr-template";
 import { JOURNEY_EVENTS, JOURNEY_LABEL, JOURNEY_TEMPLATE } from "@/lib/journey-templates";
+import { CART_TEMPLATE } from "@/lib/cart-template";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -134,9 +135,9 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
           <div className="note small" style={{ whiteSpace: "normal" }} id="journey">
             <b>Ready-made buyer updates</b> — one WhatsApp per shipment step and a review request after delivery (category Utility, no buttons). Clients switch each one on in Notifications → WhatsApp; each message costs 1 credit.
             <div className="tbl-wrap mt8"><table className="tbl"><thead><tr><th>Message</th><th>Template</th><th>Status</th>{write && <th>Actions</th>}</tr></thead>
-              <tbody>{JOURNEY_EVENTS.map((ev) => { const t = templates.find((x) => x.event === ev); return (
+              <tbody>{[...JOURNEY_EVENTS, "cart_recovery" as const].map((ev) => { const t = templates.find((x) => x.event === ev); return (
                 <tr key={ev}>
-                  <td className="small"><b>{JOURNEY_LABEL[ev]}</b><details><summary className="tiny link">Text</summary><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{JOURNEY_TEMPLATE[ev][t?.language === "hi" ? "hi" : "en"]}</pre></details></td>
+                  <td className="small"><b>{ev === "cart_recovery" ? "Abandoned cart (Online Store, Marketing)" : JOURNEY_LABEL[ev]}</b><details><summary className="tiny link">Text</summary><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{(ev === "cart_recovery" ? CART_TEMPLATE : JOURNEY_TEMPLATE[ev])[t?.language === "hi" ? "hi" : "en"]}</pre></details></td>
                   <td className="small mono">{t?.providerTemplateName ?? "—"}{t && <span className="tiny muted"> · {t.language}</span>}</td>
                   <td><span className={`chip ${t?.approvalState === "approved" ? "c-active" : t?.approvalState === "rejected" ? "c-failed" : t ? "c-pending" : "c-draft"}`}>{t?.approvalState ?? "not set"}</span></td>
                   {write && <td><div className="row wrap" style={{ gap: 6 }}>

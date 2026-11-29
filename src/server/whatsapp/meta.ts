@@ -57,7 +57,7 @@ export function parseMetaWebhook(body: Record<string, unknown>): InboundWa[] {
 }
 
 /** Submit a template to Meta for approval (WhatsApp Manager → message templates). Named variables, quick-reply buttons. */
-export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string; language: string; body: string; examples: Record<string, string>; buttons: string[] }): Promise<{ ok: boolean; message: string; status?: string }> {
+export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string; language: string; body: string; examples: Record<string, string>; buttons: string[]; category?: "UTILITY" | "MARKETING" }): Promise<{ ok: boolean; message: string; status?: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };
   const names = templateVars(a.body);
@@ -66,7 +66,7 @@ export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string
   try {
     const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates`, {
       method: "POST", timeoutMs: 20_000, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ name: a.name, language: a.language, category: "UTILITY", parameter_format: "NAMED", components }),
+      body: JSON.stringify({ name: a.name, language: a.language, category: a.category ?? "UTILITY", parameter_format: "NAMED", components }),
     });
     const j = (await r.json().catch(() => ({}))) as { id?: string; status?: string; error?: { message?: string; error_user_msg?: string } };
     if (r.ok && j.id) return { ok: true, message: `Submitted to Meta (${j.status ?? "PENDING"})`, status: j.status };

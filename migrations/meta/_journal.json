@@ -358,6 +358,13 @@
       "when": 1796000000000,
       "tag": "0050_crm_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0051_store_carts",
+      "breakpoints": true
     }
   ]
 }

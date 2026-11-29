@@ -74,6 +74,22 @@ export function Checkout({ store, base, storeName, buyNow = false, account = nul
   const began = useRef(false);
   const lines = useMemo(() => (cart ?? []).map((l: CartLine) => ({ productId: l.productId, variantId: l.variantId, qty: l.qty })), [cart]);
 
+  // WhatsApp updates & offers: only with the buyer's tick. Ticked → the cart is kept on the server (so the store can
+  // remind them if they leave); unticked again → it is cleared. Never pre-ticked.
+  const [waOptIn, setWaOptIn] = useState(false);
+  const waSent = useRef<string>("");
+  useEffect(() => {
+    const m = b.mobile.replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(m) || buyNow) return;
+    const sig = JSON.stringify([m, waOptIn, lines, b.name]);
+    if (sig === waSent.current || (!waOptIn && !waSent.current)) return;
+    const t = setTimeout(() => {
+      waSent.current = sig;
+      fetch(`/api/store/${store}/cart/`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mobile: m, name: b.name.trim().slice(0, 80), lines, optIn: waOptIn }) }).catch(() => null);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [b.mobile, b.name, waOptIn, lines, store, buyNow]);
+
   // one checkout key per cart + details, kept across reloads so a retry never creates a second order
   useEffect(() => {
     try { keyRef.current = sessionStorage.getItem(ckKey) || newKey(); sessionStorage.setItem(ckKey, keyRef.current); }
@@ -167,6 +183,10 @@ export function Checkout({ store, base, storeName, buyNow = false, account = nul
           {fld("mobile", "Mobile number", { required: true, inputMode: "numeric", maxLength: 10, autoComplete: "tel-national", placeholder: "10-digit mobile" })}
           {fld("email", "Email (optional)", { type: "email", autoComplete: "email", maxLength: 120 })}
         </div>
+        <label className="sf-note" style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "2px 0 4px", cursor: "pointer" }}>
+          <input type="checkbox" checked={waOptIn} onChange={(e) => setWaOptIn(e.target.checked)} style={{ marginTop: 3 }} />
+          <span>Send me order updates and offers from {storeName} on WhatsApp. I can reply STOP anytime.</span>
+        </label>
         {fld("line1", "House / flat, street", { required: true, autoComplete: "address-line1", maxLength: 200 })}
         {fld("line2", "Area, landmark (optional)", { autoComplete: "address-line2", maxLength: 200 })}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>

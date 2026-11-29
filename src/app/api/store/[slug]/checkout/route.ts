@@ -4,6 +4,7 @@ import { readSettings } from "@/lib/store-themes";
 import { apiError, parseJson } from "@/server/http";
 import { rateLimit, ipFromHeaders } from "@/server/security/rate-limit";
 import { currentBuyer, rememberAddress } from "@/server/store/buyers";
+import { markCartOrdered } from "@/server/store/carts";
 import { CheckoutError, CheckoutInput, PAY_METHODS, assertOrdersOpen, confirmCheckoutPayment, liveStore, placeOrder, quoteCart } from "@/server/store/checkout";
 
 type Ctx = { params: Promise<{ slug: string }> };
@@ -48,9 +49,12 @@ export async function POST(req: Request, ctx: Ctx) {
   if (consent.includes("marketing")) { clean.ip = ip(req).slice(0, 60); clean.ua = (req.headers.get("user-agent") ?? "").slice(0, 300); }
   try {
     // logged-in buyer (My Account): link the order and remember a new delivery address
-    const me = await currentBuyer((await liveStore(slug, { allowExpired: true })).id);
+    const store = await liveStore(slug, { allowExpired: true });
+    const me = await currentBuyer(store.id);
     const r = await placeOrder(slug, { ...p.data, attribution: clean }, { buyerId: me?.id ?? null });
     if (me) await rememberAddress(me.id, p.data.buyer).catch(() => null);
+    // the buyer ordered: no abandoned-cart reminders for this cart
+    await markCartOrdered(store.id, p.data.buyer.mobile).catch(() => null);
     return NextResponse.json(r);
   } catch (e) { return fail(e); }
 }
