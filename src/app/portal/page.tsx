@@ -107,11 +107,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
       {hasStore && <div className="dash-m">{/* phone: store orders waiting to be accepted, live count (owner 2026-11-23) */}<StoreAcceptCard initial={await pendingAcceptance(ctx.org.id).catch(() => ({ count: 0, totalPaise: 0, rows: [] }))} /><ProcessSummaryCard orgId={ctx.org.id} /></div>}
       {/* desktop only — on phones Analytics follows the balance cards directly (owner request 2026-11-19) */}
+      {/* owner 2026-12-02: like the courier panel — tabs, date and the order cards come first; action notes stay on top, offers move below the cards */}
       <div className="dash-desk">
         {announcement && <p className="note small mb12">{announcement}</p>}
-        <FreeTrialBanner orgId={ctx.org.id} />
-        <PartnerCard orgId={ctx.org.id} />
-        <div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div>
         {kycNote}
         {codNote}
       </div>
@@ -123,12 +121,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Suspense fallback={<span className="small muted">{r.fromStr} to {r.toStr}</span>}><DateRangePicker from={r.fromStr} to={r.toStr} /></Suspense>
       </div>
 
-      {tab === "analytics" ? <Analytics orgId={ctx.org.id} hasStore={hasStore} walletId={ctx.walletId} counts={counts} href={href} r={r} rq={rq} /> : <OrderStatus orgId={ctx.org.id} counts={counts} stage={isBucket(sp.stage) ? sp.stage : "new"} r={r} rq={rq} />}
+      {tab === "analytics" ? <Analytics orgId={ctx.org.id} hasStore={hasStore} walletId={ctx.walletId} counts={counts} href={href} r={r} rq={rq} promos={<div className="dash-desk"><FreeTrialBanner orgId={ctx.org.id} /><PartnerCard orgId={ctx.org.id} /><div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div></div>} /> : <OrderStatus orgId={ctx.org.id} counts={counts} stage={isBucket(sp.stage) ? sp.stage : "new"} r={r} rq={rq} />}
     </>
   );
 }
 
-async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq }: { orgId: string; hasStore: boolean; walletId: string | null; counts: Record<BucketKey, number>; href: (b: BucketKey) => string; r: ReturnType<typeof dashRange>; rq: string }) {
+async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promos }: { promos?: React.ReactNode; orgId: string; hasStore: boolean; walletId: string | null; counts: Record<BucketKey, number>; href: (b: BucketKey) => string; r: ReturnType<typeof dashRange>; rq: string }) {
   const db = await getDb();
   const txns = walletId ? await db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, walletId), gte(schema.ledgerEntries.createdAt, r.from), lte(schema.ledgerEntries.createdAt, r.to))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(7) : [];
   const recent = await listOrders(orgId, { from: r.fromStr, to: r.toStr, pageSize: 8 });
@@ -149,6 +147,7 @@ async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq }: { o
           </Link>
         ))}
       </section>
+      {promos}
 
       {/* desktop: store dispatch work below the analytics icons, above Wallet Transactions (owner request) */}
       {hasStore && <div className="dash-desk dash-store">{/* desktop too: new store orders to accept (red count, Accept / Accept all), then the dispatch work (owner 2026-11-23) */}<StoreAcceptCard initial={await pendingAcceptance(orgId).catch(() => ({ count: 0, totalPaise: 0, rows: [] }))} /><ProcessSummaryCard orgId={orgId} /></div>}

@@ -48,3 +48,8 @@ html .shell .dcard.t-yellow svg{color:#b7a90c!important}
 
 /* Owner 2026-12-02: portal, Admin and franchise use the full screen width at every zoom level (no 1280px cap) */
 html body .shell .content{max-width:none}
+
+/* Owner 2026-12-02: customer names are black text, not blue links (still clickable; underline on hover) */
+html body .shell a[href^="/admin/customers/org_"]:not(.btn):not(nav a):not([role="tab"]){color:#111827!important;font-weight:600;text-decoration:none}
+html body .shell a[href^="/admin/customers/org_"]:not(.btn):not(nav a):hover{text-decoration:underline}
+html body .shell .ov-table td.cust a{color:#111827!important}

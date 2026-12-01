@@ -9,7 +9,7 @@ import { statusLabel } from "@/lib/status";
  * client was charged (incl. weight discrepancy and RTO), the activity log and the courier's tracking scans.
  * `customerSafe` leaves out courier raw scan text and anything internal.
  */
-export type SummaryLine = { label: string; amount: number; note?: string };
+export type SummaryLine = { label: string; amount: number; note?: string; /** shown instead of the amount (e.g. "incl. in freight") */ display?: string; sub?: boolean };
 export type SummaryStep = { label: string; at: Date; note?: string };
 export type Addr = { name?: string; mobile?: string; email?: string; address: string };
 
@@ -46,12 +46,23 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
   const grandTotal = meta.grandTotalPaise ?? subTotal + shippingCharges;
 
   // what the client was charged: booking lines (pre-GST) + GST, then weight discrepancy and RTO (incl. GST)
-  const priced = quote?.priced as { lines?: Array<{ label: string; sellPreTax: number }>; gst?: number; total?: number } | undefined;
+  // Owner 2026-12-02: every summary shows the breakup — base freight, COD charge, GST (FOD charge on its own line).
+  const priced = quote?.priced as { lines?: Array<{ code?: string; label: string; sellPreTax: number }>; gst?: number; total?: number } | undefined;
   const lines: SummaryLine[] = [];
   if (shipment) {
-    for (const l of priced?.lines ?? []) if (l.sellPreTax) lines.push({ label: l.label, amount: l.sellPreTax });
-    if (priced?.gst) lines.push({ label: "GST (18%)", amount: priced.gst });
-    if (!priced?.lines?.length) lines.push({ label: "Shipping charges (incl. GST)", amount: shipment.sellPaise });
+    const pl = (priced?.lines ?? []).filter((l) => l.sellPreTax);
+    const isCod = (l: { code?: string }) => l.code === "cod_fee";
+    const isFod = (l: { code?: string; label: string }) => !isCod(l) && /fod/i.test(l.label);
+    const base = pl.filter((l) => !isCod(l) && !isFod(l));
+    const codOrder = order.paymentType === "cod" || order.codAmountPaise > 0;
+    if (pl.length) {
+      lines.push({ label: "Base freight", amount: base.reduce((t, l) => t + l.sellPreTax, 0), note: base.length > 1 ? base.map((l) => `${l.label} ${(l.sellPreTax / 100).toFixed(2)}`).join(" · ") : undefined });
+      const cod = pl.filter(isCod).reduce((t, l) => t + l.sellPreTax, 0);
+      if (cod) lines.push({ label: "COD charge", amount: cod });
+      else if (codOrder) lines.push({ label: "COD charge", amount: 0, display: "incl. in freight", note: "COD is included in the base freight on this order" });
+      for (const l of pl.filter(isFod)) lines.push({ label: l.label, amount: l.sellPreTax });
+      if (priced?.gst) lines.push({ label: "GST (18%)", amount: priced.gst });
+    } else lines.push({ label: "Shipping charges (incl. GST)", amount: shipment.sellPaise });
   }
   const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
   for (const d of disputes) {
