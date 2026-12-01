@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { formatINR } from "@/lib/money";
-import { StatusChip, statusLabel } from "@/lib/status";
+import { statusLabel } from "@/lib/status";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -12,6 +12,8 @@ import { labelFormatsFor } from "@/server/labels/formats";
 import { PodCard } from "@/components/tracking/ShipmentTracking";
 import { PodRetry } from "@/components/tracking/PodRetry";
 import { podView } from "@/server/tracking/pod";
+import { OrderSummary } from "@/components/orders/OrderSummary";
+import { orderSummary } from "@/server/orders/summary";
 
 export default async function AdminShipment({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,12 +39,13 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
   const clientEmail = cu?.email ?? null;
   const pod = await podView(id, null);
   const [podRow] = await db.select().from(schema.shipmentPods).where(eq(schema.shipmentPods.shipmentId, id));
+  const summary = await orderSummary(o.id, { customerSafe: false });
   return (
     <>
-      <div className="page-h">
-        <div><Link className="small link-navy" href={`/admin/customers/${org.id}/`}>{org.businessName}</Link><h1>{o.orderNumber} <span className="mono small muted">{x.awb}</span></h1></div>
-        <div className="actions"><StatusChip status={x.status} />{x.provider === "demo" && <span className="demo-badge">DEMO</span>}</div>
-      </div>
+      {summary && <div className="mb16"><OrderSummary s={summary}
+        back={<Link className="btn btn-sm btn-soft" href={`/admin/customers/${org.id}/`}>← {org.businessName}</Link>}
+        actions={<>{x.provider === "demo" && <span className="demo-badge">DEMO</span>}<a className="btn btn-sm btn-outline" href="#tracking">Event history</a></>}
+        trackHref="#tracking" /></div>}
       {x.status !== "cancelled" && (
         <section className="card mb12" style={{ padding: 14 }} aria-label="Label">
           <h2 className="b small" style={{ marginTop: 0 }}>Label</h2>
