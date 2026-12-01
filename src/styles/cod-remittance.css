@@ -45,3 +45,6 @@ html .shell .dcard.t-yellow svg{color:#b7a90c!important}
 /* Weight discrepancy table cells: label + value lines like the courier panel */
 .wd-kv div{line-height:1.55}
 .wd-kv b{color:#051C46}
+
+/* Owner 2026-12-02: portal, Admin and franchise use the full screen width at every zoom level (no 1280px cap) */
+html body .shell .content{max-width:none}
