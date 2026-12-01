@@ -191,13 +191,14 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     const volumetric = p.reduce((t, x) => t + x.count * Math.ceil((x.lengthMm / 10) * (x.breadthMm / 10) * (x.heightMm / 10) * 1000 / 5000), 0);
     const q = s ? quotes.find((x) => x.id === s.quoteId) : undefined;
     const priced = q?.priced as PricedQuote | undefined;
-    const dispute = s ? disputes.find((d) => d.shipmentId === s.id && ["charged", "accepted"].includes(d.status)) : undefined;
+    const dispute = s ? disputes.find((d) => d.shipmentId === s.id && d.status !== "waived" && (!!d.chargedAt || ["charged", "accepted"].includes(d.status))) : undefined;
     const charged = s ? s.sellPaise + (dispute?.chargePaise ?? 0) : null;
     // Latest weight discrepancy on this shipment (red mark in the Orders lists; waived ones are not marked)
     const wd = s ? disputes.filter((d) => d.shipmentId === s.id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] : undefined;
     const weight = wd && wd.status !== "waived" ? {
       id: wd.id, status: wd.status, chargePaise: wd.chargePaise, carrierGrams: wd.carrierGrams, deadline: wd.deadlineAt.toISOString(),
-      canDispute: wd.status === "open" && wd.deadlineAt.getTime() > Date.now(),
+      canDispute: (wd.status === "open" || wd.status === "charged") && wd.deadlineAt.getTime() > Date.now(),
+      bookedGrams: wd.declaredGrams, debited: !!wd.chargedAt,
       receiverPays: wd.chargePaise === 0 && !!(wd.calc as { fod?: boolean } | null)?.fod,
     } : null;
     const lines: ChargeLine[] = priced?.lines?.map((l) => ({ label: l.label, amount: l.sellPreTax })) ?? [];
@@ -219,7 +220,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       chargeableGrams: s?.chargeableWeightGrams ?? null, carrierGrams: s?.carrierWeightGrams ?? null,
       payment: o.paymentType, invoicePaise: o.declaredValuePaise, codPaise: o.codAmountPaise,
       chargedPaise: charged, bookedPaise: s?.sellPaise ?? null, receiverFreightPaise: s?.receiverFreightPaise ?? 0,
-      breakdown: s ? { lines, gst: priced?.gst ?? null, quoteTotal: q?.total ?? null, booked: s.sellPaise, adjustment: dispute ? { amount: dispute.chargePaise ?? 0, label: `Weight discrepancy (${dispute.status})`, at: dispute.createdAt.toISOString() } : null, total: charged! } : null,
+      breakdown: s ? { lines, gst: priced?.gst ?? null, quoteTotal: q?.total ?? null, booked: s.sellPaise, adjustment: dispute ? { amount: dispute.chargePaise ?? 0, label: `Weight discrepancy — booked ${(dispute.declaredGrams / 1000).toFixed(2)} kg, courier weighed ${(dispute.carrierGrams / 1000).toFixed(2)} kg (${dispute.chargedAt ? "debited from wallet" : dispute.status})`, at: dispute.createdAt.toISOString() } : null, total: charged! } : null,
       consignee: o.consignee as Addr,
       pickup, warehouseId: o.warehouseId,
       shipment: s ? {

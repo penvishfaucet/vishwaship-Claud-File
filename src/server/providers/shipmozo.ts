@@ -1,7 +1,7 @@
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { shipmozoB2cTakesB2b, shipmozoBooksBoxes } from "./shipmozo-rules";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
-import { type BookResult, type NormalizedStatus, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported } from "./types";
+import { type BookResult, type NormalizedStatus, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
 /**
  * Shipmozo (aggregator). Contract: "Shipmozo API Setup Guide" (supplied PDF).
@@ -374,7 +374,7 @@ export const shipmozoAdapter: ShippingAdapter = {
     if (!r.ok) return r;
     const t = parseTrack(r.value, awb);
     if (!t.currentStatus && !t.events.length) return { ok: false, error: { category: "not_found", message: "No tracking data yet", retryable: true } };
-    return { ok: true, value: { awb: t.awb, carrierName: t.carrierName, status: t.status, events: t.events, etaDate: t.etaDate } };
+    return { ok: true, value: { awb: t.awb, carrierName: t.carrierName, status: t.status, events: t.events, etaDate: t.etaDate, weightFields: weightFields(r.value) } };
   },
 
   async cancel(ctx, ref) {

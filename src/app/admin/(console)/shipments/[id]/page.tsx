@@ -6,6 +6,7 @@ import { StatusChip, statusLabel } from "@/lib/status";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
+import { pnlShipments } from "@/server/finance/pnl";
 import { LabelDownload } from "@/components/labels/LabelDownload";
 import { labelFormatsFor } from "@/server/labels/formats";
 import { PodCard } from "@/components/tracking/ShipmentTracking";
@@ -30,6 +31,8 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
   } | undefined;
   const qreq = q?.request as { originPincode?: string; destinationPincode?: string; paymentType?: string; packages?: Array<{ count: number; lengthMm: number; breadthMm: number; heightMm: number; actualWeightGrams: number }> } | undefined;
   const showCost = can(s.role, "shipments.cost.read");
+  // live charged vs actual courier cost (weight discrepancy, RTO, courier bill), the same figures as the P&L
+  const pl = showCost ? (await pnlShipments(null, x.orgId, 1, x.id)).rows[0] ?? null : null;
   const [cu] = await db.select({ email: schema.users.email }).from(schema.users).where(and(eq(schema.users.orgId, org.id), eq(schema.users.kind, "customer"))).orderBy(asc(schema.users.createdAt)).limit(1);
   const clientEmail = cu?.email ?? null;
   const pod = await podView(id, null);
@@ -69,6 +72,11 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
             <dt>Vishwaship Client Email</dt><dd>{clientEmail ?? "—"}</dd>
             <dt>Recipient Email (Optional)</dt><dd>{(o.consignee as { email?: string }).email || "—"}</dd>
             <dt>Payment</dt><dd>{o.paymentType === "cod" ? `COD ${formatINR(o.codAmountPaise)}` : o.paymentType === "fod" ? "FOD (freight on delivery)" : "Prepaid"}</dd>
+            {showCost && pl && <>
+              <dt>Actual courier cost now (incl. GST)</dt><dd className={pl.coWeight + pl.coRto > 0 ? "t-bad" : undefined}>{formatINR(pl.coCourier + pl.coWeight + pl.coRto)}<div className="tiny muted">courier {formatINR(pl.coCourier)}{pl.coWeight ? ` + weight discrepancy ${formatINR(pl.coWeight)}` : ""}{pl.coRto ? ` + RTO ${formatINR(pl.coRto)}` : ""}{pl.billed ? " · from courier bill" : ""}</div></dd>
+              <dt>Charged to client (incl. GST)</dt><dd>{formatINR(pl.charged)}<div className="tiny muted">freight {formatINR(pl.chFreight)}{pl.chWeight ? ` + weight discrepancy ${formatINR(pl.chWeight)}` : ""}{pl.chRto ? ` + RTO ${formatINR(pl.chRto)}` : ""}{pl.chMessages + pl.chAiCalls ? ` + messages/AI ${formatINR(pl.chMessages + pl.chAiCalls)}` : ""}</div></dd>
+              <dt>Profit on this shipment</dt><dd className={pl.profit < 0 ? "t-bad b" : "b"}>{pl.profit < 0 ? "−" : ""}{formatINR(Math.abs(pl.profit))}<div className="tiny muted">after GST payable {formatINR(pl.gstNet)}</div></dd>
+            </>}
             {showCost && x.carrierChargePaise != null && <><dt>Carrier-confirmed charge</dt><dd className={x.chargeCheck === "higher" ? "t-bad" : undefined}>{formatINR(x.carrierChargePaise)}{x.chargeCheck === "higher" ? " — above quote" : ""}</dd></>}
           </dl>
         </section>

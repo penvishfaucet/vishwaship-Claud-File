@@ -1,7 +1,7 @@
 import "server-only";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import {
-  type BookResult, type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type WarehouseInput, unsupported,
+  type BookResult, type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type WarehouseInput, unsupported, weightFields,
 } from "./types";
 import { labelStrings } from "@/server/labels/strings";
 import { collectsCod } from "@/lib/payment";
@@ -364,7 +364,7 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
     const t = parseB2bTrack(r.value.json, awb);
     if (!t) return { ok: false, error: { category: "not_found", message: "No tracking status yet", retryable: true } };
     const cw = b2bChargedWeight(r.value.json);
-    return { ok: true, value: { awb, carrierName: "Delhivery", status: t.status, events: t.events, etaDate: t.etaDate, ...(cw ? { chargedWeightGrams: cw } : {}) } };
+    return { ok: true, value: { awb, carrierName: "Delhivery", status: t.status, events: t.events, etaDate: t.etaDate, ...(cw ? { chargedWeightGrams: cw } : {}), weightFields: weightFields(r.value.json) } };
   },
 
   async cancel(ctx, ref) {

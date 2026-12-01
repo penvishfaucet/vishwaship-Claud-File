@@ -23,10 +23,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = await getDb();
   const [w] = await db.select().from(schema.weightDisputes).where(and(eq(schema.weightDisputes.id, id), eq(schema.weightDisputes.orgId, s.orgId)));
   if (!w) return apiError(404, "not_found", "Discrepancy not found");
-  if (w.status !== "open") return apiError(409, "conflict", "This discrepancy is already disputed or resolved");
+  // the extra is debited when the discrepancy is raised; the client can still dispute it within the window (refund if accepted)
+  if (w.status !== "open" && w.status !== "charged") return apiError(409, "conflict", "This discrepancy is already disputed or resolved");
   if (w.deadlineAt < new Date()) return apiError(409, "conflict", "The dispute window for this shipment has closed");
   const evidence = [...(w.evidence as Array<Record<string, unknown>>), { label: "Seller dispute", by: "seller", claimedGrams: p.data.claimedGrams, note: p.data.reason, urls: p.data.evidenceUrls, at: new Date().toISOString() }];
-  const upd = await db.update(schema.weightDisputes).set({ status: "disputed", evidence }).where(and(eq(schema.weightDisputes.id, id), eq(schema.weightDisputes.status, "open"))).returning({ id: schema.weightDisputes.id });
+  const upd = await db.update(schema.weightDisputes).set({ status: "disputed", evidence }).where(and(eq(schema.weightDisputes.id, id), eq(schema.weightDisputes.status, w.status))).returning({ id: schema.weightDisputes.id });
   if (!upd.length) return apiError(409, "conflict", "This discrepancy was just updated — refresh the page");
   {
     const [sh] = await db.select({ lr: schema.shipments.lrNumber, awb: schema.shipments.awb }).from(schema.shipments).where(eq(schema.shipments.id, w.shipmentId));

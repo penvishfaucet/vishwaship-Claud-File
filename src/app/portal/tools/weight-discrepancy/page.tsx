@@ -8,7 +8,7 @@ import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 
 const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
-const STATUS: Record<string, [string, string]> = { open: ["Action needed", "c-pending"], disputed: ["Under review", "c-pending"], accepted: ["Accepted", "c-draft"], waived: ["Waived — no charge", "c-active"], charged: ["Charged", "c-failed"] };
+const STATUS: Record<string, [string, string]> = { open: ["Action needed", "c-pending"], disputed: ["Under review", "c-pending"], accepted: ["Accepted", "c-draft"], waived: ["Waived — no charge", "c-active"], charged: ["Debited", "c-failed"] };
 
 type Ev = { label: string; url?: string; urls?: string[]; note?: string; by?: string; claimedGrams?: number };
 type Calc = { before?: { total: number }; after?: { total: number }; fod?: boolean; receiverBeforePaise?: number; receiverAfterPaise?: number } | null;
@@ -34,10 +34,11 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
     const c = w.calc as Calc;
     const fodInfo = !!c?.fod && w.chargePaise === 0;
     const [label, chip] = fodInfo && w.status === "open" ? ["FoD — receiver pays", "c-pending"] : fodInfo && w.status === "accepted" ? ["FoD — closed", "c-draft"] : STATUS[w.status] ?? [w.status, "c-draft"];
-    const open = w.status === "open" && w.deadlineAt > now;
-    const due = w.status === "open" ? (open ? `Dispute by ${w.deadlineAt.toLocaleDateString("en-IN")}${fodInfo ? " if the courier weight is wrong" : " — otherwise charged to wallet"}` : "Dispute window closed") : null;
+    const open = (w.status === "open" || w.status === "charged") && w.deadlineAt > now;
+    const debited = !!w.chargedAt && w.status !== "waived";
+    const due = open ? `${debited ? "Debited from your wallet. " : ""}Courier weight wrong? Dispute by ${w.deadlineAt.toLocaleDateString("en-IN")} — refunded if the courier accepts.` : w.status === "open" ? "Dispute window closed" : null;
     const charge = fodInfo ? "No charge" : formatINR(w.chargePaise);
-    const chargeNote = c?.fod ? `FoD: receiver pays ${formatINR(c.receiverBeforePaise ?? 0)} → ${formatINR(c.receiverAfterPaise ?? 0)} at delivery` : c?.before && c.after ? `${formatINR(c.before.total)} → ${formatINR(c.after.total)} incl. GST` : null;
+    const chargeNote = c?.before && c.after ? `booked ${formatINR(c.before.total)} → courier weight ${formatINR(c.after.total)} incl. GST${c.fod ? " (FoD)" : ""}` : null;
     const evidence = ev.length ? ev.map((e, i) => (
       <div key={i}>{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.label}</a> : e.label}{e.by === "seller" && e.claimedGrams ? ` (you: ${kg(e.claimedGrams)})` : ""}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>
     )) : "—";
@@ -48,12 +49,12 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
   return (
     <>
       <div className="page-h"><div><h1>Weight Discrepancy</h1>
-        <p className="small muted" style={{ margin: "4px 0 0" }}>When the courier’s measured weight is higher than what you booked, it appears here (you also get an email). Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. Not disputed within 7 days → debited from your wallet. FoD (freight on delivery): nothing is charged to you — the receiver pays at delivery.</p>
+        <p className="small muted" style={{ margin: "4px 0 0" }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST — FoD shipments included. It is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, dispute within 7 days with photos; if the courier accepts, the amount is refunded.</p>
       </div></div>
       {one && (
-        <div className={`note mb12 ${one.w.status === "open" && one.w.deadlineAt > now ? "wd-focus" : ""}`} role="status">
-          <b>Order {one.o.orderNumber}{one.s.awb ? ` · AWB ${one.s.awb}` : ""}</b> — {one.w.status === "open" && one.w.deadlineAt > now
-            ? <>the courier weighed this parcel at <b>{kg(one.w.carrierGrams)}</b>. If that is wrong, fill in the dispute below with your weight and photos before <b>{one.w.deadlineAt.toLocaleDateString("en-IN")}</b>.</>
+        <div className={`note mb12 ${(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now ? "wd-focus" : ""}`} role="status">
+          <b>Order {one.o.orderNumber}{one.s.awb ? ` · AWB ${one.s.awb}` : ""}</b> — {(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now
+            ? <>you booked <b>{kg(one.w.declaredGrams)}</b>; the courier weighed this parcel at <b>{kg(one.w.carrierGrams)}</b>{one.w.chargedAt ? <>, so <b>{formatINR(one.w.chargePaise)}</b> (incl. GST) was debited from your wallet</> : null}. If the courier weight is wrong, fill in the dispute below with your weight and photos before <b>{one.w.deadlineAt.toLocaleDateString("en-IN")}</b> — refunded if the courier accepts.</>
             : <>details of this weight discrepancy are below.</>}{" "}
           <Link className="link" href="/portal/tools/weight-discrepancy/">Show all</Link>
         </div>

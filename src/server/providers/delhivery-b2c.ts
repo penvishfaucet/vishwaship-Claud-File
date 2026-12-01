@@ -1,6 +1,6 @@
 import "server-only";
 import type { ProviderQuote } from "@/server/pricing/engine";
-import { type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported } from "./types";
+import { type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 import { b2cCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, pickupAgent, providerError, rupees } from "./delhivery-common";
 
 /**
@@ -170,7 +170,7 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
     const st = (sh.Status ?? {}) as Record<string, string>;
     const status = mapB2cStatus(st.StatusType ?? "", st.Status ?? "", st.Instructions ?? "");
     const eta = (sh.ExpectedDeliveryDate ?? sh.PromisedDeliveryDate) as string | undefined;
-    return { ok: true, value: { awb, carrierName: "Delhivery", status, events, etaDate: eta ? new Date(eta).toISOString() : undefined } };
+    return { ok: true, value: { awb, carrierName: "Delhivery", status, events, etaDate: eta ? new Date(eta).toISOString() : undefined, weightFields: weightFields(sh) } };
   },
 
   /**

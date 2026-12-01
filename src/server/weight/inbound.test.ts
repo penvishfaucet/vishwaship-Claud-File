@@ -77,7 +77,7 @@ describe("courier mail → discrepancy", () => {
     const r = await im.handleReceivedWebhook(body);
     expect(r.ok).toBe(true);
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh_im"));
-    expect(d).toMatchObject({ source: "csv", carrierGrams: 41_000, courierExtraPaise: 12_420, status: "open" });
+    expect(d).toMatchObject({ source: "csv", carrierGrams: 41_000, courierExtraPaise: 12_420, status: "charged" }); // debited at once
     expect(d.chargePaise).toBeGreaterThan(14_655); // client pays at least the courier's extra (₹146.55 incl. GST)
     expect((await im.handleReceivedWebhook(body)).message).toBe("Duplicate");
     const log = await im.recentCourierMails();

@@ -65,11 +65,15 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
             {r.manualDiscounts ? <tr><td className="small">− Manual payment discounts</td><td className="num">−{formatINR(r.manualDiscounts)}</td></tr> : null}
             {r.creditNotes ? <tr><td className="small">− Credit notes</td><td className="num">−{formatINR(r.creditNotes)}</td></tr> : null}
             <tr><th>Net profit</th><th className={`num ${tone(r.netProfit)}`}>{signed(r.netProfit)}</th></tr>
+            {r.uncollected ? <>
+              <tr><td className="small">− Not received yet (wallet below zero now)<div className="tiny muted">charged to the customer but not paid — counts as a loss until they recharge</div></td><td className="num pl-down">−{formatINR(r.uncollected)}</td></tr>
+              <tr><th>Profit actually received</th><th className={`num ${tone(r.netProfit - r.uncollected)}`}>{signed(r.netProfit - r.uncollected)}</th></tr>
+            </> : null}
           </tbody></table>
         </section>
       </div>
       <div className="pl-flow" aria-label="Information">
-        <div><span>Wallet balance (customer’s money, not profit)</span><b>{formatINR(r.walletBalance)}</b></div>
+        <div><span>Wallet balance (customer’s money, not profit)</span><b className={r.walletBalance < 0 ? "pl-down" : ""}>{signed(r.walletBalance)}</b></div>
         <div><span>Open weight disputes</span><b>{r.openDisputes}</b></div>
       </div>
     </>
@@ -87,11 +91,12 @@ export function PnlTable({ rows, total, rangeQs }: { rows: PnlRow[]; total: PnlR
     <td className="num">{signed(r.gstPayable)}</td>
     <td className={`num b ${tone(r.netProfit)}`}>{signed(r.netProfit)}</td>
     <td className={`num ${tone(r.netProfit)}`}>{pct(r.marginPct)}</td>
+    <td className={`num ${r.uncollected ? "pl-down" : "muted"}`}>{r.uncollected ? `−${formatINR(r.uncollected)}` : "—"}</td>
     <td className={`num ${r.lossShipments ? "pl-down" : "muted"}`}>{r.lossShipments}</td>
   </>;
   return (
     <div className="card p0 tbl-wrap"><table className="tbl pl-tbl">
-      <thead><tr><th>Customer</th><th className="num">Shipments</th><th className="num">Charged (incl. GST)</th><th className="num">Costs (incl. GST)</th><th className="num">GST collected</th><th className="num">GST paid</th><th className="num">GST payable</th><th className="num">Net profit</th><th className="num">Margin</th><th className="num">Loss shipments</th></tr></thead>
+      <thead><tr><th>Customer</th><th className="num">Shipments</th><th className="num">Charged (incl. GST)</th><th className="num">Costs (incl. GST)</th><th className="num">GST collected</th><th className="num">GST paid</th><th className="num">GST payable</th><th className="num">Net profit</th><th className="num">Margin</th><th className="num">Not received (wallet &lt; 0)</th><th className="num">Loss shipments</th></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.orgId}>
           <td><Link className="b link-navy" href={`/admin/customers/${r.orgId}/?tab=pnl&${rangeQs}`}>{r.name}</Link></td>

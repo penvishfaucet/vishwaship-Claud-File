@@ -1,7 +1,7 @@
 import type { ProviderQuote } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
-import { type NormalizedStatus, type ProviderContext, type PushedUpdate, type Result, type ShippingAdapter, type TrackingEvent, unsupported } from "./types";
+import { type NormalizedStatus, type ProviderContext, type PushedUpdate, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
 /**
  * Shipora X (aggregator), https://shiporax.com — header `X-Api-Key`, JSON envelope { success, message, data }.
@@ -276,7 +276,7 @@ export const shiporaAdapter: ShippingAdapter = {
     });
     if (cur && !events.some((e) => e.rawStatus === cur)) events.push({ status: mapShiporaStatus(cur), rawStatus: cur, occurredAt: at });
     if (!events.length) return { ok: false, error: { category: "not_found", message: "No tracking data yet", retryable: true } };
-    return { ok: true, value: { awb, carrierName: firstString(d, ["courierName", "courier_name"]) ?? "Courier", status: mapShiporaStatus(cur || events[events.length - 1].rawStatus), events } };
+    return { ok: true, value: { awb, carrierName: firstString(d, ["courierName", "courier_name"]) ?? "Courier", status: mapShiporaStatus(cur || events[events.length - 1].rawStatus), events, weightFields: weightFields(d) } };
   },
 
   async cancel(ctx, ref) {

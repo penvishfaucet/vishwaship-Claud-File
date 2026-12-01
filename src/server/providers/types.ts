@@ -109,6 +109,23 @@ export interface TrackResult {
   events: TrackingEvent[];
   /** Courier charged / billed weight (grams), when the tracking reply states it explicitly. */
   chargedWeightGrams?: number;
+  /** Weight-related fields exactly as the courier sent them (key path → value), for Admin → Test tracking. */
+  weightFields?: Array<[string, string]>;
+}
+
+/**
+ * Every weight-looking field in a courier reply (key path → value as sent), so Admin can see which field carries the
+ * courier's charged weight and in which unit before it is used for automatic discrepancies. Max 15.
+ */
+export function weightFields(j: unknown, path = "", out: Array<[string, string]> = [], depth = 0): Array<[string, string]> {
+  if (!j || typeof j !== "object" || depth > 7 || out.length >= 15) return out;
+  for (const [k, v] of Object.entries(j as Record<string, unknown>)) {
+    const p = path ? `${path}.${k}` : k;
+    if (v && typeof v === "object") weightFields(v, p, out, depth + 1);
+    else if (/weight|wt$|wt_|_wt|kgs?$|grams?$|volumetric|dimension|length|breadth|width|height/i.test(k) && v !== null && v !== "") out.push([p, String(v).slice(0, 40)]);
+    if (out.length >= 15) break;
+  }
+  return out;
 }
 
 /** Proof of Delivery from the courier. `ready: false` = the courier has not published it yet (try again later). */

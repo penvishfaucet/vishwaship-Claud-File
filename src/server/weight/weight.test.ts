@@ -78,42 +78,56 @@ describe("b2bChargedWeight", () => {
   });
 });
 
-describe("raise, dispute window, auto-charge", () => {
-  it("raises once per shipment, stores the courier weight and alerts the client", async () => {
+describe("raise and debit at once, dispute afterwards", () => {
+  it("raises once per shipment, debits the wallet at once (may go negative), passbook line names AWB and client", async () => {
     await shipment("sh1", "LR1001", 50_000);
     const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 70_000, source: "api" });
     expect(r).toMatchObject({ status: "created", chargePaise: 31_860 });
     expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh1")))[0].carrierWeightGrams).toBe(70_000);
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh1"));
-    expect(d).toMatchObject({ status: "open", source: "api", bookedChargeableGrams: 50_000, carrierGrams: 70_000 });
-    expect(d.deadlineAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 86400_000);
-    expect((await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).length).toBe(1);
-    expect((await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 80_000, source: "api" })).status).toBe("exists");
-    expect((await wallet()).postedPaise).toBe(0); // nothing debited before the window closes
-  });
-
-  it("debits undisputed discrepancies after the deadline, exactly once, with a debit note", async () => {
-    expect((await svc.chargeDueDisputes(new Date())).charged).toBe(0);
-    const later = new Date(Date.now() + 8 * 86400_000);
-    expect((await svc.chargeDueDisputes(later)).charged).toBe(1);
-    expect((await svc.chargeDueDisputes(later)).charged).toBe(0);
-    expect((await wallet()).postedPaise).toBe(-31_860);
-    const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh1"));
-    expect(d.status).toBe("charged");
+    expect(d).toMatchObject({ status: "charged", source: "api", bookedChargeableGrams: 50_000, carrierGrams: 70_000 });
     expect(d.chargedAt).not.toBeNull();
+    expect(d.deadlineAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 86400_000); // still disputable for 7 days
+    expect((await wallet()).postedPaise).toBe(-31_860); // wallet was empty: goes below zero
+    const led = await db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.refId, d.id));
+    expect(led.map((l) => l.memo)).toEqual([expect.stringMatching(/Weight discrepancy · AWB LR1001 · .* · booked 50\.00 kg → courier 70\.00 kg/)]);
     const notes = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.refId, d.id));
     expect(notes.map((n) => n.kind)).toEqual(["debit_note"]);
-    // waive after charge refunds
-    expect((await resolveWeightDispute(d.id, "waive", STAFF)).ok).toBe(true);
-    expect((await wallet()).postedPaise).toBe(0);
+    const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
+    expect(alerts.some((a) => /AWB LR1001.*debited from your wallet/.test(a.title))).toBe(true);
+    expect((await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 80_000, source: "api" })).status).toBe("exists");
+    // the scheduled job never debits it twice
+    expect((await svc.chargeDueDisputes(new Date(Date.now() + 8 * 86400_000))).charged).toBe(0);
+    expect((await wallet()).postedPaise).toBe(-31_860);
   });
 
-  it("disputed discrepancies are not auto-charged", async () => {
+  it("client disputes after the debit; courier accepts → refunded; upheld → stays debited", async () => {
+    const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh1"));
+    await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, d.id));
+    expect((await resolveWeightDispute(d.id, "waive", STAFF)).ok).toBe(true);
+    expect((await wallet()).postedPaise).toBe(0);
     await shipment("sh2", "LR1002", 50_000);
     const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh2", carrierGrams: 60_000, source: "manual" });
     if (r.status !== "created") throw new Error(r.status);
+    const after = (await wallet()).postedPaise;
+    expect(after).toBe(-r.chargePaise);
     await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, r.disputeId));
-    expect((await svc.chargeDueDisputes(new Date(Date.now() + 30 * 86400_000))).charged).toBe(0);
+    expect((await resolveWeightDispute(r.disputeId, "charge", STAFF)).ok).toBe(true); // courier weight upheld
+    expect((await wallet()).postedPaise).toBe(after); // not debited again
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId)))[0].status).toBe("charged");
+    await resolveWeightDispute(r.disputeId, "waive", STAFF); // clean up for the next tests
+  });
+
+  it("a courier weight over 5× the booked weight is not debited automatically — it waits for Admin", async () => {
+    await shipment("sh2b", "LR1003", 10_000);
+    const before = (await wallet()).postedPaise;
+    const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh2b", carrierGrams: 60_000, source: "api" });
+    if (r.status !== "created") throw new Error(r.status);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId)))[0].status).toBe("open");
+    expect((await wallet()).postedPaise).toBe(before);
+    expect((await db.select().from(schema.staffAlerts)).some((a) => /NOT debited/.test(a.title))).toBe(true);
+    await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, r.disputeId));
+    expect((await svc.chargeDueDisputes(new Date(Date.now() + 30 * 86400_000))).charged).toBe(0); // disputed: never auto-charged
   });
 });
 
@@ -178,7 +192,7 @@ As a result, the freight charge of this LR has been increased from INR 1,500.00 
     expect(svc.parseWeightReport(mail).rows).toHaveLength(2);
   });
 
-  it("FoD: receiver pays the courier's higher freight; nothing is ever charged to the wallet, client is informed", async () => {
+  it("FoD: charged to the client's wallet like any other discrepancy (the courier deducts it from Vishwaship)", async () => {
     // FoD booking at 30 kg: freight ₹279 (markup 25%), fuel 15% ₹41.85, other ₹305.58 at cost.
     const fodPriced = { lines: [
       { code: "freight", costPreTax: 27_900, markupEligible: true }, { code: "fuel", costPreTax: 4_185, markupEligible: false }, { code: "other", costPreTax: 30_558, markupEligible: false },
@@ -189,55 +203,74 @@ As a result, the freight charge of this LR has been increased from INR 1,500.00 
     const p = await svc.importWeightReport(mail, { commit: false, actorUserId: STAFF });
     const row = p.rows.find((r) => r.ref === "323198958")!;
     expect(row.status).toBe("ok");
-    expect(row.receiverExtraPaise).toBe(14_655); // ₹885.74 − ₹739.19, exactly the courier mail, paid by the receiver
+    expect(row.chargePaise).toBeGreaterThan(0);
+    expect(row.receiverExtraPaise ?? 0).toBe(0);
+    const before = (await wallet()).postedPaise;
     const c = await svc.importWeightReport(mail, { commit: true, actorUserId: STAFF });
     expect(c.created).toBe(1);
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh6"));
     const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh6"));
-    expect(sh.receiverFreightPaise).toBe(costGst + row.receiverExtraPaise!);
-    expect(row.chargePaise ?? 0).toBe(0);
-    expect(d).toMatchObject({ chargePaise: 0, status: "open" }); // client can still dispute (FoD)
-    expect((await svc.chargeDueDisputes(new Date())).charged).toBe(0);
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, d.id)))[0].status).toBe("open");
-    await svc.chargeDueDisputes(new Date(Date.now() + 30 * 86400_000));
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, d.id)))[0].status).toBe("accepted");
+    expect(sh.receiverFreightPaise).toBe(costGst); // receiver freight left as booked
+    expect(d).toMatchObject({ chargePaise: row.chargePaise, status: "charged" });
+    expect((await wallet()).postedPaise).toBe(before - row.chargePaise!);
     expect((d.evidence as Array<{ label: string }>)[0].label).not.toMatch(/₹/); // the client never sees courier amounts
     const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
-    expect(alerts.some((a) => /Receiver pays/.test(a.title))).toBe(true);
+    expect(alerts.some((a) => /AWB 323198958.*debited from your wallet/.test(a.title))).toBe(true);
   });
 
-  it("splitForPayer: sender pays all; FoD at Vishwaship rate charges the wallet nothing", () => {
+  it("splitForPayer: the client's wallet pays the whole difference — sender and FoD alike", () => {
     const calc = computeWeightCharge({ priced: B2B, bookedGrams: 50_000, revisedGrams: 70_000 })!;
     expect(svc.splitForPayer(calc, "sender", undefined)).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
-    expect(svc.splitForPayer(calc, "receiver", "vishwaship_rate")).toEqual({ walletCharge: 0, receiverExtra: 31_860 });
-    const cf = svc.splitForPayer(calc, "receiver", "carrier_freight");
-    expect(cf.receiverExtra).toBe(22_000 + 3_960);
-    expect(cf.walletCharge).toBe(0);
+    expect(svc.splitForPayer(calc, "receiver", "vishwaship_rate")).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
+    expect(svc.splitForPayer(calc, "receiver", "carrier_freight")).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
   });
 });
 
 describe("FoD dispute outcome", () => {
-  it("courier accepts the dispute: receiver freight goes back; upheld: closed without any wallet charge", async () => {
+  it("courier accepts the dispute: refunded; upheld: stays debited", async () => {
     const { resolveWeightDispute } = await import("@/server/admin/disputes");
     const fodPriced = { lines: [{ code: "freight", costPreTax: 27_900, markupEligible: true }], markup: { bps: 2500 }, gstBps: 1800, payer: { basis: "carrier_freight" } };
     for (const id of ["sh7", "sh8"]) {
       await shipment(id, `LR${id}`, 30_000, fodPriced);
       await db.update(schema.shipments).set({ freightPayer: "receiver", receiverFreightPaise: 32_922 }).where(eq(schema.shipments.id, id));
     }
+    const walletBefore = (await wallet()).postedPaise;
     const a = await svc.raiseWeightDiscrepancy({ shipmentId: "sh7", carrierGrams: 41_000, source: "manual" });
     const b = await svc.raiseWeightDiscrepancy({ shipmentId: "sh8", carrierGrams: 41_000, source: "manual" });
     if (a.status !== "created" || b.status !== "created") throw new Error("not created");
-    expect(a.chargePaise).toBe(0);
-    const walletBefore = (await wallet()).postedPaise;
-    // sh7: client disputed, courier accepted → receiver pays the original freight
+    expect(a.chargePaise).toBeGreaterThan(0);
+    expect((await wallet()).postedPaise).toBe(walletBefore - a.chargePaise - b.chargePaise);
+    // sh7: client disputed, courier accepted → refunded
     await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, a.disputeId));
     expect((await resolveWeightDispute(a.disputeId, "waive", STAFF)).ok).toBe(true);
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh7")))[0].receiverFreightPaise).toBe(32_922);
-    // sh8: courier weight stands
+    // sh8: client disputed, courier weight stands
+    await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, b.disputeId));
     expect((await resolveWeightDispute(b.disputeId, "charge", STAFF)).ok).toBe(true);
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, b.disputeId)))[0].status).toBe("accepted");
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh8")))[0].receiverFreightPaise).toBeGreaterThan(32_922);
-    expect((await wallet()).postedPaise).toBe(walletBefore);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, b.disputeId)))[0].status).toBe("charged");
+    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh8")))[0].receiverFreightPaise).toBe(32_922);
+    expect((await wallet()).postedPaise).toBe(walletBefore - b.chargePaise);
+  });
+
+  it("old FoD discrepancies left at ₹0 are charged by the scheduled job (not the waived ones)", async () => {
+    const fodPriced = { lines: [{ code: "freight", costPreTax: 27_900, markupEligible: true }], markup: { bps: 2500 }, gstBps: 1800 };
+    for (const id of ["shf1", "shf2"]) {
+      await shipment(id, `LR${id}`, 30_000, fodPriced);
+      await db.update(schema.shipments).set({ freightPayer: "receiver", receiverFreightPaise: 40_000 }).where(eq(schema.shipments.id, id));
+    }
+    const old = (id: string, sid: string, status: string) => ({ id, orgId: ORG, shipmentId: sid, declaredGrams: 30_000, carrierGrams: 41_000, revisedChargeableGrams: 41_000, chargePaise: 0, deadlineAt: new Date(), status, calc: { fod: true, chargePaise: 12_000, receiverBeforePaise: 32_922, receiverAfterPaise: 40_000 } });
+    await shipment("shf3", "LRshf3", 30_000, fodPriced);
+    await db.insert(schema.weightDisputes).values([old("wdf1", "shf1", "accepted"), old("wdf2", "shf2", "waived"), old("wdf3", "shf3", "disputed")]);
+    const before = (await wallet()).postedPaise;
+    expect(await svc.chargeLegacyFod()).toBe(2);
+    expect((await wallet()).postedPaise).toBe(before - 24_000);
+    const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf3"));
+    expect(d3.status).toBe("disputed"); // client dispute still waits for review
+    expect(d3.chargedAt).not.toBeNull();
+    const [d1] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf1"));
+    expect(d1).toMatchObject({ status: "charged", chargePaise: 12_000 });
+    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "shf1")))[0].receiverFreightPaise).toBe(32_922); // receiver back to the booked freight
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf2")))[0].status).toBe("waived");
+    expect(await svc.chargeLegacyFod()).toBe(0); // once
   });
 });
 
@@ -248,7 +281,7 @@ describe("send dispute to the courier, badges, admin alerts", () => {
     await shipment("sh9", "LR9009", 30_000);
     const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh9", carrierGrams: 41_000, source: "manual" });
     if (r.status !== "created") throw new Error(r.status);
-    expect((await db.select().from(schema.staffAlerts)).some((a) => /LR LR9009: 30\.00 kg → 41\.00 kg/.test(a.title))).toBe(true);
+    expect((await db.select().from(schema.staffAlerts)).some((a) => /AWB LR9009: 30\.00 kg → 41\.00 kg · .* debited/.test(a.title))).toBe(true);
     // client disputes
     const [w] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId));
     await db.update(schema.weightDisputes).set({ status: "disputed", evidence: [...(w.evidence as object[]), { label: "Seller dispute", by: "seller", claimedGrams: 30_000, note: "Box is 34x26x11 cm, 30 kg", urls: ["https://example.com/p1.jpg"] }] }).where(eq(schema.weightDisputes.id, r.disputeId));

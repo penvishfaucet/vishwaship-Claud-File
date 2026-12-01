@@ -48,6 +48,8 @@ export type PnlRow = ShipSums & {
   orgId: string; name: string;
   shipments: number; billedShipments: number; lossShipments: number; marginPct: number | null;
   // outside shipments
+  /** Money the customer owes now (wallet below zero): charged but not received yet. Shown as a loss until paid. */
+  uncollected: number;
   /** Online Store plan + order fees incl. GST, and the GST inside. */
   storeIncome: number; storeGst: number; manualDiscounts: number; creditNotes: number; netProfit: number;
   /** GST collected in all (shipments + Online Store), GST paid on costs (input credit), net GST payable. */
@@ -74,17 +76,18 @@ async function settings() {
 }
 
 /** Every booked shipment in the period with what it was charged and what it cost. Newest first. */
-export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
+export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number, shipmentId?: string): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
   const db = await getDb();
   const { gstBps, costs, price, pre } = await settings();
   const sw = range ? sql`and created_at >= ${range.from} and created_at <= ${range.to}` : sql``;
   const org = orgId ? sql`and org_id = ${orgId}` : sql``;
+  const one = shipmentId ? sql`and id = ${shipmentId}` : sql``;
   const lim = limit ? sql`limit ${limit}` : sql``;
   const res = await db.execute(sql`
     with s as (
       select id, org_id, order_id, awb, carrier_name, service_name, created_at, freight_payer = 'receiver' as fod,
         sell_paise + case when freight_payer = 'receiver' then receiver_freight_paise else 0 end as sell, cost_paise, carrier_charge_paise
-      from shipments where booking_status = 'confirmed' and status <> 'cancelled' ${sw} ${org}
+      from shipments where booking_status = 'confirmed' and status <> 'cancelled' ${sw} ${org} ${one}
       order by created_at desc ${lim}),
     bl as (
       select bl.shipment_id,
@@ -99,7 +102,10 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       from courier_bill_lines bl join courier_bills b on b.id = bl.bill_id
       where bl.shipment_id in (select id from s) group by bl.shipment_id),
     wd as (
-      select shipment_id, sum(case when status = 'charged' then charge_paise else 0 end) as charged, sum(coalesce(courier_extra_paise, 0)) as extra
+      select shipment_id,
+        sum(case when status <> 'waived' and (charged_at is not null or status = 'charged') then charge_paise else 0 end) as charged,
+        -- what the courier charges Vishwaship for the extra weight: as the courier stated it, else re-rated at the booking rate
+        sum(coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0)) as extra
       from weight_disputes where shipment_id in (select id from s) group by shipment_id),
     rc as (select shipment_id, sum(charged_paise) as charged from rto_charges where shipment_id in (select id from s) group by shipment_id),
     wa as (
@@ -192,7 +198,7 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
       marginPct: sums.charged > 0 ? Math.round((sums.profit * 1000) / sums.charged) / 10 : null,
       storeIncome, storeGst, manualDiscounts, creditNotes, netProfit: sums.profit + storeIncome - storeGst - manualDiscounts - creditNotes,
       gstTotal: sums.gst + storeGst, gstInTotal: sums.gstIn, gstPayable: sums.gst + storeGst - sums.gstIn,
-      walletBalance: W.get(id) ?? 0, openDisputes: D.get(id) ?? 0,
+      walletBalance: W.get(id) ?? 0, uncollected: Math.max(0, -(W.get(id) ?? 0)), openDisputes: D.get(id) ?? 0,
     };
   });
   rows.sort((a, b) => b.netProfit - a.netProfit);
@@ -200,7 +206,7 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
   const ownIds = new Set(orgId ? [] : await ownAccountIds());
   const own = rows.filter((r) => ownIds.has(r.orgId));
   const counted = rows.filter((r) => !ownIds.has(r.orgId));
-  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "netProfit", "gstTotal", "gstInTotal", "gstPayable", "walletBalance", "openDisputes"];
+  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "netProfit", "gstTotal", "gstInTotal", "gstPayable", "walletBalance", "uncollected", "openDisputes"];
   const total = { orgId: "all", name: "All customers", marginPct: null } as PnlRow;
   for (const k of keys) (total as Record<string, unknown>)[k] = counted.reduce((t, r) => t + (r[k] as number), 0);
   total.marginPct = total.charged > 0 ? Math.round((total.profit * 1000) / total.charged) / 10 : null;
