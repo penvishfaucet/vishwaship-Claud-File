@@ -26,7 +26,7 @@ import { adminOrderRows, parseOrderFilters, tabCounts } from "@/server/orders/vi
 import { orderStatusText } from "@/lib/order-view";
 import { orgSetting } from "@/server/couriers";
 import { PnlSummary } from "@/components/admin/PnlViews";
-import { pnlByOrg } from "@/server/finance/pnl";
+import { actualCourierCostSql, pnlByOrg } from "@/server/finance/pnl";
 import { OWN_ACCOUNTS_KEY, ownAccountIds } from "@/server/finance/own-accounts";
 import { setShiporaAccess, shiporaOrgIds } from "@/server/quotes/restricted";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
@@ -272,7 +272,7 @@ async function PnlTab({ orgId, sp }: { orgId: string; sp: Record<string, string 
   const r = pnlRange(sp);
   const { total, gstBps } = await pnlByOrg(r.range, orgId);
   const db = await getDb();
-  const ships = await db.select({ s: schema.shipments, o: schema.orders.orderNumber }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
+  const ships = await db.select({ s: schema.shipments, o: schema.orders.orderNumber, actual: sql<string>`${actualCourierCostSql("shipments")}` }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.shipments.orgId, orgId), eq(schema.shipments.bookingStatus, "confirmed"), sql`${schema.shipments.status} <> 'cancelled'`, r.range ? sql`${schema.shipments.createdAt} between ${r.range.from} and ${r.range.to}` : undefined))
     .orderBy(desc(schema.shipments.createdAt)).limit(100);
   const pre = (p: number) => Math.round((p * 10_000) / (10_000 + gstBps));
@@ -281,18 +281,18 @@ async function PnlTab({ orgId, sp }: { orgId: string; sp: Record<string, string 
       <nav className="pills mb12">{pnlPresets().map((p) => <Link key={p.label} className={p.qs === r.qs ? "pill on" : "pill"} href={`/admin/customers/${orgId}/?tab=pnl${p.qs ? `&${p.qs}` : ""}`}>{p.label}</Link>)}</nav>
       <PnlSummary r={total} scope={r.label} />
       <section className="card p0 mt16">
-        <h2 className="b small card-h" style={{ margin: 0 }}>Per shipment (latest 100) · amounts excl. GST</h2>
+        <h2 className="b small card-h" style={{ margin: 0 }}>Per shipment (latest 100) · amounts excl. GST · courier cost = actual (courier bill / weight extra)</h2>
         {ships.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No booked shipments in this period.</p> : (
           <div className="tbl-wrap"><table className="tbl pl-tbl"><thead><tr><th>Date</th><th>Order / AWB</th><th>Courier</th><th className="num">Charged</th><th className="num">Courier cost</th><th className="num">Profit</th></tr></thead>
-            <tbody>{ships.map(({ s, o }) => {
+            <tbody>{ships.map(({ s, o, actual }) => {
               const charged = pre(s.sellPaise + (s.freightPayer === "receiver" ? s.receiverFreightPaise : 0));
-              const cost = s.carrierChargePaise ?? s.costPaise;
+              const cost = Number(actual ?? s.carrierChargePaise ?? s.costPaise) || 0;
               const p = charged - cost;
-              return <tr key={s.id}><td className="small">{s.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" })}</td><td className="small"><Link className="link-navy" href={`/admin/shipments/${s.id}/`}>{o}</Link><div className="tiny muted mono">{s.awb ?? "—"}</div></td><td className="small">{s.carrierName}<div className="tiny muted">{s.serviceName}{s.freightPayer === "receiver" ? " · FOD" : ""}</div></td><td className="num">{formatINR(charged)}</td><td className="num">{formatINR(cost)}{s.carrierChargePaise != null && s.carrierChargePaise > s.costPaise ? <div className="tiny pl-down">+{formatINR(s.carrierChargePaise - s.costPaise)} vs quote</div> : null}</td><td className={`num b ${p < 0 ? "pl-down" : "pl-up"}`}>{p < 0 ? "−" : ""}{formatINR(Math.abs(p))}</td></tr>;
+              return <tr key={s.id}><td className="small">{s.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" })}</td><td className="small"><Link className="link-navy" href={`/admin/shipments/${s.id}/`}>{o}</Link><div className="tiny muted mono">{s.awb ?? "—"}</div></td><td className="small">{s.carrierName}<div className="tiny muted">{s.serviceName}{s.freightPayer === "receiver" ? " · FOD" : ""}</div></td><td className="num">{formatINR(charged)}</td><td className="num">{formatINR(cost)}{cost > s.costPaise ? <div className="tiny pl-down">+{formatINR(cost - s.costPaise)} vs quote</div> : null}</td><td className={`num b ${p < 0 ? "pl-down" : "pl-up"}`}>{p < 0 ? "−" : ""}{formatINR(Math.abs(p))}</td></tr>;
             })}</tbody></table></div>
         )}
       </section>
-      <p className="tiny muted mt8">FOD rows include the freight the courier collects from the receiver. Revenue in the totals above is wallet-based; WhatsApp / AI-call provider bills are not included.</p>
+      <p className="tiny muted mt8">FOD rows include the freight the courier collects from the receiver. Courier cost is what the courier actually billed: the courier bill’s AWB lines (forward, RTO, weight …) when billed, otherwise the confirmed or quoted charge plus the courier’s weight-discrepancy extra. Totals above: money paid into the wallet minus courier, discounts, credit notes, WhatsApp / AI-calling and GST payable.</p>
     </>
   );
 }

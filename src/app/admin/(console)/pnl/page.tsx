@@ -1,24 +1,49 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { formatINR } from "@/lib/money";
 import { PnlSummary, PnlTable } from "@/components/admin/PnlViews";
+import { audit } from "@/server/audit";
+import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
-import { pnlByOrg } from "@/server/finance/pnl";
+import { getDb, schema } from "@/server/db/client";
+import { PROVIDER_COSTS_KEY, pnlByOrg } from "@/server/finance/pnl";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
 
 export const dynamic = "force-dynamic";
 
+/** WhatsApp per-message and AI-calling per-minute rates Vishwaship pays its providers (₹, excl. GST). */
+async function saveProviderCosts(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const rupees = (k: string) => Number(String(fd.get(k) ?? "").trim() || 0);
+  const wa = rupees("wa"), ai = rupees("ai");
+  if (!(wa >= 0 && wa <= 100 && ai >= 0 && ai <= 1000)) redirect("/admin/pnl/?err=rates");
+  const value = { whatsappMsgPaise: Math.round(wa * 100), aiCallMinutePaise: Math.round(ai * 100) };
+  const db = await getDb();
+  const [cur] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, PROVIDER_COSTS_KEY));
+  await db.insert(schema.pricingSettings).values({ key: PROVIDER_COSTS_KEY, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, version: (cur?.version ?? 0) + 1, updatedAt: new Date() } });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "pnl.provider_costs", targetType: "setting", targetId: PROVIDER_COSTS_KEY, details: value });
+  revalidatePath("/admin/pnl/");
+  redirect("/admin/pnl/?saved=rates");
+}
+
 /** Admin → Profit & Loss: Vishwaship's profit or loss overall and per customer. Cost access only. */
-export default async function PnlPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; q?: string; only?: string }> }) {
+export default async function PnlPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; q?: string; only?: string; saved?: string; err?: string }> }) {
   const sp = await searchParams;
-  await requireStaff("shipments.cost.read");
+  const st = await requireStaff("shipments.cost.read");
+  const write = can(st.role, "finance.adjust");
   const r = pnlRange(sp);
-  const { rows, own, total, gstBps } = await pnlByOrg(r.range);
+  const { rows, own, total, costs } = await pnlByOrg(r.range);
   const q = (sp.q ?? "").trim().toLowerCase();
   const shown = rows.filter((x) => (!q || x.name.toLowerCase().includes(q)) && (sp.only !== "loss" || x.profit < 0) && (sp.only !== "active" || x.shipments > 0));
   const losers = rows.filter((x) => x.profit < 0).length;
   return (
     <>
-      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>What Vishwaship earns from each customer after courier cost — {r.label}. Amounts exclude GST ({gstBps / 100}%).</p></div></div>
+      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Money each customer paid into the wallet minus everything it cost Vishwaship — {r.label}.</p></div></div>
+      {sp.saved === "rates" && <p className="note small">Provider rates saved.</p>}
+      {sp.err === "rates" && <p className="note small t-debit">Enter rates in ₹ (WhatsApp 0–100, AI calling 0–1000 per minute).</p>}
       <div className="row between wrap mb12" style={{ gap: 10 }}>
         <nav className="pills">{pnlPresets().map((p) => <Link key={p.label} className={p.qs === r.qs ? "pill on" : "pill"} href={`/admin/pnl/${p.qs ? `?${p.qs}` : ""}`}>{p.label}</Link>)}</nav>
         <form method="get" className="row wrap" style={{ gap: 6, alignItems: "end" }}>
@@ -41,12 +66,21 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
       {own.length > 0 && (
         <section className="card p0 mt16">
           <h2 className="b small card-h" style={{ margin: 0 }}>Own accounts — not counted above</h2>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Account</th><th className="num">Shipments</th><th className="num">Revenue</th><th className="num">Courier cost</th><th className="num">Profit</th></tr></thead>
-            <tbody>{own.map((x) => <tr key={x.orgId}><td><Link className="link-navy" href={`/admin/customers/${x.orgId}/?tab=pnl${r.qs ? `&${r.qs}` : ""}`}>{x.name}</Link></td><td className="num">{x.shipments}</td><td className="num">{formatINR(x.revenue)}</td><td className="num">{formatINR(x.courierCost)}</td><td className={`num ${x.profit < 0 ? "pl-down" : "pl-up"}`}>{x.profit < 0 ? "−" : ""}{formatINR(Math.abs(x.profit))}</td></tr>)}</tbody></table></div>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Account</th><th className="num">Shipments</th><th className="num">Money received</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
+            <tbody>{own.map((x) => <tr key={x.orgId}><td><Link className="link-navy" href={`/admin/customers/${x.orgId}/?tab=pnl${r.qs ? `&${r.qs}` : ""}`}>{x.name}</Link></td><td className="num">{x.shipments}</td><td className="num">{formatINR(x.received)}</td><td className="num">{formatINR(x.expenses)}</td><td className={`num ${x.profit < 0 ? "pl-down" : "pl-up"}`}>{x.profit < 0 ? "−" : ""}{formatINR(Math.abs(x.profit))}</td></tr>)}</tbody></table></div>
           <p className="tiny muted" style={{ padding: "8px 16px" }}>Your own businesses. Change this on the customer’s page (“Count in P&amp;L”).</p>
         </section>
       )}
-      <p className="tiny muted mt12">Revenue = shipping charged (excl. GST) + weight discrepancy charged − refunded + notification credits sold + manual wallet adjustments. Courier cost = the courier’s confirmed charge where reported, else the quoted cost. Cancelled shipments are excluded (refunded). WhatsApp / AI-call provider bills are not included.</p>
+      <p className="tiny muted mt12">Money received = online recharges + manual UPI recharges (full wallet credit) + manual payments added by staff − amounts taken back by staff. Expenses = courier’s actual cost excl. GST (the courier’s GST is claimed back as input credit): the courier bill’s AWB lines (forward, RTO, weight, COD …) when the shipment is on a courier bill, otherwise the courier-confirmed or quoted charge plus the courier’s weight-discrepancy extra; + manual payment discounts + credit notes + WhatsApp and AI-calling provider cost + GST payable on what the customer used. Profit = money received − expenses; unused wallet balance is part of the money received. Cancelled shipments are excluded (refunded).</p>
+
+      <section className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
+        <form action={saveProviderCosts}>
+          <div className="field"><label htmlFor="wa">WhatsApp — per message</label><input id="wa" name="wa" className="input" inputMode="decimal" defaultValue={costs.whatsappMsgPaise / 100} disabled={!write} /></div>
+          <div className="field mt8"><label htmlFor="ai">AI calling — per minute</label><input id="ai" name="ai" className="input" inputMode="decimal" defaultValue={costs.aiCallMinutePaise / 100} disabled={!write} /></div>
+          {!costs.whatsappMsgPaise && !costs.aiCallMinutePaise && <p className="tiny t-debit mt8">Rates are ₹0 — WhatsApp and AI-calling expenses are not counted until you set them.</p>}
+          {write && <button className="btn btn-sm mt8">Save rates</button>}
+        </form>
+      </section>
     </>
   );
 }
