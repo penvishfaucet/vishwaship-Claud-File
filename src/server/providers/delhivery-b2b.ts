@@ -1,7 +1,7 @@
 import "server-only";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import {
-  type BookResult, type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type WarehouseInput, unsupported, weightFields,
+  type BookResult, type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type WarehouseInput, unsupported, weightFields, WEIGHT_AND_MONEY_KEYS,
 } from "./types";
 import { labelStrings } from "@/server/labels/strings";
 import { collectsCod } from "@/lib/payment";
@@ -356,6 +356,14 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
     });
     if (!r.ok) return r;
     return { ok: true, value: { pickupRef: firstString(r.value.json, ["pickup_id", "data.pickup_id", "pr_id", "data.pr_id", "id", "data.id"]) ?? undefined, scheduledFor: date, ...pickupAgent(r.value.json) } };
+  },
+
+  /** Actual freight of an LR after Delhivery's re-weigh (GET /lrn/freight-breakup, documented for reconciliation). */
+  async orderWeight(ctx, ref) {
+    const lrn = ref.awb ?? ref.providerOrderRef;
+    const r = await call(ctx, `/lrn/freight-breakup?lrns=${encodeURIComponent(lrn)}`, { timeoutMs: 15_000 });
+    if (!r.ok) return r;
+    return { ok: true, value: { weightFields: weightFields(r.value.json, "", [], 0, WEIGHT_AND_MONEY_KEYS) } };
   },
 
   async track(ctx, awb) {

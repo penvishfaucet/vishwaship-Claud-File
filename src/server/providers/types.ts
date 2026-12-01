@@ -117,13 +117,16 @@ export interface TrackResult {
  * Every weight-looking field in a courier reply (key path → value as sent), so Admin can see which field carries the
  * courier's charged weight and in which unit before it is used for automatic discrepancies. Max 15.
  */
-export function weightFields(j: unknown, path = "", out: Array<[string, string]> = [], depth = 0): Array<[string, string]> {
+const WEIGHT_KEYS = /weight|wt$|wt_|_wt|kgs?$|grams?$|volumetric|dimension|length|breadth|width|height/i;
+/** Weight and money fields (freight breakup): weight plus charge / freight / amount / total / tax keys. */
+export const WEIGHT_AND_MONEY_KEYS = /weight|wt$|wt_|_wt|kgs?$|volumetric|charge|freight|amount|total|gst|tax|rate|lrn/i;
+export function weightFields(j: unknown, path = "", out: Array<[string, string]> = [], depth = 0, keys: RegExp = WEIGHT_KEYS): Array<[string, string]> {
   if (!j || typeof j !== "object" || depth > 7 || out.length >= 15) return out;
   for (const [k, v] of Object.entries(j as Record<string, unknown>)) {
     const p = path ? `${path}.${k}` : k;
-    if (v && typeof v === "object") weightFields(v, p, out, depth + 1);
-    else if (/weight|wt$|wt_|_wt|kgs?$|grams?$|volumetric|dimension|length|breadth|width|height/i.test(k) && v !== null && v !== "") out.push([p, String(v).slice(0, 40)]);
-    if (out.length >= 15) break;
+    if (v && typeof v === "object") weightFields(v, p, out, depth + 1, keys);
+    else if (keys.test(k) && v !== null && v !== "") out.push([p, String(v).slice(0, 40)]);
+    if (out.length >= (keys === WEIGHT_KEYS ? 15 : 30)) break;
   }
   return out;
 }
