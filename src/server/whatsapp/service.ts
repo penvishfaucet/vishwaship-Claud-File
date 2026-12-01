@@ -12,12 +12,16 @@ import { newId } from "@/server/util/ids";
 import { enqueue } from "@/server/jobs/runner";
 import { decisionFromReply, parseWatiWebhook, watiSendTemplate } from "./wati";
 import { type InboundWa, metaSendTemplate, parseMetaWebhook } from "./meta";
+import { aisensySendTemplate, parseAisensyWebhook } from "./aisensy";
+import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
+import { roughDelivery } from "@/lib/cod-template";
+import { orgSetting } from "@/server/couriers";
 
 export type WaEvent = "out_for_delivery" | "cod_confirmation";
 export const WA_EVENT_LABEL: Record<WaEvent, string> = { out_for_delivery: "Out for Delivery", cod_confirmation: "COD Confirmation" };
 
 export interface CodSettings { reminderMinutes: number; expiryMinutes: number; noReply: "release" | "hold_for_review" | "cancel"; credits: number }
-export const COD_DEFAULTS: CodSettings = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "release", credits: 2 };
+export const COD_DEFAULTS: CodSettings = { reminderMinutes: 120, expiryMinutes: 1440, noReply: "hold_for_review", credits: 1 };
 export const codSettings = async () => ({ ...COD_DEFAULTS, ...(await getSetting<Partial<CodSettings>>("cod_confirmation", COD_DEFAULTS)).value }) as CodSettings;
 
 /** Shipment states where a carrier will still accept a cancellation (before pickup). */
@@ -33,10 +37,17 @@ export async function watiAccount() {
   return a ?? null;
 }
 
-/** The WhatsApp provider switched ON in Admin → API Keys & Services (WATI or Meta Cloud API; only one at a time). */
+/** The WhatsApp provider switched ON in Admin → API Keys & Services (WATI, AiSensy or Meta Cloud API; only one at a time). */
 export async function whatsappAccount() {
   const db = await getDb();
-  const [a] = await db.select().from(schema.providerAccounts).where(and(inArray(schema.providerAccounts.adapter, ["wati", "meta_whatsapp"]), eq(schema.providerAccounts.status, "enabled"))).limit(1);
+  const [a] = await db.select().from(schema.providerAccounts).where(and(inArray(schema.providerAccounts.adapter, ["wati", "aisensy", "meta_whatsapp"]), eq(schema.providerAccounts.status, "enabled"))).limit(1);
+  return a ?? null;
+}
+
+/** The enabled AiSensy account, or null. */
+export async function aisensyAccount() {
+  const db = await getDb();
+  const [a] = await db.select().from(schema.providerAccounts).where(and(eq(schema.providerAccounts.adapter, "aisensy"), eq(schema.providerAccounts.status, "enabled")));
   return a ?? null;
 }
 
@@ -48,7 +59,7 @@ export async function whatsappMode(): Promise<"live" | "demo" | "unconfigured"> 
 
 async function creditCost(event: WaEvent) {
   if (event === "cod_confirmation") return (await codSettings()).credits;
-  const c = await getSetting("notification_credit_cost", { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 2 });
+  const c = await getSetting("notification_credit_cost", { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 1 });
   return c.value.whatsapp ?? 1;
 }
 
@@ -87,7 +98,7 @@ export async function sendEvent(a: { event: WaEvent; orgId: string; orderId: str
   const db = await getDb();
   const [order] = await db.select().from(schema.orders).where(and(eq(schema.orders.id, a.orderId), eq(schema.orders.orgId, a.orgId)));
   if (!order) return { status: "skipped", reason: "Order not found" };
-  const consignee = order.consignee as { name?: string; mobile?: string };
+  const consignee = order.consignee as { name?: string; mobile?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
   const digits = String(consignee.mobile ?? "").replace(/\D/g, "").slice(-10);
   const toE164 = /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : "";
 
@@ -109,13 +120,18 @@ export async function sendEvent(a: { event: WaEvent; orgId: string; orderId: str
   }
   if (!toE164) return finish("failed", { error: "Buyer mobile number is missing or invalid" });
 
-  const mode = await whatsappMode();
+  // the client's own WhatsApp account (no Vishwaship credits), when switched on with a template for this event
+  const own = await (await import("@/server/own-providers")).ownWhatsapp(a.orgId, a.event);
+  const mode = own ? "live" : await whatsappMode();
   if (mode === "unconfigured") return finish("failed", { error: "WhatsApp provider not configured" });
-  const [tpl] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, a.event), eq(schema.notificationTemplates.approvalState, "approved"))).orderBy(desc(schema.notificationTemplates.updatedAt));
-  if (mode === "live" && !tpl?.providerTemplateName) return finish("failed", { error: "No approved WhatsApp template mapped for this event" });
-  const templateName = tpl?.providerTemplateName ?? `demo_${a.event}`;
+  // the client's chosen language first (when an approved template exists in it), else any approved one
+  const msgCfg = ORG_SETTING_SCHEMAS.cod_message.parse((await orgSetting(a.orgId, "cod_message")) ?? {});
+  const approved = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, a.event), eq(schema.notificationTemplates.approvalState, "approved"))).orderBy(desc(schema.notificationTemplates.updatedAt));
+  const tpl = approved.find((t) => t.language === msgCfg.language) ?? approved[0];
+  if (!own && mode === "live" && !tpl?.providerTemplateName) return finish("failed", { error: "No approved WhatsApp template mapped for this event" });
+  const templateName = own ? own.templateName : tpl?.providerTemplateName ?? `demo_${a.event}`;
 
-  const cost = mode === "demo" ? 0 : await creditCost(a.event);
+  const cost = mode === "demo" || own ? 0 : await creditCost(a.event);
   if (!(await chargeCredits(a.orgId, msg.id, cost))) return finish("failed", { error: "Insufficient notification credits", templateName });
 
   const [org] = await db.select().from(schema.orgs).where(eq(schema.orgs.id, a.orgId));
@@ -126,6 +142,18 @@ export async function sendEvent(a: { event: WaEvent; orgId: string; orderId: str
     merchant_name: org?.businessName ?? "your seller",
     cod_amount: `₹${(order.codAmountPaise / 100).toLocaleString("en-IN")}`,
   };
+  if (a.event === "cod_confirmation") {
+    const snap = (order.pickupSnapshot ?? null) as { state?: string; mobile?: string } | null;
+    const [wh] = order.warehouseId ? await db.select({ state: schema.warehouses.state, mobile: schema.warehouses.mobile }).from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
+    const [sh] = await db.select({ eta: schema.shipments.etaDate }).from(schema.shipments).where(eq(schema.shipments.orderId, order.id)).orderBy(desc(schema.shipments.createdAt)).limit(1);
+    const eta = sh?.eta ?? roughDelivery(snap?.state ?? wh?.state, consignee.state);
+    // WhatsApp rejects empty variables, so every value has a fallback
+    params.store_name = (msgCfg.storeName || org?.businessName || "our store").slice(0, 60);
+    params.delivery_address = [consignee.line1, consignee.line2, consignee.city, consignee.state, consignee.pincode].filter((x) => x && String(x).trim()).join(", ").slice(0, 250) || "as given in your order";
+    params.expected_delivery = eta.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short" });
+    params.store_note = msgCfg.note || (msgCfg.language === "hi" ? "हम आपके ऑर्डर का ध्यान रखेंगे।" : "We will keep you updated on your order.");
+    params.support_phone = msgCfg.supportPhone || snap?.mobile || wh?.mobile || "reply to this message";
+  }
   if (ship) {
     params.carrier = ship.carrierName;
     params.awb = ship.awb ?? "";
@@ -134,13 +162,16 @@ export async function sendEvent(a: { event: WaEvent; orgId: string; orderId: str
 
   if (mode === "demo") return finish("sent", { templateName, providerMessageId: `demo_${msg.id}`, isDemo: true });
 
-  const acct = (await whatsappAccount())!;
-  const ctx = await providerContext(acct);
-  const r = acct.adapter === "meta_whatsapp"
+  const acct = own ? null : (await whatsappAccount())!;
+  const ctx = own ? own.ctx : await providerContext(acct!);
+  const adapter = own ? own.adapter : acct!.adapter;
+  const r = adapter === "meta_whatsapp"
     ? await metaSendTemplate(ctx, { toE164, templateName, language: tpl?.language ?? "en", body: tpl?.body ?? "", params })
-    : await watiSendTemplate(ctx, { toE164, templateName, broadcastName: `${a.event}_${order.orderNumber}`.slice(0, 60), params });
+    : adapter === "aisensy"
+      ? await aisensySendTemplate(ctx, { toE164, campaignName: templateName, event: a.event, body: own ? "" : tpl?.body ?? "", params })
+      : await watiSendTemplate(ctx, { toE164, templateName, broadcastName: `${a.event}_${order.orderNumber}`.slice(0, 60), params });
   if (r.ok) {
-    await db.update(schema.providerAccounts).set({ lastSuccessAt: new Date() }).where(eq(schema.providerAccounts.id, acct.id));
+    if (acct) await db.update(schema.providerAccounts).set({ lastSuccessAt: new Date() }).where(eq(schema.providerAccounts.id, acct.id));
     return finish("sent", { templateName, providerMessageId: r.providerMessageId ?? null, creditsCharged: cost });
   }
   if (r.retryable) {
@@ -176,12 +207,53 @@ export async function sendCodConfirmation(orderId: string): Promise<SendOutcome>
   return r;
 }
 
+/** At most this many COD confirmation messages per order (the first send + resends). */
+export const COD_MAX_SENDS = 3;
+/** Statuses where the customer has to act (ship / cancel / resend) — shown on the dashboard. */
+export const COD_ACTION_STATUSES = ["no_response", "needs_review", "send_failed"] as const;
+
+/**
+ * Customer resends the COD confirmation to a buyer who has not answered (or whose send failed).
+ * The order must still be on hold. The previous message row is kept as history under a retired key
+ * (a reply to it still matches the order), the reply window restarts, and one new message is queued
+ * (charged like the first one).
+ */
+export async function resendCodConfirmation(confirmationId: string, orgId: string, actorUserId?: string): Promise<DecisionResult> {
+  const db = await getDb();
+  const [c] = await db.select().from(schema.codConfirmations).where(and(eq(schema.codConfirmations.id, confirmationId), eq(schema.codConfirmations.orgId, orgId)));
+  if (!c) return { ok: false, message: "Not found" };
+  if (!(COD_ACTION_STATUSES as readonly string[]).includes(c.status) || c.cancellationStatus) return { ok: false, message: "This confirmation is waiting for the buyer or already decided" };
+  const [order] = await db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, c.orderId));
+  if (order?.status !== "cod_hold") return { ok: false, message: "The order is no longer on hold, so the message cannot be resent" };
+  const sent = await db.select({ id: schema.whatsappMessages.id, status: schema.whatsappMessages.status, dedupeKey: schema.whatsappMessages.dedupeKey }).from(schema.whatsappMessages)
+    .where(and(eq(schema.whatsappMessages.orderId, c.orderId), eq(schema.whatsappMessages.event, "cod_confirmation")));
+  if (sent.some((m) => m.status === "queued")) return { ok: false, message: "A message to this buyer is already being sent" };
+  if (sent.filter((m) => m.status === "sent").length >= COD_MAX_SENDS) return { ok: false, message: `Already sent ${COD_MAX_SENDS} times — call the buyer on WhatsApp, or ship / cancel the order` };
+
+  const cfg = await codSettings();
+  const now = Date.now(), n = now.toString(36);
+  const [armed] = await db.update(schema.codConfirmations)
+    .set({ status: "pending", sentAt: null, reminderAt: new Date(now + cfg.reminderMinutes * 60_000), expiresAt: new Date(now + cfg.expiryMinutes * 60_000) })
+    .where(and(eq(schema.codConfirmations.id, c.id), eq(schema.codConfirmations.status, c.status))).returning();
+  if (!armed) return { ok: false, message: "This confirmation changed just now — refresh the page" };
+  // sendCodConfirmation always uses the key wa:cod:<orderId>; free it so the resend is one new message
+  const live = `wa:cod:${c.orderId}`;
+  await db.update(schema.whatsappMessages).set({ dedupeKey: `${live}:retired:${n}`, updatedAt: new Date() }).where(eq(schema.whatsappMessages.dedupeKey, live));
+  await enqueue("cod.send", { orderId: c.orderId }, { dedupeKey: `cod.send:${c.orderId}:resend:${n}` });
+  await audit({ actorUserId, actorKind: "customer", orgId, action: "cod.resent", targetType: "order", targetId: c.orderId, details: { previousStatus: c.status } });
+  return { ok: true, status: "pending", message: "Message queued — the buyer gets a fresh reply window" };
+}
+
 /** Order stays on hold; customer is told so they can release or cancel it manually. */
 export async function codSendFailed(orderId: string, reason: string) {
   const db = await getDb();
   const [c] = await db.update(schema.codConfirmations).set({ status: "send_failed" }).where(and(eq(schema.codConfirmations.orderId, orderId), eq(schema.codConfirmations.status, "pending"))).returning();
   if (!c) return;
-  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "cod", title: `COD confirmation not sent: ${reason}. Order is on hold — release or cancel it.`, href: "/portal/notifications/cod/?status=send_failed" });
+  const noCredits = /insufficient notification credits/i.test(reason);
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "cod",
+    title: noCredits ? "COD confirmation not sent: no notification credits. Buy credits (Billing → Notification Credits) and it goes out automatically — or release / cancel the order."
+      : `COD confirmation not sent: ${reason}. Order is on hold — release or cancel it.`,
+    href: noCredits ? "/portal/billing/notification-credits/" : "/portal/notifications/cod/?status=send_failed" });
   await audit({ actorKind: "system", orgId: c.orgId, action: "cod.send_failed", targetType: "order", targetId: orderId, details: { reason } });
 }
 
@@ -339,6 +411,18 @@ export async function sweepNoResponse() {
 export async function handleWatiWebhook(body: Record<string, unknown>): Promise<{ result: string }> {
   const p = parseWatiWebhook(body);
   return handleInbound("wati", p, `wati:${p.eventType}:${p.msgId || JSON.stringify(body).length}`);
+}
+
+/** AiSensy webhook. Caller has already verified the secret token. */
+export async function handleAisensyWebhook(body: Record<string, unknown>): Promise<{ result: string }> {
+  const p = parseAisensyWebhook(body);
+  return handleInbound("aisensy", p, `aisensy:${p.eventType}:${p.msgId || p.waId + ":" + p.replyText + ":" + JSON.stringify(body).length}`);
+}
+
+/** A client's own WATI / AiSensy webhook (/api/webhooks/own/<key>): same reply handling as Vishwaship's. */
+export async function handleOwnWhatsappWebhook(adapter: "wati" | "aisensy", body: Record<string, unknown>): Promise<{ result: string }> {
+  if (adapter === "aisensy") return handleAisensyWebhook(body);
+  return handleWatiWebhook(body);
 }
 
 /** Meta Cloud API webhook: one payload can carry several messages / statuses. */

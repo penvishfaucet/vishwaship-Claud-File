@@ -12,6 +12,9 @@ import { noteCapability } from "@/server/carriers/verification";
 import { labelStrings } from "./strings";
 import { orgSetting } from "@/server/couriers";
 import { paymentLabel } from "@/lib/payment";
+import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
+import { drawTableLabel, tableFits } from "./table-label";
+export { B2B_HANDOVER };
 
 const PT = 72 / 25.4;
 /** Narrowest printable bar: 0.19 mm ≈ 1.5 dots at 203 dpi. */
@@ -35,7 +38,13 @@ export interface BrandedLabel {
   idLabel: "AWB" | "LRN"; parentId: string; carton: number; cartons: number; cartonId: string | null;
   to: Addr; shipper: { company: string; gstin: string | null; pickup: Addr | null };
   orderNumber: string; invoiceNumber: string | null; invoicePaise: number; products: string; weightKg: number;
+  /** B2B only: the one shipment document (stapled with the invoice, handed to the pickup person) instead of a carton label. */
+  kind?: "document"; cartonIds?: string[]; ewayBill?: string | null;
+  /** Booking date (as printed) and, for multi-carton B2B, the master carton waybill (carton 1). */
+  date?: string; masterId?: string | null;
 }
+
+
 
 /** Product names (with quantity); long lists end with "+N more" so the label never overflows on them. */
 function productLine(products: Product[]) {
@@ -88,6 +97,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   for (const oid of new Set(rows.map((r) => r.org.id))) invoice.set(oid, (await orgSetting<{ businessName?: string; gstin?: string }>(oid, "invoice_settings")) ?? {});
   const inv = (oid: string) => invoice.get(oid) ?? {};
   const brandedOf = new Map<BrandedLabel, string>(); // label → shipment id (for errors)
+  const invoices = new Map<string, InvoiceBlock>(); // shipment id → invoice (A4 · label + invoice)
 
   for (const { s, o, w, org } of rows) {
     const skip = (reason: string, retryable = false) => skipped.push({ shipmentId: s.id, orderNumber: o.orderNumber, reason, retryable });
@@ -113,6 +123,36 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const products = ((o.products ?? []) as Product[]).filter((p) => p?.name);
       const pickup = (o.pickupSnapshot as Addr | null) ?? (w ? { label: w.label, contactName: w.contactName, line1: w.line1, line2: w.line2 ?? undefined, city: w.city, state: w.state, pincode: w.pincode, mobile: w.mobile } : null);
       const logo = carrierLogoFor(s.carrierName);
+      if (layoutFormat === "a4_doc") {
+        const look = ((await orgSetting<Record<string, unknown>>(org.id, "invoice_settings")) ?? {}) as { businessName?: string; gstin?: string; address?: string; phone?: string; prefix?: string; footer?: string; signatureText?: string; showHsn?: boolean };
+        const items = ((o.products ?? []) as Array<{ name?: string; qty?: number; unitPrice?: number; hsn?: string }>).filter((x) => x?.name).map((x) => ({ name: String(x.name), hsn: x.hsn, qty: Number(x.qty) || 1, unitPrice: Number(x.unitPrice) || 0 }));
+        invoices.set(s.id, {
+          seller: { name: look.businessName || inv(org.id).businessName || org.businessName, gstin: look.gstin || inv(org.id).gstin || org.gstin || null, phone: look.phone,
+            address: look.address || (pickup ? [pickup.line1, pickup.line2, pickup.city, pickup.state, pickup.pincode].filter(Boolean).join(", ") : "") },
+          number: `${look.prefix ?? ""}${o.invoiceNumber ?? o.orderNumber}`, date: o.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }),
+          orderNumber: o.orderNumber, buyer: o.consignee as Addr, buyerGstin: o.buyerGstin ?? null, items,
+          // like the label, the printed sheet never shows the COD amount
+          payment: paymentLabel(o.paymentType, o.codAmountPaise), shippedVia: `${s.carrierName} · ${isB2B ? "LRN" : "AWB"} ${s.lrNumber && isB2B ? s.lrNumber : s.awb}`, ewayBill: o.ewayBill ?? null,
+          footer: look.footer, signature: look.signatureText, showHsn: look.showHsn !== false,
+        });
+      }
+      const bookedOn = s.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+      let docLabel: BrandedLabel | null = null;
+      if (isB2B) {
+        notices.add(B2B_HANDOVER.notice);
+        const doc: BrandedLabel = {
+          demo: s.provider === "demo", carrier: s.carrierName, carrierLogo: logo, mode: o.mode, service: s.serviceName,
+          payment: paymentLabel(o.paymentType, o.codAmountPaise).toUpperCase(),
+          idLabel: "LRN", parentId: s.lrNumber ?? s.awb, carton: 0, cartons, cartonId: null,
+          to: o.consignee as Addr,
+          shipper: { company: inv(org.id).businessName || org.businessName, gstin: inv(org.id).gstin || org.gstin || null, pickup },
+          orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
+          products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
+          kind: "document", cartonIds: pieceIds.filter((x) => x !== (s.lrNumber ?? s.awb)), ewayBill: o.ewayBill ?? null,
+          date: bookedOn, masterId: isB2B && cartons > 1 && pieceIds[0] ? pieceIds[0] : null,
+        };
+        docLabel = doc;
+      }
       for (let i = 0; i < cartons; i++) {
         const l: BrandedLabel = {
           demo: s.provider === "demo", carrier: s.carrierName, carrierLogo: logo, mode: o.mode, service: s.serviceName,
@@ -124,13 +164,17 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
           shipper: { company: inv(org.id).businessName || org.businessName, gstin: inv(org.id).gstin || org.gstin || null, pickup },
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
+          date: bookedOn, masterId: isB2B && cartons > 1 && pieceIds[0] ? pieceIds[0] : null,
         };
         branded.push(l); brandedOf.set(l, s.id);
       }
+      // as on the courier's sheet: the carton labels first, then the shipment document
+      if (docLabel) { branded.push(docLabel); brandedOf.set(docLabel, s.id); }
       continue;
     }
 
     // ---- Carrier label (courier's original, untouched)
+    if (o.mode === "B2B" || s.provider === "delhivery_b2b") notices.add(B2B_HANDOVER.notice);
     if (o.paymentType === "cod") notices.add("Carrier labels show the COD amount because the courier prints it on its own label. The Vishwaship label never shows it.");
     const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, s.providerAccountId));
     const ad = acct && adapterFor(acct);
@@ -164,45 +208,83 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
     const logos = { vs: await img(VISHWASHIP_LOGO), carriers: new Map<LabelLogo, PDFImage>() };
     for (const l of branded) if (l.carrierLogo && !logos.carriers.has(l.carrierLogo)) logos.carriers.set(l.carrierLogo, await img(l.carrierLogo));
     const failed = new Set<string>();
-    const ok: BrandedLabel[] = [];
-    // check every label fits its slot before placing any page (so a size that cannot fit is reported, not clipped)
-    const slotMm = slotSize(layoutFormat);
-    for (const l of branded) {
-      const sid = brandedOf.get(l)!;
+    type Place = { l: BrandedLabel; page: number; box: Box };
+    const plan: Place[] = [];
+    const invoicePages: Array<{ page: number; sid: string; cut: boolean }> = [];
+    let pageNo = -1;
+    const pm = fmt.mm!;
+    const rotate = !fmt.slots && fmt.group === "thermal" && pm[0] < 60; // narrow rolls: landscape layout on a rotated page
+    if (fmt.slots) {
+      const [cols, rws] = fmt.slots;
+      const per = cols * rws;
+      // A4 · 1 label per page: a normal-size label on the top half (a full-page frame would leave the label lost in white space)
+      const band = layoutFormat === "a4_1up" ? 148.5 : 297;
+      for (let i = 0; i < branded.length; i += per) { pageNo++; gridBoxes(cols, rws, 0, band).slice(0, Math.min(per, branded.length - i)).forEach((box, k) => plan.push({ l: branded[i + k], page: pageNo, box })); }
+    } else if (layoutFormat === "a4_fit" || layoutFormat === "a4_doc") {
+      // one shipment never shares a sheet with another; its cartons stay together
+      const groups = new Map<string, BrandedLabel[]>();
+      for (const l of branded) { const sid = brandedOf.get(l)!; groups.set(sid, [...(groups.get(sid) ?? []), l]); }
+      for (const [sid, list] of groups) {
+        let rest = list;
+        if (layoutFormat === "a4_doc") {
+          pageNo++;
+          const docItem = rest.find((l) => l.kind === "document");
+          const top = docItem ? [docItem] : rest.slice(0, 2);
+          gridBoxes(top.length, 1, 0, 148.5).forEach((box, k) => plan.push({ l: top[k], page: pageNo, box }));
+          invoicePages.push({ page: pageNo, sid, cut: !docItem }); // B2B: document + invoice are stapled together, not cut apart
+          rest = rest.filter((l) => !top.includes(l));
+        }
+        while (rest.length) {
+          const chunk = rest.slice(0, 4);
+          pageNo++;
+          gridBoxes(2, 2, 0, 297).forEach((box, k) => { if (chunk[k]) plan.push({ l: chunk[k], page: pageNo, box }); });
+          rest = rest.slice(4);
+        }
+      }
+    } else {
+      for (const l of branded) { pageNo++; const w = (rotate ? pm[1] : pm[0]) * PT, h = (rotate ? pm[0] : pm[1]) * PT; plan.push({ l, page: pageNo, box: { x: 0, y: 0, w, h } }); }
+    }
+    // check every label fits the box it will get before drawing anything (a size that cannot fit is reported, not clipped)
+    for (const it of plan) {
+      const sid = brandedOf.get(it.l)!;
       if (failed.has(sid)) continue;
       const probe = await PDFDocument.create();
       const pf = { r: await probe.embedFont(StandardFonts.Helvetica), b: await probe.embedFont(StandardFonts.HelveticaBold) };
-      const page = probe.addPage([slotMm.w * PT, slotMm.h * PT]);
-      const err = drawBranded(page, pf, { vs: null, carrier: null }, l, { x: 0, y: 0, w: slotMm.w * PT, h: slotMm.h * PT });
+      const page = probe.addPage([it.box.w, it.box.h]);
+      const err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h });
       if (err) {
         failed.add(sid);
         const row = rows.find((r) => r.s.id === sid)!;
         const alt = ["thermal_4x6", "a4_2up", "thermal_4x4"].filter((k) => k !== layoutFormat).map((k) => PRINT_FORMATS.find((x) => x.key === k)!.name).join(", ");
         skipped.push({ shipmentId: sid, orderNumber: row.o.orderNumber, reason: `${err} on ${fmt.name}. Use ${alt} instead.`, retryable: false });
-      } else ok.push(l);
-    }
-    const placed = ok.filter((l) => !failed.has(brandedOf.get(l)!));
-    if (fmt.slots) {
-      const [cols, rws] = fmt.slots;
-      const per = cols * rws;
-      for (let i = 0; i < placed.length; i += per) {
-        const page = doc.addPage([210 * PT, 297 * PT]);
-        placed.slice(i, i + per).forEach((l, k) => {
-          const c = k % cols, r = Math.floor(k / cols);
-          const x = (A4_MARGIN + c * (slotMm.w + A4_GAP)) * PT, yTop = (297 - A4_MARGIN - r * (slotMm.h + A4_GAP)) * PT;
-          const box = { x, y: yTop - slotMm.h * PT, w: slotMm.w * PT, h: slotMm.h * PT };
-          // light cut guide around each label
-          page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5, borderDashArray: [3, 3] });
-          drawBranded(page, fonts, { vs: logos.vs, carrier: l.carrierLogo ? logos.carriers.get(l.carrierLogo)! : null }, l, box);
-        });
       }
-    } else {
-      const pm = fmt.mm!;
-      const rotate = pm[0] < 60; // narrow rolls: landscape layout on a rotated page, so the barcode runs along the long side
-      for (const l of placed) {
-        const page = doc.addPage(rotate ? [pm[1] * PT, pm[0] * PT] : [pm[0] * PT, pm[1] * PT]);
-        if (rotate) page.setRotation(degrees(90));
-        drawBranded(page, fonts, { vs: logos.vs, carrier: l.carrierLogo ? logos.carriers.get(l.carrierLogo)! : null }, l, { x: 0, y: 0, w: page.getWidth(), h: page.getHeight() });
+    }
+    // draw; pages are created on first use so a skipped shipment leaves no blank sheet
+    const pdfPages = new Map<number, PDFPage>();
+    const pageFor = (n: number) => {
+      let pg = pdfPages.get(n);
+      if (!pg) {
+        pg = fmt.group === "a4" ? doc.addPage([210 * PT, 297 * PT]) : doc.addPage(rotate ? [pm[1] * PT, pm[0] * PT] : [pm[0] * PT, pm[1] * PT]);
+        if (rotate) pg.setRotation(degrees(90));
+        pdfPages.set(n, pg);
+      }
+      return pg;
+    };
+    const keep = plan.filter((it) => !failed.has(brandedOf.get(it.l)!));
+    const pagesInOrder = [...new Set([...keep.map((x) => x.page), ...invoicePages.filter((x) => !failed.has(x.sid)).map((x) => x.page)])].sort((x, y) => x - y);
+    for (const n of pagesInOrder) {
+      const page = pageFor(n);
+      for (const it of keep.filter((x) => x.page === n)) {
+        // light cut guide around each label on A4 sheets
+        if (fmt.group === "a4") page.drawRectangle({ x: it.box.x, y: it.box.y, width: it.box.w, height: it.box.h, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5, borderDashArray: [3, 3] });
+        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null }, it.l, it.box);
+      }
+      const invPage = invoicePages.find((x) => x.page === n && !failed.has(x.sid));
+      if (invPage) {
+        const data = invoices.get(invPage.sid);
+        // cut line across the middle, then the invoice on the bottom half
+        if (invPage.cut) cutLine(page, fonts.r);
+        if (data) drawInvoice(page, fonts, data, LOWER_HALF);
       }
     }
   }
@@ -286,6 +368,7 @@ type Box = { x: number; y: number; w: number; h: number };
  * text or a readable barcode does not fit.
  */
 export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null }, d: BrandedLabel, box: Box): string | null {
+  if (tableFits(box)) return drawTableLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null }, box);
   const wMm = box.w / PT, hMm = box.h / PT;
   // two columns when the label is wide or short (narrow rolls turned landscape, 4 × 4 in, A4 2-up)
   const landscape = wMm > hMm * 1.25 || (wMm >= 95 && hMm < 125);
@@ -412,16 +495,49 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
     c.pair("Weight", `${d.weightKg.toFixed(2)} kg${d.cartons > 1 ? ` | ${d.cartons} cartons` : ""}`, base - 0.5);
   };
 
+  const handover = (c: ReturnType<typeof flow>) => {
+    if (d.mode === "B2B" && d.kind !== "document") c.optional([B2B_HANDOVER.label(d.carton, d.cartons), B2B_HANDOVER.labelShort(d.carton, d.cartons)], Math.max(MIN_FONT, base - 1));
+  };
+  if (d.kind === "document") {
+    // B2B shipment document: no carton number, all carton ids, the handover instruction in bold at the top
+    const docDetails = (c: ReturnType<typeof flow>) => {
+      details(c);
+      if (d.ewayBill) c.optional([`E-way bill: ${d.ewayBill}`], base - 0.5);
+      if (d.cartonIds?.length) c.optional([`Carton IDs: ${d.cartonIds.join(", ")}`, `Carton IDs: ${d.cartonIds.length} (see labels)`], base - 0.5);
+    };
+    const docCodes = (c: ReturnType<typeof flow>) => {
+      c.text(`${d.mode} | ${d.payment} | ${d.service}`, base - 0.5, f.b, { maxLines: 1 });
+      c.barcode(d.parentId, small ? 6.5 : hMm > 120 ? 14 : wMm < 80 ? 9 : 11);
+      c.text(`${d.idLabel} ${d.parentId}`, base + (small ? 1 : 1.5), f.b, { center: true, maxLines: 1 });
+      c.text(`${d.cartons} CARTON${d.cartons > 1 ? "S" : ""}`, base + 1, f.b, { center: true, maxLines: 1 });
+    };
+    const title = (c: ReturnType<typeof flow>) => {
+      c.heading("SHIPMENT DOCUMENT - NOT FOR A CARTON");
+      c.optional([B2B_HANDOVER.document, "Staple with the invoice - give to the pickup person"], base);
+    };
+    if (landscape) {
+      const L = flow(cols[0]), R = flow(cols[1]);
+      L.header(); L.rule(); title(L); L.rule(); deliver(L); L.rule(); from(L);
+      docCodes(R); R.rule(); docDetails(R);
+      R.optional([LABEL_TERMS.full, LABEL_TERMS.short], MIN_FONT);
+    } else {
+      const C = flow(cols[0]);
+      C.header(); C.rule(); title(C); C.rule(); deliver(C); C.rule(); docCodes(C); C.rule(); from(C); C.rule(); docDetails(C);
+      C.optional([LABEL_TERMS.full, LABEL_TERMS.short], Math.max(MIN_FONT, base - 2.2));
+    }
+    return err;
+  }
+
   if (landscape) {
     const L = flow(cols[0]), R = flow(cols[1]);
     if (d.demo) L.text("DEMO LABEL - NOT FOR HANDOVER", base - 0.5, f.b, { maxLines: 1 });
     L.header(); L.rule(); deliver(L); L.rule(); from(L);
-    codes(R); R.rule(); details(R);
+    codes(R); R.rule(); details(R); handover(R);
     if (!R.optional([LABEL_TERMS.full, LABEL_TERMS.short], MIN_FONT)) L.optional([LABEL_TERMS.short], MIN_FONT);
   } else {
     const C = flow(cols[0]);
     if (d.demo) C.text("DEMO LABEL - NOT FOR CARRIER HANDOVER", base - 0.5, f.b, { center: true, maxLines: 1 });
-    C.header(); C.rule(); deliver(C); C.rule(); codes(C); C.rule(); from(C); C.rule(); details(C);
+    C.header(); C.rule(); deliver(C); C.rule(); codes(C); C.rule(); from(C); C.rule(); details(C); handover(C);
     C.optional([LABEL_TERMS.full, LABEL_TERMS.short], Math.max(MIN_FONT, base - 2.2));
   }
   return err;

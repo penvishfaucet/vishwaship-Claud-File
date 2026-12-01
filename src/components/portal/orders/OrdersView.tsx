@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Eye, FileText, Filter,
   MessageCircle, PlusCircle, RefreshCw, Settings, Settings2, Tag, Truck, Upload, XCircle,
-  ClipboardList, CopyPlus, LifeBuoy, MoreHorizontal, Package, Pencil, SlidersHorizontal, Undo2, UserRound,
+  ClipboardList, CopyPlus, LifeBuoy, MoreHorizontal, Package, Pencil, Receipt, SlidersHorizontal, Undo2, UserRound,
 } from "lucide-react";
 import { DateRangePicker } from "@/components/portal/DateRangePicker";
 import { carrierLogo } from "@/lib/site";
@@ -141,9 +141,25 @@ export function OrdersView(p: Props) {
   const colCount = 4 + ["orderDate", "product", "package", "shipping", "pickup"].filter((c) => show(c as OptionalColumn)).length + 1;
 
   return (
-    <div className="ov">
-      {/* compact top: region switch · Add Order · options icon */}
-      <div className="oc-head">
+    <div className="ov ovt">
+      {/* desktop (≥1100px): direction tabs · region switch · Sync / Bulk Import / Add Order */}
+      <div className="ovt-bar ovt-d">
+        <nav className="ovt-dir" aria-label="Shipment direction">
+          <Link href={href({ direction: undefined, tab: undefined })} className={f.direction === "forward" ? "on" : ""} aria-current={f.direction === "forward" ? "page" : undefined}>Forward</Link>
+          <Link href={href({ direction: "reverse", tab: undefined })} className={f.direction === "reverse" ? "on" : ""} aria-current={f.direction === "reverse" ? "page" : undefined}>Reverse</Link>
+        </nav>
+        <div className="oc-seg ovt-seg" role="group" aria-label="Shipment region">
+          <span className="on" aria-current="true">Domestic</span>
+          <button type="button" onClick={() => setToast({ text: L("portal.orders.international", "International shipping is not enabled for your account."), bad: true })}>International</button>
+        </div>
+        <div className="ovt-act">
+          {p.features.storeSync && <button type="button" className="ov-btn navy" onClick={syncOrders} disabled={busy === "sync"}><RefreshCw size={16} aria-hidden className={busy === "sync" ? "spin" : undefined} /> {busy === "sync" ? "Syncing…" : "Sync Orders"}</button>}
+          <Link className="ov-btn navy" href="/portal/orders/bulk/"><Upload size={16} aria-hidden /> Bulk Import</Link>
+          <AddOrder reverse={f.direction === "reverse"} onOpen={(o) => { menuOpen.current = o; }} />
+        </div>
+      </div>
+      {/* phones: compact top: region switch · Add Order · options icon */}
+      <div className="oc-head ovt-m">
         <div className="oc-seg" role="group" aria-label="Shipment region">
           <span className="on" aria-current="true">Domestic</span>
           <button type="button" onClick={() => setToast({ text: L("portal.orders.international", "International shipping is not enabled for your account."), bad: true })}>International</button>
@@ -155,14 +171,28 @@ export function OrdersView(p: Props) {
       </div>
       <DailyManifest couriers={p.options.couriers} warehouses={p.options.warehouses} />
       {/* status tabs: one scrollable row with counts */}
-      <nav className="oc-tabs" aria-label="Order status">
+      <nav className="oc-tabs ovt-m" aria-label="Order status">
         {TAB_GROUPS.flatMap((g) => g.tabs).map((t) => {
           const on = f.tab === t.key;
           return <Link key={t.key} href={href({ tab: t.key === "all" ? undefined : t.key })} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>{L(`portal.orders.tab.${t.key}`, t.label)}<i>{p.counts[t.key]}</i></Link>;
         })}
       </nav>
+      <nav className="ovt-tabs ovt-d" aria-label="Order status groups">
+        {TAB_GROUPS.map((g, gi) => (
+          <div className="ovt-group" key={gi}>
+            <span className="ovt-gt">{g.title ? L(`portal.orders.group.${gi}`, g.title) : "\u00a0"}</span>
+            <div className="ovt-seg2">
+              {g.tabs.map((t) => {
+                const on = f.tab === t.key;
+                const n = p.counts[t.key];
+                return <Link key={t.key} href={href({ tab: t.key === "all" ? undefined : t.key })} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>{L(`portal.orders.tab.${t.key}`, t.label)}{n > 0 && <i aria-label={`${n} orders`}>{n}</i>}</Link>;
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
       {f.direction === "reverse" && <p className="oc-note small">Showing <b>return orders</b>. <Link href={href({ direction: undefined, tab: undefined })}>Back to forward orders</Link></p>}
-      <div className="ov-top" hidden={!tools}>
+      <div className="ov-top ovt-m" hidden={!tools}>
         <nav className="ov-dir" aria-label="Shipment direction">
           <Link href={href({ direction: undefined, tab: undefined })} className={f.direction === "forward" ? "on" : ""} aria-current={f.direction === "forward" ? "page" : undefined}>Forward</Link>
           <Link href={href({ direction: "reverse", tab: undefined })} className={f.direction === "reverse" ? "on" : ""} aria-current={f.direction === "reverse" ? "page" : undefined}>Reverse</Link>
@@ -200,12 +230,12 @@ export function OrdersView(p: Props) {
 
       {/* row 3: filters + table */}
       <section className="ov-card" aria-label="Orders list">
-        {tools && <FilterBar p={p} go={go} exportHref={exportHref} onRefresh={refresh} lastRefresh={lastRefresh} hidden={hidden} setHidden={setHidden} setToast={setToast} onMenu={(o) => { menuOpen.current = o; }} />}
+        <div className={`ovt-filters${tools ? " open" : ""}`}><FilterBar p={p} go={go} exportHref={exportHref} onRefresh={refresh} lastRefresh={lastRefresh} hidden={hidden} setHidden={setHidden} setToast={setToast} onMenu={(o) => { menuOpen.current = o; }} /></div>
 
         {selected.size > 0 && (
           <div className="ov-bulk" role="region" aria-label="Bulk actions" style={{ margin: "0 12px 12px" }}>
             <b>{selected.size} selected</b>
-            <LabelMenu label={`Download labels (${selLabelIds.length})`} formats={PRINT_FORMATS.map((x) => ({ key: x.key, name: x.name, ok: true }))} disabled={!selLabelIds.length || busy === "labels"}
+            <LabelMenu label={`Download labels (${selLabelIds.length})`} formats={LABEL_CHOICES.flatMap((g) => g.items.map((i) => ({ key: i.key, name: g.group === "Thermal printer" ? `Thermal ${i.name}` : i.name, ok: true })))} disabled={!selLabelIds.length || busy === "labels"}
               onPick={(fmt) => downloadLabels(selLabelIds, fmt)} dark onOpen={(o) => { menuOpen.current = o; }} />
             {f.tab === "archive"
               ? <button type="button" className="ov-btn ghost sm" onClick={() => archive([...selected], false)}><ArchiveRestore size={14} aria-hidden /> Restore</button>
@@ -226,15 +256,15 @@ export function OrdersView(p: Props) {
         ) : (
           <>
             {/* One simple card per order: ID, payment, status and three actions. Everything else is inside the order. */}
-            <label className="row small oc-selall"><input type="checkbox" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(allIds))} /> Select all on this page</label>
-            <div className="oc-grid">
+            <label className="row small oc-selall ovt-m"><input type="checkbox" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(allIds))} /> Select all on this page</label>
+            <div className="oc-grid ovt-m">
               {p.rows.map((r) => (
                 <ShipCard key={r.id} r={r} selected={selected.has(r.id)} onToggle={() => toggle(r.id)} open={setDialog} defaultLabel={p.defaultLabel}
                   onLabel={(fmt) => r.shipment && downloadLabels([r.shipment.id], fmt)} onCancel={() => cancel(r)} onArchive={(on) => archive([r.id], on)}
                   onClone={() => clone(r)} busy={busy} onMenu={(o) => { menuOpen.current = o; }} />
               ))}
             </div>
-            <div className="ov-tablewrap" hidden>
+            <div className="ov-tablewrap ovt-d">
               <table className="ov-table">
                 <thead>
                   <tr>
@@ -253,9 +283,9 @@ export function OrdersView(p: Props) {
                 <tbody>
                   {p.rows.map((r) => (
                     <DesktopRow key={r.id} r={r} show={show} colCount={colCount} selected={selected.has(r.id)} onToggle={() => toggle(r.id)}
-                      codLabel={L("portal.orders.cod_line", "WhatsApp COD order confirmation")} open={setDialog} busy={busy}
+                      codLabel={L("portal.orders.cod_line", "WhatsApp COD order confirmation")} open={setDialog} busy={busy} defaultLabel={p.defaultLabel}
                       onLabel={(fmt) => r.shipment && downloadLabels([r.shipment.id], fmt)} onCancel={() => cancel(r)} onArchive={(on) => archive([r.id], on)}
-                      onMenu={(o) => { menuOpen.current = o; }} />
+                      onClone={() => clone(r)} onMenu={(o) => { menuOpen.current = o; }} />
                   ))}
                 </tbody>
               </table>
@@ -432,7 +462,7 @@ function useFixedMenu(onOpen?: (o: boolean) => void) {
     const r = btn.current!.getBoundingClientRect();
     const right = Math.max(8, window.innerWidth - r.right);
     const below = window.innerHeight - r.bottom;
-    setPos(below > 340 || below > r.top ? { position: "fixed", top: r.bottom + 6, right, maxHeight: below - 16, overflowY: "auto" } : { position: "fixed", bottom: window.innerHeight - r.top + 6, right, maxHeight: r.top - 16, overflowY: "auto" });
+    setPos(below > 340 || below > r.top ? { position: "fixed", top: r.bottom + 6, bottom: "auto", left: "auto", right, maxHeight: below - 16, overflowY: "auto" } : { position: "fixed", top: "auto", left: "auto", bottom: window.innerHeight - r.top + 6, right, maxHeight: r.top - 16, overflowY: "auto" });
     onOpen?.(true);
   };
   return { pos, btn, ref, toggle, close };
@@ -472,7 +502,8 @@ function RowMenu({ r, open, onLabel, onCancel, onArchive, onMenu }: { r: OrderRo
               )) : <button type="button" disabled><span>AWB Pending<span className="why">Labels appear once the courier assigns the AWB</span></span></button>}
               <div className="sep" />
               <span className="hd">Documents</span>
-              <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener"><FileText size={14} aria-hidden /> Invoice</a>
+              <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener"><FileText size={14} aria-hidden /> Download invoice</a>
+              <Link role="menuitem" href={`/portal/billing/shipment/${s.id}/`}><Receipt size={14} aria-hidden /> Vishwaship GST invoice</Link>
               <div className="sep" />
             </>
           )}
@@ -502,7 +533,8 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
         : <span className="ov-badge orange">AWB Pending</span>}</div>
       {s.lr && <div className="ov-awb">LR Number: <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
       <div>Status: <b>{statusLabel(s.status)}</b></div>
-      {(s.lastLocation || s.lastEventAt) && <div className="tiny muted">{s.lastLocation ?? "—"}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}
+      {(s.lastLocation || s.lastEventAt) && <div className="tiny muted">{s.lastLocation ? <b className="ovt-loc">{placeName(s.lastLocation)}</b> : "—"}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}
+      <EtaLine s={s} />
       {s.awb && !["delivered", "rto_delivered", "cancelled"].includes(s.status) && (
         s.lastSyncError
           ? <button type="button" className="ov-sync bad ov-copy" style={{ padding: 0 }} onClick={() => open({ kind: "track", shipmentId: s.id })}>Sync failed{s.syncFailures > 1 ? ` (${s.syncFailures}×)` : ""} · Retry</button>
@@ -510,6 +542,29 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
       )}
     </div>
   );
+}
+
+/** Courier hub codes like "Noida_Gateway_UP" read as "Noida Gateway UP". */
+const placeName = (l: string) => l.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+
+/** Delivered date, or the courier's expected delivery date (when shared). */
+function EtaLine({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
+  if (s.deliveredAt) return <div className="tiny ovt-eta ok">Delivered {istDate(s.deliveredAt)} {istTime(s.deliveredAt)}</div>;
+  if (!s.etaDate || ["cancelled", "lost", "rto_in_transit", "rto_delivered", "rto_initiated"].includes(s.status)) return null;
+  return <div className="tiny ovt-eta">Expected delivery: <b>{new Date(s.etaDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short" })}</b></div>;
+}
+
+/** The buyer's WhatsApp COD answer, right on the order (click for the message details). */
+const COD_BADGE: Partial<Record<string, { text: string; cls: string }>> = {
+  pending: { text: "COD: waiting for buyer", cls: "wait" }, sent: { text: "COD: waiting for buyer", cls: "wait" }, delivered: { text: "COD: seen, waiting for buyer", cls: "wait" },
+  confirmed: { text: "✓ Buyer confirmed — ship", cls: "ok" }, rejected: { text: "✕ Buyer cancelled", cls: "bad" },
+  no_response: { text: "COD: no reply from buyer", cls: "warn" }, message_failed: { text: "COD message not sent", cls: "bad" },
+};
+function CodBadge({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
+  const c = codDisplay(r.cod);
+  const shown = c.cancellation === "cancelled" ? { text: "✕ Cancelled by buyer", cls: "bad" } : COD_BADGE[c.buyer];
+  if (!shown) return null;
+  return <button type="button" className={`cod-chip ${shown.cls}`} onClick={() => open({ kind: "cod", row: r })} title="WhatsApp COD confirmation — details">{shown.text}</button>;
 }
 
 function PaymentCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
@@ -575,12 +630,14 @@ function Addr({ a }: { a: OrderRow["consignee"] }) {
   );
 }
 
-function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, busy, onLabel, onCancel, onArchive, onMenu }: {
+function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, busy, defaultLabel, onLabel, onCancel, onClone, onArchive, onMenu }: {
   r: OrderRow; show: (c: OptionalColumn) => boolean; colCount: number; selected: boolean; onToggle: () => void; codLabel: string; open: (d: DialogState) => void; busy: string | null;
-  onLabel: (f: PrintFormat) => void; onCancel: () => void; onArchive: (on: boolean) => void; onMenu: (o: boolean) => void;
+  defaultLabel: PrintFormat; onLabel: (f: PrintFormat) => void; onCancel: () => void; onClone: () => void; onArchive: (on: boolean) => void; onMenu: (o: boolean) => void;
 }) {
   const b = bookingBadge(r);
   const s = r.shipment;
+  const fmt = s?.labelFormats.find((x) => x.key === defaultLabel && x.ok) ?? s?.labelFormats.find((x) => x.ok);
+  const detail = !s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`;
   return (
     <>
       <tr className={`orow${selected ? " sel" : ""}`}>
@@ -590,6 +647,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
           <Link className="ov-link" href={`/portal/orders/${r.id}/`}>{r.orderNumber}</Link>
           <div>Ref. ID: {r.externalOrderId ?? r.invoiceNumber ?? "--"}</div>
           <span className={`ov-badge ${b.cls}`}>{b.text}</span>
+          <CodBadge r={r} open={open} />
           {r.tags.length > 0 && <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>{r.tags.map((t) => <span key={t.id} className="ov-badge" style={{ background: t.color, color: "#fff" }}><Tag size={10} aria-hidden /> {t.name}</span>)}</div>}
         </td>
         {show("product") && <td className="wrap"><ProductCell r={r} /></td>}
@@ -599,11 +657,12 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
         {show("shipping") && <td><Addr a={r.consignee} /></td>}
         {show("pickup") && <td>{r.pickup ? <button type="button" className="ov-pick" onClick={() => open({ kind: "pickup", row: r })}>{[r.pickup.label, r.pickup.city].filter(Boolean).join(", ")}{r.pickup.pincode ? `, ${r.pickup.pincode}` : ""}</button> : <span className="muted">—</span>}</td>}
         <td className="act">
-          <div className="ov-track">
+          <div className="ovt-actcell">
             {s?.awb
-              ? <button type="button" className="ov-btn" onClick={() => open({ kind: "track", shipmentId: s.id })}><Truck size={15} aria-hidden /> Track</button>
-              : <Link className="ov-btn" href={!s && r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`} style={{ background: "var(--ov-orange)" }}>{s || r.orderStatus === "cancelled" ? "View" : r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
-            <RowMenu r={r} open={open} onLabel={onLabel} onCancel={onCancel} onArchive={onArchive} onMenu={onMenu} />
+              ? <LabelSplit formats={s.labelFormats} main={fmt?.key ?? "a4_fit"} onLabel={onLabel} busy={busy === "labels"} cartons={Math.max(r.boxes, s.pieces)} onMenu={onMenu} />
+              : r.orderStatus === "cancelled" || s ? <Link className="oc-btn ghost" href={detail}>View</Link>
+              : <Link className="oc-btn" href={detail}>{r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
+            <ActionMenu r={r} open={open} onLabel={onLabel} onCancel={onCancel} onClone={onClone} onArchive={onArchive} onMenu={onMenu} />
           </div>
           {busy === `cancel:${r.id}` && <div className="tiny muted" role="status">Cancelling…</div>}
         </td>
@@ -669,7 +728,8 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
         <summary>More actions</summary>
         <div className="btns" style={{ flexDirection: "column", alignItems: "stretch" }}>
           {s?.awb && s.labelFormats.map((x) => <button key={x.key} type="button" className="ov-btn ghost sm" disabled={!x.ok} onClick={() => onLabel(x.key)} title={x.reason}>Label · {x.name}{!x.ok ? " (unavailable)" : ""}</button>)}
-          {s && <a className="ov-btn ghost sm" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener">Invoice</a>}
+          {s && <a className="ov-btn ghost sm" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener">Download invoice</a>}
+          {s && <Link className="ov-btn ghost sm" href={`/portal/billing/shipment/${s.id}/`}>Vishwaship GST invoice</Link>}
           <Link className="ov-btn ghost sm" href={`/portal/orders/${r.id}/`}>View Order Details</Link>
           <button type="button" className="ov-btn ghost sm" onClick={() => onArchive(!r.archived)}>{r.archived ? "Restore from Archive" : "Move to Archive"}</button>
           {canCancel && <button type="button" className="ov-btn ghost sm" style={{ color: "var(--red)" }} onClick={onCancel}>{s ? "Cancel Shipment" : "Cancel Order"}</button>}
@@ -738,7 +798,9 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
           </div>
         )}
         <div>Status: <span className={`oc-st ${status.tone}`}>{status.text}</span></div>
-        {s?.lastLocation && <div className="tiny muted">{s.lastLocation}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}
+        <CodBadge r={r} open={open} />
+        {s?.lastLocation && <div className="tiny muted">{placeName(s.lastLocation)}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}
+        {s && <EtaLine s={s} />}
       </div>
       <div className="oc-row">
         <UserRound size={30} aria-hidden className="oc-ico" />
@@ -748,13 +810,58 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       </div>
       <footer className="oc-foot">
         <div className="small">Order Date: {istDate(r.createdAt)} | {istTime(r.createdAt)}<br />Channel: <span className="oc-chan">{SOURCE[r.source] ?? r.source}</span></div>
-        {s?.awb && fmt
-          ? <button type="button" className="oc-btn" onClick={() => onLabel(fmt.key)} disabled={busy === "labels"}>Label</button>
+        {s?.awb
+          ? <LabelSplit formats={s.labelFormats} main={fmt?.key ?? "a4_fit"} onLabel={onLabel} busy={busy === "labels"} cartons={Math.max(r.boxes, s.pieces)} onMenu={onMenu} />
           : r.orderStatus === "cancelled" || s ? <Link className="oc-btn ghost" href={detail}>View</Link>
           : <Link className="oc-btn" href={detail}>{r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
       </footer>
       {busy === `cancel:${r.id}` && <div className="tiny muted" role="status">Cancelling…</div>}
     </article>
+  );
+}
+
+/** Sizes offered on the Label button: one A4 print (a shipment's labels on one sheet, up to 4) and the thermal rolls. */
+const LABEL_CHOICES: Array<{ group: string; items: Array<{ key: PrintFormat; name: string }> }> = [
+  { group: "A4 print", items: [{ key: "a4_fit", name: "A4 print (up to 4 labels per sheet)" }] },
+  { group: "Thermal printer", items: [
+    { key: "thermal_4x6", name: "4 × 6 in" }, { key: "thermal_3x4", name: "3 × 4 in" }, { key: "thermal_38x100", name: "100 × 38 mm" }, { key: "thermal_38x200", name: "200 × 38 mm" },
+  ] },
+  { group: "Courier label", items: [{ key: "original", name: "Courier's original label" }] },
+];
+const LABEL_KEYS = LABEL_CHOICES.flatMap((g) => g.items.map((i) => i.key));
+
+/** Orange "Label" button: the main part downloads the default (A4 print); the arrow opens the sizes. */
+function LabelSplit({ formats, main, onLabel, busy, cartons, onMenu }: { formats: Array<{ key: PrintFormat; name: string; ok: boolean; reason?: string }>; main: PrintFormat; onLabel: (f: PrintFormat) => void; busy: boolean; cartons: number; onMenu: (o: boolean) => void }) {
+  const m = useFixedMenu(onMenu);
+  const ok = (k: PrintFormat) => formats.find((x) => x.key === k) ?? (k === "original" ? undefined : { key: k, name: k, ok: true });
+  // owner rule: the Label button always prints the A4 sheet; other sizes are in the arrow menu
+  void main;
+  const first = LABEL_KEYS.find((k) => ok(k)?.ok) ?? "a4_fit";
+  return (
+    <div ref={m.ref} className="oc-split">
+      <button type="button" className="oc-btn main" onClick={() => onLabel(first)} disabled={busy} title={PRINT_FORMATS.find((x) => x.key === first)?.name}>Label</button>
+      <button ref={m.btn} type="button" className="oc-btn caret" aria-label="Choose label size" aria-haspopup="menu" aria-expanded={!!m.pos} onClick={m.toggle} disabled={busy}><ChevronDown size={16} aria-hidden /></button>
+      {m.pos && (
+        <div className="ov-menu" role="menu" style={m.pos}>
+          {cartons > 1 && <span className="hd">{cartons} cartons</span>}
+          {LABEL_CHOICES.map((g, gi) => {
+            const items = g.items.filter((i) => ok(i.key));
+            if (!items.length) return null;
+            return (
+              <div key={g.group} role="group" aria-label={g.group}>
+                {gi > 0 && <div className="sep" />}
+                <span className="hd">{g.group}</span>
+                {items.map((i) => { const f = ok(i.key)!; return (
+                  <button key={i.key} role="menuitem" type="button" disabled={!f.ok} onClick={() => { m.close(); onLabel(i.key); }}>
+                    <Download size={14} aria-hidden /><span>{i.name}{i.key === first && <span className="why">Default</span>}{f.reason && <span className="why">{f.reason}</span>}</span>
+                  </button>
+                ); })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -768,30 +875,20 @@ function ActionMenu({ r, open, onLabel, onCancel, onClone, onArchive, onMenu }: 
   const s = r.shipment;
   const canCancel = s ? s.cancellable : r.cancellableOrder;
   const editable = !s && ["draft", "ready", "booking_failed"].includes(r.orderStatus);
-  const ticket = `/portal/support/new/?order=${encodeURIComponent(r.orderNumber)}${s?.awb ? `&awb=${encodeURIComponent(s.awb)}` : ""}`;
   const go = (fn: () => void) => () => { m.close(); fn(); };
   return (
     <div ref={m.ref} className="oc-more">
       <button ref={m.btn} type="button" className="oc-dots" aria-label={`Actions for ${r.orderNumber}`} aria-haspopup="menu" aria-expanded={!!m.pos} onClick={m.toggle}><MoreHorizontal size={22} aria-hidden /></button>
       {m.pos && (
         <div className="ov-menu" role="menu" style={m.pos}>
-          {s?.awb && <>
-            <span className="hd">Download label</span>
-            {s.labelFormats.map((x) => <button key={x.key} role="menuitem" type="button" disabled={!x.ok} onClick={go(() => onLabel(x.key))}><Download size={14} aria-hidden /><span>{x.name}{x.reason && <span className="why">{x.reason}</span>}</span></button>)}
-            <div className="sep" />
-          </>}
-          {s?.awb && <button role="menuitem" type="button" onClick={go(() => open({ kind: "track", shipmentId: s.id }))}><Truck size={14} aria-hidden /> Track shipment</button>}
-          {s && <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener" onClick={() => m.close()}><FileText size={14} aria-hidden /> Check invoice</a>}
           {editable
             ? <Link role="menuitem" href={`/portal/orders/new/?draft=${r.id}`}><Pencil size={14} aria-hidden /> Edit order</Link>
             : <button role="menuitem" type="button" disabled><Pencil size={14} aria-hidden /><span>Edit order<span className="why">Not possible after the courier is assigned</span></span></button>}
           <button role="menuitem" type="button" onClick={go(onClone)}><CopyPlus size={14} aria-hidden /> Clone order</button>
-          <Link role="menuitem" href={`/portal/orders/${r.id}/`}><Eye size={14} aria-hidden /> View details</Link>
           {s?.awb && s.status !== "cancelled" && <button role="menuitem" type="button" onClick={go(() => { void openManifest({ shipmentId: s.id }).then((r) => { if (!r.ok) alertBox(r.message); }); })}><ClipboardList size={14} aria-hidden /> Download manifest</button>}
-          <Link role="menuitem" href={ticket}><LifeBuoy size={14} aria-hidden /> Raise ticket</Link>
-          {r.archived
-            ? <button role="menuitem" type="button" onClick={go(() => onArchive(false))}><ArchiveRestore size={14} aria-hidden /> Restore from archive</button>
-            : <button role="menuitem" type="button" onClick={go(() => onArchive(true))}><Archive size={14} aria-hidden /> Move to archive</button>}
+          {s && <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener" onClick={() => m.close()}><FileText size={14} aria-hidden /> Download invoice</a>}
+          {s && <Link role="menuitem" href={`/portal/billing/shipment/${s.id}/`} onClick={() => m.close()}><Receipt size={14} aria-hidden /> Vishwaship GST invoice</Link>}
+          <Link role="menuitem" href={`/portal/orders/${r.id}/`}><Eye size={14} aria-hidden /> View details</Link>
           {canCancel && <><div className="sep" /><button role="menuitem" type="button" className="danger" onClick={go(onCancel)}><XCircle size={14} aria-hidden /> {s ? "Cancel shipment" : "Cancel order"}</button></>}
         </div>
       )}

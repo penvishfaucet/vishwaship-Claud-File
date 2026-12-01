@@ -60,20 +60,22 @@ export const COD_DISPLAY: Record<CodDisplay, { label: string; tone: "muted" | "i
   setup_required: { label: "Setup Required", tone: "warn" },
   disabled: { label: "Disabled", tone: "muted" },
   not_applicable: { label: "Not Applicable", tone: "muted" },
-  pending: { label: "Pending", tone: "info" },
-  sent: { label: "Sent", tone: "info" },
-  delivered: { label: "Delivered", tone: "info" },
-  confirmed: { label: "Confirmed", tone: "ok" },
-  rejected: { label: "Rejected", tone: "bad" },
-  no_response: { label: "No Response", tone: "warn" },
-  message_failed: { label: "Message Failed", tone: "bad" },
-  cancellation_pending: { label: "Cancellation Pending", tone: "warn" },
+  pending: { label: "Waiting to send", tone: "info" },
+  sent: { label: "Sent — waiting for buyer", tone: "info" },
+  delivered: { label: "Delivered — waiting for buyer", tone: "info" },
+  confirmed: { label: "Buyer confirmed — ship it", tone: "ok" },
+  rejected: { label: "Buyer wants to cancel", tone: "bad" },
+  no_response: { label: "No reply from buyer", tone: "warn" },
+  message_failed: { label: "Message not sent", tone: "bad" },
+  cancellation_pending: { label: "Cancelling with courier", tone: "warn" },
   cancelled: { label: "Cancelled", tone: "bad" },
-  cancellation_failed: { label: "Cancellation Failed / Action Required", tone: "bad" },
+  cancellation_failed: { label: "Cancel failed — action required", tone: "bad" },
 };
 
 export interface CodInputs {
   paymentType: string;
+  /** COD to collect (FOD orders can also collect COD). */
+  codPaise?: number;
   /** Plan / subscription includes COD confirmation. */
   included: boolean;
   /** Customer toggle: null = never configured. */
@@ -88,7 +90,7 @@ export interface CodInputs {
  * — e.g. "Rejected" + "Cancellation Pending".
  */
 export function codDisplay(i: CodInputs): { buyer: CodDisplay; cancellation: CodDisplay | null; reason?: string } {
-  if (i.paymentType !== "cod") return { buyer: "not_applicable", cancellation: null, reason: i.paymentType === "fod" ? "Freight-on-delivery order" : "Prepaid order" };
+  if (!(i.paymentType === "cod" || (i.paymentType === "fod" && (i.codPaise ?? 0) > 0))) return { buyer: "not_applicable", cancellation: null, reason: i.paymentType === "fod" ? "Freight-on-delivery order without COD" : "Prepaid order" };
   const c = i.confirmation;
   if (!c) {
     if (!i.included || i.enabled === null) return { buyer: "setup_required", cancellation: null, reason: i.included ? "Turn on COD Confirmation in Settings" : "Not included in your plan" };
@@ -128,8 +130,14 @@ export const COD_FILTERS: Array<{ key: string; label: string }> = [
  *  - mm: physical page size (exact PDF page dimensions)
  *  - slots: A4 sheets hold several labels in a grid (cols × rows), placed in order; unused slots stay blank
  */
-export type PrintFormat = "a4_2up" | "a4_4up" | "thermal_4x6" | "thermal_3x4" | "thermal_4x4" | "thermal_2x4" | "thermal_38x100" | "original";
+export type PrintFormat = "a4_1up" | "a4_fit" | "a4_doc" | "a4_2up" | "a4_4up" | "thermal_4x6" | "thermal_3x4" | "thermal_4x4" | "thermal_2x4" | "thermal_38x100" | "thermal_38x200" | "original";
 export const PRINT_FORMATS: Array<{ key: PrintFormat; name: string; group: "a4" | "thermal" | "carrier"; w?: string; h?: string; mm?: [number, number]; slots?: [number, number] }> = [
+  // a4_fit (default): one shipment's labels (+ B2B document) on one sheet, 2 × 2 grid, up to 4 per sheet
+  { key: "a4_fit", name: "A4 · all labels of a shipment on one page", group: "a4", w: "210mm", h: "297mm", mm: [210, 297] },
+  // a4_1up: one label per sheet, half-page size at the top
+  { key: "a4_1up", name: "A4 · 1 label per page", group: "a4", w: "210mm", h: "297mm", mm: [210, 297], slots: [1, 1] },
+  // a4_doc: up to 2 carton labels on the top half, the shipment's invoice on the bottom half
+  { key: "a4_doc", name: "A4 · label + invoice on one page", group: "a4", w: "210mm", h: "297mm", mm: [210, 297] },
   { key: "a4_2up", name: "A4 · 2 labels per page", group: "a4", w: "210mm", h: "297mm", mm: [210, 297], slots: [1, 2] },
   { key: "a4_4up", name: "A4 · 4 labels per page (2 × 2)", group: "a4", w: "210mm", h: "297mm", mm: [210, 297], slots: [2, 2] },
   { key: "thermal_4x6", name: "Thermal 4 × 6 inches", group: "thermal", w: "4in", h: "6in", mm: [101.6, 152.4] },
@@ -137,6 +145,7 @@ export const PRINT_FORMATS: Array<{ key: PrintFormat; name: string; group: "a4" 
   { key: "thermal_4x4", name: "Thermal 4 × 4 inches", group: "thermal", w: "4in", h: "4in", mm: [101.6, 101.6] },
   { key: "thermal_2x4", name: "Thermal 2 × 4 inches", group: "thermal", w: "2in", h: "4in", mm: [50.8, 101.6] },
   { key: "thermal_38x100", name: "Thermal 38 × 100 mm", group: "thermal", w: "38mm", h: "100mm", mm: [38, 100] },
+  { key: "thermal_38x200", name: "Thermal 38 × 200 mm", group: "thermal", w: "38mm", h: "200mm", mm: [38, 200] },
   { key: "original", name: "Carrier label (courier's original)", group: "carrier" },
 ];
 /** Terms printed at the foot of the Vishwaship label: full text where there is room, the short line on small rolls. */

@@ -17,7 +17,12 @@ const config: NextConfig = {
   // Admin uploads the UPI QR through a server action (QR images are capped at 2 MB in code)
   experimental: { serverActions: { bodySizeLimit: "3mb" } },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    const frameable = securityHeaders.filter((h) => h.key !== "X-Frame-Options").concat({ key: "Content-Security-Policy", value: "frame-ancestors *" });
+    return [
+      // buyer tracking pages (/t/…) can be embedded on a client's website (public/track-embed.js)
+      { source: "/:path((?!t/).*)", headers: securityHeaders },
+      { source: "/t/:path*", headers: frameable },
+    ];
   },
   async redirects() {
     return [

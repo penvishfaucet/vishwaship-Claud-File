@@ -12,6 +12,10 @@ export const LABEL_FORMATS = [
   { key: "thermal_4x4", name: "Thermal 4 × 4 in", w: "4in", h: "4in" },
   { key: "thermal_2x4", name: "Thermal 2 × 4 in", w: "2in", h: "4in" },
   { key: "thermal_38x100", name: "Thermal 38 × 100 mm", w: "38mm", h: "100mm" },
+  { key: "thermal_38x200", name: "Thermal 38 × 200 mm", w: "38mm", h: "200mm" },
+  { key: "a4_1up", name: "A4 · 1 label per page", w: "210mm", h: "297mm" },
+  { key: "a4_fit", name: "A4 · all labels of a shipment on one page", w: "210mm", h: "297mm" },
+  { key: "a4_doc", name: "A4 · label + invoice on one page", w: "210mm", h: "297mm" },
   { key: "a4_2up", name: "A4 · 2 labels per page", w: "210mm", h: "297mm" },
   { key: "a4_4up", name: "A4 · 4 labels per page", w: "210mm", h: "297mm" },
   { key: "original", name: "Courier's own label", w: "4in", h: "6in" },
@@ -21,7 +25,7 @@ export const ORG_SETTING_SCHEMAS = {
   courier_prefs: z.object({ disabled: z.array(code).max(60).default([]), priority: z.array(code).max(60).default([]) }),
   label_settings: z.object({
     // older saves used "a4" (now A4 2 per page)
-    format: z.preprocess((x) => (x === "a4" ? "a4_2up" : x), z.enum(LABEL_FORMATS.map((f) => f.key) as [string, ...string[]])).default("thermal_4x6"),
+    format: z.preprocess((x) => (x === "a4" ? "a4_2up" : x), z.enum(LABEL_FORMATS.map((f) => f.key) as [string, ...string[]])).default("a4_fit"),
     showSellerAddress: z.boolean().default(true), showProducts: z.boolean().default(true), showCodAmount: z.boolean().default(true),
     showOrderValue: z.boolean().default(false), showSellerPhone: z.boolean().default(true), showLogo: z.boolean().default(false),
   }),
@@ -35,6 +39,13 @@ export const ORG_SETTING_SCHEMAS = {
     enabled: z.boolean().default(false), heading: z.string().trim().max(60).default("Check delivery date"), buttonText: z.string().trim().max(24).default("Check"),
     color: hex.default("#f0712c"), processingDays: z.number().int().min(0).max(10).default(1), cutoffHour: z.number().int().min(0).max(23).default(14),
     allowedOrigins: z.array(z.string().trim().url().max(120)).max(10).default([]), showCourier: z.boolean().default(false),
+  }),
+  /** WhatsApp COD confirmation: the parts of the approved template the client fills in. */
+  cod_message: z.object({
+    storeName: z.string().trim().max(40).default(""),
+    supportPhone: z.string().trim().max(20).regex(/^$|^[+\d][\d\s-]{6,19}$/, "Enter a phone number").default(""),
+    note: z.string().trim().max(120).default(""),
+    language: z.enum(["en", "hi"]).default("en"),
   }),
   oms: z.object({
     provider: z.enum(["unicommerce", "easyecom", "vinculum", "browntape", "custom"]), accountName: z.string().trim().min(2).max(80),
