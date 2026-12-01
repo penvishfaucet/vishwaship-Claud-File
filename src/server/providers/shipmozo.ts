@@ -369,6 +369,12 @@ export const shipmozoAdapter: ShippingAdapter = {
     return { ok: true, value: { pickupRef: firstString(r.value.data, ["pickup_id", "pickup_reference", "awb_number"]) ?? undefined, scheduledFor: date } };
   },
 
+  async orderWeight(ctx, ref) {
+    const r = await call(ctx, `/get-order-detail/${encodeURIComponent(ref.providerOrderRef)}`, { timeoutMs: 15_000 });
+    if (!r.ok) return r;
+    return { ok: true, value: { weightFields: weightFields(r.value) } };
+  },
+
   async track(ctx, awb) {
     const r = await call(ctx, `/track-order?awb_number=${encodeURIComponent(awb)}`);
     if (!r.ok) return r;

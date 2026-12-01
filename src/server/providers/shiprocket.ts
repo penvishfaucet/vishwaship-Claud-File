@@ -2,7 +2,7 @@ import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/eng
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { deliveryModeFromText } from "@/lib/tracking-timeline";
 import { carrierFromName, mapShipmozoStatus } from "./shipmozo";
-import { type BookResult, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported } from "./types";
+import { type BookResult, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
 /**
  * Shiprocket (aggregator, B2C). Public API "Shiprocket API (apiv2)":
@@ -347,7 +347,7 @@ export const shiprocketAdapter: ShippingAdapter = {
     if (!r.ok) return r;
     const t = parseTrack(r.value, awb);
     if (!t.current && !t.events.length) return fail("not_found", "No tracking data yet", true);
-    return { ok: true, value: { awb: t.awb, carrierName: t.carrierName, status: t.status, events: t.events, etaDate: t.etaDate } };
+    return { ok: true, value: { awb: t.awb, carrierName: t.carrierName, status: t.status, events: t.events, etaDate: t.etaDate, weightFields: weightFields(r.value) } };
   },
 
   async pod(ctx, ref) {

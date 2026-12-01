@@ -244,7 +244,15 @@ export async function POST(req: Request) {
       const r = await adapter!.track(await providerContext(acct), b.awb);
       await recordCapability(acct.id, "track", r.ok, { message: r.ok ? `${r.value.status.replace(/_/g, " ")} · ${r.value.events.length} event(s)` : r.error.message, evidence: `AWB ${b.awb}` });
       // weight fields as the courier sent them: shows which field / unit carries the charged weight (weight discrepancy)
-      const wf = r.ok && r.value.weightFields?.length ? ` · Weight fields: ${r.value.weightFields.map(([k, v]) => `${k}=${v}`).join("; ")}` : r.ok ? " · No weight fields in the courier's tracking reply" : "";
+      let wf = r.ok && r.value.weightFields?.length ? ` · Weight fields: ${r.value.weightFields.map(([k, v]) => `${k}=${v}`).join("; ")}` : r.ok ? " · No weight fields in the courier's tracking reply" : "";
+      // providers without weight in tracking: the order record (e.g. Shipmozo get-order-detail) for the same AWB
+      if (r.ok && adapter!.orderWeight) {
+        const [sh] = await db.select({ ref: schema.shipments.providerOrderRef }).from(schema.shipments).where(and(eq(schema.shipments.awb, b.awb), eq(schema.shipments.providerAccountId, acct.id)));
+        if (sh?.ref) {
+          const od = await adapter!.orderWeight(await providerContext(acct), { providerOrderRef: sh.ref, awb: b.awb });
+          wf += od.ok ? (od.value.weightFields.length ? ` · Order detail weight fields: ${od.value.weightFields.map(([k, v]) => `${k}=${v}`).join("; ")}` : " · No weight fields in the order detail") : ` · Order detail: ${od.error.message}`;
+        } else wf += " · Order detail: this AWB is not a Vishwaship shipment on this account";
+      }
       return r.ok ? ok(`Tracking works: ${r.value.status.replace(/_/g, " ")}, ${r.value.events.length} event(s)${r.value.chargedWeightGrams ? ` · charged weight read: ${(r.value.chargedWeightGrams / 1000).toFixed(2)} kg` : ""}${wf}`.slice(0, 1500)) : apiError(502, "provider_error", r.error.message);
     }
     case "test_label": {

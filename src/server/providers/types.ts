@@ -169,6 +169,11 @@ export interface ShippingAdapter {
   /** Payment modes this adapter can book (before Admin / account switches are applied). */
   paymentModes?: PaymentMode[];
   track(ctx: ProviderContext, awb: string): Promise<Result<TrackResult>>;
+  /**
+   * Weight fields from the provider's order record (for providers whose tracking reply has none), so Admin → Test
+   * tracking can show where the courier's re-weighed / charged weight appears before it is used automatically.
+   */
+  orderWeight?(ctx: ProviderContext, ref: { providerOrderRef: string; awb?: string | null }): Promise<Result<{ weightFields: Array<[string, string]> }>>;
   /** Proof of Delivery, only where the provider documents an API for it (capability "pod"). */
   pod?(ctx: ProviderContext, ref: { awb: string; providerOrderRef: string; lrNumber?: string | null }): Promise<Result<PodResult>>;
   cancel(ctx: ProviderContext, ref: { providerOrderRef: string; awb: string | null }): Promise<Result<{ acknowledged: boolean }>>;
