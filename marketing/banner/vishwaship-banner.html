@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vishwaship Banner</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 900px; background: #070f24; font-family: "Inter", "DejaVu Sans", sans-serif; }
+  .banner {
+    position: relative; width: 1600px; height: 900px; overflow: hidden; color: #fff;
+    background:
+      radial-gradient(900px 600px at 82% 30%, rgba(232,185,90,.16), transparent 60%),
+      radial-gradient(700px 500px at 10% 0%, rgba(64,110,220,.28), transparent 60%),
+      linear-gradient(135deg, #0a1633 0%, #0d1d45 45%, #081128 100%);
+  }
+  .grid { position: absolute; inset: 0; opacity: .07;
+    background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
+    background-size: 48px 48px; mask-image: linear-gradient(90deg, transparent, #000 60%); }
+  .route { position: absolute; inset: 0; }
+  .gold-line { position: absolute; left: 0; right: 0; top: 0; height: 6px;
+    background: linear-gradient(90deg, #b8862f, #f5d48a, #e8b95a, #b8862f); }
+
+  /* header */
+  .brand { position: absolute; left: 72px; top: 54px; display: flex; align-items: center; gap: 18px; }
+  .brand .name { font-weight: 800; font-size: 38px; letter-spacing: 3px; line-height: 1; }
+  .brand .name span { color: #f0c76e; }
+  .brand .sub { margin-top: 8px; font-size: 15px; letter-spacing: 6px; text-transform: uppercase; color: #c9d3ee; font-weight: 500; }
+  .site-pill { position: absolute; right: 72px; top: 64px; padding: 12px 24px; border-radius: 999px;
+    border: 1.5px solid rgba(240,199,110,.6); color: #f5d48a; font-weight: 600; font-size: 20px; letter-spacing: 1px;
+    background: rgba(240,199,110,.08); display: flex; align-items: center; gap: 10px; }
+
+  /* hero copy */
+  .eyebrow { position: absolute; left: 72px; top: 186px; display: flex; align-items: center; gap: 14px;
+    font-size: 17px; letter-spacing: 5px; text-transform: uppercase; color: #f0c76e; font-weight: 600; }
+  .eyebrow::before { content: ""; width: 46px; height: 2px; background: #f0c76e; }
+  h1 { position: absolute; left: 68px; top: 222px; font-size: 92px; line-height: 1.02; font-weight: 800; letter-spacing: -2px; }
+  h1 .gold { background: linear-gradient(90deg, #f7dc96, #e3ad4c 60%, #f5d48a); -webkit-background-clip: text; color: transparent; }
+  .tag { position: absolute; left: 72px; top: 432px; font-size: 22px; color: #c9d3ee; font-weight: 400; max-width: 640px; line-height: 1.5; }
+  .tag b { color: #fff; font-weight: 600; }
+
+  /* contact */
+  .contact { position: absolute; left: 72px; top: 520px; display: flex; gap: 18px; }
+  .chip { display: flex; align-items: center; gap: 14px; padding: 14px 24px 14px 14px; border-radius: 16px;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); }
+  .chip .ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #f5d48a, #c8913a); }
+  .chip .lbl { font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: #9fb0d8; }
+  .chip .val { font-size: 26px; font-weight: 700; letter-spacing: .5px; margin-top: 2px; }
+
+  /* price seal */
+  .seal { position: absolute; left: 715px; top: 170px; width: 230px; height: 230px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fbe3a6, #e0a947 55%, #a8741f 100%);
+    box-shadow: 0 20px 50px rgba(0,0,0,.45), inset 0 0 0 7px rgba(255,255,255,.25), inset 0 0 0 9px rgba(120,80,20,.35);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; color: #1b1406; transform: rotate(-8deg); z-index: 5; }
+  .seal .s1 { font-size: 16px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; }
+  .seal .price { font-size: 84px; font-weight: 900; line-height: .95; letter-spacing: -2px; display: flex; align-items: flex-start; }
+  .seal .price small { font-size: 40px; margin-top: 10px; margin-right: 2px; font-weight: 800; }
+  .seal .s2 { font-size: 14px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; opacity: .85; }
+
+  .art { position: absolute; right: 40px; top: 150px; width: 640px; height: 470px; }
+
+  /* partners */
+  .partners { position: absolute; left: 56px; right: 56px; bottom: 44px; height: 196px; border-radius: 26px;
+    background: linear-gradient(180deg, #ffffff, #f3f5fb); box-shadow: 0 -10px 40px rgba(0,0,0,.25);
+    padding: 22px 34px; color: #0b1633; }
+  .partners .head { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 15px; font-weight: 700;
+    letter-spacing: 6px; text-transform: uppercase; color: #8a6420; }
+  .partners .head::before, .partners .head::after { content: ""; height: 1.5px; width: 120px; background: linear-gradient(90deg, transparent, #c99a45); }
+  .partners .head::after { transform: scaleX(-1); }
+  .logos { margin-top: 18px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 14px; }
+  .logo { height: 96px; border-radius: 14px; background: #fff; border: 1px solid #e3e7f1;
+    box-shadow: 0 4px 14px rgba(11,22,51,.06); display: flex; align-items: center; justify-content: center; text-align: center; }
+
+  /* wordmarks */
+  .delhivery { font-weight: 800; font-size: 18px; letter-spacing: .5px; color: #111; }
+  .delhivery i { color: #ee3c25; font-style: normal; margin-left: 2px; }
+  .ekart { font-weight: 900; font-style: italic; font-size: 34px; color: #2a55e5; letter-spacing: -1px; }
+  .ekart span { color: #f7c600; }
+  .bluedart { font-weight: 900; font-style: italic; font-size: 22px; color: #1b3a8f; line-height: 1; }
+  .bluedart span { color: #6f2c91; }
+  .dtdc { font-weight: 900; font-size: 30px; color: #fff; background: #d71f26; padding: 4px 12px; border-radius: 4px; letter-spacing: 1px; }
+  .xb { font-weight: 800; font-size: 19px; color: #232323; }
+  .xb span { color: #f6a21e; }
+  .ecom { font-weight: 800; font-size: 22px; color: #d3202a; line-height: 1; }
+  .ecom small { display: block; font-size: 11px; letter-spacing: 4px; color: #333; margin-top: 4px; font-weight: 700; }
+  .sfx { font-weight: 800; font-size: 21px; color: #1d1d1d; }
+  .sfx span { color: #e6232a; }
+  .amz { font-weight: 800; font-size: 25px; color: #131a22; line-height: 1; position: relative; }
+  .amz small { display: block; font-size: 12px; letter-spacing: 3px; font-weight: 600; color: #555; margin-top: 8px; }
+  .amz svg { position: absolute; left: 4px; top: 22px; }
+  .ipost { font-weight: 800; font-size: 20px; color: #c8102e; line-height: 1.05; }
+  .ipost small { display: block; font-size: 11px; color: #555; letter-spacing: 2px; font-weight: 600; margin-top: 3px; }
+
+  .tnc { position: absolute; right: 72px; bottom: 14px; font-size: 12px; color: #7d8bb3; }
+</style>
+</head>
+<body>
+<div class="banner">
+  <div class="grid"></div>
+  <div class="gold-line"></div>
+
+  <!-- faint route dots -->
+  <svg class="route" viewBox="0 0 1600 900" fill="none">
+    <path d="M760 120 C 900 60, 1100 40, 1260 110" stroke="rgba(240,199,110,.35)" stroke-width="2" stroke-dasharray="4 10"/>
+    <path d="M700 640 C 900 700, 1150 690, 1500 600" stroke="rgba(240,199,110,.25)" stroke-width="2" stroke-dasharray="4 10"/>
+  </svg>
+
+  <div class="brand">
+    <svg width="68" height="68" viewBox="0 0 68 68">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7dc96"/><stop offset="1" stop-color="#c8913a"/></linearGradient></defs>
+      <circle cx="34" cy="34" r="31" fill="none" stroke="url(#g)" stroke-width="3"/>
+      <ellipse cx="34" cy="34" rx="13" ry="31" fill="none" stroke="rgba(247,220,150,.45)" stroke-width="1.6"/>
+      <path d="M5 34 H63 M10 20 H58 M10 48 H58" stroke="rgba(247,220,150,.35)" stroke-width="1.4"/>
+      <path d="M18 20 L34 50 L50 20" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M44 14 L56 14 L56 26" fill="none" stroke="url(#g)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="name">VISHWA<span>SHIP</span></div>
+      <div class="sub">Technology Solutions</div>
+    </div>
+  </div>
+
+  <div class="site-pill">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#f5d48a" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>
+    vishwaship.com
+  </div>
+
+  <div class="eyebrow">Parcel Delivery · Pan India</div>
+  <h1>Big &amp; Small,<br><span class="gold">We Ship It All.</span></h1>
+  <div class="tag">Documents to heavy cartons — book with <b>India's top courier partners</b> on one platform, at the <b>best rates</b>.</div>
+
+  <div class="contact">
+    <div class="chip">
+      <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="#1b1406"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg></div>
+      <div><div class="lbl">Call / WhatsApp</div><div class="val">+91 63984 75325</div></div>
+    </div>
+    <div class="chip">
+      <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1b1406" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></div>
+      <div><div class="lbl">Visit</div><div class="val">www.vishwaship.com</div></div>
+    </div>
+  </div>
+
+  <div class="seal">
+    <div class="s1">Starting From</div>
+    <div class="price"><small>₹</small>28<small style="font-size:30px;margin-top:6px">*</small></div>
+    <div class="s2">Per Shipment</div>
+  </div>
+
+  <!-- parcels + truck illustration -->
+  <svg class="art" viewBox="0 0 640 470">
+    <defs>
+      <linearGradient id="box1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e4b57a"/><stop offset="1" stop-color="#b98447"/></linearGradient>
+      <linearGradient id="boxs" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a87337"/><stop offset="1" stop-color="#8d5f2b"/></linearGradient>
+      <linearGradient id="boxt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1cc96"/><stop offset="1" stop-color="#ddb07a"/></linearGradient>
+      <linearGradient id="truck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0f0"/></linearGradient>
+      <radialGradient id="shadow"><stop offset="0" stop-color="rgba(0,0,0,.55)"/><stop offset="1" stop-color="rgba(0,0,0,0)"/></radialGradient>
+    </defs>
+    <ellipse cx="330" cy="430" rx="320" ry="34" fill="url(#shadow)"/>
+
+    <!-- truck -->
+    <g transform="translate(250,250)">
+      <rect x="0" y="0" width="250" height="150" rx="10" fill="url(#truck)"/>
+      <rect x="0" y="0" width="250" height="16" rx="8" fill="#e8b95a"/>
+      <text x="125" y="92" text-anchor="middle" font-family="Inter, DejaVu Sans, sans-serif" font-weight="800" font-size="30" fill="#0d1d45" letter-spacing="2">VISHWA<tspan fill="#c8913a">SHIP</tspan></text>
+      <text x="125" y="118" text-anchor="middle" font-family="Inter, DejaVu Sans, sans-serif" font-weight="600" font-size="12" fill="#5a6a92" letter-spacing="4">EXPRESS LOGISTICS</text>
+      <path d="M250 50 H315 Q330 50 338 64 L370 112 V150 H250 Z" fill="#e8b95a"/>
+      <path d="M262 62 H312 Q322 62 328 72 L350 108 H262 Z" fill="#14244f"/>
+      <rect x="250" y="140" width="125" height="14" rx="4" fill="#0d1d45"/>
+      <rect x="-6" y="140" width="262" height="14" rx="4" fill="#0d1d45"/>
+      <g fill="#111"><circle cx="60" cy="160" r="26"/><circle cx="310" cy="160" r="26"/></g>
+      <g fill="#c9cfdc"><circle cx="60" cy="160" r="11"/><circle cx="310" cy="160" r="11"/></g>
+      <path d="M-40 70 H-10 M-60 95 H-10 M-30 120 H-10" stroke="rgba(240,199,110,.7)" stroke-width="5" stroke-linecap="round"/>
+    </g>
+
+    <!-- box helper: big box -->
+    <g transform="translate(40,210)">
+      <polygon points="0,40 140,40 140,200 0,200" fill="url(#box1)"/>
+      <polygon points="140,40 190,10 190,170 140,200" fill="url(#boxs)"/>
+      <polygon points="0,40 50,10 190,10 140,40" fill="url(#boxt)"/>
+      <polygon points="58,40 82,40 132,10 108,10" fill="#f6e2c2" opacity=".9"/>
+      <rect x="58" y="40" width="24" height="70" fill="#f6e2c2" opacity=".9"/>
+      <rect x="16" y="150" width="56" height="34" rx="3" fill="#fff" opacity=".92"/>
+      <path d="M22 160 h44 M22 168 h30 M22 176 h38" stroke="#9aa3b8" stroke-width="2"/>
+      <path d="M100 150 l8 -12 l8 12 m-8 -12 v24" stroke="#5e3d16" stroke-width="2.4" fill="none"/>
+    </g>
+    <!-- small box on top -->
+    <g transform="translate(70,120)">
+      <polygon points="0,30 90,30 90,130 0,130" fill="url(#box1)"/>
+      <polygon points="90,30 122,10 122,110 90,130" fill="url(#boxs)"/>
+      <polygon points="0,30 32,10 122,10 90,30" fill="url(#boxt)"/>
+      <polygon points="36,30 54,30 86,10 68,10" fill="#f6e2c2" opacity=".9"/>
+      <rect x="36" y="30" width="18" height="44" fill="#f6e2c2" opacity=".9"/>
+    </g>
+    <!-- tiny envelope/parcel -->
+    <g transform="translate(560,70) rotate(12)">
+      <rect x="0" y="0" width="70" height="48" rx="5" fill="#fff"/>
+      <path d="M0 4 L35 28 L70 4" stroke="#c8913a" stroke-width="3" fill="none"/>
+    </g>
+    <g transform="translate(470,140) rotate(-10)">
+      <polygon points="0,18 52,18 52,72 0,72" fill="url(#box1)"/>
+      <polygon points="52,18 70,6 70,60 52,72" fill="url(#boxs)"/>
+      <polygon points="0,18 18,6 70,6 52,18" fill="url(#boxt)"/>
+    </g>
+  </svg>
+
+  <div class="partners">
+    <div class="head">Our Courier Partners</div>
+    <div class="logos">
+      <div class="logo"><div class="delhivery">DELHIVERY<i>&#9654;</i></div></div>
+      <div class="logo"><div class="ekart">e<span>k</span>art</div></div>
+      <div class="logo"><div class="bluedart">BLUE<span> DART</span></div></div>
+      <div class="logo"><div class="dtdc">DTDC</div></div>
+      <div class="logo"><div class="xb">XPRESS<span>BEES</span></div></div>
+      <div class="logo"><div class="ecom">ecom<small>EXPRESS</small></div></div>
+      <div class="logo"><div class="sfx">shadow<span>fax</span></div></div>
+      <div class="logo"><div class="amz">amazon<svg width="80" height="12" viewBox="0 0 80 12"><path d="M2 3 Q40 14 74 3" stroke="#ff9900" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M68 1 L76 3 L71 9" stroke="#ff9900" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg><small>SHIPPING</small></div></div>
+      <div class="logo"><div class="ipost">India Post<small>SPEED POST</small></div></div>
+    </div>
+  </div>
+  <div class="tnc">*T&amp;C apply. Rate depends on weight, zone &amp; courier partner.</div>
+</div>
+</body>
+</html>
