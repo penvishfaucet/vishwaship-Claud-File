@@ -80,10 +80,28 @@ describe("COD payouts to clients", () => {
     expect(await db.select().from(schema.codReceipts)).toHaveLength(6);
   });
 
-  it("preview per client: store fee 1.5% + GST, wallet dues cleared from COD, no bank → held; unpaid AWBs wait", async () => {
+  it("payout days: Tuesday / Friday after the courier paid, not before D+7", () => {
+    expect(po.payoutDayOnOrAfter("2026-11-25")).toBe("2026-11-27"); // Wed → Fri
+    expect(po.payoutDayOnOrAfter("2026-11-28")).toBe("2026-12-01"); // Sat → Tue
+    expect(po.payoutDayOnOrAfter("2026-12-01")).toBe("2026-12-01"); // Tue stays
+    expect(po.standardPayOn(at("2026-11-24"), at("2026-11-20"), 7)).toBe("2026-11-27"); // paid Tue, D+7 = Fri 27
+    expect(po.standardPayOn(at("2026-11-27"), at("2026-11-10"), 7)).toBe("2026-12-01"); // paid Fri → next Tue
+  });
+
+  it("before the payout day nothing is ready; the schedule shows the date and amount", async () => {
     await po.savePayoutAccount(A, { holderName: "Client A", accountNumber: "1234 5678 9012", ifsc: "hdfc0001234", bankName: "HDFC" }, "st");
     await po.savePayoutAccount(B, { holderName: "Client B", accountNumber: "555566667777", ifsc: "SBIN0000001" }, "st");
-    const p = await po.payoutPreview(at("2026-11-24"));
+    const early = await po.payoutPreview(at("2026-11-24"));
+    expect(early.every((x) => x.shipments.length === 0)).toBe(true);
+    expect(early.find((x) => x.orgId === A)).toMatchObject({ nextPayOn: "2026-11-27", blocked: "Next payout 2026-11-27" });
+    const sch = await po.payoutSchedule(at("2026-11-24"));
+    const a = sch.find((x) => x.orgId === A)!, b = sch.find((x) => x.orgId === B)!;
+    expect(a).toMatchObject({ payOn: "2026-11-27", grossPaise: 150_000, storeFeePaise: 1_770, duesPaise: 0, netPaise: 148_230, due: false });
+    expect(b).toMatchObject({ payOn: "2026-11-27", grossPaise: 60_000, duesPaise: 30_000, netPaise: 30_000 }); // negative wallet recovered from COD
+  });
+
+  it("preview per client: store fee 1.5% + GST, wallet dues cleared from COD, no bank → held; unpaid AWBs wait", async () => {
+    const p = await po.payoutPreview(at("2026-11-27"));
     const a = p.find((x) => x.orgId === A)!, b = p.find((x) => x.orgId === B)!, c = p.find((x) => x.orgId === C)!;
     expect(a).toMatchObject({ grossPaise: 150_000, storeFeePaise: 1_770, storeOrders: 1, duesPaise: 0, netPaise: 148_230, awaitingCourier: 1, awaitingCourierPaise: 40_000, blocked: null });
     expect(a.bank).toEqual({ holderName: "Client A", last4: "9012", ifsc: "HDFC0001234", bankName: "HDFC" });
@@ -93,14 +111,14 @@ describe("COD payouts to clients", () => {
   });
 
   it("Pay all: one payout per ready client, dues credited to the wallet, store fee recorded once; bank file and mark paid", async () => {
-    const run = await po.createPayoutRun("staff1", undefined, at("2026-11-24"));
+    const run = await po.createPayoutRun("staff1", undefined, at("2026-11-27"));
     expect(run.made.map((m) => [m.name, m.netPaise, m.shipments]).sort()).toEqual([["Client A", 148_230, 2], ["Client B", 30_000, 1]]);
     expect(run.skipped).toEqual([{ orgId: C, name: "Client C", reason: "No payout bank account" }]);
     expect((await wallet(B)).postedPaise).toBe(0); // ₹300 dues paid from COD
     const so = (await db.select().from(schema.storeOrders).where(eq(schema.storeOrders.id, "so_cp1")))[0];
     expect([so.feeVia, so.feePaise, so.feeGstPaise]).toEqual(["cod", 1_770, 270]);
     // nothing is paid twice
-    expect((await po.createPayoutRun("staff1", undefined, at("2026-11-24"))).made).toEqual([]);
+    expect((await po.codAutoRun(at("2026-11-27"))).made).toEqual([]);
     const f = await po.bankFileCsv(run.made.map((m) => m.id));
     expect(f.count).toBe(2);
     expect(f.totalPaise).toBe(178_230);
@@ -116,19 +134,19 @@ describe("COD payouts to clients", () => {
     const short = (await db.select().from(schema.codReceipts).where(eq(schema.codReceipts.awb, s.c2.awb)))[0];
     expect((await rc.acceptReceipt(short.id, "staff1")).ok).toBe(true);
     await db.update(schema.wallets).set({ postedPaise: -5_000 }).where(eq(schema.wallets.orgId, C));
-    const run = await po.createPayoutRun("staff1", [C], at("2026-11-25"));
+    const run = await po.createPayoutRun("staff1", [C], at("2026-12-31")); // courier receipt dated today: paid on a later Tue / Fri
     expect(run.made).toEqual([expect.objectContaining({ name: "Client C", netPaise: 40_000, shipments: 2 })]); // 200 + 250 − 50 dues
     expect((await wallet(C)).postedPaise).toBe(0);
     await po.cancelPayout(run.made[0].id);
     expect((await wallet(C)).postedPaise).toBe(-5_000);
-    const again = await po.payoutPreview(at("2026-11-25"), [C]);
+    const again = await po.payoutPreview(at("2026-12-31"), [C]);
     expect(again[0]).toMatchObject({ grossPaise: 45_000, netPaise: 40_000 });
   });
 
   it("Early COD clients are paid D+N after delivery without waiting for the courier, with the Early COD fee", async () => {
     await db.insert(schema.earlyCodSubscriptions).values({ id: "ec1", orgId: A, status: "active", feeBps: 150, cycleDays: 2, termsVersion: 1 } as never);
     const p = (await po.payoutPreview(at("2026-11-21"), [A]))[0];
-    expect(p).toMatchObject({ awaitingCourier: 1, shipments: [] }); // delivered 20 Nov: D+2 is 22 Nov
+    expect(p).toMatchObject({ shipments: [], nextPayOn: "2026-11-22" }); // delivered 20 Nov: D+2 is 22 Nov, any weekday
     const q = (await po.payoutPreview(at("2026-11-23"), [A]))[0];
     expect(q.shipments.map((x) => x.basis)).toEqual(["early"]);
     expect(q).toMatchObject({ grossPaise: 40_000, earlyFeePaise: 600, earlyGstPaise: 108, netPaise: 39_292 });

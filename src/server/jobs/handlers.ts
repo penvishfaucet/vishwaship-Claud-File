@@ -290,10 +290,21 @@ export async function scheduleSweeps() {
   // weight discrepancies not disputed within their window: debit the client wallet (once per discrepancy)
   try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
+  // COD payouts: once a day from 10 AM IST create the payouts that are due (Tue / Fri; Early COD any day)
+  try {
+    const ist = new Date(Date.now() + 5.5 * 3600_000);
+    if (ist.getUTCHours() >= 10) await enqueue("cod.autorun", {}, { dedupeKey: `cod.autorun:${ist.toISOString().slice(0, 10)}` });
+  } catch (e) { console.error("[cod autorun]", (e as Error).message); }
   // Android push for new in-app alerts (claims each alert once; no-op sends until FCM is configured)
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
 }
+
+/** cod.autorun — the day's due COD payouts (see cod/payouts.ts codAutoRun). */
+registerHandler("cod.autorun", async (): Promise<JobResult> => {
+  try { const { codAutoRun } = await import("@/server/cod/payouts"); await codAutoRun(); return { done: true }; }
+  catch (e) { return { retryInSec: 1800, error: (e as Error).message }; }
+});
 
 /** report.export — build a CSV/XLSX for Tools → Report Download (same filters and tenant scope as on screen). */
 registerHandler("report.export", async (p): Promise<JobResult> => {

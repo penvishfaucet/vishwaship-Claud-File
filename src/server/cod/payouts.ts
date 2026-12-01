@@ -5,14 +5,23 @@ import { dbLedgerStore } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { decrypt, encrypt } from "@/server/security/crypto";
 import { codFeesFor, feeRates } from "@/server/store/fee";
+import { earlyCodTerms } from "@/server/early-cod";
 import { newId } from "@/server/util/ids";
 
 /**
- * Paying clients their COD (owner 2026-11-24): same day / next day after the courier pays Vishwaship, in one click.
+ * Paying clients their COD.
  *
- * What is paid, per shipment (delivered COD, never paid before):
+ * When (owner 2026-12-01): COD is paid out twice a week, on TUESDAY and FRIDAY (IST).
+ *   - Standard clients: on the first Tuesday / Friday after the courier has paid the AWB's COD to Vishwaship, and not
+ *     before D+7 after delivery (Early COD terms' standardCycleDays). No fee.
+ *   - Early COD clients: D+N after delivery (their subscription's cycle, e.g. D+2), any day, without waiting for the
+ *     courier; the Early COD fee + GST applies.
+ * A daily job (codAutoRun) creates the payouts that are due, so the list is ready without a click; staff then upload the
+ * bank file and mark it paid with the UTR.
+ *
+ * What is paid, per shipment (delivered COD, never paid before, payout date reached):
  *   - the courier has paid this AWB in full ("matched"), or staff accepted the courier's amount ("accepted"), or
- *   - the client has Early COD: paid D+N after delivery (its fee applies) without waiting for the courier.
+ *   - the client has Early COD (see above).
  * Per client:
  *   gross   COD of those shipments (an accepted amount where staff accepted one)
  *   − Online Store fee 1.5% + GST on delivered COD orders from the client's online store (store/fee.ts)
@@ -23,13 +32,30 @@ import { newId } from "@/server/util/ids";
  * next run and reverses the dues credit.
  */
 
-export type PayoutShipment = { shipmentId: string; awb: string | null; orderNumber: string; codPaise: number; basis: "courier" | "early" };
+export type PayoutShipment = { shipmentId: string; awb: string | null; orderNumber: string; codPaise: number; basis: "courier" | "early"; payOn: string };
 export type OrgPayout = {
   orgId: string; name: string; shipments: PayoutShipment[]; grossPaise: number;
   storeFeePaise: number; storeOrders: number; earlyFeePaise: number; earlyGstPaise: number; duesPaise: number; netPaise: number;
   early: boolean; earlyFeeBps: number | null; bank: { holderName: string; last4: string; ifsc: string; bankName: string | null } | null;
   blocked: string | null; awaitingCourier: number; awaitingCourierPaise: number;
+  /** COD the courier has paid (or Early COD) whose payout day has not come yet, each with its date (YYYY-MM-DD, IST). */
+  upcoming: PayoutShipment[]; nextPayOn: string | null;
 };
+
+/** Payout days for standard clients: Tuesday and Friday (IST). */
+export const PAYOUT_WEEKDAYS = [2, 5];
+const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+/** The first Tuesday or Friday on or after an IST day (YYYY-MM-DD). */
+export function payoutDayOnOrAfter(day: string) {
+  for (let i = 0; i < 7; i++) { const d = addDays(day, i); if (PAYOUT_WEEKDAYS.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) return d; }
+  return day;
+}
+/** Standard client: the next Tuesday / Friday after the courier paid (received + 1 day), never before D+standardDays. */
+export function standardPayOn(receivedAt: Date, deliveredAt: Date, standardDays: number) {
+  const a = addDays(istDay(receivedAt), 1), b = addDays(istDay(deliveredAt), standardDays);
+  return payoutDayOnOrAfter(a > b ? a : b);
+}
 
 const DAY = 86_400_000;
 
@@ -51,19 +77,26 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
   const wallets = await db.select().from(schema.wallets).where(inArray(schema.wallets.orgId, orgs));
   const wallet = new Map(wallets.map((w) => [w.orgId, w]));
   const rates = await feeRatesOnce();
+  // inside a payout transaction (q given) use the value read just before it: no second connection mid-transaction
+  const standardDays = q && standardDaysCache != null ? standardDaysCache : (standardDaysCache = (await earlyCodTerms()).standardCycleDays || 7);
+  const today = istDay(now);
   const out: OrgPayout[] = [];
   for (const orgId of orgs) {
     const mine = rows.filter((r) => r.s.orgId === orgId);
     const e = sub.get(orgId);
-    const ships: PayoutShipment[] = [];
+    const ships: PayoutShipment[] = [], upcoming: PayoutShipment[] = [];
     let awaiting = 0, awaitingPaise = 0;
     for (const { s, o, r } of mine) {
       const paid = r && (r.status === "matched" || r.status === "accepted");
       const deliveredAt = s.deliveredAt ?? s.lastEventAt ?? s.createdAt;
-      if (paid) ships.push({ shipmentId: s.id, awb: s.awb, orderNumber: o.orderNumber, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier" });
-      else if (e && +deliveredAt + e.cycleDays * DAY <= +now) ships.push({ shipmentId: s.id, awb: s.awb, orderNumber: o.orderNumber, codPaise: o.codAmountPaise, basis: "early" });
-      else { awaiting++; awaitingPaise += o.codAmountPaise; }
+      const base = { shipmentId: s.id, awb: s.awb, orderNumber: o.orderNumber };
+      let x: PayoutShipment | null = null;
+      if (e) x = { ...base, codPaise: paid && r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "early", payOn: istDay(new Date(+deliveredAt + e.cycleDays * DAY)) };
+      else if (paid) x = { ...base, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier", payOn: standardPayOn(r!.remittedOn ?? r!.createdAt, deliveredAt, standardDays) };
+      if (!x) { awaiting++; awaitingPaise += o.codAmountPaise; continue; }
+      (x.payOn <= today ? ships : upcoming).push(x);
     }
+    upcoming.sort((p, q) => p.payOn.localeCompare(q.payOn));
     const gross = ships.reduce((t, x) => t + x.codPaise, 0);
     const sf = ships.length ? await codFeesFor(db, ships.map((x) => x.shipmentId), rates, false) : { totalPaise: 0, orders: 0 };
     const earlyFee = e ? Math.round((gross * e.feeBps) / 10_000) : 0;
@@ -76,13 +109,57 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
     out.push({
       orgId, name: mine[0].name, shipments: ships, grossPaise: gross, storeFeePaise: sf.totalPaise, storeOrders: sf.orders, earlyFeePaise: earlyFee, earlyGstPaise: earlyGst, duesPaise: dues, netPaise: net,
       early: !!e, earlyFeeBps: e?.feeBps ?? null, bank: b ? { holderName: b.holderName, last4: b.accountLast4, ifsc: b.ifsc, bankName: b.bankName } : null,
-      blocked: !ships.length ? "Waiting for the courier's COD" : !b && net > 0 ? "No payout bank account" : null,
-      awaitingCourier: awaiting, awaitingCourierPaise: awaitingPaise,
+      blocked: !ships.length ? (upcoming.length ? `Next payout ${upcoming[0].payOn}` : "Waiting for the courier's COD") : !b && net > 0 ? "No payout bank account" : null,
+      awaitingCourier: awaiting, awaitingCourierPaise: awaitingPaise, upcoming, nextPayOn: upcoming[0]?.payOn ?? null,
     });
   }
   return out.sort((a, b) => b.netPaise - a.netPaise);
 }
 
+export type ScheduleRow = {
+  payOn: string; orgId: string; name: string; shipments: PayoutShipment[]; grossPaise: number; storeFeePaise: number;
+  earlyFeePaise: number; earlyGstPaise: number; duesPaise: number; netPaise: number; early: boolean; bank: OrgPayout["bank"]; due: boolean;
+};
+
+/**
+ * The payout list: who gets how much on which day. Due now (today or overdue) first, then each upcoming Tuesday / Friday
+ * (and Early COD days). Deductions per payout: Online Store fee, Early COD fee + GST, and a negative wallet balance —
+ * recovered from the client's next payout(s) until it is cleared. No Early COD and no negative wallet → nothing deducted.
+ */
+export async function payoutSchedule(now = new Date(), orgIds?: string[]): Promise<ScheduleRow[]> {
+  const db = await getDb();
+  const rates = await feeRatesOnce();
+  const today = istDay(now);
+  const out: ScheduleRow[] = [];
+  for (const p of await payoutPreview(now, orgIds)) {
+    const [w] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, p.orgId));
+    let dues = Math.max(0, -(w?.postedPaise ?? 0)) - p.duesPaise; // what the due-now payout does not clear yet
+    if (p.shipments.length) out.push({ payOn: today, orgId: p.orgId, name: p.name, shipments: p.shipments, grossPaise: p.grossPaise, storeFeePaise: p.storeFeePaise, earlyFeePaise: p.earlyFeePaise, earlyGstPaise: p.earlyGstPaise, duesPaise: p.duesPaise, netPaise: p.netPaise, early: p.early, bank: p.bank, due: true });
+    const byDay = new Map<string, PayoutShipment[]>();
+    for (const x of p.upcoming) byDay.set(x.payOn, [...(byDay.get(x.payOn) ?? []), x]);
+    for (const [payOn, ships] of byDay) {
+      const gross = ships.reduce((t, x) => t + x.codPaise, 0);
+      const sf = await codFeesFor(db, ships.map((x) => x.shipmentId), rates, false);
+      const earlyFee = p.early && p.earlyFeeBps ? Math.round((gross * p.earlyFeeBps) / 10_000) : 0;
+      const earlyGst = Math.round((earlyFee * rates.gstBps) / 10_000);
+      const after = Math.max(0, gross - sf.totalPaise - earlyFee - earlyGst);
+      const d = Math.min(Math.max(dues, 0), after);
+      dues -= d;
+      out.push({ payOn, orgId: p.orgId, name: p.name, shipments: ships, grossPaise: gross, storeFeePaise: sf.totalPaise, earlyFeePaise: earlyFee, earlyGstPaise: earlyGst, duesPaise: d, netPaise: after - d, early: p.early, bank: p.bank, due: false });
+    }
+  }
+  return out.sort((a, b) => a.payOn.localeCompare(b.payOn) || b.netPaise - a.netPaise);
+}
+
+/**
+ * Daily (from 10 AM IST): create the payouts that are due today — Tuesday / Friday for standard clients, any day for
+ * Early COD — so staff only upload the bank file and mark them paid. Safe to call repeatedly (each shipment is paid once).
+ */
+export async function codAutoRun(now = new Date()) {
+  return createPayoutRun(null, undefined, now);
+}
+
+let standardDaysCache: number | null = null;
 let ratesCache: { at: number; v: Awaited<ReturnType<typeof feeRates>> } | null = null;
 async function feeRatesOnce() {
   if (!ratesCache || Date.now() - ratesCache.at > 60_000) ratesCache = { at: Date.now(), v: await feeRates() };

@@ -159,14 +159,34 @@ async function Charges({ orgId, from, to }: { orgId: string; from: Date; to: Dat
 
 async function Cod({ orgId }: { orgId: string }) {
   const c = await codOverview(orgId);
-  const { payoutAccount } = await import("@/server/cod/payouts");
+  const { payoutAccount, payoutSchedule } = await import("@/server/cod/payouts");
   const bank = await payoutAccount(orgId);
+  const upcoming = await payoutSchedule(new Date(), [orgId]);
+  const db = await getDb();
+  const [w] = await db.select({ bal: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+  const owed = Math.max(0, -(w?.bal ?? 0));
+  const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" });
   return (
     <>
       <div className={`card mb12 ${bank ? "" : "bl-orange"}`} style={{ padding: "10px 14px" }}>
         {bank ? <span className="small">COD is paid to <b>{bank.holderName}</b> · ••••{bank.last4} · {bank.ifsc} <Link className="link-navy small" href="/portal/settings/cod-bank/" style={{ marginLeft: 8 }}>Change</Link></span>
           : <span className="small"><b>Add your bank account</b> to receive COD payouts. <Link className="link-navy small" href="/portal/settings/cod-bank/">Add bank account</Link></span>}
       </div>
+      {owed > 0 && (
+        <div className="card mb12 bl-orange" style={{ padding: "10px 14px" }}>
+          <span className="small">Your wallet is <b>−{formatINR(owed)}</b> (for example after a weight-discrepancy charge). This amount is recovered from your next COD payout{upcoming.some((x) => x.duesPaise) ? <> — <b>{formatINR(upcoming.reduce((t, x) => t + x.duesPaise, 0))}</b> on {upcoming.filter((x) => x.duesPaise).map((x) => dayLabel(x.payOn)).join(", ")}</> : null}, or you can recharge your wallet.</span>
+        </div>
+      )}
+      {upcoming.length > 0 && (
+        <section className="card p0 mb12">
+          <h2 className="b small card-h" style={{ margin: 0 }}>Upcoming COD payouts</h2>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Pay on</th><th>Shipments</th><th style={R}>COD</th><th style={R}>Deductions</th><th style={R}>You receive</th></tr></thead>
+            <tbody>{upcoming.map((x) => {
+              const parts = [x.storeFeePaise ? `Online Store fee ${formatINR(x.storeFeePaise)}` : "", x.earlyFeePaise ? `Early COD fee + GST ${formatINR(x.earlyFeePaise + x.earlyGstPaise)}` : "", x.duesPaise ? `negative wallet recovered ${formatINR(x.duesPaise)}` : ""].filter(Boolean);
+              return <tr key={x.payOn}><td className="small b">{x.due ? "Today" : dayLabel(x.payOn)}</td><td className="small">{x.shipments.length}<div className="tiny muted mono">{x.shipments.slice(0, 3).map((s) => s.awb ?? s.orderNumber).join(", ")}{x.shipments.length > 3 ? " …" : ""}</div></td><td style={R} className="small">{formatINR(x.grossPaise)}</td><td style={R} className="small">{parts.length ? <>− {formatINR(x.grossPaise - x.netPaise)}<div className="tiny muted">{parts.join(" · ")}</div></> : "None"}</td><td style={R} className="small b">{formatINR(x.netPaise)}</td></tr>;
+            })}</tbody></table></div>
+        </section>
+      )}
       <div className="stats mb12">
         <div className="stat bl-blue"><div className="t">COD collected (delivered)</div><div className="v">{formatINR(c.totals.collected)}</div></div>
         <div className="stat bl-green"><div className="t">Remitted (paid out)</div><div className="v">{formatINR(c.totals.paid)}</div></div>
@@ -188,7 +208,7 @@ async function Cod({ orgId }: { orgId: string }) {
           </table>
         </div>
       )}
-      <p className="tiny muted mt8">Buyer COD amounts are tracked separately from your shipping wallet. A shipment is included in exactly one payout. COD is paid to you the same or next working day after the courier pays it to Vishwaship. Online Store orders: 1.5% + GST platform fee is deducted from their COD; unpaid wallet dues, if any, are cleared from the payout.</p>
+      <p className="tiny muted mt8">Buyer COD amounts are tracked separately from your shipping wallet. A shipment is included in exactly one payout. COD is paid to you every Tuesday and Friday — on the first one after the courier pays it to Vishwaship (and not before 7 days after delivery). With Early COD it is paid on your Early COD day instead (fee + GST applies). Nothing else is deducted unless your wallet is below zero. Online Store orders: 1.5% + GST platform fee is deducted from their COD; unpaid wallet dues, if any, are cleared from the payout.</p>
     </>
   );
 }

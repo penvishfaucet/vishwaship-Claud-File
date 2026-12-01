@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql, gt, inArray } from "drizzle-orm";
 import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { CodReceiptImport } from "@/components/admin/CodReceiptImport";
-import { payoutPreview } from "@/server/cod/payouts";
+import { payoutPreview, payoutSchedule } from "@/server/cod/payouts";
 import { RECEIPT_LABEL, type ReceiptStatus } from "@/server/cod/receipts";
 import { formatINR } from "@/lib/money";
 import { can } from "@/server/auth/rbac";
@@ -9,6 +9,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { earlyCodTerms } from "@/server/early-cod";
 
+const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" });
 const d = (x: Date | null) => x?.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) ?? "—";
 
 export default async function AdminCodRemittance() {
@@ -25,6 +26,8 @@ export default async function AdminCodRemittance() {
   const batches = await db.select({ r: schema.codRemittances, name: schema.orgs.businessName }).from(schema.codRemittances).innerJoin(schema.orgs, eq(schema.orgs.id, schema.codRemittances.orgId)).orderBy(desc(schema.codRemittances.createdAt)).limit(100);
   const terms = await earlyCodTerms();
   const ready = await payoutPreview();
+  const schedule = await payoutSchedule();
+  const days = [...new Set(schedule.map((x) => x.payOn))];
   const payable = ready.filter((p) => !p.blocked);
   const payableNet = payable.reduce((t, p) => t + p.netPaise, 0);
   const toCheck = await db.select({ r: schema.codReceipts, name: schema.orgs.businessName }).from(schema.codReceipts).leftJoin(schema.orgs, eq(schema.orgs.id, schema.codReceipts.orgId))
@@ -35,7 +38,7 @@ export default async function AdminCodRemittance() {
   const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
   return (
     <>
-      <div className="page-h"><div><h1>COD Remittance &amp; Early COD</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier pays COD → recorded per AWB → <b>Pay all</b> makes each client&apos;s payout (Online Store fee 1.5% + GST, Early COD fee and wallet dues deducted) → upload the bank file → mark paid with the UTR. Each shipment is paid once.</p></div></div>
+      <div className="page-h"><div><h1>COD Remittance &amp; Early COD</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier pays COD → recorded per AWB → paid to clients every <b>Tuesday and Friday</b> (the first one after the courier paid, not before D+7); Early COD clients on their D+N day. Each morning the due payouts are created automatically (Online Store fee, Early COD fee + GST and negative-wallet dues deducted) → upload the bank file → mark paid with the UTR. Each shipment is paid once.</p></div></div>
       <CodReceiptImport />
       {imports.length > 0 && <p className="tiny muted" style={{ margin: "-8px 0 16px" }}>Last received: {imports.map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
       {toCheck.length > 0 && (
@@ -51,11 +54,30 @@ export default async function AdminCodRemittance() {
         </section>
       )}
       <section className="card p0 mb16">
+        <h2 className="b small card-h" style={{ margin: 0 }}>Payout list — who gets how much, on which day</h2>
+        {schedule.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing scheduled. A COD shipment appears here once the courier has paid its COD (or under Early COD).</p> : (
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Pay on</th><th>Client</th><th>Shipments</th><th style={{ textAlign: "right" }}>COD</th><th style={{ textAlign: "right" }}>Store fee</th><th style={{ textAlign: "right" }}>Early COD fee + GST</th><th style={{ textAlign: "right" }}>Negative wallet recovered</th><th style={{ textAlign: "right" }}>Pay client</th><th>Bank</th></tr></thead>
+            <tbody>{days.map((day) => {
+              const rows = schedule.filter((x) => x.payOn === day);
+              const total = rows.reduce((t, x) => t + x.netPaise, 0);
+              return [
+                <tr key={day}><th colSpan={7} className="small">{rows[0].due ? "Due now" : dayLabel(day)}</th><th style={{ textAlign: "right" }} className="small">{formatINR(total)}</th><th /></tr>,
+                ...rows.map((x) => (
+                  <tr key={`${day}-${x.orgId}`}><td className="small">{x.due ? "today" : dayLabel(day)}</td><td className="small b">{x.name}{x.early && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early</span>}</td><td className="small">{x.shipments.length}</td>
+                    <td style={{ textAlign: "right" }} className="small">{formatINR(x.grossPaise)}</td><td style={{ textAlign: "right" }} className="small">{x.storeFeePaise ? `− ${formatINR(x.storeFeePaise)}` : "—"}</td>
+                    <td style={{ textAlign: "right" }} className="small">{x.earlyFeePaise ? `− ${formatINR(x.earlyFeePaise + x.earlyGstPaise)}` : "—"}</td><td style={{ textAlign: "right" }} className="small">{x.duesPaise ? `− ${formatINR(x.duesPaise)}` : "—"}</td>
+                    <td style={{ textAlign: "right" }} className="small b">{formatINR(x.netPaise)}</td><td className="small">{x.bank ? <span className="tiny mono">••••{x.bank.last4}</span> : <span className="tiny t-debit">no bank account</span>}</td></tr>
+                )),
+              ];
+            })}</tbody></table></div>
+        )}
+      </section>
+      <section className="card p0 mb16">
         <div className="row between" style={{ padding: "12px 16px", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h2 className="b small" style={{ margin: 0 }}>2 · Ready to pay clients</h2>
+          <h2 className="b small" style={{ margin: 0 }}>2 · Ready to pay clients (due today)</h2>
           {payable.length > 0 && <AdminOpForm op="cod_run" disabled={!remit} submit={`Pay all · ${payable.length} client${payable.length === 1 ? "" : "s"} · ${formatINR(payableNet)}`} confirmText={`Create payouts for ${payable.length} client(s), ${formatINR(payableNet)} in total? Next: download the bank file and transfer.`} fields={[]} />}
         </div>
-        {ready.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing to pay. COD becomes payable when the courier&apos;s COD for the AWB is recorded above (or under Early COD).</p> : (
+        {ready.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing due today. COD is paid on the next Tuesday / Friday after the courier pays it (see the payout list above); Early COD on its D+N day. Due payouts are created automatically each morning.</p> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Client</th><th>Shipments</th><th style={{ textAlign: "right" }}>COD received</th><th style={{ textAlign: "right" }}>Store fee 1.5% + GST</th><th style={{ textAlign: "right" }}>Early COD fee + GST</th><th style={{ textAlign: "right" }}>Wallet dues</th><th style={{ textAlign: "right" }}>Pay client</th><th>Bank</th></tr></thead>
             <tbody>{ready.map((p) => (
               <tr key={p.orgId}><td className="small b">{p.name}{p.early && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early</span>}{p.awaitingCourier > 0 && <div className="tiny muted">{p.awaitingCourier} more waiting for courier ({formatINR(p.awaitingCourierPaise)})</div>}</td>
