@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { Download, Printer, Wallet } from "lucide-react";
+import { Banknote, Bell, BookOpen, Download, FileMinus, FilePlus, FileText, Library, Printer, Truck, Wallet } from "lucide-react";
 import { BuyCredits } from "@/components/portal/BuyCredits";
 import { RechargeV2 } from "@/components/portal/RechargeV2";
 import { getPaymentSettings, usableGateways } from "@/server/payments/settings";
@@ -29,6 +29,8 @@ const SECTIONS = {
   "notification-credits": { title: "Notification Credit History", desc: "Notification credit purchases, usage per message, refunds and balance.", export: "credits" },
 } as const;
 type Section = keyof typeof SECTIONS;
+/** Billing tab bar (owner 2026-12-02: one row of tabs like the courier panel, instead of a page header). */
+const TAB_ICON: Record<Section, typeof Wallet> = { passbook: BookOpen, "cod-remittance": Banknote, "shipping-charges": Truck, recharges: Wallet, invoices: FileText, "credit-notes": FilePlus, "debit-notes": FileMinus, ledgers: Library, "notification-credits": Bell };
 
 const d = (x: Date | null | undefined) => (x ? x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—");
 const dt = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -55,15 +57,21 @@ export default async function BillingSection({ params, searchParams }: { params:
   const pbType = (PASSBOOK_TYPES.find((t) => t.key === sp.type)?.key ?? "all") as PassbookType | "all";
   return (
     <>
-      <div className="page-h">
-        <div><p className="small muted" style={{ margin: 0 }}>{await t("nav.billing")}</p><h1>{await t(`nav.billing.${({ passbook: "passbook", "cod-remittance": "cod", "shipping-charges": "charges", recharges: "recharges", invoices: "invoices", "credit-notes": "credit_notes", "debit-notes": "debit_notes", ledgers: "ledgers", "notification-credits": "credits" } as const)[key]}`)}</h1><p className="small muted" style={{ margin: "4px 0 0" }}>{meta.desc}</p></div>
+      <nav className="bill-tabs" aria-label={await t("nav.billing")}>
+        {(Object.keys(SECTIONS) as Section[]).map((k) => { const I = TAB_ICON[k]; return <Link key={k} href={`/portal/billing/${k}/`} className={k === key ? "on" : ""} aria-current={k === key ? "page" : undefined}><I size={16} aria-hidden /> {SECTIONS[k].title}</Link>; })}
+      </nav>
+      <div className="bill-sub">
+        <p className="small muted" style={{ margin: 0 }}>{meta.desc}</p>
         <div className="actions">
-          <a className="btn btn-outline" href={`/api/portal/export/${meta.export}?${qs}`}><Download size={16} /> CSV</a>
-          <a className="btn btn-outline" href={`/api/portal/export/${meta.export}?${qs}${qs ? "&" : ""}format=xlsx`}><Download size={16} /> Excel</a>
+          {key === "passbook" && <span className="bill-bal"><Wallet size={14} /> Balance <b>{formatINR(ctx.walletAvailable)}</b>{ctx.walletReserved ? <span className="tiny muted"> · on hold {formatINR(ctx.walletReserved)}</span> : null}</span>}
+          <a className="btn btn-sm btn-outline" href={`/api/portal/export/${meta.export}?${qs}`}><Download size={15} /> CSV</a>
+          <a className="btn btn-sm btn-outline" href={`/api/portal/export/${meta.export}?${qs}${qs ? "&" : ""}format=xlsx`}><Download size={15} /> Excel</a>
         </div>
       </div>
       {showRecharge && pay && (
-        <div className="mb16">
+        <details className="card mb16 bill-recharge" open={key === "recharges" || !!sp.recharge || !!sp.amount}>
+          <summary><Wallet size={16} aria-hidden /> Recharge wallet <span className="small muted">· available {formatINR(ctx.walletAvailable)}</span></summary>
+          <div style={{ padding: "0 14px 14px" }}>
           <div className="stat bl-orange mb12">
             <div className="t"><Wallet size={14} /> Available balance</div>
             <div className="v">{formatINR(ctx.walletAvailable)}</div>
@@ -79,7 +87,8 @@ export default async function BillingSection({ params, searchParams }: { params:
             initialAmount={/^d{1,7}$/.test(sp.amount ?? "") ? sp.amount : undefined}
             next={sp.next && NEXT[sp.next] ? { href: NEXT[sp.next], label: "Continue to pay the security deposit" } : undefined}
           />
-        </div>
+          </div>
+        </details>
       )}
       {dated && (
         <form className="card mb12 pb-filter">

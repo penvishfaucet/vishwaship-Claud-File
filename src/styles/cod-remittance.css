@@ -14,3 +14,30 @@
 .cr-tbl th{background:var(--gray-soft);white-space:nowrap}
 @media (max-width:1100px){.cr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.cr-tiles{grid-template-columns:1fr}}
+
+/* Billing tab bar (owner 2026-12-02: one row of tabs like the courier panel) */
+.bill-tabs{display:flex;gap:2px;overflow-x:auto;background:#f3f5f9;border:1px solid #dbe3ee;border-radius:10px;padding:4px;margin:0 0 12px;scrollbar-width:thin}
+.bill-tabs a{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:9px 14px;border-radius:8px;font-size:13.5px;font-weight:500;color:#51607a;text-decoration:none;border-bottom:2px solid transparent}
+.bill-tabs a:hover{background:#fff;color:#051C46}
+.bill-tabs a.on{background:#fff;color:#051C46;font-weight:600;border-bottom-color:#FE6519;box-shadow:0 1px 2px rgba(5,28,70,.08)}
+.bill-tabs a.on svg{color:#FE6519}
+.bill-tabs a:focus-visible{outline:3px solid #FE6519;outline-offset:1px}
+.bill-sub{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.bill-sub .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bill-bal{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#eaf2ff;border:1px solid #8db4f2;color:#051C46;font-size:13px}
+.bill-recharge>summary{display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;font-weight:600;color:#051C46;list-style:none}
+.bill-recharge>summary::-webkit-details-marker{display:none}
+.bill-recharge>summary::after{content:"▾";margin-left:auto;color:#51607a}
+.bill-recharge[open]>summary::after{content:"▴"}
+
+/* Dashboard order cards: pastel tones like the courier panel (brand.css made them all white) */
+html .shell .dcard.t-blue{background:#eaf2ff;border-color:#8db4f2}
+html .shell .dcard.t-orange{background:#fff4e2;border-color:#f3c47d}
+html .shell .dcard.t-teal{background:#e3fbf6;border-color:#58d3bd}
+html .shell .dcard.t-red{background:#fdecea;border-color:#f3a59b}
+html .shell .dcard.t-yellow{background:#f9fbe6;border-color:#dfe58f}
+html .shell .dcard.t-blue svg{color:#2f6fd6!important}
+html .shell .dcard.t-orange svg{color:#e39a12!important}
+html .shell .dcard.t-teal svg{color:#14a487!important}
+html .shell .dcard.t-red svg{color:#e0533d!important}
+html .shell .dcard.t-yellow svg{color:#b7a90c!important}

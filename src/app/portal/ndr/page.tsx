@@ -19,29 +19,35 @@ const OUTCOME: Record<string, string> = { reattempt: "Buyer wants the parcel", r
 
 export default async function NdrPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string }> }) {
   const sp = await searchParams;
-  const tab = sp.tab === "rto" ? "rto" : "ndr";
+  // owner 2026-12-02: tabs like the courier panel — NDR, NDR Delivered, RTO, RTO Delivered; automation below the table
+  const view = (["ndr", "ndr_delivered", "rto", "rto_delivered"] as const).find((v) => v === sp.tab) ?? "ndr";
+  const tab = view.startsWith("rto") ? "rto" : "ndr";
   const ctx = await portalContext();
   const db = await getDb();
   const rows = await db.select({ c: schema.ndrCases, s: schema.shipments, o: schema.orders }).from(schema.ndrCases)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.ndrCases.shipmentId))
     .innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.ndrCases.orgId, ctx.org.id), eq(schema.ndrCases.kind, tab))).orderBy(desc(schema.ndrCases.createdAt));
-  const filtered = sp.status ? rows.filter((r) => r.c.status === sp.status) : rows;
-  const counts = rows.reduce<Record<string, number>>((m, r) => ({ ...m, [r.c.status]: (m[r.c.status] ?? 0) + 1 }), {});
+  const done = (st: string) => (tab === "ndr" ? st === "delivered" : st === "rto_delivered");
+  const tabCount = { all: rows.filter((r) => !done(r.s.status)).length, delivered: rows.filter((r) => done(r.s.status)).length };
+  const inView = rows.filter((r) => (view.endsWith("_delivered") ? done(r.s.status) : !done(r.s.status)));
+  const filtered = sp.status ? inView.filter((r) => r.c.status === sp.status) : inView;
+  const counts = inView.reduce<Record<string, number>>((m, r) => ({ ...m, [r.c.status]: (m[r.c.status] ?? 0) + 1 }), {});
   const [aiOn, callCfg, callCredits, bolna, ownCall] = await Promise.all([aiCallingEnabled(ctx.org.id), ndrCallSettings(), ndrCallCredits(), bolnaAccount(), import("@/server/own-providers").then((m) => m.ownCalling(ctx.org.id))]);
   const [waOn, waCredits, waMode] = await Promise.all([ndrWhatsappOn(ctx.org.id), creditCost("ndr_confirmation"), whatsappMode()]);
   return (
     <>
-      <div className="page-h"><div><h1>NDR</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Failed deliveries and RTO — act before the courier deadline.</p></div></div>
-      <NdrAiCalling enabled={aiOn} priceRupees={callCfg.pricePaise / 100} credits={callCredits} balance={ctx.credits} live={!!bolna || !!ownCall} own={!!ownCall} />
-      <NdrWhatsapp enabled={waOn} credits={waCredits} balance={ctx.credits} live={waMode === "live"} />
-      <nav className="tabs" aria-label="Queue">
-        <Link href="/portal/ndr/?tab=ndr" className={tab === "ndr" ? "on" : ""}>NDR</Link>
-        <Link href="/portal/ndr/?tab=rto" className={tab === "rto" ? "on" : ""}>RTO</Link>
+      <nav className="bill-tabs" aria-label="Queue">
+        {([["ndr", "NDR"], ["ndr_delivered", "NDR Delivered"], ["rto", "RTO"], ["rto_delivered", "RTO Delivered"]] as const).map(([v, label]) => (
+          <Link key={v} href={`/portal/ndr/?tab=${v}`} className={view === v ? "on" : ""} aria-current={view === v ? "page" : undefined}>{label}{view.startsWith(v.slice(0, 3)) && <span className="tiny muted"> {v.endsWith("_delivered") ? tabCount.delivered : tabCount.all}</span>}</Link>
+        ))}
       </nav>
-      <div className="pills mb12">
-        <Link className={!sp.status ? "pill on" : "pill"} href={`/portal/ndr/?tab=${tab}`}>All {rows.length}</Link>
-        {["open", "action_requested", "acknowledged", "closed"].map((s) => <Link key={s} className={sp.status === s ? "pill on" : "pill"} href={`/portal/ndr/?tab=${tab}&status=${s}`}>{s.replace("_", " ")} {counts[s] ?? 0}</Link>)}
+      <div className="bill-sub">
+        <div className="pills" style={{ margin: 0 }}>
+          <Link className={!sp.status ? "pill on" : "pill"} href={`/portal/ndr/?tab=${view}`}>All {inView.length}</Link>
+          {["open", "action_requested", "acknowledged", "closed"].map((s) => <Link key={s} className={sp.status === s ? "pill on" : "pill"} href={`/portal/ndr/?tab=${view}&status=${s}`}>{s.replace("_", " ")} {counts[s] ?? 0}</Link>)}
+        </div>
+        <p className="small muted" style={{ margin: 0 }}>Failed deliveries and RTO — act before the courier deadline.</p>
       </div>
       {filtered.length === 0 ? <div className="card empty"><p className="muted">Nothing in this queue.</p></div> : (
         <div className="card p0 tbl-wrap">
@@ -67,6 +73,9 @@ export default async function NdrPage({ searchParams }: { searchParams: Promise<
           </table>
         </div>
       )}
+      <h2 className="b" style={{ fontSize: 16, margin: "20px 0 8px" }}>Buyer automation</h2>
+      <NdrAiCalling enabled={aiOn} priceRupees={callCfg.pricePaise / 100} credits={callCredits} balance={ctx.credits} live={!!bolna || !!ownCall} own={!!ownCall} />
+      <NdrWhatsapp enabled={waOn} credits={waCredits} balance={ctx.credits} live={waMode === "live"} />
     </>
   );
 }
