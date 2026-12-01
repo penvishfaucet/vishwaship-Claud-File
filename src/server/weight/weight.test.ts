@@ -192,7 +192,7 @@ As a result, the freight charge of this LR has been increased from INR 1,500.00 
     expect(svc.parseWeightReport(mail).rows).toHaveLength(2);
   });
 
-  it("FoD: charged to the client's wallet like any other discrepancy (the courier deducts it from Vishwaship)", async () => {
+  it("FoD: receiver pays the courier's higher freight; nothing is ever charged to the wallet, client is informed", async () => {
     // FoD booking at 30 kg: freight ₹279 (markup 25%), fuel 15% ₹41.85, other ₹305.58 at cost.
     const fodPriced = { lines: [
       { code: "freight", costPreTax: 27_900, markupEligible: true }, { code: "fuel", costPreTax: 4_185, markupEligible: false }, { code: "other", costPreTax: 30_558, markupEligible: false },
@@ -203,74 +203,73 @@ As a result, the freight charge of this LR has been increased from INR 1,500.00 
     const p = await svc.importWeightReport(mail, { commit: false, actorUserId: STAFF });
     const row = p.rows.find((r) => r.ref === "323198958")!;
     expect(row.status).toBe("ok");
-    expect(row.chargePaise).toBeGreaterThan(0);
-    expect(row.receiverExtraPaise ?? 0).toBe(0);
-    const before = (await wallet()).postedPaise;
+    expect(row.receiverExtraPaise).toBe(14_655); // ₹885.74 − ₹739.19, exactly the courier mail, paid by the receiver
     const c = await svc.importWeightReport(mail, { commit: true, actorUserId: STAFF });
     expect(c.created).toBe(1);
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh6"));
     const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh6"));
-    expect(sh.receiverFreightPaise).toBe(costGst); // receiver freight left as booked
-    expect(d).toMatchObject({ chargePaise: row.chargePaise, status: "charged" });
-    expect((await wallet()).postedPaise).toBe(before - row.chargePaise!);
+    expect(sh.receiverFreightPaise).toBe(costGst + row.receiverExtraPaise!);
+    expect(row.chargePaise ?? 0).toBe(0);
+    expect(d).toMatchObject({ chargePaise: 0, status: "open" }); // client can still dispute (FoD)
+    expect((await svc.chargeDueDisputes(new Date())).charged).toBe(0);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, d.id)))[0].status).toBe("open");
+    await svc.chargeDueDisputes(new Date(Date.now() + 30 * 86400_000));
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, d.id)))[0].status).toBe("accepted");
     expect((d.evidence as Array<{ label: string }>)[0].label).not.toMatch(/₹/); // the client never sees courier amounts
     const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
-    expect(alerts.some((a) => /AWB 323198958.*debited from your wallet/.test(a.title))).toBe(true);
+    expect(alerts.some((a) => /FoD: receiver pays .* nothing debited from you/.test(a.title))).toBe(true);
   });
 
-  it("splitForPayer: the client's wallet pays the whole difference — sender and FoD alike", () => {
+  it("splitForPayer: sender pays all; FoD at Vishwaship rate charges the wallet nothing", () => {
     const calc = computeWeightCharge({ priced: B2B, bookedGrams: 50_000, revisedGrams: 70_000 })!;
     expect(svc.splitForPayer(calc, "sender", undefined)).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
-    expect(svc.splitForPayer(calc, "receiver", "vishwaship_rate")).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
-    expect(svc.splitForPayer(calc, "receiver", "carrier_freight")).toEqual({ walletCharge: 31_860, receiverExtra: 0 });
+    expect(svc.splitForPayer(calc, "receiver", "vishwaship_rate")).toEqual({ walletCharge: 0, receiverExtra: 31_860 });
+    const cf = svc.splitForPayer(calc, "receiver", "carrier_freight");
+    expect(cf.receiverExtra).toBe(22_000 + 3_960);
+    expect(cf.walletCharge).toBe(0);
   });
 });
 
 describe("FoD dispute outcome", () => {
-  it("courier accepts the dispute: refunded; upheld: stays debited", async () => {
+  it("courier accepts the dispute: receiver freight goes back; upheld: closed without any wallet charge", async () => {
     const { resolveWeightDispute } = await import("@/server/admin/disputes");
     const fodPriced = { lines: [{ code: "freight", costPreTax: 27_900, markupEligible: true }], markup: { bps: 2500 }, gstBps: 1800, payer: { basis: "carrier_freight" } };
     for (const id of ["sh7", "sh8"]) {
       await shipment(id, `LR${id}`, 30_000, fodPriced);
       await db.update(schema.shipments).set({ freightPayer: "receiver", receiverFreightPaise: 32_922 }).where(eq(schema.shipments.id, id));
     }
-    const walletBefore = (await wallet()).postedPaise;
     const a = await svc.raiseWeightDiscrepancy({ shipmentId: "sh7", carrierGrams: 41_000, source: "manual" });
     const b = await svc.raiseWeightDiscrepancy({ shipmentId: "sh8", carrierGrams: 41_000, source: "manual" });
     if (a.status !== "created" || b.status !== "created") throw new Error("not created");
-    expect(a.chargePaise).toBeGreaterThan(0);
-    expect((await wallet()).postedPaise).toBe(walletBefore - a.chargePaise - b.chargePaise);
-    // sh7: client disputed, courier accepted → refunded
+    expect(a.chargePaise).toBe(0);
+    const walletBefore = (await wallet()).postedPaise;
+    // sh7: client disputed, courier accepted → receiver pays the original freight
     await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, a.disputeId));
     expect((await resolveWeightDispute(a.disputeId, "waive", STAFF)).ok).toBe(true);
-    // sh8: client disputed, courier weight stands
-    await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, b.disputeId));
+    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh7")))[0].receiverFreightPaise).toBe(32_922);
+    // sh8: courier weight stands
     expect((await resolveWeightDispute(b.disputeId, "charge", STAFF)).ok).toBe(true);
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, b.disputeId)))[0].status).toBe("charged");
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh8")))[0].receiverFreightPaise).toBe(32_922);
-    expect((await wallet()).postedPaise).toBe(walletBefore - b.chargePaise);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, b.disputeId)))[0].status).toBe("accepted");
+    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh8")))[0].receiverFreightPaise).toBeGreaterThan(32_922);
+    expect((await wallet()).postedPaise).toBe(walletBefore);
   });
 
-  it("old FoD discrepancies left at ₹0 are charged by the scheduled job (not the waived ones)", async () => {
+  it("an FoD discrepancy that was debited is refunded automatically and goes back to 'receiver pays'", async () => {
     const fodPriced = { lines: [{ code: "freight", costPreTax: 27_900, markupEligible: true }], markup: { bps: 2500 }, gstBps: 1800 };
-    for (const id of ["shf1", "shf2"]) {
-      await shipment(id, `LR${id}`, 30_000, fodPriced);
-      await db.update(schema.shipments).set({ freightPayer: "receiver", receiverFreightPaise: 40_000 }).where(eq(schema.shipments.id, id));
-    }
-    const old = (id: string, sid: string, status: string) => ({ id, orgId: ORG, shipmentId: sid, declaredGrams: 30_000, carrierGrams: 41_000, revisedChargeableGrams: 41_000, chargePaise: 0, deadlineAt: new Date(), status, calc: { fod: true, chargePaise: 12_000, receiverBeforePaise: 32_922, receiverAfterPaise: 40_000 } });
-    await shipment("shf3", "LRshf3", 30_000, fodPriced);
-    await db.insert(schema.weightDisputes).values([old("wdf1", "shf1", "accepted"), old("wdf2", "shf2", "waived"), old("wdf3", "shf3", "disputed")]);
+    await shipment("shf1", "LRshf1", 30_000, fodPriced);
+    await db.update(schema.shipments).set({ freightPayer: "receiver", receiverFreightPaise: 32_922 }).where(eq(schema.shipments.id, "shf1"));
+    await db.insert(schema.weightDisputes).values({ id: "wdf1", orgId: ORG, shipmentId: "shf1", declaredGrams: 30_000, carrierGrams: 41_000, revisedChargeableGrams: 41_000, chargePaise: 12_000, deadlineAt: new Date(Date.now() + 86400_000), status: "charged", chargedAt: new Date(), calc: { fod: true, fodWalletCharged: true, chargePaise: 12_000 } });
+    const { withLedger } = await import("@/server/ledger/db-store");
+    const { debit } = await import("@/server/ledger/wallet");
+    const [w] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, ORG));
+    await withLedger((st) => debit(st, { walletId: w.id, amount: 12_000, kind: "weight_charge", idempotencyKey: "wd-charge:wdf1", refType: "weight_dispute", refId: "wdf1", memo: "x", allowNegative: true }));
     const before = (await wallet()).postedPaise;
-    expect(await svc.chargeLegacyFod()).toBe(2);
-    expect((await wallet()).postedPaise).toBe(before - 24_000);
-    const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf3"));
-    expect(d3.status).toBe("disputed"); // client dispute still waits for review
-    expect(d3.chargedAt).not.toBeNull();
-    const [d1] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf1"));
-    expect(d1).toMatchObject({ status: "charged", chargePaise: 12_000 });
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "shf1")))[0].receiverFreightPaise).toBe(32_922); // receiver back to the booked freight
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf2")))[0].status).toBe("waived");
-    expect(await svc.chargeLegacyFod()).toBe(0); // once
+    expect(await svc.refundFodCharges()).toBe(1);
+    expect((await wallet()).postedPaise).toBe(before + 12_000);
+    const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wdf1"));
+    expect(d).toMatchObject({ status: "open", chargePaise: 0, chargedAt: null });
+    expect(await svc.refundFodCharges()).toBe(0); // once
+    expect((await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).some((a) => /refunded to your wallet: AWB LRshf1 is FoD/.test(a.title))).toBe(true);
   });
 });
 

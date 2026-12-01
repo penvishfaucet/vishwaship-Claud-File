@@ -38,7 +38,7 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
     const debited = !!w.chargedAt && w.status !== "waived";
     const due = open ? `${debited ? "Debited from your wallet. " : ""}Courier weight wrong? Dispute by ${w.deadlineAt.toLocaleDateString("en-IN")} — refunded if the courier accepts.` : w.status === "open" ? "Dispute window closed" : null;
     const charge = fodInfo ? "No charge" : formatINR(w.chargePaise);
-    const chargeNote = c?.before && c.after ? `booked ${formatINR(c.before.total)} → courier weight ${formatINR(c.after.total)} incl. GST${c.fod ? " (FoD)" : ""}` : null;
+    const chargeNote = c?.fod ? `FoD: receiver pays ${formatINR(c.receiverBeforePaise ?? 0)} → ${formatINR(c.receiverAfterPaise ?? 0)} at delivery — nothing from your wallet` : c?.before && c.after ? `booked ${formatINR(c.before.total)} → courier weight ${formatINR(c.after.total)} incl. GST` : null;
     const evidence = ev.length ? ev.map((e, i) => (
       <div key={i}>{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.label}</a> : e.label}{e.by === "seller" && e.claimedGrams ? ` (you: ${kg(e.claimedGrams)})` : ""}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>
     )) : "—";
@@ -49,7 +49,7 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
   return (
     <>
       <div className="page-h"><div><h1>Weight Discrepancy</h1>
-        <p className="small muted" style={{ margin: "4px 0 0" }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST — FoD shipments included. It is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, dispute within 7 days with photos; if the courier accepts, the amount is refunded.</p>
+        <p className="small muted" style={{ margin: "4px 0 0" }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. It is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, dispute within 7 days with photos; if the courier accepts, the amount is refunded. FoD (freight on delivery): nothing is charged to you — the receiver pays the updated freight at delivery; you are only informed.</p>
       </div></div>
       {one && (
         <div className={`note mb12 ${(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now ? "wd-focus" : ""}`} role="status">
