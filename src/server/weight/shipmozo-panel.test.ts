@@ -31,7 +31,8 @@ const reply = { result: "1", message: "Success", data: { data: [
   { order_id: "61041AP943129488604", awb_number: "22785511053743", applied_weight: "21", charged_weight: "21.5", weight_charge: "390.58", new_charge: "408.28", excess_charge: "17.7", dispute_status: "New Discrepancy", created_at: "2026-11-30 11:58:00" },
   { order_id: "X", awb_number: "99999999999", charged_weight: "5", weight_charge: "100", new_charge: "120", dispute_status: "New Discrepancy", created_at: "2026-11-30 10:00:00" },
 ] } };
-const fakeFetch = (login: object, list: object) => vi.fn(async (url: string) => ({ status: 200, json: async () => (String(url).includes("/login") ? login : String(url).includes("page=1") ? list : { data: { data: [] } }) })) as unknown as typeof fetch;
+// the login must send the email as "username" (Shipmozo rejects it otherwise)
+const fakeFetch = (login: object, list: object) => vi.fn(async (url: string, init?: RequestInit) => ({ status: 200, json: async () => (String(url).includes("/login") ? (String(init?.body ?? "").includes("username") ? login : { result: "0", message: "The username field is required." }) : String(url).includes("page=1") ? list : { data: { data: [] } }) })) as unknown as typeof fetch;
 
 describe("Shipmozo panel weight discrepancies", () => {
   it("reads panel rows loosely: AWB, courier weight, old / new charge, status, date", () => {

@@ -86,7 +86,9 @@ export function panelRowToCsv(r: Record<string, unknown>) {
 }
 
 async function login(l: PanelLogin, f: typeof fetch) {
-  const bodies: Array<[string, Record<string, string>]> = [["json", { email: l.email, password: l.password, from: "WEB" }], ["form", { email: l.email, password: l.password, from: "WEB" }]];
+  // the panel login takes the email / mobile as "username" (Shipmozo: "The username field is required")
+  const fields = { username: l.email, email: l.email, password: l.password, from: "WEB" };
+  const bodies: Array<[string, Record<string, string>]> = [["json", fields], ["form", fields]];
   let last = "";
   for (const [kind, b] of bodies) {
     const r = await f(`${BASE}/login`, kind === "json"
