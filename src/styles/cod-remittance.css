@@ -1,0 +1,16 @@
+/* COD Remittance page (portal + Admin) */
+.cr{display:flex;flex-direction:column;gap:14px}
+.cr-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cr-tile{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line-2);border-radius:12px;padding:14px 16px}
+.cr-tile>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cr-tile span:not(.cr-ic){font-size:13px;color:var(--muted)}
+.cr-tile b{font-size:20px;color:var(--navy)}
+.cr-tile small{font-size:11px;color:var(--muted-2)}
+.cr-ic{flex:0 0 40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.i-blue{background:#2f6fe4}.i-green{background:#1aa36b}.i-orange{background:var(--orange)}.i-purple{background:#8b5cf6}.i-navy{background:var(--navy)}
+.cr-admin .cr-tile{background:var(--gray-soft)}
+.cr-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.cr-grow{flex:1;min-width:200px}
+.cr-tbl th{background:var(--gray-soft);white-space:nowrap}
+@media (max-width:1100px){.cr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.cr-tiles{grid-template-columns:1fr}}

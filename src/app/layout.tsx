@@ -5,6 +5,7 @@ import "@/styles/support.css";
 import "@/styles/brand.css";
 import "@/styles/tracking.css";
 import "@/styles/order-summary.css";
+import "@/styles/cod-remittance.css";
 import "@/styles/mobile.css";
 import { TableScroll } from "@/components/TableScroll";
 import { BRAND, DEFAULT_DESCRIPTION, TAGLINE, siteUrl } from "@/lib/seo";

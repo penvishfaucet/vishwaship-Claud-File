@@ -93,7 +93,7 @@ export default async function BillingSection({ params, searchParams }: { params:
       {key === "passbook" && <PassbookView items={await passbookHistory(ctx.org.id, { from, to, type: pbType })} links={{ order: (id) => `/portal/orders/${id}/`, recharge: (id) => `/portal/billing/recharges/${id}/` }} />}
       {key === "ledgers" && <Ledger orgId={ctx.org.id} from={from} to={to} />}
       {key === "shipping-charges" && <Charges orgId={ctx.org.id} from={from} to={to} />}
-      {key === "cod-remittance" && <Cod orgId={ctx.org.id} />}
+      {key === "cod-remittance" && <Cod orgId={ctx.org.id} sp={sp} />}
       {key === "recharges" && <Recharges orgId={ctx.org.id} />}
       {key === "invoices" && <Docs orgId={ctx.org.id} kind="invoice" />}
       {key === "credit-notes" && <Docs orgId={ctx.org.id} kind="credit_note" />}
@@ -157,15 +157,17 @@ async function Charges({ orgId, from, to }: { orgId: string; from: Date; to: Dat
   );
 }
 
-async function Cod({ orgId }: { orgId: string }) {
+async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
   const c = await codOverview(orgId);
-  const { payoutAccount, payoutSchedule } = await import("@/server/cod/payouts");
+  const { payoutAccount } = await import("@/server/cod/payouts");
+  const { codDashboard } = await import("@/server/cod/dashboard");
+  const { CodRemittanceView } = await import("@/components/billing/CodRemittanceView");
+  const ok = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const d = await codDashboard({ orgId, from: ok(sp.from) ? new Date(`${sp.from}T00:00:00+05:30`) : undefined, to: ok(sp.to) ? new Date(`${sp.to}T23:59:59+05:30`) : undefined, q: sp.q });
   const bank = await payoutAccount(orgId);
-  const upcoming = await payoutSchedule(new Date(), [orgId]);
   const db = await getDb();
   const [w] = await db.select({ bal: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
   const owed = Math.max(0, -(w?.bal ?? 0));
-  const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" });
   return (
     <>
       <div className={`card mb12 ${bank ? "" : "bl-orange"}`} style={{ padding: "10px 14px" }}>
@@ -174,44 +176,24 @@ async function Cod({ orgId }: { orgId: string }) {
       </div>
       {owed > 0 && (
         <div className="card mb12 bl-orange" style={{ padding: "10px 14px" }}>
-          <span className="small">Your wallet is <b>−{formatINR(owed)}</b> (for example after a weight-discrepancy charge). This amount is recovered from your next COD payout{upcoming.some((x) => x.duesPaise) ? <> — <b>{formatINR(upcoming.reduce((t, x) => t + x.duesPaise, 0))}</b> on {upcoming.filter((x) => x.duesPaise).map((x) => dayLabel(x.payOn)).join(", ")}</> : null}, or you can recharge your wallet.</span>
+          <span className="small">Your wallet is <b>−{formatINR(owed)}</b> (for example after a weight-discrepancy charge). It is recovered from your next COD payout (shown as Wallet Used), or you can recharge your wallet.</span>
         </div>
       )}
-      {upcoming.length > 0 && (
-        <section className="card p0 mb12">
-          <h2 className="b small card-h" style={{ margin: 0 }}>Upcoming COD payouts</h2>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Pay on</th><th>Shipments</th><th style={R}>COD</th><th style={R}>Deductions</th><th style={R}>You receive</th></tr></thead>
-            <tbody>{upcoming.map((x) => {
-              const parts = [x.storeFeePaise ? `Online Store fee ${formatINR(x.storeFeePaise)}` : "", x.earlyFeePaise ? `Early COD fee + GST ${formatINR(x.earlyFeePaise + x.earlyGstPaise)}` : "", x.duesPaise ? `negative wallet recovered ${formatINR(x.duesPaise)}` : ""].filter(Boolean);
-              return <tr key={x.payOn}><td className="small b">{x.due ? "Today" : dayLabel(x.payOn)}</td><td className="small">{x.shipments.length}<div className="tiny muted mono">{x.shipments.slice(0, 3).map((s) => s.awb ?? s.orderNumber).join(", ")}{x.shipments.length > 3 ? " …" : ""}</div></td><td style={R} className="small">{formatINR(x.grossPaise)}</td><td style={R} className="small">{parts.length ? <>− {formatINR(x.grossPaise - x.netPaise)}<div className="tiny muted">{parts.join(" · ")}</div></> : "None"}</td><td style={R} className="small b">{formatINR(x.netPaise)}</td></tr>;
-            })}</tbody></table></div>
-        </section>
-      )}
-      <div className="stats mb12">
-        <div className="stat bl-blue"><div className="t">COD collected (delivered)</div><div className="v">{formatINR(c.totals.collected)}</div></div>
-        <div className="stat bl-green"><div className="t">Remitted (paid out)</div><div className="v">{formatINR(c.totals.paid)}</div></div>
-        <div className="stat bl-yellow"><div className="t">Scheduled payouts</div><div className="v">{formatINR(c.totals.scheduled)}</div></div>
-        <div className="stat bl-orange"><div className="t">Awaiting next cycle</div><div className="v">{formatINR(c.totals.unbatched)}</div><div className="s">Deductions so far {formatINR(c.totals.deductions)}</div></div>
-      </div>
-      <section className="card p0 mb12">
-        <h2 className="b small card-h" style={{ margin: 0 }}>Remittance payouts</h2>
-        {c.batches.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No remittance batches yet. Delivered COD is grouped into a payout on each remittance cycle.</p> : (
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Cycle</th><th>Expected payout</th><th style={R}>Gross COD</th><th style={R}>Deductions</th><th style={R}>Net payout</th><th>Status</th><th>Payout reference</th></tr></thead>
-            <tbody>{c.batches.map((b) => <tr key={b.id}><td className="small">{d(b.cycleDate)}{b.earlyCod && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early COD</span>}</td><td className="small">{d(b.expectedPayoutAt)}</td><td style={R} className="small">{formatINR(b.grossPaise)}</td><td style={R} className="small" title={b.deductionNote ?? ""}>{formatINR(b.deductionsPaise)}</td><td style={R} className="small b">{formatINR(b.netPaise)}</td><td><span className={`chip ${b.status === "paid" ? "c-active" : b.status === "cancelled" ? "c-draft" : "c-pending"}`}>{b.status}</span>{b.paidAt && <div className="tiny muted">{d(b.paidAt)}</div>}</td><td className="small mono">{b.reference ?? "—"}</td></tr>)}</tbody></table></div>
-        )}
-      </section>
-      {c.rows.length === 0 ? <Empty text="No COD shipments yet." /> : (
-        <div className="card p0 tbl-wrap">
-          <table className="tbl">
+      <CodRemittanceView d={d} base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
+      {c.rows.length > 0 && (
+        <details className="card p0 mt12">
+          <summary className="b small card-h" style={{ cursor: "pointer" }}>All COD orders ({c.rows.length})</summary>
+          <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Order</th><th>AWB</th><th>Shipment status</th><th style={R}>COD amount</th><th>Reconciliation</th><th>Payout ref.</th></tr></thead>
-            <tbody>{c.rows.map((r) => <tr key={r.orderId}><td><Link className="link-navy small" href={`/portal/orders/${r.orderId}/`}>{r.orderNumber}</Link></td><td className="mono tiny">{r.awb}</td><td className="small">{r.status.replace(/_/g, " ")}</td><td style={R}>{formatINR(r.cod)}</td><td><span className={`chip ${r.state === "Remitted" ? "c-active" : r.state === "Scheduled" ? "c-pending" : r.state === "Not collectable" ? "c-draft" : "c-pending"}`}>{r.state}</span></td><td className="small mono">{r.remittance?.reference ?? (r.remittance ? `due ${d(r.remittance.expectedPayoutAt)}` : "—")}</td></tr>)}</tbody>
-          </table>
-        </div>
+            <tbody>{c.rows.map((r) => <tr key={r.orderId}><td><Link className="link-navy small" href={`/portal/orders/${r.orderId}/`}>{r.orderNumber}</Link></td><td className="mono tiny">{r.awb}</td><td className="small">{r.status.replace(/_/g, " ")}</td><td style={R}>{formatINR(r.cod)}</td><td><span className={`chip ${r.state === "Remitted" ? "c-active" : r.state === "Scheduled" ? "c-pending" : r.state === "Not collectable" ? "c-draft" : "c-pending"}`}>{r.state}</span></td><td className="small mono">{r.remittance?.reference ?? (r.remittance ? `due ${d2(r.remittance.expectedPayoutAt)}` : "—")}</td></tr>)}</tbody>
+          </table></div>
+        </details>
       )}
-      <p className="tiny muted mt8">Buyer COD amounts are tracked separately from your shipping wallet. A shipment is included in exactly one payout. COD is paid to you every Tuesday and Friday — on the first one after the courier pays it to Vishwaship (and not before 7 days after delivery). With Early COD it is paid on your Early COD day instead (fee + GST applies). Nothing else is deducted unless your wallet is below zero. Online Store orders: 1.5% + GST platform fee is deducted from their COD; unpaid wallet dues, if any, are cleared from the payout.</p>
     </>
   );
 }
+
+const d2 = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
 
 async function Recharges({ orgId }: { orgId: string }) {
   const rows = await rechargesOf(orgId);
