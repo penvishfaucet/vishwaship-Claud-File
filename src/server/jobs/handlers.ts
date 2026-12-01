@@ -290,6 +290,9 @@ export async function scheduleSweeps() {
   // weight discrepancies not disputed within their window: debit the client wallet (once per discrepancy)
   try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
+  // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
+  try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
+  catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
   // COD payouts: once a day from 10 AM IST create the payouts that are due (Tue / Fri; Early COD any day)
   try {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
@@ -299,6 +302,15 @@ export async function scheduleSweeps() {
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
 }
+
+/** weight.shipmozo_sync — raise new Shipmozo weight discrepancies read from the Shipmozo panel. */
+registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
+  const { panelStatus, syncShipmozoPanel } = await import("@/server/weight/shipmozo-panel");
+  if (!(await panelStatus()).configured) return { done: true };
+  // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
+  await syncShipmozoPanel({ commit: true });
+  return { done: true };
+});
 
 /** cod.autorun — the day's due COD payouts (see cod/payouts.ts codAutoRun). */
 registerHandler("cod.autorun", async (): Promise<JobResult> => {

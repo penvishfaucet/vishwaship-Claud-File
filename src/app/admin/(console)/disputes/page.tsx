@@ -1,4 +1,7 @@
 import { desc, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { clearPanelLogin, panelStatus, savePanelLogin, syncShipmozoPanel } from "@/server/weight/shipmozo-panel";
 import { formatINR } from "@/lib/money";
 import { DisputeButtons } from "@/components/admin/DisputeButtons";
 import { WeightImport } from "@/components/admin/WeightImport";
@@ -9,7 +12,20 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { inboundSecret, recentCourierMails } from "@/server/weight/inbound-mail";
 
-export default async function Disputes({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
+/** Shipmozo panel login (encrypted) + test / sync now. */
+async function panelAction(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const op = String(fd.get("op") ?? "");
+  let msg = "";
+  if (op === "save") msg = (await savePanelLogin(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""), s.userId)).message;
+  else if (op === "clear") { await clearPanelLogin(s.userId); msg = "Removed"; }
+  else if (op === "test" || op === "sync") msg = (await syncShipmozoPanel({ commit: op === "sync" })).message;
+  revalidatePath("/admin/disputes/");
+  redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);
+}
+
+export default async function Disputes({ searchParams }: { searchParams: Promise<{ id?: string; panel?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("shipments.read");
   const db = await getDb();
@@ -21,9 +37,32 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
   const fin = can(s.role, "finance.adjust");
   const [mails, auto] = fin ? await Promise.all([recentCourierMails(), inboundSecret().then(Boolean)]) : [[], false];
   const cmail = fin ? await courierMailSettings() : { to: [], cc: [] };
+  const panel = fin ? await panelStatus() : null;
   return (
     <>
       <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. Clients get 7 days to dispute; undisputed ones are debited automatically.</p></div></div>
+      {fin && !focus && panel && (
+        <section className="card mb12">
+          <h2 className="h3" style={{ marginTop: 0 }}>Shipmozo weight discrepancies (automatic)</h2>
+          <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 6 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited from the client at once, FoD only informed. The login is stored encrypted and never shown.</p>
+          {sp.panel && <p className="note small">{sp.panel}</p>}
+          <p className="small" style={{ margin: "0 0 8px" }}>{panel.configured ? <>Login: <b>{panel.email}</b></> : <span className="t-debit">Not set up — save the Shipmozo panel login below.</span>}
+            {panel.last && <span className="muted"> · Last run {new Date(panel.last.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}: <span className={panel.last.ok ? "" : "t-debit"}>{panel.last.message}</span></span>}</p>
+          <form action={panelAction} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
+            <input type="hidden" name="op" value="save" />
+            <div className="field"><label htmlFor="sme">Shipmozo login email</label><input id="sme" name="email" className="input" autoComplete="off" defaultValue={panel.email ?? ""} /></div>
+            <div className="field"><label htmlFor="smp">Password</label><input id="smp" name="password" type="password" className="input" autoComplete="new-password" /></div>
+            <button className="btn btn-sm">Save login</button>
+          </form>
+          {panel.configured && (
+            <div className="row wrap mt8" style={{ gap: 8 }}>
+              <form action={panelAction}><input type="hidden" name="op" value="test" /><button className="btn btn-sm btn-outline">Test (read only)</button></form>
+              <form action={panelAction}><input type="hidden" name="op" value="sync" /><button className="btn btn-sm">Sync now</button></form>
+              <form action={panelAction}><input type="hidden" name="op" value="clear" /><button className="btn btn-sm btn-outline">Remove login</button></form>
+            </div>
+          )}
+        </section>
+      )}
       {fin && !focus && <CourierMailSettings to={cmail.to.join(", ")} cc={cmail.cc.join(", ")} />}
       {fin && !focus && <WeightImport />}
       {fin && !focus && (
