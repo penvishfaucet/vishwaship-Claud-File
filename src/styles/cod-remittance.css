@@ -41,3 +41,7 @@ html .shell .dcard.t-orange svg{color:#e39a12!important}
 html .shell .dcard.t-teal svg{color:#14a487!important}
 html .shell .dcard.t-red svg{color:#e0533d!important}
 html .shell .dcard.t-yellow svg{color:#b7a90c!important}
+
+/* Weight discrepancy table cells: label + value lines like the courier panel */
+.wd-kv div{line-height:1.55}
+.wd-kv b{color:#051C46}

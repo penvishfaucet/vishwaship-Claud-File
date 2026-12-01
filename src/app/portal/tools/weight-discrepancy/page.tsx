@@ -1,6 +1,7 @@
 import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
+import { CheckCircle2, Hourglass, Scale, Wallet } from "lucide-react";
 import { desc, eq, inArray } from "drizzle-orm";
 import { DisputeForm } from "@/components/portal/DisputeForm";
 import { formatINR } from "@/lib/money";
@@ -13,7 +14,7 @@ const STATUS: Record<string, [string, string]> = { open: ["Action needed", "c-pe
 type Ev = { label: string; url?: string; urls?: string[]; note?: string; by?: string; claimedGrams?: number };
 type Calc = { before?: { total: number }; after?: { total: number }; fod?: boolean; receiverBeforePaise?: number; receiverAfterPaise?: number } | null;
 
-export default async function WeightDiscrepancyPage({ searchParams }: { searchParams: Promise<{ status?: string; id?: string }> }) {
+export default async function WeightDiscrepancyPage({ searchParams }: { searchParams: Promise<{ status?: string; id?: string; q?: string }> }) {
   const sp = await searchParams;
   const ctx = await portalContext();
   const db = await getDb();
@@ -26,7 +27,9 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
   // Everything each row / card shows, worked out once.
   // ?id= comes from the red "Weight discrepancy" mark on an order in Orders: show just that one, dispute form already open
   const one = sp.id ? all.find((r) => r.w.id === sp.id) : undefined;
-  const items = all.filter((r) => (one ? r === one : !sp.status || r.w.status === sp.status)).map(({ w, s, o }) => {
+  const q = (sp.q ?? "").trim().toLowerCase();
+  const hit = (r: (typeof all)[number]) => !q || r.o.orderNumber.toLowerCase().includes(q) || (r.s.awb ?? "").toLowerCase().includes(q);
+  const items = all.filter((r) => (one ? r === one : (!sp.status || r.w.status === sp.status) && hit(r))).map(({ w, s, o }) => {
     const boxes = pk.filter((p) => p.orderId === o.id);
     const actual = boxes.reduce((t, b) => t + b.actualWeightGrams * b.count, 0);
     const vol = boxes.reduce((t, b) => t + Math.ceil((b.lengthMm * b.breadthMm * b.heightMm) / 1000 / 5000 * 1000) * b.count, 0);
@@ -43,14 +46,30 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
       <div key={i}>{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.label}</a> : e.label}{e.by === "seller" && e.claimedGrams ? ` (you: ${kg(e.claimedGrams)})` : ""}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>
     )) : "—";
     const form = (m: string) => (open ? <DisputeForm id={w.id} idSuffix={m} startOpen={!!one} declaredKg={Number(((actual || w.declaredGrams) / 1000).toFixed(2))} /> : null);
-    return { w, s, o, fodInfo, actual, vol, label, chip, due, charge, chargeNote, evidence, form };
+    const nBoxes = boxes.reduce((t, b) => t + b.count, 0);
+    const dims = nBoxes === 1 ? `(${boxes[0].lengthMm / 10} × ${boxes[0].breadthMm / 10} × ${boxes[0].heightMm / 10}) cm` : nBoxes > 1 ? `${nBoxes} boxes` : null;
+    const excess = Math.max(0, w.revisedChargeableGrams - s.chargeableWeightGrams);
+    return { w, s, o, c, dims, excess, fodInfo, actual, vol, label, chip, due, charge, chargeNote, evidence, form };
   });
 
+  const cnt = (st: string) => all.filter((r) => r.w.status === st).length;
+  const debitedSum = all.filter((r) => r.w.chargedAt && r.w.status !== "waived").reduce((t, r) => t + r.w.chargePaise, 0);
+  const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub?: string) => (
+    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div></div>
+  );
+  const dt = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <>
-      <div className="page-h"><div><h1>Weight Discrepancy</h1>
-        <p className="small muted" style={{ margin: "4px 0 0" }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. It is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, dispute within 7 days with photos; if the courier accepts, the amount is refunded. FoD (freight on delivery): nothing is charged to you — the receiver pays the updated freight at delivery; you are only informed.</p>
-      </div></div>
+      <div className="page-h"><div><h1>Weight Discrepancies</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Take action on weight discrepancies, track your disputes and see the history.</p></div></div>
+      <div className="cr-tiles mb12" aria-label="Summary">
+        {tile(<Scale size={18} />, "i-blue", "Total Weight Discrepancies", String(all.length))}
+        {tile(<Wallet size={18} />, "i-orange", "Debited from wallet", formatINR(debitedSum), `${cnt("charged")} open to dispute`)}
+        {tile(<Hourglass size={18} />, "i-purple", "Disputes under review", String(cnt("disputed")), "waiting for the courier")}
+        {tile(<CheckCircle2 size={18} />, "i-green", "Refunded / waived", String(cnt("waived")), "courier accepted, no charge")}
+      </div>
+      <details className="card mb12 bill-recharge"><summary>How weight discrepancy works</summary><div style={{ padding: "0 14px 14px" }}>
+        <p className="small muted" style={{ margin: 0 }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. It is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, dispute within 7 days with photos; if the courier accepts, the amount is refunded. FoD (freight on delivery): nothing is charged to you — the receiver pays the updated freight at delivery; you are only informed.</p>
+      </div></details>
       {one && (
         <div className={`note mb12 ${(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now ? "wd-focus" : ""}`} role="status">
           <b>Order {one.o.orderNumber}{one.s.awb ? ` · AWB ${one.s.awb}` : ""}</b> — {(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now
@@ -59,24 +78,30 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
           <Link className="link" href="/portal/tools/weight-discrepancy/">Show all</Link>
         </div>
       )}
-      <nav className="pills mb12 wd-pills" aria-label="Status">
-        <Link className={!sp.status ? "pill on" : "pill"} href="/portal/tools/weight-discrepancy/">All {all.length}</Link>
-        {Object.entries(STATUS).map(([k, [l]]) => <Link key={k} className={sp.status === k ? "pill on" : "pill"} href={`/portal/tools/weight-discrepancy/?status=${k}`}>{l} {all.filter((r) => r.w.status === k).length}</Link>)}
-      </nav>
+      <div className="bill-sub">
+        <nav className="pills wd-pills" aria-label="Status" style={{ margin: 0 }}>
+          <Link className={!sp.status ? "pill on" : "pill"} href="/portal/tools/weight-discrepancy/">All {all.length}</Link>
+          {Object.entries(STATUS).map(([k, [l]]) => <Link key={k} className={sp.status === k ? "pill on" : "pill"} href={`/portal/tools/weight-discrepancy/?status=${k}`}>{l} {cnt(k)}</Link>)}
+        </nav>
+        <form method="get" action="/portal/tools/weight-discrepancy/" className="actions">
+          {sp.status && <input type="hidden" name="status" value={sp.status} />}
+          <input className="input" name="q" placeholder="Search by order ID or AWB" defaultValue={sp.q} aria-label="Search by order ID or AWB" style={{ minWidth: 220 }} />
+          <button className="btn btn-sm btn-navy">Search</button>
+          {sp.q && <Link className="btn btn-sm btn-outline" href={sp.status ? `/portal/tools/weight-discrepancy/?status=${sp.status}` : "/portal/tools/weight-discrepancy/"}>Clear</Link>}
+        </form>
+      </div>
       {items.length === 0 ? <div className="card empty"><p className="muted">{all.length ? "Nothing with this status." : "No weight discrepancies. Accurate weights and box sizes keep it that way."}</p></div> : (
         <>
           {/* Desktop / tablet: table */}
           <div className="card p0 tbl-wrap only-desktop"><table className="tbl">
-            <thead><tr><th>Order / AWB</th><th>Entered actual</th><th>Volumetric</th><th>Booked chargeable</th><th>Carrier weight</th><th>Revised chargeable</th><th>Extra charge</th><th>Evidence</th><th>Status / action</th></tr></thead>
+            <thead><tr><th>Discrepancy date</th><th>Order details</th><th>Entered wt. &amp; dims.</th><th>Courier wt.</th><th>Excess wt. &amp; charges</th><th>Evidence</th><th>Status / action</th></tr></thead>
             <tbody>{items.map((x) => (
               <tr key={x.w.id}>
+                <td className="small" style={{ whiteSpace: "nowrap" }}>{dt(x.w.createdAt)}</td>
                 <td className="small"><OrderIdLink value={x.o.orderNumber} href={portalOrderHref(x.o.id)} /><div className="tiny id-row"><AwbLink value={x.s.awb} href={portalTrackHref(x.s.awb)} />{x.s.awb && <CopyBtn value={x.s.awb} label="AWB" />}</div><div className="tiny muted">{x.s.carrierName}</div></td>
-                <td className="small">{kg(x.actual || x.w.declaredGrams)}</td>
-                <td className="small">{x.vol ? kg(x.vol) : "—"}<div className="tiny muted">÷ 5000</div></td>
-                <td className="small">{kg(x.s.chargeableWeightGrams)}</td>
-                <td className="small b">{kg(x.w.carrierGrams)}</td>
-                <td className="small">{kg(x.w.revisedChargeableGrams)}</td>
-                <td className={`small b ${x.fodInfo ? "green" : "t-debit"}`}>{x.charge}{x.chargeNote && <div className="tiny muted" style={{ fontWeight: 400 }}>{x.chargeNote}</div>}</td>
+                <td className="small wd-kv"><div>Applied wt: <b>{kg(x.s.chargeableWeightGrams)}</b></div><div>Dead wt: {kg(x.actual || x.w.declaredGrams)}</div><div>Volumetric: {x.vol ? kg(x.vol) : "—"} <span className="tiny muted">(÷ 5000)</span></div>{x.dims && <div className="tiny muted">{x.dims}</div>}{x.c?.before && <div>Wt. charge: {formatINR(x.c.before.total)}</div>}</td>
+                <td className="small wd-kv"><div>Charged wt: <b>{kg(x.w.carrierGrams)}</b></div><div>New wt: {kg(x.w.revisedChargeableGrams)}</div>{x.c?.after && <div>New charge: {formatINR(x.c.after.total)}</div>}</td>
+                <td className="small wd-kv"><div>Excess wt: <b>{kg(x.excess)}</b></div><div className={`b ${x.fodInfo ? "green" : "t-debit"}`}>Excess charge: {x.charge}</div>{x.chargeNote && <div className="tiny muted">{x.chargeNote}</div>}</td>
                 <td className="tiny">{x.evidence}</td>
                 <td className="small">
                   <span className={`chip ${x.chip}`}>{x.label}</span>
