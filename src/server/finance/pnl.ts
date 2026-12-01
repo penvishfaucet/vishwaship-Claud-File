@@ -6,43 +6,52 @@ import { ownAccountIds } from "@/server/finance/own-accounts";
 import { creditPrice } from "@/server/notifications/credits";
 
 /**
- * Profit & loss, shipment by shipment (Admin only — figures include Vishwaship's own costs). All amounts pre-GST;
- * GST is shown separately and is never part of the profit. Wallet balance is the customer's own money, not profit.
+ * Profit & loss, shipment by shipment (Admin only — figures include Vishwaship's own costs).
+ * Every charge and cost is shown as actually charged / paid, i.e. INCLUDING GST. GST then has its own box:
+ * collected from the customer (output) − paid to the courier and providers (input credit) = GST payable.
+ * Profit = charged − cost − GST payable (the same as the margin before GST). The wallet balance is the customer's own
+ * money and is never profit.
  *
  * Per shipment (booked, not cancelled; dated by booking):
- *   Charged to the customer
- *     - freight: the booking charge (incl. the freight an FOD receiver pays), ÷ (1 + GST)
- *     - weight discrepancy charged to the wallet (courier extra + the booking margin + GST), ÷ (1 + GST)
- *     - RTO charge moved through the wallet, ÷ (1 + GST)
+ *   Charged to the customer (incl. GST)
+ *     - freight: the booking charge (incl. the freight an FOD receiver pays)
+ *     - weight discrepancy charged to the wallet (courier extra + the booking margin + GST)
+ *     - RTO charge moved through the wallet
  *     - WhatsApp messages for the order / shipment (COD confirmation, delivery updates …): credits used × credit price
  *     - AI NDR calls on the shipment: credits used × credit price
- *   Cost to Vishwaship
+ *   Cost to Vishwaship (incl. GST)
  *     - courier: the courier bill's AWB lines (forward, COD, fuel … less courier credit notes) when billed, else the
- *       courier-confirmed charge, else the quoted cost
- *     - weight discrepancy: the courier bill's weight lines, else the extra the courier stated for the discrepancy
+ *       courier-confirmed charge, else the quoted cost, + GST
+ *     - weight discrepancy: the courier bill's weight lines, else the extra the courier stated, + GST
  *     - RTO: the courier bill's RTO lines
- *     - WhatsApp: messages sent through Vishwaship's account × provider rate (Admin setting)
- *     - AI calling: connected minutes through Vishwaship's Bolna × provider rate (Admin setting)
- *   Profit = charged − cost.
- * Outside shipments (shown below the shipment profit): Online Store plan + order fees (income), manual payment
- * discounts and credit notes (expenses). Net profit = shipment profit + those.
- * The owner's own accounts are left out of the overall totals (returned separately as `own`).
+ *     - WhatsApp / AI calling: provider rate (Admin setting, excl. GST) + GST
+ *   GST: output on everything charged; input = the courier bill's GST where billed, else 18% on the pre-GST cost.
+ * Outside shipments: Online Store plan + order fees (income), manual payment discounts and credit notes (expenses).
+ * Net profit = shipment profit + those. The owner's own accounts are left out of the overall totals (`own`).
  */
 export type ShipPnl = {
   id: string; orgId: string; orderId: string; awb: string | null; carrierName: string; serviceName: string; createdAt: Date; fod: boolean; billed: boolean;
-  chFreight: number; chWeight: number; chRto: number; chMessages: number; chAiCalls: number; charged: number; gst: number;
+  /** Charged to the customer, incl. GST. */
+  chFreight: number; chWeight: number; chRto: number; chMessages: number; chAiCalls: number; charged: number;
+  /** Cost to Vishwaship, incl. GST. */
   coCourier: number; coWeight: number; coRto: number; coMessages: number; coAiCalls: number; cost: number;
+  /** GST collected from the customer (output), GST paid on the costs (input credit), GST payable = output − input. */
+  gst: number; gstIn: number; gstNet: number;
+  /** charged − cost − GST payable. */
   profit: number; messages: number; aiCredits: number; aiSeconds: number;
 };
 
-const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds"] as const;
+const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds"] as const;
 type ShipSums = Record<(typeof SHIP_SUMS)[number], number>;
 
 export type PnlRow = ShipSums & {
   orgId: string; name: string;
   shipments: number; billedShipments: number; lossShipments: number; marginPct: number | null;
   // outside shipments
-  storeIncome: number; storeGst: number; manualDiscounts: number; creditNotes: number; netProfit: number; gstTotal: number;
+  /** Online Store plan + order fees incl. GST, and the GST inside. */
+  storeIncome: number; storeGst: number; manualDiscounts: number; creditNotes: number; netProfit: number;
+  /** GST collected in all (shipments + Online Store), GST paid on costs (input credit), net GST payable. */
+  gstTotal: number; gstInTotal: number; gstPayable: number;
   // information only (customer's money, not profit)
   walletBalance: number; openDisputes: number;
 };
@@ -82,6 +91,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
         sum(case when bl.charge_type in ('weight', 'rto') then 0 when b.kind = 'credit_note' then -bl.taxable_paise else bl.taxable_paise end) as fwd,
         sum(case when bl.charge_type <> 'weight' then 0 when b.kind = 'credit_note' then -bl.taxable_paise else bl.taxable_paise end) as wt,
         sum(case when bl.charge_type <> 'rto' then 0 when b.kind = 'credit_note' then -bl.taxable_paise else bl.taxable_paise end) as rto,
+        sum(case when bl.charge_type in ('weight', 'rto') then 0 when b.kind = 'credit_note' then -bl.gst_paise else bl.gst_paise end) as fwd_gst,
+        sum(case when bl.charge_type <> 'weight' then 0 when b.kind = 'credit_note' then -bl.gst_paise else bl.gst_paise end) as wt_gst,
+        sum(case when bl.charge_type <> 'rto' then 0 when b.kind = 'credit_note' then -bl.gst_paise else bl.gst_paise end) as rto_gst,
         count(*) filter (where bl.charge_type not in ('weight', 'rto')) as fwd_lines,
         count(*) filter (where bl.charge_type = 'weight') as wt_lines
       from courier_bill_lines bl join courier_bills b on b.id = bl.bill_id
@@ -102,7 +114,7 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       select shipment_id, sum((request_payload->'aiCall'->>'durationSec')::numeric) as secs from ndr_cases
       where shipment_id in (select id from s) and request_payload->'aiCall'->>'state' = 'completed' and coalesce((request_payload->'aiCall'->>'credits')::numeric, 0) > 0
       group by shipment_id)
-    select s.*, bl.fwd, bl.wt, bl.rto, coalesce(bl.fwd_lines, 0) as fwd_lines, coalesce(bl.wt_lines, 0) as wt_lines,
+    select s.*, bl.fwd, bl.wt, bl.rto, bl.fwd_gst, bl.wt_gst, bl.rto_gst, coalesce(bl.fwd_lines, 0) as fwd_lines, coalesce(bl.wt_lines, 0) as wt_lines,
       coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(rc.charged, 0) as rto_charged,
       coalesce(wa.credits, 0) as wa_credits, coalesce(wa.msgs, 0) as wa_msgs, coalesce(ai.credits, 0) as ai_credits, coalesce(aisec.secs, 0) as ai_secs
     from s left join bl on bl.shipment_id = s.id left join wd on wd.shipment_id = s.id left join rc on rc.shipment_id = s.id
@@ -117,20 +129,26 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
   const rows = rowsOf(res).map((x): ShipPnl => {
     const sell = n(x.sell), wdCharged = n(x.wd_charged), rtoCharged = n(x.rto_charged);
     const msg = creditsCharge(n(x.wa_credits)), ai = creditsCharge(Math.max(n(x.ai_credits), 0));
-    const chFreight = pre(sell), chWeight = pre(wdCharged), chRto = pre(rtoCharged);
-    const gst = (sell - chFreight) + (wdCharged - chWeight) + (rtoCharged - chRto) + msg.gst + ai.gst;
-    const charged = chFreight + chWeight + chRto + msg.base + ai.base;
-    const coCourier = n(x.fwd_lines) > 0 ? n(x.fwd) : n(x.carrier_charge_paise ?? x.cost_paise);
-    const coWeight = n(x.wt_lines) > 0 ? n(x.wt) : n(x.wd_extra);
-    const coRto = n(x.rto);
+    // charged, incl. GST, and the GST inside it
+    const chFreight = sell, chWeight = wdCharged, chRto = rtoCharged, chMessages = msg.base + msg.gst, chAiCalls = ai.base + ai.gst;
+    const charged = chFreight + chWeight + chRto + chMessages + chAiCalls;
+    const gst = (sell - pre(sell)) + (wdCharged - pre(wdCharged)) + (rtoCharged - pre(rtoCharged)) + msg.gst + ai.gst;
+    // cost: pre-GST amount + the GST paid on it (the courier bill's GST where billed, else the standard rate)
+    const at = (paise: number) => Math.round((paise * gstBps) / 10_000);
+    const fwdBilled = n(x.fwd_lines) > 0, wtBilled = n(x.wt_lines) > 0;
+    const courierPre = fwdBilled ? n(x.fwd) : n(x.carrier_charge_paise ?? x.cost_paise), courierGst = fwdBilled ? n(x.fwd_gst) : at(courierPre);
+    const weightPre = wtBilled ? n(x.wt) : n(x.wd_extra), weightGst = wtBilled ? n(x.wt_gst) : at(weightPre);
+    const rtoPre = n(x.rto), rtoGst = n(x.rto_gst);
     const messages = n(x.wa_msgs), aiSeconds = n(x.ai_secs);
-    const coMessages = messages * costs.whatsappMsgPaise, coAiCalls = Math.round((aiSeconds * costs.aiCallMinutePaise) / 60);
+    const msgPre = messages * costs.whatsappMsgPaise, aiPre = Math.round((aiSeconds * costs.aiCallMinutePaise) / 60);
+    const coCourier = courierPre + courierGst, coWeight = weightPre + weightGst, coRto = rtoPre + rtoGst, coMessages = msgPre + at(msgPre), coAiCalls = aiPre + at(aiPre);
     const cost = coCourier + coWeight + coRto + coMessages + coAiCalls;
+    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre);
     return {
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
-      chFreight, chWeight, chRto, chMessages: msg.base, chAiCalls: ai.base, charged, gst,
-      coCourier, coWeight, coRto, coMessages, coAiCalls, cost, profit: charged - cost, messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
+      chFreight, chWeight, chRto, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coMessages, coAiCalls, cost,
+      gst, gstIn, gstNet: gst - gstIn, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
     };
   });
   return { rows, gstBps, costs };
@@ -165,13 +183,15 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
   const rows: PnlRow[] = rowsOf(orgs).map((o) => {
     const id = String(o.id), list = S.get(id) ?? [], x = O.get(id);
     const sums = Object.fromEntries(SHIP_SUMS.map((k) => [k, list.reduce((t, s) => t + s[k], 0)])) as ShipSums;
-    const storeGross = n(x?.store), storeIncome = pre(Math.max(storeGross, 0)), storeGst = Math.max(storeGross, 0) - storeIncome;
+    // Online Store plan + order fees, incl. GST, and the GST inside
+    const storeIncome = Math.max(n(x?.store), 0), storeGst = storeIncome - pre(storeIncome);
     const manualDiscounts = n(x?.discounts), creditNotes = n(x?.credit_notes);
     return {
       ...sums, orgId: id, name: String(o.name ?? id),
       shipments: list.length, billedShipments: list.filter((s) => s.billed).length, lossShipments: list.filter((s) => s.profit < 0).length,
       marginPct: sums.charged > 0 ? Math.round((sums.profit * 1000) / sums.charged) / 10 : null,
-      storeIncome, storeGst, manualDiscounts, creditNotes, netProfit: sums.profit + storeIncome - manualDiscounts - creditNotes, gstTotal: sums.gst + storeGst,
+      storeIncome, storeGst, manualDiscounts, creditNotes, netProfit: sums.profit + storeIncome - storeGst - manualDiscounts - creditNotes,
+      gstTotal: sums.gst + storeGst, gstInTotal: sums.gstIn, gstPayable: sums.gst + storeGst - sums.gstIn,
       walletBalance: W.get(id) ?? 0, openDisputes: D.get(id) ?? 0,
     };
   });
@@ -180,7 +200,7 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
   const ownIds = new Set(orgId ? [] : await ownAccountIds());
   const own = rows.filter((r) => ownIds.has(r.orgId));
   const counted = rows.filter((r) => !ownIds.has(r.orgId));
-  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "netProfit", "gstTotal", "walletBalance", "openDisputes"];
+  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "netProfit", "gstTotal", "gstInTotal", "gstPayable", "walletBalance", "openDisputes"];
   const total = { orgId: "all", name: "All customers", marginPct: null } as PnlRow;
   for (const k of keys) (total as Record<string, unknown>)[k] = counted.reduce((t, r) => t + (r[k] as number), 0);
   total.marginPct = total.charged > 0 ? Math.round((total.profit * 1000) / total.charged) / 10 : null;

@@ -3,12 +3,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { formatINR } from "@/lib/money";
-import { PnlSummary, PnlTable } from "@/components/admin/PnlViews";
+import { PnlShipmentTable, PnlSummary, PnlTable } from "@/components/admin/PnlViews";
 import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { PROVIDER_COSTS_KEY, pnlByOrg } from "@/server/finance/pnl";
+import { PROVIDER_COSTS_KEY, pnlByOrg, pnlShipments } from "@/server/finance/pnl";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
 
 export const dynamic = "force-dynamic";
@@ -35,13 +35,15 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
   const st = await requireStaff("shipments.cost.read");
   const write = can(st.role, "finance.adjust");
   const r = pnlRange(sp);
-  const { rows, own, total, costs } = await pnlByOrg(r.range);
+  const [{ rows, own, total, costs }, { rows: allShips }] = await Promise.all([pnlByOrg(r.range), pnlShipments(r.range, undefined, 500)]);
+  const names = new Map(rows.map((x) => [x.orgId, x.name]));
+  const ships = allShips.filter((x) => names.has(x.orgId)).slice(0, 200); // own accounts left out, like the totals
   const q = (sp.q ?? "").trim().toLowerCase();
   const shown = rows.filter((x) => (!q || x.name.toLowerCase().includes(q)) && (sp.only !== "loss" || x.netProfit < 0) && (sp.only !== "active" || x.shipments > 0));
   const losers = rows.filter((x) => x.netProfit < 0).length;
   return (
     <>
-      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Shipment by shipment: what each customer was charged minus what it cost Vishwaship — {r.label}. All amounts excl. GST; GST shown separately.</p></div></div>
+      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Shipment by shipment: what each customer was charged minus what it cost Vishwaship — {r.label}. Charges and costs incl. GST; GST collected, paid and payable in its own box.</p></div></div>
       {sp.saved === "rates" && <p className="note small">Provider rates saved.</p>}
       {sp.err === "rates" && <p className="note small t-debit">Enter rates in ₹ (WhatsApp 0–100, AI calling 0–1000 per minute).</p>}
       <div className="row between wrap mb12" style={{ gap: 10 }}>
@@ -71,7 +73,11 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
           <p className="tiny muted" style={{ padding: "8px 16px" }}>Your own businesses. Change this on the customer’s page (“Count in P&amp;L”).</p>
         </section>
       )}
-      <p className="tiny muted mt12">Per shipment: charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls (credits used × credit price); cost = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. Shipment profit = charged − cost. Net profit adds Online Store fees and deducts manual payment discounts and credit notes. All excl. GST; GST is shown separately. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
+      <section className="card p0 mt16">
+        <h2 className="b small card-h" style={{ margin: 0 }}>All customers — per shipment (latest {ships.length}) · incl. GST</h2>
+        {ships.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No booked shipments in this period.</p> : <PnlShipmentTable rows={ships} names={names} />}
+      </section>
+      <p className="tiny muted mt12">Per shipment, as actually charged and paid (incl. GST): charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls; costs = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. GST payable = GST collected from customers − GST paid to couriers and providers (input credit; from courier bills where billed, else 18% of the cost). Profit = charged − costs − GST payable. Net profit adds Online Store fees and deducts manual payment discounts and credit notes. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
 
       <section className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
         <form action={saveProviderCosts}>

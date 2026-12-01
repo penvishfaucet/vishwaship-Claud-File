@@ -45,9 +45,9 @@ beforeAll(async () => {
   const bill = (id: string, kind: string) => ({ id, kind, supplierName: "Demo Courier", number: id, docDate: new Date(), taxablePaise: 0, totalPaise: 0, taxPeriod: "2026-11" });
   await db.insert(schema.courierBills).values([bill("cb1", "invoice"), bill("cn1", "credit_note")]);
   await db.insert(schema.courierBillLines).values([
-    { id: "bl1", billId: "cb1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "forward", taxablePaise: 7_800, totalPaise: 9_204 },
-    { id: "bl2", billId: "cb1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "rto", taxablePaise: 2_000, totalPaise: 2_360 },
-    { id: "bl3", billId: "cn1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "forward", taxablePaise: 300, totalPaise: 354 },
+    { id: "bl1", billId: "cb1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "forward", taxablePaise: 7_800, gstPaise: 1_404, totalPaise: 9_204 },
+    { id: "bl2", billId: "cb1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "rto", taxablePaise: 2_000, gstPaise: 360, totalPaise: 2_360 },
+    { id: "bl3", billId: "cn1", awb: "Agood2", shipmentId: "s_good_2", orgId: "good", chargeType: "forward", taxablePaise: 300, gstPaise: 54, totalPaise: 354 },
   ]);
   await db.insert(schema.rtoCharges).values({ id: "rt1", orgId: "good", shipmentId: "s_good_2", chargedPaise: 2_360 });
   await ship("good", 3, 11_800, 7_000, { status: "cancelled" }); // refunded — left out
@@ -66,42 +66,49 @@ beforeAll(async () => {
   await ship("ex", 1, 53_401, 43_100);
 });
 
-describe("profit & loss (per shipment)", () => {
-  it("shipment 1: freight, weight discrepancy, messages and AI calls charged vs their costs; GST apart", async () => {
+describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () => {
+  it("shipment 1: freight, weight discrepancy, messages and AI calls charged vs their costs, all incl. GST", async () => {
     const s = (await pnlShipments(null, "good")).rows.find((x) => x.id === "s_good_1")!;
-    expect([s.chFreight, s.chWeight, s.chMessages, s.chAiCalls]).toEqual([10_000, 2_000, 64, 424]);
+    expect([s.chFreight, s.chWeight, s.chMessages, s.chAiCalls]).toEqual([11_800, 2_360, 75, 500]);
     expect(s.messages).toBe(3);
     expect(s.aiCredits).toBe(20);
-    expect([s.coCourier, s.coWeight, s.coMessages, s.coAiCalls]).toEqual([7_000, 1_500, 240, 600]);
-    expect(s.charged).toBe(12_488);
-    expect(s.cost).toBe(9_340);
-    expect(s.profit).toBe(3_148);
-    expect(s.gst).toBe(1_800 + 360 + 11 + 76);
+    expect([s.coCourier, s.coWeight, s.coMessages, s.coAiCalls]).toEqual([8_260, 1_770, 283, 708]);
+    expect(s.charged).toBe(14_735);
+    expect(s.cost).toBe(11_021);
+    expect(s.gst).toBe(1_800 + 360 + 11 + 76); // collected
+    expect(s.gstIn).toBe(1_260 + 270 + 43 + 108); // paid on the costs
+    expect(s.gstNet).toBe(2_247 - 1_681);
+    expect(s.profit).toBe(14_735 - 11_021 - 566); // = ₹31.48, the margin before GST
   });
   it("shipment 2: the courier bill gives the actual cost (forward less credit note, RTO separate)", async () => {
     const s = (await pnlShipments(null, "good")).rows.find((x) => x.id === "s_good_2")!;
     expect(s.billed).toBe(true);
-    expect([s.chFreight, s.chRto]).toEqual([10_000, 2_000]);
-    expect([s.coCourier, s.coRto, s.coWeight]).toEqual([7_500, 2_000, 0]);
-    expect(s.profit).toBe(12_000 - 9_500);
+    expect([s.chFreight, s.chRto]).toEqual([11_800, 2_360]);
+    expect([s.coCourier, s.coRto, s.coWeight]).toEqual([7_500 + 1_350, 2_000 + 360, 0]); // the bill's own GST
+    expect(s.gstIn).toBe(1_350 + 360);
+    expect(s.profit).toBe(2_500);
   });
   it("customer totals add the shipments; wallet money is never profit", async () => {
     const g = (await pnlByOrg(null, "good")).rows[0];
     expect(g.shipments).toBe(2); // cancelled one left out
-    expect(g.charged).toBe(24_488);
-    expect(g.cost).toBe(18_840);
+    expect(g.charged).toBe(14_735 + 14_160);
+    expect(g.cost).toBe(11_021 + 11_210);
     expect(g.profit).toBe(5_648);
-    expect([g.storeIncome, g.manualDiscounts, g.creditNotes]).toEqual([10_000, 250, 1_000]);
+    expect([g.storeIncome, g.storeGst, g.manualDiscounts, g.creditNotes]).toEqual([11_800, 1_800, 250, 1_000]);
     expect(g.netProfit).toBe(5_648 + 10_000 - 250 - 1_000);
     expect(g.gstTotal).toBe(2_247 + 2_160 + 1_800);
+    expect(g.gstInTotal).toBe(1_681 + 1_710);
+    expect(g.gstPayable).toBe(6_207 - 3_391);
     expect(g.walletBalance).toBe(40_000);
   });
   it("the ₹700 example: profit is the shipment margin, not the wallet money", async () => {
     const e = (await pnlByOrg(null, "ex")).rows[0];
-    expect(e.charged).toBe(45_255);
-    expect(e.cost).toBe(43_100);
+    expect(e.charged).toBe(53_401); // ₹534.01 incl. GST
+    expect(e.cost).toBe(43_100 + 7_758); // ₹508.58 incl. GST
+    expect(e.gstTotal).toBe(8_146); // collected ₹81.46
+    expect(e.gstInTotal).toBe(7_758); // paid to the courier ₹77.58
+    expect(e.gstPayable).toBe(388); // ₹3.88
     expect(e.netProfit).toBe(2_155); // ₹21.55
-    expect(e.gstTotal).toBe(8_146); // ₹81.46, shown separately
   });
   it("overall: losses show, totals add up, most profitable first", async () => {
     const { rows, total } = await pnlByOrg(null);

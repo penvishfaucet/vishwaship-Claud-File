@@ -276,10 +276,10 @@ async function PnlTab({ orgId, sp }: { orgId: string; sp: Record<string, string 
       <nav className="pills mb12">{pnlPresets().map((p) => <Link key={p.label} className={p.qs === r.qs ? "pill on" : "pill"} href={`/admin/customers/${orgId}/?tab=pnl${p.qs ? `&${p.qs}` : ""}`}>{p.label}</Link>)}</nav>
       <PnlSummary r={total} scope={r.label} />
       <section className="card p0 mt16">
-        <h2 className="b small card-h" style={{ margin: 0 }}>Per shipment (latest 100) · amounts excl. GST · GST separate</h2>
+        <h2 className="b small card-h" style={{ margin: 0 }}>Per shipment (latest 100) · incl. GST · GST payable = collected − paid</h2>
         {ships.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No booked shipments in this period.</p> : <PnlShipmentTable rows={ships} />}
       </section>
-      <p className="tiny muted mt8">Charged = freight (FOD rows include the freight the courier collects from the receiver) + weight discrepancy and RTO charged + WhatsApp messages and AI calls used. Cost = what the courier billed (courier bill’s AWB lines, else the confirmed or quoted charge) + the courier’s weight-discrepancy charge + RTO + WhatsApp / AI-calling provider cost. Wallet balance is the customer’s money, not profit.</p>
+      <p className="tiny muted mt8">Charged and costs incl. GST. Charged = freight (FOD rows include the freight the courier collects from the receiver) + weight discrepancy and RTO charged + WhatsApp messages and AI calls used. Costs = what the courier billed (courier bill’s AWB lines, else the confirmed or quoted charge) + the courier’s weight-discrepancy charge + RTO + WhatsApp / AI-calling provider cost. GST payable = GST collected − GST paid to couriers and providers. Profit = charged − costs − GST payable. Wallet balance is the customer’s money, not profit.</p>
     </>
   );
 }
