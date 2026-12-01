@@ -26,7 +26,7 @@ export type NdrWhatsapp = { state: "sent" | "failed" | "skipped"; note?: string;
 export type CasePayload = { line1?: string; mobile?: string; source?: "client" | "ai_call" | "admin" | "whatsapp"; manual?: boolean; pushedAt?: string; aiCall?: AiCall; whatsapp?: NdrWhatsapp; buyerSaid?: string };
 
 export type NdrCallSettings = { pricePaise: number; maxAttempts: number; retryMinutes: number };
-export const NDR_CALL_DEFAULTS: NdrCallSettings = { pricePaise: 800, maxAttempts: 2, retryMinutes: 120 };
+export const NDR_CALL_DEFAULTS: NdrCallSettings = { pricePaise: 500, maxAttempts: 2, retryMinutes: 120 };
 export const ndrCallSettings = async (): Promise<NdrCallSettings> => ({ ...NDR_CALL_DEFAULTS, ...(await getSetting<Partial<NdrCallSettings>>("ndr_ai_call", NDR_CALL_DEFAULTS)).value });
 /** Credits one connected AI call costs (₹ price ÷ price of one credit, rounded up). */
 export async function ndrCallCredits() {

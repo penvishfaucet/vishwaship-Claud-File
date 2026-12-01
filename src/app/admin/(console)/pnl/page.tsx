@@ -37,11 +37,11 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
   const r = pnlRange(sp);
   const { rows, own, total, costs } = await pnlByOrg(r.range);
   const q = (sp.q ?? "").trim().toLowerCase();
-  const shown = rows.filter((x) => (!q || x.name.toLowerCase().includes(q)) && (sp.only !== "loss" || x.profit < 0) && (sp.only !== "active" || x.shipments > 0));
-  const losers = rows.filter((x) => x.profit < 0).length;
+  const shown = rows.filter((x) => (!q || x.name.toLowerCase().includes(q)) && (sp.only !== "loss" || x.netProfit < 0) && (sp.only !== "active" || x.shipments > 0));
+  const losers = rows.filter((x) => x.netProfit < 0).length;
   return (
     <>
-      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Money each customer paid into the wallet minus everything it cost Vishwaship — {r.label}.</p></div></div>
+      <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Shipment by shipment: what each customer was charged minus what it cost Vishwaship — {r.label}. All amounts excl. GST; GST shown separately.</p></div></div>
       {sp.saved === "rates" && <p className="note small">Provider rates saved.</p>}
       {sp.err === "rates" && <p className="note small t-debit">Enter rates in ₹ (WhatsApp 0–100, AI calling 0–1000 per minute).</p>}
       <div className="row between wrap mb12" style={{ gap: 10 }}>
@@ -66,12 +66,12 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
       {own.length > 0 && (
         <section className="card p0 mt16">
           <h2 className="b small card-h" style={{ margin: 0 }}>Own accounts — not counted above</h2>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Account</th><th className="num">Shipments</th><th className="num">Money received</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
-            <tbody>{own.map((x) => <tr key={x.orgId}><td><Link className="link-navy" href={`/admin/customers/${x.orgId}/?tab=pnl${r.qs ? `&${r.qs}` : ""}`}>{x.name}</Link></td><td className="num">{x.shipments}</td><td className="num">{formatINR(x.received)}</td><td className="num">{formatINR(x.expenses)}</td><td className={`num ${x.profit < 0 ? "pl-down" : "pl-up"}`}>{x.profit < 0 ? "−" : ""}{formatINR(Math.abs(x.profit))}</td></tr>)}</tbody></table></div>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Account</th><th className="num">Shipments</th><th className="num">Charged</th><th className="num">Cost</th><th className="num">Net profit</th></tr></thead>
+            <tbody>{own.map((x) => <tr key={x.orgId}><td><Link className="link-navy" href={`/admin/customers/${x.orgId}/?tab=pnl${r.qs ? `&${r.qs}` : ""}`}>{x.name}</Link></td><td className="num">{x.shipments}</td><td className="num">{formatINR(x.charged)}</td><td className="num">{formatINR(x.cost)}</td><td className={`num ${x.netProfit < 0 ? "pl-down" : "pl-up"}`}>{x.netProfit < 0 ? "−" : ""}{formatINR(Math.abs(x.netProfit))}</td></tr>)}</tbody></table></div>
           <p className="tiny muted" style={{ padding: "8px 16px" }}>Your own businesses. Change this on the customer’s page (“Count in P&amp;L”).</p>
         </section>
       )}
-      <p className="tiny muted mt12">Money received = online recharges + manual UPI recharges (full wallet credit) + manual payments added by staff − amounts taken back by staff. Expenses = courier’s actual cost excl. GST (the courier’s GST is claimed back as input credit): the courier bill’s AWB lines (forward, RTO, weight, COD …) when the shipment is on a courier bill, otherwise the courier-confirmed or quoted charge plus the courier’s weight-discrepancy extra; + manual payment discounts + credit notes + WhatsApp and AI-calling provider cost + GST payable on what the customer used. Profit = money received − expenses; unused wallet balance is part of the money received. Cancelled shipments are excluded (refunded).</p>
+      <p className="tiny muted mt12">Per shipment: charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls (credits used × credit price); cost = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. Shipment profit = charged − cost. Net profit adds Online Store fees and deducts manual payment discounts and credit notes. All excl. GST; GST is shown separately. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
 
       <section className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
         <form action={saveProviderCosts}>

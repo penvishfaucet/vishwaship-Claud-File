@@ -15,10 +15,19 @@ export function pnlPresets() {
   const minus = (n: number) => d(new Date(ist.getTime() - n * 86400_000));
   const monthStart = `${today.slice(0, 7)}-01`;
   const lastMonthEnd = d(new Date(new Date(`${monthStart}T00:00:00Z`).getTime() - 86400_000));
+  // previous calendar quarter (Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec)
+  const y = Number(today.slice(0, 4)), q = Math.floor((Number(today.slice(5, 7)) - 1) / 3);
+  const qStart = (yy: number, qq: number) => new Date(Date.UTC(yy, qq * 3, 1));
+  const pq = q === 0 ? { y: y - 1, q: 3 } : { y, q: q - 1 };
+  const lastQ = { from: d(qStart(pq.y, pq.q)), to: d(new Date(qStart(y, q).getTime() - 86400_000)) };
+  const six = new Date(Date.UTC(y, Number(today.slice(5, 7)) - 1 - 5, 1));
+  const sixMonths = d(six);
   return [
     { label: "All time", qs: "" },
     { label: "This month", qs: `from=${monthStart}&to=${today}` },
     { label: "Last month", qs: `from=${lastMonthEnd.slice(0, 7)}-01&to=${lastMonthEnd}` },
+    { label: "Last quarter", qs: `from=${lastQ.from}&to=${lastQ.to}` },
+    { label: "Last 6 months", qs: `from=${sixMonths}&to=${today}` },
     { label: "Last 30 days", qs: `from=${minus(29)}&to=${today}` },
     { label: "Today", qs: `from=${today}&to=${today}` },
   ];

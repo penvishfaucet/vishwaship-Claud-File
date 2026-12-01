@@ -20,7 +20,7 @@ async function saveCallPrice(fd: FormData) {
   "use server";
   const s = await requireStaff("notifications.write");
   const value = {
-    pricePaise: Math.round(Math.max(1, Math.min(100, Number(fd.get("price")) || 8)) * 100),
+    pricePaise: Math.round(Math.max(1, Math.min(100, Number(fd.get("price")) || 5)) * 100),
     maxAttempts: Math.max(1, Math.min(3, Math.round(Number(fd.get("attempts")) || 2))),
     retryMinutes: Math.max(15, Math.min(720, Math.round(Number(fd.get("retry")) || 120))),
   };
