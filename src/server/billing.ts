@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql, gt } from "drizzle-orm";
+import { codState } from "@/lib/cod-receipts";
 import { getDb, schema } from "@/server/db/client";
 import type { PricedQuote } from "@/server/pricing/engine";
 
@@ -62,10 +63,11 @@ export async function shippingCharges(orgId: string, from: Date, to: Date) {
 /** COD: per-shipment reconciliation + remittance batches. */
 export async function codOverview(orgId: string) {
   const db = await getDb();
-  const ships = await db.select({ o: schema.orders, s: schema.shipments, item: schema.codRemittanceItems, r: schema.codRemittances })
+  const ships = await db.select({ o: schema.orders, s: schema.shipments, item: schema.codRemittanceItems, r: schema.codRemittances, rcpt: schema.codCarrierReceipts.shipmentId })
     .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .leftJoin(schema.codRemittanceItems, eq(schema.codRemittanceItems.shipmentId, schema.shipments.id))
     .leftJoin(schema.codRemittances, eq(schema.codRemittances.id, schema.codRemittanceItems.remittanceId))
+    .leftJoin(schema.codCarrierReceipts, eq(schema.codCarrierReceipts.shipmentId, schema.shipments.id))
     .where(and(eq(schema.shipments.orgId, orgId), gt(schema.orders.codAmountPaise, 0))).orderBy(desc(schema.shipments.createdAt)).limit(1000);
   const batches = await db.select().from(schema.codRemittances).where(eq(schema.codRemittances.orgId, orgId)).orderBy(desc(schema.codRemittances.cycleDate));
   const live = batches.filter((b) => b.status !== "cancelled");
@@ -75,10 +77,10 @@ export async function codOverview(orgId: string) {
   const scheduled = live.filter((b) => b.status === "scheduled").reduce((t, b) => t + b.netPaise, 0);
   const deductions = live.reduce((t, b) => t + b.deductionsPaise, 0);
   const unbatched = delivered.filter((x) => !x.item || x.r?.status === "cancelled").reduce((t, x) => t + x.o.codAmountPaise, 0);
-  const rows = ships.map(({ o, s, item, r }) => ({
+  const rows = ships.map(({ o, s, item, r, rcpt }) => ({
     orderId: o.id, orderNumber: o.orderNumber, awb: s.awb, status: s.status, cod: o.codAmountPaise,
     remittance: r && r.status !== "cancelled" ? { id: r.id, status: r.status, reference: r.reference, expectedPayoutAt: r.expectedPayoutAt, paidAt: r.paidAt } : null,
-    state: r && r.status === "paid" ? "Remitted" : r && r.status === "scheduled" ? "Scheduled" : s.status === "delivered" ? "Awaiting remittance" : ["rto_initiated", "rto_in_transit", "rto_delivered", "cancelled", "lost"].includes(s.status) ? "Not collectable" : "Not yet collected",
+    state: codState(s.status, r?.status, !!rcpt),
     item,
   }));
   return { rows, batches, totals: { collected, paid, scheduled, deductions, unbatched } };

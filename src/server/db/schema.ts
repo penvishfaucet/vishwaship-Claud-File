@@ -917,6 +917,18 @@ export const codRemittanceItems = pgTable("cod_remittance_items", {
   codPaise: paise("cod_paise").notNull(),
 }, (t) => [primaryKey({ columns: [t.remittanceId, t.shipmentId] })]);
 
+// ---------- Courier → Vishwaship COD receipts (reconciliation before paying the seller) ----------
+// One row per shipment once the courier has actually remitted its COD to Vishwaship's bank account.
+export const codCarrierReceipts = pgTable("cod_carrier_receipts", {
+  shipmentId: text("shipment_id").primaryKey().references(() => shipments.id), // a shipment is received once
+  amountPaise: paise("amount_paise").notNull(), // what the courier actually remitted for this AWB
+  expectedPaise: paise("expected_paise").notNull(), // order COD at the time of recording
+  reference: text("reference").notNull(), // courier remittance UTR / statement ref
+  receivedAt: ts("received_at").notNull(),
+  recordedBy: text("recorded_by"),
+  createdAt: created(),
+}, (t) => [index("cod_carrier_receipt_ref").on(t.reference)]);
+
 // ---------- Vishwaship billing documents (tax invoices, credit / debit notes) ----------
 export const billingDocuments = pgTable("billing_documents", {
   id: id(),

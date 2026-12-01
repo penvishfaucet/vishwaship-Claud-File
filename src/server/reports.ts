@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL, gt } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
+import { codState } from "@/lib/cod-receipts";
 import { STATUS_GROUPS, statusLabel } from "@/lib/status";
 
 /**
@@ -27,6 +28,7 @@ type Col = { key: string; label: string; get: (r: Row) => unknown };
 type Row = Record<string, unknown> & {
   s?: typeof schema.shipments.$inferSelect | null; o: typeof schema.orders.$inferSelect;
   n?: typeof schema.ndrCases.$inferSelect; w?: typeof schema.weightDisputes.$inferSelect; deliveredAt?: Date | null;
+  remit?: { status: string | null; reference: string | null; paidAt: Date | null; received: boolean };
 };
 
 const ist = (d: Date | null | undefined) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "");
@@ -68,7 +70,10 @@ function columnsFor(key: ReportKey, f: ReportFilters): Col[] {
     case "ndr": return [{ key: "raised", label: "Raised (IST)", get: (r) => ist(r.n?.createdAt) }, ...pick(["order", "awb", "carrier", "buyer", "city"]), { key: "reason", label: "Reason", get: (r) => r.n?.reason ?? "" }, { key: "attempt", label: "Attempt", get: (r) => r.n?.attempt ?? "" }, { key: "deadline", label: "Action deadline", get: (r) => ist(r.n?.deadlineAt) }, { key: "case", label: "Case status", get: (r) => r.n?.status ?? "" }, { key: "action", label: "Your response", get: (r) => r.n?.requestedAction?.replace(/_/g, " ") ?? "" }, { key: "outcome", label: "Final outcome", get: (r) => (r.s ? (["delivered", "rto_delivered", "rto_in_transit", "rto_initiated", "lost"].includes(r.s.status) ? statusLabel(r.s.status) : "In progress") : "") }];
     case "delivery": return [...pick(["booked_at", "order", "awb", "carrier", "city", "pincode"]), { key: "delivered", label: "Delivered (IST)", get: (r) => ist(r.deliveredAt) }, { key: "days", label: "Days taken", get: (r) => (r.deliveredAt && r.s ? ((r.deliveredAt.getTime() - r.s.createdAt.getTime()) / 86400_000).toFixed(1) : "") }, { key: "eta_met", label: "ETA met", get: (r) => (r.deliveredAt && r.s?.etaDate ? (r.deliveredAt <= r.s.etaDate ? "Yes" : "No") : "") }];
     case "rto": return pick(["booked_at", "order", "awb", "carrier", "payment", "cod", "buyer", "city", "status", "charged", "last_update"]);
-    case "cod": return [...pick(["booked_at", "order", "awb", "carrier", "cod", "status"]), { key: "remit", label: "Remittance", get: (r) => (r.s?.status === "delivered" ? "Awaiting carrier remittance" : ["rto_initiated", "rto_in_transit", "rto_delivered", "cancelled"].includes(r.s?.status ?? "") ? "Not collectable (RTO/cancelled)" : "Not yet collected") }];
+    case "cod": return [...pick(["booked_at", "order", "awb", "carrier", "cod", "status"]),
+      { key: "remit", label: "Remittance", get: (r) => codState(r.s?.status ?? "", r.remit?.status, !!r.remit?.received) },
+      { key: "remit_ref", label: "Bank UTR / ref", get: (r) => (r.remit?.status === "paid" ? r.remit.reference ?? "" : "") },
+      { key: "remit_paid", label: "Remitted on (IST)", get: (r) => ist(r.remit?.status === "paid" ? r.remit.paidAt : null) }];
     case "weight": return [{ key: "raised", label: "Raised (IST)", get: (r) => ist(r.w?.createdAt) }, ...pick(["order", "awb", "carrier"]), { key: "declared_kg", label: "Declared kg", get: (r) => ((r.w?.declaredGrams ?? 0) / 1000).toFixed(2) }, { key: "carrier_kg", label: "Carrier kg", get: (r) => ((r.w?.carrierGrams ?? 0) / 1000).toFixed(2) }, { key: "revised_kg", label: "Revised chargeable kg", get: (r) => ((r.w?.revisedChargeableGrams ?? 0) / 1000).toFixed(2) }, { key: "extra", label: "Extra charge (INR)", get: (r) => rs(r.w?.chargePaise) }, { key: "deadline", label: "Dispute by", get: (r) => ist(r.w?.deadlineAt) }, { key: "outcome", label: "Status", get: (r) => r.w?.status ?? "" }];
     case "custom": {
       const chosen = (f.columns ?? []).filter((k) => SHIPMENT_COLUMNS.some((c) => c.key === k));
@@ -112,6 +117,17 @@ export async function runReport(orgId: string, key: ReportKey, f: ReportFilters,
     if (key === "delivery" && raw.length) {
       const ev = await db.select().from(schema.shipmentEvents).where(and(inArray(schema.shipmentEvents.shipmentId, raw.map((r) => r.s!.id)), eq(schema.shipmentEvents.status, "delivered"))).orderBy(asc(schema.shipmentEvents.occurredAt));
       for (const r of raw) r.deliveredAt = ev.find((e) => e.shipmentId === r.s!.id)?.occurredAt ?? r.s!.lastEventAt;
+    }
+    if (key === "cod" && raw.length) {
+      const ids = raw.map((r) => r.s!.id);
+      const items = await db.select({ shipmentId: schema.codRemittanceItems.shipmentId, status: schema.codRemittances.status, reference: schema.codRemittances.reference, paidAt: schema.codRemittances.paidAt })
+        .from(schema.codRemittanceItems).innerJoin(schema.codRemittances, eq(schema.codRemittances.id, schema.codRemittanceItems.remittanceId))
+        .where(inArray(schema.codRemittanceItems.shipmentId, ids));
+      const received = new Set((await db.select({ id: schema.codCarrierReceipts.shipmentId }).from(schema.codCarrierReceipts).where(inArray(schema.codCarrierReceipts.shipmentId, ids))).map((x) => x.id));
+      for (const r of raw) {
+        const it = items.find((i) => i.shipmentId === r.s!.id);
+        r.remit = { status: it?.status ?? null, reference: it?.reference ?? null, paidAt: it?.paidAt ?? null, received: received.has(r.s!.id) };
+      }
     }
   }
 

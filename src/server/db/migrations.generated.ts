@@ -406,5 +406,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1795118938498,
   "hash": "d095a1184c9cc1afd5f9c7d5c743e5180bb0901d6f34b00b57fb43ff5d52b59e"
+ },
+ {
+  "tag": "0020_cod_carrier_receipts",
+  "sql": [
+   "CREATE TABLE \"cod_carrier_receipts\" (\n\t\"shipment_id\" text PRIMARY KEY NOT NULL,\n\t\"amount_paise\" bigint NOT NULL,\n\t\"expected_paise\" bigint NOT NULL,\n\t\"reference\" text NOT NULL,\n\t\"received_at\" timestamp with time zone NOT NULL,\n\t\"recorded_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nALTER TABLE \"cod_carrier_receipts\" ADD CONSTRAINT \"cod_carrier_receipts_shipment_id_shipments_id_fk\" FOREIGN KEY (\"shipment_id\") REFERENCES \"public\".\"shipments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "\nCREATE INDEX \"cod_carrier_receipt_ref\" ON \"cod_carrier_receipts\" USING btree (\"reference\");"
+  ],
+  "bps": true,
+  "folderMillis": 1796105746595,
+  "hash": "9130df16009d4dc10533abff79f33fd3d840cf09c6c72c95fc99626c5b6beab5"
  }
 ];

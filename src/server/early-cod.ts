@@ -7,6 +7,19 @@ import { getSetting } from "@/server/quotes/service";
 /** Admin-managed Early COD terms. `version` changes whenever terms change; subscriptions keep the version they accepted. */
 export interface EarlyCodTerms { enabled: boolean; feeBps: number; cycleDays: number; standardCycleDays: number; minDelivered: number; requireKyc: boolean; version: number }
 export const EARLY_COD_DEFAULTS: EarlyCodTerms = { enabled: true, feeBps: 150, cycleDays: 2, standardCycleDays: 7, minDelivered: 0, requireKyc: true, version: 1 };
+/** GST charged on the Early COD fee (a service charge). */
+export const EARLY_COD_GST_BPS = 1800;
+
+/**
+ * Early COD deduction for one shipment: fee on the COD amount plus GST on that fee. Payout batches sum these
+ * per-shipment values so the seller's preview and the actual payout always match to the paisa.
+ */
+export function earlyCodDeduction(codPaise: number, feeBps: number) {
+  const fee = Math.round((codPaise * feeBps) / 10_000);
+  const gst = Math.round((fee * EARLY_COD_GST_BPS) / 10_000);
+  return { fee, gst, total: fee + gst, net: codPaise - fee - gst };
+}
+
 export const earlyCodTerms = async () => ({ ...EARLY_COD_DEFAULTS, ...(await getSetting<Partial<EarlyCodTerms>>("early_cod_terms", EARLY_COD_DEFAULTS)).value }) as EarlyCodTerms;
 
 export async function earlyCodState(orgId: string) {
@@ -27,8 +40,8 @@ export async function earlyCodState(orgId: string) {
   const cycle = sub?.cycleDays ?? terms.cycleDays;
   const qualifying = delivered.filter((d) => !d.item).map((d) => {
     const at = d.s.lastEventAt ?? d.s.createdAt;
-    const fee = Math.round((d.o.codAmountPaise * feeBps) / 10_000);
-    return { shipmentId: d.s.id, orderId: d.o.id, orderNumber: d.o.orderNumber, awb: d.s.awb, deliveredAt: at, cod: d.o.codAmountPaise, fee, net: d.o.codAmountPaise - fee,
+    const ded = earlyCodDeduction(d.o.codAmountPaise, feeBps);
+    return { shipmentId: d.s.id, orderId: d.o.id, orderNumber: d.o.orderNumber, awb: d.s.awb, deliveredAt: at, cod: d.o.codAmountPaise, fee: ded.fee, gst: ded.gst, deduction: ded.total, net: ded.net,
       payoutAt: new Date(at.getTime() + (sub ? cycle : terms.standardCycleDays) * 86400_000) };
   });
   return { terms, sub: sub ?? null, eligible: reasons.length === 0, reasons, qualifying, termsChanged: !!sub && sub.termsVersion !== terms.version };
