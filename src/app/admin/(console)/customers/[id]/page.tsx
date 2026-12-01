@@ -191,7 +191,7 @@ async function PnlTab({ orgId, sp }: { orgId: string; sp: Record<string, string 
             })}</tbody></table></div>
         )}
       </section>
-      <p className="tiny muted mt8">FOD rows include the freight the courier collects from the receiver. Revenue in the totals above is wallet-based; WhatsApp / AI-call provider bills are not included.</p>
+      <p className="tiny muted mt8">FOD rows include the freight the courier collects from the receiver. Courier cost is the courier’s actual final charge (after weight discrepancy / RTO) where entered or reported, else the quoted cost. Totals above: money paid into the wallet minus courier, discounts, credit notes, WhatsApp / AI-calling and GST payable.</p>
     </>
   );
 }

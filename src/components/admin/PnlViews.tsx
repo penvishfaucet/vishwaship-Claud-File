@@ -4,20 +4,36 @@ import type { PnlRow } from "@/server/finance/pnl";
 
 const tone = (v: number) => (v > 0 ? "pl-up" : v < 0 ? "pl-down" : "");
 const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}%`);
+const signed = (v: number) => `${v < 0 ? "−" : ""}${formatINR(Math.abs(v))}`;
+const mins = (sec: number) => `${Math.round(sec / 6) / 10} min`;
 
-/** Big figures: revenue, cost, profit (or loss), margin — plus the money flow. */
+/** Big figures: money received, expenses, profit (or loss) — plus the breakdown and the money flow. */
 export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
   const loss = r.profit < 0;
+  const received: Array<[string, number]> = [["Online recharges", r.gatewayRecharges], ["Manual UPI recharges", r.manualRecharges], ["Manual payments added by staff", r.staffCredits], ["Taken back by staff", -r.staffDebits]];
+  const spent: Array<[string, number, string?]> = [
+    ["Courier (actual final cost, excl. GST)", r.courierCost, `${r.shipments.toLocaleString("en-IN")} shipments${r.carrierExtra > 0 ? ` · ${formatINR(r.carrierExtra)} above quote` : ""}`],
+    ["Manual payment discount", r.manualDiscounts],
+    ["Credit notes", r.creditNotes],
+    ["WhatsApp messages", r.whatsappCost, `${r.whatsappMessages.toLocaleString("en-IN")} sent`],
+    ["AI calling", r.aiCallCost, mins(r.aiCallSeconds)],
+    ["GST payable on usage", r.gstPayable, "goes to the government"],
+  ];
   return (
     <>
       <div className="pl-tiles" aria-label={`Profit and loss — ${scope}`}>
-        <div className="pl-tile"><span>Revenue (excl. GST)</span><b>{formatINR(r.revenue)}</b><small>shipping {formatINR(r.shippingRevenue)} · weight {formatINR(r.weightRevenue)} · credits {formatINR(r.creditsRevenue)}{r.adjustmentsNet ? ` · adjustments ${formatINR(r.adjustmentsNet)}` : ""}</small></div>
-        <div className="pl-tile"><span>Courier cost (excl. GST)</span><b>{formatINR(r.courierCost)}</b><small>{r.shipments.toLocaleString("en-IN")} shipments{r.carrierExtra > 0 ? ` · ${formatINR(r.carrierExtra)} above quote` : ""}</small></div>
-        <div className={`pl-tile big ${loss ? "loss" : "gain"}`}><span>{loss ? "Loss" : "Profit"}</span><b>{formatINR(Math.abs(r.profit))}</b><small>margin {pct(r.marginPct)}{r.lossShipments ? ` · ${r.lossShipments} shipment${r.lossShipments === 1 ? "" : "s"} below cost` : ""}</small></div>
-        <div className="pl-tile"><span>GST collected (payable)</span><b>{formatINR(r.gstCollected)}</b><small>not income — goes to GST</small></div>
+        <div className="pl-tile"><span>Money received (wallet credit)</span><b>{formatINR(r.received)}</b><small>{received.filter(([, v]) => v).map(([k, v]) => `${k} ${signed(v)}`).join(" · ") || "nothing received"}</small></div>
+        <div className="pl-tile"><span>Total expenses</span><b>{formatINR(r.expenses)}</b><small>courier {formatINR(r.courierCost)} · GST {formatINR(r.gstPayable)}{r.manualDiscounts ? ` · discount ${formatINR(r.manualDiscounts)}` : ""}{r.whatsappCost + r.aiCallCost ? ` · WhatsApp/AI ${formatINR(r.whatsappCost + r.aiCallCost)}` : ""}</small></div>
+        <div className={`pl-tile big ${loss ? "loss" : "gain"}`}><span>{loss ? "Loss" : "Profit"}</span><b>{formatINR(Math.abs(r.profit))}</b><small>margin {pct(r.marginPct)}{r.walletBalance ? ` · includes ${formatINR(r.walletBalance)} still unused in wallet` : ""}</small></div>
+        <div className="pl-tile"><span>Shipping margin (excl. GST)</span><b className={tone(r.shippingMargin)}>{signed(r.shippingMargin)}</b><small>charged {formatINR(r.shippingRevenue)} − courier {formatINR(r.courierCost)}{r.lossShipments ? ` · ${r.lossShipments} below cost` : ""}</small></div>
+      </div>
+      <div className="card mt12" style={{ padding: 12 }}>
+        <table className="tbl pl-tbl" aria-label="Expense breakdown"><tbody>
+          {spent.map(([k, v, note]) => <tr key={k}><td className="small">{k}{note ? <div className="tiny muted">{note}</div> : null}</td><td className="num">{formatINR(v)}</td></tr>)}
+          <tr><th>Total expenses</th><th className="num">{formatINR(r.expenses)}</th></tr>
+        </tbody></table>
       </div>
       <div className="pl-flow" aria-label="Money flow">
-        <div><span>Recharged</span><b>{formatINR(r.recharged)}</b></div>
         <div><span>Consumed from wallet</span><b>{formatINR(r.consumed)}</b></div>
         <div><span>Wallet balance now</span><b>{formatINR(r.walletBalance)}</b></div>
         <div><span>Weight discrepancy (net)</span><b className={tone(r.weightNet)}>{formatINR(r.weightNet)}</b></div>
@@ -30,24 +46,28 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
 
 /** Customer-wise table, most profitable first; losses in red. */
 export function PnlTable({ rows, total, rangeQs }: { rows: PnlRow[]; total: PnlRow; rangeQs: string }) {
+  const cells = (r: PnlRow) => <>
+    <td className="num">{r.shipments.toLocaleString("en-IN")}</td>
+    <td className="num">{formatINR(r.received)}</td>
+    <td className="num">{formatINR(r.courierCost)}</td>
+    <td className="num">{formatINR(r.manualDiscounts + r.creditNotes)}</td>
+    <td className="num">{formatINR(r.whatsappCost + r.aiCallCost)}</td>
+    <td className="num">{formatINR(r.gstPayable)}</td>
+    <td className={`num b ${tone(r.profit)}`}>{signed(r.profit)}</td>
+    <td className={`num ${tone(r.profit)}`}>{pct(r.marginPct)}</td>
+    <td className="num">{formatINR(r.walletBalance)}</td>
+    <td className={`num ${r.lossShipments ? "pl-down" : "muted"}`}>{r.lossShipments}</td>
+  </>;
   return (
     <div className="card p0 tbl-wrap"><table className="tbl pl-tbl">
-      <thead><tr><th>Customer</th><th className="num">Shipments</th><th className="num">Revenue</th><th className="num">Courier cost</th><th className="num">Profit / loss</th><th className="num">Margin</th><th className="num">Weight (net)</th><th className="num">Recharged</th><th className="num">Wallet</th><th className="num">Loss shipments</th></tr></thead>
+      <thead><tr><th>Customer</th><th className="num">Shipments</th><th className="num">Money received</th><th className="num">Courier (actual)</th><th className="num">Discounts / credit notes</th><th className="num">WhatsApp / AI</th><th className="num">GST payable</th><th className="num">Profit / loss</th><th className="num">Margin</th><th className="num">Unused wallet</th><th className="num">Loss shipments</th></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.orgId}>
           <td><Link className="b link-navy" href={`/admin/customers/${r.orgId}/?tab=pnl&${rangeQs}`}>{r.name}</Link></td>
-          <td className="num">{r.shipments.toLocaleString("en-IN")}</td>
-          <td className="num">{formatINR(r.revenue)}</td>
-          <td className="num">{formatINR(r.courierCost)}</td>
-          <td className={`num b ${tone(r.profit)}`}>{r.profit < 0 ? "−" : ""}{formatINR(Math.abs(r.profit))}</td>
-          <td className={`num ${tone(r.profit)}`}>{pct(r.marginPct)}</td>
-          <td className="num">{formatINR(r.weightNet)}</td>
-          <td className="num">{formatINR(r.recharged)}</td>
-          <td className="num">{formatINR(r.walletBalance)}</td>
-          <td className={`num ${r.lossShipments ? "pl-down" : "muted"}`}>{r.lossShipments}</td>
+          {cells(r)}
         </tr>
       ))}</tbody>
-      <tfoot><tr><th>Total ({rows.length})</th><th className="num">{total.shipments.toLocaleString("en-IN")}</th><th className="num">{formatINR(total.revenue)}</th><th className="num">{formatINR(total.courierCost)}</th><th className={`num ${tone(total.profit)}`}>{total.profit < 0 ? "−" : ""}{formatINR(Math.abs(total.profit))}</th><th className="num">{pct(total.marginPct)}</th><th className="num">{formatINR(total.weightNet)}</th><th className="num">{formatINR(total.recharged)}</th><th className="num">{formatINR(total.walletBalance)}</th><th className="num">{total.lossShipments}</th></tr></tfoot>
+      <tfoot><tr><th>Total ({rows.length})</th>{cells(total)}</tr></tfoot>
     </table></div>
   );
 }
