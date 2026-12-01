@@ -39,7 +39,7 @@ const TONE_CHIP: Record<string, string> = { green: "c-delivered", red: "c-ndr", 
 const day = (d: Date | null | undefined) => (d ? d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—");
 const ALL_TIME = { from: "2020-01-01" };
 
-export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string }> }) {
+export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string; kycmsg?: string; kycerr?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
@@ -130,6 +130,14 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     if (on) void (await import("@/server/price-list")).priceList(id, true, "B2C").catch((e) => console.error("[flat-plan] rate chart", (e as Error).message));
     redirect(`/admin/customers/${id}/?tab=pricing`);
   }
+  /** Approve KYC manually, without documents (owner 2026-12-01). Sends the KYC-approved email + WhatsApp. */
+  async function approveKyc(fd: FormData) {
+    "use server";
+    const st = await requireStaff("kyc.review");
+    const { approveKycManually } = await import("@/server/kyc-approval");
+    const r = await approveKycManually(id, st.userId, String(fd.get("note") ?? "").trim());
+    redirect(`/admin/customers/${id}/?tab=kyc&${new URLSearchParams(r.ok ? { kycmsg: r.message } : { kycerr: r.message }).toString()}`);
+  }
   const flatOn = !!(await (await import("@/server/couriers")).orgSetting<{ enabled?: boolean }>(id, "flat_plan"))?.enabled;
 
   const nk = await nonKycRule(id);
@@ -186,7 +194,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         </>
       )}
       {tab === "pnl" && can(s.role, "shipments.cost.read") && <PnlTab orgId={id} sp={sp} />}
-      {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} />}
+      {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
         <section className="card mb16" style={{ padding: 18 }}>
@@ -352,7 +360,7 @@ async function WalletTab({ orgId, sp, balance }: { orgId: string; sp: { from?: s
 }
 
 const DOC_LABEL: Record<string, string> = { aadhaar: "Aadhaar", pan: "PAN", cancelled_cheque: "Cancelled cheque", gst_certificate: "GST certificate" };
-async function KycBilling({ orgId, org, showDocs, reasons }: { orgId: string; org: Org; showDocs: boolean; reasons: string[] }) {
+async function KycBilling({ orgId, org, showDocs, reasons, canApprove, approve, msg, err }: { orgId: string; org: Org; showDocs: boolean; reasons: string[]; canApprove: boolean; approve: (fd: FormData) => Promise<void>; msg?: string; err?: string }) {
   const db = await getDb();
   const docs = await db.select({ id: schema.kycDocuments.id, docType: schema.kycDocuments.docType, status: schema.kycDocuments.status, masked: schema.kycDocuments.maskedNumber, reason: schema.kycDocuments.reviewReason, at: schema.kycDocuments.createdAt, reviewedAt: schema.kycDocuments.reviewedAt })
     .from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, orgId)).orderBy(desc(schema.kycDocuments.createdAt));
@@ -367,6 +375,16 @@ async function KycBilling({ orgId, org, showDocs, reasons }: { orgId: string; or
           docs.length === 0 ? <p className="small muted">No documents uploaded.</p> : <ul className="plain-list">{docs.map((x) => <li key={x.id} className="small row between" style={{ padding: "4px 0", gap: 8 }}><span><b>{DOC_LABEL[x.docType] ?? x.docType}</b>{x.masked ? <span className="mono tiny muted"> {x.masked}</span> : null}<div className="tiny muted">Uploaded {day(x.at)}{x.reviewedAt ? ` · reviewed ${day(x.reviewedAt)}` : ""}{x.reason ? ` · ${x.reason}` : ""}</div></span><span className={`chip ${KYC_CHIP[x.status] ?? "c-pending"}`}>{x.status.replace(/_/g, " ")}</span></li>)}</ul>
         ) : <p className="small muted">{docs.length} document(s). Viewing KYC documents needs KYC-document access.</p>}
         <p className="small" style={{ margin: "8px 0 0" }}><Link className="link" href={`/admin/kyc/?org=${orgId}`}>Open KYC review →</Link></p>
+        {msg && <p className="small t-credit mt8" role="status">✓ {msg}</p>}
+        {err && <p className="small err mt8" role="alert">{err}</p>}
+        {canApprove && org.kycStatus !== "approved" && (
+          <form action={approve} className="col mt12" style={{ gap: 8, borderTop: "1px solid #e9eef5", paddingTop: 12 }}>
+            <b className="small">Approve KYC manually</b>
+            <p className="tiny muted" style={{ margin: 0 }}>Approves this customer&apos;s KYC without documents. Their KYC rates start at once and they get the &ldquo;KYC approved — your best rates are active&rdquo; email (and WhatsApp, if switched on).</p>
+            <div className="field"><label htmlFor="kyc-note">Note (optional, only staff see it)</label><input id="kyc-note" name="note" className="input" maxLength={300} placeholder="e.g. Verified on call / known customer" /></div>
+            <button className="btn btn-sm btn-orange" style={{ alignSelf: "start" }}>Approve KYC now</button>
+          </form>
+        )}
       </section>
       <section className="card cu-card"><h2>Billing &amp; GST</h2>
         <dl className="kv-list">

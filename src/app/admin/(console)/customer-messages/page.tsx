@@ -5,6 +5,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { DEFAULT_LINK_MARGIN_BPS } from "@/server/franchise-rates/links";
 import { sendRateList } from "@/server/rate-list-email";
+import { sendKycApprovedEmail } from "@/server/kyc-approval";
 import {
   createOnboardingTemplates, ONBOARDING_SETTING, ONBOARDING_TEMPLATES, onboardingSettings, onboardingTemplateStates, type OnboardingKind,
 } from "@/server/crm/onboarding-wa";
@@ -29,6 +30,19 @@ async function send(fd: FormData) {
     r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) };
   }
   redirect(r.ok ? back({ sent: r.message }) : back({ err: r.message }));
+}
+
+/** Send the "KYC approved — your best rates are active" email to any address. */
+async function sendKyc(fd: FormData) {
+  "use server";
+  const s = await requireStaff("kyc.review");
+  let r: Awaited<ReturnType<typeof sendKycApprovedEmail>>;
+  try {
+    r = await sendKycApprovedEmail({ name: String(fd.get("name") ?? ""), business: String(fd.get("business") ?? ""), email: String(fd.get("email") ?? ""), bcc: String(fd.get("bcc") ?? ""), staffId: s.userId });
+  } catch (e) {
+    r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) };
+  }
+  redirect((r.ok ? back({ kycsent: r.message }) : back({ kycerr: r.message })) + "#kyc-email");
 }
 
 async function createTemplates() {
@@ -60,11 +74,12 @@ const STATE_TEXT: Record<string, { label: string; cls: string }> = {
   MISSING: { label: "Not created yet", cls: "c-cancelled" },
 };
 
-export default async function CustomerMessages({ searchParams }: { searchParams: Promise<{ sent?: string; err?: string; wa?: string; waerr?: string }> }) {
+export default async function CustomerMessages({ searchParams }: { searchParams: Promise<{ sent?: string; err?: string; wa?: string; waerr?: string; kycsent?: string; kycerr?: string }> }) {
   const sp = await searchParams;
   const st = await requireStaff("pricing.read");
   const canSend = can(st.role, "pricing.write");
   const canWa = can(st.role, "notifications.write");
+  const canKyc = can(st.role, "kyc.review");
   const [states, sw] = await Promise.all([onboardingTemplateStates(), onboardingSettings()]);
   const missing = states.ok && Object.values(states.states).some((v) => v === "MISSING");
   return (
@@ -90,6 +105,26 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
         <p className="tiny muted mt8">Each send makes the customer&apos;s own rate link (Franchise Rate List → Personal links), where you can change its margin later. The hidden copy is not shown to the customer.</p>
         {sp.sent && <p className="small t-credit mt8" role="status">✓ {sp.sent}</p>}
         {sp.err && <p className="small err mt8" role="alert">{sp.err}</p>}
+      </section>
+
+      <section className="card mt16" style={{ padding: 18 }} id="kyc-email">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Send &ldquo;KYC approved&rdquo; email</h2>
+        <p className="small muted" style={{ marginTop: 0, maxWidth: 780 }}>
+          The customer gets the Vishwaship email: <b>your KYC is approved and your rates have been customised for our best prices</b>, with
+          <b> Start Shipping</b> and <b>See Your Rates</b> buttons. This email also goes out automatically whenever a customer&apos;s KYC is approved
+          (KYC review, or <i>Approve KYC manually</i> on the customer&apos;s KYC &amp; Billing tab).
+        </p>
+        {canKyc ? (
+          <form action={sendKyc} className="row wrap" style={{ gap: 10, alignItems: "end" }}>
+            <div className="field" style={{ flex: "1 1 200px" }}><label htmlFor="ky-name">Customer name</label><input id="ky-name" name="name" className="input" required minLength={2} maxLength={80} placeholder="e.g. Shivam" /></div>
+            <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="ky-biz">Business name</label><input id="ky-biz" name="business" className="input" required minLength={2} maxLength={80} placeholder="e.g. Agni Auto" /></div>
+            <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="ky-email">Customer email</label><input id="ky-email" name="email" type="email" className="input" required placeholder="name@example.com" /></div>
+            <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="ky-bcc">Hidden copy to (optional)</label><input id="ky-bcc" name="bcc" type="email" className="input" defaultValue={st.email ?? ""} placeholder="your email" /></div>
+            <button className="btn btn-orange">Send KYC Approved Email</button>
+          </form>
+        ) : <p className="small muted">Your role cannot send this email.</p>}
+        {sp.kycsent && <p className="small t-credit mt8" role="status">✓ {sp.kycsent}</p>}
+        {sp.kycerr && <p className="small err mt8" role="alert">{sp.kycerr}</p>}
       </section>
 
       <section className="card mt16" style={{ padding: 18 }} id="whatsapp">

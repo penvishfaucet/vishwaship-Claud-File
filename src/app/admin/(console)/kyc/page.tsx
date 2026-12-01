@@ -23,13 +23,15 @@ async function decide(fd: FormData) {
   const docs = await db.select().from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, doc.orgId)).orderBy(desc(schema.kycDocuments.createdAt));
   const latest = (t: string) => docs.find((d) => d.docType === t);
   const req = ["pan", "aadhaar", "cancelled_cheque"].map(latest);
-  const orgStatus = req.some((d) => d?.status === "rejected") ? "rejected" : req.some((d) => d?.status === "changes_requested") ? "changes_requested" : req.every((d) => d?.status === "approved") ? "approved" : "pending";
+  const computed = req.some((d) => d?.status === "rejected") ? "rejected" : req.some((d) => d?.status === "changes_requested") ? "changes_requested" : req.every((d) => d?.status === "approved") ? "approved" : "pending";
   const [before] = await db.select({ kycStatus: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, doc.orgId));
+  // A customer approved manually (without documents) stays approved when a document is reviewed later; only a reject / change request moves them back.
+  const orgStatus = before?.kycStatus === "approved" && computed === "pending" ? "approved" : computed;
   await db.update(schema.orgs).set({ kycStatus: orgStatus }).where(eq(schema.orgs.id, doc.orgId));
-  // KYC just became fully approved → WhatsApp "your KYC is approved and your rates are active" (once; never blocks review).
+  // KYC just became fully approved → email + WhatsApp "your KYC is approved and your best rates are active" (once; never blocks review).
   if (orgStatus === "approved" && before?.kycStatus !== "approved") {
-    const { sendKycApproved } = await import("@/server/crm/onboarding-wa");
-    await sendKycApproved(doc.orgId);
+    const { onKycApproved } = await import("@/server/kyc-approval");
+    await onKycApproved(doc.orgId);
   }
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: doc.orgId, kind: "kyc", title: `KYC ${doc.docType.replace("_", " ")}: ${status.replace("_", " ")}${reason ? ` — ${reason}` : ""}`, href: "/portal/kyc/" });
   await audit({ actorUserId: s.userId, actorKind: "staff", orgId: doc.orgId, action: `kyc.${status}`, targetType: "kyc_document", targetId: docId, details: { reason } });
