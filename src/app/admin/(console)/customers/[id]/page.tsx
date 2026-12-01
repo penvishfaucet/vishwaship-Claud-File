@@ -39,7 +39,7 @@ const TONE_CHIP: Record<string, string> = { green: "c-delivered", red: "c-ndr", 
 const day = (d: Date | null | undefined) => (d ? d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—");
 const ALL_TIME = { from: "2020-01-01" };
 
-export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string; kycmsg?: string; kycerr?: string }> }) {
+export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string; kycmsg?: string; kycerr?: string; mailmsg?: string; mailerr?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
@@ -138,6 +138,24 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     const r = await approveKycManually(id, st.userId, String(fd.get("note") ?? "").trim());
     redirect(`/admin/customers/${id}/?tab=kyc&${new URLSearchParams(r.ok ? { kycmsg: r.message } : { kycerr: r.message }).toString()}`);
   }
+  /** Customer → Send email (owner 2026-12-01): "KYC approved" email, or the best-rates offer with their rate calculator. */
+  async function emailKyc(fd: FormData) {
+    "use server";
+    const st = await requireStaff("kyc.review");
+    const { sendKycApprovedEmail } = await import("@/server/kyc-approval");
+    let r: { ok: boolean; message: string };
+    try { r = await sendKycApprovedEmail({ ...(await mailInput(id, fd)), staffId: st.userId, orgId: id }); } catch (e) { r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) }; }
+    redirect(mailBack(id, r));
+  }
+  async function emailOffer(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const { sendRateList } = await import("@/server/rate-list-email");
+    const margin = Number(fd.get("margin") ?? 10);
+    let r: { ok: boolean; message: string };
+    try { r = await sendRateList({ ...(await mailInput(id, fd)), marginBps: Number.isFinite(margin) ? Math.round(margin * 100) : -1, staffId: st.userId, offer: true, orgId: id }); } catch (e) { r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) }; }
+    redirect(mailBack(id, r));
+  }
   const flatOn = !!(await (await import("@/server/couriers")).orgSetting<{ enabled?: boolean }>(id, "flat_plan"))?.enabled;
 
   const nk = await nonKycRule(id);
@@ -175,7 +193,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       <nav className="tabs">{TABS.filter((t) => (t !== "wallet" || perms.wallet) && (t !== "pnl" || can(s.role, "shipments.cost.read"))).map((t) => <Link key={t} href={`/admin/customers/${id}/?tab=${t}`} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined}>{TAB_LABEL[t]}</Link>)}</nav>
       {sp.msg && <p className={sp.msg === "saved" || sp.msg === "adjusted" || sp.msg.includes(" ") ? "small t-credit mb12" : "small err mb12"} role="status">{{ nouser: "This customer has no active login user to open.", saved: "Pricing saved.", adjusted: "Wallet adjusted.", range: "Enter 0–500%.", invalid: "Enter an amount and a reason (5+ chars).", insufficient: "Insufficient balance for that debit." }[sp.msg] ?? ""}</p>}
 
-      {tab === "overview" && <Overview org={org} addr={addr} users={users} showFull={perms.docs} markup={nk ? `${nk.bps / 100}% (non-KYC margin until KYC is approved)` : `${(ov?.bps ?? settings.global.bps) / 100}% (${ov ? "customer override" : "global default"})`} />}
+      {tab === "overview" && <Overview mail={{ kyc: can(s.role, "kyc.review") ? emailKyc : null, offer: can(s.role, "pricing.write") ? emailOffer : null, msg: sp.mailmsg, err: sp.mailerr, staffEmail: s.email }} org={org} addr={addr} users={users} showFull={perms.docs} markup={nk ? `${nk.bps / 100}% (non-KYC margin until KYC is approved)` : `${(ov?.bps ?? settings.global.bps) / 100}% (${ov ? "customer override" : "global default"})`} />}
       {tab === "shipments" && <ShipmentsTab orgId={id} />}
       {tab === "wallet" && perms.wallet && (
         <>
@@ -282,7 +300,43 @@ async function PnlTab({ orgId, sp }: { orgId: string; sp: Record<string, string 
 type Org = typeof schema.orgs.$inferSelect;
 type User = typeof schema.users.$inferSelect;
 
-async function Overview({ org, addr, users, showFull, markup }: { org: Org; addr: { line1?: string; line2?: string; city?: string; state?: string; pincode?: string }; users: User[]; showFull: boolean; markup: string }) {
+const mailBack = (id: string, r: { ok: boolean; message: string }) => `/admin/customers/${id}/?${new URLSearchParams(r.ok ? { mailmsg: r.message } : { mailerr: r.message }).toString()}#send-email`;
+async function mailInput(id: string, fd: FormData) {
+  const [o] = await (await getDb()).select({ name: schema.orgs.name, businessName: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, id));
+  return { name: String(fd.get("name") ?? "").trim() || o?.name || "", business: o?.businessName || o?.name || "", email: String(fd.get("email") ?? ""), bcc: String(fd.get("bcc") ?? "") };
+}
+
+type MailActions = { kyc: ((fd: FormData) => Promise<void>) | null; offer: ((fd: FormData) => Promise<void>) | null; msg?: string; err?: string; staffEmail: string | null };
+
+/** Customer → Send email: the KYC-approved email or the best-rates offer (rate calculator + PDF) in one click. */
+function SendEmailCard({ org, users, mail }: { org: Org; users: User[]; mail: MailActions }) {
+  const to = users.find((u) => u.active && u.email) ?? users.find((u) => u.email);
+  return (
+    <section className="card cu-card cu-wide" id="send-email"><h2>Send email</h2>
+      <form className="col" style={{ gap: 10 }}>
+        <div className="row wrap" style={{ gap: 10, alignItems: "end" }}>
+          <div className="field" style={{ flex: "1 1 180px" }}><label htmlFor="se-name">Name</label><input id="se-name" name="name" className="input" defaultValue={to?.name ?? org.name} maxLength={80} required minLength={2} /></div>
+          <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="se-email">Email</label><input id="se-email" name="email" type="email" className="input" defaultValue={to?.email ?? ""} required placeholder="name@example.com" /></div>
+          <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor="se-bcc">Hidden copy to (optional)</label><input id="se-bcc" name="bcc" type="email" className="input" defaultValue={mail.staffEmail ?? ""} /></div>
+          {mail.offer && <div className="field" style={{ width: 110 }}><label htmlFor="se-m">Offer margin (%)</label><input id="se-m" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue={10} required /></div>}
+        </div>
+        <div className="row wrap" style={{ gap: 10 }}>
+          {mail.kyc && <button className="btn btn-sm btn-navy" formAction={mail.kyc}>Send &ldquo;KYC Approved&rdquo; email</button>}
+          {mail.offer && <button className="btn btn-sm btn-orange" formAction={mail.offer}>Send Best-Rates Offer email</button>}
+        </div>
+        <p className="tiny muted" style={{ margin: 0 }}>
+          <b>KYC Approved</b>: &ldquo;your KYC is approved and your rates are customised for our best prices&rdquo;, with Start Shipping and See Your Rates buttons.{" "}
+          <b>Best-Rates Offer</b>: a special-offer email with their own rate calculator link (our rates + the margin above, 10% by default) and the rate list PDF attached.
+          Both are in English, from the Vishwaship sender email.
+        </p>
+        {mail.msg && <p className="small t-credit" style={{ margin: 0 }} role="status">✓ {mail.msg}</p>}
+        {mail.err && <p className="small err" style={{ margin: 0 }} role="alert">{mail.err}</p>}
+      </form>
+    </section>
+  );
+}
+
+async function Overview({ org, addr, users, showFull, markup, mail }: { org: Org; addr: { line1?: string; line2?: string; city?: string; state?: string; pincode?: string }; users: User[]; showFull: boolean; markup: string; mail: MailActions }) {
   const db = await getDb();
   const warehouses = await db.select().from(schema.warehouses).where(eq(schema.warehouses.orgId, org.id));
   const place = (a: { line1?: string | null; line2?: string | null; city?: string | null; state?: string | null; pincode?: string | null }) => (showFull ? [a.line1, a.line2, a.city, a.state, a.pincode] : [a.city, a.state, a.pincode]).filter(Boolean).join(", ") || "—";
@@ -304,6 +358,7 @@ async function Overview({ org, addr, users, showFull, markup }: { org: Org; addr
             <div className="tiny muted">{u.email ?? "no email"}{u.emailVerifiedAt ? " ✓" : ""} · {u.mobile ?? "no mobile"}{u.googleSub ? " · Google sign-in" : ""}</div></li>
         ))}</ul>}
       </section>
+      {(mail.kyc || mail.offer) && <SendEmailCard org={org} users={users} mail={mail} />}
       <section className="card cu-card cu-wide"><h2>Pickup addresses ({warehouses.length})</h2>
         {warehouses.length === 0 ? <p className="small muted">No pickup addresses yet.</p> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Address</th><th>Contact</th><th>Mobile check</th></tr></thead>
