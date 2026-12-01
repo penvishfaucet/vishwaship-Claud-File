@@ -141,6 +141,30 @@ export function parseB2bTrack(json: unknown, awb: string): { status: NormalizedS
 
 const LABEL_SIZE: Partial<Record<LabelFormat, string>> = { a4: "a4", thermal_4x4: "md", thermal_3x4: "std", thermal_2x4: "sm" };
 
+export type FreightActual = { lrn: string; totalPaise: number; preTaxPaise: number; gstPaise: number; chargedGrams: number };
+
+/**
+ * Actual freight per LR after Delhivery's re-weigh: GET /lrn/freight-breakup?lrns= (max 25), documented for
+ * reconciliation. Reply (seen 2026-12-02): data.<lrn>.{total, charged_wt (kg), fwd_price_breakup.{pre_tax_freight, gst}}.
+ */
+export async function freightBreakup(ctx: ProviderContext, lrns: string[]): Promise<Result<FreightActual[]>> {
+  const out: FreightActual[] = [];
+  for (let i = 0; i < lrns.length; i += 25) {
+    const batch = lrns.slice(i, i + 25);
+    const r = await call(ctx, `/lrn/freight-breakup?lrns=${batch.map(encodeURIComponent).join(",")}`, { timeoutMs: 20_000 });
+    if (!r.ok) return r;
+    const data = ((r.value.json as { data?: Record<string, unknown> })?.data ?? {}) as Record<string, Record<string, unknown>>;
+    for (const [lrn, v] of Object.entries(data)) {
+      if (!v || typeof v !== "object") continue;
+      const b = (v.fwd_price_breakup ?? {}) as Record<string, unknown>;
+      const rup = (x: unknown) => Math.round((Number(x) || 0) * 100);
+      const kg = Number(v.charged_wt);
+      out.push({ lrn, totalPaise: rup(v.total), preTaxPaise: rup(b.pre_tax_freight), gstPaise: rup(b.gst), chargedGrams: Number.isFinite(kg) && kg > 0 ? Math.round(kg * 1000) : 0 });
+    }
+  }
+  return { ok: true, value: out };
+}
+
 export const delhiveryB2bAdapter: ShippingAdapter = {
   key: "delhivery_b2b",
   displayName: "Delhivery Direct B2B",

@@ -293,6 +293,9 @@ export async function scheduleSweeps() {
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
+  // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
+  try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
+  catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
   // COD payouts: once a day from 10 AM IST create the payouts that are due (Tue / Fri; Early COD any day)
   try {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
@@ -309,6 +312,14 @@ registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
   if (!(await panelStatus()).configured) return { done: true };
   // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
   await syncShipmozoPanel({ commit: true });
+  return { done: true };
+});
+
+/** weight.delhivery_reconcile — raise / top up Delhivery B2B weight discrepancies from the actual freight. */
+registerHandler("weight.delhivery_reconcile", async (): Promise<JobResult> => {
+  const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
+  const r = await reconcileDelhiveryB2b();
+  if (r.errors.length) console.error("[delhivery reconcile]", r.errors.slice(0, 5).join(" | "));
   return { done: true };
 });
 

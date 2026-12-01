@@ -21,6 +21,11 @@ async function panelAction(fd: FormData) {
   if (op === "save") msg = (await savePanelLogin(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""), s.userId)).message;
   else if (op === "clear") { await clearPanelLogin(s.userId); msg = "Removed"; }
   else if (op === "test" || op === "sync") msg = (await syncShipmozoPanel({ commit: op === "sync" })).message;
+  else if (op === "dlv") {
+    const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
+    const r = await reconcileDelhiveryB2b();
+    msg = `Delhivery B2B: ${r.checked} LR(s) checked · ${r.raised} new discrepanc${r.raised === 1 ? "y" : "ies"} · ${r.toppedUp} revised again · ${r.lower} charged lower${r.errors.length ? ` · errors: ${r.errors.slice(0, 2).join("; ")}` : ""}`;
+  }
   revalidatePath("/admin/disputes/");
   redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);
 }
@@ -61,6 +66,8 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
               <form action={panelAction}><input type="hidden" name="op" value="clear" /><button className="btn btn-sm btn-outline">Remove login</button></form>
             </div>
           )}
+          <p className="small muted mt8" style={{ marginBottom: 6 }}>Delhivery B2B: every 6 hours the actual freight of each LR (last 60 days) is read from Delhivery (freight breakup) — a re-weigh that raised the freight becomes a discrepancy here, also when Delhivery sends no mail; a later revision debits only the difference.</p>
+          <form action={panelAction}><input type="hidden" name="op" value="dlv" /><button className="btn btn-sm btn-outline">Check Delhivery B2B now</button></form>
         </section>
       )}
       {fin && !focus && <CourierMailSettings to={cmail.to.join(", ")} cc={cmail.cc.join(", ")} />}
