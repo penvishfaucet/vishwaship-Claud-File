@@ -51,7 +51,7 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
         <section className="card" style={{ padding: 12 }}>
           <table className="tbl pl-tbl" aria-label="GST"><thead><tr><th>GST</th><th className="num">Amount</th></tr></thead><tbody>
             <tr><td className="small">GST collected from customers<div className="tiny muted">inside the amounts charged{r.storeGst ? ` (incl. ${formatINR(r.storeGst)} on Online Store fees)` : ""}</div></td><td className="num">{formatINR(r.gstTotal)}</td></tr>
-            <tr><td className="small">− GST paid to couriers &amp; providers<div className="tiny muted">input tax credit — from courier bills where billed, else 18% of the cost</div></td><td className="num">−{formatINR(r.gstInTotal)}</td></tr>
+            <tr><td className="small">− GST paid to couriers &amp; providers<div className="tiny muted">input tax credit — from courier bills where billed, else 18% of the cost{r.gstInFod ? ` · incl. ${formatINR(r.gstInFod)} on FoD weight charges (the receiver pays the charge; the GST is claimed)` : ""}</div></td><td className="num">−{formatINR(r.gstInTotal)}</td></tr>
             <tr><th>GST payable</th><th className="num">{signed(r.gstPayable)}</th></tr>
           </tbody></table>
         </section>

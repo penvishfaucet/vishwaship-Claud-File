@@ -122,6 +122,8 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
   it("FoD (receiver pays) and waived (courier accepted the dispute) discrepancies are not a Vishwaship cost", async () => {
     const rows = (await pnlShipments(null, "fz")).rows;
     expect(rows.map((r) => r.coWeight)).toEqual([0, 0]);
+    // FoD: the courier's GST on the extra (₹50 × 18% = ₹9) is still claimed as input credit; waived: nothing
+    expect(rows.map((r) => r.gstInFod).sort()).toEqual([0, 900]);
   });
   it("overall: losses show, totals add up, most profitable first", async () => {
     const { rows, total } = await pnlByOrg(null);

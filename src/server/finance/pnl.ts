@@ -37,11 +37,13 @@ export type ShipPnl = {
   coCourier: number; coWeight: number; coRto: number; coMessages: number; coAiCalls: number; cost: number;
   /** GST collected from the customer (output), GST paid on the costs (input credit), GST payable = output − input. */
   gst: number; gstIn: number; gstNet: number;
+  /** Input GST on FoD weight-discrepancy charges (the receiver pays the courier; owner: the GST is claimed). Inside gstIn. */
+  gstInFod: number;
   /** charged − cost − GST payable. */
   profit: number; messages: number; aiCredits: number; aiSeconds: number;
 };
 
-const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds"] as const;
+const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "gstInFod", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds"] as const;
 type ShipSums = Record<(typeof SHIP_SUMS)[number], number>;
 
 export type PnlRow = ShipSums & {
@@ -107,7 +109,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
         -- what the courier charges Vishwaship for the extra weight: as the courier stated it, else re-rated at the booking rate.
         -- Not a Vishwaship cost when waived (the courier accepted the dispute) or on FoD (the receiver pays the courier at delivery).
         sum(case when status = 'waived' or calc->>'fod' = 'true' then 0
-          else coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) end) as extra
+          else coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) end) as extra,
+        -- FoD: not our cost, but the courier's GST on it is claimed as input credit (owner 2026-12-02)
+        sum(case when status <> 'waived' and calc->>'fod' = 'true' then coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) else 0 end) as fod_extra
       from weight_disputes where shipment_id in (select id from s) group by shipment_id),
     rc as (select shipment_id, sum(charged_paise) as charged from rto_charges where shipment_id in (select id from s) group by shipment_id),
     wa as (
@@ -123,7 +127,7 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       where shipment_id in (select id from s) and request_payload->'aiCall'->>'state' = 'completed' and coalesce((request_payload->'aiCall'->>'credits')::numeric, 0) > 0
       group by shipment_id)
     select s.*, bl.fwd, bl.wt, bl.rto, bl.fwd_gst, bl.wt_gst, bl.rto_gst, coalesce(bl.fwd_lines, 0) as fwd_lines, coalesce(bl.wt_lines, 0) as wt_lines,
-      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(rc.charged, 0) as rto_charged,
+      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(wd.fod_extra, 0) as wd_fod_extra, coalesce(rc.charged, 0) as rto_charged,
       coalesce(wa.credits, 0) as wa_credits, coalesce(wa.msgs, 0) as wa_msgs, coalesce(ai.credits, 0) as ai_credits, coalesce(aisec.secs, 0) as ai_secs
     from s left join bl on bl.shipment_id = s.id left join wd on wd.shipment_id = s.id left join rc on rc.shipment_id = s.id
       left join wa on wa.shipment_id = s.id left join ai on ai.shipment_id = s.id left join aisec on aisec.shipment_id = s.id
@@ -151,12 +155,13 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     const msgPre = messages * costs.whatsappMsgPaise, aiPre = Math.round((aiSeconds * costs.aiCallMinutePaise) / 60);
     const coCourier = courierPre + courierGst, coWeight = weightPre + weightGst, coRto = rtoPre + rtoGst, coMessages = msgPre + at(msgPre), coAiCalls = aiPre + at(aiPre);
     const cost = coCourier + coWeight + coRto + coMessages + coAiCalls;
-    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre);
+    const gstInFod = at(n(x.wd_fod_extra));
+    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre) + gstInFod;
     return {
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
       chFreight, chWeight, chRto, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coMessages, coAiCalls, cost,
-      gst, gstIn, gstNet: gst - gstIn, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
+      gst, gstIn, gstInFod, gstNet: gst - gstIn, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
     };
   });
   return { rows, gstBps, costs };
