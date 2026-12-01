@@ -55,6 +55,14 @@ const ago = (iso: string) => {
 export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets, logout, modules, labels, support, navBadges, children }: Props) {
   const path = usePathname();
   const nav = useMemo(() => visibleNav(modules, labels), [modules, labels]);
+  // Settings: one tab bar on every settings page, like the courier panel (owner 2026-12-02); same items as the menu
+  const settingsTabs = useMemo(() => {
+    const g = nav.find((e) => isNavGroup(e) && e.id === "settings");
+    if (!g || !isNavGroup(g)) return [];
+    return [...g.items.filter((i) => !(i as { locked?: boolean }).locked), { id: "settings.account", href: "/portal/settings/", label: "Account & Security", icon: ShieldCheck }];
+  }, [nav]);
+  const norm = (h: string) => h.replace(/\/+$/, "");
+  const settingsOn = settingsTabs.find((i) => norm(i.href) === norm(path ?? ""));
   const links = useMemo(() => flatNav(nav), [nav]);
   const qa = useMemo(() => quickActions(modules), [modules]);
   const [sheet, setSheet] = useState(false);
@@ -227,7 +235,10 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
             {editAvatar && <AvatarEditor name={user.name} avatar={user.avatar} onClose={() => setEditAvatar(false)} />}
           </div>
         </header>
-        <div className="content has-bnav" id="main">{children}</div>
+        <div className="content has-bnav" id="main">
+          {settingsOn && <nav className="bill-tabs" aria-label="Settings">{settingsTabs.map((i) => { const I = i.icon; const on = i === settingsOn; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>}
+          {children}
+        </div>
         <button type="button" className="qa-fab" aria-label="Quick Actions" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}><Zap size={26} aria-hidden /></button>
         {sheet && <QaSheet items={qa} onClose={() => setSheet(false)} />}
         <nav className={`bnav${modules.online_store?.enabled ? " bnav5" : ""}`} aria-label="Quick navigation">

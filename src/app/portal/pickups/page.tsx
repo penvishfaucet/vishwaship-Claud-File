@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { Phone } from "lucide-react";
+import { CalendarCheck, CircleAlert, PackageCheck, Phone, Truck } from "lucide-react";
 import { PickupRequestForm } from "@/components/portal/PickupRequestForm";
 import { partnerCodeFor } from "@/server/carriers/specs";
 import { pickupEligible } from "@/server/carriers/automation";
@@ -30,9 +30,20 @@ export default async function PickupsPage() {
   const prShip = prs.length ? await db.select({ id: schema.shipments.id, carrier: schema.shipments.carrierName, awb: schema.shipments.awb, lr: schema.shipments.lrNumber }).from(schema.shipments).where(inArray(schema.shipments.id, prs.flatMap(({ p }) => p.shipmentIds as string[]).slice(0, 2000))) : [];
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
+  // owner 2026-12-02: summary tiles first, like the other pages
+  const tile = (icon: React.ReactNode, cls: string, label: string, value: number, sub: string) => (
+    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value.toLocaleString("en-IN")}</b><small>{sub}</small></div></div>
+  );
+  const prToday = prs.filter(({ p }) => p.pickupDate === today).length;
   return (
     <>
       <div className="page-h"><div><h1>Pickups</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Raise a courier pickup request for your booked shipments and see who is coming to collect them.</p></div></div>
+      <div className="cr-tiles mb12" aria-label="Pickup summary">
+        {tile(<PackageCheck size={18} />, "i-blue", "Ready for pickup", rows.length, "booked shipments waiting to be collected")}
+        {tile(<CalendarCheck size={18} />, "i-green", "Pickups today", prToday, "requests for today")}
+        {tile(<Truck size={18} />, "i-orange", "Requests raised", prs.filter(({ p }) => p.status === "requested").length, "sent to the courier")}
+        {tile(<CircleAlert size={18} />, "i-purple", "Failed requests", prs.filter(({ p }) => p.status === "failed").length, "raise again below")}
+      </div>
       <PickupRequestForm warehouses={warehouses.map((w) => ({ id: w.id, label: w.label, pincode: w.pincode }))} rows={rows} today={today} />
       <section className="card p0 mt16">
         <h2 className="b small card-h" style={{ margin: 0 }}>Pickup requests</h2>
