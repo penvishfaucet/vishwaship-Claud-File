@@ -51,6 +51,15 @@ beforeAll(async () => {
   ]);
   await db.insert(schema.rtoCharges).values({ id: "rt1", orgId: "good", shipmentId: "s_good_2", chargedPaise: 2_360 });
   await ship("good", 3, 11_800, 7_000, { status: "cancelled" }); // refunded — left out
+  // ship 4: FoD discrepancy (receiver pays the courier) and ship 5: waived (courier accepted the dispute) — no Vishwaship cost
+  await db.insert(schema.orgs).values({ id: "fz", name: "FoD Co", businessName: "FoD Co" });
+  await db.insert(schema.wallets).values({ id: "wfz", orgId: "fz", postedPaise: 0 });
+  await ship("fz", 4, 11_800, 7_000, { freightPayer: "receiver" });
+  await ship("fz", 5, 11_800, 7_000);
+  await db.insert(schema.weightDisputes).values([
+    { id: "wd4", orgId: "fz", shipmentId: "s_fz_4", declaredGrams: 500, carrierGrams: 900, revisedChargeableGrams: 1000, chargePaise: 0, deadlineAt: new Date(), status: "accepted", courierExtraPaise: 5_000, calc: { fod: true } },
+    { id: "wd5", orgId: "fz", shipmentId: "s_fz_5", declaredGrams: 500, carrierGrams: 900, revisedChargeableGrams: 1000, chargePaise: 0, deadlineAt: new Date(), status: "waived", courierExtraPaise: 6_000 },
+  ]);
   // outside shipments: wallet money (not profit), Online Store plan ₹118 incl. GST, ₹2.50 manual discount, ₹10 credit note
   await led("wg", "recharge_credit", 100_000);
   await db.insert(schema.recharges).values({ id: "rc1", orgId: "good", amountPaise: 50_000, method: "manual", status: "credited", discountBps: 50, discountPaise: 250, payablePaise: 49_750 });
@@ -110,6 +119,10 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
     expect(e.gstPayable).toBe(388); // ₹3.88
     expect(e.netProfit).toBe(2_155); // ₹21.55
   });
+  it("FoD (receiver pays) and waived (courier accepted the dispute) discrepancies are not a Vishwaship cost", async () => {
+    const rows = (await pnlShipments(null, "fz")).rows;
+    expect(rows.map((r) => r.coWeight)).toEqual([0, 0]);
+  });
   it("overall: losses show, totals add up, most profitable first", async () => {
     const { rows, total } = await pnlByOrg(null);
     const b = rows.find((r) => r.orgId === "bad")!;
@@ -121,7 +134,7 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
   it("own accounts are left out of the overall P&L but still have their own P&L", async () => {
     await db.insert(schema.pricingSettings).values({ key: "own_accounts", value: ["bad"] });
     const { rows, own, total } = await pnlByOrg(null);
-    expect(rows.map((r) => r.orgId).sort()).toEqual(["ex", "good"]);
+    expect(rows.map((r) => r.orgId).sort()).toEqual(["ex", "fz", "good"]);
     expect(own.map((r) => r.orgId)).toEqual(["bad"]);
     expect(total.netProfit).toBe(rows.reduce((t, r) => t + r.netProfit, 0));
     expect((await pnlByOrg(null, "bad")).total.netProfit).toBe(-3_000);

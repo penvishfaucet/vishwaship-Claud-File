@@ -104,8 +104,10 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     wd as (
       select shipment_id,
         sum(case when status <> 'waived' and (charged_at is not null or status = 'charged') then charge_paise else 0 end) as charged,
-        -- what the courier charges Vishwaship for the extra weight: as the courier stated it, else re-rated at the booking rate
-        sum(coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0)) as extra
+        -- what the courier charges Vishwaship for the extra weight: as the courier stated it, else re-rated at the booking rate.
+        -- Not a Vishwaship cost when waived (the courier accepted the dispute) or on FoD (the receiver pays the courier at delivery).
+        sum(case when status = 'waived' or calc->>'fod' = 'true' then 0
+          else coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) end) as extra
       from weight_disputes where shipment_id in (select id from s) group by shipment_id),
     rc as (select shipment_id, sum(charged_paise) as charged from rto_charges where shipment_id in (select id from s) group by shipment_id),
     wa as (
