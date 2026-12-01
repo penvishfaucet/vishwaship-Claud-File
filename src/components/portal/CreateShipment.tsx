@@ -633,6 +633,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   const withGst = (paise: number) => Math.round(paise * (1 + gstRate));
                   const codLine = o.lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0);
                   const fodLine = o.lines.filter((l) => /\bfod\b/i.test(l.label)).reduce((t, l) => t + l.sellPreTax, 0);
+                  const payLines = o.lines.filter((l) => l.code === "cod_fee" || /\bfod\b/i.test(l.label));
                   const fod = o.payer && o.payer.receiver > 0;
                   return (
                     <label key={o.quoteId} className={`rate-card${selected === o.quoteId ? " on" : ""}${o.pending ? " off" : ""}`}>
@@ -647,8 +648,10 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                         {insights && <CarrierInsight stat={insights.carriers[o.carrierCode]} best={bestCarrier === o.carrierCode} />}
                         {(codOn || freight === "fod") && (
                           <span className="rate-extra">
-                            {codOn && (codLine > 0 ? <span className="chip-x">+ {formatINR(withGst(codLine))} COD charge</span> : <span className="chip-x soft">COD charge included in the rate</span>)}
-                            {freight === "fod" && (fodLine > 0 ? <span className="chip-x">+ {formatINR(withGst(fodLine))} FOD charge</span> : <span className="chip-x soft">FOD charge included in the rate</span>)}
+                            {/* the courier's COD / FOD charge with the same margin, already inside the rate (owner 2026-12-02) */}
+                            {payLines.map((l, i) => <span key={i} className="chip-x">{l.label} {formatINR(withGst(l.sellPreTax))} <small>incl. in rate</small></span>)}
+                            {codOn && codLine === 0 && <span className="chip-x soft">COD charge included in the rate</span>}
+                            {freight === "fod" && fodLine === 0 && <span className="chip-x soft">FOD charge included in the rate</span>}
                           </span>
                         )}
                         {o.pending && <span className="rate-pending" role="note">Rate pending confirmation — {o.pending}. Not bookable yet.</span>}

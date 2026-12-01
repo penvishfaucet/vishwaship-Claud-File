@@ -17,6 +17,27 @@ import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
 import { hideProviders } from "@/server/customer-safe";
 import { isNszPin } from "@/server/carriers/nsz";
 import type { QuoteRequest } from "@/server/providers/types";
+import type { ProviderQuote } from "@/server/pricing/engine";
+
+/**
+ * COD / FOD charge as its own line (owner 2026-12-02): when a courier returns one combined amount for a COD or FOD
+ * shipment, the same courier's prepaid quote for the same parcel is asked at the same time and the difference is
+ * split out of the freight as "COD charge" / "FOD charge". The total does not change; the margin (freight %) applies
+ * to it like every other component. A courier that already itemises the charge is left as it is.
+ */
+export function splitPaymentCharge(q: ProviderQuote, prepaid: ProviderQuote | undefined, req: Pick<QuoteRequest, "paymentType" | "codAmount">): ProviderQuote {
+  const cod = req.paymentType === "cod" || (req.codAmount ?? 0) > 0, fod = req.paymentType === "fod";
+  if (!prepaid || (!cod && !fod) || prepaid.taxInclusive !== q.taxInclusive) return q;
+  const hasCod = q.components.some((c) => c.code === "cod_fee"), hasFod = q.components.some((c) => /\bfod\b/i.test(c.label));
+  if ((!cod || hasCod) && (!fod || hasFod)) return q;
+  const sum = (x: ProviderQuote) => x.components.reduce((t, c) => t + c.amount, 0);
+  const diff = sum(q) - sum(prepaid);
+  const freight = [...q.components].filter((c) => c.code === "freight").sort((a, b) => b.amount - a.amount)[0];
+  if (!(diff > 0) || !freight || freight.amount - diff <= 0) return q;
+  const label = cod && fod && !hasCod && !hasFod ? "COD + FOD charge" : fod && !hasFod ? "FOD charge" : "COD charge";
+  const code = label === "FOD charge" ? ("other" as const) : ("cod_fee" as const);
+  return { ...q, components: [...q.components.map((c) => (c === freight ? { ...c, amount: c.amount - diff } : c)), { code, label, amount: diff }] };
+}
 import { applyFlatPlan, flatSlab } from "@/lib/rate-chart";
 import type { PriceList } from "@/server/price-list";
 
@@ -174,6 +195,11 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
       return { offers, error: `${label}: does not deliver to ${req.destinationPincode} (non-serviceable zone)`, status: st("no_service", `does not deliver to ${req.destinationPincode} (non-serviceable zone)`, "not_serviceable") };
     }
     let res;
+    // COD / FOD: the prepaid quote for the same parcel, asked at the same time, separates the COD / FOD charge
+    const needBase = req.paymentType === "cod" || req.paymentType === "fod" || (req.codAmount ?? 0) > 0;
+    const basePromise = needBase
+      ? providerContext(acct).then((c) => withTimeout(adapter.quote(c, { ...req, paymentType: "prepaid", codAmount: 0 }), QUOTE_TIMEOUT_MS, label)).catch(() => null)
+      : Promise.resolve(null);
     try {
       res = await withTimeout(adapter.quote(await providerContext(acct), req), QUOTE_TIMEOUT_MS, label);
     } catch (e) {
@@ -193,8 +219,11 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     // Owner rule (2026-11-19): margin on the whole verified carrier subtotal (freight + fuel + docket + ODA + FOD + other)
     // for every courier and service; GST once on the result. Older per-provider overrides are no longer applied.
     const provRules = { value: ALL_ELIGIBLE_COMPONENT_RULES, version: 2 };
-    for (const q of res.value) {
-      if (!allowed(q.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
+    const base = await basePromise;
+    const baseQuotes = base && base.ok ? base.value : [];
+    for (const q0 of res.value) {
+      if (!allowed(q0.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
+      const q = splitPaymentCharge(q0, baseQuotes.find((b) => b.carrierCode === q0.carrierCode && b.serviceName === q0.serviceName), req);
       let priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
       if (flat) {
         const row = flat.rows.find((r) => r.carrierCode === q.carrierCode && r.serviceName === q.serviceName);
