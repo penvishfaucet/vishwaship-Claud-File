@@ -87,7 +87,8 @@ export function panelRowToCsv(r: Record<string, unknown>) {
 
 async function login(l: PanelLogin, f: typeof fetch) {
   // the panel login takes the email / mobile as "username" (Shipmozo: "The username field is required")
-  const fields = { username: l.email, email: l.email, password: l.password, from: "WEB" };
+  // and asks where the login comes from ("The requested from field is required")
+  const fields = { username: l.email, email: l.email, password: l.password, from: "WEB", requested_from: "WEB" };
   const bodies: Array<[string, Record<string, string>]> = [["json", fields], ["form", fields]];
   let last = "";
   for (const [kind, b] of bodies) {
@@ -103,7 +104,7 @@ async function login(l: PanelLogin, f: typeof fetch) {
 }
 
 async function fetchPage(token: string, from: string, to: string, page: number, f: typeof fetch) {
-  const q = new URLSearchParams({ page: String(page), date: `${from} to ${to}`, from: "WEB", auth_key: token });
+  const q = new URLSearchParams({ page: String(page), date: `${from} to ${to}`, from: "WEB", requested_from: "WEB", auth_key: token });
   const r = await f(`${BASE}/weight/discrepancy?${q}`, { headers: { accept: "application/json", authorization: `Bearer ${token}`, auth_key: token } });
   return (await r.json().catch(() => ({}))) as Record<string, unknown>;
 }
