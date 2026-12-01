@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { decryptJson, encryptJson } from "@/server/security/crypto";
@@ -71,18 +71,32 @@ const kg = (v: unknown) => { const s = String(v ?? ""); const n = num(s.replace(
 const csvCell = (v: unknown) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 /**
- * One panel row → the aggregator-export columns importWeightReport understands. Field names are read loosely
- * (Shipmozo does not document them): AWB, courier (charged) weight, old / new weight charge, dispute status, date.
+ * One panel row → the aggregator-export columns importWeightReport understands. Shipmozo's fields (seen 2026-12-02):
+ * awb_number, applied_weight, excess_weight, courier_parcel_weight, entered_weight_charge, courier_weight_charge,
+ * excess_charge, weight_dispute_status, disputed_date / updated_on. Courier (charged) weight = applied + excess (the
+ * panel's "Charged Wt"). Weights may come in kg or grams: `bookedGrams` (Vishwaship's booked chargeable weight for the
+ * AWB) decides the unit; without it a value of 1000 or more is grams. Other names are still read loosely as a fallback.
  */
-export function panelRowToCsv(r: Record<string, unknown>) {
+export function panelRowToCsv(r: Record<string, unknown>, bookedGrams?: number) {
   const awb = deepPick(r, /^(awb|awb_?n(o|umber)|awb_code|tracking_?(id|number)|waybill)$/i);
-  const cw = deepPick(r, /^(charged_?(wt|weight)|new_?(wt|weight)|courier_?(wt|weight)|revised_?(wt|weight)|final_?(wt|weight))$/i);
-  const oldC = deepPick(r, /^(wt_?charge|weight_?charges?|old_?charges?|applied_?charges?|entered_?weight_?charges?|initial_?charges?)$/i);
-  const newC = deepPick(r, /^(new_?charges?|courier_?weight_?charges?|revised_?charges?|final_?charges?)$/i);
-  const status = deepPick(r, /^(dispute_?status|discrepancy_?status|status_?text|dispute_?status_?text)$/i);
-  const date = deepPick(r, /^(dispute_?date|discrepancy_?date|created_?at|raised_?(at|on|date)|date)$/i);
+  const applied = num(deepPick(r, /^applied_?(wt|weight)$/i));
+  const excess = num(deepPick(r, /^excess_?(wt|weight)$/i));
+  const courierW = num(deepPick(r, /^(courier_?parcel_?weight|charged_?(wt|weight)|new_?(wt|weight)|courier_?(wt|weight)|revised_?(wt|weight)|final_?(wt|weight))$/i));
+  const raw = applied > 0 && excess > 0 ? applied + excess : courierW > 0 ? courierW : NaN;
+  // unit: the reading (grams or kg) whose applied weight is nearest the weight booked with Vishwaship
+  const ref = applied > 0 ? applied : raw;
+  const asKg = (factor: number) => raw * factor;
+  let kgv = NaN;
+  if (raw > 0) {
+    if (bookedGrams && bookedGrams > 0) kgv = Math.abs(ref * 1000 - bookedGrams) <= Math.abs(ref - bookedGrams) ? asKg(1) : asKg(1 / 1000);
+    else kgv = kg(raw);
+  }
+  const oldC = deepPick(r, /^(entered_?weight_?charges?|wt_?charge|weight_?charges?|old_?charges?|applied_?charges?|initial_?charges?)$/i);
+  const newC = deepPick(r, /^(courier_?weight_?charges?|new_?charges?|revised_?charges?|final_?charges?)$/i);
+  const status = deepPick(r, /^(weight_?dispute_?status|dispute_?status|discrepancy_?status|status_?text|dispute_?status_?text)$/i);
+  const date = deepPick(r, /^(disputed_?date|dispute_?date|discrepancy_?date|updated_?on|created_?at|raised_?(at|on|date)|date)$/i);
   const d = date ? new Date(String(date)) : null;
-  return { awb: awb != null ? String(awb).trim() : "", kg: kg(cw), oldC: num(oldC), newC: num(newC), status: status != null ? String(status) : "", date: d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "" };
+  return { awb: awb != null ? String(awb).trim() : "", kg: Math.round(kgv * 1000) / 1000, oldC: num(oldC), newC: num(newC), status: status != null ? String(status) : "", date: d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "" };
 }
 
 async function login(l: PanelLogin, f: typeof fetch) {
@@ -136,7 +150,11 @@ export async function syncShipmozoPanel(opts: { commit: boolean; days?: number; 
         rows.push(...got);
         if (got.length < 10) break;
       }
-      const parsed = rows.map(panelRowToCsv).filter((x) => x.awb && x.kg > 0);
+      // booked chargeable weight per AWB decides whether Shipmozo's weights are kg or grams
+      const awbs = [...new Set(rows.map((r) => String(deepPick(r, /^(awb|awb_?n(o|umber)|awb_code|tracking_?(id|number)|waybill)$/i) ?? "").trim()).filter(Boolean))];
+      const db = await getDb();
+      const booked = new Map((awbs.length ? await db.select({ awb: schema.shipments.awb, g: schema.shipments.chargeableWeightGrams }).from(schema.shipments).where(inArray(schema.shipments.awb, awbs)) : []).map((x) => [String(x.awb), x.g]));
+      const parsed = rows.map((r) => panelRowToCsv(r, booked.get(String(deepPick(r, /^(awb|awb_?n(o|umber)|awb_code|tracking_?(id|number)|waybill)$/i) ?? "").trim()))).filter((x) => x.awb && x.kg > 0);
       const fields = rows[0] ? Object.keys(rows[0]).slice(0, 40) : [];
       if (!rows.length) res = { at, ok: /^(success|ok)?$/i.test(msg) || msg === "", message: msg ? `No discrepancies returned (${msg})` : "No discrepancies in the last 30 days", rows: 0, created: 0 };
       else if (!parsed.length) res = { at, ok: false, message: `Read ${rows.length} row(s) but could not find the AWB / courier weight fields — fields: ${fields.join(", ")}`, rows: rows.length, created: 0, fields };
