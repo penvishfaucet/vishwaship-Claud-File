@@ -169,20 +169,29 @@ async function Charges({ orgId, from, to }: { orgId: string; from: Date; to: Dat
 /** Owner 2026-12-02: what is in transit, what is delivered and not paid yet, the next remittance (date + amount), what is paid — each with an Excel of its orders. */
 async function CodTiles({ orgId }: { orgId: string }) {
   const { codSummary } = await import("@/server/cod/center");
-  const { Banknote, CalendarClock, CheckCircle2, Truck, Download: Dl } = await import("lucide-react");
+  const { Download: Dl } = await import("lucide-react");
   const sm = await codSummary({ orgId });
   const dl = (which: string) => `/api/portal/cod/export?which=${which}`;
   const nextLabel = sm.next ? new Date(`${sm.next.day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }) : null;
-  const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub: React.ReactNode, href: string) => (
-    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b><small>{sub}</small><a className="cr-dl" href={href}><Dl size={12} /> Excel</a></div></div>
-  );
+  const steps: Array<{ n: string; title: string; paise: number; orders: number; note: string; state: string; href: string }> = [
+    { n: "1", title: "In transit", paise: sm.inTransit.paise, orders: sm.inTransit.orders, note: "on the way — COD not collected yet", state: sm.inTransit.orders ? "ok" : "idle", href: dl("in_transit") },
+    { n: "2", title: "Delivered", paise: sm.awaitingCourier.paise, orders: sm.awaitingCourier.orders, note: "COD collected — waiting for the courier to pay", state: sm.awaitingCourier.orders ? "ok" : "idle", href: dl("awaiting_courier") },
+    { n: "3", title: nextLabel ? `Next remittance · ${nextLabel}` : "Next remittance", paise: sm.next?.netPaise ?? 0, orders: sm.next?.orders ?? 0, note: sm.next ? "courier has paid — coming to your bank (after any deductions)" : "paid every Tuesday & Friday once the courier pays", state: sm.next ? "warn" : "idle", href: dl("next") },
+    { n: "4", title: "Paid to your bank", paise: sm.paid.paise, orders: sm.paid.payouts, note: "payouts — a statement is emailed with each", state: sm.paid.payouts ? "ok" : "idle", href: dl("paid") },
+  ];
   return (
-    <div className="cr-tiles mb12" aria-label="COD summary">
-      {tile(<Truck size={18} />, "i-blue", "In-transit COD", formatINR(sm.inTransit.paise), `${sm.inTransit.orders} order${sm.inTransit.orders === 1 ? "" : "s"} on the way (not delivered yet)`, dl("in_transit"))}
-      {tile(<Banknote size={18} />, "i-orange", "Delivered COD — to be paid", formatINR(sm.delivered.paise), <>{sm.delivered.orders} delivered order{sm.delivered.orders === 1 ? "" : "s"} · {formatINR(sm.courierPaid.paise + sm.processing.paise)} received from the courier, {formatINR(sm.awaitingCourier.paise)} waiting for the courier</>, dl("delivered"))}
-      {tile(<CalendarClock size={18} />, "i-green", nextLabel ? `Next remittance · ${nextLabel}` : "Next remittance", formatINR(sm.next?.netPaise ?? 0), sm.next ? `${sm.next.orders} order${sm.next.orders === 1 ? "" : "s"} · after any deductions` : "Paid every Tuesday & Friday once the courier pays", dl("next"))}
-      {tile(<CheckCircle2 size={18} />, "i-purple", "Total remittance paid", formatINR(sm.paid.paise), `${sm.paid.payouts} payout${sm.paid.payouts === 1 ? "" : "s"} to your bank`, dl("paid"))}
-    </div>
+    <>
+      <ol className="cj cj-4 mb12" aria-label="Your COD, step by step">
+        {steps.map((st) => (
+          <li key={st.n} className={`cj-step cj-${st.state}`}>
+            <span className="cj-n">{st.n}</span><b className="cj-t">{st.title}</b><span className="cj-v">{formatINR(st.paise)}</span>
+            <span className="cj-o">{st.orders} {st.n === "4" ? "payout" : "order"}{st.orders === 1 ? "" : "s"}</span><small className="cj-note">{st.note}</small>
+            <a className="cr-dl" href={st.href}><Dl size={12} /> Excel</a>
+          </li>
+        ))}
+      </ol>
+      <p className="small muted mb12">Total COD still to come: <b>{formatINR(sm.inTransit.paise + sm.delivered.paise)}</b> ({sm.inTransit.orders + sm.delivered.orders} orders) · <a className="link-navy" href={dl("all")}>All COD orders (Excel)</a></p>
+    </>
   );
 }
 
@@ -199,9 +208,9 @@ async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
   const owed = Math.max(0, -(w?.bal ?? 0));
   return (
     <>
-      <div className={`card mb12 ${bank ? "" : "bl-orange"}`} style={{ padding: "10px 14px" }}>
+      <div className={`card mb12 ${bank ? "" : "cj-nobank"}`} style={{ padding: "10px 14px" }}>
         {bank ? <span className="small">COD is paid to <b>{bank.holderName}</b> · ••••{bank.last4} · {bank.ifsc} <Link className="link-navy small" href="/portal/settings/cod-bank/" style={{ marginLeft: 8 }}>Change</Link></span>
-          : <span className="small"><b>Add your bank account</b> to receive COD payouts. <Link className="link-navy small" href="/portal/settings/cod-bank/">Add bank account</Link></span>}
+          : <span className="small"><b>Your COD cannot be paid: no bank account added.</b> Add your bank account to receive COD payouts. <Link className="link-navy small" href="/portal/settings/cod-bank/">Add bank account</Link></span>}
       </div>
       {owed > 0 && (
         <div className="card mb12 bl-orange" style={{ padding: "10px 14px" }}>

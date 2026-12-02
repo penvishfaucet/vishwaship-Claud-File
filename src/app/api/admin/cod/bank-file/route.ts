@@ -27,9 +27,12 @@ export async function GET(req: Request) {
     await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_bank_file", details: { count: f.count, totalPaise: f.totalPaise, run, format: "csv" } });
     return new Response(f.csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="vishwaship-cod-neft-${day}.csv"`, "cache-control": "no-store" } });
   }
+  // always an Excel: the NEFT sheet (customers with a bank account) and, when any, who cannot be paid yet and why
   const f = await bankFileRows(ids);
-  if (!f.count) return apiError(404, "not_found", "No scheduled payouts with a bank account to pay");
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_bank_file", details: { count: f.count, totalPaise: f.totalPaise, run, format: "xlsx" } });
-  const buf = await xlsxBook([{ name: "NEFT", headers: BANK_FILE_HEADERS, rows: [...f.rows, ["Total", "", "", "", (f.totalPaise / 100).toFixed(2), `${f.count} payouts`, "", "", ""]], text: [1, 2, 6, 8], widths: [28, 22, 14, 18, 14, 26, 30, 28, 22] }]);
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_bank_file", details: { count: f.count, totalPaise: f.totalPaise, missing: f.missing.length, run, format: "xlsx" } });
+  const neft = f.count ? [...f.rows, ["Total", "", "", "", (f.totalPaise / 100).toFixed(2), `${f.count} payouts`, "", "", ""]] : [["Nothing to transfer: no payout with a bank account is waiting", "", "", "", "", "", "", "", ""]];
+  const sheets = [{ name: "NEFT", headers: BANK_FILE_HEADERS, rows: neft, text: [1, 2, 6, 8], widths: [28, 22, 14, 18, 14, 26, 30, 28, 22] }];
+  if (f.missing.length) sheets.push({ name: "Cannot pay - no bank", headers: ["Customer", "Amount waiting", "Payout ID", "What to do"], rows: f.missing, text: [2], widths: [30, 16, 30, 90] });
+  const buf = await xlsxBook(sheets);
   return new Response(buf, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="vishwaship-cod-neft-${day}.xlsx"`, "cache-control": "no-store" } });
 }

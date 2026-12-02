@@ -113,8 +113,8 @@ export async function POST(req: Request) {
     }
     case "remittance_paid": {
       const [u] = await markPayoutsPaid([{ id: b.id, reference: b.reference }]);
-      if (!u) return apiError(409, "conflict", "Only a scheduled remittance can be marked paid");
-      return done("Marked paid", { id: b.id, reference: b.reference }, u.orgId);
+      if (!u) return apiError(409, "conflict", "Not marked paid: the payout is not waiting for transfer, or the customer has no COD bank account");
+      return done(`Paid to customer · UTR ${b.reference} · the remittance statement email is on its way`, { id: b.id, reference: b.reference }, u.orgId);
     }
     case "remittance_cancel": {
       const r = await cancelPayout(b.id);

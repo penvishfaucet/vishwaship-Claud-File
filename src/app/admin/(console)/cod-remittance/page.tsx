@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, sql, gt, inArray } from "drizzle-orm";
-import { Banknote, CalendarClock, CheckCircle2, Download, Hourglass, Truck } from "lucide-react";
+import { CheckCircle2, Download } from "lucide-react";
 import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { CodPayTable, type PayRow } from "@/components/admin/CodPayTable";
 import { CodReceiptImport } from "@/components/admin/CodReceiptImport";
@@ -78,21 +78,53 @@ export default async function AdminCodRemittance() {
   const x = (which: string, orgId?: string) => `/api/admin/cod/export?which=${which}${orgId ? `&orgId=${orgId}` : ""}`;
   const payNow = payRows.reduce((t, r) => t + r.netPaise, 0);
 
-  const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub: string, href?: string) => (
-    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b><small>{sub}</small>{href && <a className="cr-dl" href={href}><Download size={12} /> Excel</a>}</div></div>
-  );
+  // problems that stop or delay a payout — each one with what to do (owner: "a skipped step must show an error")
+  const lateDays = 15;
+  const late = (sum.lines as CodLine[]).filter((l) => l.bucket === "awaiting_courier" && l.deliveredAt && Date.now() - l.deliveredAt.getTime() > lateDays * 86400_000);
+  const noBankAll = [...payRows.filter((r) => !r.bank).map((r) => ({ orgId: r.orgId, name: r.client, paise: r.netPaise, orders: r.orders })), ...noBank.map((p) => ({ orgId: p.orgId, name: p.name, paise: p.netPaise, orders: p.shipments.length }))]
+    .filter((v, i, a) => a.findIndex((y) => y.orgId === v.orgId) === i);
+  const syncBad = !!smz.last && !smz.last.ok;
+  const mailBad = Number(mailFail?.n ?? 0);
+  const bankForm = (orgId: string) => <details><summary className="link-navy small" style={{ cursor: "pointer" }}>Add bank account</summary><AdminOpForm op="payout_account_set" submit="Save bank account" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: orgId }, { name: "holderName", label: "Account holder name" }, { name: "accountNumber", label: "Account number" }, { name: "ifsc", label: "IFSC" }, { name: "bankName", label: "Bank name" }]} /></details>;
+  type Step = { key: string; title: string; paise: number; orders: number; note: string; state: "ok" | "warn" | "bad" | "idle"; href?: string };
+  const steps: Step[] = [
+    { key: "1", title: "In transit", paise: sum.inTransit.paise, orders: sum.inTransit.orders, note: "COD in the market — not delivered yet", state: sum.inTransit.orders ? "ok" : "idle", href: x("in_transit") },
+    { key: "2", title: "Delivered", paise: sum.awaitingCourier.paise, orders: sum.awaitingCourier.orders, note: late.length ? `${late.length} waiting over ${lateDays} days for the courier` : "waiting for the courier to pay us", state: late.length ? "warn" : sum.awaitingCourier.orders ? "ok" : "idle", href: x("awaiting_courier") },
+    { key: "3", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : toCheck.length ? `${toCheck.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || toCheck.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
+    { key: "4", title: "Pay customers", paise: payNow, orders: payRows.reduce((t, r) => t + r.orders, 0), note: noBankAll.length ? `${noBankAll.length} customer(s) without a bank account` : payRows.length ? `${payRows.length} customer(s) — transfer and enter UTR` : "nothing to pay now", state: noBankAll.length ? "bad" : payRows.length ? "warn" : "idle" },
+    { key: "5", title: "Paid", paise: sum.paid.paise, orders: sum.lines.filter((l) => l.bucket === "paid").length, note: mailBad ? `${mailBad} statement email(s) failed` : `${sum.paid.payouts} payout(s) · statement emailed`, state: mailBad ? "bad" : sum.paid.payouts ? "ok" : "idle", href: x("paid") },
+  ];
+  const problems = noBankAll.length + (syncBad ? 1 : 0) + (toCheck.length ? 1 : 0) + (mailBad ? 1 : 0) + (late.length ? 1 : 0);
 
   return (
     <>
       <div className="page-h"><div><h1>COD Remittance</h1><p className="small muted" style={{ margin: "4px 0 0" }}>COD of all customers in one place. Payouts for the COD the couriers have paid are made automatically every morning (Tuesday &amp; Friday; Early COD on its day). You only download the NEFT file, transfer, and press <b>Pay to customer</b> with the UTR.</p></div></div>
 
-      <div className="cr-tiles cr-5 mb16" aria-label="COD overview">
-        {tile(<Truck size={18} />, "i-blue", "In-transit COD", formatINR(sum.inTransit.paise), `${sum.inTransit.orders} orders not delivered yet`, x("in_transit"))}
-        {tile(<Hourglass size={18} />, "i-orange", "Delivered — courier not paid yet", formatINR(sum.awaitingCourier.paise), `${sum.awaitingCourier.orders} orders`, x("awaiting_courier"))}
-        {tile(<Banknote size={18} />, "i-green", "Received from couriers", formatINR(sum.courierPaid.paise + sum.processing.paise), `${sum.courierPaid.orders + sum.processing.orders} orders to pay customers`, x("courier_paid"))}
-        {tile(<CalendarClock size={18} />, "i-purple", "Pay customers now", formatINR(payNow), `${payRows.length} customer${payRows.length === 1 ? "" : "s"} · after deductions`)}
-        {tile(<CheckCircle2 size={18} />, "i-navy", "Paid to customers", formatINR(sum.paid.paise), `${sum.paid.payouts} payouts`, x("paid"))}
-      </div>
+      <ol className="cj mb16" aria-label="COD journey">
+        {steps.map((st) => (
+          <li key={st.key} className={`cj-step cj-${st.state}`}>
+            <span className="cj-n">{st.state === "bad" ? "!" : st.key}</span>
+            <b className="cj-t">{st.title}</b>
+            <span className="cj-v">{formatINR(st.paise)}</span>
+            <span className="cj-o">{st.orders} order{st.orders === 1 ? "" : "s"}</span>
+            <small className="cj-note">{st.note}</small>
+            {st.href && <a className="cr-dl" href={st.href}><Download size={12} /> Excel</a>}
+          </li>
+        ))}
+      </ol>
+
+      {problems === 0 ? <p className="cj-allok mb16"><CheckCircle2 size={18} aria-hidden /> Everything is on track — no COD step is stuck.</p> : (
+        <section className="card mb16 cj-problems" aria-label="Problems to fix">
+          <h2 className="b" style={{ fontSize: 16, margin: "0 0 8px" }}>Fix these so every customer gets paid ({problems})</h2>
+          <ul>
+            {noBankAll.map((b) => <li key={b.orgId}><span><b>{b.name}</b> has no COD bank account — <b>{formatINR(b.paise)}</b> ({b.orders} orders) cannot be paid.</span>{bankForm(b.orgId)}</li>)}
+            {syncBad && <li><span><b>Shipmozo COD sync:</b> {smz.last!.message}</span><AdminOpForm op="cod_shipmozo_sync" submit="Try again" disabled={!remit} fields={[]} /></li>}
+            {toCheck.length > 0 && <li><span><b>{toCheck.length} AWB(s)</b>: the courier paid a different amount than the order&apos;s COD. They are not paid until you accept the amount.</span><a className="link-navy small" href="#check">Check</a></li>}
+            {late.length > 0 && <li><span><b>{late.length} delivered order(s)</b> ({formatINR(late.reduce((t, l) => t + l.codPaise, 0))}) waiting over {lateDays} days for the courier&apos;s COD — follow up with the courier.</span><a className="link-navy small" href={x("awaiting_courier")}>Excel</a></li>}
+            {mailBad > 0 && <li><span><b>{mailBad} remittance email(s)</b> failed. They retry automatically.</span><a className="link-navy small" href="/admin/settings/email/">Email logs</a></li>}
+          </ul>
+        </section>
+      )}
 
       <section className="card p0 mb16" id="pay">
         <div className="row between card-h" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -100,15 +132,6 @@ export default async function AdminCodRemittance() {
           {readyNotMade.length > 0 && <AdminOpForm op="cod_run" disabled={!remit} submit={`Add today's due COD · ${readyNotMade.length} customer${readyNotMade.length === 1 ? "" : "s"} · ${formatINR(readyNotMade.reduce((t, p) => t + p.netPaise, 0))}`} confirmText={`Make payouts now for ${readyNotMade.length} customer(s)? They are also made automatically at 10 AM.`} fields={[]} />}
         </div>
         <div style={{ padding: "0 16px 16px" }}><CodPayTable rows={payRows} canPay={remit} /></div>
-        {noBank.length > 0 && (
-          <div style={{ padding: "0 16px 16px" }}>
-            <p className="small t-debit b" style={{ margin: "0 0 6px" }}>Cannot pay — no bank account ({noBank.length}): their COD waits until a bank account is added.</p>
-            <div className="tbl-wrap"><table className="tbl"><tbody>{noBank.map((p) => (
-              <tr key={p.orgId}><td className="small b">{p.name}</td><td className="num">{p.shipments.length} orders</td><td className="num b">{formatINR(p.netPaise)}</td>
-                <td><details><summary className="tiny link-navy" style={{ cursor: "pointer" }}>Add bank account</summary><AdminOpForm op="payout_account_set" submit="Save bank" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: p.orgId }, { name: "holderName", label: "Account holder" }, { name: "accountNumber", label: "Account number" }, { name: "ifsc", label: "IFSC" }, { name: "bankName", label: "Bank" }]} /></details></td></tr>
-            ))}</tbody></table></div>
-          </div>
-        )}
       </section>
 
       <div className="split mb16" style={{ gap: 16, alignItems: "start" }}>

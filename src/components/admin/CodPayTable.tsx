@@ -50,6 +50,8 @@ export function CodPayTable({ rows, canPay }: { rows: PayRow[]; canPay: boolean 
   const payPicked = () => {
     const ref = batchRef.trim();
     if (!picked.length) { setMsg({ ok: false, text: "Tick the customers you have paid" }); return; }
+    const nb = picked.filter((r) => !r.bank);
+    if (nb.length) { setMsg({ ok: false, text: `${nb.map((r) => r.client).join(", ")}: no bank account — untick or add the bank account first` }); return; }
     if (ref.length < 6) { setMsg({ ok: false, text: "Type the bank batch reference / UTR" }); return; }
     if (!confirm(`Pay to customer: ${picked.length} customer(s), ${formatINR(pickedNet)} in total, batch ref ${ref}.\n\nOnly do this after the bank transfer is done. Mark them paid and email each customer?`)) return;
     void op({ op: "cod_paid_all", ids: picked.map((r) => r.id), reference: ref }, "batch");
@@ -112,8 +114,10 @@ export function CodPayTable({ rows, canPay }: { rows: PayRow[]; canPay: boolean 
             <td className="num b">{formatINR(p.netPaise)}</td>
             <td className="small">{p.bank ? <>{p.bank.holderName}<div className="tiny muted mono">••••{p.bank.last4} · {p.bank.ifsc}</div></> : <span className="t-debit tiny">No bank account</span>}</td>
             <td className="small" style={{ whiteSpace: "nowrap" }}><a className="link-navy" href={`/api/admin/cod/payouts/${p.id}/orders?format=xlsx`}><Download size={12} /> Excel</a> · <a className="link-navy" href={`/api/admin/cod/payouts/${p.id}/orders?format=pdf`}><FileText size={12} /> PDF</a></td>
-            <td><input className="input" style={{ minWidth: 150 }} placeholder="Bank UTR" value={utr[p.id] ?? ""} onChange={(e) => setUtr({ ...utr, [p.id]: e.target.value })} disabled={!canPay} aria-label={`UTR for ${p.client}`} /></td>
-            <td><button className="btn btn-sm btn-orange" disabled={!canPay || !!busy} onClick={() => payOne(p)}>{busy === p.id ? "Saving…" : "Pay to customer"}</button></td>
+            {p.bank ? <>
+              <td><input className="input" style={{ minWidth: 150 }} placeholder="Bank UTR" value={utr[p.id] ?? ""} onChange={(e) => setUtr({ ...utr, [p.id]: e.target.value })} disabled={!canPay} aria-label={`UTR for ${p.client}`} /></td>
+              <td><button className="btn btn-sm btn-orange" disabled={!canPay || !!busy} onClick={() => payOne(p)}>{busy === p.id ? "Saving…" : "Pay to customer"}</button></td>
+            </> : <td colSpan={2} className="small t-debit b">Add the bank account first (red box above)</td>}
           </tr>
         ))}</tbody>
       </table></div>

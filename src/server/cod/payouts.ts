@@ -249,18 +249,19 @@ export async function bankFileCsv(ids: string[]) {
 /** Bank NEFT bulk-transfer rows (account numbers in full) for scheduled payouts, with an empty UTR column to fill. */
 export async function bankFileRows(ids: string[]) {
   const db = await getDb();
-  if (!ids.length) return { rows: [] as string[][], count: 0, totalPaise: 0 };
+  if (!ids.length) return { rows: [] as string[][], count: 0, totalPaise: 0, missing: [] as string[][] };
   const list = await db.select({ r: schema.codRemittances, a: schema.orgPayoutAccounts, name: schema.orgs.businessName }).from(schema.codRemittances)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.codRemittances.orgId)).leftJoin(schema.orgPayoutAccounts, eq(schema.orgPayoutAccounts.orgId, schema.codRemittances.orgId))
     .where(and(inArray(schema.codRemittances.id, ids), eq(schema.codRemittances.status, "scheduled")));
-  const rows: string[][] = [];
+  const rows: string[][] = [], missing: string[][] = [];
   let total = 0;
   for (const { r, a, name } of list) {
-    if (!a || r.netPaise <= 0) continue;
+    if (r.netPaise <= 0) continue;
+    if (!a) { missing.push([name, (r.netPaise / 100).toFixed(2), r.id, "No COD bank account — add it in Admin → COD Remittance or the customer adds it in Settings → COD Bank Account"]); continue; }
     total += r.netPaise;
     rows.push([a.holderName, decrypt(a.accountEnc), a.ifsc, a.bankName ?? "", (r.netPaise / 100).toFixed(2), `Vishwaship COD ${r.id.replace(/^rem_?/, "").slice(-8).toUpperCase()}`, r.id, name, ""]);
   }
-  return { rows, count: rows.length, totalPaise: total };
+  return { rows, count: rows.length, totalPaise: total, missing };
 }
 export const BANK_FILE_HEADERS = ["Beneficiary Name", "Account Number", "IFSC", "Bank", "Amount", "Narration", "Payout ID", "Client", "UTR"];
 
@@ -268,7 +269,13 @@ export const BANK_FILE_HEADERS = ["Beneficiary Name", "Account Number", "IFSC", 
 export async function markPayoutsPaid(items: Array<{ id: string; reference: string }>) {
   const db = await getDb();
   const done: Array<typeof schema.codRemittances.$inferSelect> = [];
+  // a payout can only be marked paid when its customer has a COD bank account (the NEFT went somewhere)
+  const ids = items.map((i) => i.id);
+  const owners = ids.length ? await db.select({ id: schema.codRemittances.id, orgId: schema.codRemittances.orgId }).from(schema.codRemittances).where(inArray(schema.codRemittances.id, ids)) : [];
+  const banked = new Set(owners.length ? (await db.select({ orgId: schema.orgPayoutAccounts.orgId }).from(schema.orgPayoutAccounts).where(inArray(schema.orgPayoutAccounts.orgId, [...new Set(owners.map((o) => o.orgId))]))).map((b) => b.orgId) : []);
+  const ownerOf = new Map(owners.map((o) => [o.id, o.orgId]));
   for (const it of items) {
+    if (!banked.has(ownerOf.get(it.id) ?? "")) continue;
     const u = await db.update(schema.codRemittances).set({ status: "paid", reference: it.reference, paidAt: new Date() })
       .where(and(eq(schema.codRemittances.id, it.id), eq(schema.codRemittances.status, "scheduled"))).returning();
     if (u.length) {
