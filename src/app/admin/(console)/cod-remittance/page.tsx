@@ -82,6 +82,8 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
   const payNow = payRows.reduce((t, r) => t + r.netPaise, 0);
 
   // problems that stop or delay a payout — each one with what to do (owner: "a skipped step must show an error")
+  // only a COD order of ours where the courier paid a different amount blocks a payout; AWBs not ours just sit in the list
+  const mismatch = toCheck.filter(({ r }) => r.status === "short" || r.status === "excess");
   const lateDays = 15;
   const late = (sum.lines as CodLine[]).filter((l) => l.bucket === "awaiting_courier" && l.deliveredAt && Date.now() - l.deliveredAt.getTime() > lateDays * 86400_000);
   const noBankAll = [...payRows.filter((r) => !r.bank).map((r) => ({ orgId: r.orgId, name: r.client, paise: r.netPaise, orders: r.orders })), ...noBank.map((p) => ({ orgId: p.orgId, name: p.name, paise: p.netPaise, orders: p.shipments.length }))]
@@ -93,11 +95,11 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
   const steps: Step[] = [
     { key: "1", stage: "in_transit", title: "In transit", paise: sum.inTransit.paise, orders: sum.inTransit.orders, note: "COD in the market — not delivered yet", state: sum.inTransit.orders ? "ok" : "idle", href: x("in_transit") },
     { key: "2", stage: "awaiting_courier", title: "Delivered", paise: sum.awaitingCourier.paise, orders: sum.awaitingCourier.orders, note: late.length ? `${late.length} waiting over ${lateDays} days for the courier` : "waiting for the courier to pay us", state: late.length ? "warn" : sum.awaitingCourier.orders ? "ok" : "idle", href: x("awaiting_courier") },
-    { key: "3", stage: "courier_paid", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : toCheck.length ? `${toCheck.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || toCheck.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
+    { key: "3", stage: "courier_paid", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : mismatch.length ? `${mismatch.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || mismatch.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
     { key: "4", stage: "processing", title: "Pay customers", paise: payNow, orders: payRows.reduce((t, r) => t + r.orders, 0), note: noBankAll.length ? `${noBankAll.length} customer(s) without a bank account` : payRows.length ? `${payRows.length} customer(s) — transfer and enter UTR` : "nothing to pay now", state: noBankAll.length ? "bad" : payRows.length ? "warn" : "idle" },
     { key: "5", stage: "paid", title: "Paid", paise: sum.paid.paise, orders: sum.lines.filter((l) => l.bucket === "paid").length, note: mailBad ? `${mailBad} statement email(s) failed` : `${sum.paid.payouts} payout(s) · statement emailed`, state: mailBad ? "bad" : sum.paid.payouts ? "ok" : "idle", href: x("paid") },
   ];
-  const problems = noBankAll.length + (syncBad ? 1 : 0) + (toCheck.length ? 1 : 0) + (mailBad ? 1 : 0) + (late.length ? 1 : 0);
+  const problems = noBankAll.length + (syncBad ? 1 : 0) + (mismatch.length ? 1 : 0) + (mailBad ? 1 : 0) + (late.length ? 1 : 0);
 
   return (
     <>
@@ -136,7 +138,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
           <ul>
             {noBankAll.map((b) => <li key={b.orgId}><span><b>{b.name}</b> has no COD bank account — <b>{formatINR(b.paise)}</b> ({b.orders} orders) cannot be paid.</span>{bankForm(b.orgId)}</li>)}
             {syncBad && <li><span><b>Shipmozo COD sync:</b> {smz.last!.message}</span><AdminOpForm op="cod_shipmozo_sync" submit="Try again" disabled={!remit} fields={[]} /></li>}
-            {toCheck.length > 0 && <li><span><b>{toCheck.length} AWB(s)</b>: the courier paid a different amount than the order&apos;s COD. They are not paid until you accept the amount.</span><a className="link-navy small" href="#check">Check</a></li>}
+            {mismatch.length > 0 && <li><span><b>{mismatch.length} AWB(s)</b>: the courier paid a different amount than the order&apos;s COD. They are not paid until you accept the amount.</span><a className="link-navy small" href="#check">Check</a></li>}
             {late.length > 0 && <li><span><b>{late.length} delivered order(s)</b> ({formatINR(late.reduce((t, l) => t + l.codPaise, 0))}) waiting over {lateDays} days for the courier&apos;s COD — follow up with the courier.</span><a className="link-navy small" href={x("awaiting_courier")}>Excel</a></li>}
             {mailBad > 0 && <li><span><b>{mailBad} remittance email(s)</b> failed. They retry automatically.</span><a className="link-navy small" href="/admin/settings/email/">Email logs</a></li>}
           </ul>
@@ -170,7 +172,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
             </div>
             {Number(mailFail?.n ?? 0) > 0 && <p className="small t-debit b" style={{ margin: "0 0 6px" }}>{mailFail!.n} remittance email(s) failed — they retry automatically; see Settings → Email &amp; Sign-in → Email Logs.</p>}
             {imports.length > 0 && <p className="tiny muted" style={{ margin: 0 }}>Last received: {imports.slice(0, 4).map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
-            {toCheck.length > 0 && <p className="small t-debit b" style={{ margin: "6px 0 0" }}><a href="#check">{toCheck.length} AWB{toCheck.length === 1 ? "" : "s"} where the courier paid a different amount — check</a></p>}
+            {mismatch.length > 0 && <p className="small t-debit b" style={{ margin: "6px 0 0" }}><a href="#check">{mismatch.length} AWB{mismatch.length === 1 ? "" : "s"} where the courier paid a different amount — check</a></p>}
           </div>
         </section>
       </div>
@@ -187,7 +189,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
         )}
       </section>
 
-      <details className="card mb16 bill-recharge" id="check" open={toCheck.length > 0}>
+      <details className="card mb16 bill-recharge" id="check" open={mismatch.length > 0}>
         <summary>Courier COD — upload a file and check differences{toCheck.length ? ` (${toCheck.length} to check)` : ""}</summary>
         <div style={{ padding: "0 14px 14px" }}>
           <CodReceiptImport />
