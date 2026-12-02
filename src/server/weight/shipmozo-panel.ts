@@ -170,3 +170,14 @@ export async function syncShipmozoPanel(opts: { commit: boolean; days?: number; 
   await saveSetting({ last: res });
   return res;
 }
+
+/** A logged-in Shipmozo panel session for other readers (COD remittance). Never returns the password. */
+export async function panelSession(f: typeof fetch = fetch): Promise<{ token: string } | { error: string }> {
+  const s = await settingRow();
+  if (!s.enc) return { error: "Shipmozo panel login not saved (Admin → Weight Disputes → Shipmozo panel)" };
+  try {
+    const lg = await login(decryptJson<PanelLogin>(s.enc), f);
+    return "error" in lg ? { error: lg.error ?? "Shipmozo login failed" } : { token: lg.token };
+  } catch (e) { return { error: (e as Error).message.slice(0, 200) }; }
+}
+export const PANEL_BASE = BASE;

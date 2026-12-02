@@ -31,6 +31,7 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("remittance_paid"), id: z.string().min(3), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("remittance_cancel"), id: z.string().min(3) }),
   z.object({ op: z.literal("cod_run"), orgId: z.string().min(3).optional() }),
+  z.object({ op: z.literal("cod_shipmozo_sync"), commit: bool.optional() }),
   z.object({ op: z.literal("cod_paid_all"), ids: z.union([z.array(z.string().min(3)).max(20_000), z.string().transform((v) => v.split(",").map((x) => x.trim()).filter(Boolean))]), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("cod_receipt_accept"), id: z.string().min(3) }),
   z.object({ op: z.literal("payout_account_set"), orgId: z.string().min(3), holderName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().min(9).max(24), ifsc: z.string().trim().min(11).max(11), bankName: z.string().trim().max(80).optional() }),
@@ -40,7 +41,7 @@ const Ops = z.discriminatedUnion("op", [
 ]);
 const PERM: Record<string, Permission> = {
   courier_availability: "pricing.write", price_list_zones: "pricing.write", early_cod_terms: "finance.adjust", company_billing: "finance.adjust",
-  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
+  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
 };
 
 /** Admin commercial & operations settings. Every op checks its own permission and is audited. */
@@ -125,6 +126,12 @@ export async function POST(req: Request) {
       if (!r.made.length) return apiError(409, "conflict", r.skipped.length ? `Nothing paid: ${r.skipped.map((x) => `${x.name} (${x.reason})`).join("; ")}` : "No client has COD ready to pay (waiting for the courier's COD)");
       const total = r.made.reduce((t, x) => t + x.netPaise, 0);
       return done(`${r.made.length} payout${r.made.length === 1 ? "" : "s"} created · ₹${(total / 100).toFixed(2)} to transfer${r.skipped.length ? ` · skipped: ${r.skipped.map((x) => `${x.name} (${x.reason})`).join("; ")}` : ""}. Download the bank file next.`, { runId: r.runId, made: r.made, skipped: r.skipped });
+    }
+    case "cod_shipmozo_sync": {
+      const { syncShipmozoCod } = await import("@/server/cod/shipmozo-cod");
+      const r = await syncShipmozoCod({ commit: b.commit !== false });
+      if (!r.ok) return apiError(502, "provider_error", r.message);
+      return done(r.message, { matched: r.matched ?? 0, flagged: r.flagged ?? 0, reports: r.reportsRead ?? 0 });
     }
     case "cod_paid_all": {
       const ids = Array.isArray(b.ids) ? b.ids : [];

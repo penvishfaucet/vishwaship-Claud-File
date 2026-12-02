@@ -293,6 +293,9 @@ export async function scheduleSweeps() {
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
+  // Shipmozo COD paid to Vishwaship, from the Shipmozo panel (remittances → orders report → AWB), every 2 hours
+  try { await enqueue("cod.shipmozo_sync", {}, { dedupeKey: `cod.shipmozo_sync:${Math.floor((minute + 30) / 120)}` }); }
+  catch (e) { console.error("[shipmozo cod]", (e as Error).message); }
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
@@ -325,8 +328,12 @@ registerHandler("weight.delhivery_reconcile", async (): Promise<JobResult> => {
 
 /** cod.autorun — the day's due COD payouts (see cod/payouts.ts codAutoRun). */
 registerHandler("cod.autorun", async (): Promise<JobResult> => {
-  try { const { codAutoRun } = await import("@/server/cod/payouts"); await codAutoRun(); return { done: true }; }
-  catch (e) { return { retryInSec: 1800, error: (e as Error).message }; }
+  try {
+    const { codAutoRun } = await import("@/server/cod/payouts");
+    const r = await codAutoRun();
+    if (r.skipped.length) await codAlert("cod_payout", `COD payouts skipped for ${r.skipped.length} customer(s): ${r.skipped.slice(0, 3).map((x) => `${x.name} (${x.reason})`).join(", ")}`);
+    return { done: true };
+  } catch (e) { await codAlert("cod_payout", `Daily COD payout run failed: ${(e as Error).message}`); return { retryInSec: 1800, error: (e as Error).message }; }
 });
 
 /** report.export — build a CSV/XLSX for Tools → Report Download (same filters and tenant scope as on screen). */
@@ -452,6 +459,28 @@ registerHandler("cod.remit_email", async (p): Promise<JobResult> => {
   try {
     const { sendRemittanceEmail } = await import("@/server/cod/remit-email");
     const r = await sendRemittanceEmail(id);
-    return r.status === "failed" ? { retryInSec: 900, error: r.error } : { done: true };
+    if (r.status === "failed") { await codAlert("cod_email", `COD remittance email failed: ${r.error ?? ""}`); return { retryInSec: 900, error: r.error }; }
+    return { done: true };
   } catch (e) { return { retryInSec: 900, error: (e as Error).message }; }
+});
+
+/** Staff alert (once a day per kind) when a COD automation step fails, so nothing is silently skipped. */
+async function codAlert(kind: string, title: string) {
+  try {
+    const { newId } = await import("@/server/util/ids");
+    const db = await getDb();
+    const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const [x] = await db.select({ id: schema.staffAlerts.id }).from(schema.staffAlerts).where(eq(schema.staffAlerts.title, `${title} (${day})`)).limit(1);
+    if (!x) await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind, href: "/admin/cod-remittance/", perm: "finance.read", title: `${title} (${day})`.slice(0, 200) });
+  } catch (e) { console.error("[cod alert]", (e as Error).message); }
+}
+
+/** cod.shipmozo_sync — Shipmozo COD remittances read from the Shipmozo panel (cod/shipmozo-cod.ts). */
+registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => {
+  try {
+    const { syncShipmozoCod } = await import("@/server/cod/shipmozo-cod");
+    const r = await syncShipmozoCod();
+    if (!r.ok && !/login not saved/i.test(r.message)) await codAlert("cod_sync", `Shipmozo COD sync failed: ${r.message}`);
+    return { done: true };
+  } catch (e) { await codAlert("cod_sync", `Shipmozo COD sync failed: ${(e as Error).message}`); return { done: true }; }
 });

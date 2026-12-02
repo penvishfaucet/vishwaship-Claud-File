@@ -12,6 +12,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { earlyCodTerms } from "@/server/early-cod";
+import { shipmozoCodStatus } from "@/server/cod/shipmozo-cod";
 
 const d = (x: Date | null) => x?.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) ?? "—";
 const dayLabel = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -62,6 +63,8 @@ export default async function AdminCodRemittance() {
   const toCheck = await db.select({ r: schema.codReceipts, name: schema.orgs.businessName }).from(schema.codReceipts).leftJoin(schema.orgs, eq(schema.orgs.id, schema.codReceipts.orgId))
     .where(inArray(schema.codReceipts.status, ["short", "excess", "unknown_awb", "not_cod"])).orderBy(desc(schema.codReceipts.createdAt)).limit(100);
   const imports = await db.select().from(schema.codReceiptImports).orderBy(desc(schema.codReceiptImports.createdAt)).limit(8);
+  const smz = await shipmozoCodStatus();
+  const [mailFail] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.emailLogs).where(and(eq(schema.emailLogs.event, "cod_remittance_paid"), eq(schema.emailLogs.status, "failed")));
   const history = await db.select({ r: P, name: schema.orgs.businessName }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId)).where(inArray(P.status, ["paid", "cancelled"])).orderBy(desc(P.createdAt)).limit(200);
   const pending = await db.select({ orgId: schema.shipments.orgId, name: schema.orgs.businessName, n: sql<number>`count(*)::int`, cod: sql<number>`coalesce(sum(${schema.orders.codAmountPaise}),0)::bigint` })
     .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
@@ -120,7 +123,12 @@ export default async function AdminCodRemittance() {
         <section className="card p0">
           <h2 className="b small card-h" style={{ margin: 0 }}>Courier COD received</h2>
           <div style={{ padding: "0 16px 12px" }}>
-            <p className="small" style={{ margin: "0 0 6px" }}>Delhivery COD remittance e-mails are read automatically. For other couriers upload their COD remittance file below.</p>
+            <p className="small" style={{ margin: "0 0 6px" }}><b>Delhivery:</b> COD remittance e-mails are read automatically. <b>Shipmozo:</b> read from the Shipmozo panel every 2 hours (uses the panel login saved in Weight Disputes).</p>
+            <div className={`note small mb12 ${smz.last && !smz.last.ok ? "bl-orange" : ""}`} style={{ padding: "8px 10px" }}>
+              <b>Shipmozo COD sync:</b> {smz.last ? <>{smz.last.ok ? "OK" : "Problem"} · {d(new Date(smz.last.at))} {new Date(smz.last.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {smz.last.message}{smz.last.shipmozoPaidPaise != null && <div className="tiny muted">Shipmozo says it paid {formatINR(smz.last.shipmozoPaidPaise)} (last 60 days) · matched to AWBs here: {formatINR(smz.last.matchedPaise ?? 0)} (report files arrive a little after each remittance)</div>}</> : "not run yet"}
+              <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><AdminOpForm op="cod_shipmozo_sync" submit="Sync Shipmozo COD now" disabled={!remit} fields={[]} /><AdminOpForm op="cod_shipmozo_sync" submit="Test (read only)" disabled={!remit} fields={[]} extra={{ commit: false }} /></div>
+            </div>
+            {Number(mailFail?.n ?? 0) > 0 && <p className="small t-debit b" style={{ margin: "0 0 6px" }}>{mailFail!.n} remittance email(s) failed — they retry automatically; see Settings → Email &amp; Sign-in → Email Logs.</p>}
             {imports.length > 0 && <p className="tiny muted" style={{ margin: 0 }}>Last received: {imports.slice(0, 4).map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
             {toCheck.length > 0 && <p className="small t-debit b" style={{ margin: "6px 0 0" }}><a href="#check">{toCheck.length} AWB{toCheck.length === 1 ? "" : "s"} where the courier paid a different amount — check</a></p>}
           </div>
