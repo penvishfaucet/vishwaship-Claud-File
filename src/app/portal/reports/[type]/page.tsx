@@ -3,7 +3,7 @@ import { getDb, schema } from "@/server/db/client";
 import { QueueExport } from "@/components/portal/QueueExport";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FileDown } from "lucide-react";
 import { CARRIERS } from "@/lib/site";
 import { requireFeature } from "@/server/features";
 import { portalContext } from "@/server/portal/context";
@@ -35,11 +35,15 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const exportQs = qs({ page: undefined });
   return (
     <>
-      <div className="page-h">
-        <div><Link className="small link-navy" href="/portal/reports/">← Reports</Link><h1>{REPORTS[key].title}</h1><p className="small muted" style={{ margin: "4px 0 0" }}>{REPORTS[key].desc}</p></div>
+      {/* owner 2026-12-02: like the courier panel — report tabs, filters, then one row per status with its own Export */}
+      <nav className="bill-tabs" aria-label="Reports">
+        {(Object.keys(REPORTS) as ReportKey[]).map((k) => <Link key={k} href={`/portal/reports/${k}/`} className={k === key ? "on" : ""} aria-current={k === key ? "page" : undefined}><FileDown size={16} aria-hidden /> {REPORTS[k].title}</Link>)}
+      </nav>
+      <div className="bill-sub">
+        <p className="small muted" style={{ margin: 0 }}>{REPORTS[key].desc}</p>
         <div className="actions">
-          <a className="btn btn-outline" href={`/api/portal/reports/${key}/?${exportQs}&format=csv`}><Download size={16} /> CSV</a>
-          <a className="btn btn-orange" href={`/api/portal/reports/${key}/?${exportQs}&format=xlsx`}><Download size={16} /> Excel</a>
+          <a className="btn btn-sm btn-outline" href={`/api/portal/reports/${key}/?${exportQs}&format=csv`}><Download size={15} /> CSV</a>
+          <a className="btn btn-sm btn-orange" href={`/api/portal/reports/${key}/?${exportQs}&format=xlsx`}><Download size={15} /> Export All (Excel)</a>
           <QueueExport reportKey={key} filters={Object.fromEntries(Object.entries(sp).filter(([k, v]) => v && k !== "page")) as Record<string, string>} />
         </div>
       </div>
@@ -64,10 +68,23 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <button className="btn btn-navy">Apply</button>
         <Link className="btn btn-outline" href={`/portal/reports/${key}/`}>Reset</Link>
       </form>
-      <nav className="pills mb12" aria-label="Status">
-        <Link className={!sp.status ? "pill on" : "pill"} href={`?${qs({ status: undefined, page: undefined })}`}>All</Link>
-        {r.counts.map((c) => <Link key={c.key} className={sp.status === c.key ? "pill on" : "pill"} href={`?${qs({ status: c.key, page: undefined })}`}>{c.label} {c.count}</Link>)}
-      </nav>
+      {r.counts.length > 0 && (
+        <section className="card p0 mb12" aria-label="By status">
+          <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>Status</th><th className="num">Total</th><th className="num">Export</th></tr></thead>
+            <tbody>
+              <tr className={!sp.status ? "row-on" : ""}><td><Link className="b link-navy" href={`?${qs({ status: undefined, page: undefined })}`}>All</Link></td><td className="num b">{r.counts.reduce((t, c) => t + c.count, 0)}</td><td className="num"><a className="btn btn-sm btn-soft" href={`/api/portal/reports/${key}/?${qs({ page: undefined, status: undefined })}&format=xlsx`}><Download size={13} /> Export</a></td></tr>
+              {r.counts.map((c) => (
+                <tr key={c.key} className={sp.status === c.key ? "row-on" : ""}>
+                  <td><Link className="link-navy" href={`?${qs({ status: c.key, page: undefined })}`}>{c.label}</Link></td>
+                  <td className="num">{c.count}</td>
+                  <td className="num">{c.count > 0 ? <a className="btn btn-sm btn-soft" href={`/api/portal/reports/${key}/?${qs({ page: undefined, status: c.key })}&format=xlsx`}><Download size={13} /> Export</a> : <span className="tiny muted">—</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
       <p className="small muted">{r.total} record{r.total === 1 ? "" : "s"} · {r.from.toLocaleDateString("en-IN")} – {r.to.toLocaleDateString("en-IN")}</p>
       {r.total === 0 ? <div className="card empty"><p className="muted">No records for these filters.</p></div> : (
         <div className="card p0 tbl-wrap">

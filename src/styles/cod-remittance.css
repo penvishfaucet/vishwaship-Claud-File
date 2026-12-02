@@ -53,3 +53,6 @@ html body .shell .content{max-width:none}
 html body .shell a[href^="/admin/customers/org_"]:not(.btn):not(nav a):not([role="tab"]){color:#111827!important;font-weight:600;text-decoration:none}
 html body .shell a[href^="/admin/customers/org_"]:not(.btn):not(nav a):hover{text-decoration:underline}
 html body .shell .ov-table td.cust a{color:#111827!important}
+
+/* Reports: the status row being shown */
+.tbl tr.row-on td{background:#fff4ec}
