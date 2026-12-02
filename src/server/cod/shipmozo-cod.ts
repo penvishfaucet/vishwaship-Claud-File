@@ -149,9 +149,17 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
           let url = r.file;
           if (!url && r.fileName) {
             const d = await get("report/download", s.token, { file_name: r.fileName, type: r.type ?? "COD_REMITTANCE" }, f);
-            url = str(deepPick(d, /^(url|file_url|link|download_?url)$/i)) || null;
+            const raw = deepPick(d, /^(url|file_url|link|download_?url|file|path|file_path)$/i) ?? (typeof d.data === "string" ? d.data : undefined);
+            url = str(raw) || null;
+            if (url && url.startsWith("//")) url = `https:${url}`;
+            if (url && url.startsWith("http://")) url = `https://${url.slice(7)}`;
+            if (!url || !/^https:\/\//.test(url)) {
+              // what came back (keys and short values, query strings cut) so the reader can be fixed
+              const shape = (o: unknown): string => (o && typeof o === "object" ? `{${Object.entries(o as Record<string, unknown>).slice(0, 8).map(([k, v]) => `${k}:${v && typeof v === "object" ? shape(v) : typeof v === "string" ? `"${v.replace(/[?#].*$/, "").slice(0, 40)}"` : String(v)}`).join(",")}}` : String(o));
+              errors.push(`${r.id}: Shipmozo gave no download link for ${r.fileName ?? "the report"} — reply ${shape(d).slice(0, 300)}`); continue;
+            }
           }
-          if (!url || !/^https:\/\//.test(url)) { errors.push(`${r.id}: Shipmozo gave no download link for ${r.fileName ?? "the report"}`); continue; }
+          if (!url) { errors.push(`${r.id}: no file for this report`); continue; }
           const grid = await (opts.fileReader ?? readFile)(url);
           const parsed = codRowsFromGrid(grid);
           if (parsed.error) { errors.push(`${r.id}: ${parsed.error} (columns: ${(grid.find((row) => row.filter(Boolean).length > 2) ?? []).slice(0, 15).join(", ")})`); continue; }
