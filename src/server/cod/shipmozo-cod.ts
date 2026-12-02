@@ -145,10 +145,10 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
       const errors: string[] = [];
       for (const r of fresh) {
         try {
-          // the panel's Download button: GET report/download?file_name=&type= → { data: { url } }
+          // the panel's Download button: GET report/download?file_name=&type=REPORT_EXPORT → { data: { url } } (an S3 link)
           let url = r.file;
           if (!url && r.fileName) {
-            const d = await get("report/download", s.token, { file_name: r.fileName, type: r.type ?? "COD_REMITTANCE" }, f);
+            const d = await get("report/download", s.token, { file_name: r.fileName, type: "REPORT_EXPORT" }, f);
             const raw = deepPick(d, /^(url|file_url|link|download_?url|file|path|file_path)$/i) ?? (typeof d.data === "string" ? d.data : undefined);
             url = str(raw) || null;
             if (url && url.startsWith("//")) url = `https:${url}`;
