@@ -109,8 +109,9 @@ If you believe the courier weight is wrong, raise a dispute with photos of the p
       const [o] = await db.select({ orderNumber: schema.orders.orderNumber }).from(schema.orders).where(eq(schema.orders.id, sh.orderId));
       const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, sh.orgId));
       const { sendEmail } = await import("@/server/email/service");
+      const { shipmentDetailVars } = await import("@/server/email/shipment-details");
       await sendEmail({ event: "weight_discrepancy", to, toKind: "client", orgId: sh.orgId, shipmentId: sh.id, dedupeKey: `weight_discrepancy:${id}`,
-        vars: { customer_name: org?.name ?? "", order_id: o?.orderNumber ?? "", awb_number: sh.awb ?? "", courier_name: sh.carrierName, booked_weight: kgs(sh.chargeableWeightGrams), courier_weight: kgs(grams),
+        vars: { ...(await shipmentDetailVars(sh.id)), customer_name: org?.name ?? "", order_id: o?.orderNumber ?? "", awb_number: sh.awb ?? "", courier_name: sh.carrierName, booked_weight: kgs(sh.chargeableWeightGrams), courier_weight: kgs(grams),
           charge_details: [receiverLine, walletLine].filter(Boolean).join("\n\n"), dispute_by: due, tracking_link: `${APP_URL()}/portal/tools/weight-discrepancy/?id=${id}` } });
     }
   } catch (e) { console.error("[weight email]", (e as Error).message); }

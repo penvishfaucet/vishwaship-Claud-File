@@ -70,8 +70,12 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 /** Branded email: dark-blue header with the white-lettered Vishwaship logo (readable in light and dark mail apps), the message, an optional button. Placeholder values are HTML-escaped. */
 export function renderEmail(event: EmailEventKey, tpl: { subject: string; body: string }, vars: Record<string, string>) {
   const d = eventDef(event)!;
-  const subject = fillPlaceholders(tpl.subject, vars).replace(/[\r\n]+/g, " ").slice(0, 200);
-  const text = fillPlaceholders(tpl.body, vars);
+  // shipment emails: "· Buyer (City, State)" on the subject and a details table under the message (shipment-details.ts)
+  const subj0 = fillPlaceholders(tpl.subject, vars);
+  const suffix = vars.subject_suffix && !subj0.includes(vars.subject_suffix.trim()) ? vars.subject_suffix : "";
+  const subject = (subj0 + suffix).replace(/[\r\n]+/g, " ").slice(0, 200);
+  const details = (vars.details_block ?? "").split("\n").map((l) => { const i = l.indexOf(": "); return i > 0 ? [l.slice(0, i), l.slice(i + 2)] : null; }).filter((x): x is string[] => !!x && !!x[1]);
+  const text = fillPlaceholders(tpl.body, vars) + (details.length ? `\n\nShipment details\n${details.map(([k, v]) => `${k}: ${v}`).join("\n")}` : "");
   const safe: Record<string, string> = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, esc(v)]));
   const htmlBody = fillPlaceholders(esc(tpl.body).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, "{{$1}}"), safe)
     .split(/\n{2,}/).map((p) => {
@@ -79,11 +83,12 @@ export function renderEmail(event: EmailEventKey, tpl: { subject: string; body: 
       return isCode ? `<p style="margin:18px 0;font-size:30px;letter-spacing:8px;font-weight:700;color:#051C46">${p.trim()}</p>` : `<p style="margin:0 0 14px">${p.replace(/\n/g, "<br>")}</p>`;
     }).join("");
   const button = d.button && vars.tracking_link ? `<p style="margin:22px 0"><a href="${esc(vars.tracking_link)}" style="background:#E5540C;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;display:inline-block">${esc(d.button)}</a></p>` : "";
+  const detailsHtml = details.length ? `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;margin:6px 0 4px;border:1px solid #dbe3ee;border-radius:10px;border-collapse:separate;font-size:14px"><tr><td colspan="2" style="padding:10px 14px;background:#f4f6fa;border-radius:10px 10px 0 0;font-weight:700">Shipment details</td></tr>${details.map(([k, v]) => `<tr><td style="padding:7px 14px;color:#4a5a78;width:110px;border-top:1px solid #e9eef5">${esc(k)}</td><td style="padding:7px 14px;font-weight:600;border-top:1px solid #e9eef5">${esc(v)}</td></tr>`).join("")}</table>` : "";
   const html = `<!doctype html><html><body style="margin:0;background:#f4f6fa;font-family:Roboto,Arial,sans-serif;color:#051C46">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6fa;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;border:1px solid #dbe3ee">
 <tr><td bgcolor="#051C46" style="padding:18px 26px;background:#051C46;border-radius:16px 16px 0 0"><img src="${appUrl()}/brand/vishwaship-logo-on-dark.png" alt="vishwaship.com" height="52" style="height:52px;width:auto;display:block;color:#ffffff;font-size:20px;font-weight:700"></td></tr>
-<tr><td style="padding:24px 26px 24px;font-size:15px;line-height:1.55">${htmlBody}${button}</td></tr>
+<tr><td style="padding:24px 26px 24px;font-size:15px;line-height:1.55">${htmlBody}${detailsHtml}${button}</td></tr>
 <tr><td style="padding:14px 26px;border-top:1px solid #e9eef5;font-size:12px;color:#4a5a78">Vishwaship · <a href="${appUrl()}" style="color:#0057B8">${appUrl().replace(/^https?:\/\//, "")}</a></td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html, text };

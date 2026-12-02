@@ -4,6 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { statusLabel } from "@/lib/status";
 import { type EmailEventKey, eventForStatus } from "@/lib/email-events";
 import { rule, sendEmail } from "./service";
+import { detailVars } from "./shipment-details";
 
 const appUrl = () => (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
 const ist = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
@@ -45,7 +46,7 @@ async function sendOne(shipmentId: string, event: EmailEventKey) {
     const [u] = await db.select({ email: schema.users.email, name: schema.users.name }).from(schema.users)
       .where(and(eq(schema.users.orgId, org.id), eq(schema.users.kind, "customer"), eq(schema.users.active, true))).orderBy(asc(schema.users.createdAt)).limit(1);
     if (u?.email) {
-      const x = await sendEmail({ event, to: u.email, toKind: "client", orgId: org.id, shipmentId: s.id, dedupeKey: `${event}:${s.id}:${u.email.toLowerCase()}`, vars: { ...base, customer_name: org.businessName || u.name } });
+      const x = await sendEmail({ event, to: u.email, toKind: "client", orgId: org.id, shipmentId: s.id, dedupeKey: `${event}:${s.id}:${u.email.toLowerCase()}`, vars: { ...base, ...detailVars({ awb, lr: s.lrNumber, order: o.orderNumber, store: org.businessName, consignee: o.consignee as { name?: string; city?: string; state?: string } }), customer_name: org.businessName || u.name } });
       sent.push({ event, to: u.email, status: x.status });
     }
   }
