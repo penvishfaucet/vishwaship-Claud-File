@@ -203,30 +203,56 @@ export function resolveMarkup(settings: MarkupSettings, orgId: string | null, no
 export interface MarkupRow { id: string; provider: string; orgId: string | null; bps: Bps; version: number; effectiveFrom: Date; clearedAt?: Date | null }
 
 export const GLOBAL_MARKUP_KEY = "*";
-export const DEFAULT_GLOBAL_BPS = 2500;
+/** Owner 2026-12-03: 10% on every provider unless a provider default or the client's own % says otherwise. */
+export const DEFAULT_GLOBAL_BPS = 1000;
+/**
+ * Built-in provider defaults, used only while Admin has saved none for that provider (Admin → Pricing → provider
+ * defaults; migration 0063 saves them as editable rows). Owner 2026-12-03: Velocity 15%, every other provider 10%.
+ */
+export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500 };
 /** Provider + service default key, e.g. "shipmozo:B2C". */
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 
 /**
+ * Providers whose margin the owner sets per client (Admin → Customers → Pricing). Stored as a customer rule with the
+ * provider's adapter key (e.g. provider "velocity", org_id = the client). Provider "*" with the client = one % for all.
+ */
+export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string }> = [
+  { key: "shipmozo", label: "Shipmozo" }, { key: "velocity", label: "Velocity" },
+  { key: "delhivery_b2b", label: "Delhivery B2B" }, { key: "delhivery_b2c", label: "Delhivery B2C" },
+  { key: "shiporax", label: "Shipora X" }, { key: "shiprocket", label: "Shiprocket" },
+];
+
+/**
  * Pick exactly one markup, in this priority:
- *   1. the customer's own active percentage (an explicitly saved 0% counts);
- *   2. the provider + service default ("shipmozo:B2C"), or the provider-wide default ("delhivery_b2b");
- *   3. the Vishwaship global default ("*"), initially 25%.
+ *   1. the customer's own active percentage (an explicitly saved 0% counts): first for this provider + service
+ *      ("shipmozo:B2C"), then for this provider ("velocity"), then the client's one-for-all percentage ("*");
+ *   2. the provider + service default ("shipmozo:B2C"), or the provider-wide default ("delhivery_b2b"),
+ *      else the built-in provider default (Velocity 15%);
+ *   3. the Vishwaship global default ("*"), 10%.
  * orgId must come from the authenticated session (null for the public calculator → never a customer rule).
  */
 export function pickMarkup(rows: MarkupRow[], adapter: string, mode: "B2C" | "B2B", orgId: string | null, now = new Date()): MarkupRule {
   const live = rows.filter((r) => !r.clearedAt && r.effectiveFrom <= now);
   const newest = (xs: MarkupRow[]) => xs.sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime() || b.version - a.version)[0];
   if (orgId) {
-    const c = newest(live.filter((r) => r.orgId === orgId && r.provider === GLOBAL_MARKUP_KEY));
-    if (c) return { bps: c.bps, source: "customer_override", ruleId: c.id, ruleVersion: c.version };
+    for (const key of [serviceMarkupKey(adapter, mode), adapter, GLOBAL_MARKUP_KEY]) {
+      const c = newest(live.filter((r) => r.orgId === orgId && r.provider === key));
+      if (c) return { bps: c.bps, source: "customer_override", ruleId: c.id, ruleVersion: c.version };
+    }
   }
   for (const key of [serviceMarkupKey(adapter, mode), adapter]) {
     const d = newest(live.filter((r) => r.orgId === null && r.provider === key));
     if (d) return { bps: d.bps, source: "provider_default", ruleId: d.id, ruleVersion: d.version };
   }
+  if (BUILT_IN_PROVIDER_BPS[adapter] != null) return { bps: BUILT_IN_PROVIDER_BPS[adapter], source: "provider_default", ruleId: `default-${adapter}`, ruleVersion: 0 };
   const g = newest(live.filter((r) => r.orgId === null && r.provider === GLOBAL_MARKUP_KEY));
-  return g ? { bps: g.bps, source: "global", ruleId: g.id, ruleVersion: g.version } : { bps: DEFAULT_GLOBAL_BPS, source: "global", ruleId: "default-25", ruleVersion: 0 };
+  return g ? { bps: g.bps, source: "global", ruleId: g.id, ruleVersion: g.version } : { bps: DEFAULT_GLOBAL_BPS, source: "global", ruleId: "default-10", ruleVersion: 0 };
+}
+
+/** True when the client has any own percentage (one-for-all or per provider). */
+export function hasClientMarkup(rows: MarkupRow[], orgId: string, now = new Date()) {
+  return rows.some((r) => r.orgId === orgId && !r.clearedAt && r.effectiveFrom <= now);
 }
 
 /** Shipmozo: customer price = provider rate × (1 + markup) — the whole comparable (pre-tax) rate is marked up once. */

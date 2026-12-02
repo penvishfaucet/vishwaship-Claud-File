@@ -2,7 +2,7 @@ import "server-only";
 import { audit } from "@/server/audit";
 import { senders } from "@/server/email/service";
 import { deliver } from "@/server/email/transport";
-import { createRateLink, DEFAULT_LINK_MARGIN_BPS, validLinkMargin } from "@/server/franchise-rates/links";
+import { createRateLink, validLinkMargin } from "@/server/franchise-rates/links";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { startLiveRefresh } from "@/server/franchise-rates/live-list";
 import { franchiseRateChartPdf } from "@/server/rate-chart-pdf-models";
@@ -57,22 +57,23 @@ ${intro}
   return { subject, html, text };
 }
 
-export type RateListSend = { name: string; business: string; email: string; marginBps?: number; bcc?: string | null; staffId: string; offer?: boolean; orgId?: string | null };
+/** marginBps null / missing = no fixed margin: each provider's default margin (Admin → Pricing). */
+export type RateListSend = { name: string; business: string; email: string; marginBps?: number | null; bcc?: string | null; staffId: string; offer?: boolean; orgId?: string | null };
 
 /** Make the customer's personal rate link (at the margin given), build its PDF and email both. */
 export async function sendRateList(a: RateListSend): Promise<{ ok: true; linkId: string; message: string } | { ok: false; message: string }> {
   const name = a.name.trim(), business = a.business.trim() || name, email = a.email.trim().toLowerCase();
-  const marginBps = a.marginBps ?? DEFAULT_LINK_MARGIN_BPS;
+  const marginBps = a.marginBps ?? null;
   if (name.length < 2 || name.length > 80) return { ok: false, message: "Enter the customer's name" };
   if (business.length < 2 || business.length > 80) return { ok: false, message: "Enter the business name" };
   if (!EMAIL_RE.test(email)) return { ok: false, message: "Enter a valid email address" };
-  if (!validLinkMargin(marginBps)) return { ok: false, message: "Margin must be between 0% and 100%" };
+  if (marginBps != null && !validLinkMargin(marginBps)) return { ok: false, message: "Margin must be between 0% and 100%" };
   const bcc = a.bcc?.trim().toLowerCase() || null;
   if (bcc && !EMAIL_RE.test(bcc)) return { ok: false, message: "The copy-to address is not a valid email" };
 
   const link = await createRateLink(business, false, marginBps);
   const pageMargin = (await getFranchiseRateSettings()).marginBps;
-  startLiveRefresh(false, marginBps === pageMargin ? undefined : marginBps); // keeps this margin's live list fresh for the page
+  startLiveRefresh(false, marginBps == null || marginBps === pageMargin ? undefined : marginBps); // keeps this margin's live list fresh for the page
   const pdf = await franchiseRateChartPdf(link);
   const sender = (await senders()).find((s) => s.isDefault) ?? { email: "contact@vishwaship.in", displayName: "Vishwaship", replyTo: null };
   const replyTo = sender.replyTo || sender.email;

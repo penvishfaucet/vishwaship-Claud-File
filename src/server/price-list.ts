@@ -1,8 +1,8 @@
 import "server-only";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
-import { getQuotes, getSetting, loadMarkupSettings, nonKycRule } from "@/server/quotes/service";
-import { resolveMarkup } from "@/server/pricing/engine";
+import { getQuotes, getSetting, loadMarkupRows, nonKycRule } from "@/server/quotes/service";
+import { hasClientMarkup, pickMarkup } from "@/server/pricing/engine";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin, zoneMixFrom } from "@/lib/rate-chart";
 
@@ -24,8 +24,8 @@ export const DEFAULT_ZONES = [
   { zone: "E", label: "North-East & J&K", pin: "781001" },
 ];
 export const SLABS: Record<ChartMode, number[]> = { B2C: [500, 1000, 2000, 5000, 10000], B2B: [20000, 50000, 100000, 200000] };
-/** Bumped when the cached list's shape changes, so older caches are rebuilt. */
-const LIST_VERSION = 3;
+/** Bumped when the cached list's shape or pricing basis changes, so older caches are rebuilt. 4: per-provider default margins (2026-12-03). */
+const LIST_VERSION = 4;
 
 /** One weight × zone: client price and Vishwaship cost, forward and RTO, in paise incl. GST. */
 export interface Cell { fwd: number; fwdCost: number; rto: number; rtoCost: number }
@@ -122,13 +122,14 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
     }
   }
 
-  const settings = await loadMarkupSettings();
-  const m = nonKyc ?? resolveMarkup(settings, orgId);
-  const ov = settings.overrides.filter((o) => o.orgId === orgId && !o.clearedAt).sort((a, b) => b.version - a.version)[0];
+  // every cell above is priced per provider (client's own % → provider default → global); this is the headline figure
+  const markupRows = await loadMarkupRows();
+  const m = nonKyc ?? pickMarkup(markupRows, "shipmozo", mode, orgId);
+  const ov = hasClientMarkup(markupRows, orgId) ? markupRows.filter((o) => o.orgId === orgId && !o.clearedAt).sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0] : undefined;
   const list: PriceList = {
     mode, generatedAt: new Date().toISOString(), origin, zones: zones.map(({ zone, label, dest }) => ({ zone, label, pin: dest })), slabs,
     rows: [...rows.values()].sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
-    markupPct: m.bps / 100, personalized: m.source === "customer_override", nonKyc: !!nonKyc, effectiveFrom: ov ? ov.effectiveFrom.toISOString() : null,
+    markupPct: m.bps / 100, personalized: !nonKyc && !!ov, nonKyc: !!nonKyc, effectiveFrom: ov ? ov.effectiveFrom.toISOString() : null,
     gstPct: gst.value / 100, zoneMix: mix, mixFromOrders: fromOrders, v: LIST_VERSION,
   };
   await saveOrgSetting(orgId, "price_list_cache", { ...cache, generatedAt: undefined, [mode]: list });

@@ -5,7 +5,7 @@ import { PreviewQuote } from "@/components/admin/PreviewQuote";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { GLOBAL_MARKUP_KEY, pickMarkup, serviceMarkupKey } from "@/server/pricing/engine";
+import { BUILT_IN_PROVIDER_BPS, GLOBAL_MARKUP_KEY, pickMarkup, serviceMarkupKey } from "@/server/pricing/engine";
 import { clearProviderDefault, setMarkup } from "@/server/pricing/rules";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 import { NON_KYC_DEFAULT, type NonKycMarkup, getSetting, loadMarkupRows } from "@/server/quotes/service";
@@ -14,7 +14,7 @@ import { count, eq, ne } from "drizzle-orm";
 
 /** Provider + service pairs that can carry their own default (Delhivery Direct adapters are already one service each). */
 const SERVICE_KEYS: Array<{ key: string; label: string }> = [
-  ...["shipmozo", "shiporax", "shiprocket", "ekart", "tci", "bluedart"].flatMap((a) => CARRIER_SPECS[a].services.map((m) => ({ key: serviceMarkupKey(a, m), label: `${CARRIER_SPECS[a].name} ${m}` }))),
+  ...["shipmozo", "velocity", "shiporax", "shiprocket", "ekart", "tci", "bluedart"].flatMap((a) => CARRIER_SPECS[a].services.map((m) => ({ key: serviceMarkupKey(a, m), label: `${CARRIER_SPECS[a].name} ${m}` }))),
   { key: "delhivery_b2c", label: "Delhivery Direct B2C" }, { key: "delhivery_b2b", label: "Delhivery Direct B2B" },
 ];
 
@@ -71,7 +71,11 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
   const list = orgs.filter((o) => !sp.q || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
-    const ov = rows.filter((x) => x.orgId === o.id && x.provider === GLOBAL_MARKUP_KEY && !x.clearedAt && x.effectiveFrom <= now).sort((a, b) => b.version - a.version)[0];
+    const own = rows.filter((x) => x.orgId === o.id && !x.clearedAt && x.effectiveFrom <= now).sort((a, b) => b.version - a.version);
+    // one active rule per provider key (newest version)
+    const byKey = new Map<string, (typeof own)[number]>();
+    for (const r of own) if (!byKey.has(r.provider)) byKey.set(r.provider, r);
+    const ov = byKey.size ? { bps: 0, effectiveFrom: [...byKey.values()].sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0].effectiveFrom, text: [...byKey.entries()].map(([k, r]) => `${k === GLOBAL_MARKUP_KEY ? "All" : CARRIER_SPECS[k]?.name ?? SERVICE_KEYS.find((x) => x.key === k)?.label ?? k} ${r.bps / 100}%`).join(" · ") } : null;
     return { o, ov };
   }).sort((a, b) => Number(!!b.ov) - Number(!!a.ov));
   return (
@@ -110,8 +114,8 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             return (
               <tr key={key}>
                 <td className="small b">{label} <span className="tiny muted mono">{key}</span></td>
-                <td>{d ? <span className="chip c-active">{d.bps / 100}%</span> : <span className="chip c-draft">Uses global</span>}</td>
-                <td className="small">{(d ? d.bps : global.bps) / 100}%</td>
+                <td>{d ? <span className="chip c-active">{d.bps / 100}%</span> : BUILT_IN_PROVIDER_BPS[key.split(":")[0]] != null ? <span className="chip c-draft">Built-in {BUILT_IN_PROVIDER_BPS[key.split(":")[0]] / 100}%</span> : <span className="chip c-draft">Uses global</span>}</td>
+                <td className="small">{(d ? d.bps : BUILT_IN_PROVIDER_BPS[key.split(":")[0]] ?? global.bps) / 100}%</td>
                 <td>{canWrite && (
                   <form action={saveDefault} className="row" style={{ gap: 6 }}>
                     <input type="hidden" name="key" value={key} />
@@ -131,10 +135,10 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           <h2 className="b small" style={{ margin: 0 }}>1 · Customer-specific markup</h2>
           <form role="search"><label htmlFor="cq" className="sr-only">Search customers</label><input id="cq" name="q" className="input" placeholder="Search customer" defaultValue={sp.q} /></form>
         </div>
-        <p className="tiny muted" style={{ padding: "0 16px" }}>A saved percentage (including 0%) beats every provider and global default for that customer. Edit it from the customer’s Pricing tab.</p>
+        <p className="tiny muted" style={{ padding: "0 16px" }}>A client's own percentage — per provider (Shipmozo, Velocity, Delhivery B2B / B2C, Shipora X, Shiprocket) or one for all — beats every provider and global default for that client (a saved 0% counts). Set it from the customer’s Pricing tab, from sign-up on, before KYC approval too. Everyone else — new and non-KYC accounts, the website calculator, the franchise rate lists and the rate list emails — gets the defaults below.</p>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Customer</th><th>Markup</th><th>Since</th><th /></tr></thead>
           <tbody>{list.slice(0, 200).map(({ o, ov }) => (
-            <tr key={o.id}><td>{o.businessName}</td><td>{ov ? <span className="chip c-active">{ov.bps / 100}% (custom)</span> : <span className="chip c-draft">Provider / global default</span>}</td><td className="small">{ov ? ov.effectiveFrom.toLocaleDateString("en-IN") : "—"}</td><td><Link className="btn btn-sm btn-outline" href={`/admin/customers/${o.id}/?tab=pricing`}>Edit</Link></td></tr>
+            <tr key={o.id}><td>{o.businessName}</td><td>{ov ? <span className="chip c-active">{ov.text}</span> : <span className="chip c-draft">Provider / global default</span>}</td><td className="small">{ov ? ov.effectiveFrom.toLocaleDateString("en-IN") : "—"}</td><td><Link className="btn btn-sm btn-outline" href={`/admin/customers/${o.id}/?tab=pricing`}>Edit</Link></td></tr>
           ))}</tbody></table></div>
       </section>
     </>

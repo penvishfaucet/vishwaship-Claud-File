@@ -9,7 +9,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import {
   type ComponentCode, type ComponentRule, type MarkupRow, type MarkupRule, type MarkupSettings, type PricedQuote,
-  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, pickMarkup, priceQuote,
+  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote,
 } from "@/server/pricing/engine";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { canTakeBookings } from "@/server/carriers/verification";
@@ -54,7 +54,8 @@ export async function loadMarkupRows(): Promise<MarkupRow[]> {
 
 /** Accounts whose KYC is not approved yet: one margin on every rate (Admin → Pricing → Non-KYC margin). */
 export type NonKycMarkup = { enabled: boolean; bps: number };
-export const NON_KYC_DEFAULT: NonKycMarkup = { enabled: true, bps: 3000 };
+// Owner 2026-12-03: new and non-KYC accounts see the default rates (provider defaults) — this rule is off unless Admin switches it on.
+export const NON_KYC_DEFAULT: NonKycMarkup = { enabled: false, bps: 3000 };
 
 /**
  * The non-KYC margin rule for this account, or null when its KYC is approved (or the rule is off / public).
@@ -66,7 +67,7 @@ export async function nonKycRule(orgId: string | null): Promise<MarkupRule | nul
   const db = await getDb();
   const [o] = await db.select({ kyc: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
   if (!o || o.kyc === "approved") return null;
-  if (pickMarkup(await loadMarkupRows(), "-", "B2C", orgId).source === "customer_override") return null;
+  if (hasClientMarkup(await loadMarkupRows(), orgId)) return null;
   const s = await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT);
   const v = { ...NON_KYC_DEFAULT, ...s.value };
   return v.enabled ? { bps: v.bps, source: "non_kyc", ruleId: "non_kyc_markup", ruleVersion: s.version } : null;
@@ -164,7 +165,7 @@ export type ServiceStatus = {
   category?: string; message?: string; count: number;
 };
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List: exact margin on the courier cost instead of the markup rules. */ markupBps?: number; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
@@ -174,7 +175,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const markupRows = await loadMarkupRows();
   const nonKyc = await nonKycRule(orgId);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
-  const flat = orgId && opts.markupBps === undefined && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const flat = orgId && opts.markupBps == null && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -212,7 +213,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     }
 
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
-    const markup = opts.markupBps !== undefined
+    const markup = opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
       : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, orgId, now);
     const partnerCode = partnerCodeFor(acct.adapter, acct.configPublic as Record<string, unknown>);

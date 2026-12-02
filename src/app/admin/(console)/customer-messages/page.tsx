@@ -3,7 +3,7 @@ import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { DEFAULT_LINK_MARGIN_BPS } from "@/server/franchise-rates/links";
+import { marginFromForm } from "@/server/franchise-rates/links";
 import { sendRateList } from "@/server/rate-list-email";
 import { sendKycApprovedEmail } from "@/server/kyc-approval";
 import {
@@ -19,12 +19,12 @@ const back = (q: Record<string, string>) => `/admin/customer-messages/?${new URL
 async function send(fd: FormData) {
   "use server";
   const s = await requireStaff("pricing.write");
-  const margin = Number(fd.get("margin") ?? DEFAULT_LINK_MARGIN_BPS / 100);
+  const marginBps = marginFromForm(fd.get("margin"));
   let r: Awaited<ReturnType<typeof sendRateList>>;
   try {
     r = await sendRateList({
       name: String(fd.get("name") ?? ""), business: String(fd.get("business") ?? ""), email: String(fd.get("email") ?? ""),
-      marginBps: Number.isFinite(margin) ? Math.round(margin * 100) : -1, bcc: String(fd.get("bcc") ?? ""), staffId: s.userId,
+      marginBps, bcc: String(fd.get("bcc") ?? ""), staffId: s.userId,
     });
   } catch (e) {
     r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) };
@@ -97,7 +97,7 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
             <div className="field" style={{ flex: "1 1 200px" }}><label htmlFor="rl-name">Customer name</label><input id="rl-name" name="name" className="input" required minLength={2} maxLength={80} placeholder="e.g. Shivam" /></div>
             <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="rl-biz">Business name</label><input id="rl-biz" name="business" className="input" required minLength={2} maxLength={80} placeholder="e.g. The Affordable Organic Store" /></div>
             <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="rl-email">Customer email</label><input id="rl-email" name="email" type="email" className="input" required placeholder="name@example.com" /></div>
-            <div className="field" style={{ width: 120 }}><label htmlFor="rl-m">Margin (%)</label><input id="rl-m" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue={DEFAULT_LINK_MARGIN_BPS / 100} required /></div>
+            <div className="field" style={{ width: 120 }}><label htmlFor="rl-m">Margin (%)</label><input id="rl-m" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue="" placeholder="Defaults" title="Blank = each provider's default margin (Admin → Pricing)" /></div>
             <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="rl-bcc">Hidden copy to (optional)</label><input id="rl-bcc" name="bcc" type="email" className="input" defaultValue={st.email ?? ""} placeholder="your email" /></div>
             <button className="btn btn-orange">Send Rate List</button>
           </form>

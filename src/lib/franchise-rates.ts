@@ -1,6 +1,6 @@
 import { mulDivRound, pctOf, type Bps, type Paise } from "@/lib/money";
 
-/** Default margin on the Franchise Rate List page, added on top of the standard public price (10%). */
+/** Margin on the static rate card when no fixed margin is set (the global default, 10%). Live rates use Admin → Pricing. */
 export const DEFAULT_FRANCHISE_MARGIN_BPS = 1000;
 
 export const FRANCHISE_ZONES = [

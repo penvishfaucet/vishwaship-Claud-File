@@ -296,6 +296,9 @@ export async function scheduleSweeps() {
   // Shipmozo COD paid to Vishwaship, from the Shipmozo panel (remittances → orders report → AWB), every 2 hours
   try { await enqueue("cod.shipmozo_sync", {}, { dedupeKey: `cod.shipmozo_sync:${Math.floor((minute + 30) / 120)}` }); }
   catch (e) { console.error("[shipmozo cod]", (e as Error).message); }
+  // Velocity COD paid to Vishwaship, from Velocity's COD remittance API, every 2 hours (only when a Velocity key is saved)
+  try { await enqueue("cod.velocity_sync", {}, { dedupeKey: `cod.velocity_sync:${Math.floor((minute + 60) / 120)}` }); }
+  catch (e) { console.error("[velocity cod]", (e as Error).message); }
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
@@ -474,6 +477,16 @@ async function codAlert(kind: string, title: string) {
     if (!x) await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind, href: "/admin/cod-remittance/", perm: "finance.read", title: `${title} (${day})`.slice(0, 200) });
   } catch (e) { console.error("[cod alert]", (e as Error).message); }
 }
+
+/** cod.velocity_sync — Velocity COD remittances from its API (cod/velocity-cod.ts). */
+registerHandler("cod.velocity_sync", async (): Promise<JobResult> => {
+  try {
+    const { syncVelocityCod } = await import("@/server/cod/velocity-cod");
+    const r = await syncVelocityCod();
+    if (!r.ok) await codAlert("cod_sync", `Velocity COD sync failed: ${r.message}`);
+    return { done: true };
+  } catch (e) { await codAlert("cod_sync", `Velocity COD sync failed: ${(e as Error).message}`); return { done: true }; }
+});
 
 /** cod.shipmozo_sync — Shipmozo COD remittances read from the Shipmozo panel (cod/shipmozo-cod.ts). */
 registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => {

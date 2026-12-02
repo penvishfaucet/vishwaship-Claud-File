@@ -12,7 +12,8 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { clearOverride, setMarkup } from "@/server/pricing/rules";
-import { loadMarkupSettings, nonKycRule } from "@/server/quotes/service";
+import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
+import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { newId } from "@/server/util/ids";
@@ -48,19 +49,34 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const [org] = await db.select().from(schema.orgs).where(eq(schema.orgs.id, id));
   if (!org) notFound();
   const [wallet] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, id));
-  const settings = await loadMarkupSettings();
-  const ov = settings.overrides.filter((o) => o.orgId === id && !o.clearedAt).sort((a, b) => b.version - a.version)[0];
+  const markupRows = await loadMarkupRows();
+  const ownRule = (rows: MarkupRow[], key: string) => rows.filter((r) => r.orgId === id && r.provider === key && !r.clearedAt && r.effectiveFrom <= new Date()).sort((a, b) => b.version - a.version)[0];
+  const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
+  const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
+    const mode = p.key === "delhivery_b2b" ? "B2B" as const : "B2C" as const;
+    return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id), standard: pickMarkup(markupRows, p.key, mode, null) };
+  });
 
+  /** The client's own margin per provider (blank = the default), and optionally one margin for every provider. */
   async function saveOverride(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
-    const mode = String(fd.get("mode"));
-    if (mode === "global") await clearOverride("*", id, st.userId);
-    else {
-      const pct = Number(fd.get("pct"));
+    const rows = await loadMarkupRows();
+    const wanted: Array<{ key: string; bps: number | null }> = [];
+    for (const key of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) {
+      const raw = String(fd.get(`m-${key}`) ?? "").trim();
+      if (raw === "") { wanted.push({ key, bps: null }); continue; }
+      const pct = Number(raw);
       if (!(pct >= 0 && pct <= 500)) redirect(`/admin/customers/${id}/?tab=pricing&msg=range`);
-      await setMarkup("*", id, Math.round(pct * 100), st.userId);
+      wanted.push({ key, bps: Math.round(pct * 100) });
     }
+    for (const w of wanted) {
+      const cur = ownRule(rows, w.key);
+      if (w.bps == null) { if (cur) await clearOverride(w.key, id, st.userId); }
+      else if (!cur || cur.bps !== w.bps) await setMarkup(w.key, id, w.bps, st.userId);
+    }
+    // the client's Rate Chart is rebuilt with the new margins
+    await (await import("@/server/couriers")).saveOrgSetting(id, "price_list_cache", {});
     revalidatePath(`/admin/customers/${id}/`);
     redirect(`/admin/customers/${id}/?tab=pricing&msg=saved`);
   }
@@ -151,9 +167,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     "use server";
     const st = await requireStaff("pricing.write");
     const { sendRateList } = await import("@/server/rate-list-email");
-    const margin = Number(fd.get("margin") ?? 10);
+    const { marginFromForm } = await import("@/server/franchise-rates/links");
+    const marginBps = marginFromForm(fd.get("margin"));
     let r: { ok: boolean; message: string };
-    try { r = await sendRateList({ ...(await mailInput(id, fd)), marginBps: Number.isFinite(margin) ? Math.round(margin * 100) : -1, staffId: st.userId, offer: true, orgId: id }); } catch (e) { r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) }; }
+    try { r = await sendRateList({ ...(await mailInput(id, fd)), marginBps, staffId: st.userId, offer: true, orgId: id }); } catch (e) { r = { ok: false, message: `Could not send: ${(e as Error).message}`.slice(0, 200) }; }
     redirect(mailBack(id, r));
   }
   const flatOn = !!(await (await import("@/server/couriers")).orgSetting<{ enabled?: boolean }>(id, "flat_plan"))?.enabled;
@@ -193,7 +210,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       <nav className="tabs">{TABS.filter((t) => (t !== "wallet" || perms.wallet) && (t !== "pnl" || can(s.role, "shipments.cost.read"))).map((t) => <Link key={t} href={`/admin/customers/${id}/?tab=${t}`} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined}>{TAB_LABEL[t]}</Link>)}</nav>
       {sp.msg && <p className={sp.msg === "saved" || sp.msg === "adjusted" || sp.msg.includes(" ") ? "small t-credit mb12" : "small err mb12"} role="status">{{ nouser: "This customer has no active login user to open.", saved: "Pricing saved.", adjusted: "Wallet adjusted.", range: "Enter 0–500%.", invalid: "Enter an amount and a reason (5+ chars).", insufficient: "Insufficient balance for that debit." }[sp.msg] ?? ""}</p>}
 
-      {tab === "overview" && <Overview mail={{ kyc: can(s.role, "kyc.review") ? emailKyc : null, offer: can(s.role, "pricing.write") ? emailOffer : null, msg: sp.mailmsg, err: sp.mailerr, staffEmail: s.email }} org={org} addr={addr} users={users} showFull={perms.docs} markup={nk ? `${nk.bps / 100}% (non-KYC margin until KYC is approved)` : `${(ov?.bps ?? settings.global.bps) / 100}% (${ov ? "customer override" : "global default"})`} />}
+      {tab === "overview" && <Overview mail={{ kyc: can(s.role, "kyc.review") ? emailKyc : null, offer: can(s.role, "pricing.write") ? emailOffer : null, msg: sp.mailmsg, err: sp.mailerr, staffEmail: s.email }} org={org} addr={addr} users={users} showFull={perms.docs} markup={nk ? `${nk.bps / 100}% (non-KYC margin until KYC is approved)` : providerMargins.map((p) => `${p.label} ${p.effective.bps / 100}%${p.effective.source === "customer_override" ? " (own)" : ""}`).join(" · ")} />}
       {tab === "shipments" && <ShipmentsTab orgId={id} />}
       {tab === "wallet" && perms.wallet && (
         <>
@@ -246,18 +263,27 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         </section>
         <div className="split" style={{ gap: 16, alignItems: "start" }}>
           <section className="card" style={{ padding: 18 }}>
-            <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Shipmozo markup</h2>
-            <p className="small">Effective now: <b>{(ov?.bps ?? settings.global.bps) / 100}%</b> ({ov ? `customer override v${ov.version}` : `global default ${settings.global.bps / 100}%`})</p>
-            {can(s.role, "pricing.write") ? (
-              <form action={saveOverride} className="col" style={{ gap: 10 }}>
-                <label className="check small"><input type="radio" name="mode" value="global" defaultChecked={!ov} /> Use global default ({settings.global.bps / 100}%)</label>
-                <label className="check small"><input type="radio" name="mode" value="custom" defaultChecked={!!ov} /> Custom percentage</label>
-                <div className="field"><label htmlFor="opct">Custom markup (%)</label><input id="opct" name="pct" type="number" step="0.01" min="0" max="500" className="input" defaultValue={ov ? ov.bps / 100 : ""} style={{ maxWidth: 120 }} /></div>
-                <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save</button>
-              </form>
-            ) : <p className="small muted">You can view but not change pricing.</p>}
+            <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin per provider (%)</h2>
+            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Blank = the provider's default from Admin → Pricing (10%, Velocity 15%). Works from sign-up — before KYC approval too. A saved 0% counts.</p>
+            <form action={saveOverride} className="col" style={{ gap: 8 }}>
+              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Client's own %</th><th>Default</th><th>Charged now</th></tr></thead>
+                <tbody>{providerMargins.map((p) => (
+                  <tr key={p.key}>
+                    <td className="small b"><label htmlFor={`m-${p.key}`}>{p.label}</label></td>
+                    <td><input id={`m-${p.key}`} name={`m-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={String(p.standard.bps / 100)} disabled={!can(s.role, "pricing.write")} /></td>
+                    <td className="small">{p.standard.bps / 100}%</td>
+                    <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="small"><label htmlFor="m-all">All other providers / one % for all</label><div className="tiny muted">Used for providers left blank above</div></td>
+                  <td><input id="m-all" name={`m-${GLOBAL_MARKUP_KEY}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={ov ? ov.bps / 100 : ""} placeholder="—" disabled={!can(s.role, "pricing.write")} /></td>
+                  <td className="small muted" colSpan={2}>{ov ? `Saved v${ov.version}` : "Not set"}</td>
+                </tr></tbody></table></div>
+              {can(s.role, "pricing.write") ? <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save margins</button> : <p className="small muted">You can view but not change pricing.</p>}
+            </form>
           </section>
-          <PreviewQuote defaultPct={(ov?.bps ?? settings.global.bps) / 100} />
+          <PreviewQuote defaultPct={(providerMargins[0].effective.bps) / 100} />
         </div>
         </>
       )}
@@ -305,7 +331,7 @@ function SendEmailCard({ org, users, mail }: { org: Org; users: User[]; mail: Ma
           <div className="field" style={{ flex: "1 1 180px" }}><label htmlFor="se-name">Name</label><input id="se-name" name="name" className="input" defaultValue={to?.name ?? org.name} maxLength={80} required minLength={2} /></div>
           <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="se-email">Email</label><input id="se-email" name="email" type="email" className="input" defaultValue={to?.email ?? ""} required placeholder="name@example.com" /></div>
           <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor="se-bcc">Hidden copy to (optional)</label><input id="se-bcc" name="bcc" type="email" className="input" defaultValue={mail.staffEmail ?? ""} /></div>
-          {mail.offer && <div className="field" style={{ width: 110 }}><label htmlFor="se-m">Offer margin (%)</label><input id="se-m" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue={10} required /></div>}
+          {mail.offer && <div className="field" style={{ width: 110 }}><label htmlFor="se-m">Offer margin (%)</label><input id="se-m" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue="" placeholder="Defaults" title="Blank = each provider's default margin (Admin → Pricing)" /></div>}
         </div>
         <div className="row wrap" style={{ gap: 10 }}>
           {mail.kyc && <button className="btn btn-sm btn-navy" formAction={mail.kyc}>Send &ldquo;KYC Approved&rdquo; email</button>}

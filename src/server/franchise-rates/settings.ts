@@ -2,22 +2,23 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { type CardService, DEFAULT_FRANCHISE_CARD, DEFAULT_FRANCHISE_MARGIN_BPS } from "@/lib/franchise-rates";
+import { type CardService, DEFAULT_FRANCHISE_CARD } from "@/lib/franchise-rates";
 
 /** Franchise Rate List settings, stored in pricing_settings (no schema change). */
-export interface FranchiseRateSettings { marginBps: number; card: CardService[] }
+/** marginBps null = no fixed margin: each provider's default margin from Admin → Pricing (owner 2026-12-03). */
+export interface FranchiseRateSettings { marginBps: number | null; card: CardService[] }
 
 const KEY = "franchise_rate_list";
 
 function valid(v: unknown): v is FranchiseRateSettings {
   const s = v as FranchiseRateSettings;
-  return !!s && Number.isInteger(s.marginBps) && s.marginBps >= 0 && s.marginBps <= 10_000 && Array.isArray(s.card) &&
+  return !!s && (s.marginBps === null || (Number.isInteger(s.marginBps) && s.marginBps >= 0 && s.marginBps <= 10_000)) && Array.isArray(s.card) &&
     s.card.every((c) => typeof c.name === "string" && c.first500Paise?.length === 5 && c.addl500Paise?.length === 5 &&
       [...c.first500Paise, ...c.addl500Paise].every((p) => Number.isSafeInteger(p) && p >= 0));
 }
 
 export async function getFranchiseRateSettings(): Promise<FranchiseRateSettings> {
-  const fallback = { marginBps: DEFAULT_FRANCHISE_MARGIN_BPS, card: DEFAULT_FRANCHISE_CARD };
+  const fallback: FranchiseRateSettings = { marginBps: null, card: DEFAULT_FRANCHISE_CARD };
   try {
     const db = await getDb();
     const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, KEY));

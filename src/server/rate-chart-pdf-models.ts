@@ -2,7 +2,7 @@ import "server-only";
 import { CARRIER_LOGOS, type LabelLogo } from "@/server/labels/logos.generated";
 import { type ChartModel, type ChartSection, renderRateChartPdf, rupees } from "@/server/rate-chart-pdf";
 import { type ChartMode, type Cell, type PriceList, priceList } from "@/server/price-list";
-import { FRANCHISE_ZONES, cardWithMargin } from "@/lib/franchise-rates";
+import { DEFAULT_FRANCHISE_MARGIN_BPS, FRANCHISE_ZONES, cardWithMargin } from "@/lib/franchise-rates";
 import { LIVE_ORIGIN, LIVE_WEIGHTS, getLivePriceList } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { type RateLink, linkMargin } from "@/server/franchise-rates/links";
@@ -78,7 +78,7 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string): 
 export async function franchiseRateChartPdf(link: RateLink | null): Promise<Uint8Array> {
   const s = await getFranchiseRateSettings();
   const margin = linkMargin(link, s.marginBps);
-  const live = await getLivePriceList(!!link?.shipora, margin === s.marginBps ? undefined : margin);
+  const live = await getLivePriceList(!!link?.shipora, margin == null || margin === s.marginBps ? undefined : margin);
   const hasLive = !!live && Object.values(live.cells).some((r) => r.some(Boolean)) && (live.marginBps ?? margin) === margin;
   const zones = FRANCHISE_ZONES.map((z) => ({ code: z.code, label: z.hint }));
   const cols = FRANCHISE_ZONES.map((z) => ({ head: `Zone ${z.code}`, sub: z.label }));
@@ -92,8 +92,8 @@ export async function franchiseRateChartPdf(link: RateLink | null): Promise<Uint
       title: `${svc.name} · ${svc.eta} delivery`, note: "Indicative rates before GST, until live courier rates load", accent: si % 2 ? "orange" as const : "navy" as const,
       columns: cols, firstLabel: "Weight up to", grouped: false,
       rows: [
-        ...LIVE_WEIGHTS.map((wk) => ({ label: `${wk} kg`, cells: FRANCHISE_ZONES.map((_, zi) => ({ v: cardWithMargin(svc.first500Paise[zi] + Math.max(0, Math.ceil((wk * 1000 - 500) / 500)) * svc.addl500Paise[zi], margin) })) })),
-        { label: "Each extra 500 g", cells: FRANCHISE_ZONES.map((_, zi) => ({ v: cardWithMargin(svc.addl500Paise[zi], margin) })) },
+        ...LIVE_WEIGHTS.map((wk) => ({ label: `${wk} kg`, cells: FRANCHISE_ZONES.map((_, zi) => ({ v: cardWithMargin(svc.first500Paise[zi] + Math.max(0, Math.ceil((wk * 1000 - 500) / 500)) * svc.addl500Paise[zi], margin ?? DEFAULT_FRANCHISE_MARGIN_BPS) })) })),
+        { label: "Each extra 500 g", cells: FRANCHISE_ZONES.map((_, zi) => ({ v: cardWithMargin(svc.addl500Paise[zi], margin ?? DEFAULT_FRANCHISE_MARGIN_BPS) })) },
       ],
     }));
   return renderRateChartPdf({

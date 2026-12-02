@@ -117,6 +117,27 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels. B2B cargo (Shiprocket Cargo) is a separate product with its own API — not connected." },
   },
+  velocity: {
+    adapter: "velocity", name: "Velocity", route: "aggregator", services: ["B2C"], build: "implemented",
+    hosts: { test: ["shazam.velocity.in"], live: ["shazam.velocity.in"] },
+    defaultBaseUrl: { test: "https://shazam.velocity.in/custom/api/v1", live: "https://shazam.velocity.in/custom/api/v1" },
+    fields: [
+      { key: "apiKey", label: "API key", secret: true, help: "dashboard.velocity.in → Settings → API Keys → Generate API Key (shown once; valid up to 365 days — renew it here before it expires)" },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in Velocity → Settings → Webhooks (authentication: None)" },
+    ],
+    sandbox: false,
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in Velocity → Settings → Webhooks (it carries your webhook token). Payload { event, event_id, event_timestamp, data { tracking_number, status, sub_status } }. Velocity switches a webhook off after 5 failed tries; tracking is also polled every 30 minutes.",
+    docs: "Velocity Shipping API (velocity.in/shipping-faq/api, read 2026-12-03): rates, forward-order + forward-order-shipment, order-tracking, cancel-order, reattempt / initiate-rto, warehouse, shipments (order details), cod-remittance, shipping-charges, webhooks.",
+    missing: {
+      general: "No sandbox: every call runs on the live Velocity account and bookings spend its balance. The guide's samples disagree on the 'Bearer' prefix — Vishwaship tries Bearer first and remembers the form that works.",
+      quote: "The guide does not say whether /rates charges include GST. Default here: excluding GST (18% added) — confirm with one Rate check against the Velocity panel and change it under Service settings if needed. The platform fee is charged as its own line.",
+      book: "Built from the guide: forward-order → forward-order-shipment (carrier_id from the rate). The first live booking verifies the AWB, label and pickup reply. One package per order; FOD is not offered.",
+      pickup: "No separate pickup API: Velocity schedules the pickup when the AWB is assigned (pickup_generated).",
+      cancel: "cancel-order by AWB, asynchronous, only before pickup.",
+      reverse: "Reverse pickups (reverse-order-orchestration) are not connected yet.",
+    },
+    serviceNotes: { B2C: "Single-package parcels. Courier ids (carrier_id) come from the rates reply; restrict them below if needed." },
+  },
   ekart: {
     adapter: "ekart", name: "Ekart", route: "direct", services: ["B2C"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -193,6 +214,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "delhivery_b2c:B2C": "DHL0001B2C", "delhivery_b2b:B2B": "DHL0002B2B",
   "shiporax:B2C": "VISIPO00B2C", "shiporax:B2B": "VISIPO00B2B",
   "shiprocket:B2C": "VISR001B2C",
+  "velocity:B2C": "VIVL001B2C",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

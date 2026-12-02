@@ -54,6 +54,7 @@ export const EXPECTED_SERVICES = [
   { key: "shipmozo_b2c", adapter: "shipmozo", mode: "B2C", name: "Partner network B2C" },
   { key: "shipmozo_b2b", adapter: "shipmozo", mode: "B2B", name: "Partner network B2B" },
   { key: "shiprocket_b2c", adapter: "shiprocket", mode: "B2C", name: "Partner network B2C (2)" },
+  { key: "velocity_b2c", adapter: "velocity", mode: "B2C", name: "Partner network B2C (3)" },
 ] as const;
 
 export type PublicServiceState = {

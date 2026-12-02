@@ -6,7 +6,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { LIVE_ORIGIN, LIVE_ROUTES, isLiveRefreshing, readLivePriceList, startLiveRefresh } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings, saveFranchiseRateSettings } from "@/server/franchise-rates/settings";
-import { DEFAULT_LINK_MARGIN_BPS, createRateLink, deleteRateLink, getRateLink, linkMargin, listRateLinks, updateRateLink, validLinkMargin } from "@/server/franchise-rates/links";
+import { createRateLink, deleteRateLink, getRateLink, linkMargin, listRateLinks, updateRateLink, validLinkMargin } from "@/server/franchise-rates/links";
 import { audit } from "@/server/audit";
 
 export const metadata = { title: "Franchise Rate List — Admin" };
@@ -16,11 +16,19 @@ const rupeesToPaise = (v: FormDataEntryValue | null) => {
   return Number.isFinite(n) && n >= 0 && n <= 100_000 ? Math.round(n * 100) : null;
 };
 
+/** Blank = no fixed margin: each provider's default margin (Admin → Pricing). Otherwise the margin in bps, or NaN if out of range. */
+const marginInput = (v: FormDataEntryValue | null): number | null => {
+  const t = String(v ?? "").trim();
+  if (t === "") return null;
+  const n = Number(t);
+  return n >= 0 && n <= 100 ? Math.round(n * 100) : NaN;
+};
+
 async function save(fd: FormData) {
   "use server";
   const s = await requireStaff("pricing.write");
-  const pct = Number(fd.get("pct"));
-  if (!(pct >= 0 && pct <= 100)) redirect("/admin/franchise-rate-list/?err=margin");
+  const marginBps = marginInput(fd.get("pct"));
+  if (Number.isNaN(marginBps)) redirect("/admin/franchise-rate-list/?err=margin");
   const current = await getFranchiseRateSettings();
   const card: CardService[] = [];
   for (let si = 0; si < current.card.length; si++) {
@@ -32,7 +40,7 @@ async function save(fd: FormData) {
     }
     card.push({ ...current.card[si], first500Paise: first, addl500Paise: addl });
   }
-  await saveFranchiseRateSettings({ marginBps: Math.round(pct * 100), card }, s.userId);
+  await saveFranchiseRateSettings({ marginBps, card }, s.userId);
   revalidatePath("/admin/franchise-rate-list/");
   revalidatePath("/franchise-rate-list/");
   redirect("/admin/franchise-rate-list/?saved=1");
@@ -53,11 +61,11 @@ async function addLink(fd: FormData) {
   const firm = String(fd.get("firm") ?? "").trim();
   if (firm.length < 2 || firm.length > 80) redirect("/admin/franchise-rate-list/?err=firm#links");
   const shipora = fd.get("shipora") === "on";
-  const marginBps = Math.round(Number(fd.get("margin") ?? 10) * 100);
-  if (!validLinkMargin(marginBps)) redirect("/admin/franchise-rate-list/?err=linkmargin#links");
+  const marginBps = marginInput(fd.get("margin"));
+  if (marginBps != null && !validLinkMargin(marginBps)) redirect("/admin/franchise-rate-list/?err=linkmargin#links");
   const link = await createRateLink(firm, shipora, marginBps);
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "franchise_rate_link.created", targetType: "setting", targetId: link.id, details: { firm, shipora, marginBps } });
-  startLiveRefresh(shipora, marginBps === (await getFranchiseRateSettings()).marginBps ? undefined : marginBps);
+  startLiveRefresh(shipora, marginBps == null || marginBps === (await getFranchiseRateSettings()).marginBps ? undefined : marginBps);
   redirect(`/admin/franchise-rate-list/?made=${link.id}#links`);
 }
 
@@ -67,11 +75,11 @@ async function linkMarginSave(fd: FormData) {
   const s = await requireStaff("pricing.write");
   const link = await getRateLink(String(fd.get("id")));
   if (!link) redirect("/admin/franchise-rate-list/#links");
-  const marginBps = Math.round(Number(fd.get("margin")) * 100);
-  if (!validLinkMargin(marginBps)) redirect("/admin/franchise-rate-list/?err=linkmargin#links");
-  await updateRateLink(link.id, { marginBps });
+  const marginBps = marginInput(fd.get("margin"));
+  if (marginBps != null && !validLinkMargin(marginBps)) redirect("/admin/franchise-rate-list/?err=linkmargin#links");
+  await updateRateLink(link.id, { marginBps: marginBps ?? undefined });
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "franchise_rate_link.margin", targetType: "setting", targetId: link.id, details: { from: link.marginBps ?? null, to: marginBps } });
-  startLiveRefresh(link.shipora, marginBps === (await getFranchiseRateSettings()).marginBps ? undefined : marginBps);
+  startLiveRefresh(link.shipora, marginBps == null || marginBps === (await getFranchiseRateSettings()).marginBps ? undefined : marginBps);
   redirect("/admin/franchise-rate-list/?saved=link#links");
 }
 
@@ -128,7 +136,7 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
         {canWrite && (
           <form action={addLink} className="row wrap" style={{ gap: 10, alignItems: "end" }}>
             <div className="field" style={{ flex: "1 1 260px" }}><label htmlFor="fr-firm">Firm name</label><input id="fr-firm" name="firm" className="input" required minLength={2} maxLength={80} placeholder="e.g. Maa Ganga Super Collection" /></div>
-            <div className="field" style={{ width: 130 }}><label htmlFor="fr-lm">Margin (%)</label><input id="fr-lm" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue={DEFAULT_LINK_MARGIN_BPS / 100} required /></div>
+            <div className="field" style={{ width: 130 }}><label htmlFor="fr-lm">Margin (%)</label><input id="fr-lm" name="margin" type="number" step="0.01" min="0" max="100" className="input" defaultValue="" placeholder="Defaults" /></div>
             <label className="check small" style={{ paddingBottom: 8 }}><input type="checkbox" name="shipora" /> Include Shipora X rates</label>
             <button className="btn btn-orange btn-sm">Create link</button>
           </form>
@@ -144,8 +152,8 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
                 <td className="b small">{l.firm}</td>
                 <td style={{ minWidth: 320 }}><CopyLink path={`/rate-list/${l.id}/`} /></td>
                 <td>{canWrite
-                  ? <form action={linkMarginSave} className="row" style={{ gap: 6, alignItems: "center" }}><input type="hidden" name="id" value={l.id} /><input name="margin" type="number" step="0.01" min="0" max="100" className="input" style={{ width: 80 }} aria-label={`Margin for ${l.firm} (%)`} defaultValue={linkMargin(l, s.marginBps) / 100} required /><span className="small">%</span><button className="btn btn-sm btn-outline">Save</button></form>
-                  : <span className="small">{linkMargin(l, s.marginBps) / 100}%</span>}</td>
+                  ? <form action={linkMarginSave} className="row" style={{ gap: 6, alignItems: "center" }}><input type="hidden" name="id" value={l.id} /><input name="margin" type="number" step="0.01" min="0" max="100" className="input" style={{ width: 80 }} aria-label={`Margin for ${l.firm} (%)`} defaultValue={l.marginBps != null ? l.marginBps / 100 : ""} placeholder={s.marginBps != null ? String(s.marginBps / 100) : "Defaults"} /><span className="small">%</span><button className="btn btn-sm btn-outline">Save</button></form>
+                  : <span className="small">{linkMargin(l, s.marginBps) == null ? "Pricing defaults" : `${linkMargin(l, s.marginBps)! / 100}%`}</span>}</td>
                 <td>{canWrite
                   ? <form action={linkShipora}><input type="hidden" name="id" value={l.id} /><button className={`btn btn-sm ${l.shipora ? "btn-orange" : "btn-outline"}`} title="Switch Shipora X rates on this link">{l.shipora ? "On" : "Off"}</button></form>
                   : <span className={`chip ${l.shipora ? "c-active" : "c-cancelled"}`}>{l.shipora ? "On" : "Off"}</span>}</td>
@@ -173,9 +181,10 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
         <section className="card mt16" style={{ padding: 18 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin</h2>
           <div className="field" style={{ maxWidth: 200 }}>
-            <label htmlFor="fr-pct">Added on top of website price (%)</label>
-            <input id="fr-pct" name="pct" type="number" step="0.01" min="0" max="100" className="input" defaultValue={s.marginBps / 100} disabled={!canWrite} />
+            <label htmlFor="fr-pct">Fixed margin on courier cost (%)</label>
+            <input id="fr-pct" name="pct" type="number" step="0.01" min="0" max="100" className="input" defaultValue={s.marginBps != null ? s.marginBps / 100 : ""} placeholder="Defaults" disabled={!canWrite} />
           </div>
+          <p className="tiny muted" style={{ margin: "6px 0 0" }}>Leave blank (recommended) to use each provider's default margin from Admin → Pricing — the same prices as the website calculator (10%, Velocity 15%). A personal link's own margin overrides this; blank there = this page's setting.</p>
         </section>
 
         <section className="card p0 mt16">

@@ -25,6 +25,7 @@ export const CARRIER_NATIVE: Record<string, LabelFormat[]> = {
   delhivery_b2c: ["thermal_4x6", "a4"],
   shipmozo: ["thermal_4x6"],
   shiprocket: ["thermal_4x6"],
+  velocity: ["thermal_4x6"],
 };
 
 /** Carrier rules for the drawn Vishwaship label (couriers without a label API). */

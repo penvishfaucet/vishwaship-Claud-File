@@ -1,4 +1,4 @@
-# Courier integrations — Shipmozo, Delhivery Direct, Shipora X, Ekart, TCI, Blue Dart (2026-11-18)
+# Courier integrations — Shipmozo, Velocity, Delhivery Direct, Shipora X, Shiprocket, Ekart, TCI, Blue Dart (2026-11-18, Velocity + margins 2026-12-03)
 
 ## Where things are
 | What | Admin menu path |
@@ -6,7 +6,7 @@
 | Add, test, verify, activate, pause and monitor every courier account | **Admin → Settings → Courier Integrations** (`/admin/carriers/`) → *Manage* (`/admin/carriers/<account>/`) |
 | Delhivery payment modes (COD / FOD), contract rate card, B2B billing address | Courier Integrations → Delhivery account → *Delhivery payment modes, rate card & billing* (`/admin/carriers/delhivery/`) |
 | Markup: global default, provider/service defaults | **Admin → Finance → Pricing** (`/admin/pricing/`) |
-| Markup for one customer (incl. 0%) | **Admin → Customers → customer → Pricing** |
+| Margin for one customer, per provider (Shipmozo, Velocity, Delhivery B2B, Delhivery B2C, Shipora X, Shiprocket) or one for all (incl. 0%) | **Admin → Customers → customer → Pricing** |
 | Search shipments by Vishwaship ID, order, external order ID, AWB, LR; last tracking sync | **Admin → Operations → All Shipments** |
 
 Each row in Courier Integrations is **one provider account + one service** (B2C or B2B), so B2B and B2C are configured, verified and switched on separately. The route is shown on every account: *aggregator* (Shipmozo hands the order to the courier you picked) or *direct*. A Delhivery service bought through Shipmozo is a Shipmozo quote and booking; Delhivery Direct is a separate account and never mixed with it.
@@ -22,7 +22,19 @@ Missing Credentials → Credentials saved, not tested → **Connected** (authent
 
 ## Pricing
 Customer price = round to the paisa (verified provider rate × (1 + markup ÷ 100)), then GST once on the Vishwaship price.
-Markup priority: **1. customer-specific** (an explicit 0% counts) → **2. provider + service default** (`shipmozo:B2C`, `shipmozo:B2B`, `delhivery_b2c`, `delhivery_b2b`, …) → **3. global default** (initially 25%). Migration 0009 moved the old Shipmozo-wide global and customer percentages to the new global/customer keys unchanged.
+Markup priority (`pickMarkup`, `src/server/pricing/engine.ts`): **1. customer-specific** (an explicit 0% counts) — first the client's % for this provider + service (`velocity:B2C`), then for this provider (`velocity`, `shipmozo`, `delhivery_b2b` …), then the client's one-for-all % (`*`) → **2. provider + service default** (`shipmozo:B2C`, `shipmozo:B2B`, `velocity:B2C`, `delhivery_b2c`, `delhivery_b2b`, …), else the built-in provider default (Velocity 15%) → **3. global default** (10%). Migration 0009 moved the old Shipmozo-wide global and customer percentages to the new global/customer keys unchanged.
+
+**Defaults (owner 2026-12-03, migration `0063_margin_defaults`):** 10% on Shipmozo B2C/B2B, Delhivery B2C, Delhivery B2B, Shipora X, Shiprocket and the global default; **15% on Velocity**. All editable in Admin → Pricing. The old active values were cleared (versioned, never edited) and each is recorded in the Audit Log as `pricing.default_replaced` with its old %. Where no client-specific % is set, the defaults apply on every surface that quotes a price — they all call `getQuotes` → `pickMarkup`:
+
+| Surface | Code | Margin |
+|---|---|---|
+| Website calculator (public) | `api/public/quote`, `quotes/public-rates.ts` | defaults (never a customer rule) |
+| Customer portal calculator, order quote, booking re-quote, bulk / store / auto-assign, `/api/v1/quotes`, EDD | `api/portal/quote`, `api/portal/orders/[id]/quote`, `booking/service.ts`, `auto-assign.ts`, `api/v1/quotes`, `edd.ts`, `store/edd.ts` | client's own % → defaults |
+| New / non-KYC accounts | `nonKycRule` | defaults — the separate non-KYC margin is **off** since 0063 (its % is kept; Admin → Pricing can switch it on again; a client's own % always wins) |
+| Rate Chart / PDF (client) | `price-list.ts`, `rate-chart-pdf-models.ts` | client's own % → defaults (cache version 4 rebuilds old charts) |
+| Franchise Rate List page + PDF | `api/franchise-rate-list/quote`, `franchise-rates/live-list.ts` | defaults (page margin blank = defaults; 0063 cleared the old fixed page margin, logged as `franchise_rate_list.default_margin`). A personal link with its own % keeps it. |
+| Send Rate List / best-rates offer emails | `rate-list-email.ts` | defaults unless a % is typed for that firm |
+| Franchise customers | `franchise/commission.ts` | the franchise sets the customer's one-for-all % in its range (a client-specific value) |
 
 Comparable rate per provider:
 - **Shipmozo** — `before_tax_total_charges` (shipping + overhead charges; GST from `gst` / `gst_percentage` is removed and charged once by Vishwaship). The whole comparable rate is marked up. ₹1,000 → ₹1,250 (25%), ₹1,100 (customer 10%), ₹1,000 (customer 0%).
@@ -39,6 +51,22 @@ Base URL `https://shipping-api.com/app/api/v1` (editable only to the approved ho
 - Tracking: `track-order?awb_number=` every 30 minutes (no webhook contract supplied). "Picked Up" only from an explicit pickup / in-transit scan; unknown text never advances status.
 - Cancel: `cancel-order`.
 
+## Velocity (implemented, `src/server/providers/velocity.ts`, 2026-12-03)
+Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in/custom/api/v1` (host approved in code), no sandbox. Guide: velocity.in/shipping-faq/api.
+- **Credentials:** API key from dashboard.velocity.in → Settings → API Keys (shown once, valid up to 365 days — renew it in Admin before it expires), sent as `Authorization: Bearer`; the guide's samples also show the bare key, so on a 401 the bare form is tried once and remembered. Webhook token = any long random text.
+- **Rates:** `POST /rates` (dead_weight in grams, cm, `payment_method` cod / prepaid, `shipment_value` for COD) → freight + COD charge + platform fee as separate lines; chargeable weight = `applicable_weight`. GST basis is not stated in the guide → Service settings, default *excluding GST* (18% added). Restrict carriers with the carrier_id list.
+- **Booking:** pickup address registered once (`POST /warehouse` → warehouse_id) → `POST /forward-order` (order_id = Vishwaship order id, weight kg, payment COD / PREPAID, cod_collectible) → `POST /forward-order-shipment` with the quoted carrier_id → AWB, label, pickup. Before creating, `POST /shipments` (order_display_id) is checked so a retried booking never makes a second order; a timeout is "ambiguous" and reconciled the same way.
+- **Pickup:** Velocity schedules it at AWB assignment (`pickup_generated`); there is no pickup API, so the pickup automation skips Velocity shipments.
+- **Label:** `label_url` (pre-signed PDF) from `POST /order-tracking`, 4×6.
+- **Tracking:** `POST /order-tracking` (≤ 50 AWBs, 50 calls / 5 min) every 30 minutes, plus the webhook `/api/webhooks/tracking/<account>/?token=…` (add it in Velocity → Settings → Webhooks, authentication None; Velocity disables a webhook after 5 failures). The top-level `shipment_status` is used; every documented status code is mapped and unknown text stays "booked", so it never advances a shipment.
+- **Cancel:** `POST /cancel-order` by AWB (asynchronous, only before pickup); the wallet refund follows the usual cancellation rules.
+- **NDR:** re-attempt (`/reattempt`, with new address line / phone) and RTO (`/initiate-rto`) from the NDR screen, WhatsApp and AI calls.
+- **COD:** prepaid + COD (FOD not offered). Job `cod.velocity_sync` (every 2 hours) asks `POST /cod-remittance` about delivered COD AWBs without a receipt and records the remitted ones (UTR present) through the same matching as a courier file → COD Center buckets → Tuesday / Friday payouts.
+- **Weight discrepancy:** off until Admin ticks *Raise weight discrepancies from Velocity's applied weight* (Service settings) — then, after pickup, `applied_weight` (unit stated, grams) from `/shipments` raises discrepancies with the same markup + GST rules (prepaid / COD debited, FoD never charged). Check a few AWBs in *Test tracking* first.
+- **Reconciliation:** `velocityShippingCharges` reads `/shipping-charges` (pre-tax debits / credits per AWB).
+- **Not connected yet:** reverse pickups (`reverse-order-orchestration`), multi-package, B2B.
+- **Before going live (owner):** save the API key → Test authentication → Rate check against the Velocity panel (confirms GST basis) → one pilot booking (spends the Velocity balance — only with the owner's go-ahead).
+
 ## Background jobs and migration
 - **Migration** `0009_courier_integrations` runs automatically at server start (embedded migrations). It adds shipment indexes, moves markup rows to the new keys, and puts any pre-existing Shipmozo account back into setup as the B2C service (it was never verified).
 - **Jobs** run inside the web server by default. If `WORKER_MODE=external` is set, run `npm run worker` as a separate always-on process. Jobs used here: `booking.reconcile` (uncertain / async bookings — asks the provider by order reference first, settles or releases the wallet hold once), `tracking.poll` (every 30 minutes, up to 500 open shipments per slot, all live providers including paused accounts).
@@ -51,6 +79,7 @@ Base URL `https://shipping-api.com/app/api/v1` (editable only to the approved ho
 | Delhivery Direct B2C | API token | Sandbox + production |
 | Delhivery Direct B2B | B2B API username, password | Sandbox + production |
 | Shipora X B2C | API key (`X-Api-Key`), webhook token (your own random text) | Production (https://shiporax.com) |
+| Velocity B2C | API key (dashboard → Settings → API Keys), webhook token (your own random text) | Production only (no sandbox) |
 | Ekart B2C | Client ID, client secret / password, merchant code | Sandbox + production |
 | TCI Express B2B | API username, password, customer code | Sandbox + production |
 | Blue Dart B2C | Login ID, licence key, customer code, area code | Sandbox + production |
@@ -63,6 +92,7 @@ Base URL `https://shipping-api.com/app/api/v1` (editable only to the approved ho
 | **Delhivery Direct B2C** | Adapter built earlier; not run (no token) | Not run | B2C API token (staging + production) from Delhivery ONE; confirm Shipping Cost API vs contract rate card. Then rate check + pilot booking. |
 | **Delhivery Direct B2B** | Adapter built earlier; not run (no credentials) | Not run | B2B API username/password (dev + production); confirm Freight Estimator access or supply the rate card; billing address (GST/PAN). Then rate check + pilot booking. |
 | **Shipora X B2C** | No sandbox | ✅ API key accepted (40 couriers). ✅ calc-rate returned 39 live rates (122001 → 110001, 0.5 kg); request fields confirmed (`weight` kg, `pickup_pincode`, `delivery_pincode`, `length`/`breadth`/`height` cm). ✅ Tracking webhook parsed and token-checked locally. | GST basis of `total` (set in Service settings — no rates until chosen); how COD charges are quoted (COD off until then); full body + response of `POST /api/orders/webhook/import`, `PATCH /api/orders/:id/ship` response (AWB field), label response, track-by-awb response and full status list, correct cancel route, webhook signing. Customers see Shipora X rates only after booking is built. |
+| **Velocity B2C** (2026-12-03) | No sandbox | Not run — no key saved yet | Owner saves the API key in Admin → Courier Integrations → Velocity → Credentials, then Test authentication, Rate check (GST basis) and one pilot booking. Tests: `src/server/carriers/velocity.test.ts`, `src/server/cod/velocity-cod.test.ts`. **Not activated.** |
 | **Ekart B2C** | Documentation required | — | Ekart merchant API guide, sandbox + production URLs and auth, rate API or contracted rate card, shipment creation, label, tracking codes, pickup/manifest. |
 | **TCI Express B2B** | Documentation required | — | TCI API document for your customer code, rate API or contracted B2B rate card, docket/LR creation with package IDs, label, tracking, pickup. |
 | **Blue Dart B2C** | Documentation required | — | API gateway access for your customer code + area, contracted rate card, waybill API version + product codes, label, tracking, pickup registration. |

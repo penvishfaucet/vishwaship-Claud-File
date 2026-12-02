@@ -1,5 +1,5 @@
 import { Plane, RefreshCw, Truck, Zap } from "lucide-react";
-import { type CardService, FRANCHISE_ZONES, cardWithMargin } from "@/lib/franchise-rates";
+import { type CardService, DEFAULT_FRANCHISE_MARGIN_BPS, FRANCHISE_ZONES, cardWithMargin } from "@/lib/franchise-rates";
 import { formatINR } from "@/lib/money";
 import type { LivePriceList } from "@/server/franchise-rates/live-list";
 
@@ -27,7 +27,7 @@ function Zones({ routes }: { routes?: Record<string, { city: string }> }) {
  */
 export function FranchiseRateChart({ live, routes, origin, card, marginBps }: {
   live: LivePriceList | null; routes: Record<string, { city: string }>; origin: { pin: string; city: string };
-  card: CardService[]; marginBps: number;
+  card: CardService[]; marginBps: number | null;
 }) {
   const hasLive = !!live && Object.values(live.cells).some((r) => r.some(Boolean));
   if (hasLive) {
@@ -88,13 +88,13 @@ export function FranchiseRateChart({ live, routes, origin, card, marginBps }: {
                       <th scope="row">{wLabel(w)}</th>
                       {FRANCHISE_ZONES.map((z, zi) => {
                         const extra = Math.max(0, Math.ceil((w * 1000 - 500) / 500));
-                        return <td key={z.code}>{rs(cardWithMargin(svc.first500Paise[zi] + extra * svc.addl500Paise[zi], marginBps))}</td>;
+                        return <td key={z.code}>{rs(cardWithMargin(svc.first500Paise[zi] + extra * svc.addl500Paise[zi], marginBps ?? DEFAULT_FRANCHISE_MARGIN_BPS))}</td>;
                       })}
                     </tr>
                   ))}
                   <tr className="fr-add">
                     <th scope="row">Every extra 500 g</th>
-                    {FRANCHISE_ZONES.map((z, zi) => <td key={z.code}>+{rs(cardWithMargin(svc.addl500Paise[zi], marginBps))}</td>)}
+                    {FRANCHISE_ZONES.map((z, zi) => <td key={z.code}>+{rs(cardWithMargin(svc.addl500Paise[zi], marginBps ?? DEFAULT_FRANCHISE_MARGIN_BPS))}</td>)}
                   </tr>
                 </tbody>
               </table>

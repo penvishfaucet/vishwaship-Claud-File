@@ -25,7 +25,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
   const [c, s] = await Promise.all([getSiteContent(), getFranchiseRateSettings()]);
   // a personal link with its own margin gets a price list at that margin; the same margin as the page shares its list
   const margin = linkMargin(link, s.marginBps);
-  const live = await getLivePriceList(!!link?.shipora, margin === s.marginBps ? undefined : margin);
+  const live = await getLivePriceList(!!link?.shipora, margin == null || margin === s.marginBps ? undefined : margin);
   const firm = link?.firm;
   const wa = `https://wa.me/${c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`;
   return (

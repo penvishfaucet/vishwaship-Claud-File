@@ -75,11 +75,24 @@ describe("markup priority", () => {
   const at = (rows: Parameters<typeof pickMarkup>[0], org: string | null) => priceQuote(base, pickMarkup(rows, "shipmozo", "B2C", org), { gstBps: 1800, componentRules: ALL_ELIGIBLE_COMPONENT_RULES });
   const row = (provider: string, orgId: string | null, bps: number, v = 1) => ({ id: `${provider}-${orgId}-${bps}`, provider, orgId, bps, version: v, effectiveFrom: new Date(Date.now() - 1000), clearedAt: null });
 
-  it("₹1,000 provider rate → ₹1,250 at the initial 25% global default", () => {
+  it("₹1,000 provider rate → ₹1,100 at the 10% global default (owner 2026-12-03)", () => {
     const p = at([], ORG);
-    expect(p.sellingSubtotal).toBe(125_000);
+    expect(p.sellingSubtotal).toBe(110_000);
     expect(p.markup.source).toBe("global");
-    expect(p.total).toBe(147_500); // GST once on the Vishwaship price
+    expect(p.total).toBe(129_800); // GST once on the Vishwaship price
+  });
+  it("Velocity defaults to 15% until Admin saves another default; every other provider 10%", () => {
+    expect(pickMarkup([], "velocity", "B2C", null)).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(pickMarkup([], "shiprocket", "B2C", null)).toMatchObject({ bps: 1000, source: "global" });
+    expect(pickMarkup([row("velocity:B2C", null, 1800)], "velocity", "B2C", null).bps).toBe(1800);
+  });
+  it("a client's own % per provider beats its one-for-all %, which beats the defaults", () => {
+    const rows = [row("velocity:B2C", null, 1500), row("*", ORG, 1200), row("velocity", ORG, 800)];
+    expect(pickMarkup(rows, "velocity", "B2C", ORG)).toMatchObject({ bps: 800, source: "customer_override" });
+    expect(pickMarkup(rows, "shipmozo", "B2C", ORG)).toMatchObject({ bps: 1200, source: "customer_override" });
+    expect(pickMarkup(rows, "velocity", "B2C", OTHER)).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(pickMarkup([row("delhivery_b2b", ORG, 700)], "delhivery_b2b", "B2B", ORG).bps).toBe(700);
+    expect(pickMarkup([row("delhivery_b2b", ORG, 700)], "delhivery_b2b", "B2B", null).bps).toBe(1000); // never for the public
   });
   it("a customer at 10% gets ₹1,100; an explicit 0% gets ₹1,000", () => {
     expect(at([row("*", ORG, 1000)], ORG).sellingSubtotal).toBe(110_000);

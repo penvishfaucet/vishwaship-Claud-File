@@ -22,10 +22,11 @@ export const LIVE_ROUTES: Record<string, { pin: string; city: string }> = {
 export const LIVE_WEIGHTS = [0.5, 1, 2, 3, 5];
 
 export interface LiveCell { carrierName: string; serviceName: string; lines: Array<{ code: string; label: string; sellPreTax: number }>; sellingSubtotal: number; gst: number; total: number }
-export interface LivePriceList { updatedAt: string; marginBps?: number; cells: Record<string, Array<LiveCell | null>> }
+export interface LivePriceList { updatedAt: string; marginBps?: number | null; cells: Record<string, Array<LiveCell | null>> }
 
 // v2: priced at courier cost + franchise margin (v1 added the margin on top of the public price)
-const KEY = "franchise_live_price_list_v2";
+// v3: no fixed margin by default — each provider's default margin (Admin → Pricing), like the public calculator
+const KEY = "franchise_live_price_list_v3";
 // "all" = with Shipora X rates too (personal links that include them); the standard list never has them
 // a personal link with its own margin gets its own list (m = margin in bps)
 const keyFor = (all: boolean, m?: number) => `${all ? `${KEY}_all` : KEY}${m != null ? `_m${m}` : ""}`;
@@ -44,7 +45,7 @@ export async function readLivePriceList(all = false, m?: number): Promise<LivePr
   }
 }
 
-async function cheapest(destination: string, weightKg: number, marginBps: number, all: boolean): Promise<LiveCell | null> {
+async function cheapest(destination: string, weightKg: number, marginBps: number | null, all: boolean): Promise<LiveCell | null> {
   const req = toQuoteRequest({
     mode: "B2C", originPincode: LIVE_ORIGIN.pin, destinationPincode: destination, paymentType: "prepaid",
     codAmountRupees: 0, declaredValueRupees: 1000,
