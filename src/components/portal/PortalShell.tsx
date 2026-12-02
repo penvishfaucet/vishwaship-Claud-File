@@ -63,13 +63,18 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
   const path = usePathname();
   const nav = useMemo(() => visibleNav(modules, labels), [modules, labels]);
   // Settings: one tab bar on every settings page, like the courier panel (owner 2026-12-02); same items as the menu
-  const settingsTabs = useMemo(() => {
-    const g = nav.find((e) => isNavGroup(e) && e.id === "settings");
-    if (!g || !isNavGroup(g)) return [];
-    return [...g.items.filter((i) => !(i as { locked?: boolean }).locked), { id: "settings.account", href: "/portal/settings/", label: "Account & Security", icon: ShieldCheck }];
-  }, [nav]);
+  // Integrations gets the same bar (owner 2026-12-02)
   const norm = (h: string) => h.replace(/\/+$/, "");
-  const settingsOn = settingsTabs.find((i) => norm(i.href) === norm(path ?? ""));
+  const { settingsTabs, settingsOn, settingsLabel } = useMemo(() => {
+    for (const id of ["settings", "integrations"]) {
+      const g = nav.find((e) => isNavGroup(e) && e.id === id);
+      if (!g || !isNavGroup(g)) continue;
+      const tabs = [...g.items.filter((i) => !(i as { locked?: boolean }).locked), ...(id === "settings" ? [{ id: "settings.account", href: "/portal/settings/", label: "Account & Security", icon: ShieldCheck }] : [])];
+      const on = tabs.find((i) => norm(i.href) === norm(path ?? ""));
+      if (on) return { settingsTabs: tabs, settingsOn: on, settingsLabel: g.group };
+    }
+    return { settingsTabs: [], settingsOn: undefined, settingsLabel: "" };
+  }, [nav, path]);
   // Online Store: 21 pages in four sections (Sell / Money / Grow / Setup); a section switch, then that section's pages
   const storeBar = useMemo(() => {
     const g = nav.find((e) => isNavGroup(e) && e.id === "store");
@@ -263,7 +268,7 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
               <nav className="bill-tabs" aria-label={`${storeBar.cur.label} pages`}>{storeBar.cur.items.map((i) => { const I = i.icon; const on = i === storeBar.hit; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>
             </div>
           )}
-          {settingsOn && <nav className="bill-tabs" aria-label="Settings">{settingsTabs.map((i) => { const I = i.icon; const on = i === settingsOn; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>}
+          {settingsOn && <nav className="bill-tabs" aria-label={settingsLabel}>{settingsTabs.map((i) => { const I = i.icon; const on = i === settingsOn; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>}
           {children}
         </div>
         <button type="button" className="qa-fab" aria-label="Quick Actions" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}><Zap size={26} aria-hidden /></button>
