@@ -445,3 +445,13 @@ export async function scheduleTrackingPolls(now = new Date()) {
     .where(and(eq(schema.shipments.bookingStatus, "pending"), ne(schema.shipments.provider, "demo"), gte(schema.shipments.createdAt, since))).limit(200);
   for (const s of pending) await enqueue("booking.reconcile", { orderId: s.orderId, quoteId: s.quoteId, reservationId: s.reservationId, shipmentId: s.id }, { dedupeKey: `reconcile-sweep:${s.id}:${slot}` });
 }
+
+/** cod.remit_email — "COD remittance cleared" email with the Excel + PDF statement (cod/remit-email.ts). */
+registerHandler("cod.remit_email", async (p): Promise<JobResult> => {
+  const { id } = p as { id: string };
+  try {
+    const { sendRemittanceEmail } = await import("@/server/cod/remit-email");
+    const r = await sendRemittanceEmail(id);
+    return r.status === "failed" ? { retryInSec: 900, error: r.error } : { done: true };
+  } catch (e) { return { retryInSec: 900, error: (e as Error).message }; }
+});

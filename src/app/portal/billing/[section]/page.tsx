@@ -166,6 +166,26 @@ async function Charges({ orgId, from, to }: { orgId: string; from: Date; to: Dat
   );
 }
 
+/** Owner 2026-12-02: what is in transit, what is delivered and not paid yet, the next remittance (date + amount), what is paid — each with an Excel of its orders. */
+async function CodTiles({ orgId }: { orgId: string }) {
+  const { codSummary } = await import("@/server/cod/center");
+  const { Banknote, CalendarClock, CheckCircle2, Truck, Download: Dl } = await import("lucide-react");
+  const sm = await codSummary({ orgId });
+  const dl = (which: string) => `/api/portal/cod/export?which=${which}`;
+  const nextLabel = sm.next ? new Date(`${sm.next.day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }) : null;
+  const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub: React.ReactNode, href: string) => (
+    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b><small>{sub}</small><a className="cr-dl" href={href}><Dl size={12} /> Excel</a></div></div>
+  );
+  return (
+    <div className="cr-tiles mb12" aria-label="COD summary">
+      {tile(<Truck size={18} />, "i-blue", "In-transit COD", formatINR(sm.inTransit.paise), `${sm.inTransit.orders} order${sm.inTransit.orders === 1 ? "" : "s"} on the way (not delivered yet)`, dl("in_transit"))}
+      {tile(<Banknote size={18} />, "i-orange", "Delivered COD — to be paid", formatINR(sm.delivered.paise), <>{sm.delivered.orders} delivered order{sm.delivered.orders === 1 ? "" : "s"} · {formatINR(sm.courierPaid.paise + sm.processing.paise)} received from the courier, {formatINR(sm.awaitingCourier.paise)} waiting for the courier</>, dl("delivered"))}
+      {tile(<CalendarClock size={18} />, "i-green", nextLabel ? `Next remittance · ${nextLabel}` : "Next remittance", formatINR(sm.next?.netPaise ?? 0), sm.next ? `${sm.next.orders} order${sm.next.orders === 1 ? "" : "s"} · after any deductions` : "Paid every Tuesday & Friday once the courier pays", dl("next"))}
+      {tile(<CheckCircle2 size={18} />, "i-purple", "Total remittance paid", formatINR(sm.paid.paise), `${sm.paid.payouts} payout${sm.paid.payouts === 1 ? "" : "s"} to your bank`, dl("paid"))}
+    </div>
+  );
+}
+
 async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
   const c = await codOverview(orgId);
   const { payoutAccount } = await import("@/server/cod/payouts");
@@ -188,7 +208,8 @@ async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
           <span className="small">Your wallet is <b>−{formatINR(owed)}</b> (for example after a weight-discrepancy charge). It is recovered from your next COD payout (shown as Wallet Used), or you can recharge your wallet.</span>
         </div>
       )}
-      <CodRemittanceView d={d} base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
+      <CodTiles orgId={orgId} />
+      <CodRemittanceView d={d} hideTiles base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders?format=xlsx`} pdf={(id) => `/api/portal/cod/payouts/${id}/orders?format=pdf`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
       {c.rows.length > 0 && (
         <details className="card p0 mt12">
           <summary className="b small card-h" style={{ cursor: "pointer" }}>All COD orders ({c.rows.length})</summary>

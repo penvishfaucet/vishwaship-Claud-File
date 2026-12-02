@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert";
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid";
 
 export type EmailEventDef = {
   key: EmailEventKey; label: string; audience: "signup" | "shipment";
@@ -126,6 +126,30 @@ Your dashboard, orders, labels, refunds, RTO, COD, inventory and reports keep wo
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "cod_remittance_paid", label: "COD remittance cleared (paid to the client, Excel + PDF attached)", audience: "shipment", button: "View COD remittance",
+    placeholders: ["customer_name", "payout_ref", "utr", "paid_on", "orders", "gross_amount", "fees", "wallet_dues", "net_amount", "deduction_details", "bank_account", "tracking_link"],
+    subject: "COD remittance cleared: {{net_amount}} (ref {{payout_ref}})",
+    body: `Hello {{customer_name}},
+
+Your COD remittance has been cleared and transferred to your bank account.
+
+Payout ref: {{payout_ref}}
+Bank UTR: {{utr}}
+Paid on: {{paid_on}}
+Bank account: {{bank_account}}
+
+Orders in this payout: {{orders}}
+COD collected: {{gross_amount}}
+Fees deducted: {{fees}}
+Wallet dues recovered: {{wallet_dues}}
+Net amount paid: {{net_amount}}
+
+{{deduction_details}}
+
+The attached Excel and PDF list every order in this payout with its COD amount.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "crm_lead_alert", label: "CRM: leads waiting for a call (to staff)", audience: "signup",
     placeholders: ["staff_name", "count", "lead_list", "link"],
     subject: "{{count}} lead(s) waiting for your call",
@@ -233,6 +257,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   courier_name: "Delhivery", pickup_time: "19 Nov 2026, 04:30 pm", status: "Picked up", tracking_link: "https://vishwaship.in/track/?awb=1234567890123",
   booked_weight: "30.00 kg", courier_weight: "41.00 kg", dispute_by: "29 Nov 2026", lr_number: "323198958", claimed_weight: "30.00 kg",
   reason: "Box was 34 × 26 × 11 cm, 30 kg on our scale.", photo_links: "https://example.com/photo-1.jpg",
+  payout_ref: "4F7K2Q9X", utr: "HDFCH01439112646", paid_on: "02 Dec 2026", orders: "50", gross_amount: "₹42,500.00", fees: "₹0.00", wallet_dues: "₹1,250.00", net_amount: "₹41,250.00", deduction_details: "Wallet dues cleared (₹1250.00)", bank_account: "Asha Traders · XXXX1234 · HDFC0001234",
   charge_details: "Extra shipping charge for you: ₹177.87 (incl. GST). It will be debited from your Vishwaship wallet on 29 Nov 2026 unless you raise a dispute before then.\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before 29 Nov 2026 using the button below.",
 };
 

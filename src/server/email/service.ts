@@ -102,7 +102,18 @@ const mask = (event: EmailEventKey, vars: Record<string, string>) => {
 // ------------------------------------------------------------------ send
 
 export type SendArgs = { event: EmailEventKey; to: string; toKind: "client" | "recipient" | "signup" | "test" | "courier"; vars: Record<string, string>;
-  orgId?: string | null; shipmentId?: string | null; dedupeKey?: string; senderId?: string | null; template?: { subject: string; body: string }; ignoreRule?: boolean };
+  orgId?: string | null; shipmentId?: string | null; dedupeKey?: string; senderId?: string | null; template?: { subject: string; body: string }; ignoreRule?: boolean;
+  /** Files attached (base64). Not stored: a retry rebuilds them (see attachmentsFor). */
+  attachments?: Array<{ filename: string; content: string }> };
+
+/** Attachments an event rebuilds on Retry (they are not kept in Email Logs). */
+async function attachmentsFor(event: string, vars: Record<string, string>) {
+  if (event === "cod_remittance_paid" && vars.payout_id) {
+    const { remittanceAttachments } = await import("@/server/cod/remit-email");
+    return remittanceAttachments(vars.payout_id);
+  }
+  return undefined;
+}
 
 /**
  * Send one email and record it in Email Logs. A dedupeKey already logged returns "duplicate" without sending.
@@ -125,7 +136,7 @@ export async function sendEmail(a: SendArgs): Promise<{ status: "sent" | "failed
     if (/unique|duplicate/i.test((e as Error).message) || (e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505") return { status: "duplicate" };
     throw e;
   }
-  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text });
+  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}) });
 }
 
 async function attempt(id: string, mail: Parameters<typeof deliver>[0]) {
@@ -151,7 +162,8 @@ export async function retryEmail(logId: string) {
   const sender = await senderFor(event);
   const m = renderEmail(event, await template(event), l.vars as Record<string, string>);
   await db.update(schema.emailLogs).set({ senderEmail: sender.email, subject: m.subject }).where(eq(schema.emailLogs.id, logId));
-  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text });
+  const att = await attachmentsFor(l.event, l.vars as Record<string, string>);
+  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text, ...(att?.length ? { attachments: att } : {}) });
   return r.status === "sent" ? { ok: true as const } : { ok: false as const, message: r.error ?? "Failed again" };
 }
 

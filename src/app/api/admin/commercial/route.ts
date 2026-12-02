@@ -31,7 +31,7 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("remittance_paid"), id: z.string().min(3), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("remittance_cancel"), id: z.string().min(3) }),
   z.object({ op: z.literal("cod_run"), orgId: z.string().min(3).optional() }),
-  z.object({ op: z.literal("cod_paid_all"), ids: z.union([z.array(z.string().min(3)).max(500), z.string().transform((v) => v.split(",").map((x) => x.trim()).filter(Boolean))]), reference: z.string().trim().min(4).max(60) }),
+  z.object({ op: z.literal("cod_paid_all"), ids: z.union([z.array(z.string().min(3)).max(20_000), z.string().transform((v) => v.split(",").map((x) => x.trim()).filter(Boolean))]), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("cod_receipt_accept"), id: z.string().min(3) }),
   z.object({ op: z.literal("payout_account_set"), orgId: z.string().min(3), holderName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().min(9).max(24), ifsc: z.string().trim().min(11).max(11), bankName: z.string().trim().max(80).optional() }),
   z.object({ op: z.literal("invoice_generate"), orgId: z.string().min(3), from: day, to: day }),

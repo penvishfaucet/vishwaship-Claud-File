@@ -1,9 +1,11 @@
 import { and, desc, eq, isNull, sql, gt, inArray } from "drizzle-orm";
+import { Banknote, CalendarClock, CheckCircle2, Download, Hourglass, Truck } from "lucide-react";
 import { AdminOpForm } from "@/components/admin/AdminOpForm";
+import { CodPayTable, type PayRow } from "@/components/admin/CodPayTable";
 import { CodReceiptImport } from "@/components/admin/CodReceiptImport";
 import { payoutPreview } from "@/server/cod/payouts";
-import { codDashboard } from "@/server/cod/dashboard";
-import { CodRemittanceView } from "@/components/billing/CodRemittanceView";
+import { codSummary, type CodLine } from "@/server/cod/center";
+import { payoutRef } from "@/server/cod/statement";
 import { RECEIPT_LABEL, type ReceiptStatus } from "@/server/cod/receipts";
 import { formatINR } from "@/lib/money";
 import { can } from "@/server/auth/rbac";
@@ -12,113 +14,193 @@ import { getDb, schema } from "@/server/db/client";
 import { earlyCodTerms } from "@/server/early-cod";
 
 const d = (x: Date | null) => x?.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) ?? "—";
+const dayLabel = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+const ist = (x: Date) => new Date(x.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
-export default async function AdminCodRemittance({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; q?: string }> }) {
-  const sp = await searchParams;
-  const ok = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/**
+ * Admin → COD Remittance (rebuilt 2026-12-02 at the owner's request): one dashboard for paying clients their COD.
+ *   Tiles: COD in transit · delivered, courier not paid yet · received from couriers (to pay) · to pay now · paid so far
+ *   Pay to customers: today's payouts (made automatically each morning) → NEFT Excel → UTR → "Pay to customer"
+ *     (one by one, ticked with one batch ref, or the NEFT file back with UTRs) → each client gets the statement email.
+ *   COD by customer, upcoming payout days, courier COD received / to check, payout history, Early COD.
+ * Money rules are unchanged (cod/payouts.ts): COD is paid after the courier pays it, Tue/Fri, Early COD on D+N, with the
+ * Online Store fee, Early COD fee + GST and negative-wallet dues deducted; each shipment is paid once.
+ */
+export default async function AdminCodRemittance() {
   const s = await requireStaff("finance.read");
   const remit = can(s.role, "cod.remit");
   const termsWrite = can(s.role, "finance.adjust");
   const db = await getDb();
+  const sum = await codSummary();
+  const P = schema.codRemittances;
+  const scheduled = await db.select({ r: P, name: schema.orgs.businessName, a: schema.orgPayoutAccounts }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId))
+    .leftJoin(schema.orgPayoutAccounts, eq(schema.orgPayoutAccounts.orgId, P.orgId)).where(and(eq(P.status, "scheduled"), gt(P.netPaise, 0))).orderBy(desc(P.netPaise));
+  const itemCounts = scheduled.length ? await db.select({ id: schema.codRemittanceItems.remittanceId, n: sql<number>`count(*)::int` }).from(schema.codRemittanceItems).where(inArray(schema.codRemittanceItems.remittanceId, scheduled.map((x) => x.r.id))).groupBy(schema.codRemittanceItems.remittanceId) : [];
+  const nItems = new Map(itemCounts.map((c) => [c.id, Number(c.n)]));
+  const payRows: PayRow[] = scheduled.map(({ r, name, a }) => ({
+    id: r.id, ref: payoutRef(r.id), orgId: r.orgId, client: name, orders: nItems.get(r.id) ?? 0, grossPaise: r.grossPaise, feesPaise: Math.max(0, r.deductionsPaise - r.walletOffsetPaise), duesPaise: r.walletOffsetPaise,
+    netPaise: r.netPaise, due: ist(r.expectedPayoutAt), early: r.earlyCod, note: r.deductionNote, bank: a ? { holderName: a.holderName, last4: a.accountLast4, ifsc: a.ifsc } : null,
+  }));
+  const ready = (await payoutPreview()).filter((p) => p.shipments.length);
+  const readyNotMade = ready.filter((p) => !p.blocked);
+  const noBank = ready.filter((p) => p.blocked === "No payout bank account");
+
+  // COD by customer
+  const byOrg = new Map<string, { name: string; inTransit: number; awaiting: number; courierPaid: number; processing: number; next: string | null }>();
+  for (const l of sum.lines as CodLine[]) {
+    if (l.bucket === "paid") continue;
+    const o = byOrg.get(l.orgId) ?? { name: l.client, inTransit: 0, awaiting: 0, courierPaid: 0, processing: 0, next: null };
+    if (l.bucket === "in_transit") o.inTransit += l.codPaise;
+    else if (l.bucket === "awaiting_courier") o.awaiting += l.codPaise;
+    else if (l.bucket === "processing") o.processing += l.codPaise;
+    else o.courierPaid += l.codPaise;
+    if (l.payOn && (l.bucket === "ready" || l.bucket === "upcoming" || l.bucket === "processing") && (!o.next || l.payOn < o.next)) o.next = l.payOn;
+    byOrg.set(l.orgId, o);
+  }
+  const orgRows = [...byOrg.entries()].sort((a, b) => (b[1].courierPaid + b[1].processing + b[1].awaiting + b[1].inTransit) - (a[1].courierPaid + a[1].processing + a[1].awaiting + a[1].inTransit));
+
+  const toCheck = await db.select({ r: schema.codReceipts, name: schema.orgs.businessName }).from(schema.codReceipts).leftJoin(schema.orgs, eq(schema.orgs.id, schema.codReceipts.orgId))
+    .where(inArray(schema.codReceipts.status, ["short", "excess", "unknown_awb", "not_cod"])).orderBy(desc(schema.codReceipts.createdAt)).limit(100);
+  const imports = await db.select().from(schema.codReceiptImports).orderBy(desc(schema.codReceiptImports.createdAt)).limit(8);
+  const history = await db.select({ r: P, name: schema.orgs.businessName }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId)).where(inArray(P.status, ["paid", "cancelled"])).orderBy(desc(P.createdAt)).limit(200);
   const pending = await db.select({ orgId: schema.shipments.orgId, name: schema.orgs.businessName, n: sql<number>`count(*)::int`, cod: sql<number>`coalesce(sum(${schema.orders.codAmountPaise}),0)::bigint` })
     .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
     .leftJoin(schema.codRemittanceItems, eq(schema.codRemittanceItems.shipmentId, schema.shipments.id))
     .where(and(gt(schema.orders.codAmountPaise, 0), eq(schema.shipments.status, "delivered"), isNull(schema.codRemittanceItems.shipmentId)))
     .groupBy(schema.shipments.orgId, schema.orgs.businessName);
   const subs = await db.select({ e: schema.earlyCodSubscriptions, name: schema.orgs.businessName }).from(schema.earlyCodSubscriptions).innerJoin(schema.orgs, eq(schema.orgs.id, schema.earlyCodSubscriptions.orgId)).orderBy(desc(schema.earlyCodSubscriptions.startedAt)).limit(100);
-  const batches = await db.select({ r: schema.codRemittances, name: schema.orgs.businessName }).from(schema.codRemittances).innerJoin(schema.orgs, eq(schema.orgs.id, schema.codRemittances.orgId)).orderBy(desc(schema.codRemittances.createdAt)).limit(100);
   const terms = await earlyCodTerms();
-  const ready = await payoutPreview();
-  const dash = await codDashboard({ from: ok(sp.from) ? new Date(`${sp.from}T00:00:00+05:30`) : undefined, to: ok(sp.to) ? new Date(`${sp.to}T23:59:59+05:30`) : undefined, q: sp.q });
-  const payable = ready.filter((p) => !p.blocked);
-  const payableNet = payable.reduce((t, p) => t + p.netPaise, 0);
-  const toCheck = await db.select({ r: schema.codReceipts, name: schema.orgs.businessName }).from(schema.codReceipts).leftJoin(schema.orgs, eq(schema.orgs.id, schema.codReceipts.orgId))
-    .where(inArray(schema.codReceipts.status, ["short", "excess", "unknown_awb", "not_cod"])).orderBy(desc(schema.codReceipts.createdAt)).limit(100);
-  const imports = await db.select().from(schema.codReceiptImports).orderBy(desc(schema.codReceiptImports.createdAt)).limit(8);
-  const scheduled = batches.filter((b) => b.r.status === "scheduled" && b.r.netPaise > 0);
   const activeEarly = new Set(subs.filter((x) => x.e.status === "active").map((x) => x.e.orgId));
   const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
+  const x = (which: string, orgId?: string) => `/api/admin/cod/export?which=${which}${orgId ? `&orgId=${orgId}` : ""}`;
+  const payNow = payRows.reduce((t, r) => t + r.netPaise, 0);
+
+  const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub: string, href?: string) => (
+    <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b><small>{sub}</small>{href && <a className="cr-dl" href={href}><Download size={12} /> Excel</a>}</div></div>
+  );
+
   return (
     <>
-      <div className="page-h"><div><h1>COD Remittance &amp; Early COD</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier pays COD → recorded per AWB → paid to clients every <b>Tuesday and Friday</b> (the first one after the courier paid, not before D+7); Early COD clients on their D+N day. Each morning the due payouts are created automatically (Online Store fee, Early COD fee + GST and negative-wallet dues deducted) → upload the bank file → mark paid with the UTR. Each shipment is paid once.</p></div></div>
-      <div className="mb16"><CodRemittanceView d={dash} admin base="/admin/cod-remittance/" csv={(id) => `/api/admin/cod/payouts/${id}/orders`} filters={{ from: sp.from, to: sp.to, q: sp.q }} /></div>
-      <h2 className="b" style={{ fontSize: 16, margin: "8px 0" }}>Manage: courier COD, payouts and Early COD</h2>
-      <CodReceiptImport />
-      {imports.length > 0 && <p className="tiny muted" style={{ margin: "-8px 0 16px" }}>Last received: {imports.map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
-      {toCheck.length > 0 && (
-        <section className="card p0 mb16">
-          <h2 className="b small card-h" style={{ margin: 0 }}>Check: courier COD that does not match ({toCheck.length})</h2>
-          <p className="tiny muted" style={{ padding: "0 16px" }}>These AWBs are not paid to the client until you accept the courier&apos;s amount (or the courier sends the rest).</p>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>AWB</th><th>Client</th><th style={{ textAlign: "right" }}>Order COD</th><th style={{ textAlign: "right" }}>Courier paid</th><th>UTR</th><th>Issue</th><th>Action</th></tr></thead>
-            <tbody>{toCheck.map(({ r, name }) => (
-              <tr key={r.id}><td className="mono tiny">{r.awb}</td><td className="small">{name ?? "—"}</td><td style={{ textAlign: "right" }} className="small">{r.expectedPaise != null ? formatINR(r.expectedPaise) : "—"}</td><td style={{ textAlign: "right" }} className="small b">{formatINR(r.amountPaise)}</td><td className="mono tiny">{r.utr ?? "—"}</td>
-                <td><span className="chip c-pending">{RECEIPT_LABEL[r.status as ReceiptStatus] ?? r.status}</span></td>
-                <td>{remit && r.shipmentId && (r.status === "short" || r.status === "excess") ? <AdminOpForm op="cod_receipt_accept" submit={`Pay client ${formatINR(r.amountPaise)}`} confirmText={`Pay the client ${formatINR(r.amountPaise)} for AWB ${r.awb} (what the courier paid)?`} fields={[{ name: "id", label: "", type: "hidden", value: r.id }]} /> : <span className="tiny muted">—</span>}</td></tr>
-            ))}</tbody></table></div>
-        </section>
-      )}
-      <section className="card p0 mb16">
-        <div className="row between" style={{ padding: "12px 16px", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h2 className="b small" style={{ margin: 0 }}>2 · Ready to pay clients (due today)</h2>
-          {payable.length > 0 && <AdminOpForm op="cod_run" disabled={!remit} submit={`Pay all · ${payable.length} client${payable.length === 1 ? "" : "s"} · ${formatINR(payableNet)}`} confirmText={`Create payouts for ${payable.length} client(s), ${formatINR(payableNet)} in total? Next: download the bank file and transfer.`} fields={[]} />}
+      <div className="page-h"><div><h1>COD Remittance</h1><p className="small muted" style={{ margin: "4px 0 0" }}>COD of all customers in one place. Payouts for the COD the couriers have paid are made automatically every morning (Tuesday &amp; Friday; Early COD on its day). You only download the NEFT file, transfer, and press <b>Pay to customer</b> with the UTR.</p></div></div>
+
+      <div className="cr-tiles cr-5 mb16" aria-label="COD overview">
+        {tile(<Truck size={18} />, "i-blue", "In-transit COD", formatINR(sum.inTransit.paise), `${sum.inTransit.orders} orders not delivered yet`, x("in_transit"))}
+        {tile(<Hourglass size={18} />, "i-orange", "Delivered — courier not paid yet", formatINR(sum.awaitingCourier.paise), `${sum.awaitingCourier.orders} orders`, x("awaiting_courier"))}
+        {tile(<Banknote size={18} />, "i-green", "Received from couriers", formatINR(sum.courierPaid.paise + sum.processing.paise), `${sum.courierPaid.orders + sum.processing.orders} orders to pay customers`, x("courier_paid"))}
+        {tile(<CalendarClock size={18} />, "i-purple", "Pay customers now", formatINR(payNow), `${payRows.length} customer${payRows.length === 1 ? "" : "s"} · after deductions`)}
+        {tile(<CheckCircle2 size={18} />, "i-navy", "Paid to customers", formatINR(sum.paid.paise), `${sum.paid.payouts} payouts`, x("paid"))}
+      </div>
+
+      <section className="card p0 mb16" id="pay">
+        <div className="row between card-h" style={{ gap: 8, flexWrap: "wrap" }}>
+          <h2 className="b" style={{ fontSize: 16, margin: 0 }}>Pay to customers</h2>
+          {readyNotMade.length > 0 && <AdminOpForm op="cod_run" disabled={!remit} submit={`Add today's due COD · ${readyNotMade.length} customer${readyNotMade.length === 1 ? "" : "s"} · ${formatINR(readyNotMade.reduce((t, p) => t + p.netPaise, 0))}`} confirmText={`Make payouts now for ${readyNotMade.length} customer(s)? They are also made automatically at 10 AM.`} fields={[]} />}
         </div>
-        {ready.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing due today. COD is paid on the next Tuesday / Friday after the courier pays it (see the payout list above); Early COD on its D+N day. Due payouts are created automatically each morning.</p> : (
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Client</th><th>Shipments</th><th style={{ textAlign: "right" }}>COD received</th><th style={{ textAlign: "right" }}>Store fee 1.5% + GST</th><th style={{ textAlign: "right" }}>Early COD fee + GST</th><th style={{ textAlign: "right" }}>Wallet dues</th><th style={{ textAlign: "right" }}>Pay client</th><th>Bank</th></tr></thead>
-            <tbody>{ready.map((p) => (
-              <tr key={p.orgId}><td className="small b">{p.name}{p.early && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early</span>}{p.awaitingCourier > 0 && <div className="tiny muted">{p.awaitingCourier} more waiting for courier ({formatINR(p.awaitingCourierPaise)})</div>}</td>
-                <td className="small">{p.shipments.length}</td><td style={{ textAlign: "right" }} className="small">{formatINR(p.grossPaise)}</td>
-                <td style={{ textAlign: "right" }} className="small">{p.storeFeePaise ? `− ${formatINR(p.storeFeePaise)}` : "—"}</td><td style={{ textAlign: "right" }} className="small">{p.earlyFeePaise ? `− ${formatINR(p.earlyFeePaise + p.earlyGstPaise)}` : "—"}</td>
-                <td style={{ textAlign: "right" }} className="small">{p.duesPaise ? `− ${formatINR(p.duesPaise)}` : "—"}</td><td style={{ textAlign: "right" }} className="small b">{p.shipments.length ? formatINR(p.netPaise) : "—"}</td>
-                <td className="small">{p.bank ? <>{p.bank.holderName}<div className="tiny muted mono">••••{p.bank.last4} · {p.bank.ifsc}</div></> : p.shipments.length ? <details><summary className="t-debit tiny">No bank account — add</summary><AdminOpForm op="payout_account_set" submit="Save bank" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: p.orgId }, { name: "holderName", label: "Account holder" }, { name: "accountNumber", label: "Account number" }, { name: "ifsc", label: "IFSC" }, { name: "bankName", label: "Bank" }]} /></details> : <span className="tiny muted">{p.blocked}</span>}</td></tr>
+        <div style={{ padding: "0 16px 16px" }}><CodPayTable rows={payRows} canPay={remit} /></div>
+        {noBank.length > 0 && (
+          <div style={{ padding: "0 16px 16px" }}>
+            <p className="small t-debit b" style={{ margin: "0 0 6px" }}>Cannot pay — no bank account ({noBank.length}): their COD waits until a bank account is added.</p>
+            <div className="tbl-wrap"><table className="tbl"><tbody>{noBank.map((p) => (
+              <tr key={p.orgId}><td className="small b">{p.name}</td><td className="num">{p.shipments.length} orders</td><td className="num b">{formatINR(p.netPaise)}</td>
+                <td><details><summary className="tiny link-navy" style={{ cursor: "pointer" }}>Add bank account</summary><AdminOpForm op="payout_account_set" submit="Save bank" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: p.orgId }, { name: "holderName", label: "Account holder" }, { name: "accountNumber", label: "Account number" }, { name: "ifsc", label: "IFSC" }, { name: "bankName", label: "Bank" }]} /></details></td></tr>
             ))}</tbody></table></div>
+          </div>
         )}
       </section>
-      <section className="card p0 mb16">
-        <h2 className="b small card-h" style={{ margin: 0 }}>Manual payout (without the courier&apos;s COD record)</h2>
-        {pending.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing waiting.</p> : (
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Customer</th><th>Shipments</th><th style={{ textAlign: "right" }}>COD</th><th>Early COD</th><th>Create payout</th></tr></thead>
-            <tbody>{pending.map((p) => (
-              <tr key={p.orgId}><td className="small b">{p.name}</td><td className="small">{p.n}</td><td style={{ textAlign: "right" }} className="small">{formatINR(Number(p.cod))}</td><td>{activeEarly.has(p.orgId) ? <span className="chip c-active">Subscribed</span> : <span className="small muted">—</span>}</td>
-                <td><AdminOpForm op="remittance_create" submit="Schedule payout" disabled={!remit} confirmText={`Create a payout of ${p.n} shipments for ${p.name}?`}
-                  fields={[{ name: "orgId", label: "", type: "hidden", value: p.orgId }, { name: "payoutDate", label: "Payout date", type: "date", value: inDays(activeEarly.has(p.orgId) ? terms.cycleDays : terms.standardCycleDays) }, { name: "early", label: "Early COD (deduct fee)", type: "checkbox", value: activeEarly.has(p.orgId) }]} /></td></tr>
-            ))}</tbody></table></div>
-        )}
-      </section>
-      <section className="card p0 mb16">
-        <div className="row between" style={{ padding: "12px 16px", alignItems: "end", gap: 8, flexWrap: "wrap" }}>
-          <h2 className="b small" style={{ margin: 0 }}>3 · Payouts</h2>
-          {scheduled.length > 0 && remit && <div className="row wrap" style={{ gap: 8, alignItems: "end" }}>
-            <a className="btn btn-sm btn-navy" href={`/api/admin/cod/bank-file?ids=${scheduled.map((b) => b.r.id).join(",")}`}>Download bank file · {scheduled.length} · {formatINR(scheduled.reduce((t, b) => t + b.r.netPaise, 0))}</a>
-            <AdminOpForm op="cod_paid_all" submit="Mark all paid" confirmText={`Mark all ${scheduled.length} scheduled payouts paid with this reference?`} fields={[{ name: "ids", label: "", type: "hidden", value: scheduled.map((b) => b.r.id).join(",") }, { name: "reference", label: "Bank batch ref / UTR", placeholder: "UTR" }]} />
-          </div>}
-        </div>
-        {batches.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No payouts yet.</p> : (
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Created</th><th>Customer</th><th style={{ textAlign: "right" }}>Gross</th><th style={{ textAlign: "right" }}>Deductions</th><th style={{ textAlign: "right" }}>Net</th><th>Due</th><th>Status</th><th>Reference / action</th></tr></thead>
-            <tbody>{batches.map(({ r, name }) => (
-              <tr key={r.id}><td className="small">{d(r.createdAt)}</td><td className="small">{name}{r.earlyCod && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early</span>}</td><td style={{ textAlign: "right" }} className="small">{formatINR(r.grossPaise)}</td><td style={{ textAlign: "right" }} className="small" title={r.deductionNote ?? ""}>{formatINR(r.deductionsPaise)}</td><td style={{ textAlign: "right" }} className="small b">{formatINR(r.netPaise)}</td><td className="small">{d(r.expectedPayoutAt)}</td>
-                <td><span className={`chip ${r.status === "paid" ? "c-active" : r.status === "cancelled" ? "c-draft" : "c-pending"}`}>{r.status}</span></td>
-                <td>{r.status === "scheduled" && remit ? <><AdminOpForm op="remittance_paid" submit="Mark paid" fields={[{ name: "id", label: "", type: "hidden", value: r.id }, { name: "reference", label: "Bank UTR / ref", placeholder: "UTR" }]} /><AdminOpForm op="remittance_cancel" submit="Cancel payout" confirmText="Cancel this payout? Its shipments return to the next cycle." fields={[{ name: "id", label: "", type: "hidden", value: r.id }]} /></> : <span className="small mono">{r.reference ?? "—"}</span>}</td></tr>
-            ))}</tbody></table></div>
-        )}
-      </section>
-      <div className="split" style={{ gap: 16, alignItems: "start" }}>
-        <section className="card" style={{ padding: 16 }}>
-          <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Early COD terms <span className="tiny muted">v{terms.version}</span></h2>
-          <AdminOpForm op="early_cod_terms" submit="Save terms" disabled={!termsWrite} fields={[
-            { name: "enabled", label: "Open for new subscriptions", type: "checkbox", value: terms.enabled, wide: true },
-            { name: "feePct", label: "Fee (% of COD)", type: "number", step: "0.01", value: terms.feeBps / 100 },
-            { name: "cycleDays", label: "Early payout D+", type: "number", value: terms.cycleDays },
-            { name: "standardCycleDays", label: "Standard payout D+", type: "number", value: terms.standardCycleDays },
-            { name: "minDelivered", label: "Min delivered COD shipments", type: "number", value: terms.minDelivered },
-            { name: "requireKyc", label: "Require approved KYC", type: "checkbox", value: terms.requireKyc },
-          ]} />
-          <p className="tiny muted mt8">Changing the fee, schedule or eligibility creates a new terms version. Existing subscribers keep the terms they accepted. Customer-facing terms text: Admin → Content → “Early COD — terms”.</p>
+
+      <div className="split mb16" style={{ gap: 16, alignItems: "start" }}>
+        <section className="card p0">
+          <h2 className="b small card-h" style={{ margin: 0 }}>Next payout days</h2>
+          {sum.upcomingDays.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Nothing scheduled. COD is added here once a courier pays it.</p> : (
+            <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Day</th><th className="num">Customers</th><th className="num">Orders</th><th className="num">To pay</th></tr></thead>
+              <tbody>{sum.upcomingDays.map((u) => <tr key={u.day}><td className="small b">{dayLabel(u.day)}</td><td className="num">{u.clients}</td><td className="num">{u.orders}</td><td className="num b">{formatINR(u.netPaise)}</td></tr>)}</tbody></table></div>
+          )}
+          <p className="tiny muted" style={{ padding: "8px 16px", margin: 0 }}>Amounts are after the Online Store fee, Early COD fee + GST and negative-wallet dues.</p>
         </section>
         <section className="card p0">
-          <h2 className="b small card-h" style={{ margin: 0 }}>Early COD subscriptions</h2>
-          {subs.length === 0 ? <p className="small muted" style={{ padding: 16 }}>None yet.</p> : <ul className="plain-list">{subs.map(({ e, name }) => <li key={e.id} className="row between small"><span>{name} · {e.feeBps / 100}% · D+{e.cycleDays} · terms v{e.termsVersion}</span><span className={`chip ${e.status === "active" ? "c-active" : "c-draft"}`}>{e.status}</span></li>)}</ul>}
+          <h2 className="b small card-h" style={{ margin: 0 }}>Courier COD received</h2>
+          <div style={{ padding: "0 16px 12px" }}>
+            <p className="small" style={{ margin: "0 0 6px" }}>Delhivery COD remittance e-mails are read automatically. For other couriers upload their COD remittance file below.</p>
+            {imports.length > 0 && <p className="tiny muted" style={{ margin: 0 }}>Last received: {imports.slice(0, 4).map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
+            {toCheck.length > 0 && <p className="small t-debit b" style={{ margin: "6px 0 0" }}><a href="#check">{toCheck.length} AWB{toCheck.length === 1 ? "" : "s"} where the courier paid a different amount — check</a></p>}
+          </div>
         </section>
       </div>
+
+      <section className="card p0 mb16">
+        <div className="row between card-h" style={{ gap: 8, flexWrap: "wrap" }}><h2 className="b" style={{ fontSize: 16, margin: 0 }}>COD by customer</h2><a className="btn btn-sm btn-outline" href={x("all")}><Download size={14} /> All COD orders (Excel)</a></div>
+        {orgRows.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No open COD.</p> : (
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Customer</th><th className="num">In transit</th><th className="num">Delivered, courier not paid</th><th className="num">Courier paid</th><th className="num">In today&apos;s payout</th><th>Next pay day</th><th>Excel</th></tr></thead>
+            <tbody>{orgRows.map(([id, o]) => (
+              <tr key={id}><td className="small b">{o.name}{activeEarly.has(id) && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early COD</span>}</td>
+                <td className="num">{o.inTransit ? formatINR(o.inTransit) : "—"}</td><td className="num">{o.awaiting ? formatINR(o.awaiting) : "—"}</td><td className="num">{o.courierPaid ? formatINR(o.courierPaid) : "—"}</td><td className="num">{o.processing ? formatINR(o.processing) : "—"}</td>
+                <td className="small">{o.next ? dayLabel(o.next) : "—"}</td><td><a className="link-navy small" href={x("all", id)}><Download size={12} /> Orders</a></td></tr>
+            ))}</tbody></table></div>
+        )}
+      </section>
+
+      <details className="card mb16 bill-recharge" id="check" open={toCheck.length > 0}>
+        <summary>Courier COD — upload a file and check differences{toCheck.length ? ` (${toCheck.length} to check)` : ""}</summary>
+        <div style={{ padding: "0 14px 14px" }}>
+          <CodReceiptImport />
+          {toCheck.length > 0 && (
+            <div className="tbl-wrap"><table className="tbl"><thead><tr><th>AWB</th><th>Customer</th><th className="num">Order COD</th><th className="num">Courier paid</th><th>UTR</th><th>Issue</th><th>Action</th></tr></thead>
+              <tbody>{toCheck.map(({ r, name }) => (
+                <tr key={r.id}><td className="mono tiny">{r.awb}</td><td className="small">{name ?? "—"}</td><td className="num small">{r.expectedPaise != null ? formatINR(r.expectedPaise) : "—"}</td><td className="num small b">{formatINR(r.amountPaise)}</td><td className="mono tiny">{r.utr ?? "—"}</td>
+                  <td><span className="chip c-pending">{RECEIPT_LABEL[r.status as ReceiptStatus] ?? r.status}</span></td>
+                  <td>{remit && r.shipmentId && (r.status === "short" || r.status === "excess") ? <AdminOpForm op="cod_receipt_accept" submit={`Pay customer ${formatINR(r.amountPaise)}`} confirmText={`Pay the customer ${formatINR(r.amountPaise)} for AWB ${r.awb} (what the courier paid)?`} fields={[{ name: "id", label: "", type: "hidden", value: r.id }]} /> : <span className="tiny muted">—</span>}</td></tr>
+              ))}</tbody></table></div>
+          )}
+        </div>
+      </details>
+
+      <details className="card mb16 bill-recharge">
+        <summary>Payout history ({history.length})</summary>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Created</th><th>Customer</th><th>Ref</th><th className="num">COD</th><th className="num">Deductions</th><th className="num">Net</th><th>Status</th><th>UTR</th><th>Paid on</th><th>Statement</th></tr></thead>
+          <tbody>{history.map(({ r, name }) => (
+            <tr key={r.id}><td className="small">{d(r.createdAt)}</td><td className="small">{name}{r.earlyCod && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early</span>}</td><td className="mono tiny">{payoutRef(r.id)}</td><td className="num small">{formatINR(r.grossPaise)}</td><td className="num small" title={r.deductionNote ?? ""}>{formatINR(r.deductionsPaise)}</td><td className="num small b">{formatINR(r.netPaise)}</td>
+              <td><span className={`chip ${r.status === "paid" ? "c-active" : "c-draft"}`}>{r.status}</span></td><td className="mono tiny">{r.reference ?? "—"}</td><td className="small">{d(r.paidAt)}</td>
+              <td className="small" style={{ whiteSpace: "nowrap" }}>{r.status === "paid" ? <><a className="link-navy" href={`/api/admin/cod/payouts/${r.id}/orders?format=xlsx`}>Excel</a> · <a className="link-navy" href={`/api/admin/cod/payouts/${r.id}/orders?format=pdf`}>PDF</a></> : "—"}</td></tr>
+          ))}</tbody></table></div>
+      </details>
+
+      <details className="card mb16 bill-recharge">
+        <summary>Cancel a payout / manual payout</summary>
+        <div style={{ padding: "0 14px 14px" }}>
+          <p className="small muted" style={{ margin: "0 0 8px" }}>Cancel a payout not transferred yet: its orders go back to the next payout and any wallet dues taken are returned.</p>
+          {payRows.length > 0 && <div className="tbl-wrap mb12"><table className="tbl"><tbody>{payRows.map((p) => <tr key={p.id}><td className="small">{p.client} · <span className="mono tiny">{p.ref}</span></td><td className="num small">{formatINR(p.netPaise)}</td><td><AdminOpForm op="remittance_cancel" submit="Cancel payout" disabled={!remit} confirmText={`Cancel ${p.client}'s payout of ${formatINR(p.netPaise)}? Its orders return to the next payout.`} fields={[{ name: "id", label: "", type: "hidden", value: p.id }]} /></td></tr>)}</tbody></table></div>}
+          <p className="small muted" style={{ margin: "0 0 8px" }}>Manual payout — pays delivered COD without waiting for the courier&apos;s record. Use only when you are sure the courier has paid.</p>
+          {pending.length === 0 ? <p className="small muted">Nothing waiting.</p> : (
+            <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Customer</th><th className="num">Orders</th><th className="num">COD</th><th>Create payout</th></tr></thead>
+              <tbody>{pending.map((p) => (
+                <tr key={p.orgId}><td className="small b">{p.name}</td><td className="num">{p.n}</td><td className="num">{formatINR(Number(p.cod))}</td>
+                  <td><AdminOpForm op="remittance_create" submit="Schedule payout" disabled={!remit} confirmText={`Create a payout of ${p.n} orders for ${p.name} without the courier's COD record?`}
+                    fields={[{ name: "orgId", label: "", type: "hidden", value: p.orgId }, { name: "payoutDate", label: "Payout date", type: "date", value: inDays(activeEarly.has(p.orgId) ? terms.cycleDays : terms.standardCycleDays) }, { name: "early", label: "Early COD (deduct fee)", type: "checkbox", value: activeEarly.has(p.orgId) }]} /></td></tr>
+              ))}</tbody></table></div>
+          )}
+        </div>
+      </details>
+
+      <details className="card mb16 bill-recharge">
+        <summary>Early COD terms and subscriptions</summary>
+        <div className="split" style={{ gap: 16, alignItems: "start", padding: "0 14px 14px" }}>
+          <div>
+            <h3 className="b small">Terms <span className="tiny muted">v{terms.version}</span></h3>
+            <AdminOpForm op="early_cod_terms" submit="Save terms" disabled={!termsWrite} fields={[
+              { name: "enabled", label: "Open for new subscriptions", type: "checkbox", value: terms.enabled, wide: true },
+              { name: "feePct", label: "Fee (% of COD)", type: "number", step: "0.01", value: terms.feeBps / 100 },
+              { name: "cycleDays", label: "Early payout D+", type: "number", value: terms.cycleDays },
+              { name: "standardCycleDays", label: "Standard payout D+", type: "number", value: terms.standardCycleDays },
+              { name: "minDelivered", label: "Min delivered COD shipments", type: "number", value: terms.minDelivered },
+              { name: "requireKyc", label: "Require approved KYC", type: "checkbox", value: terms.requireKyc },
+            ]} />
+          </div>
+          <div>
+            <h3 className="b small">Subscriptions</h3>
+            {subs.length === 0 ? <p className="small muted">None yet.</p> : <ul className="plain-list">{subs.map(({ e, name }) => <li key={e.id} className="row between small"><span>{name} · {e.feeBps / 100}% · D+{e.cycleDays}</span><span className={`chip ${e.status === "active" ? "c-active" : "c-draft"}`}>{e.status}</span></li>)}</ul>}
+          </div>
+        </div>
+      </details>
     </>
   );
 }

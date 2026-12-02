@@ -2,6 +2,7 @@ import "server-only";
 import { eq, inArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
+import { collectsCod } from "@/lib/payment";
 
 /**
  * COD the couriers have paid to Vishwaship, per AWB (owner 2026-11-24).
@@ -125,7 +126,7 @@ export async function importCodReceipts(rows: CodRow[], opts: { source: "delhive
     const f = byAwb.get(r.awb);
     let status: ReceiptStatus;
     if (!f) status = "unknown_awb";
-    else if (f.o.paymentType !== "cod" || f.o.codAmountPaise <= 0) status = "not_cod";
+    else if (!collectsCod(f.o.paymentType, f.o.codAmountPaise) || f.o.codAmountPaise <= 0) status = "not_cod";
     else if (Math.abs(r.amountPaise - f.o.codAmountPaise) <= TOLERANCE_PAISE) status = "matched";
     else status = r.amountPaise < f.o.codAmountPaise ? "short" : "excess";
     const p = priorBy.get(r.awb);

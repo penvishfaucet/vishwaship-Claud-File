@@ -67,7 +67,7 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
   const S = schema.shipments, O = schema.orders, R = schema.codReceipts;
   const rows = await db.select({ s: S, o: O, r: R, name: schema.orgs.businessName }).from(S).innerJoin(O, eq(O.id, S.orderId)).innerJoin(schema.orgs, eq(schema.orgs.id, S.orgId))
     .leftJoin(schema.codRemittanceItems, eq(schema.codRemittanceItems.shipmentId, S.id)).leftJoin(R, eq(R.shipmentId, S.id))
-    .where(and(eq(O.paymentType, "cod"), gt(O.codAmountPaise, 0), eq(S.status, "delivered"), isNull(schema.codRemittanceItems.shipmentId), ...(orgIds?.length ? [inArray(S.orgId, orgIds)] : [])));
+    .where(and(inArray(O.paymentType, ["cod", "fod"]), gt(O.codAmountPaise, 0), eq(S.status, "delivered"), isNull(schema.codRemittanceItems.shipmentId), ...(orgIds?.length ? [inArray(S.orgId, orgIds)] : [])));
   if (!rows.length) return [];
   const orgs = [...new Set(rows.map((r) => r.s.orgId))];
   const subs = await db.select().from(schema.earlyCodSubscriptions).where(and(inArray(schema.earlyCodSubscriptions.orgId, orgs), eq(schema.earlyCodSubscriptions.status, "active")));
@@ -246,6 +246,24 @@ export async function bankFileCsv(ids: string[]) {
   return { csv: lines.join("\r\n") + "\r\n", count: lines.length - 1, totalPaise: total };
 }
 
+/** Bank NEFT bulk-transfer rows (account numbers in full) for scheduled payouts, with an empty UTR column to fill. */
+export async function bankFileRows(ids: string[]) {
+  const db = await getDb();
+  if (!ids.length) return { rows: [] as string[][], count: 0, totalPaise: 0 };
+  const list = await db.select({ r: schema.codRemittances, a: schema.orgPayoutAccounts, name: schema.orgs.businessName }).from(schema.codRemittances)
+    .innerJoin(schema.orgs, eq(schema.orgs.id, schema.codRemittances.orgId)).leftJoin(schema.orgPayoutAccounts, eq(schema.orgPayoutAccounts.orgId, schema.codRemittances.orgId))
+    .where(and(inArray(schema.codRemittances.id, ids), eq(schema.codRemittances.status, "scheduled")));
+  const rows: string[][] = [];
+  let total = 0;
+  for (const { r, a, name } of list) {
+    if (!a || r.netPaise <= 0) continue;
+    total += r.netPaise;
+    rows.push([a.holderName, decrypt(a.accountEnc), a.ifsc, a.bankName ?? "", (r.netPaise / 100).toFixed(2), `Vishwaship COD ${r.id.replace(/^rem_?/, "").slice(-8).toUpperCase()}`, r.id, name, ""]);
+  }
+  return { rows, count: rows.length, totalPaise: total };
+}
+export const BANK_FILE_HEADERS = ["Beneficiary Name", "Account Number", "IFSC", "Bank", "Amount", "Narration", "Payout ID", "Client", "UTR"];
+
 /** Mark scheduled payouts paid with their bank reference (one UTR each, or one batch reference for all). */
 export async function markPayoutsPaid(items: Array<{ id: string; reference: string }>) {
   const db = await getDb();
@@ -256,6 +274,9 @@ export async function markPayoutsPaid(items: Array<{ id: string; reference: stri
     if (u.length) {
       done.push(u[0]);
       await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: u[0].orgId, kind: "cod", title: `COD remittance of ₹${(u[0].netPaise / 100).toFixed(2)} paid (ref ${it.reference})`, href: "/portal/billing/cod-remittance/" });
+      // "remittance cleared" email with the Excel + PDF statement, from the job queue (one job per payout, sent once)
+      try { const { enqueue } = await import("@/server/jobs/runner"); await enqueue("cod.remit_email", { id: u[0].id }, { dedupeKey: `cod.remit_email:${u[0].id}` }); }
+      catch (e) { console.error("[cod remit email enqueue]", (e as Error).message); }
     }
   }
   return done;

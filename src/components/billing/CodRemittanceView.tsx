@@ -13,7 +13,7 @@ const STATUS: Record<string, [string, string]> = { paid: ["Paid", "c-active"], s
  * overview (COD orders, clients, courier receipts, awaiting courier) and a client column. `base` is the page path the
  * filter form submits to; `csv` builds the Orders download link of a payout.
  */
-export function CodRemittanceView({ d, base, csv, admin, filters }: { d: D; base: string; csv: (id: string) => string; admin?: boolean; filters: { from?: string; to?: string; q?: string } }) {
+export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles }: { d: D; base: string; csv: (id: string) => string; pdf?: (id: string) => string; admin?: boolean; filters: { from?: string; to?: string; q?: string }; hideTiles?: boolean }) {
   const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub?: React.ReactNode) => (
     <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div></div>
   );
@@ -27,12 +27,12 @@ export function CodRemittanceView({ d, base, csv, admin, filters }: { d: D; base
           {tile(<Hourglass size={18} />, "i-orange", "Awaiting couriers", formatINR(d.admin.awaitingCourier), "delivered, courier has not paid yet")}
         </div>
       )}
-      <div className="cr-tiles" aria-label="Remittance summary">
+      {!hideTiles && <div className="cr-tiles" aria-label="Remittance summary">
         {tile(<Wallet size={18} />, "i-blue", "Total Remittance Generated", formatINR(d.totals.generated), "COD put into payouts")}
         {tile(<CheckCircle2 size={18} />, "i-green", "Total Remittance Paid", formatINR(d.totals.paid), "transferred to the bank")}
         {tile(<CalendarClock size={18} />, "i-orange", `Next Remittance${d.next.day ? ` (${dayLabel(d.next.day)})` : ""}`, formatINR(d.next.amount), d.next.day ? "paid every Tuesday & Friday" : "nothing scheduled yet")}
         {tile(<Hourglass size={18} />, "i-purple", "Total Remittance Due", formatINR(d.totals.due), `${d.totals.deliveredUnpaidOrders} delivered order${d.totals.deliveredUnpaidOrders === 1 ? "" : "s"} + payouts not yet transferred`)}
-      </div>
+      </div>}
 
       {d.schedule.length > 0 && (
         <section className="card p0">
@@ -70,7 +70,7 @@ export function CodRemittanceView({ d, base, csv, admin, filters }: { d: D; base
                   <td className="num b">{formatINR(r.netPaise)}</td>
                   <td className="num">{r.status === "paid" ? <>{formatINR(r.paidPaise)}{r.paidAt && <div className="tiny muted">{day(r.paidAt)}</div>}</> : <span className="tiny muted">due {day(r.dueAt)}</span>}</td>
                   <td className="mono small">{r.utr || "—"}</td>
-                  <td className="num"><a className="btn btn-sm btn-soft" href={csv(r.id)} title="Download the orders in this payout"><Download size={13} /> {r.orders}</a></td>
+                  <td className="num" style={{ whiteSpace: "nowrap" }}><a className="btn btn-sm btn-soft" href={csv(r.id)} title="Download the orders in this payout (Excel)"><Download size={13} /> {r.orders}</a>{pdf && r.status === "paid" && <a className="link-navy tiny" style={{ marginLeft: 6 }} href={pdf(r.id)}>PDF</a>}</td>
                   <td><span className={`chip ${chip}`}>{label}</span></td>
                 </tr>
               );
