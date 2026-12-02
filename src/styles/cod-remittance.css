@@ -104,3 +104,12 @@ html body .mf-docs .mf-btns>.btn-navy{align-self:center;height:auto;min-height:0
 @media (max-width:1000px){.cj.cj-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.cj.cj-4{grid-template-columns:1fr}}
 .cj-nobank{border:1.5px solid #f3a59b;background:#fff4f2;color:#b3261e}
+
+/* clickable COD step boxes */
+.cj-step{padding:0}
+.cj-link{display:flex;flex-direction:column;gap:2px;padding:14px 14px 4px;color:inherit;text-decoration:none;border-radius:12px}
+.cj-link:hover{background:rgba(5,28,70,.03)}
+.cj-link:focus-visible{outline:3px solid #FE6519;outline-offset:2px}
+.cj-step>.cr-dl{margin:0 14px 12px}
+.cj-view{font-size:12px;color:#0057B8;font-weight:600;margin-top:4px}
+.cj-on{box-shadow:0 0 0 3px rgba(254,101,25,.35)}

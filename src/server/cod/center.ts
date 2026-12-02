@@ -31,7 +31,7 @@ export const BUCKET_LABEL: Record<CodBucket, string> = {
 };
 
 export type CodLine = {
-  shipmentId: string; orgId: string; client: string; orderNumber: string; awb: string | null; lr: string | null; carrier: string; status: string;
+  shipmentId: string; orderId: string; orgId: string; client: string; orderNumber: string; awb: string | null; lr: string | null; carrier: string; status: string;
   codPaise: number; bookedAt: Date; deliveredAt: Date | null; bucket: CodBucket; check: string | null;
   courierPaidPaise: number | null; courierUtr: string | null; courierPaidOn: Date | null;
   payOn: string | null; payoutId: string | null; payoutRef: string | null; paidAt: Date | null;
@@ -46,7 +46,7 @@ export async function codLines(opts: { orgId?: string; paidSince?: Date; now?: D
   const S = schema.shipments, O = schema.orders, R = schema.codReceipts, I = schema.codRemittanceItems, P = schema.codRemittances;
   const rows = await db.select({
     s: { id: S.id, orgId: S.orgId, awb: S.awb, lr: S.lrNumber, carrier: S.carrierName, status: S.status, createdAt: S.createdAt, deliveredAt: S.deliveredAt },
-    o: { orderNumber: O.orderNumber, cod: O.codAmountPaise },
+    o: { id: O.id, orderNumber: O.orderNumber, cod: O.codAmountPaise },
     client: schema.orgs.businessName,
     r: { amount: R.amountPaise, utr: R.utr, on: R.remittedOn, status: R.status },
     p: { id: P.id, status: P.status, reference: P.reference, paidAt: P.paidAt, expected: P.expectedPayoutAt },
@@ -75,7 +75,7 @@ export async function codLines(opts: { orgId?: string; paidSince?: Date; now?: D
     }
     if (bucket === "paid" && opts.paidSince && inPayout?.paidAt && inPayout.paidAt < opts.paidSince) continue;
     out.push({
-      shipmentId: s.id, orgId: s.orgId, client, orderNumber: o.orderNumber, awb: s.awb, lr: s.lr, carrier: s.carrier, status: s.status,
+      shipmentId: s.id, orderId: o.id, orgId: s.orgId, client, orderNumber: o.orderNumber, awb: s.awb, lr: s.lr, carrier: s.carrier, status: s.status,
       codPaise: o.cod, bookedAt: s.createdAt, deliveredAt: s.deliveredAt, bucket, check,
       courierPaidPaise: r && (r.status === "matched" || r.status === "accepted" || r.status === "short" || r.status === "excess") ? r.amount : null, courierUtr: r?.utr ?? null, courierPaidOn: r?.on ?? null,
       payOn, payoutId: inPayout?.id ?? null, payoutRef: inPayout?.reference ?? null, paidAt: inPayout?.paidAt ?? null,

@@ -4,7 +4,9 @@ import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { CodPayTable, type PayRow } from "@/components/admin/CodPayTable";
 import { CodReceiptImport } from "@/components/admin/CodReceiptImport";
 import { payoutPreview } from "@/server/cod/payouts";
-import { codSummary, type CodLine } from "@/server/cod/center";
+import { codSummary, pickLines, type CodLine } from "@/server/cod/center";
+import { CodStageList } from "@/components/billing/CodStageList";
+import Link from "next/link";
 import { payoutRef } from "@/server/cod/statement";
 import { RECEIPT_LABEL, type ReceiptStatus } from "@/server/cod/receipts";
 import { formatINR } from "@/lib/money";
@@ -27,7 +29,8 @@ const ist = (x: Date) => new Date(x.getTime() + 5.5 * 3600_000).toISOString().sl
  * Money rules are unchanged (cod/payouts.ts): COD is paid after the courier pays it, Tue/Fri, Early COD on D+N, with the
  * Online Store fee, Early COD fee + GST and negative-wallet dues deducted; each shipment is paid once.
  */
-export default async function AdminCodRemittance() {
+export default async function AdminCodRemittance({ searchParams }: { searchParams: Promise<{ stage?: string; org?: string }> }) {
+  const sp = await searchParams;
   const s = await requireStaff("finance.read");
   const remit = can(s.role, "cod.remit");
   const termsWrite = can(s.role, "finance.adjust");
@@ -86,13 +89,13 @@ export default async function AdminCodRemittance() {
   const syncBad = !!smz.last && !smz.last.ok;
   const mailBad = Number(mailFail?.n ?? 0);
   const bankForm = (orgId: string) => <details><summary className="link-navy small" style={{ cursor: "pointer" }}>Add bank account</summary><AdminOpForm op="payout_account_set" submit="Save bank account" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: orgId }, { name: "holderName", label: "Account holder name" }, { name: "accountNumber", label: "Account number" }, { name: "ifsc", label: "IFSC" }, { name: "bankName", label: "Bank name" }]} /></details>;
-  type Step = { key: string; title: string; paise: number; orders: number; note: string; state: "ok" | "warn" | "bad" | "idle"; href?: string };
+  type Step = { key: string; stage: string; title: string; paise: number; orders: number; note: string; state: "ok" | "warn" | "bad" | "idle"; href?: string };
   const steps: Step[] = [
-    { key: "1", title: "In transit", paise: sum.inTransit.paise, orders: sum.inTransit.orders, note: "COD in the market — not delivered yet", state: sum.inTransit.orders ? "ok" : "idle", href: x("in_transit") },
-    { key: "2", title: "Delivered", paise: sum.awaitingCourier.paise, orders: sum.awaitingCourier.orders, note: late.length ? `${late.length} waiting over ${lateDays} days for the courier` : "waiting for the courier to pay us", state: late.length ? "warn" : sum.awaitingCourier.orders ? "ok" : "idle", href: x("awaiting_courier") },
-    { key: "3", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : toCheck.length ? `${toCheck.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || toCheck.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
-    { key: "4", title: "Pay customers", paise: payNow, orders: payRows.reduce((t, r) => t + r.orders, 0), note: noBankAll.length ? `${noBankAll.length} customer(s) without a bank account` : payRows.length ? `${payRows.length} customer(s) — transfer and enter UTR` : "nothing to pay now", state: noBankAll.length ? "bad" : payRows.length ? "warn" : "idle" },
-    { key: "5", title: "Paid", paise: sum.paid.paise, orders: sum.lines.filter((l) => l.bucket === "paid").length, note: mailBad ? `${mailBad} statement email(s) failed` : `${sum.paid.payouts} payout(s) · statement emailed`, state: mailBad ? "bad" : sum.paid.payouts ? "ok" : "idle", href: x("paid") },
+    { key: "1", stage: "in_transit", title: "In transit", paise: sum.inTransit.paise, orders: sum.inTransit.orders, note: "COD in the market — not delivered yet", state: sum.inTransit.orders ? "ok" : "idle", href: x("in_transit") },
+    { key: "2", stage: "awaiting_courier", title: "Delivered", paise: sum.awaitingCourier.paise, orders: sum.awaitingCourier.orders, note: late.length ? `${late.length} waiting over ${lateDays} days for the courier` : "waiting for the courier to pay us", state: late.length ? "warn" : sum.awaitingCourier.orders ? "ok" : "idle", href: x("awaiting_courier") },
+    { key: "3", stage: "courier_paid", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : toCheck.length ? `${toCheck.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || toCheck.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
+    { key: "4", stage: "processing", title: "Pay customers", paise: payNow, orders: payRows.reduce((t, r) => t + r.orders, 0), note: noBankAll.length ? `${noBankAll.length} customer(s) without a bank account` : payRows.length ? `${payRows.length} customer(s) — transfer and enter UTR` : "nothing to pay now", state: noBankAll.length ? "bad" : payRows.length ? "warn" : "idle" },
+    { key: "5", stage: "paid", title: "Paid", paise: sum.paid.paise, orders: sum.lines.filter((l) => l.bucket === "paid").length, note: mailBad ? `${mailBad} statement email(s) failed` : `${sum.paid.payouts} payout(s) · statement emailed`, state: mailBad ? "bad" : sum.paid.payouts ? "ok" : "idle", href: x("paid") },
   ];
   const problems = noBankAll.length + (syncBad ? 1 : 0) + (toCheck.length ? 1 : 0) + (mailBad ? 1 : 0) + (late.length ? 1 : 0);
 
@@ -102,16 +105,30 @@ export default async function AdminCodRemittance() {
 
       <ol className="cj mb16" aria-label="COD journey">
         {steps.map((st) => (
-          <li key={st.key} className={`cj-step cj-${st.state}`}>
-            <span className="cj-n">{st.state === "bad" ? "!" : st.key}</span>
-            <b className="cj-t">{st.title}</b>
-            <span className="cj-v">{formatINR(st.paise)}</span>
-            <span className="cj-o">{st.orders} order{st.orders === 1 ? "" : "s"}</span>
-            <small className="cj-note">{st.note}</small>
+          <li key={st.key} className={`cj-step cj-${st.state}${sp.stage === st.stage ? " cj-on" : ""}`}>
+            <Link className="cj-link" href={sp.stage === st.stage ? "/admin/cod-remittance/" : `/admin/cod-remittance/?stage=${st.stage}#cod-list`} aria-label={`${st.title}: see the orders`}>
+              <span className="cj-n">{st.state === "bad" ? "!" : st.key}</span>
+              <b className="cj-t">{st.title}</b>
+              <span className="cj-v">{formatINR(st.paise)}</span>
+              <span className="cj-o">{st.orders} order{st.orders === 1 ? "" : "s"}</span>
+              <small className="cj-note">{st.note}</small>
+              <span className="cj-view">{sp.stage === st.stage ? "Hide orders ▴" : "View orders ▾"}</span>
+            </Link>
             {st.href && <a className="cr-dl" href={st.href}><Download size={12} /> Excel</a>}
           </li>
         ))}
       </ol>
+      {(() => {
+        const ok = ["in_transit", "awaiting_courier", "courier_paid", "processing", "paid", "all"].includes(sp.stage ?? "");
+        if (!ok && !sp.org) return null;
+        const stage = ok ? sp.stage! : "all";
+        let ls = stage === "processing" ? (sum.lines as CodLine[]).filter((l) => l.bucket === "processing") : pickLines(sum.lines as CodLine[], stage, sum.next?.day ?? null);
+        if (stage === "all") ls = (sum.lines as CodLine[]).filter((l) => l.bucket !== "paid");
+        if (sp.org) ls = ls.filter((l) => l.orgId === sp.org);
+        const who = sp.org ? (ls[0]?.client ?? byOrg.get(sp.org)?.name ?? "Customer") : null;
+        const title = `${steps.find((x) => x.stage === stage)?.title ?? "Open COD orders"}${who ? ` — ${who}` : " — all customers"}`;
+        return <CodStageList lines={ls} title={title} admin excel={x(stage === "processing" ? "courier_paid" : stage, sp.org)} closeHref="/admin/cod-remittance/" orderHref={(l) => `/admin/shipments/${l.shipmentId}/`} />;
+      })()}
 
       {problems === 0 ? <p className="cj-allok mb16"><CheckCircle2 size={18} aria-hidden /> Everything is on track — no COD step is stuck.</p> : (
         <section className="card mb16 cj-problems" aria-label="Problems to fix">
@@ -165,7 +182,7 @@ export default async function AdminCodRemittance() {
             <tbody>{orgRows.map(([id, o]) => (
               <tr key={id}><td className="small b">{o.name}{activeEarly.has(id) && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early COD</span>}</td>
                 <td className="num">{o.inTransit ? formatINR(o.inTransit) : "—"}</td><td className="num">{o.awaiting ? formatINR(o.awaiting) : "—"}</td><td className="num">{o.courierPaid ? formatINR(o.courierPaid) : "—"}</td><td className="num">{o.processing ? formatINR(o.processing) : "—"}</td>
-                <td className="small">{o.next ? dayLabel(o.next) : "—"}</td><td><a className="link-navy small" href={x("all", id)}><Download size={12} /> Orders</a></td></tr>
+                <td className="small">{o.next ? dayLabel(o.next) : "—"}</td><td style={{ whiteSpace: "nowrap" }}><Link className="link-navy small" href={`/admin/cod-remittance/?org=${id}#cod-list`}>View</Link> · <a className="link-navy small" href={x("all", id)}><Download size={12} /> Orders</a></td></tr>
             ))}</tbody></table></div>
         )}
       </section>
