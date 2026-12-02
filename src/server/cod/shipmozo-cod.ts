@@ -57,12 +57,12 @@ async function get(path: string, token: string, q: Record<string, string>, f: ty
 export function remitFromRow(r: Record<string, unknown>): Remit | null {
   const ref = str(deepPick(r, /^(reference_?id|ref_?id|remittance_?id|remittance_?no|ref_?no)$/i) ?? deepPick(r, /^id$/i));
   if (!ref) return null;
-  const paid = rupeesToPaise(str(deepPick(r, /^(amount_?paid|paid_?amount|remitted_?amount|net_?amount_?paid)$/i)));
-  const cod = rupeesToPaise(str(deepPick(r, /^(generated_?cod|cod_?amount|total_?cod|gross_?amount|net_?cod_?amount)$/i)));
-  const utr = str(deepPick(r, /^(bank_?transaction_?id|utr|utr_?no|bank_?ref(erence)?(_?no)?|transaction_?id)$/i)) || null;
+  const paid = rupeesToPaise(str(deepPick(r, /^(paid_?cod|amount_?paid|paid_?amount|remitted_?amount|net_?amount_?paid)$/i)));
+  const cod = rupeesToPaise(str(deepPick(r, /^(generated_?cod|cod_?amount|total_?cod|gross_?amount)$/i)));
+  const utr = str(deepPick(r, /^(bank_?transaction_?(id|ref(erence)?)|utr|utr_?no|bank_?ref(erence)?(_?no)?|transaction_?id)$/i)) || null;
   const date = str(deepPick(r, /^(paid_?(on|date|at)|remittance_?date|payment_?date|remitted_?(on|at)|updated_?(on|at))$/i) ?? deepPick(r, /^(generated_?(on|date|at)|created_?(on|at)|date)$/i));
-  const status = str(deepPick(r, /^(status|remittance_?status|status_?text)$/i)).toLowerCase();
-  const orders = Number(str(deepPick(r, /^(orders?|order_?count|total_?orders|no_?of_?orders)$/i)));
+  const status = str(deepPick(r, /^(payment_?status|status|remittance_?status|status_?text)$/i)).toLowerCase();
+  const orders = Number(str(deepPick(r, /^(orders?|orders?_?count|total_?orders|no_?of_?orders)$/i)));
   return { ref, paidPaise: Number.isFinite(paid) ? paid : 0, codPaise: Number.isFinite(cod) ? cod : 0, utr, paidOn: date ? parseDay(date) : null, status, orders: Number.isFinite(orders) && orders > 0 ? orders : null };
 }
 /** A remittance Shipmozo has transferred: status says paid / completed, or an amount paid with a bank transaction id. */
@@ -77,7 +77,9 @@ export function reportFromRow(r: Record<string, unknown>) {
   const urls = (JSON.stringify(r).match(/https?:\\?\/\\?\/[^"\s]+/g) ?? []).map((u) => u.replace(/\\\//g, "/"));
   const file = urls.find((u) => /\.(xlsx|xls|csv)(\?|$)/i.test(u)) ?? urls.find((u) => !/\.(png|jpe?g|svg|gif)(\?|$)/i.test(u)) ?? null;
   const created = str(deepPick(r, /^(created_?(at|on)|generated_?(at|on)|report_?generated_?on|date)$/i));
-  return { id: id || file || "", isCod, done, file, created };
+  const fileName = str(deepPick(r, /^(file_?name)$/i)) || null;
+  const type = str(deepPick(r, /^(type|report_?type)$/i)) || null;
+  return { id: id || file || fileName || "", isCod, done, file, fileName, type, created };
 }
 
 async function readFile(url: string): Promise<string[][]> {
@@ -135,7 +137,7 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
         repRows.push(...got);
         if (got.length < 10) break;
       }
-      const reports = repRows.map(reportFromRow).filter((r) => r.isCod && r.done && r.file && r.id);
+      const reports = repRows.map(reportFromRow).filter((r) => r.isCod && r.done && (r.file || r.fileName) && r.id);
       const seen = new Set(st.readReports ?? []);
       const fresh = reports.filter((r) => !seen.has(r.id));
       const rows: CodRow[] = [];
@@ -143,9 +145,16 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
       const errors: string[] = [];
       for (const r of fresh) {
         try {
-          const grid = await (opts.fileReader ?? readFile)(r.file!);
+          // the panel's Download button: GET report/download?file_name=&type= → { data: { url } }
+          let url = r.file;
+          if (!url && r.fileName) {
+            const d = await get("report/download", s.token, { file_name: r.fileName, type: r.type ?? "COD_REMITTANCE" }, f);
+            url = str(deepPick(d, /^(url|file_url|link|download_?url)$/i)) || null;
+          }
+          if (!url || !/^https:\/\//.test(url)) { errors.push(`${r.id}: Shipmozo gave no download link for ${r.fileName ?? "the report"}`); continue; }
+          const grid = await (opts.fileReader ?? readFile)(url);
           const parsed = codRowsFromGrid(grid);
-          if (parsed.error) { errors.push(`${r.id}: ${parsed.error}`); continue; }
+          if (parsed.error) { errors.push(`${r.id}: ${parsed.error} (columns: ${(grid.find((row) => row.filter(Boolean).length > 2) ?? []).slice(0, 15).join(", ")})`); continue; }
           // the remittance a file belongs to: its "Ref ID" column if present → its UTR / paid date fill empty cells
           const head = (grid.find((row) => row.some((c) => /awb/i.test(c))) ?? []).map((c) => c.toLowerCase());
           const iRef = head.findIndex((c) => /ref(erence)?\s*_?id|remittance\s*id/.test(c));

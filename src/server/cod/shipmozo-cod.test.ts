@@ -26,18 +26,20 @@ const f = (async (url: string) => {
   const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } });
   if (p === "login") return json({ result: "1", data: { auth_key: "tok" } });
   if (p === "cod-remittance") return json({ result: "1", data: u.searchParams.get("page") === "1" ? [
-    { reference_id: 353292, generated_cod: "3500", amount_paid: "3500", bank_transaction_id: "HDFCH01439112646", status: "Paid", generated_date: "2026-12-01" },
-    { reference_id: 351214, generated_cod: "2240", amount_paid: "0", bank_transaction_id: "", status: "Pending", generated_date: "2026-11-27" },
+    // the fields Shipmozo really sends (seen live 2026-12-02)
+    { id: 353292, generated_date: "2026-12-01", generated_cod: 3500, ecod_charge: 0, ecod_charge_gst: 0, total_ecod_charge: 0, wallet_used: 0, net_payable_cod_amount: 3500, paid_cod: 3500, orders_count: 1, payment_status: "Paid", payment_date: "2026-12-01", bank_transaction_reference: "HDFCH01439112646" },
+    { id: 351214, generated_date: "2026-11-27", generated_cod: 2240, ecod_charge: 0, ecod_charge_gst: 0, total_ecod_charge: 0, wallet_used: 0, net_payable_cod_amount: 2240, paid_cod: 0, orders_count: 1, payment_status: "Pending", payment_date: null, bank_transaction_reference: null },
   ] : [] });
   if (p === "cod-remittance/export") return json({ result: "1", message: "Export queued" });
+  if (p === "report/download") return json({ result: "1", data: { url: `https://cdn.example.com/r/${u.searchParams.get("file_name")}` } });
   if (p === "report/export") return json({ result: "1", data: reportReady ? [
-    { id: 901, title: "Cod remittance order", report_type: "COD_REMITTANCE", status: "COMPLETED", file_url: "https:\/\/cdn.example.com\/r\/901.xlsx", created_at: "2026-12-02 13:40" },
-    { id: 900, title: "Weight Discrepancy", report_type: "WEIGHT", status: "COMPLETED", file_url: "https://cdn.example.com/r/900.xlsx" },
+    { id: 901, title: "Cod remittance order", type: "COD_REMITTANCE", status: "COMPLETED", file_name: "cod_remittance_901.xlsx", created_at: "2026-12-02 13:40" },
+    { id: 900, title: "Weight Discrepancy", type: "WEIGHT", status: "COMPLETED", file_name: "weight_900.xlsx", created_at: "2026-12-02 13:00" },
   ] : [] });
   return json({ result: "0", message: "unknown" });
 }) as unknown as typeof fetch;
 const files: Record<string, string[][]> = {
-  "https://cdn.example.com/r/901.xlsx": [["Ref ID", "Order ID", "AWB Number", "COD Amount", "Delivered Date"], ["353292", "61041AP1", "SPBC1000148596", "3500", "28-11-2026"], ["353292", "61041AP2", "NOTOURS999999", "120", ""]],
+  "https://cdn.example.com/r/cod_remittance_901.xlsx": [["Ref ID", "Order ID", "AWB Number", "COD Amount", "Delivered Date"], ["353292", "61041AP1", "SPBC1000148596", "3500", "28-11-2026"], ["353292", "61041AP2", "NOTOURS999999", "120", ""]],
 };
 
 beforeAll(async () => {
