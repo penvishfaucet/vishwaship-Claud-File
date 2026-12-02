@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { PANEL_BASE, deepPick, panelSession, rowsOf } from "@/server/weight/shipmozo-panel";
@@ -173,8 +173,20 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
           }
         } catch (e) { errors.push(`${r.id}: ${(e as Error).message}`); }
       }
+      // the Shipmozo account also carries shipments not booked through Vishwaship: those AWBs are counted, not flagged
+      const dbm = await getDb();
+      const wanted = [...new Set(rows.map((r) => r.awb))];
+      const ours = new Set<string>();
+      for (let i = 0; i < wanted.length; i += 500) {
+        const part = wanted.slice(i, i + 500);
+        for (const x of await dbm.select({ awb: schema.shipments.awb, lr: schema.shipments.lrNumber }).from(schema.shipments).where(or(inArray(schema.shipments.awb, part), inArray(schema.shipments.lrNumber, part)))) {
+          if (x.awb) ours.add(x.awb.toUpperCase()); if (x.lr) ours.add(x.lr.toUpperCase());
+        }
+      }
+      const mine = rows.filter((r) => ours.has(r.awb.toUpperCase()));
+      const notOurs = rows.length - mine.length;
       let imp = { matched: 0, flagged: 0, totalPaise: 0 };
-      if (rows.length) imp = await importCodReceipts(rows, { source: "courier_file", fileName: `Shipmozo panel (auto) ${ist(now)}`, actorUserId: null, commit });
+      if (mine.length) imp = await importCodReceipts(mine, { source: "courier_file", fileName: `Shipmozo panel (auto) ${ist(now)}`, actorUserId: null, commit });
       // a remittance asked for in an earlier run is done once a later run has read its report file(s)
       if (commit && fresh.length && !errors.length) for (const [ref, t] of Object.entries(requested)) if (t !== "done" && now.getTime() - Date.parse(t) > 20 * 60_000) requested[ref] = "done";
       const readIds = commit ? [...seen, ...fresh.filter((r) => !errors.some((e) => e.startsWith(`${r.id}:`))).map((r) => r.id)].slice(-500) : [...seen];
@@ -190,7 +202,7 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
         at, ok: okRead && !errors.length,
         message: !okRead ? `Read ${remRows.length} remittance row(s) but could not find the Ref ID field — fields: ${fields.remittance.join(", ")}`
           : errors.length ? `Some report files could not be read: ${errors.slice(0, 3).join(" · ")}`
-          : `${remRows.length} remittance row(s) read, ${paid.length} paid remittance${paid.length === 1 ? "" : "s"} on Shipmozo (last ${DAYS} days) · ${asked} orders report${asked === 1 ? "" : "s"} requested · ${fresh.length} report file${fresh.length === 1 ? "" : "s"} read · ${imp.matched} AWB${imp.matched === 1 ? "" : "s"} matched${imp.flagged ? ` · ${imp.flagged} to check` : ""}`,
+          : `${remRows.length} remittance row(s) read, ${paid.length} paid remittance${paid.length === 1 ? "" : "s"} on Shipmozo (last ${DAYS} days) · ${asked} orders report${asked === 1 ? "" : "s"} requested · ${fresh.length} report file${fresh.length === 1 ? "" : "s"} read · ${imp.matched} AWB${imp.matched === 1 ? "" : "s"} matched${imp.flagged ? ` · ${imp.flagged} to check` : ""}${notOurs ? ` · ${notOurs} not booked through Vishwaship (skipped)` : ""}`,
         seen: { remReply: Object.keys(remFirst).slice(0, 20), remMessage: str(remFirst.message).slice(0, 120), remRows: remRows.length, statuses: [...new Set(remits.map((r) => r.status))].slice(0, 10),
           repReply: Object.keys(repFirst).slice(0, 20), repRows: repRows.length, reportTypes: [...new Set(repRows.map((r) => str(deepPick(r, /^(report_?type|type)$/i))))].slice(0, 10) },
         remittances: paid.length, requested: asked, reportsRead: fresh.length, rows: rows.length, matched: imp.matched, flagged: imp.flagged, shipmozoPaidPaise, matchedPaise, fields,

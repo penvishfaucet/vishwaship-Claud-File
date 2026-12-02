@@ -82,7 +82,9 @@ describe("Shipmozo COD from the panel", () => {
 
     reportReady = true;
     const r2 = await sc.syncShipmozoCod({ fetchImpl: f, now: new Date(NOW.getTime() + 4 * 3600_000), fileReader: read });
-    expect(r2).toMatchObject({ ok: true, reportsRead: 1, matched: 1, flagged: 1 }); // the unknown AWB is held for checking
+    expect(r2).toMatchObject({ ok: true, reportsRead: 1, matched: 1, flagged: 0 }); // the AWB not booked through Vishwaship is skipped, not flagged
+    expect(r2.message).toMatch(/1 not booked through Vishwaship/);
+    expect(await db.select().from(schema.codReceipts)).toHaveLength(1);
     const [rc] = await db.select().from(schema.codReceipts).where((await import("drizzle-orm")).eq(schema.codReceipts.awb, "SPBC1000148596"));
     expect(rc).toMatchObject({ status: "matched", amountPaise: 350_000, utr: "HDFCH01439112646" }); // UTR from the remittance row
     expect(r2.matchedPaise).toBe(350_000);
