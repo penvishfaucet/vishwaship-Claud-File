@@ -52,6 +52,13 @@ const ago = (iso: string) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 };
 
+const STORE_SECTIONS: Array<[string, string[]]> = [
+  ["Sell", ["store.overview", "store.orders", "store.dispatch", "store.products", "store.inventory"]],
+  ["Money", ["store.pnl", "store.rto_cod", "store.payments", "store.plan"]],
+  ["Grow", ["store.analytics", "store.marketing", "store.managed_ads", "store.sales", "store.coupons", "store.reviews"]],
+  ["Setup", ["store.theme", "store.pages", "store.domains", "store.connect"]],
+];
+
 export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets, logout, modules, labels, support, navBadges, children }: Props) {
   const path = usePathname();
   const nav = useMemo(() => visibleNav(modules, labels), [modules, labels]);
@@ -63,6 +70,20 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
   }, [nav]);
   const norm = (h: string) => h.replace(/\/+$/, "");
   const settingsOn = settingsTabs.find((i) => norm(i.href) === norm(path ?? ""));
+  // Online Store: 21 pages in four sections (Sell / Money / Grow / Setup); a section switch, then that section's pages
+  const storeBar = useMemo(() => {
+    const g = nav.find((e) => isNavGroup(e) && e.id === "store");
+    if (!g || !isNavGroup(g)) return null;
+    const items = g.items.filter((i) => !(i as { locked?: boolean }).locked);
+    const p = norm(path ?? "");
+    const hit = items.filter((i) => (i.id === "store.overview" ? norm(i.href) === p : p === norm(i.href) || p.startsWith(i.href))).sort((a, b) => b.href.length - a.href.length)[0];
+    if (!hit) return null;
+    const secs = STORE_SECTIONS.map(([label, ids]) => ({ label, items: ids.map((id) => items.find((i) => i.id === id)).filter((x): x is (typeof items)[number] => !!x) })).filter((s) => s.items.length);
+    const extra = items.filter((i) => !STORE_SECTIONS.some(([, ids]) => ids.includes(i.id)));
+    if (extra.length) secs[secs.length - 1]?.items.push(...extra);
+    const cur = secs.find((s) => s.items.includes(hit)) ?? secs[0];
+    return { secs, cur, hit };
+  }, [nav, path]);
   const links = useMemo(() => flatNav(nav), [nav]);
   const qa = useMemo(() => quickActions(modules), [modules]);
   const [sheet, setSheet] = useState(false);
@@ -236,6 +257,12 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
           </div>
         </header>
         <div className="content has-bnav" id="main">
+          {storeBar && (
+            <div className="store-bar">
+              <nav className="seg-tabs" aria-label="Online Store sections">{storeBar.secs.map((s) => <Link key={s.label} href={s.items[0].href} className={s === storeBar.cur ? "on" : ""} aria-current={s === storeBar.cur ? "true" : undefined}>{s.label}</Link>)}</nav>
+              <nav className="bill-tabs" aria-label={`${storeBar.cur.label} pages`}>{storeBar.cur.items.map((i) => { const I = i.icon; const on = i === storeBar.hit; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>
+            </div>
+          )}
           {settingsOn && <nav className="bill-tabs" aria-label="Settings">{settingsTabs.map((i) => { const I = i.icon; const on = i === settingsOn; return <Link key={i.id} href={i.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}><I size={16} aria-hidden /> {i.label}</Link>; })}</nav>}
           {children}
         </div>
