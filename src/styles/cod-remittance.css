@@ -56,3 +56,7 @@ html body .shell .ov-table td.cust a{color:#111827!important}
 
 /* Reports: the status row being shown */
 .tbl tr.row-on td{background:#fff4ec}
+
+/* Order page: Download Manifest as a normal-size button next to Download Label, not a tall dark block (owner 2026-12-02) */
+html body .mf-docs .mf-btns{align-items:center;gap:14px}
+html body .mf-docs .mf-btns>.btn-navy{align-self:center;height:auto;min-height:0;padding:10px 18px;border-radius:10px;font-size:14px;gap:8px;box-shadow:0 2px 8px rgba(5,28,70,.15)}
