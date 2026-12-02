@@ -28,6 +28,8 @@ type State = { requested?: Record<string, string>; readReports?: string[]; last?
 export type SyncOut = {
   at: string; ok: boolean; message: string; remittances?: number; requested?: number; reportsRead?: number; rows?: number; matched?: number; flagged?: number;
   shipmozoPaidPaise?: number; matchedPaise?: number; fields?: { remittance?: string[]; report?: string[] };
+  /** What the panel answered (keys, row counts, statuses) — no amounts of other people, no tokens — to fix the reader if Shipmozo changes. */
+  seen?: { remReply?: string[]; remMessage?: string; remRows?: number; statuses?: string[]; repReply?: string[]; repRows?: number; reportTypes?: string[] };
 };
 
 async function state(): Promise<State> {
@@ -104,8 +106,11 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
       const date = `${ist(new Date(now.getTime() - DAYS * 86400_000))} to ${ist(new Date(now.getTime() + 86400_000))}`;
       // 1 · remittances
       const remRows: Array<Record<string, unknown>> = [];
+      let remFirst: Record<string, unknown> = {};
       for (let page = 1; page <= 30; page++) {
-        const got = rowsOf((await get("cod-remittance", s.token, { page: String(page), date }, f)).data);
+        const j = await get("cod-remittance", s.token, { page: String(page), date }, f);
+        if (page === 1) remFirst = j;
+        const got = rowsOf(j.data ?? j);
         remRows.push(...got);
         if (got.length < 10) break;
       }
@@ -122,8 +127,11 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
       }
       // 3 · read each completed COD report not read yet
       const repRows: Array<Record<string, unknown>> = [];
+      let repFirst: Record<string, unknown> = {};
       for (let page = 1; page <= 10; page++) {
-        const got = rowsOf((await get("report/export", s.token, { page: String(page), date }, f)).data);
+        const jr = await get("report/export", s.token, { page: String(page), date }, f);
+        if (page === 1) repFirst = jr;
+        const got = rowsOf(jr.data ?? jr);
         repRows.push(...got);
         if (got.length < 10) break;
       }
@@ -165,12 +173,14 @@ export async function syncShipmozoCod(opts: { commit?: boolean; now?: Date; fetc
         at, ok: okRead && !errors.length,
         message: !okRead ? `Read ${remRows.length} remittance row(s) but could not find the Ref ID field — fields: ${fields.remittance.join(", ")}`
           : errors.length ? `Some report files could not be read: ${errors.slice(0, 3).join(" · ")}`
-          : `${paid.length} paid remittance${paid.length === 1 ? "" : "s"} on Shipmozo (last ${DAYS} days) · ${asked} orders report${asked === 1 ? "" : "s"} requested · ${fresh.length} report file${fresh.length === 1 ? "" : "s"} read · ${imp.matched} AWB${imp.matched === 1 ? "" : "s"} matched${imp.flagged ? ` · ${imp.flagged} to check` : ""}`,
+          : `${remRows.length} remittance row(s) read, ${paid.length} paid remittance${paid.length === 1 ? "" : "s"} on Shipmozo (last ${DAYS} days) · ${asked} orders report${asked === 1 ? "" : "s"} requested · ${fresh.length} report file${fresh.length === 1 ? "" : "s"} read · ${imp.matched} AWB${imp.matched === 1 ? "" : "s"} matched${imp.flagged ? ` · ${imp.flagged} to check` : ""}`,
+        seen: { remReply: Object.keys(remFirst).slice(0, 20), remMessage: str(remFirst.message).slice(0, 120), remRows: remRows.length, statuses: [...new Set(remits.map((r) => r.status))].slice(0, 10),
+          repReply: Object.keys(repFirst).slice(0, 20), repRows: repRows.length, reportTypes: [...new Set(repRows.map((r) => str(deepPick(r, /^(report_?type|type)$/i))))].slice(0, 10) },
         remittances: paid.length, requested: asked, reportsRead: fresh.length, rows: rows.length, matched: imp.matched, flagged: imp.flagged, shipmozoPaidPaise, matchedPaise, fields,
       };
       if (commit) await saveState({ requested, readReports: readIds, remits: remits.slice(0, 60) });
     }
   } catch (e) { out = { at, ok: false, message: (e as Error).message.slice(0, 300) }; }
-  if (commit || !st.last) await saveState({ last: out });
+  await saveState({ last: commit ? out : { ...out, message: `Test (read only): ${out.message}` } });
   return out;
 }
