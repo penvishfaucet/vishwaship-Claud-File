@@ -56,6 +56,9 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   // so the first shipment needs approved KYC. Rates can be activated before that; quotes still work.
   const ob = await onboardingState(args.orgId);
   if (ob.step !== "active") return { ok: false, code: "unsupported", message: ACTIVATION_MESSAGE[ob.step] };
+  // Plans (owner 2026-12-03): after the plan's trial shipments, one wallet recharge of the plan's minimum activates it
+  const gate = await (await import("@/server/plans")).planBookingGate(args.orgId);
+  if (!gate.ok) return { ok: false, code: "unsupported", message: gate.message };
 
   const [quote] = await db.select().from(schema.quotes).where(and(eq(schema.quotes.id, args.quoteId), eq(schema.quotes.orgId, args.orgId)));
   if (!quote) return { ok: false, code: "not_found", message: "Quote not found" };

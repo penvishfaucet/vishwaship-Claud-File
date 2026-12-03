@@ -47,10 +47,10 @@ function sectionsFor(pl: PriceList): ChartSection[] {
 }
 
 /** The account's Rate Chart as a PDF: its own prices (its margin), B2C and B2B, every view. */
-export async function customerRateChartPdf(orgId: string, preparedFor: string): Promise<Uint8Array | { error: string }> {
+export async function customerRateChartPdf(orgId: string, preparedFor: string, previewPlan?: import("@/lib/plans").PlanKey): Promise<Uint8Array | { error: string }> {
   const lists: PriceList[] = [];
   for (const mode of ["B2C", "B2B"] as ChartMode[]) {
-    const pl = await priceList(orgId, false, mode);
+    const pl = await priceList(orgId, false, mode, previewPlan);
     if ("error" in pl) { if (mode === "B2C") return pl; continue; }
     if (pl.rows.length) lists.push(pl);
   }
@@ -59,7 +59,7 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string): 
   const mix = first.zones.map((z) => `${z.zone} ${first.zoneMix[z.zone as keyof typeof first.zoneMix] ?? 0}%`).join(", ");
   const model: ChartModel = {
     title: "Shipping Rate Chart", preparedFor, generatedAt: new Date(),
-    facts: [`Pickup PIN ${first.origin}`, lists.map((l) => l.mode).join(" + "), `GST ${first.gstPct}% included`, first.personalized ? "Personalised rates" : "Standard rates", `Valid from ${new Date(first.generatedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}`],
+    facts: [`Pickup PIN ${first.origin}`, lists.map((l) => l.mode).join(" + "), `GST ${first.gstPct}% included`, first.personalized ? "Personalised rates" : first.planLabel ? `${first.planLabel} plan` : "Standard rates", `Valid from ${new Date(first.generatedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}`],
     zones: first.zones.map((z) => ({ code: z.zone, label: z.label })),
     sections: lists.flatMap(sectionsFor),
     notes: [

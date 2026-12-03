@@ -1,7 +1,7 @@
 import {
   Activity, BadgeCheck, BadgeIndianRupee, Bell, Boxes, Calculator, ClipboardList, CornerUpLeft, CreditCard, Download, FileMinus, FilePlus, FileSpreadsheet, FileText,
   Home, Layers, LayoutGrid, ListOrdered, MapPin, Package, Palette, Plug, Printer, Receipt, ReceiptText, Scale, Settings, ShoppingBag, Store, Tag, Timer, Truck,
-  Users, Wallet, Webhook, Wrench, Zap, BookOpen, Globe, Link2, FileBarChart, Gauge, CalendarClock, MessagesSquare, Megaphone,
+  Users, Wallet, Webhook, Wrench, Zap, Award, BookOpen, Globe, Link2, FileBarChart, Gauge, CalendarClock, MessagesSquare, Megaphone,
 } from "lucide-react";
 import type { ModuleKey } from "@/lib/modules";
 
@@ -56,6 +56,7 @@ export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
   { id: "tools", group: "Tools", icon: Wrench, items: [
     { id: "tools.rates", href: "/portal/rates/", label: "Rate Calculator", icon: Calculator },
     { id: "tools.price_list", href: "/portal/tools/price-list/", label: "Rate Chart", icon: ListOrdered },
+    { id: "tools.plan", href: "/portal/plan/", label: "My Plan", icon: Award },
     { id: "tools.activity", href: "/portal/tools/activity/", label: "Activity logs", icon: Activity },
     { id: "tools.couriers", href: "/portal/tools/couriers/", label: "Manage Courier", icon: Truck },
     { id: "tools.downloads", href: "/portal/tools/downloads/", label: "Report Download", icon: Download, module: "reports" },

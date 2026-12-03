@@ -5,6 +5,7 @@ import { apiError, parseJson } from "@/server/http";
 import { QuoteInput, toQuoteRequest } from "@/server/quotes/input";
 import { getQuotes } from "@/server/quotes/service";
 import { rateLimit } from "@/server/security/rate-limit";
+import { isPlanKey } from "@/lib/plans";
 
 /** Customer quotes: markup chosen on the server from the session's org (override or global). */
 export async function POST(req: Request) {
@@ -14,7 +15,9 @@ export async function POST(req: Request) {
   if (!rl.ok) return apiError(429, "rate_limited", "Too many rate checks", { retryAfter: rl.retryAfter });
   const p = await parseJson(req, QuoteInput);
   if (!p.ok) return p.res;
-  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId);
+  // ?plan=gold: preview that plan's prices (compare plans) — never saved, never bookable
+  const plan = new URL(req.url).searchParams.get("plan");
+  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : {});
   return NextResponse.json({
     offers: offers.map(presentOffer),
     unavailable: errors.length,

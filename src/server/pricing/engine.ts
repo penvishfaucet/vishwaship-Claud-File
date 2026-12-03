@@ -61,7 +61,7 @@ export const DEFAULT_COMPONENT_RULES: Record<ComponentCode, ComponentRule> = {
   other: { markupEligible: false },
 };
 
-export type MarkupSource = "global" | "provider_default" | "customer_override" | "non_kyc";
+export type MarkupSource = "global" | "provider_default" | "customer_override" | "non_kyc" | "plan";
 
 export interface MarkupRule {
   bps: Bps;
@@ -227,12 +227,13 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string }> = [
  * Pick exactly one markup, in this priority:
  *   1. the customer's own active percentage (an explicitly saved 0% counts): first for this provider + service
  *      ("shipmozo:B2C"), then for this provider ("velocity"), then the client's one-for-all percentage ("*");
+ *   1b. the customer's plan (Bronze / Silver / Gold, src/server/plans.ts): its % for this provider, else its "*";
  *   2. the provider + service default ("shipmozo:B2C"), or the provider-wide default ("delhivery_b2b"),
  *      else the built-in provider default (Velocity 15%);
  *   3. the Vishwaship global default ("*"), 10%.
  * orgId must come from the authenticated session (null for the public calculator → never a customer rule).
  */
-export function pickMarkup(rows: MarkupRow[], adapter: string, mode: "B2C" | "B2B", orgId: string | null, now = new Date()): MarkupRule {
+export function pickMarkup(rows: MarkupRow[], adapter: string, mode: "B2C" | "B2B", orgId: string | null, now = new Date(), plan?: { plan: string; margins: Record<string, Bps>; version: number } | null): MarkupRule {
   const live = rows.filter((r) => !r.clearedAt && r.effectiveFrom <= now);
   const newest = (xs: MarkupRow[]) => xs.sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime() || b.version - a.version)[0];
   if (orgId) {
@@ -240,6 +241,10 @@ export function pickMarkup(rows: MarkupRow[], adapter: string, mode: "B2C" | "B2
       const c = newest(live.filter((r) => r.orgId === orgId && r.provider === key));
       if (c) return { bps: c.bps, source: "customer_override", ruleId: c.id, ruleVersion: c.version };
     }
+  }
+  if (plan) {
+    const bps = plan.margins[adapter] ?? plan.margins[GLOBAL_MARKUP_KEY];
+    if (bps != null) return { bps, source: "plan", ruleId: `plan:${plan.plan}`, ruleVersion: plan.version };
   }
   for (const key of [serviceMarkupKey(adapter, mode), adapter]) {
     const d = newest(live.filter((r) => r.orgId === null && r.provider === key));

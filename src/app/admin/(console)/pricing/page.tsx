@@ -10,7 +10,35 @@ import { clearProviderDefault, setMarkup } from "@/server/pricing/rules";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 import { NON_KYC_DEFAULT, type NonKycMarkup, getSetting, loadMarkupRows } from "@/server/quotes/service";
 import { audit } from "@/server/audit";
-import { count, eq, ne } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
+import { CLIENT_MARGIN_PROVIDERS } from "@/server/pricing/engine";
+import { type PlansConfig, planMargins, plansConfig, savePlansConfig } from "@/server/plans";
+import { PLAN_KEYS, PLAN_LABEL } from "@/lib/plans";
+
+const PLAN_ROWS = [...CLIENT_MARGIN_PROVIDERS, { key: GLOBAL_MARKUP_KEY, label: "All other providers" }];
+
+/** Customer plans: Gold % per provider, the Silver and Bronze steps, and each plan's trial shipments and minimum recharge. */
+async function savePlans(fd: FormData) {
+  "use server";
+  const s = await requireStaff("pricing.write");
+  const cur = (await plansConfig()).value;
+  const pct = (name: string) => { const raw = String(fd.get(name) ?? "").trim(); const n = Number(raw); return raw !== "" && n >= 0 && n <= 500 ? Math.round(n * 100) : null; };
+  const whole = (name: string, max: number) => { const n = Number(String(fd.get(name) ?? "").trim()); return Number.isInteger(n) && n >= 0 && n <= max ? n : null; };
+  const gold: Record<string, number> = {};
+  for (const p of PLAN_ROWS) { const v = pct(`g-${p.key}`); if (v == null) redirect("/admin/pricing/?err=range#plans"); gold[p.key] = v; }
+  const silverAddBps = pct("silverAdd"), bronzeAddBps = pct("bronzeAdd");
+  if (silverAddBps == null || bronzeAddBps == null) redirect("/admin/pricing/?err=range#plans");
+  const rules = { ...cur.rules };
+  for (const k of PLAN_KEYS) {
+    const trial = whole(`t-${k}`, 10_000), min = whole(`r-${k}`, 10_00_000);
+    if (trial == null || min == null) redirect("/admin/pricing/?err=range#plans");
+    rules[k] = { trialShipments: trial, minRechargePaise: min * 100 };
+  }
+  const next: PlansConfig = { ...cur, gold, silverAddBps, bronzeAddBps, rules };
+  await savePlansConfig(next, s.userId);
+  revalidatePath("/admin/pricing/");
+  redirect("/admin/pricing/?saved=plans#plans");
+}
 
 /** Provider + service pairs that can carry their own default (Delhivery Direct adapters are already one service each). */
 const SERVICE_KEYS: Array<{ key: string; label: string }> = [
@@ -68,6 +96,12 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const global = pickMarkup(rows.filter((r) => r.provider === GLOBAL_MARKUP_KEY), "-", "B2C", null, now);
   const activeDefault = (key: string) => rows.filter((r) => r.provider === key && r.orgId === null && !r.clearedAt).sort((a, b) => b.version - a.version)[0];
   const orgs = await db.select({ id: schema.orgs.id, businessName: schema.orgs.businessName }).from(schema.orgs);
+  const plans = (await plansConfig()).value;
+  const planSettings = await db.select({ value: schema.orgSettings.value }).from(schema.orgSettings).where(and(eq(schema.orgSettings.key, "plan")));
+  const onPlan: Record<string, number> = { bronze: 0, silver: 0, gold: 0, standard: 0 };
+  for (const r of planSettings) { const k = (r.value as { plan?: string }).plan ?? "bronze"; onPlan[k] = (onPlan[k] ?? 0) + 1; }
+  onPlan.bronze += Math.max(0, orgs.length - planSettings.length);
+  const pm = Object.fromEntries(PLAN_KEYS.map((k) => [k, planMargins(plans, k)]));
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
   const list = orgs.filter((o) => !sp.q || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
@@ -80,7 +114,37 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   }).sort((a, b) => Number(!!b.ov) - Number(!!a.ov));
   return (
     <>
-      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> → <b>customer</b> → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
+      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> → <b>customer's plan</b> (Bronze / Silver / Gold) → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
+      <section className="card mb16" style={{ padding: 18 }} id="plans">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold</h2>
+        <p className="small muted">Every customer is on a plan: new sign-ups and accounts without approved KYC on <b>Bronze</b>; move a customer to <b>Silver</b> or <b>Gold</b> from Customers → customer → Pricing after the call. Silver = Gold + the Silver step on every provider; Bronze = Silver + the Bronze step. A client&apos;s own % (Customers → Pricing) still beats the plan. Each plan allows its trial shipments; after that one wallet recharge of at least the minimum activates it (until then new bookings stop with a message to recharge). Customers see the plan, its conditions and its prices (never the provider names or %). <b>Standard</b> = accounts that were KYC-approved before plans started: they keep the provider defaults below with no conditions until you give them a plan.</p>
+        <p className="small">Customers now: {PLAN_KEYS.map((k) => `${PLAN_LABEL[k]} ${onPlan[k] ?? 0}`).join(" · ")} · Standard {onPlan.standard ?? 0}</p>
+        {sp.saved === "plans" && <p className="small t-credit" role="status">Plans saved. New quotes and rate charts use them now; booked shipments keep their price.</p>}
+        <form action={savePlans} className="col" style={{ gap: 12 }}>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Gold (%)</th><th>Silver</th><th>Bronze</th></tr></thead>
+            <tbody>{PLAN_ROWS.map((p) => (
+              <tr key={p.key}>
+                <td className="small b"><label htmlFor={`g-${p.key}`}>{p.label}</label></td>
+                <td><input id={`g-${p.key}`} name={`g-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 110 }} defaultValue={(plans.gold[p.key] ?? plans.gold[GLOBAL_MARKUP_KEY] ?? 0) / 100} disabled={!canWrite} required /></td>
+                <td className="small">{pm.silver[p.key] / 100}%</td>
+                <td className="small">{pm.bronze[p.key] / 100}%</td>
+              </tr>
+            ))}</tbody></table></div>
+          <div className="row wrap" style={{ gap: 12, alignItems: "end" }}>
+            <div className="field"><label htmlFor="silverAdd">Silver = Gold + (% points)</label><input id="silverAdd" name="silverAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.silverAddBps / 100} disabled={!canWrite} required /></div>
+            <div className="field"><label htmlFor="bronzeAdd">Bronze = Silver + (% points)</label><input id="bronzeAdd" name="bronzeAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.bronzeAddBps / 100} disabled={!canWrite} required /></div>
+          </div>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Plan</th><th>Trial shipments</th><th>Minimum single recharge to activate (₹)</th></tr></thead>
+            <tbody>{PLAN_KEYS.map((k) => (
+              <tr key={k}>
+                <td className="small b">{PLAN_LABEL[k]}</td>
+                <td><label className="sr-only" htmlFor={`t-${k}`}>{PLAN_LABEL[k]} trial shipments</label><input id={`t-${k}`} name={`t-${k}`} type="number" step="1" min="0" className="input" style={{ maxWidth: 110 }} defaultValue={plans.rules[k].trialShipments} disabled={!canWrite} required /></td>
+                <td><label className="sr-only" htmlFor={`r-${k}`}>{PLAN_LABEL[k]} minimum recharge</label><input id={`r-${k}`} name={`r-${k}`} type="number" step="1" min="0" className="input" style={{ maxWidth: 140 }} defaultValue={plans.rules[k].minRechargePaise / 100} disabled={!canWrite} required /></td>
+              </tr>
+            ))}</tbody></table></div>
+          {canWrite && <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save plans</button>}
+        </form>
+      </section>
       <section className="card mb16" style={{ padding: 18 }} id="non-kyc">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>0 · Accounts without approved KYC</h2>
         <p className="small muted">Customers can book only after their KYC is approved, but they can see rates before that. While KYC is not approved, the rates they see use this margin — unless you have activated a customer rate for them (Customers → Pricing), which applies right away. As soon as KYC is approved, their usual margin applies. {Number(nonKycAccounts)} account(s) are without approved KYC now.</p>

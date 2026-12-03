@@ -12,6 +12,8 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
+import { planPricing, planStatus, setOrgPlan, setPlanActivated } from "@/server/plans";
+import { PLAN_KEYS, PLAN_LABEL, isPlanKey } from "@/lib/plans";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
@@ -52,10 +54,29 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const markupRows = await loadMarkupRows();
   const ownRule = (rows: MarkupRow[], key: string) => rows.filter((r) => r.orgId === id && r.provider === key && !r.clearedAt && r.effectiveFrom <= new Date()).sort((a, b) => b.version - a.version)[0];
   const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
+  const [ps, planP] = tab === "pricing" ? await Promise.all([planStatus(id), planPricing(id)]) : [null, null];
   const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
     const mode = p.key === "delhivery_b2b" ? "B2B" as const : "B2C" as const;
-    return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id), standard: pickMarkup(markupRows, p.key, mode, null) };
+    return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.key, mode, null, new Date(), planP) };
   });
+
+  /** Bronze / Silver / Gold (or Standard): trial shipments and activation start again from now. */
+  async function savePlan(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const v = String(fd.get("plan"));
+    if (!isPlanKey(v) && v !== "standard") redirect(`/admin/customers/${id}/?tab=pricing`);
+    await setOrgPlan(id, v as Parameters<typeof setOrgPlan>[1], st.userId);
+    await (await import("@/server/couriers")).saveOrgSetting(id, "price_list_cache", {});
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(`Plan changed to ${PLAN_LABEL[v as keyof typeof PLAN_LABEL]}.`)}`);
+  }
+  async function activatePlan(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const on = String(fd.get("on")) === "1";
+    await setPlanActivated(id, on, st.userId);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(on ? "Plan activated without the recharge." : "Manual activation removed.")}`);
+  }
 
   /** The client's own margin per provider (blank = the default), and optionally one margin for every provider. */
   async function saveOverride(fd: FormData) {
@@ -229,6 +250,37 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
+        {ps && (
+          <section className="card mb16" style={{ padding: 18 }} id="plan">
+            <div className="row between wrap" style={{ gap: 12, alignItems: "start" }}>
+              <div style={{ maxWidth: 680 }}>
+                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plan: <span className={`plan-badge plan-${ps.plan}`}>{ps.label}</span></h2>
+                {ps.rule ? (
+                  <p className="small" style={{ margin: "6px 0 0" }}>
+                    {ps.shipmentsOnPlan} shipment(s) on this plan since {new Date(ps.since).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })} ·
+                    {ps.activated
+                      ? <> <b className="t-credit">Active</b>{ps.activatedAt ? " (activated by staff)" : ` (recharge of ₹${(ps.bestRechargePaise / 100).toLocaleString("en-IN")})`}</>
+                      : <> trial: <b>{ps.trialLeft}</b> of {ps.rule.trialShipments} left · needs one recharge of <b>₹{(ps.rule.minRechargePaise / 100).toLocaleString("en-IN")}</b>{ps.canBook ? "" : <b className="err"> — bookings stopped until then</b>}</>}
+                  </p>
+                ) : <p className="small muted" style={{ margin: "6px 0 0" }}>Standard: the provider defaults from Admin → Pricing, no trial or recharge condition (accounts approved before plans started). Choose a plan to move this customer onto it.</p>}
+                <p className="tiny muted" style={{ margin: "6px 0 0" }}>The client&apos;s own % below beats the plan for that provider. Plan margins are set in Admin → Pricing → Customer plans.</p>
+              </div>
+              {can(s.role, "pricing.write") && (
+                <div className="col" style={{ gap: 8 }}>
+                  <form action={savePlan} className="row" style={{ gap: 6 }}>
+                    <label className="sr-only" htmlFor="plan-sel">Plan</label>
+                    <select id="plan-sel" name="plan" className="select" defaultValue={ps.plan}>
+                      {PLAN_KEYS.map((k) => <option key={k} value={k}>{PLAN_LABEL[k]}</option>)}
+                      <option value="standard">Standard (old defaults)</option>
+                    </select>
+                    <button className="btn btn-sm btn-orange">Change plan</button>
+                  </form>
+                  {ps.rule && <form action={activatePlan}><input type="hidden" name="on" value={ps.activatedAt ? "0" : "1"} /><button className="btn btn-sm btn-outline">{ps.activatedAt ? "Remove manual activation" : "Activate without recharge"}</button></form>}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
         <section className="card mb16" style={{ padding: 18 }}>
           <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
             <div>
@@ -261,9 +313,9 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <div className="split" style={{ gap: 16, alignItems: "start" }}>
           <section className="card" style={{ padding: 18 }}>
             <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin per provider (%)</h2>
-            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Type the % in the box (e.g. 12 for 12%) for each provider you want, then press <b>Save margins</b> — the line above the tabs confirms what was saved. A grey “default” box means that provider uses the default from Admin → Pricing (10%, Velocity 15%); clear a box to go back to the default. Works from sign-up — before KYC approval too. A saved 0% counts.</p>
+            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Type the % in the box (e.g. 12 for 12%) for each provider you want, then press <b>Save margins</b> — the line above the tabs confirms what was saved. A grey “default” box means that provider uses the customer’s plan % (Standard: the Admin → Pricing default); clear a box to go back to it. Works from sign-up — before KYC approval too. A saved 0% counts.</p>
             <form action={saveOverride} className="col" style={{ gap: 8 }}>
-              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Client's own %</th><th>Default</th><th>Charged now</th></tr></thead>
+              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Client's own %</th><th>{planP ? `${PLAN_LABEL[planP.plan]} plan` : "Default"}</th><th>Charged now</th></tr></thead>
                 <tbody>{providerMargins.map((p) => (
                   <tr key={p.key}>
                     <td className="small b"><label htmlFor={`m-${p.key}`}>{p.label}</label></td>

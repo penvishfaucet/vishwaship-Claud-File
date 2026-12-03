@@ -39,7 +39,7 @@ const SECTIONS = (supportPhone: string): Section[] => [
   ] },
   { key: "money", title: "Billing, Tools & Reports", rows: [
     { kind: "group", key: "billing", label: "Billing", icon: Receipt, ids: ["billing.passbook", "billing.recharges", "billing.cod", "billing.charges", "billing.gst", "billing.invoices", "billing.credit_notes", "billing.debit_notes", "billing.ledgers", "billing.credits"] },
-    { kind: "group", key: "tools", label: "Tools", icon: Wrench, ids: ["tools.rates", "tools.price_list", "tools.couriers", "tools.activity", "tools.downloads"] },
+    { kind: "group", key: "tools", label: "Tools", icon: Wrench, ids: ["tools.rates", "tools.price_list", "tools.plan", "tools.couriers", "tools.activity", "tools.downloads"] },
     { kind: "group", key: "reports", label: "Reports", icon: FileBarChart, ids: ["reports.shipments", "reports.orders", "reports.ndr", "reports.custom", "store.pnl"] },
   ] },
   { key: "settings", title: "Settings & Warehouse", rows: [

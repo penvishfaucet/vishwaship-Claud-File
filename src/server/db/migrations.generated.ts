@@ -1093,5 +1093,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797300000000,
   "hash": "7b0bd25ab4c0300c30adf236b8cddfefffa6bfed89bc851b753609d5d3fd5954"
+ },
+ {
+  "tag": "0064_customer_plans",
+  "sql": [
+   "-- Owner 2026-12-03: customer plans (Bronze / Silver / Gold, src/server/plans.ts). Accounts already KYC-approved keep\n-- their current prices (\"standard\": the provider defaults, no trial or recharge condition) until Admin gives them a\n-- plan; every other account — and every new sign-up — is on Bronze. Plan margins are saved in pricing_settings\n-- \"customer_plans\" (Admin → Pricing → Customer plans); the code holds the starting values.\nINSERT INTO \"org_settings\" (\"org_id\", \"key\", \"value\", \"updated_by\")\nSELECT o.\"id\", 'plan', jsonb_build_object('plan', 'standard', 'since', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'by', 'system:plans-launch'), 'system:plans-launch'\nFROM \"orgs\" o WHERE o.\"kyc_status\" = 'approved'\nON CONFLICT (\"org_id\", \"key\") DO NOTHING;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797400000000,
+  "hash": "6bc851609eab9888b8a2399841aac7a5b1f0c30c3b21aad06cafb7eca28811cc"
  }
 ];

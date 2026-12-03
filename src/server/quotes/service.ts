@@ -75,7 +75,8 @@ export async function nonKycRule(orgId: string | null): Promise<MarkupRule | nul
 
 /** The markup a quote from this provider/service gets for this customer (null = public). */
 export async function effectiveMarkup(adapter: string, mode: "B2C" | "B2B", orgId: string | null): Promise<MarkupRule> {
-  return (await nonKycRule(orgId)) ?? pickMarkup(await loadMarkupRows(), adapter, mode, orgId);
+  const { planPricing } = await import("@/server/plans");
+  return (await nonKycRule(orgId)) ?? pickMarkup(await loadMarkupRows(), adapter, mode, orgId, new Date(), await planPricing(orgId));
 }
 
 /** Legacy shape (global + customer rows) used by the customer pricing card and price list. */
@@ -165,17 +166,19 @@ export type ServiceStatus = {
   category?: string; message?: string; count: number;
 };
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
-  const persist = opts.persist ?? true;
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Preview another plan's prices (Bronze / Silver / Gold): never saved, never bookable. */ plan?: import("@/lib/plans").PlanKey } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+  const persist = opts.plan ? false : (opts.persist ?? true);
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
   const accounts = (await quotingAccounts(orgId, opts.onlyAccountId, opts.includeRestricted)).filter((a) => accountServes(a, req.mode, req));
   const gst = await getSetting<number>("gst_bps", 1800);
   const rules = await getSetting("component_rules", DEFAULT_COMPONENT_RULES);
   const markupRows = await loadMarkupRows();
-  const nonKyc = await nonKycRule(orgId);
+  const nonKyc = opts.plan ? null : await nonKycRule(orgId);
+  // Bronze / Silver / Gold: the customer's plan margins (a client's own % still comes first)
+  const plan = opts.markupBps != null ? null : await (await import("@/server/plans")).planPricing(orgId, opts.plan);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
-  const flat = orgId && opts.markupBps == null && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const flat = orgId && opts.markupBps == null && !opts.plan && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -215,7 +218,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
     const markup = opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
-      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, orgId, now);
+      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan); // a preview shows the plan itself
     const partnerCode = partnerCodeFor(acct.adapter, acct.configPublic as Record<string, unknown>);
     // Owner rule (2026-11-19): margin on the whole verified carrier subtotal (freight + fuel + docket + ODA + FOD + other)
     // for every courier and service; GST once on the result. Older per-provider overrides are no longer applied.

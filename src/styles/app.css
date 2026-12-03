@@ -699,3 +699,12 @@ html.dark .uav-emoji{background:#22365e}
 .crm-today{padding:14px;margin-bottom:16px;border-left:4px solid var(--orange)}.crm-today h2{font-size:15px;margin:0 0 8px}
 .crm-today ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .crm-today li{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--line)}
+
+/* Customer plans (Bronze / Silver / Gold) */
+.plan-badge{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:12px;vertical-align:middle}
+.plan-bronze{background:#f6e3d3;color:#8a4b1c}.plan-silver{background:#e9ecf2;color:#46506a}.plan-gold{background:#fff1bf;color:#7a5c00}.plan-standard{background:var(--blue-soft);color:var(--blue)}
+.plan-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.plan-card{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--card)}
+.plan-card.on{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange-soft)}
+.plan-card h3{font-size:16px;margin:0 0 6px}
+.plan-card ul{margin:8px 0 0;padding-left:18px;font-size:12.5px}

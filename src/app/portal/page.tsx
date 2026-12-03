@@ -18,6 +18,7 @@ import { t } from "@/server/content";
 import { getDb, schema } from "@/server/db/client";
 import { BUCKETS, type BucketKey, bucketCounts, dashRange, isBucket } from "@/server/portal/buckets";
 import { portalContext } from "@/server/portal/context";
+import { planStatus } from "@/server/plans";
 import { OfferStrip } from "@/components/site/OfferStrip";
 import { FreeTrialBanner } from "@/components/portal/FreeTrialBanner";
 import { PartnerCard } from "@/components/portal/PartnerCard";
@@ -57,6 +58,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = (b: BucketKey) => `/portal/orders/?bucket=${b}&${rq}`;
   const counts = await bucketCounts(ctx.org.id, r, [...new Set<BucketKey>([...CARDS.map((c) => c.key), ...DONUT.map((d) => d.key), ...PIPE])]);
   const announcement = await t("portal.dashboard.announcement");
+  // Plans (owner 2026-12-03): the customer always sees which plan they are on and what activates it
+  const ps = await planStatus(ctx.org.id).catch(() => null);
+  const planNote = ps?.rule ? (
+    <p className={`small mb12 ${ps.canBook ? "card" : "note"}`} style={{ padding: "10px 12px", margin: "0 0 12px" }} role="status">
+      You are on the <span className={`plan-badge plan-${ps.plan}`}>{ps.label}</span> plan
+      {ps.activated ? " · active" : ps.canBook ? ` · ${ps.trialLeft} of ${ps.rule.trialShipments} trial shipments left · activate with one recharge of ₹${(ps.rule.minRechargePaise / 100).toLocaleString("en-IN")}` : ` · trial shipments used — recharge ₹${(ps.rule.minRechargePaise / 100).toLocaleString("en-IN")} or more in one recharge to keep shipping`}
+      {" · "}<Link className="link-navy" href="/portal/plan/">See plans →</Link>
+    </p>
+  ) : null;
   const offers = await getSiteContent().then((c) => c.offers).catch(() => DEFAULTS.offers);
   // Onboarding: a new account finishes its profile first; then KYC → admin review → Active.
   const ob = await onboardingState(ctx.org.id);
@@ -98,6 +108,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {(sp.password === "changed" || sp.google === "linked") && <p className="note small mb12" role="status">{sp.password === "changed" ? "Your password has been changed. Other devices were signed out." : "Your Google account is now linked — next time you can use Continue with Google."}</p>}
       <div className="dash-m">
         {kycNote /* activation step first, so cards → Analytics stay together */}
+        {planNote}
         {codNote}
         <DashSearch />
         <div className="dash-m-cards">
@@ -111,6 +122,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="dash-desk">
         {announcement && <p className="note small mb12">{announcement}</p>}
         {kycNote}
+        {planNote}
         {codNote}
       </div>
       <div className="row between wrap mb12 dash-desk" style={{ gap: 12 }}>

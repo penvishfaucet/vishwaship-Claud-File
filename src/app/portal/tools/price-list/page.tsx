@@ -6,6 +6,8 @@ import { type ChartMode, type Cell, type PriceRow, priceList } from "@/server/pr
 import { portalContext } from "@/server/portal/context";
 import { rateLimit } from "@/server/security/rate-limit";
 import { orgSetting } from "@/server/couriers";
+import { orgPlan } from "@/server/plans";
+import { PLAN_KEYS, PLAN_LABEL, type PlanKey, isPlanKey } from "@/lib/plans";
 
 type View = "forward" | "rto" | "both" | "flat";
 const VIEWS: Array<{ key: View; label: string; help: string }> = [
@@ -19,16 +21,19 @@ const slabLabel = (g: number) => `${g / 1000} kg`;
 const inr = (p: number) => (p % 100 === 0 ? formatINR(p).replace(/\.00$/, "") : formatINR(p));
 const valueOf = (c: Cell | undefined, view: View) => (!c ? null : view === "forward" ? c.fwd : view === "rto" ? c.rto : c.fwd + c.rto);
 
-export default async function PriceListPage({ searchParams }: { searchParams: Promise<{ refresh?: string; mode?: string; view?: string }> }) {
+export default async function PriceListPage({ searchParams }: { searchParams: Promise<{ refresh?: string; mode?: string; view?: string; plan?: string }> }) {
   const sp = await searchParams;
   const mode: ChartMode = sp.mode === "B2B" ? "B2B" : "B2C";
   const view: View = VIEWS.some((v) => v.key === sp.view) ? (sp.view as View) : "forward";
   const ctx = await portalContext();
+  // ?plan=gold: the same chart at another plan's prices (compare plans); the customer's own plan = their real prices
+  const myPlan = (await orgPlan(ctx.org.id)).plan;
+  const preview: PlanKey | undefined = isPlanKey(sp.plan) && sp.plan !== myPlan ? sp.plan : undefined;
   let refresh = false;
-  if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}:${mode}`, 1, 600)).ok;
-  const pl = await priceList(ctx.org.id, refresh, mode);
+  if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}:${mode}:${preview ?? "own"}`, 1, 600)).ok;
+  const pl = await priceList(ctx.org.id, refresh, mode, preview);
   const flatPlanOn = !!(await orgSetting<{ enabled?: boolean }>(ctx.org.id, "flat_plan"))?.enabled;
-  const href = (m: ChartMode, v: View) => `/portal/tools/price-list/?mode=${m}&view=${v}`;
+  const href = (m: ChartMode, v: View, p: PlanKey | undefined = preview) => `/portal/tools/price-list/?mode=${m}&view=${v}${p ? `&plan=${p}` : ""}`;
   const rows: PriceRow[] = "error" in pl ? [] : pl.rows;
   const sameName = (r: PriceRow) => rows.filter((x) => x.carrierName === r.carrierName).length > 1;
   const current = VIEWS.find((v) => v.key === view)!;
@@ -37,8 +42,18 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     <>
       <div className="page-h">
         <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight and zone, including GST — the same prices you pay when booking.</p></div>
-        <div className="actions"><a className="btn btn-navy" href="/api/portal/rate-chart/" download title="Your rate chart as a printable PDF (B2C and B2B, every view)"><Download size={16} /> Download PDF</a><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
+        <div className="actions"><a className="btn btn-navy" href={`/api/portal/rate-chart/${preview ? `?plan=${preview}` : ""}`} download title="Your rate chart as a printable PDF (B2C and B2B, every view)"><Download size={16} /> Download PDF</a><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
       </div>
+      <div className="pills mb12" role="tablist" aria-label="Plan">
+        <span className="small muted" style={{ alignSelf: "center", marginRight: 4 }}>Prices on:</span>
+        {myPlan === "standard" && <Link role="tab" aria-selected={!preview} className={!preview ? "pill on" : "pill"} href={href(mode, view, undefined)}>My rates</Link>}
+        {PLAN_KEYS.map((k) => {
+          const on = k === myPlan ? !preview : preview === k;
+          return <Link key={k} role="tab" aria-selected={on} className={on ? "pill on" : "pill"} href={href(mode, view, k === myPlan ? undefined : k)}>{PLAN_LABEL[k]}{k === myPlan ? " (your plan)" : ""}</Link>;
+        })}
+        <Link className="small link-navy" style={{ alignSelf: "center", marginLeft: 6 }} href="/portal/plan/">About plans →</Link>
+      </div>
+      {preview && <p className="note small" role="status">{PLAN_LABEL[preview]} plan prices, for comparison. Your bookings are charged at your own plan&apos;s prices{myPlan !== "standard" ? ` (${PLAN_LABEL[myPlan]})` : ""}.</p>}
       <nav className="tabs" aria-label="Shipment type">
         <Link href={href("B2C", view)} className={mode === "B2C" ? "on" : ""} aria-current={mode === "B2C" ? "page" : undefined}>B2C (single parcel)</Link>
         <Link href={href("B2B", view)} className={mode === "B2B" ? "on" : ""} aria-current={mode === "B2B" ? "page" : undefined}>B2B (cartons / heavy)</Link>
@@ -50,7 +65,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         <>
           <div className="card mb12 row wrap" style={{ padding: 12, gap: 16 }}>
             <span className="small">From PIN <b>{pl.origin}</b> (default warehouse)</span>
-            <span className="small">{pl.personalized ? <><span className="chip c-active">Personalized rates</span>{pl.effectiveFrom && <> effective {new Date(pl.effectiveFrom).toLocaleDateString("en-IN")}</>}</> : <span className="chip c-draft">Standard rates</span>}</span>
+            <span className="small">{pl.personalized ? <><span className="chip c-active">Personalized rates</span>{pl.effectiveFrom && <> effective {new Date(pl.effectiveFrom).toLocaleDateString("en-IN")}</>}</> : pl.planLabel ? <span className={`plan-badge plan-${pl.planLabel.toLowerCase()}`}>{pl.planLabel} plan</span> : <span className="chip c-draft">Standard rates</span>}</span>
             <span className="small muted">GST {pl.gstPct}% included · updated {new Date(pl.generatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
           </div>
           <p className="small mb12"><b>{current.label}:</b> {current.help}{view === "flat" && flatPlanOn && <span className="chip c-active" style={{ marginLeft: 8 }}>Your plan: Flat rate</span>}</p>

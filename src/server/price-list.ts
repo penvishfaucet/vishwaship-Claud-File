@@ -4,6 +4,8 @@ import { getDb, schema } from "@/server/db/client";
 import { getQuotes, getSetting, loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { hasClientMarkup, pickMarkup } from "@/server/pricing/engine";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
+import { planPricing } from "@/server/plans";
+import { PLAN_LABEL, type PlanKey } from "@/lib/plans";
 import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin, zoneMixFrom } from "@/lib/rate-chart";
 
 /**
@@ -40,10 +42,12 @@ export interface PriceRow {
 export interface PriceList {
   mode: ChartMode; generatedAt: string; origin: string; zones: Array<{ zone: string; label: string; pin: string }>; slabs: number[]; rows: PriceRow[];
   markupPct: number; personalized: boolean; effectiveFrom: string | null; gstPct: number; nonKyc?: boolean;
+  /** Plan the prices follow ("Bronze" / "Silver" / "Gold"; absent = standard) and whether it is a preview of another plan. */
+  planLabel?: string; planTag?: string; preview?: boolean;
   /** Zone weights used for the Flat rate, and whether they come from the client's own orders. */
   zoneMix: Record<Zone, number>; mixFromOrders: boolean; v?: number;
 }
-type Cache = Partial<Record<ChartMode, PriceList>>;
+type Cache = Partial<Record<string, PriceList>>;
 
 /** The client's zone mix from the last 90 days of orders, else the admin default. */
 async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ mix: Record<Zone, number>; fromOrders: boolean }> {
@@ -57,12 +61,16 @@ async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ mix: Re
   return { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
 }
 
-export async function priceList(orgId: string, refresh = false, mode: ChartMode = "B2C"): Promise<PriceList | { error: string }> {
+/** previewPlan: the same chart at another plan's prices (Bronze / Silver / Gold), for comparing plans. */
+export async function priceList(orgId: string, refresh = false, mode: ChartMode = "B2C", previewPlan?: PlanKey): Promise<PriceList | { error: string }> {
   const cache = (await orgSetting<Cache & { generatedAt?: string }>(orgId, "price_list_cache")) ?? {};
-  const cached = cache[mode];
-  const nonKyc = await nonKycRule(orgId);
-  // the margin changes when KYC is approved: a list cached under the other margin is rebuilt
-  if (!refresh && cached && Date.now() - new Date(cached.generatedAt).getTime() < 12 * 3600_000 && !!cached.nonKyc === !!nonKyc && cached.v === LIST_VERSION) return cached;
+  const slot = previewPlan ? `${mode}:${previewPlan}` : mode;
+  const cached = cache[slot];
+  const nonKyc = previewPlan ? null : await nonKycRule(orgId);
+  const plan = await planPricing(orgId, previewPlan);
+  const planTag = plan ? `${plan.plan}:${plan.version}` : "standard";
+  // the margin changes when KYC is approved or the plan changes: a list cached under the other margin is rebuilt
+  if (!refresh && cached && Date.now() - new Date(cached.generatedAt).getTime() < 12 * 3600_000 && !!cached.nonKyc === !!nonKyc && cached.v === LIST_VERSION && cached.planTag === planTag) return cached;
   const db = await getDb();
   const [wh] = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, orgId), eq(schema.warehouses.active, true), eq(schema.warehouses.isDefault, true)));
   const [anyWh] = wh ? [wh] : await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, orgId), eq(schema.warehouses.active, true)));
@@ -86,7 +94,7 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
   };
 
   for (const z of zones) {
-    const results = await Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false })));
+    const results = await Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, plan: previewPlan })));
     results.forEach(({ offers }, i) => {
       for (const o of offers) {
         const r = rowFor(o);
@@ -99,7 +107,7 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
     // percentage from a large one (₹20,000), when the fee grows with the amount. First zone is enough.
     if (z === zones[0]) {
       const codFees = async (codPaise: number) => {
-        const { offers: cod } = await getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "cod", codAmount: codPaise, declaredValue: codPaise, direction: "forward", packages: pkg(slabs[0]) }, orgId, { persist: false, flat: false });
+        const { offers: cod } = await getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "cod", codAmount: codPaise, declaredValue: codPaise, direction: "forward", packages: pkg(slabs[0]) }, orgId, { persist: false, flat: false, plan: previewPlan });
         return new Map(cod.map((o) => [`${o.carrierCode}|${o.serviceName}`, o.lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0)]));
       };
       const [small, large] = await Promise.all([codFees(10_000), codFees(2_000_000)]);
@@ -124,14 +132,15 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
 
   // every cell above is priced per provider (client's own % → provider default → global); this is the headline figure
   const markupRows = await loadMarkupRows();
-  const m = nonKyc ?? pickMarkup(markupRows, "shipmozo", mode, orgId);
-  const ov = hasClientMarkup(markupRows, orgId) ? markupRows.filter((o) => o.orgId === orgId && !o.clearedAt).sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0] : undefined;
+  const m = nonKyc ?? pickMarkup(markupRows, "shipmozo", mode, previewPlan ? null : orgId, new Date(), plan);
+  const ov = !previewPlan && hasClientMarkup(markupRows, orgId) ? markupRows.filter((o) => o.orgId === orgId && !o.clearedAt).sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0] : undefined;
   const list: PriceList = {
     mode, generatedAt: new Date().toISOString(), origin, zones: zones.map(({ zone, label, dest }) => ({ zone, label, pin: dest })), slabs,
     rows: [...rows.values()].sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
     markupPct: m.bps / 100, personalized: !nonKyc && !!ov, nonKyc: !!nonKyc, effectiveFrom: ov ? ov.effectiveFrom.toISOString() : null,
     gstPct: gst.value / 100, zoneMix: mix, mixFromOrders: fromOrders, v: LIST_VERSION,
+    planLabel: plan ? PLAN_LABEL[plan.plan] : undefined, planTag, preview: !!previewPlan,
   };
-  await saveOrgSetting(orgId, "price_list_cache", { ...cache, generatedAt: undefined, [mode]: list });
+  await saveOrgSetting(orgId, "price_list_cache", { ...cache, generatedAt: undefined, [slot]: list });
   return list;
 }
