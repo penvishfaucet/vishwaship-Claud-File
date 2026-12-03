@@ -114,7 +114,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   useEffect(() => { if (!fodOk && freight === "fod") { setFreight("prepaid"); setFodNote(`FOD is ${FOD_RULE_TEXT.toLowerCase()}, so freight is set to Prepaid.`); } }, [fodOk, freight]);
   const declaredValue = Number(declared) || products.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
   // every bookable price: each courier on Bronze / Silver / Gold (owner 2026-12-03) — the customer picks one
-  const variants = (o: OfferView): OfferView[] => o.plans ? (Object.values(o.plans).filter(Boolean) as OfferView[]) : [o];
+  const variants = (o: OfferView): OfferView[] => o.plans ? [...(o.plan ? [] : [o]), ...(Object.values(o.plans).filter(Boolean) as OfferView[])] : [o];
   const chosen = offers?.flatMap(variants).find((o) => o.quoteId === selected) ?? null;
   /** the price to select for a courier: the plan picked in the Rate Calculator, else the account's best active plan */
   const pickFor = (o: OfferView, plan?: PlanKey | null) => (plan && o.plans?.[plan] && !(planInfo && planCondition(planInfo[plan]).blocked) ? o.plans[plan]!.quoteId : o.quoteId);
@@ -657,7 +657,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                           <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
-                        {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
+                        {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} own={o.plan ? null : o} />}
                         {insights && <CarrierInsight stat={insights.carriers[o.carrierCode]} best={bestCarrier === o.carrierCode} />}
                         {(codOn || freight === "fod") && (
                           <span className="rate-extra">

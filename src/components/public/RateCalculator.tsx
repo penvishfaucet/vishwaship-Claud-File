@@ -185,7 +185,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
                 </>}
               </div>
             </div>
-            {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} />}
+            {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} own={o.plan ? null : o} />}
             <div className="row between mt8" style={{ gap: 8 }}>
               <button type="button" className="link small" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : o.quoteId)}>{expanded ? "Hide" : "View"} charges</button>
               {bookHref ? <a className="btn btn-sm btn-orange" href={bookHref(o, f)}>{bookLabel ?? "Book with this courier"}</a> : <a className="btn btn-sm btn-orange" href={`/login/?next=${encodeURIComponent("/portal/orders/new")}`}>Book now</a>}

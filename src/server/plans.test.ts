@@ -50,11 +50,18 @@ describe("customer plans: Bronze / Silver / Gold margins", () => {
     expect(await Q.effectiveMarkup("shipmozo", "B2C", OLD)).toMatchObject({ bps: 1000, source: "provider_default" });
     expect(await Q.effectiveMarkup("velocity", "B2C", PEND)).toMatchObject({ bps: 4500, source: "plan" });
   });
-  it("the client's own % beats the plan and turns off the plan choice", async () => {
+  it("the client's own % stays their price, and the three plans are offered next to it", async () => {
     await db.insert(schema.orgs).values({ id: "o_own", name: "N", businessName: "Own Co", kycStatus: "approved" });
-    await db.insert(schema.markupRules).values({ id: "mr_own", provider: "velocity", orgId: "o_own", bps: 2000, version: 1, effectiveFrom: new Date(0) });
-    expect(await Q.effectiveMarkup("velocity", "B2C", "o_own")).toMatchObject({ bps: 2000, source: "customer_override" });
-    expect((await P.planBook("o_own")).offered).toBe(false);
+    await db.insert(schema.markupRules).values({ id: "mr_own", provider: "*", orgId: "o_own", bps: 1200, version: 1, effectiveFrom: new Date(0) });
+    expect(await Q.effectiveMarkup("velocity", "B2C", "o_own")).toMatchObject({ bps: 1200, source: "customer_override" });
+    const b = await P.planBook("o_own");
+    expect(b).toMatchObject({ offered: true, personal: true });
+    const { offers } = await Q.getQuotes(req, "o_own", { withPlans: true });
+    const o = offers[0];
+    expect(o.plan).toBeUndefined(); // main price = their own %
+    expect(Object.keys(o.plans ?? {}).sort()).toEqual(["bronze", "gold", "silver"]);
+    expect(new Set([o.quoteId, o.plans!.bronze!.quoteId, o.plans!.silver!.quoteId, o.plans!.gold!.quoteId]).size).toBe(4); // each bookable on its own
+    expect(o.plans!.gold!.total).toBeLessThan(o.plans!.bronze!.total);
   });
   it("pickMarkup: own % → plan → provider default", () => {
     const plan = { plan: "silver", margins: { shipmozo: 1500, "*": 1500 }, version: 1 };

@@ -3,14 +3,19 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
+import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
+import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 
-type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null };
+type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>> };
 
 export function BookExisting({ orderId, held, autoAssign = false }: { orderId: string; held: boolean; autoAssign?: boolean }) {
   const router = useRouter();
   const [auto, setAuto] = useState<{ quoteId: string; carrierName: string; serviceName: string; total: number; reason: string } | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  const [planInfo, setPlanInfo] = useState<PlanInfoView | null>(null);
+  // each courier on Bronze / Silver / Gold (owner 2026-12-03): every price is its own bookable quote
+  const variants = (o: Offer): Offer[] => o.plans ? [...(o.plan ? [] : [o]), ...(Object.values(o.plans).filter(Boolean) as Offer[])] : [o];
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (held) return <p className="note small">Waiting for the buyer to confirm this COD order on WhatsApp. It can be booked once confirmed.</p>;
@@ -21,7 +26,7 @@ export function BookExisting({ orderId, held, autoAssign = false }: { orderId: s
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
     // cheapest first, unavailable last (owner 2026-11-30)
     const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || a.total - b.total);
-    setOffers(list as typeof j.offers); setSel(list.find((o) => !o.pending)?.quoteId ?? null);
+    setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel(list.find((o) => !o.pending)?.quoteId ?? null);
   }
   async function runAuto() {
     setBusy(true); setErr(null);
@@ -61,14 +66,21 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
             <button className="btn btn-orange btn-sm" onClick={() => book()} disabled={busy || !sel}>{busy ? "Booking…" : "Assign Courier & Book"}</button>
           </div>
           <div className="col mt12" style={{ gap: 8 }} role="radiogroup" aria-label="Courier options">
-            {offers.map((o) => (
-              <label key={o.quoteId} className={`ropt${sel === o.quoteId ? " on" : ""}`} style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
-                <input type="radio" name="q" checked={sel === o.quoteId} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
+            {offers.map((o) => {
+              const mine = variants(o).find((v) => v.quoteId === sel);
+              const shown = mine ?? o;
+              return (
+              <div key={o.quoteId} className={`ropt${mine ? " on" : ""}`} style={{ marginBottom: 0 }}>
+              <label style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
+                <input type="radio" name="q" checked={!!mine} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
                 {carrierLogo(o.carrierCode) && <img className="clogo-sm" src={carrierLogo(o.carrierCode)!} alt="" />}
                 <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}</span>
-                <b>{formatINR(o.total)}</b>
+                <b>{formatINR(shown.total)}{shown.plan && o.plans ? <span className="tiny muted" style={{ display: "block", fontWeight: 400 }}>{PLAN_LABEL[shown.plan]} plan</span> : null}</b>
               </label>
-            ))}
+              {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSel} own={o.plan ? null : o} />}
+              </div>
+              );
+            })}
           </div>
           <button className="btn btn-orange mt12" onClick={() => book()} disabled={busy || !sel}>{busy ? "Booking…" : "Assign Courier & Book"}</button>
         </>
