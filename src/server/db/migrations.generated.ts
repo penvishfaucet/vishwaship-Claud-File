@@ -1112,5 +1112,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797500000000,
   "hash": "80399396c7bbde977dc9faebf86c09dacc3778a2848ba6a62ec58014769aa81b"
+ },
+ {
+  "tag": "0066_plans_for_all_accounts",
+  "sql": [
+   "-- Owner 2026-12-03 (third message): every account chooses Bronze / Silver / Gold per shipment — the old \"Standard\"\n-- accounts move onto the plans (any staff activation is kept); Gold: first 10 shipments, then recharges of ₹5,000.\n-- Old values are kept in the Audit Log.\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"org_id\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_pa' || substr(md5(random()::text || \"org_id\"), 1, 18), 'system', 'plan.mode', \"org_id\", 'org', \"org_id\", jsonb_build_object('from', 'standard', 'to', 'plans', 'old', \"value\")\nFROM \"org_settings\" WHERE \"key\" = 'plan' AND (\"value\"->>'mode' = 'standard' OR (\"value\"->>'mode' IS NULL AND \"value\"->>'plan' = 'standard'));",
+   "\nUPDATE \"org_settings\"\nSET \"value\" = jsonb_build_object('mode', 'plans', 'activated', coalesce(\"value\"->'activated', '{}'::jsonb), 'by', 'system', 'at', now()), \"updated_at\" = now()\nWHERE \"key\" = 'plan' AND (\"value\"->>'mode' = 'standard' OR (\"value\"->>'mode' IS NULL AND \"value\"->>'plan' = 'standard'));",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_pg' || substr(md5(random()::text), 1, 18), 'system', 'plan.gold_min_5000', 'setting', 'customer_plans', jsonb_build_object('oldGold', \"value\"->'rules'->'gold')\nFROM \"pricing_settings\" WHERE \"key\" = 'customer_plans';",
+   "\nUPDATE \"pricing_settings\"\nSET \"value\" = jsonb_set(\"value\", '{rules,gold}', '{\"trialShipments\": 10, \"minRechargePaise\": 500000}'::jsonb, true), \"version\" = \"version\" + 1, \"updated_at\" = now()\nWHERE \"key\" = 'customer_plans' AND \"value\" ? 'rules';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797600000000,
+  "hash": "7f030fa09c23beb7f4ec66bbe3874a88e0589401e96d3245c4100d03ec015135"
  }
 ];

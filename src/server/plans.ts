@@ -11,11 +11,12 @@ export { PLAN_KEYS, PLAN_LABEL, type PlanKey };
 /**
  * Customer plans (owner 2026-12-03). Every rate is offered at three prices — Bronze, Silver, Gold — on the website
  * calculator, the portal calculator and at booking; the customer picks the plan per shipment.
- *   Gold   = the owner's per-provider margins;   first 10 Gold shipments on any balance, then one recharge ≥ ₹10,000.
+ *   Gold   = the owner's per-provider margins;   first 10 Gold shipments on any recharge (min ₹500), then ₹5,000.
  *   Silver = Gold + 10 points on every provider; first 30 Silver shipments, then one recharge ≥ ₹5,000.
  *   Bronze = Silver + 10 points;                 no condition (recharge any amount and ship).
- * Each booking records its plan (quotes.priced.plan) and counts toward that plan's trial. One recharge of the
- * minimum (any time) activates a plan for good; Admin can activate one without it. Automatic bookings (bulk, API,
+ * Each booking records its plan (quotes.priced.plan) and counts toward that plan's trial. Once a plan's trial is used,
+ * every wallet recharge on the account must be at least that plan's minimum (owner 2026-12-03, accountMinRecharge).
+ * One recharge of the minimum (any time) activates a plan for good; Admin can activate one without it. Automatic bookings (bulk, API,
  * auto-assign) use the best plan already active. A client's own % (Admin → Customers → Pricing), the Flat plan and
  * the old "Standard" accounts (KYC-approved before plans) get one price, no plan choice.
  */
@@ -34,7 +35,7 @@ export const PLANS_DEFAULT: PlansConfig = {
   silverAddBps: 1000,
   bronzeAddBps: 1000,
   rules: {
-    gold: { trialShipments: 10, minRechargePaise: 10_000_00 },
+    gold: { trialShipments: 10, minRechargePaise: 5_000_00 },
     silver: { trialShipments: 30, minRechargePaise: 5_000_00 },
     bronze: { trialShipments: 0, minRechargePaise: 0 },
   },
@@ -158,6 +159,22 @@ export async function planBookingGate(orgId: string, plan: PlanKey | null | unde
   const st = (await planBook(orgId)).plans[plan];
   if (st.canBook) return { ok: true };
   return { ok: false, message: `Your ${st.rule.trialShipments} ${st.label} trial shipments are used. Recharge your wallet with ${rupees(st.rule.minRechargePaise)} or more in one recharge to keep booking at ${st.label} prices — or book this shipment on another plan.` };
+}
+
+/**
+ * Smallest wallet recharge this account may make (owner 2026-12-03): after a plan's trial shipments are used (Gold 10,
+ * Silver 30), every recharge must be at least that plan's minimum (₹5,000). 0 = only the normal payment limits.
+ */
+export async function accountMinRecharge(orgId: string): Promise<{ minPaise: number; plan: PlanKey | null; message: string | null }> {
+  const b = await planBook(orgId).catch(() => null);
+  if (!b?.offered) return { minPaise: 0, plan: null, message: null };
+  let best: PlanState | null = null;
+  for (const st of Object.values(b.plans)) {
+    if (st.rule.minRechargePaise <= 0 || st.rule.trialShipments <= 0 || st.used < st.rule.trialShipments) continue;
+    if (!best || st.rule.minRechargePaise > best.rule.minRechargePaise) best = st;
+  }
+  if (!best) return { minPaise: 0, plan: null, message: null };
+  return { minPaise: best.rule.minRechargePaise, plan: best.plan, message: `Your ${best.rule.trialShipments} ${best.label} trial shipments are used, so each wallet recharge must be ${rupees(best.rule.minRechargePaise)} or more.` };
 }
 
 /** Admin: put the account on the plans (Bronze / Silver / Gold choice) or keep it on the old Standard prices. */

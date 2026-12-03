@@ -14,7 +14,7 @@ const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 /** The condition (no account) or this account's countdown for one plan. */
 export function planCondition(info: PlanInfoView[PlanKey]): { text: string; blocked: boolean; active: boolean } {
   if (info.minRechargePaise <= 0) return { text: "No condition", blocked: false, active: true };
-  if (info.trialLeft === undefined) return { text: `First ${info.trialShipments} on any recharge, then ${rupees(info.minRechargePaise)} recharge`, blocked: false, active: false };
+  if (info.trialLeft === undefined) return { text: `First ${info.trialShipments} on any recharge, then recharges of ${rupees(info.minRechargePaise)}+`, blocked: false, active: false };
   if (info.activated) return { text: "Active", blocked: false, active: true };
   if ((info.trialLeft ?? 0) > 0) return { text: `${info.trialLeft} of ${info.trialShipments} left`, blocked: false, active: false };
   return { text: `Used — recharge ${rupees(info.minRechargePaise)}`, blocked: true, active: false };

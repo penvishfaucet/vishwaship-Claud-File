@@ -345,7 +345,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · lowest price first</span>
             </header>
-            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — pick a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then one recharge of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}. Gold: first {planInfo.gold.trialShipments} shipments, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}.</p>}
+            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — pick a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")} or more. Gold: first {planInfo.gold.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")} or more.</p>}
             <div className="rc-list">
               {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
                 const logo = logos[o.carrierCode];

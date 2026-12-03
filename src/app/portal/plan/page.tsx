@@ -56,7 +56,7 @@ export default async function MyPlanPage() {
                 <li>{k === "bronze" ? "Standard prices" : k === "silver" ? "Lower prices than Bronze" : "Lowest prices"}</li>
                 {free ? <li>No condition — recharge any amount (minimum ₹500) and ship</li> : <>
                   <li>First <b>{r.trialShipments}</b> {PLAN_LABEL[k]} shipments: recharge any amount (minimum ₹500) and ship</li>
-                  <li>After that: one wallet recharge of <b>{inr(r.minRechargePaise)}</b> or more activates {PLAN_LABEL[k]} for good</li>
+                  <li>After that: every wallet recharge must be <b>{inr(r.minRechargePaise)}</b> or more</li>
                 </>}
                 <li>No plan fee — the recharge stays in your wallet for shipping</li>
               </ul>
@@ -64,7 +64,7 @@ export default async function MyPlanPage() {
                 <p className="small" style={{ margin: "8px 0 0" }}>
                   {st.activated ? <b className="t-credit">Active — ship as much as you like at {PLAN_LABEL[k]} prices.</b>
                     : st.trialLeft > 0 ? <><b>{st.trialLeft} of {r.trialShipments}</b> {PLAN_LABEL[k]} shipments left ({st.used} used).</>
-                      : <b className="err">All {r.trialShipments} {PLAN_LABEL[k]} shipments used — recharge {inr(r.minRechargePaise)} or more in one go to continue on {PLAN_LABEL[k]}.</b>}
+                      : <b className="err">All {r.trialShipments} {PLAN_LABEL[k]} shipments used — recharge {inr(r.minRechargePaise)} or more to continue on {PLAN_LABEL[k]}. From now on each recharge must be {inr(r.minRechargePaise)} or more.</b>}
                 </p>
               )}
               {!free && !st.activated && <Link className="btn btn-sm btn-orange mt8" href={rechargeHref(r.minRechargePaise)}>Recharge {inr(r.minRechargePaise)} to activate</Link>}

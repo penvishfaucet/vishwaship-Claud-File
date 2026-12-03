@@ -30,6 +30,9 @@ export async function POST(req: Request) {
   const settings = await getPaymentSettings();
   const amountPaise = p.data.amountRupees * 100;
   if (amountPaise < settings.onlineMinPaise || amountPaise > settings.onlineMaxPaise) return apiError(422, "validation_error", `Enter an amount between ${formatINR(settings.onlineMinPaise)} and ${formatINR(settings.onlineMaxPaise)}`);
+  // plans: after the Gold / Silver trial shipments every recharge must be at least that plan's minimum
+  const planMin = await (await import("@/server/plans")).accountMinRecharge(s.orgId);
+  if (amountPaise < planMin.minPaise) return apiError(422, "validation_error", planMin.message!);
   const db = await getDb();
   const rechargeId = newId("rch");
   const gw = await activeGateway(p.data.gateway);

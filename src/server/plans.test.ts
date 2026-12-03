@@ -38,9 +38,9 @@ describe("customer plans: Bronze / Silver / Gold margins", () => {
     expect(P.planMargins(cfg, "silver")).toMatchObject({ shipmozo: 1500, velocity: 3500, delhivery_b2b: 2000, shiporax: 4000, "*": 1500 });
     expect(P.planMargins(cfg, "bronze")).toMatchObject({ shipmozo: 2500, velocity: 4500, delhivery_b2c: 3000, shiporax: 5000, shiprocket: 3000, "*": 2500 });
   });
-  it("rules: Gold 10 then ₹10,000; Silver 30 then ₹5,000; Bronze no condition", async () => {
+  it("rules: Gold 10 then ₹5,000; Silver 30 then ₹5,000; Bronze no condition", async () => {
     expect((await P.plansConfig()).value.rules).toEqual({
-      gold: { trialShipments: 10, minRechargePaise: 10_000_00 }, silver: { trialShipments: 30, minRechargePaise: 5_000_00 }, bronze: { trialShipments: 0, minRechargePaise: 0 },
+      gold: { trialShipments: 10, minRechargePaise: 5_000_00 }, silver: { trialShipments: 30, minRechargePaise: 5_000_00 }, bronze: { trialShipments: 0, minRechargePaise: 0 },
     });
   });
   it("accounts approved before plans keep the provider defaults (Standard); everyone else gets Bronze by default", async () => {
@@ -73,7 +73,7 @@ describe("every courier priced at Bronze / Silver / Gold", () => {
     expect(o.plans!.gold!.total).toBeLessThan(o.plans!.silver!.total);
     expect(o.plans!.silver!.total).toBeLessThan(o.plans!.bronze!.total);
     expect(o.plans!.gold!.plan).toBe("gold");
-    expect(await P.planInfo(null)).toMatchObject({ gold: { trialShipments: 10, minRechargePaise: 10_000_00 }, bronze: { minRechargePaise: 0 } });
+    expect(await P.planInfo(null)).toMatchObject({ gold: { trialShipments: 10, minRechargePaise: 5_000_00 }, bronze: { minRechargePaise: 0 } });
   });
   it("a customer: each plan price is its own saved quote carrying its plan", async () => {
     await db.insert(schema.orgs).values({ id: "o_q", name: "Q", businessName: "Quote Co", kycStatus: "approved" });
@@ -113,24 +113,28 @@ describe("countdown per plan, chosen per shipment", () => {
     await db.insert(schema.wallets).values({ id: `w_${O}`, orgId: O, postedPaise: 0 });
   });
 
-  it("Gold: 10 shipments on any recharge, then one recharge of ₹10,000 — other plans stay open meanwhile", async () => {
+  it("Gold: 10 shipments on any recharge, then recharges of ₹5,000 or more — other plans stay open meanwhile", async () => {
     await recharge(500);
+    expect((await P.accountMinRecharge(O)).minPaise).toBe(0); // ₹500 recharges are fine during the trial
     await ship("gold", 9);
     expect(await P.planBookingGate(O, "gold")).toEqual({ ok: true });
     expect((await P.planBook(O)).plans.gold).toMatchObject({ used: 9, trialLeft: 1, activated: false, canBook: true });
     await ship("gold", 1);
     const g = await P.planBookingGate(O, "gold");
-    expect(!g.ok && g.message).toContain("₹10,000");
+    expect(!g.ok && g.message).toContain("₹5,000");
+    // from now on every recharge on this account must be ₹5,000 or more
+    expect(await P.accountMinRecharge(O)).toMatchObject({ minPaise: 5_000_00, plan: "gold" });
+    expect((await P.accountMinRecharge(O)).message).toContain("₹5,000");
     expect(await P.planBookingGate(O, "silver")).toEqual({ ok: true }); // Silver's own 30 untouched
     expect(await P.planBookingGate(O, "bronze")).toEqual({ ok: true }); // Bronze: no condition
     expect((await P.planBook(O)).plans.silver).toMatchObject({ used: 0, trialLeft: 30 });
-    await recharge(9_999);
+    await recharge(4_999);
     expect((await P.planBookingGate(O, "gold")).ok).toBe(false);
-    await recharge(10_000);
+    await recharge(5_000);
     expect(await P.planBookingGate(O, "gold")).toEqual({ ok: true });
     expect((await P.planBook(O)).plans.gold).toMatchObject({ activated: true, activatedBy: "recharge" });
   });
-  it("a ₹10,000 recharge also meets Silver's ₹5,000; the best active plan is the default for automatic bookings", async () => {
+  it("the ₹5,000 recharge also meets Silver's ₹5,000; the best active plan is the default for automatic bookings", async () => {
     const b = await P.planBook(O);
     expect(b.plans.silver).toMatchObject({ activated: true });
     expect(b.defaultPlan).toBe("gold");
@@ -187,5 +191,21 @@ describe("migration 0065: saved plan conditions move to the per-shipment rules",
     const cfg = (await P.plansConfig()).value;
     expect(cfg.gold.velocity).toBe(2000); // the margin saved above stays
     expect(cfg.rules).toEqual({ gold: { trialShipments: 10, minRechargePaise: 10_000_00 }, silver: { trialShipments: 30, minRechargePaise: 5_000_00 }, bronze: { trialShipments: 0, minRechargePaise: 0 } });
+  });
+});
+
+describe("migration 0066: every account on the plans; Gold then ₹5,000", () => {
+  it("moves Standard accounts onto the plans (keeping staff activations) and sets Gold's minimum to ₹5,000", async () => {
+    await db.insert(schema.orgs).values({ id: "o_std2", name: "S2", businessName: "Std Two", kycStatus: "approved" });
+    await db.insert(schema.orgSettings).values({ orgId: "o_std2", key: "plan", value: { mode: "standard", activated: { silver: "2026-12-03T00:00:00.000Z" } } });
+    expect((await P.orgPlan(OLD)).plan).toBe("standard");
+    const sql = (await import("node:fs")).readFileSync("./migrations/0066_plans_for_all_accounts.sql", "utf8").replace(/^--.*$/gm, "").replace(/--> statement-breakpoint/g, "");
+    await client.exec(sql);
+    expect((await P.planBook(OLD)).offered).toBe(true);
+    expect((await P.orgPlan(OLD)).plan).toBe("bronze");
+    expect((await P.planBook("o_std2")).plans.silver).toMatchObject({ activated: true, activatedBy: "staff" });
+    expect((await P.plansConfig()).value.rules.gold).toEqual({ trialShipments: 10, minRechargePaise: 5_000_00 });
+    const [a] = await db.select().from(schema.auditLog).where(eq(schema.auditLog.orgId, OLD));
+    expect(a).toMatchObject({ action: "plan.mode", actorKind: "system" });
   });
 });
