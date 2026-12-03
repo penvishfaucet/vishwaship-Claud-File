@@ -14,10 +14,14 @@ export async function POST(req: Request) {
   if (site && !site.features.calculator) return apiError(503, "provider_error", site.features.unavailableText);
   const p = await parseJson(req, QuoteInput);
   if (!p.ok) return p.res;
-  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), null);
-  // Public view: no cost, markup or provider internals.
+  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), null, { withPlans: true });
+  // Public view: no cost, markup or provider internals. Every service at Bronze / Silver / Gold; the headline price
+  // is Bronze — what a new account pays with no condition.
+  const { planInfo } = await import("@/server/plans");
   return NextResponse.json({
-    offers: offers.map(presentOffer),
+    plans: await planInfo(null),
+    defaultPlan: "bronze",
+    offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total),
     notices: presentNotices(errors),
   });
 }

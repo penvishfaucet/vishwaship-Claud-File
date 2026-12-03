@@ -1,7 +1,16 @@
 import type { QuoteOffer } from "./service";
 
-/** Customer-facing view of a priced offer: selling breakdown and who pays — never carrier cost or margin. */
-export const presentOffer = (o: QuoteOffer) => ({
+type Presented = ReturnType<typeof presentOne> & { plans?: Partial<Record<string, ReturnType<typeof presentOne>>> };
+
+/** Customer-facing view of a priced offer: selling breakdown and who pays — never carrier cost or margin. With plans:
+ *  the same service at Bronze / Silver / Gold, each with its own quote to book. */
+export const presentOffer = (o: QuoteOffer): Presented => ({
+  ...presentOne(o),
+  ...(o.plans ? { plans: Object.fromEntries(Object.entries(o.plans).map(([k, v]) => [k, presentOne(v!)])) } : {}),
+});
+
+const presentOne = (o: QuoteOffer) => ({
+  plan: o.plan ?? null,
   quoteId: o.quoteId, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode,
   etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, isPilot: !!o.isPilot, partnerCode: o.partnerCode ?? null,
   lines: o.lines.map((l) => ({ code: l.code, label: l.label, sellPreTax: l.sellPreTax })),

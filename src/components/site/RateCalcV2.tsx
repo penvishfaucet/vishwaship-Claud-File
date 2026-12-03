@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatINR } from "@/lib/money";
 import type { OfferView } from "@/components/public/RateCalculator";
+import { PlanPriceChart } from "@/components/public/PlanPriceChart";
+import type { PlanInfoView } from "@/lib/plans";
 
 type Carton = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -39,6 +41,9 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
   const [override, setOverride] = useState<"B2C" | "B2B" | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "done" | "error" | "stale">("idle");
   const [offers, setOffers] = useState<OfferView[]>([]);
+  const [planInfo, setPlanInfo] = useState<PlanInfoView | null>(null);
+  /** per courier: the plan variant the visitor picked (quoteId), default Bronze */
+  const [pick, setPick] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
@@ -139,7 +144,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
       if (!r.ok) throw new Error(j?.error?.message ?? "We couldn't fetch rates right now. Please try again.");
       const list = (j.offers ?? []) as OfferView[];
       const notes = (j.notices ?? []) as string[];
-      setOffers(list); setState("done");
+      setOffers(list); setPlanInfo(j.plans ?? null); setPick({}); setState("done");
       if (!list.length) setMsg(pay === "fod" ? `FOD isn't available for this ${service} route yet. Try Prepaid or COD.${notes.length ? " " + notes.join(" · ") : ""}` : `No courier services this route for these details right now.${notes.length ? " " + notes.join(" · ") : ""}`);
       else if (notes.length) setMsg(`Some services returned no rate: ${notes.join(" · ")}`);
     } catch (e) {
@@ -148,9 +153,12 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
     }
   }
 
+  /** the plan variant picked for this courier (default: the price shown, Bronze) */
+  const picked = (o: OfferView) => (o.plans && Object.values(o.plans).find((v) => v && v.quoteId === pick[o.quoteId])) || o;
   function bookHref(o: OfferView) {
     const pk = cartons.map((c) => [Math.floor(num(c.count)), num(c.l), num(c.b), num(c.h), num(c.w)].join("*")).join("~");
-    const q = new URLSearchParams({ dest, weight: String(totalG / 1000), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(o.total) });
+    const v = picked(o);
+    const q = new URLSearchParams({ dest, weight: String(totalG / 1000), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(v.total), ...(v.plan ? { qp: v.plan } : {}) });
     return `/portal/orders/new/?${q.toString()}`;
   }
   function continueToBook(o: OfferView) {
@@ -245,6 +253,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
         {state === "loading" && <><div className="w-skel" /><div className="w-skel" /><div className="w-skel" /></>}
         {msg && state !== "loading" && <div className={`w-status ${state === "error" ? "err" : offers.length ? "warn" : "info"}`} role={state === "error" ? "alert" : undefined}>{msg}</div>}
         {state === "done" && results.length > 0 && <p style={{ margin: "0 0 2px", fontSize: 14, color: "var(--mut)" }}>{results.length} {service} option{results.length > 1 ? "s" : ""} · sorted by price · prices include GST</p>}
+        {state === "done" && planInfo && results.some((o) => o.plans) && <p style={{ margin: "0 0 2px", fontSize: 14, color: "var(--mut)" }}>Each courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — pick a plan and continue to book. Bronze has no condition; Silver and Gold start with trial shipments on any recharge.</p>}
         {state === "done" && results.map((o, i) => {
           const logo = logos[o.carrierCode];
           const isOpen = open === o.quoteId;
@@ -265,6 +274,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
                 {o.isDemo && <span className="w-chip">Sample rate</span>}
                 {o.partnerCode && <span className="w-chip" title="Courier partner code">Code {o.partnerCode}</span>}
               </div>
+              {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} />}
               {fod && <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "10px 0 0" }}>You pay {formatINR(o.payer!.sender)} · receiver pays {formatINR(o.payer!.receiver)} at delivery</p>}
               <div className="acts">
                 <button type="button" className="tg" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>{isOpen ? "Hide" : "View"} charge breakdown <span aria-hidden="true">{isOpen ? "▴" : "▾"}</span></button>

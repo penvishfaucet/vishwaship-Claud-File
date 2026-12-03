@@ -15,10 +15,15 @@ export async function POST(req: Request) {
   if (!rl.ok) return apiError(429, "rate_limited", "Too many rate checks", { retryAfter: rl.retryAfter });
   const p = await parseJson(req, QuoteInput);
   if (!p.ok) return p.res;
-  // ?plan=gold: preview that plan's prices (compare plans) — never saved, never bookable
+  // every service at Bronze / Silver / Gold (each bookable), with this account's countdown per plan;
+  // ?plan=gold: only that plan's prices (Rate Chart style comparison)
   const plan = new URL(req.url).searchParams.get("plan");
-  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : {});
+  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : { withPlans: true });
+  const { planBook, planInfo } = await import("@/server/plans");
+  const book = await planBook(s.orgId);
   return NextResponse.json({
+    plans: book.offered ? await planInfo(s.orgId, book) : null,
+    defaultPlan: book.offered ? book.defaultPlan : null,
     offers: offers.map(presentOffer),
     unavailable: errors.length,
     notices: presentNotices(errors),

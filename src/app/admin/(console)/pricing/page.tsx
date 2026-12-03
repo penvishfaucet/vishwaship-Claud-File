@@ -98,9 +98,9 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const orgs = await db.select({ id: schema.orgs.id, businessName: schema.orgs.businessName }).from(schema.orgs);
   const plans = (await plansConfig()).value;
   const planSettings = await db.select({ value: schema.orgSettings.value }).from(schema.orgSettings).where(and(eq(schema.orgSettings.key, "plan")));
-  const onPlan: Record<string, number> = { bronze: 0, silver: 0, gold: 0, standard: 0 };
-  for (const r of planSettings) { const k = (r.value as { plan?: string }).plan ?? "bronze"; onPlan[k] = (onPlan[k] ?? 0) + 1; }
-  onPlan.bronze += Math.max(0, orgs.length - planSettings.length);
+  const isStd = (v: unknown) => { const x = v as { mode?: string; plan?: string }; return x.mode ? x.mode === "standard" : x.plan === "standard"; };
+  const onStandard = planSettings.filter((r) => isStd(r.value)).length;
+  const onPlans = orgs.length - onStandard;
   const pm = Object.fromEntries(PLAN_KEYS.map((k) => [k, planMargins(plans, k)]));
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
@@ -117,8 +117,8 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> → <b>customer's plan</b> (Bronze / Silver / Gold) → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
       <section className="card mb16" style={{ padding: 18 }} id="plans">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold</h2>
-        <p className="small muted">Every customer is on a plan: new sign-ups and accounts without approved KYC on <b>Bronze</b>; move a customer to <b>Silver</b> or <b>Gold</b> from Customers → customer → Pricing after the call. Silver = Gold + the Silver step on every provider; Bronze = Silver + the Bronze step. A client&apos;s own % (Customers → Pricing) still beats the plan. Each plan allows its trial shipments; after that one wallet recharge of at least the minimum activates it (until then new bookings stop with a message to recharge). Customers see the plan, its conditions and its prices (never the provider names or %). <b>Standard</b> = accounts that were KYC-approved before plans started: they keep the provider defaults below with no conditions until you give them a plan.</p>
-        <p className="small">Customers now: {PLAN_KEYS.map((k) => `${PLAN_LABEL[k]} ${onPlan[k] ?? 0}`).join(" · ")} · Standard {onPlan.standard ?? 0}</p>
+        <p className="small muted">Every courier is offered at three prices — <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — on the website calculator, the portal calculator and when booking; the customer picks the plan for each shipment. Silver = Gold + the Silver step on every provider; Bronze = Silver + the Bronze step. Each plan allows its trial shipments (counted per plan); after that one wallet recharge of at least the minimum activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. <b>Standard</b> = accounts KYC-approved before plans started: one price from the provider defaults below until you put them on plans.</p>
+        <p className="small">Customers now: on Bronze / Silver / Gold {onPlans} · Standard {onStandard}</p>
         {sp.saved === "plans" && <p className="small t-credit" role="status">Plans saved. New quotes and rate charts use them now; booked shipments keep their price.</p>}
         <form action={savePlans} className="col" style={{ gap: 12 }}>
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Gold (%)</th><th>Silver</th><th>Bronze</th></tr></thead>
@@ -134,7 +134,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             <div className="field"><label htmlFor="silverAdd">Silver = Gold + (% points)</label><input id="silverAdd" name="silverAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.silverAddBps / 100} disabled={!canWrite} required /></div>
             <div className="field"><label htmlFor="bronzeAdd">Bronze = Silver + (% points)</label><input id="bronzeAdd" name="bronzeAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.bronzeAddBps / 100} disabled={!canWrite} required /></div>
           </div>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Plan</th><th>Trial shipments</th><th>Minimum single recharge to activate (₹)</th></tr></thead>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Plan</th><th>Trial shipments</th><th>Minimum single recharge to activate (₹, 0 = no condition)</th></tr></thead>
             <tbody>{PLAN_KEYS.map((k) => (
               <tr key={k}>
                 <td className="small b">{PLAN_LABEL[k]}</td>

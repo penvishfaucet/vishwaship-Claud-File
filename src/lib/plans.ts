@@ -6,3 +6,5 @@ export const isPlanKey = (v: unknown): v is PlanKey => typeof v === "string" && 
 /** Margin in bps per provider key ("*" = any other provider). */
 export type PlanMargins = Record<string, number>;
 export interface PlanRule { trialShipments: number; minRechargePaise: number }
+/** What the calculator / booking screen knows about each plan (with an account: its countdown). */
+export type PlanInfoView = Record<PlanKey, { label: string; trialShipments: number; minRechargePaise: number; used?: number; trialLeft?: number; activated?: boolean; canBook?: boolean }>;

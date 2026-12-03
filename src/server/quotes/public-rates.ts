@@ -107,13 +107,14 @@ export async function publicRates(v: PublicRatesInput) {
 
   // FOD is B2B only; every other payment mode is checked on both service types.
   const modes: Array<"B2C" | "B2B"> = v.paymentType === "fod" ? ["B2B"] : ["B2C", "B2B"];
-  const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), null)));
+  // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
+  const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), null, { withPlans: true })));
 
   const db = await getDb();
   const accounts = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.category, "shipping"));
   const byId = new Map(accounts.map((a) => [a.id, a]));
 
-  const offers = runs.flatMap((r) => r.offers).sort((a, b) => a.total - b.total).map((o: QuoteOffer) => {
+  const offers = runs.flatMap((r) => r.offers).map((o: QuoteOffer) => (o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total).map((o: QuoteOffer) => {
     const a = o.providerAccountId ? byId.get(o.providerAccountId) : undefined;
     const ad = a ? adapterOf(a) : "unknown";
     return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) } };

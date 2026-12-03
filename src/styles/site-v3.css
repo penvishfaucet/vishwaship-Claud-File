@@ -204,7 +204,7 @@
 .rc-mode.b2c{background:#e8f0ff;color:#1d3a8a}
 .rc-mode.b2b{background:var(--os);color:var(--o3)}
 .rc-list{display:flex;flex-direction:column;gap:10px}
-.rc-offer{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.1fr) auto;grid-template-areas:"who facts price" "acts acts acts";gap:12px 18px;align-items:center;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:16px 18px;box-shadow:var(--sh)}
+.rc-offer{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.1fr) auto;grid-template-areas:"who facts price" "plans plans plans" "acts acts acts";gap:12px 18px;align-items:center;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:16px 18px;box-shadow:var(--sh)}
 .rc-offer.best{border-color:var(--o2);box-shadow:0 0 0 1px var(--o2),var(--sh)}
 .rc-offer .who{grid-area:who;display:flex;gap:12px;align-items:center;min-width:0}
 .rc-offer .lg{width:76px;height:46px;border:1px solid var(--ln);border-radius:10px;display:flex;align-items:center;justify-content:center;padding:5px;background:#fff;flex-shrink:0}
@@ -221,6 +221,9 @@
 .rc-offer .price{grid-area:price;text-align:right}
 .rc-offer .price b{display:block;font-size:24px;font-weight:800;color:var(--n);letter-spacing:-.01em;white-space:nowrap}
 .rc-offer .price span{font-size:12px;color:var(--mut)}
+.rc-offer .plans{grid-area:plans;min-width:0}
+.rc-offer .plans>div{margin-top:0!important}
+.rc-plans-note{margin:0 0 10px;font-size:14px;color:var(--mut)}
 .rc-offer .acts{grid-area:acts;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--ln);padding-top:10px}
 .rc-offer .brk{grid-column:1/-1;margin:0;background:var(--bg);border-radius:12px;padding:10px 14px}
 .rc-offer .brk div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13.5px}
@@ -229,12 +232,12 @@
 .rc-offer .brk .t{border-top:1px solid var(--ln);margin-top:4px;padding-top:8px}
 .rc-offer .brk .t dt{color:var(--ink);font-weight:800}
 @media (max-width:760px){
-  .rc-offer{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who price" "facts facts" "acts acts";padding:14px}
+  .rc-offer{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who price" "facts facts" "plans plans" "acts acts";padding:14px}
   .rc-offer .lg{width:60px;height:40px}
   .rc-offer .price b{font-size:21px}
 }
 @media (max-width:420px){
-  .rc-offer{grid-template-columns:minmax(0,1fr);grid-template-areas:"who" "price" "facts" "acts"}
+  .rc-offer{grid-template-columns:minmax(0,1fr);grid-template-areas:"who" "price" "facts" "plans" "acts"}
   .rc-offer .price{text-align:left;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
   .rc-offer .acts .w-btn{width:100%}
 }

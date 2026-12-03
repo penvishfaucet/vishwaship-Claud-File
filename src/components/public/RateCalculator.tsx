@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
+import type { PlanInfoView, PlanKey } from "@/lib/plans";
+import { PlanPriceChart } from "./PlanPriceChart";
 
 export interface OfferView {
   quoteId: string;
@@ -26,6 +28,10 @@ export interface OfferView {
   isDemo: boolean;
   isPilot?: boolean;
   partnerCode?: string | null;
+  /** The plan this price is on (Bronze / Silver / Gold). */
+  plan?: PlanKey | null;
+  /** The same service on each plan, each with its own quote to book. */
+  plans?: Partial<Record<PlanKey, OfferView>>;
 }
 
 interface Props {
@@ -75,6 +81,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   const [f, setF] = useState<CalcInput>({ ...DEFAULTS, ...initial });
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [offers, setOffers] = useState<OfferView[]>([]);
+  const [planInfo, setPlanInfo] = useState<PlanInfoView | null>(null);
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const set = <K extends keyof CalcInput>(k: K, v: CalcInput[K]) => setF((s) => ({ ...s, [k]: v }));
@@ -98,6 +105,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
       setOffers(j.offers);
+      setPlanInfo(j.plans ?? null);
       setShowAll(false);
       setState("done");
       const why = (j.notices ?? []) as string[];
@@ -152,6 +160,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   const results = state === "done" && offers.length > 0 && (
     <div className="calc-results" aria-label="Courier options">
       {offers.some((o) => o.isDemo) && <p className="tiny muted mb8">Demo rates — live courier accounts are not connected yet.</p>}
+      {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — you choose the plan for each shipment when you book.</p>}
       {(limit && !showAll ? offers.slice(0, limit) : offers).map((o) => {
         const logo = carrierLogo(o.carrierCode);
         const expanded = open === o.quoteId;
@@ -176,6 +185,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
                 </>}
               </div>
             </div>
+            {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} />}
             <div className="row between mt8" style={{ gap: 8 }}>
               <button type="button" className="link small" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : o.quoteId)}>{expanded ? "Hide" : "View"} charges</button>
               {bookHref ? <a className="btn btn-sm btn-orange" href={bookHref(o, f)}>{bookLabel ?? "Book with this courier"}</a> : <a className="btn btn-sm btn-orange" href={`/login/?next=${encodeURIComponent("/portal/orders/new")}`}>Book now</a>}

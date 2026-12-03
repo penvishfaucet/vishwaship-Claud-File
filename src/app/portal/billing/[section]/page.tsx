@@ -88,16 +88,14 @@ export default async function BillingSection({ params, searchParams }: { params:
             next={sp.next && NEXT[sp.next] ? { href: NEXT[sp.next], label: sp.next === "plan" ? "Back to My Plan" : "Continue to pay the security deposit" } : undefined}
           />
           {await (async () => {
-            // Plans: which plan this account is on, what activates it, and a way to choose another
-            const ps = await (await import("@/server/plans")).planStatus(ctx.org.id).catch(() => null);
-            if (!ps) return null;
-            const min = ps.rule ? `₹${(ps.rule.minRechargePaise / 100).toLocaleString("en-IN")}` : "";
+            // Plans: each plan's countdown and the recharge that activates it
+            const pb = await (await import("@/server/plans")).planBook(ctx.org.id).catch(() => null);
+            if (!pb?.offered) return null;
+            const { PlanCountdown } = await import("@/components/portal/PlanCountdown");
             return (
               <p className="small mt12" style={{ margin: "12px 0 0" }}>
-                Your plan: <span className={`plan-badge plan-${ps.plan}`}>{ps.label}</span>
-                {ps.rule && (ps.activated ? " · active" : ` · recharge ${min} or more in one go to activate it${ps.canBook ? ` (${ps.trialLeft} trial shipments left)` : ""}`)}
-                {ps.rule && !ps.activated && <> · <Link className="link-navy" href={`/portal/billing/passbook/?recharge=1&amount=${ps.rule.minRechargePaise / 100}&next=plan`}>Fill in {min}</Link></>}
-                {" · "}<Link className="link-navy" href="/portal/plan/">Choose / activate a plan →</Link>
+                Plans: <PlanCountdown book={pb} />
+                {" · "}<Link className="link-navy" href="/portal/plan/">See plans →</Link>
               </p>
             );
           })()}

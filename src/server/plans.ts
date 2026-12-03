@@ -1,28 +1,31 @@
 import "server-only";
-import { and, eq, gte, notInArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { audit } from "@/server/audit";
-import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY } from "@/server/pricing/engine";
-import { PLAN_KEYS, PLAN_LABEL, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
+import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, hasClientMarkup, type MarkupRow } from "@/server/pricing/engine";
+import { PLAN_KEYS, PLAN_LABEL, type PlanInfoView, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
 
 export { PLAN_KEYS, PLAN_LABEL, type PlanKey };
 
 /**
- * Customer plans (owner 2026-12-03): Gold = the owner's per-provider margins; Silver = Gold + 10 points on every
- * provider; Bronze = Silver + 10 points. New sign-ups and accounts without approved KYC are on Bronze; Admin moves a
- * customer to Silver / Gold after a call. Each plan allows a number of trial shipments, then needs one wallet
- * recharge of at least its minimum to stay active. A client's own % (Admin → Customers → Pricing) beats the plan.
- * "standard" = accounts that were KYC-approved before plans started: the provider defaults, no conditions, until
- * Admin gives them a plan.
+ * Customer plans (owner 2026-12-03). Every rate is offered at three prices — Bronze, Silver, Gold — on the website
+ * calculator, the portal calculator and at booking; the customer picks the plan per shipment.
+ *   Gold   = the owner's per-provider margins;   first 10 Gold shipments on any balance, then one recharge ≥ ₹10,000.
+ *   Silver = Gold + 10 points on every provider; first 30 Silver shipments, then one recharge ≥ ₹5,000.
+ *   Bronze = Silver + 10 points;                 no condition (recharge any amount and ship).
+ * Each booking records its plan (quotes.priced.plan) and counts toward that plan's trial. One recharge of the
+ * minimum (any time) activates a plan for good; Admin can activate one without it. Automatic bookings (bulk, API,
+ * auto-assign) use the best plan already active. A client's own % (Admin → Customers → Pricing), the Flat plan and
+ * the old "Standard" accounts (KYC-approved before plans) get one price, no plan choice.
  */
 export interface PlansConfig {
   /** Gold margin per provider key (CLIENT_MARGIN_PROVIDERS) and "*" for any other provider, in bps. */
   gold: PlanMargins;
   silverAddBps: number;
   bronzeAddBps: number;
+  /** minRechargePaise 0 = no condition (always active). */
   rules: Record<PlanKey, PlanRule>;
-  /** Trial shipments of accounts that had no plan before this time are counted from here. */
   launchedAt: string;
 }
 
@@ -32,8 +35,8 @@ export const PLANS_DEFAULT: PlansConfig = {
   bronzeAddBps: 1000,
   rules: {
     gold: { trialShipments: 10, minRechargePaise: 10_000_00 },
-    silver: { trialShipments: 10, minRechargePaise: 10_000_00 },
-    bronze: { trialShipments: 30, minRechargePaise: 5_000_00 },
+    silver: { trialShipments: 30, minRechargePaise: 5_000_00 },
+    bronze: { trialShipments: 0, minRechargePaise: 0 },
   },
   launchedAt: "2026-12-02T18:30:00.000Z", // 3 Dec 2026, 00:00 IST
 };
@@ -41,10 +44,9 @@ export const PLANS_DEFAULT: PlansConfig = {
 export async function plansConfig(): Promise<{ value: PlansConfig; version: number }> {
   const db = await getDb();
   const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "customer_plans"));
-  const s = { value: (row?.value ?? {}) as Partial<PlansConfig>, version: row?.version ?? 0 };
-  const v = s.value;
+  const v = (row?.value ?? {}) as Partial<PlansConfig>;
   return {
-    version: s.version,
+    version: row?.version ?? 0,
     value: {
       ...PLANS_DEFAULT, ...v,
       gold: { ...PLANS_DEFAULT.gold, ...(v.gold ?? {}) },
@@ -61,133 +63,119 @@ export function planMargins(cfg: PlansConfig, plan: PlanKey): PlanMargins {
   return out;
 }
 
-export type OrgPlanSetting = {
-  plan: PlanKey | "standard"; since: string; by?: string; activatedAt?: string | null; activatedBy?: string | null;
-  /** When each plan's trial first started for this account: switching plans never gives the same trial twice. */
-  trials?: Partial<Record<PlanKey, string>>;
-};
+/** org_settings "plan": on the plans or on the old Standard prices, and plans Admin activated without a recharge. */
+export type OrgPlanSetting = { mode: "plans" | "standard"; activated?: Partial<Record<PlanKey, string>>; by?: string; at?: string };
+type LegacySetting = { plan?: string; activatedAt?: string | null };
 
-/** Start of the trial (and of the recharge window) for the customer's current plan. */
-export const trialStart = (p: OrgPlanSetting) => (p.plan !== "standard" && p.trials?.[p.plan]) || p.since;
-
-/** The customer's plan. No setting = Bronze, counted from sign-up or from the plans launch, whichever is later. */
-export async function orgPlan(orgId: string): Promise<OrgPlanSetting> {
-  const s = await orgSetting<OrgPlanSetting>(orgId, "plan");
-  if (s?.plan === "standard" || (s?.plan && PLAN_KEYS.includes(s.plan))) return s;
-  const db = await getDb();
-  const [o] = await db.select({ createdAt: schema.orgs.createdAt }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
-  const { value } = await plansConfig();
-  const launch = new Date(value.launchedAt);
-  const since = o && o.createdAt > launch ? o.createdAt : launch;
-  return { plan: "bronze", since: since.toISOString() };
+async function orgPlanSetting(orgId: string): Promise<OrgPlanSetting> {
+  const s = await orgSetting<OrgPlanSetting & LegacySetting>(orgId, "plan");
+  if (!s) return { mode: "plans" };
+  if (s.mode === "plans" || s.mode === "standard") return s;
+  // first version of plans (one plan per account): "standard" stays; a staff activation carries over to that plan
+  if (s.plan === "standard") return { mode: "standard" };
+  const act: Partial<Record<PlanKey, string>> = {};
+  if (s.activatedAt && (PLAN_KEYS as readonly string[]).includes(s.plan ?? "")) act[s.plan as PlanKey] = s.activatedAt;
+  return { mode: "plans", activated: act };
 }
 
-/** Plan margins to price this customer's quotes with (null = no plan: the provider defaults). */
+export interface PlanState {
+  plan: PlanKey; label: string; rule: PlanRule;
+  /** Shipments booked on this plan (failed / cancelled not counted). */
+  used: number;
+  trialLeft: number;
+  activated: boolean;
+  activatedBy: "recharge" | "staff" | "no_condition" | null;
+  canBook: boolean;
+}
+export interface PlanBook {
+  /** false = one price (Standard account, client's own %, or the Flat plan): no plan choice. */
+  offered: boolean;
+  mode: "plans" | "standard";
+  personal: boolean;
+  plans: Record<PlanKey, PlanState>;
+  /** The best plan already active — automatic bookings and the default choice use it. */
+  defaultPlan: PlanKey;
+  bestRechargePaise: number;
+}
+
+const BEST_FIRST: PlanKey[] = ["gold", "silver", "bronze"];
+
+/** Everything about one account's plans: per-plan countdown and activation. */
+export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanBook> {
+  const [set, cfg] = await Promise.all([orgPlanSetting(orgId), plansConfig()]);
+  const db = await getDb();
+  const planOf = sql<string>`${schema.quotes.priced}->>'plan'`;
+  const used = await db.select({ plan: planOf, n: sql<number>`count(*)::int` })
+    .from(schema.shipments).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
+    .where(and(eq(schema.shipments.orgId, orgId), notInArray(schema.shipments.bookingStatus, ["failed", "cancelled"]), sql`${schema.quotes.priced}->>'plan' is not null`))
+    .groupBy(planOf);
+  const [w] = await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+  const [best] = w ? await db.select({ m: sql<number>`coalesce(max(${schema.ledgerEntries.amountPaise}), 0)::bigint` }).from(schema.ledgerEntries)
+    .where(and(eq(schema.ledgerEntries.walletId, w.id), eq(schema.ledgerEntries.kind, "recharge_credit"))) : [{ m: 0 }];
+  const bestRechargePaise = Number(best?.m ?? 0);
+  const plans = {} as Record<PlanKey, PlanState>;
+  for (const k of PLAN_KEYS) {
+    const rule = cfg.value.rules[k];
+    const n = used.find((u) => u.plan === k)?.n ?? 0;
+    const free = rule.minRechargePaise <= 0;
+    const by = free ? "no_condition" as const : set.activated?.[k] ? "staff" as const : bestRechargePaise >= rule.minRechargePaise ? "recharge" as const : null;
+    const trialLeft = free ? 0 : Math.max(0, rule.trialShipments - n);
+    plans[k] = { plan: k, label: PLAN_LABEL[k], rule, used: n, trialLeft, activated: !!by, activatedBy: by, canBook: !!by || trialLeft > 0 };
+  }
+  const markupRows = rows ?? (await (await import("@/server/quotes/service")).loadMarkupRows());
+  const personal = hasClientMarkup(markupRows, orgId);
+  const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
+  return {
+    offered: set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
+    defaultPlan: BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
+  };
+}
+
+/** Plan margins for this account's single price (null = Standard: provider defaults). A client's own % still wins in pickMarkup. */
 export async function planPricing(orgId: string | null, preview?: PlanKey): Promise<{ plan: PlanKey; margins: PlanMargins; version: number } | null> {
   const cfg = await plansConfig();
-  const plan = preview ?? (orgId ? (await orgPlan(orgId)).plan : null);
-  if (!plan || plan === "standard") return null;
+  let plan: PlanKey | null = preview ?? null;
+  if (!plan && orgId) {
+    const set = await orgPlanSetting(orgId);
+    if (set.mode === "standard") return null;
+    plan = (await planBook(orgId)).defaultPlan;
+  }
+  if (!plan) return null;
   return { plan, margins: planMargins(cfg.value, plan), version: cfg.version };
 }
 
-export interface PlanStatus {
-  plan: PlanKey | "standard";
-  label: string;
-  since: string;
-  rule: PlanRule | null;
-  shipmentsOnPlan: number;
-  trialLeft: number;
-  activated: boolean;
-  activatedAt: string | null;
-  /** The largest single recharge that counts toward activation (paise). */
-  bestRechargePaise: number;
-  canBook: boolean;
-}
-
-export async function planStatus(orgId: string): Promise<PlanStatus> {
-  return statusFor(orgId, await orgPlan(orgId));
-}
-
-/** What each plan would look like if the customer chose it now (trial left, already active by a recharge). */
-export async function planChoices(orgId: string): Promise<Record<PlanKey, PlanStatus>> {
-  const cur = await orgPlan(orgId);
-  const trials = trialsOf(cur);
-  const now = new Date().toISOString();
-  const out = {} as Record<PlanKey, PlanStatus>;
-  for (const k of PLAN_KEYS) {
-    out[k] = k === cur.plan ? await statusFor(orgId, cur)
-      : await statusFor(orgId, { plan: k, since: now, trials: { ...trials, [k]: trials[k] ?? now }, activatedAt: null });
-  }
-  return out;
-}
-
-async function statusFor(orgId: string, p: OrgPlanSetting): Promise<PlanStatus> {
-  if (p.plan === "standard") return { plan: "standard", label: "Standard", since: p.since, rule: null, shipmentsOnPlan: 0, trialLeft: 0, activated: true, activatedAt: null, bestRechargePaise: 0, canBook: true };
-  const cfg = (await plansConfig()).value;
-  const rule = cfg.rules[p.plan];
-  const since = new Date(trialStart(p));
-  const db = await getDb();
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.shipments)
-    .where(and(eq(schema.shipments.orgId, orgId), gte(schema.shipments.createdAt, since), notInArray(schema.shipments.bookingStatus, ["failed", "cancelled"])));
-  // Bronze: any recharge since sign-up counts; Silver / Gold: a recharge made after moving to the plan
-  const [w] = await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
-  const [best] = w ? await db.select({ m: sql<number>`coalesce(max(${schema.ledgerEntries.amountPaise}), 0)::bigint` }).from(schema.ledgerEntries)
-    .where(and(eq(schema.ledgerEntries.walletId, w.id), eq(schema.ledgerEntries.kind, "recharge_credit"), ...(p.plan === "bronze" ? [] : [gte(schema.ledgerEntries.createdAt, since)]))) : [{ m: 0 }];
-  const bestRechargePaise = Number(best?.m ?? 0);
-  const activated = !!p.activatedAt || bestRechargePaise >= rule.minRechargePaise;
-  const trialLeft = Math.max(0, rule.trialShipments - n);
-  return { plan: p.plan, label: PLAN_LABEL[p.plan], since: since.toISOString(), rule, shipmentsOnPlan: n, trialLeft, activated, activatedAt: p.activatedAt ?? null, bestRechargePaise, canBook: activated || trialLeft > 0 };
+/** The account's plan for its own Rate Chart and home page: its default (best active) plan, or "standard". */
+export async function orgPlan(orgId: string): Promise<{ plan: PlanKey | "standard" }> {
+  const set = await orgPlanSetting(orgId);
+  return { plan: set.mode === "standard" ? "standard" : (await planBook(orgId)).defaultPlan };
 }
 
 const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
-/** Booking gate: trial shipments used and no qualifying recharge yet → the customer must recharge to continue. */
-export async function planBookingGate(orgId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const s = await planStatus(orgId);
-  if (s.canBook || !s.rule) return { ok: true };
-  return { ok: false, message: `Your ${s.label} plan's ${s.rule.trialShipments} trial shipments are used. Recharge your wallet with ${rupees(s.rule.minRechargePaise)} or more in one recharge to activate the ${s.label} plan and keep shipping.` };
+/** Booking gate for a quote priced on a plan: that plan's trial used and no qualifying recharge → recharge first. */
+export async function planBookingGate(orgId: string, plan: PlanKey | null | undefined): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!plan || !(PLAN_KEYS as readonly string[]).includes(plan)) return { ok: true };
+  const st = (await planBook(orgId)).plans[plan];
+  if (st.canBook) return { ok: true };
+  return { ok: false, message: `Your ${st.rule.trialShipments} ${st.label} trial shipments are used. Recharge your wallet with ${rupees(st.rule.minRechargePaise)} or more in one recharge to keep booking at ${st.label} prices — or book this shipment on another plan.` };
 }
 
-/** Trials so far, with the plan being left recorded (a default Bronze account has none saved yet). */
-function trialsOf(prev: OrgPlanSetting): Partial<Record<PlanKey, string>> {
-  const t = { ...(prev.trials ?? {}) };
-  if (prev.plan !== "standard" && !t[prev.plan]) t[prev.plan] = prev.since;
-  return t;
+/** Admin: put the account on the plans (Bronze / Silver / Gold choice) or keep it on the old Standard prices. */
+export async function setOrgPlanMode(orgId: string, mode: "plans" | "standard", actorUserId: string) {
+  const cur = await orgPlanSetting(orgId);
+  await saveOrgSetting(orgId, "plan", { ...cur, mode, by: actorUserId, at: new Date().toISOString() } satisfies OrgPlanSetting, actorUserId);
+  await saveOrgSetting(orgId, "price_list_cache", {});
+  await audit({ actorUserId, actorKind: "staff", orgId, action: "plan.mode", details: { from: cur.mode, to: mode } });
 }
 
-/** Admin: move a customer to a plan — a fresh trial and activation from now (staff decide). */
-export async function setOrgPlan(orgId: string, plan: PlanKey | "standard", actorUserId: string) {
-  const prev = await orgPlan(orgId);
-  const now = new Date().toISOString();
-  const trials = trialsOf(prev);
-  if (plan !== "standard") trials[plan] = now;
-  const v: OrgPlanSetting = { plan, since: now, by: actorUserId, activatedAt: null, activatedBy: null, trials };
-  await saveOrgSetting(orgId, "plan", v, actorUserId);
-  await audit({ actorUserId, actorKind: "staff", orgId, action: "plan.set", details: { from: prev.plan, to: plan } });
-}
-
-/**
- * Customer: choose and activate a plan themselves (My Plan / Recharge). Its trial starts now only the first time;
- * choosing it again later continues the earlier trial, so switching back and forth never gives new trial shipments.
- */
-export async function choosePlan(orgId: string, plan: PlanKey, userId: string): Promise<PlanStatus> {
-  const prev = await orgPlan(orgId);
-  if (prev.plan !== plan) {
-    const now = new Date().toISOString();
-    const trials = trialsOf(prev);
-    if (!trials[plan]) trials[plan] = now;
-    await saveOrgSetting(orgId, "plan", { plan, since: now, by: `customer:${userId}`, activatedAt: null, activatedBy: null, trials } satisfies OrgPlanSetting, userId);
-    await saveOrgSetting(orgId, "price_list_cache", {});
-    await audit({ actorUserId: userId, actorKind: "customer", orgId, action: "plan.chosen_by_customer", details: { from: prev.plan, to: plan } });
-  }
-  return planStatus(orgId);
-}
-
-/** Admin: activate the plan without the recharge (or undo that). */
-export async function setPlanActivated(orgId: string, on: boolean, actorUserId: string) {
-  const p = await orgPlan(orgId);
-  await saveOrgSetting(orgId, "plan", { ...p, activatedAt: on ? new Date().toISOString() : null, activatedBy: on ? actorUserId : null }, actorUserId);
-  await audit({ actorUserId, actorKind: "staff", orgId, action: on ? "plan.activated_by_staff" : "plan.activation_removed", details: { plan: p.plan } });
+/** Admin: activate a plan without the recharge (or undo that). */
+export async function setPlanActivated(orgId: string, plan: PlanKey, on: boolean, actorUserId: string) {
+  const cur = await orgPlanSetting(orgId);
+  const activated = { ...(cur.activated ?? {}) };
+  if (on) activated[plan] = new Date().toISOString(); else delete activated[plan];
+  await saveOrgSetting(orgId, "plan", { ...cur, activated } satisfies OrgPlanSetting, actorUserId);
+  await saveOrgSetting(orgId, "price_list_cache", {});
+  await audit({ actorUserId, actorKind: "staff", orgId, action: on ? "plan.activated_by_staff" : "plan.activation_removed", details: { plan } });
 }
 
 export async function savePlansConfig(next: PlansConfig, actorUserId: string) {
@@ -196,4 +184,18 @@ export async function savePlansConfig(next: PlansConfig, actorUserId: string) {
   await db.insert(schema.pricingSettings).values({ key: "customer_plans", value: next })
     .onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, version: sql`${schema.pricingSettings.version} + 1`, updatedAt: new Date() } });
   await audit({ actorUserId, actorKind: "staff", action: "plan.config_saved", details: { old: cur.value, new: next } });
+}
+
+/** What the calculator / booking screen shows about each plan (never provider names or %). */
+export type PlanInfo = PlanInfoView;
+export async function planInfo(orgId: string | null, book?: PlanBook): Promise<PlanInfo> {
+  const cfg = (await plansConfig()).value;
+  const b = book ?? (orgId ? await planBook(orgId) : null);
+  const out = {} as PlanInfo;
+  for (const k of PLAN_KEYS) {
+    const r = cfg.rules[k];
+    const st = b?.plans[k];
+    out[k] = { label: PLAN_LABEL[k], trialShipments: r.trialShipments, minRechargePaise: r.minRechargePaise, ...(st ? { used: st.used, trialLeft: st.trialLeft, activated: st.activated, canBook: st.canBook } : {}) };
+  }
+  return out;
 }

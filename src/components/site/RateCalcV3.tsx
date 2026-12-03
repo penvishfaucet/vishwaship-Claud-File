@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock, Loader2, MapPin, Package, Plus, RefreshCw, Scale, Trash2, Truck } from "lucide-react";
 import { formatINR } from "@/lib/money";
 import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
+import { PlanPriceChart } from "@/components/public/PlanPriceChart";
+import type { PlanInfoView, PlanKey } from "@/lib/plans";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -13,6 +15,8 @@ type Offer = {
   quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null;
   chargeableWeightGrams: number; lines: Line[]; sellingSubtotal: number; gst: number; total: number; isDemo: boolean;
   paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string };
+  /** the same service on Bronze / Silver / Gold (owner 2026-12-03); the price shown is Bronze */
+  plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
 type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string };
@@ -57,6 +61,9 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [phase, setPhase] = useState<"idle" | "loading" | "done" | "error" | "stale">("idle");
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [planInfo, setPlanInfo] = useState<PlanInfoView | null>(null);
+  /** per courier: the plan price picked (quoteId), default Bronze */
+  const [pick, setPick] = useState<Record<string, string>>({});
   const [services, setServices] = useState<Service[]>([]);
   const [banner, setBanner] = useState<{ tone: "err" | "warn" | "info"; text: string; retry?: boolean } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -170,7 +177,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         setBanner({ tone: "err", text: j?.error?.message ?? "We couldn't fetch rates right now. Your details are kept — please try again.", retry: r.status >= 500 || r.status === 429 });
         return;
       }
-      setOffers(j.offers ?? []); setServices(j.services ?? []); setShowAll(false); setPhase("done");
+      setOffers(j.offers ?? []); setPlanInfo(j.plans ?? null); setPick({}); setServices(j.services ?? []); setShowAll(false); setPhase("done");
       if (!(j.offers ?? []).length) {
         const kind = j.empty?.kind as string | undefined;
         if (kind === "pickup") setErrs((x) => ({ ...x, origin: j.empty.message }));
@@ -185,10 +192,11 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
     }
   }
 
+  const picked = (o: Offer) => (o.plans && Object.values(o.plans).find((v) => v && v.quoteId === pick[o.quoteId])) || o;
   function continueToBook(o: Offer) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
     const pk = boxes.map((b) => [Math.floor(num(b.count)), num(b.l), num(b.b), num(b.h), num(b.w)].join("*")).join("~");
-    const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(o.total) });
+    const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(picked(o).total), ...(picked(o).plan ? { qp: picked(o).plan! } : {}) });
     const next = `/portal/orders/new/?${q.toString()}`;
     window.location.href = signedIn ? next : `${loginHref}${loginHref.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`;
   }
@@ -337,6 +345,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · lowest price first</span>
             </header>
+            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — pick a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then one recharge of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}. Gold: first {planInfo.gold.trialShipments} shipments, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}.</p>}
             <div className="rc-list">
               {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
                 const logo = logos[o.carrierCode];
@@ -355,9 +364,10 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>
                     <div className="price">
-                      <b>{formatINR(o.total)}</b>
-                      <span>{fod ? `You pay ${formatINR(o.payer!.sender)} · receiver ${formatINR(o.payer!.receiver)}` : "incl. GST"}</span>
+                      <b>{formatINR(picked(o).total)}</b>
+                      <span>{fod ? `You pay ${formatINR(picked(o).payer!.sender)} · receiver ${formatINR(picked(o).payer!.receiver)}` : `incl. GST${o.plans && picked(o).plan ? ` · ${planInfo?.[picked(o).plan!].label ?? ""}` : ""}`}</span>
                     </div>
+                    {o.plans && <div className="plans"><PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} /></div>}
                     <div className="acts">
                       <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
                         {isOpen ? "Hide" : "View"} breakdown <ChevronDown size={16} aria-hidden="true" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />

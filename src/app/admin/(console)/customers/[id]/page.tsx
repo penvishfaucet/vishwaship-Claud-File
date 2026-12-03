@@ -12,7 +12,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
-import { planPricing, planStatus, setOrgPlan, setPlanActivated } from "@/server/plans";
+import { planBook, planPricing, setOrgPlanMode, setPlanActivated } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL, isPlanKey } from "@/lib/plans";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
@@ -54,28 +54,28 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const markupRows = await loadMarkupRows();
   const ownRule = (rows: MarkupRow[], key: string) => rows.filter((r) => r.orgId === id && r.provider === key && !r.clearedAt && r.effectiveFrom <= new Date()).sort((a, b) => b.version - a.version)[0];
   const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
-  const [ps, planP] = tab === "pricing" ? await Promise.all([planStatus(id), planPricing(id)]) : [null, null];
+  const [pb, planP] = tab === "pricing" ? await Promise.all([planBook(id, markupRows), planPricing(id)]) : [null, null];
   const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
     const mode = p.key === "delhivery_b2b" ? "B2B" as const : "B2C" as const;
     return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.key, mode, null, new Date(), planP) };
   });
 
-  /** Bronze / Silver / Gold (or Standard): trial shipments and activation start again from now. */
-  async function savePlan(fd: FormData) {
+  /** Bronze / Silver / Gold per shipment, or the old Standard prices (one price, no plan choice). */
+  async function savePlanMode(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
-    const v = String(fd.get("plan"));
-    if (!isPlanKey(v) && v !== "standard") redirect(`/admin/customers/${id}/?tab=pricing`);
-    await setOrgPlan(id, v as Parameters<typeof setOrgPlan>[1], st.userId);
-    await (await import("@/server/couriers")).saveOrgSetting(id, "price_list_cache", {});
-    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(`Plan changed to ${PLAN_LABEL[v as keyof typeof PLAN_LABEL]}.`)}`);
+    const mode = String(fd.get("mode")) === "standard" ? "standard" as const : "plans" as const;
+    await setOrgPlanMode(id, mode, st.userId);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(mode === "plans" ? "Customer is on Bronze / Silver / Gold plans." : "Customer is on Standard prices.")}`);
   }
   async function activatePlan(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
+    const plan = String(fd.get("plan"));
+    if (!isPlanKey(plan)) redirect(`/admin/customers/${id}/?tab=pricing`);
     const on = String(fd.get("on")) === "1";
-    await setPlanActivated(id, on, st.userId);
-    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(on ? "Plan activated without the recharge." : "Manual activation removed.")}`);
+    await setPlanActivated(id, plan, on, st.userId);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(on ? `${PLAN_LABEL[plan]} activated without the recharge.` : `${PLAN_LABEL[plan]} manual activation removed.`)}`);
   }
 
   /** The client's own margin per provider (blank = the default), and optionally one margin for every provider. */
@@ -250,35 +250,39 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
-        {ps && (
+        {pb && (
           <section className="card mb16" style={{ padding: 18 }} id="plan">
             <div className="row between wrap" style={{ gap: 12, alignItems: "start" }}>
               <div style={{ maxWidth: 680 }}>
-                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plan: <span className={`plan-badge plan-${ps.plan}`}>{ps.label}</span></h2>
-                {ps.rule ? (
-                  <p className="small" style={{ margin: "6px 0 0" }}>
-                    {ps.shipmentsOnPlan} shipment(s) on this plan since {new Date(ps.since).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })} ·
-                    {ps.activated
-                      ? <> <b className="t-credit">Active</b>{ps.activatedAt ? " (activated by staff)" : ` (recharge of ₹${(ps.bestRechargePaise / 100).toLocaleString("en-IN")})`}</>
-                      : <> trial: <b>{ps.trialLeft}</b> of {ps.rule.trialShipments} left · needs one recharge of <b>₹{(ps.rule.minRechargePaise / 100).toLocaleString("en-IN")}</b>{ps.canBook ? "" : <b className="err"> — bookings stopped until then</b>}</>}
-                  </p>
-                ) : <p className="small muted" style={{ margin: "6px 0 0" }}>Standard: the provider defaults from Admin → Pricing, no trial or recharge condition (accounts approved before plans started). Choose a plan to move this customer onto it.</p>}
-                <p className="tiny muted" style={{ margin: "6px 0 0" }}>The client&apos;s own % below beats the plan for that provider. Plan margins are set in Admin → Pricing → Customer plans.</p>
+                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plans: {pb.mode === "standard" ? <span className="plan-badge plan-standard">Standard</span> : "Bronze / Silver / Gold per shipment"}</h2>
+                <p className="small muted" style={{ margin: "6px 0 0" }}>
+                  {pb.mode === "standard" ? "Standard: one price from the provider defaults in Admin → Pricing, no plan choice (accounts approved before plans started)."
+                    : pb.offered ? "The customer sees all three prices for every courier and chooses the plan for each shipment."
+                      : pb.personal ? "This client has their own % below, so they get one price — no plan choice." : "The Flat plan is on, so this client gets one price — no plan choice."}
+                  {" "}Automatic bookings (bulk / API) use the best active plan: <b>{PLAN_LABEL[pb.defaultPlan]}</b>.
+                </p>
               </div>
               {can(s.role, "pricing.write") && (
-                <div className="col" style={{ gap: 8 }}>
-                  <form action={savePlan} className="row" style={{ gap: 6 }}>
-                    <label className="sr-only" htmlFor="plan-sel">Plan</label>
-                    <select id="plan-sel" name="plan" className="select" defaultValue={ps.plan}>
-                      {PLAN_KEYS.map((k) => <option key={k} value={k}>{PLAN_LABEL[k]}</option>)}
-                      <option value="standard">Standard (old defaults)</option>
-                    </select>
-                    <button className="btn btn-sm btn-orange">Change plan</button>
-                  </form>
-                  {ps.rule && <form action={activatePlan}><input type="hidden" name="on" value={ps.activatedAt ? "0" : "1"} /><button className="btn btn-sm btn-outline">{ps.activatedAt ? "Remove manual activation" : "Activate without recharge"}</button></form>}
-                </div>
+                <form action={savePlanMode}><input type="hidden" name="mode" value={pb.mode === "plans" ? "standard" : "plans"} /><button className="btn btn-sm btn-outline">{pb.mode === "plans" ? "Move to Standard prices" : "Put on Bronze / Silver / Gold"}</button></form>
               )}
             </div>
+            <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th>Plan</th><th>Shipments booked</th><th>Condition</th><th>Status</th>{can(s.role, "pricing.write") && <th></th>}</tr></thead>
+              <tbody>
+                {(["gold", "silver", "bronze"] as const).map((k) => {
+                  const p = pb.plans[k];
+                  const free = p.rule.minRechargePaise <= 0;
+                  return (
+                    <tr key={k}>
+                      <td><span className={`plan-badge plan-${k}`}>{p.label}</span></td>
+                      <td>{p.used}</td>
+                      <td className="small">{free ? "None" : `First ${p.rule.trialShipments}, then one recharge of ₹${(p.rule.minRechargePaise / 100).toLocaleString("en-IN")}`}</td>
+                      <td className="small">{free ? "Always open" : p.activated ? <b className="t-credit">Active{p.activatedBy === "staff" ? " (by staff)" : " (recharge)"}</b> : p.canBook ? `${p.trialLeft} trial left` : <b className="err">Trial used — needs recharge</b>}</td>
+                      {can(s.role, "pricing.write") && <td>{!free && p.activatedBy !== "recharge" && <form action={activatePlan}><input type="hidden" name="plan" value={k} /><input type="hidden" name="on" value={p.activatedBy === "staff" ? "0" : "1"} /><button className="btn btn-sm btn-outline">{p.activatedBy === "staff" ? "Remove activation" : "Activate without recharge"}</button></form>}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody></table></div>
+            <p className="tiny muted" style={{ margin: "8px 0 0" }}>Best single recharge: ₹{(pb.bestRechargePaise / 100).toLocaleString("en-IN")}. The client&apos;s own % below beats the plan for that provider. Plan margins are set in Admin → Pricing → Customer plans.</p>
           </section>
         )}
         <section className="card mb16" style={{ padding: 18 }}>

@@ -1102,5 +1102,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797400000000,
   "hash": "6bc851609eab9888b8a2399841aac7a5b1f0c30c3b21aad06cafb7eca28811cc"
+ },
+ {
+  "tag": "0065_plan_rules_per_shipment",
+  "sql": [
+   "-- Owner 2026-12-03 (second message): the plan is chosen per shipment. Gold: first 10 Gold shipments, then one\n-- recharge of ₹10,000; Silver: first 30 Silver shipments, then ₹5,000; Bronze: no condition. If Admin already saved\n-- the plans, only these conditions change (the margins stay as saved). The old value is kept in the Audit Log.\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_pr' || substr(md5(random()::text), 1, 18), 'system', 'plan.rules_per_shipment', 'setting', 'customer_plans', jsonb_build_object('oldRules', \"value\"->'rules')\nFROM \"pricing_settings\" WHERE \"key\" = 'customer_plans';",
+   "\nUPDATE \"pricing_settings\"\nSET \"value\" = jsonb_set(\"value\", '{rules}', '{\"gold\": {\"trialShipments\": 10, \"minRechargePaise\": 1000000}, \"silver\": {\"trialShipments\": 30, \"minRechargePaise\": 500000}, \"bronze\": {\"trialShipments\": 0, \"minRechargePaise\": 0}}'::jsonb),\n    \"version\" = \"version\" + 1, \"updated_at\" = now()\nWHERE \"key\" = 'customer_plans';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797500000000,
+  "hash": "80399396c7bbde977dc9faebf86c09dacc3778a2848ba6a62ec58014769aa81b"
  }
 ];

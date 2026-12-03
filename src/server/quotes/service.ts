@@ -107,6 +107,10 @@ export interface QuoteOffer extends PricedQuote {
   providerAccountId: string;
   /** Courier partner code of the provider account this rate came from (e.g. VISW001B2C). */
   partnerCode: string | null;
+  /** Plan this price is on (Bronze / Silver / Gold); booking it counts toward that plan's trial. */
+  plan?: import("@/lib/plans").PlanKey;
+  /** The same service at every plan's price (calculator / booking screen), each with its own quote to book. */
+  plans?: Partial<Record<import("@/lib/plans").PlanKey, QuoteOffer>>;
 }
 
 /** Which component rules a provider uses (Admin can override per provider via pricing_settings). */
@@ -166,8 +170,8 @@ export type ServiceStatus = {
   category?: string; message?: string; count: number;
 };
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Preview another plan's prices (Bronze / Silver / Gold): never saved, never bookable. */ plan?: import("@/lib/plans").PlanKey } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
-  const persist = opts.plan ? false : (opts.persist ?? true);
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+  const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
   const accounts = (await quotingAccounts(orgId, opts.onlyAccountId, opts.includeRestricted)).filter((a) => accountServes(a, req.mode, req));
@@ -176,9 +180,13 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const markupRows = await loadMarkupRows();
   const nonKyc = opts.plan ? null : await nonKycRule(orgId);
   // Bronze / Silver / Gold: the customer's plan margins (a client's own % still comes first)
-  const plan = opts.markupBps != null ? null : await (await import("@/server/plans")).planPricing(orgId, opts.plan);
+  const plansMod = await import("@/server/plans");
+  const plan = opts.markupBps != null ? null : await plansMod.planPricing(orgId, opts.plan);
+  // every plan's price for each service: the website calculator, and accounts on the plans (not Standard / own % / Flat)
+  const planCfg = await plansMod.plansConfig();
+  const withPlans = !!opts.withPlans && opts.markupBps == null && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
-  const flat = orgId && opts.markupBps == null && !opts.plan && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const flat = orgId && opts.markupBps == null && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -240,13 +248,31 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
       const quoteId = newId("qt");
       const expiresAt = new Date(now.getTime() + QUOTE_TTL_MS);
       const isPilot = acct.status !== "enabled";
-      offers.push({ ...priced, quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode });
-      if (persist) await db.insert(schema.quotes).values({
-        id: quoteId, orgId, providerAccountId: acct.id, provider: acct.adapter, carrierCode: q.carrierCode,
-        serviceName: q.serviceName, mode: q.mode, request: req,
-        priced: { ...priced, providerQuoteRef: q.providerQuoteRef, payer, pricingSource, paymentMode: req.paymentType, markupKey: markup.source, isPilot, partnerCode, providerComponents: q.components, providerTaxInclusive: q.taxInclusive },
-        totalPaise: priced.total, expiresAt,
-      });
+      const onPlan = markup.source === "plan" && plan ? plan.plan : undefined;
+      const save = async (id: string, p: typeof priced, py: typeof payer, mk: typeof markup, pl: typeof onPlan) => {
+        if (persist && (orgId || !pl || pl === onPlan)) await db.insert(schema.quotes).values({
+          id, orgId, providerAccountId: acct.id, provider: acct.adapter, carrierCode: q.carrierCode,
+          serviceName: q.serviceName, mode: q.mode, request: req,
+          priced: { ...p, providerQuoteRef: q.providerQuoteRef, payer: py, pricingSource, paymentMode: req.paymentType, markupKey: mk.source, isPilot, partnerCode, providerComponents: q.components, providerTaxInclusive: q.taxInclusive, ...(pl ? { plan: pl } : {}) },
+          totalPaise: p.total, expiresAt,
+        });
+      };
+      const offer: QuoteOffer = { ...priced, quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
+      await save(quoteId, priced, payer, markup, onPlan);
+      if (withPlans) {
+        // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
+        offer.plans = {};
+        for (const k of plansMod.PLAN_KEYS) {
+          const mk = pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version });
+          if (k === onPlan) { offer.plans[k] = offer; continue; }
+          const pk = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
+          const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);
+          const idk = orgId ? newId("qt") : `${quoteId}-${k}`;
+          offer.plans[k] = { ...pk, quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
+          if (orgId) await save(idk, pk, yk, mk, k);
+        }
+      }
+      offers.push(offer);
     }
     return { offers, error: null as string | null, status: st(offers.length ? "ok" : "no_service", offers.length ? undefined : "no courier for this shipment", offers.length ? undefined : "not_serviceable") };
   }));

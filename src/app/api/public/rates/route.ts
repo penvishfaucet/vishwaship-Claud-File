@@ -32,7 +32,8 @@ export async function POST(req: Request) {
     const r = await publicRates(v);
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
-    return NextResponse.json({ offers: r.offers, services: r.services, empty: r.empty, pins, chargeableKg: r.chargeableKg });
+    const plans = await (await import("@/server/plans")).planInfo(null).catch(() => null);
+    return NextResponse.json({ offers: r.offers, services: r.services, empty: r.empty, pins, chargeableKg: r.chargeableKg, plans });
   } catch (e) {
     console.error("[public-rates]", (e as Error).message);
     return apiError(503, "provider_error", MSG.retry);

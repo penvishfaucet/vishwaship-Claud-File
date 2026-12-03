@@ -10,6 +10,8 @@ import { guessPincode } from "@/lib/pincodes";
 import { FOD_RULE_TEXT, fodAllowed, paymentTypeOf } from "@/lib/payment";
 import { carrierLogo } from "@/lib/site";
 import type { OfferView } from "@/components/public/RateCalculator";
+import { PlanPriceChart, planCondition } from "@/components/public/PlanPriceChart";
+import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { BuyerInsight, CarrierInsight, useInsights } from "@/components/portal/DeliveryInsights";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
@@ -38,7 +40,7 @@ export type DraftOrder = {
   products: Prod[]; pkgs: Pkg[];
 };
 
-export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number }; draft?: DraftOrder; startCourier?: boolean }; library?: Library }) {
+export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number; plan?: PlanKey }; draft?: DraftOrder; startCourier?: boolean }; library?: Library }) {
   const dr = props.initial.draft;
   const lib = props.library ?? { buyers: [], products: [], presets: [], tags: [] };
   const myPresets: Array<{ label: string; pkg: Pkg }> = lib.presets.map((p) => ({ label: `${p.name} ${p.l}×${p.b}×${p.h}`, pkg: { count: "1", l: String(p.l), b: String(p.b), h: String(p.h), w: String(Math.max(p.tareKg, 0.1)) } }));
@@ -78,6 +80,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [pkgs, setPkgs] = useState<Pkg[]>(dr?.pkgs.length ? dr.pkgs : props.initial.packages?.length ? props.initial.packages : [defBox && !props.initial.weightKg ? { ...defBox.pkg } : { count: "1", l: "20", b: "15", h: "10", w: props.initial.weightKg ?? "0.5" }]);
 
   const [offers, setOffers] = useState<OfferView[] | null>(null);
+  const [planInfo, setPlanInfo] = useState<PlanInfoView | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -110,7 +113,11 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const fodOk = fodAllowed(chargeKg);
   useEffect(() => { if (!fodOk && freight === "fod") { setFreight("prepaid"); setFodNote(`FOD is ${FOD_RULE_TEXT.toLowerCase()}, so freight is set to Prepaid.`); } }, [fodOk, freight]);
   const declaredValue = Number(declared) || products.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
-  const chosen = offers?.find((o) => o.quoteId === selected) ?? null;
+  // every bookable price: each courier on Bronze / Silver / Gold (owner 2026-12-03) — the customer picks one
+  const variants = (o: OfferView): OfferView[] => o.plans ? (Object.values(o.plans).filter(Boolean) as OfferView[]) : [o];
+  const chosen = offers?.flatMap(variants).find((o) => o.quoteId === selected) ?? null;
+  /** the price to select for a courier: the plan picked in the Rate Calculator, else the account's best active plan */
+  const pickFor = (o: OfferView, plan?: PlanKey | null) => (plan && o.plans?.[plan] && !(planInfo && planCondition(planInfo[plan]).blocked) ? o.plans[plan]!.quoteId : o.quoteId);
 
   async function lookupPin(v: string) {
     latestPin.current = v;
@@ -251,11 +258,13 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       // cheapest first (what the customer pays), unavailable services last (owner 2026-11-30)
       const pays = (o: OfferView) => o.payer?.sender ?? o.total;
       const list = [...(j.offers as OfferView[])].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || pays(a) - pays(b));
-      setOffers(list); setNotices(j.notices ?? []);
+      setOffers(list); setNotices(j.notices ?? []); setPlanInfo(j.plans ?? null);
       // Coming from the public Rate Calculator: preselect the same service so any price change is visible.
       const same = props.initial.calc ? list.find((o) => o.carrierCode === props.initial.calc!.carrierCode && o.serviceName === props.initial.calc!.serviceName) : undefined;
       const first = list.find((o) => !o.pending);
-      if (same) setSelected(same.quoteId); else if (first) setSelected(first.quoteId);
+      const okPlan = (p?: PlanKey) => (p && j.plans && !planCondition(j.plans[p]).blocked ? p : null);
+      if (same) setSelected(same.plans?.[props.initial.calc!.plan as PlanKey] && okPlan(props.initial.calc!.plan) ? same.plans[props.initial.calc!.plan!]!.quoteId : same.quoteId);
+      else if (first) setSelected(first.quoteId);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -613,7 +622,8 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               {offers?.some((o) => o.isDemo) && <p className="mt8"><span className="demo-badge">DEMO RATES</span></p>}
               {offers && props.initial.calc && (() => {
                 const k = props.initial.calc;
-                const same = offers.find((o) => o.carrierCode === k.carrierCode && o.serviceName === k.serviceName);
+                const found = offers.find((o) => o.carrierCode === k.carrierCode && o.serviceName === k.serviceName);
+                const same = found && k.plan && found.plans?.[k.plan] ? found.plans[k.plan]! : found;
                 if (!same) return <p className="note small mt8" role="status">The service you picked in the Rate Calculator ({k.serviceName}) is not available for these details now. Choose one of the live rates below.</p>;
                 if (same.total === k.totalPaise) return <p className="note small mt8" role="status">Same price as in the Rate Calculator: <b>{formatINR(same.total)}</b> for {same.carrierName} · {same.serviceName}.</p>;
                 return <p className="note small mt8" role="alert"><b>Price updated:</b> {same.carrierName} · {same.serviceName} was {formatINR(k.totalPaise)} in the Rate Calculator and is now <b>{formatINR(same.total)}</b> for your account and pickup address. Check before booking.</p>;
@@ -634,17 +644,20 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   const codLine = o.lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0);
                   const fodLine = o.lines.filter((l) => /\bfod\b/i.test(l.label)).reduce((t, l) => t + l.sellPreTax, 0);
                   const payLines = o.lines.filter((l) => l.code === "cod_fee" || /\bfod\b/i.test(l.label));
-                  const fod = o.payer && o.payer.receiver > 0;
+                  const mine = variants(o).find((v) => v.quoteId === selected);
+                  const shown = mine ?? o; // the price of the plan picked on this card
+                  const fod = shown.payer && shown.payer.receiver > 0;
                   return (
-                    <label key={o.quoteId} className={`rate-card${selected === o.quoteId ? " on" : ""}${o.pending ? " off" : ""}`}>
-                      <input type="radio" name="quote" checked={selected === o.quoteId} onChange={() => setSelected(o.quoteId)} disabled={!!o.pending} />
+                    <label key={o.quoteId} className={`rate-card${mine ? " on" : ""}${o.pending ? " off" : ""}`}>
+                      <input type="radio" name="quote" checked={!!mine} onChange={() => setSelected(pickFor(o, chosen?.plan))} disabled={!!o.pending} />
                       <span className="rate-main">
                         <span className="rate-top">
                           {logo ? <img className="rate-logo" src={logo} alt="" /> : null}
                           <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small></span>
-                          <span className="rate-price">{formatINR(fod ? o.payer!.receiver : o.total)}{fod && <small>paid by receiver</small>}</span>
+                          <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
-                        <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && o.payer!.sender > 0 ? ` · ${formatINR(o.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
+                        <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
+                        {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
                         {insights && <CarrierInsight stat={insights.carriers[o.carrierCode]} best={bestCarrier === o.carrierCode} />}
                         {(codOn || freight === "fod") && (
                           <span className="rate-extra">
@@ -657,7 +670,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                         {o.pending && <span className="rate-pending" role="note">Rate pending confirmation — {o.pending}. Not bookable yet.</span>}
                         <details className="rate-break" onClick={(e) => e.stopPropagation()}>
                           <summary>Price breakup</summary>
-                          <span className="rate-lines">{o.lines.map((l, i) => <span key={i}><span>{l.label}</span><span>{formatINR(l.sellPreTax)}</span></span>)}<span><span>GST</span><span>{formatINR(o.gst)}</span></span><span className="b"><span>Total</span><span>{formatINR(o.total)}</span></span>{o.partnerCode ? <span className="muted"><span>Partner code</span><span>{o.partnerCode}</span></span> : null}</span>
+                          <span className="rate-lines">{shown.lines.map((l, i) => <span key={i}><span>{l.label}</span><span>{formatINR(l.sellPreTax)}</span></span>)}<span><span>GST</span><span>{formatINR(shown.gst)}</span></span><span className="b"><span>Total</span><span>{formatINR(shown.total)}</span></span>{o.partnerCode ? <span className="muted"><span>Partner code</span><span>{o.partnerCode}</span></span> : null}</span>
                         </details>
                       </span>
                     </label>

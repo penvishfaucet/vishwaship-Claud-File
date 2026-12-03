@@ -56,12 +56,13 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   // so the first shipment needs approved KYC. Rates can be activated before that; quotes still work.
   const ob = await onboardingState(args.orgId);
   if (ob.step !== "active") return { ok: false, code: "unsupported", message: ACTIVATION_MESSAGE[ob.step] };
-  // Plans (owner 2026-12-03): after the plan's trial shipments, one wallet recharge of the plan's minimum activates it
-  const gate = await (await import("@/server/plans")).planBookingGate(args.orgId);
-  if (!gate.ok) return { ok: false, code: "unsupported", message: gate.message };
 
   const [quote] = await db.select().from(schema.quotes).where(and(eq(schema.quotes.id, args.quoteId), eq(schema.quotes.orgId, args.orgId)));
   if (!quote) return { ok: false, code: "not_found", message: "Quote not found" };
+  // Plans (owner 2026-12-03): the plan this price is on — after its trial shipments, one recharge of its minimum activates it
+  const quotePlan = (quote.priced as { plan?: import("@/lib/plans").PlanKey }).plan;
+  const gate = await (await import("@/server/plans")).planBookingGate(args.orgId, quotePlan);
+  if (!gate.ok) return { ok: false, code: "unsupported", message: gate.message };
   // A surcharge (e.g. ODA) whose amount the carrier has not confirmed: never book at an unverified rate.
   const pendingReason = (quote.priced as { pending?: string }).pending;
   if (pendingReason) return { ok: false, code: "unsupported", message: `Rate pending confirmation — ${pendingReason}. This service cannot be booked until the charge is confirmed; choose another courier or try again later.` };
@@ -86,7 +87,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   };
   const changed = JSON.stringify(normReq(qreq)) !== JSON.stringify(normReq(reqNow));
   if (quote.expiresAt.getTime() < Date.now() || changed) {
-    const fresh = await getQuotes(reqNow, args.orgId, { onlyAccountId: acct.id });
+    const fresh = await getQuotes(reqNow, args.orgId, { onlyAccountId: acct.id, ...(quotePlan ? { plan: quotePlan } : {}) }); // same plan as chosen
     const prev = { carrierCode: quote.carrierCode, serviceName: quote.serviceName, providerQuoteRef: (quote.priced as { providerQuoteRef?: string }).providerQuoteRef };
     const rows = await quotesByIds(fresh.offers.map((o) => o.quoteId));
     const matchRow = rows.find((r) => sameService(prev, { carrierCode: r.carrierCode, serviceName: r.serviceName, providerQuoteRef: (r.priced as { providerQuoteRef?: string }).providerQuoteRef }));
