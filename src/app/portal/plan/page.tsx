@@ -36,7 +36,7 @@ export default async function MyPlanPage() {
           {st.activated
             ? <p className="small" style={{ margin: 0 }}><b className="t-credit">Your {st.label} plan is active.</b> Ship as much as you like at {st.label} prices.</p>
             : st.canBook
-              ? <p className="small" style={{ margin: 0 }}><b>{st.trialLeft} of {st.rule.trialShipments} trial shipments left</b> on your {st.label} plan. To keep shipping after that, recharge your wallet with <b>{inr(st.rule.minRechargePaise)} or more in one recharge</b> — your plan is then active.</p>
+              ? <p className="small" style={{ margin: 0 }}><b>{st.trialLeft} of {st.rule.trialShipments} trial shipments left</b> on your {st.label} plan — recharge any amount you like (even ₹500) and ship. To keep shipping after that, recharge your wallet with <b>{inr(st.rule.minRechargePaise)} or more in one recharge</b> — your plan is then active.</p>
               : <p className="small" style={{ margin: 0 }}><b className="err">Your {st.rule.trialShipments} trial shipments are used.</b> Recharge your wallet with <b>{inr(st.rule.minRechargePaise)} or more in one recharge</b> to activate the {st.label} plan and book again. <Link className="link-navy" href="/portal/billing/passbook/?recharge=1">Recharge now →</Link></p>}
         </section>
       )}
@@ -47,7 +47,7 @@ export default async function MyPlanPage() {
             <h3><span className={`plan-badge plan-${k}`}>{PLAN_LABEL[k]}</span>{st.plan === k && <span className="tiny muted" style={{ marginLeft: 8 }}>Your plan</span>}</h3>
             <p className="small muted" style={{ margin: 0 }}>{blurb[k]}</p>
             <ul>
-              <li>First <b>{rules[k].trialShipments}</b> shipments to try it</li>
+              <li>First <b>{rules[k].trialShipments}</b> shipments: recharge any amount (even ₹500) and ship — no minimum</li>
               <li>Then activate with one wallet recharge of <b>{inr(rules[k].minRechargePaise)}</b> or more</li>
               <li>No plan fee — the recharge stays in your wallet for shipping</li>
               <li>{k === "bronze" ? "Standard prices" : k === "silver" ? "Lower prices than Bronze" : "Lowest prices"}</li>
