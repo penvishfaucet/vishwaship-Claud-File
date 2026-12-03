@@ -124,3 +124,43 @@ describe("trial shipments and activation by recharge", () => {
     expect(await Q.effectiveMarkup("velocity", "B2C", PEND)).toMatchObject({ bps: 3500, source: "plan" });
   });
 });
+
+describe("customer chooses and activates a plan (My Plan / Recharge)", () => {
+  const O = "o_self";
+  let n = 0;
+  const ship = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      n++;
+      await db.insert(schema.orders).values({ id: `ord_s${n}`, orgId: O, orderNumber: `S${n}`, mode: "B2C", paymentType: "prepaid", codAmountPaise: 0, declaredValuePaise: 10_000, status: "booked", consignee: { name: "A" } });
+      await db.insert(schema.shipments).values({ id: `shp_s${n}`, orgId: O, orderId: `ord_s${n}`, providerAccountId: "pa", provider: "demo", carrierCode: "x", carrierName: "X", serviceName: "X", bookingStatus: "confirmed", quoteId: "q", sellPaise: 5_000, costPaise: 4_000, chargeableWeightGrams: 500 });
+    }
+  };
+  beforeAll(async () => {
+    await db.insert(schema.orgs).values({ id: O, name: "S", businessName: "Self Co", kycStatus: "approved" });
+    await db.insert(schema.wallets).values({ id: `w_${O}`, orgId: O, postedPaise: 0 });
+  });
+
+  it("a Bronze customer who used the Bronze trial can choose Gold and gets Gold's own trial", async () => {
+    const bronzeTrial = (await P.plansConfig()).value.rules.bronze.trialShipments;
+    await ship(bronzeTrial);
+    expect((await P.planBookingGate(O)).ok).toBe(false);
+    const choices = await P.planChoices(O);
+    expect(choices.gold).toMatchObject({ plan: "gold", trialLeft: 10, activated: false });
+    const st = await P.choosePlan(O, "gold", "usr_c");
+    expect(st).toMatchObject({ plan: "gold", trialLeft: 10, canBook: true });
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", O)).toMatchObject({ source: "plan", ruleId: "plan:gold" });
+  });
+  it("switching back and forth never gives the same trial twice", async () => {
+    await ship(10);
+    expect((await P.planBookingGate(O)).ok).toBe(false);
+    await P.choosePlan(O, "bronze", "usr_c"); // Bronze trial was used before
+    expect((await P.planBookingGate(O)).ok).toBe(false);
+    await P.choosePlan(O, "gold", "usr_c"); // Gold's trial continues from its first start
+    expect(await P.planStatus(O)).toMatchObject({ plan: "gold", trialLeft: 0, canBook: false });
+    expect((await P.planChoices(O)).silver).toMatchObject({ trialLeft: 10 }); // Silver never tried
+  });
+  it("a recharge of the plan's minimum after choosing it activates it", async () => {
+    await db.insert(schema.ledgerEntries).values({ id: "le_self", walletId: `w_${O}`, kind: "recharge_credit", amountPaise: 10_000_00, idempotencyKey: "rc:self", balanceAfterPaise: 0, reservedAfterPaise: 0 });
+    expect(await P.planStatus(O)).toMatchObject({ plan: "gold", activated: true, canBook: true });
+  });
+});
