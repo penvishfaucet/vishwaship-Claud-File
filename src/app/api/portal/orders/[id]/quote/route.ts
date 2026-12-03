@@ -22,9 +22,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     mode: o.mode as "B2C" | "B2B", originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: o.paymentType as "prepaid" | "cod" | "fod",
     codAmount: o.codAmountPaise, declaredValue: o.declaredValuePaise, direction: o.direction as "forward" | "reverse",
     packages: pk.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
-  }, s.orgId, { withPlans: true });
-  // Bronze / Silver / Gold for every courier, with this account's countdown per plan (owner 2026-12-03)
-  const { planBook, planInfo } = await import("@/server/plans");
-  const book = await planBook(s.orgId);
-  return NextResponse.json({ offers: offers.map(presentOffer), notices: presentNotices(errors), plans: book.offered ? await planInfo(s.orgId, book) : null, defaultPlan: book.defaultPlan });
+  }, s.orgId);
+  return NextResponse.json({ offers: offers.map(presentOffer), notices: presentNotices(errors) });
 }

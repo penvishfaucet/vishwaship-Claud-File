@@ -17,8 +17,8 @@ export { PLAN_KEYS, PLAN_LABEL, type PlanKey };
  * Each booking records its plan (quotes.priced.plan) and counts toward that plan's trial. Once a plan's trial is used,
  * every wallet recharge on the account must be at least that plan's minimum (owner 2026-12-03, accountMinRecharge).
  * One recharge of the minimum (any time) activates a plan for good; Admin can activate one without it. Automatic bookings (bulk, API,
- * auto-assign) use the best plan already active. A client's own % (Admin → Customers → Pricing) or Flat plan stays
- * their main price, with the three plans next to it; only an account Admin moves to "Standard" gets one price.
+ * auto-assign) use the best plan already active. A client's own % (Admin → Customers → Pricing), the Flat plan and
+ * the old "Standard" accounts (KYC-approved before plans) get one price, no plan choice.
  */
 export interface PlansConfig {
   /** Gold margin per provider key (CLIENT_MARGIN_PROVIDERS) and "*" for any other provider, in bps. */
@@ -89,11 +89,10 @@ export interface PlanState {
   canBook: boolean;
 }
 export interface PlanBook {
-  /** false = Standard account (one price, no plan choice). A client's own % / Flat plan keeps its price and also gets the plans. */
+  /** false = one price (Standard account, client's own %, or the Flat plan): no plan choice. */
   offered: boolean;
   mode: "plans" | "standard";
   personal: boolean;
-  flat: boolean;
   plans: Record<PlanKey, PlanState>;
   /** The best plan already active — automatic bookings and the default choice use it. */
   defaultPlan: PlanKey;
@@ -128,7 +127,7 @@ export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanB
   const personal = hasClientMarkup(markupRows, orgId);
   const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
   return {
-    offered: set.mode === "plans", mode: set.mode, personal, flat, plans, bestRechargePaise,
+    offered: set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
     defaultPlan: BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
   };
 }

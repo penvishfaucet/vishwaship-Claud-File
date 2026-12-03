@@ -182,12 +182,11 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   // Bronze / Silver / Gold: the customer's plan margins (a client's own % still comes first)
   const plansMod = await import("@/server/plans");
   const plan = opts.markupBps != null ? null : await plansMod.planPricing(orgId, opts.plan);
-  // every plan's price for each service: the website calculator and every account on the plans (not Standard).
-  // A client's own % or Flat plan stays their main price, with the three plans offered next to it (owner 2026-12-03).
+  // every plan's price for each service: the website calculator, and accounts on the plans (not Standard / own % / Flat)
   const planCfg = await plansMod.plansConfig();
   const withPlans = !!opts.withPlans && opts.markupBps == null && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
-  const flat = orgId && opts.markupBps == null && !opts.plan && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const flat = orgId && opts.markupBps == null && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -249,7 +248,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
       const quoteId = newId("qt");
       const expiresAt = new Date(now.getTime() + QUOTE_TTL_MS);
       const isPilot = acct.status !== "enabled";
-      const onPlan = markup.source === "plan" && plan && !(priced as { flatPlan?: unknown }).flatPlan ? plan.plan : undefined;
+      const onPlan = markup.source === "plan" && plan ? plan.plan : undefined;
       const save = async (id: string, p: typeof priced, py: typeof payer, mk: typeof markup, pl: typeof onPlan) => {
         if (persist && (orgId || !pl || pl === onPlan)) await db.insert(schema.quotes).values({
           id, orgId, providerAccountId: acct.id, provider: acct.adapter, carrierCode: q.carrierCode,

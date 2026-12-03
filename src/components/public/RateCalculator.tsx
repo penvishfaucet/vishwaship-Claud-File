@@ -160,7 +160,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   const results = state === "done" && offers.length > 0 && (
     <div className="calc-results" aria-label="Courier options">
       {offers.some((o) => o.isDemo) && <p className="tiny muted mb8">Demo rates — live courier accounts are not connected yet.</p>}
-      {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — you choose the plan for each shipment when you book.</p>}
+      {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices. When you book, your account's price is used (your best active plan, otherwise Bronze).</p>}
       {(limit && !showAll ? offers.slice(0, limit) : offers).map((o) => {
         const logo = carrierLogo(o.carrierCode);
         const expanded = open === o.quoteId;
@@ -185,7 +185,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
                 </>}
               </div>
             </div>
-            {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} own={o.plan ? null : o} />}
+            {o.plans && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} />}
             <div className="row between mt8" style={{ gap: 8 }}>
               <button type="button" className="link small" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : o.quoteId)}>{expanded ? "Hide" : "View"} charges</button>
               {bookHref ? <a className="btn btn-sm btn-orange" href={bookHref(o, f)}>{bookLabel ?? "Book with this courier"}</a> : <a className="btn btn-sm btn-orange" href={`/login/?next=${encodeURIComponent("/portal/orders/new")}`}>Book now</a>}

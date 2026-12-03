@@ -38,7 +38,7 @@ export default async function MyPlanPage() {
       <div className="page-h">
         <div>
           <h1>My Plan</h1>
-          <p className="small muted" style={{ margin: "4px 0 0" }}>Every courier has a Bronze, Silver and Gold price. You choose the plan for each shipment when you book — the price and conditions are shown there too.</p>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>Every courier has a Bronze, Silver and Gold price. Compare them in the Rate Calculator. When you book, your account's price is used: your best active plan, otherwise Bronze.</p>
         </div>
         <div className="actions"><Link className="btn btn-orange" href="/portal/billing/passbook/?recharge=1">Recharge wallet</Link></div>
       </div>

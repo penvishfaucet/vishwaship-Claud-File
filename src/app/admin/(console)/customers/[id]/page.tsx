@@ -257,9 +257,9 @@ export default async function CustomerDetail({ params, searchParams }: { params:
                 <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plans: {pb.mode === "standard" ? <span className="plan-badge plan-standard">Standard</span> : "Bronze / Silver / Gold per shipment"}</h2>
                 <p className="small muted" style={{ margin: "6px 0 0" }}>
                   {pb.mode === "standard" ? "Standard: one price from the provider defaults in Admin → Pricing, no plan choice (accounts approved before plans started)."
-                    : pb.personal || pb.flat ? `The customer sees their own price (${pb.personal ? "own % below" : "Flat plan"}) and the Bronze / Silver / Gold prices for every courier, and chooses for each shipment.`
-                      : "The customer sees all three prices for every courier and chooses the plan for each shipment."}
-                  {" "}Automatic bookings (bulk / API) use {pb.personal || pb.flat ? "their own price" : <>the best active plan: <b>{PLAN_LABEL[pb.defaultPlan]}</b></>}.
+                    : pb.offered ? "The customer sees all three prices in the Rate Calculator; bookings use the best active plan (or the plan picked on the website calculator, if open)."
+                      : pb.personal ? "This client has their own % below, so they get one price — no plan choice." : "The Flat plan is on, so this client gets one price — no plan choice."}
+                  {" "}Automatic bookings (bulk / API) use the best active plan: <b>{PLAN_LABEL[pb.defaultPlan]}</b>.
                 </p>
               </div>
               {can(s.role, "pricing.write") && (
