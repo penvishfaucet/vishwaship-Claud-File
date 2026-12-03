@@ -11,7 +11,7 @@ import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { clearOverride, setMarkup } from "@/server/pricing/rules";
+import { saveClientMargins } from "@/server/pricing/rules";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
@@ -61,7 +61,6 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   async function saveOverride(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
-    const rows = await loadMarkupRows();
     const wanted: Array<{ key: string; bps: number | null }> = [];
     for (const key of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) {
       const raw = String(fd.get(`m-${key}`) ?? "").trim();
@@ -70,15 +69,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       if (!(pct >= 0 && pct <= 500)) redirect(`/admin/customers/${id}/?tab=pricing&msg=range`);
       wanted.push({ key, bps: Math.round(pct * 100) });
     }
-    for (const w of wanted) {
-      const cur = ownRule(rows, w.key);
-      if (w.bps == null) { if (cur) await clearOverride(w.key, id, st.userId); }
-      else if (!cur || cur.bps !== w.bps) await setMarkup(w.key, id, w.bps, st.userId);
-    }
+    const changed = await saveClientMargins(id, wanted, st.userId);
     // the client's Rate Chart is rebuilt with the new margins
     await (await import("@/server/couriers")).saveOrgSetting(id, "price_list_cache", {});
     revalidatePath(`/admin/customers/${id}/`);
-    redirect(`/admin/customers/${id}/?tab=pricing&msg=saved`);
+    const name = (k: string) => k === GLOBAL_MARKUP_KEY ? "All other providers" : CLIENT_MARGIN_PROVIDERS.find((p) => p.key === k)?.label ?? k;
+    const said = changed.map((k) => { const w = wanted.find((x) => x.key === k); return `${name(k)} ${w?.bps == null ? "→ default" : `${w.bps / 100}%`}`; });
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(said.length ? `Margins saved: ${said.join(", ")}.` : "No change — the margins were already these.")}`);
   }
   async function adjust(fd: FormData) {
     "use server";
@@ -264,20 +261,20 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <div className="split" style={{ gap: 16, alignItems: "start" }}>
           <section className="card" style={{ padding: 18 }}>
             <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin per provider (%)</h2>
-            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Blank = the provider's default from Admin → Pricing (10%, Velocity 15%). Works from sign-up — before KYC approval too. A saved 0% counts.</p>
+            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Type the % in the box (e.g. 12 for 12%) for each provider you want, then press <b>Save margins</b> — the line above the tabs confirms what was saved. A grey “default” box means that provider uses the default from Admin → Pricing (10%, Velocity 15%); clear a box to go back to the default. Works from sign-up — before KYC approval too. A saved 0% counts.</p>
             <form action={saveOverride} className="col" style={{ gap: 8 }}>
               <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Client's own %</th><th>Default</th><th>Charged now</th></tr></thead>
                 <tbody>{providerMargins.map((p) => (
                   <tr key={p.key}>
                     <td className="small b"><label htmlFor={`m-${p.key}`}>{p.label}</label></td>
-                    <td><input id={`m-${p.key}`} name={`m-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={String(p.standard.bps / 100)} disabled={!can(s.role, "pricing.write")} /></td>
+                    <td><input id={`m-${p.key}`} name={`m-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 150 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={`default ${p.standard.bps / 100}`} disabled={!can(s.role, "pricing.write")} /></td>
                     <td className="small">{p.standard.bps / 100}%</td>
                     <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}</td>
                   </tr>
                 ))}
                 <tr>
                   <td className="small"><label htmlFor="m-all">All other providers / one % for all</label><div className="tiny muted">Used for providers left blank above</div></td>
-                  <td><input id="m-all" name={`m-${GLOBAL_MARKUP_KEY}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={ov ? ov.bps / 100 : ""} placeholder="—" disabled={!can(s.role, "pricing.write")} /></td>
+                  <td><input id="m-all" name={`m-${GLOBAL_MARKUP_KEY}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 150 }} defaultValue={ov ? ov.bps / 100 : ""} placeholder="not set" disabled={!can(s.role, "pricing.write")} /></td>
                   <td className="small muted" colSpan={2}>{ov ? `Saved v${ov.version}` : "Not set"}</td>
                 </tr></tbody></table></div>
               {can(s.role, "pricing.write") ? <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save margins</button> : <p className="small muted">You can view but not change pricing.</p>}

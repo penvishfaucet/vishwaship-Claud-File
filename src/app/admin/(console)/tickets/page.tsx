@@ -6,10 +6,15 @@ import { STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categ
 import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
+import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
+import { findSupportShipments, supportShipmentById } from "@/server/admin/awb-lookup";
 
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** Support desk: find a ticket (ID, Order ID, AWB, customer), read the thread, reply with text / file, set Open · Resolved · Closed. */
+/**
+ * Support desk: find a ticket (ID, Order ID, AWB, customer), read the thread, reply with text / file, set Open · Resolved · Closed.
+ * Searching an AWB / LR / Order ID also shows the shipment itself (client, receiver, courier, booking partner), with or without a ticket.
+ */
 export default async function AdminTickets({ searchParams }: { searchParams: Promise<{ open?: string; tab?: string; q?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("tickets.read");
@@ -25,6 +30,9 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   const rows = await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(200);
   const [openRow] = sp.open ? await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(eq(T.id, sp.open)) : [];
   const msgs = openRow ? await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, openRow.t.id)).orderBy(asc(schema.ticketMessages.createdAt)) : [];
+  const found = q ? await findSupportShipments(q, 5) : [];
+  const ticketShip = openRow?.t.shipmentId && !found.some((f) => f.shipmentId === openRow.t.shipmentId) ? await supportShipmentById(openRow.t.shipmentId)
+    : openRow?.t.awb && !openRow.t.shipmentId ? (await findSupportShipments(openRow.t.awb, 1))[0] ?? null : null;
   const [linkedRc] = openRow && openRow.t.category === "wallet_recharge" ? await db.select({ id: schema.recharges.id, n: schema.recharges.requestNumber }).from(schema.recharges).where(eq(schema.recharges.ticketId, openRow.t.id)) : [];
   const qs = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}), ...(sp.open ? { open: sp.open } : {}) });
@@ -43,10 +51,19 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
         <form className="row" style={{ gap: 6 }} action="/admin/tickets/" role="search">
           {tab !== "open" && <input type="hidden" name="tab" value={tab} />}
           <label className="sr-only" htmlFor="atq">Search tickets</label>
-          <input id="atq" name="q" defaultValue={q} className="input" placeholder="Ticket ID, Order ID, AWB or customer" style={{ minWidth: 260 }} />
+          <input id="atq" name="q" defaultValue={q} className="input" placeholder="AWB, Order ID, Ticket ID or customer" style={{ minWidth: 260 }} />
           <button className="btn btn-sm btn-navy">Search</button>
         </form>
       </div>
+      {found.length > 0 && (
+        <div className="col" style={{ gap: 10, marginBottom: 14 }}>
+          <p className="small muted" style={{ margin: 0 }}>{found.length === 1 ? "Shipment found" : `${found.length} shipments found`} for “{q}”{rows.length === 0 ? " — no ticket yet" : ""}:</p>
+          <div className="grid-2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
+            {found.map((x) => <SupportShipmentCard key={x.shipmentId} x={x} />)}
+          </div>
+        </div>
+      )}
+      {q && found.length === 0 && /^[A-Za-z0-9-]{6,}$/.test(q) && rows.length === 0 && <p className="small muted" style={{ marginTop: 0 }}>No shipment or ticket with “{q}”. Check the AWB / Order ID.</p>}
       <div className="split" style={{ gap: 16, alignItems: "start" }}>
         <div className="card p0">
           <ul className="plain-list">
@@ -77,6 +94,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
               {openRow.t.orderNumber && <span><b>Order ID:</b> {openRow.t.shipmentId ? <a className="id-link" href={`/admin/shipments/${openRow.t.shipmentId}/`}>{openRow.t.orderNumber}</a> : openRow.t.orderNumber}</span>}
               {openRow.t.awb && <span><b>AWB:</b> {openRow.t.shipmentId ? <a className="id-link mono" href={`/admin/shipments/${openRow.t.shipmentId}/#tracking`}>{openRow.t.awb}</a> : openRow.t.awb}</span>}
             </div>
+            {ticketShip && <SupportShipmentCard x={ticketShip} />}
             {linkedRc && <a className="note" href={`/admin/recharges/?id=${linkedRc.id}`}>Manual recharge <b>{linkedRc.n}</b> — open to review the screenshot and approve / reject →</a>}
             <ol className="chat-thread" style={{ padding: 0 }}>
               {msgs.map((m) => {

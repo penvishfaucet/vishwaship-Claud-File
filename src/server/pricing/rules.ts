@@ -44,3 +44,20 @@ export async function clearProviderDefault(provider: string, actorUserId: string
   await clearActive(provider, null);
   await audit({ actorUserId, actorKind: "staff", action: "pricing.provider_default_cleared", details: { provider } });
 }
+
+/**
+ * A client's own margin per provider (Admin → Customers → Pricing). Each entry: bps, or null = back to the default.
+ * Only what changed gets a new version; returns the keys that changed.
+ */
+export async function saveClientMargins(orgId: string, wanted: Array<{ key: string; bps: number | null }>, actorUserId: string) {
+  const db = await getDb();
+  const active = await db.select().from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt)));
+  const current = (key: string) => active.filter((r) => r.provider === key).sort((a, b) => b.version - a.version)[0];
+  const changed: string[] = [];
+  for (const w of wanted) {
+    const cur = current(w.key);
+    if (w.bps == null) { if (cur) { await clearOverride(w.key, orgId, actorUserId); changed.push(w.key); } }
+    else if (!cur || cur.bps !== w.bps) { await setMarkup(w.key, orgId, w.bps, actorUserId); changed.push(w.key); }
+  }
+  return changed;
+}

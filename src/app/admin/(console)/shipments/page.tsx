@@ -6,6 +6,8 @@ import { requireStaff } from "@/server/auth/session";
 import { normalizeLabelFormat } from "@/server/labels/formats";
 import { adminFilterOptions, listOrderRows, parseOrderFilters, tabCounts } from "@/server/orders/view";
 import { getSetting } from "@/server/quotes/service";
+import { findSupportShipments } from "@/server/admin/awb-lookup";
+import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
 import { type PrintFormat, TAB_GROUPS } from "@/lib/order-view";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,7 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
   const sp = await searchParams;
   await requireStaff("shipments.read");
   const f = parseOrderFilters(sp);
-  const [list, counts, opts] = await Promise.all([listOrderRows(null, f), tabCounts(null, f), adminFilterOptions()]);
+  const [list, counts, opts, found] = await Promise.all([listOrderRows(null, f), tabCounts(null, f), adminFilterOptions(), sp.q ? findSupportShipments(sp.q, 3) : Promise.resolve([])]);
   const keys = [
     ...TAB_GROUPS.flatMap((g) => g.tabs).map((t) => `portal.orders.tab.${t.key}`),
     ...TAB_GROUPS.filter((g) => g.title).map((_, i) => `portal.orders.group.${i}`),
@@ -54,6 +56,11 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
         {quick.map(([label, p, on]) => <Link key={label} href={qs(p)} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>{label}</Link>)}
         {customer && <span className="small">Showing <b>{customer.name}</b> · <Link className="link-navy" href={`/admin/customers/${customer.id}/`}>Profile</Link> · <Link className="link-navy" href={qs({ customer: undefined })}>All customers</Link></span>}
       </nav>
+      {found.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12, margin: "0 0 14px" }}>
+          {found.map((x) => <SupportShipmentCard key={x.shipmentId} x={x} />)}
+        </div>
+      )}
       <OrdersView
         filters={f}
         counts={counts}
