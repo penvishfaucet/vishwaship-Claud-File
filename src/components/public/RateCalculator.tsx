@@ -32,6 +32,8 @@ export interface OfferView {
   plan?: PlanKey | null;
   /** The same service on each plan, each with its own quote to book. */
   plans?: Partial<Record<PlanKey, OfferView>>;
+  /** Courier scores for the delivery PIN (out of 5) when a courier partner's rate reply states them. */
+  scores?: { delivery?: number; pickup?: number; rto?: number; overall?: number } | null;
 }
 
 interface Props {

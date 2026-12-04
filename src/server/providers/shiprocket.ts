@@ -1,4 +1,4 @@
-import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
+import type { CourierScores, ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { deliveryModeFromText } from "@/lib/tracking-timeline";
 import { carrierFromName, mapShipmozoStatus } from "./shipmozo";
@@ -112,14 +112,29 @@ export function parseCourier(row: Record<string, unknown>, ctx: { cod: boolean; 
   const etaDays = etaN > 0 && etaN < 60 ? Math.round(etaN) : etd && !Number.isNaN(new Date(etd).getTime()) ? Math.max(1, Math.ceil((new Date(etd).getTime() - Date.now()) / 86400_000)) : undefined;
   const cwKg = num(row.charge_weight);
   const carrier = carrierFromName(name);
+  const scores = courierScores(row);
   return {
     courierId,
     quote: {
       provider: "shiprocket", carrierCode: carrier.code.replace(/^sm-/, "sr-"), carrierName: carrier.name, serviceName: name || carrier.name, mode: "B2C", etaDays,
       components, taxInclusive: inclusive, taxRateBps: 1800, chargeableWeightGrams: Math.max(cwKg > 0 ? Math.round(cwKg * 1000) : 0, ctx.actualGrams),
       providerQuoteRef: `shiprocket:${courierId}`,
+      ...(scores ? { scores } : {}),
     },
   };
+}
+
+/**
+ * Per-courier scores in the serviceability reply (available_courier_companies[]): delivery_performance,
+ * pickup_performance, rto_performance and rating, each out of 5 (higher = better). Used only when the reply carries a
+ * number above 0 and up to 5; blank, 0 or anything else is left out.
+ */
+export function courierScores(row: Record<string, unknown>): CourierScores | null {
+  // blank or 0 = not rated yet (not a score of zero)
+  const at = (k: string) => { const v = row[k]; const n = v === "" || v == null ? NaN : num(v); return Number.isFinite(n) && n > 0 && n <= 5 ? Math.round(n * 10) / 10 : undefined; };
+  const s: CourierScores = { delivery: at("delivery_performance"), pickup: at("pickup_performance"), rto: at("rto_performance"), overall: at("rating") };
+  const kept = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as CourierScores;
+  return Object.keys(kept).length ? kept : null;
 }
 
 export function shiprocketQuoteQuery(req: import("./types").QuoteRequest) {

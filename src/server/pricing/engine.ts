@@ -40,7 +40,12 @@ export interface ProviderQuote {
   providerQuoteRef?: string;
   /** Set when a surcharge (e.g. ODA) may apply but its amount is not confirmed: shown, never bookable. */
   pending?: string;
+  /** The courier's scores for this delivery PIN, only as the courier partner's rate reply states them (0–5, higher = better). */
+  scores?: CourierScores;
 }
+
+/** Courier scores out of 5 from a courier partner's serviceability reply; a missing field is left out, never guessed. */
+export interface CourierScores { delivery?: number; pickup?: number; rto?: number; overall?: number }
 
 export interface ComponentRule {
   /** Receives the markup. */

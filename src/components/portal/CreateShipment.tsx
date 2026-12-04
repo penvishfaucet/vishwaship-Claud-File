@@ -12,7 +12,8 @@ import { carrierLogo } from "@/lib/site";
 import type { OfferView } from "@/components/public/RateCalculator";
 import { PlanPriceChart, planCondition } from "@/components/public/PlanPriceChart";
 import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
-import { BuyerInsight, CarrierInsight, useInsights } from "@/components/portal/DeliveryInsights";
+import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } from "@/components/portal/DeliveryInsights";
+import { carrierKey } from "@/lib/carrier-key";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
@@ -239,11 +240,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
 
   // delivery history for this PIN and buyer (courier step)
   const insights = useInsights(c.pincode, c.mobile, step === 2);
-  const bestCarrier = (() => {
-    const s = insights?.carriers ?? {};
-    const seen = (offers ?? []).map((o) => s[o.carrierCode]).filter((x) => x && x.finished >= 5);
-    return seen.length > 1 ? seen.sort((a, b) => b!.deliveredPct - a!.deliveredPct)[0]!.carrierCode : null;
-  })();
+  const bestCarrier = bestCarrierOf(offers ?? [], insights);
 
   async function fetchQuotes() {
     setBusy(true); setOffers(null); setSelected(null);
@@ -658,7 +655,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
                         {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
-                        {insights && <CarrierInsight stat={insights.carriers[o.carrierCode]} best={bestCarrier === o.carrierCode} />}
+                        {(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={bestCarrier === carrierKey(o.carrierCode)} scores={o.scores} />}
                         {(codOn || freight === "fod") && (
                           <span className="rate-extra">
                             {/* the courier's COD / FOD charge with the same margin, already inside the rate (owner 2026-12-02) */}

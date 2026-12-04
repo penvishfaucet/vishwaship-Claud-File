@@ -5,10 +5,12 @@ import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
 import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
+import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type Scores } from "@/components/portal/DeliveryInsights";
+import { carrierKey } from "@/lib/carrier-key";
 
-type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>> };
+type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
-export function BookExisting({ orderId, held, autoAssign = false }: { orderId: string; held: boolean; autoAssign?: boolean }) {
+export function BookExisting({ orderId, held, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
   const router = useRouter();
   const [auto, setAuto] = useState<{ quoteId: string; carrierName: string; serviceName: string; total: number; reason: string } | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
@@ -18,6 +20,9 @@ export function BookExisting({ orderId, held, autoAssign = false }: { orderId: s
   const variants = (o: Offer): Offer[] => o.plans ? (Object.values(o.plans).filter(Boolean) as Offer[]) : [o];
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // delivery / pickup / RTO record of each courier on this PIN, and the buyer's COD record (once rates are shown)
+  const insights = useInsights(pin, mobile, !!offers);
+  const best = bestCarrierOf(offers ?? [], insights);
   if (held) return <p className="note small">Waiting for the buyer to confirm this COD order on WhatsApp. It can be booked once confirmed.</p>;
   async function quote() {
     setBusy(true); setErr(null);
@@ -65,6 +70,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
             <span className="tiny muted">Lowest price first</span>
             <button className="btn btn-orange btn-sm" onClick={() => book()} disabled={busy || !sel}>{busy ? "Booking…" : "Assign Courier & Book"}</button>
           </div>
+          <BuyerInsight buyer={insights?.buyer ?? null} cod={cod} />
           <div className="col mt12" style={{ gap: 8 }} role="radiogroup" aria-label="Courier options">
             {offers.map((o) => {
               const mine = variants(o).find((v) => v.quoteId === sel);
@@ -74,7 +80,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
               <label style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
                 <input type="radio" name="q" checked={!!mine} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
                 {carrierLogo(o.carrierCode) && <img className="clogo-sm" src={carrierLogo(o.carrierCode)!} alt="" />}
-                <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}</span>
+                <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={best === carrierKey(o.carrierCode)} scores={o.scores} />}{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}</span>
                 <b>{formatINR(shown.total)}{shown.plan && o.plans ? <span className="tiny muted" style={{ display: "block", fontWeight: 400 }}>{PLAN_LABEL[shown.plan]} plan</span> : null}</b>
               </label>
               {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSel} />}

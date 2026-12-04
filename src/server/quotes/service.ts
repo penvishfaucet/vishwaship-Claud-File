@@ -15,6 +15,7 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { canTakeBookings } from "@/server/carriers/verification";
 import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
 import { hideProviders } from "@/server/customer-safe";
+import { carrierKey } from "@/lib/carrier-key";
 import { isNszPin } from "@/server/carriers/nsz";
 import type { QuoteRequest } from "@/server/providers/types";
 import type { ProviderQuote } from "@/server/pricing/engine";
@@ -108,6 +109,8 @@ export interface QuoteOffer extends PricedQuote {
   providerAccountId: string;
   /** Courier partner code of the provider account this rate came from (e.g. VISW001B2C). */
   partnerCode: string | null;
+  /** The courier's scores for the delivery PIN (0–5) when a courier partner's rate reply carries them. */
+  scores?: import("@/server/pricing/engine").CourierScores;
   /** Plan this price is on (Bronze / Silver / Gold); booking it counts toward that plan's trial. */
   plan?: import("@/lib/plans").PlanKey;
   /** The same service at every plan's price (calculator / booking screen), each with its own quote to book. */
@@ -259,7 +262,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           totalPaise: p.total, expiresAt,
         });
       };
-      const offer: QuoteOffer = { ...priced, quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
+      const offer: QuoteOffer = { ...priced, ...(q.scores ? { scores: q.scores } : {}), quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
       await save(quoteId, priced, payer, markup, onPlan);
       if (withPlans) {
         // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
@@ -286,6 +289,10 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     if (!best.has(k)) best.set(k, o);
   }
   const offers = [...best.values()];
+  // a courier's scores for this PIN hold whichever partner's rate won: copy them to the same courier's other offers
+  const scoreOf = new Map<string, NonNullable<QuoteOffer["scores"]>>();
+  for (const o of results.flatMap((r) => r.offers)) if (o.scores && !scoreOf.has(carrierKey(o.carrierCode))) scoreOf.set(carrierKey(o.carrierCode), o.scores);
+  for (const o of offers) if (!o.scores && scoreOf.has(carrierKey(o.carrierCode))) o.scores = scoreOf.get(carrierKey(o.carrierCode));
   const errors = results.map((r) => r.error).filter((e): e is string => !!e).map(hideProviders);
   // Say so instead of an empty list when no courier service is switched on for this shipment type.
   if (!offers.length && !errors.length && !opts.onlyAccountId) errors.push(`${req.mode} rates are not available right now — no ${req.mode} courier service is active yet. Please try again later.`);
