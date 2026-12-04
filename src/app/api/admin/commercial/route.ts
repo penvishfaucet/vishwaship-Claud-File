@@ -13,7 +13,7 @@ import { withLedger } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { getSetting } from "@/server/quotes/service";
 import { codFeesFor, feeRates } from "@/server/store/fee";
-import { acceptReceipt } from "@/server/cod/receipts";
+import { acceptReceipt, linkReceipt, markReceiptOutside } from "@/server/cod/receipts";
 import { cancelPayout, createPayoutRun, markPayoutsPaid, savePayoutAccount } from "@/server/cod/payouts";
 import { newId } from "@/server/util/ids";
 
@@ -35,6 +35,8 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("cod_delhivery_mail_sync"), commit: bool.optional() }),
   z.object({ op: z.literal("cod_paid_all"), ids: z.union([z.array(z.string().min(3)).max(20_000), z.string().transform((v) => v.split(",").map((x) => x.trim()).filter(Boolean))]), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("cod_receipt_accept"), id: z.string().min(3) }),
+  z.object({ op: z.literal("cod_receipt_link"), id: z.string().min(3), ref: z.string().trim().min(4).max(60) }),
+  z.object({ op: z.literal("cod_receipt_outside"), id: z.string().min(3), note: z.string().trim().max(300).default("") }),
   z.object({ op: z.literal("payout_account_set"), orgId: z.string().min(3), holderName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().min(9).max(24), ifsc: z.string().trim().min(11).max(11), bankName: z.string().trim().max(80).optional() }),
   z.object({ op: z.literal("invoice_generate"), orgId: z.string().min(3), from: day, to: day }),
   z.object({ op: z.literal("note_issue"), orgId: z.string().min(3), kind: z.enum(["credit_note", "debit_note"]), amount: rupees.refine((n) => n > 0, "Amount must be more than 0"), reason: z.string().trim().min(5).max(200), refType: z.enum(["shipment", "invoice", "dispute", "other"]), refId: z.string().trim().max(60).default(""), postToWallet: bool }),
@@ -42,7 +44,7 @@ const Ops = z.discriminatedUnion("op", [
 ]);
 const PERM: Record<string, Permission> = {
   courier_availability: "pricing.write", price_list_zones: "pricing.write", early_cod_terms: "finance.adjust", company_billing: "finance.adjust",
-  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_delhivery_mail_sync: "cod.remit", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
+  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_delhivery_mail_sync: "cod.remit", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", cod_receipt_link: "cod.remit", cod_receipt_outside: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
 };
 
 /** Admin commercial & operations settings. Every op checks its own permission and is audited. */
@@ -151,6 +153,18 @@ export async function POST(req: Request) {
       const r = await acceptReceipt(b.id, s.userId);
       if (!r.ok) return apiError(409, "conflict", r.message);
       return done(`Accepted ₹${(r.receipt.amountPaise / 100).toFixed(2)} for AWB ${r.receipt.awb}; it is paid to the client in the next payout`, { id: b.id, awb: r.receipt.awb, amountPaise: r.receipt.amountPaise }, r.receipt.orgId ?? undefined);
+    }
+    case "cod_receipt_link": {
+      const r = await linkReceipt(b.id, b.ref, s.userId);
+      if (!r.ok) return apiError(409, "conflict", r.message);
+      const st = r.receipt.status;
+      return done(`₹${(r.receipt.amountPaise / 100).toFixed(2)} (${r.receipt.awb}) linked to ${r.shipmentAwb}, order ${r.orderNumber}: ${st === "matched" ? "received in full — paid to the client in the next payout" : st === "not_cod" ? "that order is not COD — check it" : "amount differs from the order's COD — accept it to pay the client"}`,
+        { id: b.id, awb: r.receipt.awb, shipmentId: r.receipt.shipmentId, status: st }, r.receipt.orgId ?? undefined);
+    }
+    case "cod_receipt_outside": {
+      const r = await markReceiptOutside(b.id, b.note, s.userId);
+      if (!r.ok) return apiError(409, "conflict", r.message);
+      return done(`₹${(r.receipt.amountPaise / 100).toFixed(2)} (${r.receipt.awb}) marked paid outside the portal`, { id: b.id, awb: r.receipt.awb, note: r.receipt.note }, r.receipt.orgId ?? undefined);
     }
     case "payout_account_set": {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");

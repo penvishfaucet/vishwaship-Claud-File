@@ -15,10 +15,13 @@ import { collectsCod } from "@/lib/payment";
 
 /** `orderRef`: the sheet's order id column, if any (Delhivery B2B: our order id without "_" + the box number). */
 export type CodRow = { line: number; awb: string; amountPaise: number; utr: string | null; remittedOn: Date | null; orderRef?: string | null };
-export type ReceiptStatus = "matched" | "short" | "excess" | "unknown_awb" | "not_cod" | "accepted";
+export type ReceiptStatus = "matched" | "short" | "excess" | "unknown_awb" | "not_cod" | "accepted" | "outside";
 export const RECEIPT_LABEL: Record<ReceiptStatus, string> = {
   matched: "Received in full", short: "Courier paid less", excess: "Courier paid more", unknown_awb: "AWB not found", not_cod: "Not a COD order", accepted: "Accepted by staff",
+  outside: "Marked paid by staff (outside the portal)",
 };
+/** Settled: paid on to the client by the payout (matched / accepted) or by staff themselves (outside). */
+export const SETTLED: ReceiptStatus[] = ["matched", "accepted", "outside"];
 /** Courier and order amounts may differ by rounding only. */
 const TOLERANCE_PAISE = 100;
 export const MAX_COD_ROWS = 5000;
@@ -167,7 +170,7 @@ export async function toShipmentAwbs(rows: CodRow[]): Promise<CodRow[]> {
   return out;
 }
 
-export type ImportedRow = CodRow & { status: ReceiptStatus | "invalid"; expectedPaise: number | null; orgName: string | null; orderNumber: string | null; message?: string };
+export type ImportedRow = CodRow & { status: ReceiptStatus | "invalid"; expectedPaise: number | null; orgName: string | null; orderNumber: string | null; message?: string; kept?: boolean };
 
 /**
  * Record what the courier paid. Preview (commit = false) writes nothing. A re-sent file updates the AWB's row; an
@@ -198,13 +201,18 @@ export async function importCodReceipts(input: CodRow[], opts: { source: "delhiv
     else if (Math.abs(r.amountPaise - f.o.codAmountPaise) <= TOLERANCE_PAISE) status = "matched";
     else status = r.amountPaise < f.o.codAmountPaise ? "short" : "excess";
     const p = priorBy.get(r.awb);
+    // what staff decided (linked to an order, or marked paid outside the portal) stays while the courier's amount is the same
+    if (p?.resolvedBy && p.amountPaise === r.amountPaise && (p.status === "outside" || (p.shipmentId && !f))) {
+      out.push({ ...r, status: p.status as ReceiptStatus, expectedPaise: p.expectedPaise, orgName: null, orderNumber: null, kept: true });
+      continue;
+    }
     if (p?.status === "accepted" && p.amountPaise === r.amountPaise && status !== "matched") status = "accepted";
     out.push({ ...r, status, expectedPaise: f ? f.o.codAmountPaise : null, orgName: f?.org ?? null, orderNumber: f?.o.orderNumber ?? null });
   }
   const valid = out.filter((r): r is ImportedRow & { status: ReceiptStatus } => r.status !== "invalid");
   const summary = {
     rows: out, matched: valid.filter((r) => r.status === "matched" || r.status === "accepted").length,
-    flagged: valid.filter((r) => r.status !== "matched" && r.status !== "accepted").length,
+    flagged: valid.filter((r) => !SETTLED.includes(r.status)).length,
     totalPaise: valid.reduce((t, r) => t + r.amountPaise, 0), importId: null as string | null,
   };
   if (!opts.commit || !valid.length) return summary;
@@ -212,6 +220,7 @@ export async function importCodReceipts(input: CodRow[], opts: { source: "delhiv
   await db.transaction(async (tx) => {
     await tx.insert(schema.codReceiptImports).values({ id: importId, source: opts.source, fileName: opts.fileName ?? null, rows: valid.length, matched: summary.matched, flagged: summary.flagged, totalPaise: summary.totalPaise, createdBy: opts.actorUserId });
     for (const r of valid) {
+      if (r.kept) { await tx.update(schema.codReceipts).set({ utr: r.utr, remittedOn: r.remittedOn, importId, updatedAt: new Date() }).where(eq(schema.codReceipts.awb, r.awb)); continue; }
       const f = byAwb.get(r.awb);
       const v = { shipmentId: f?.s.id ?? null, orgId: f?.s.orgId ?? null, amountPaise: r.amountPaise, expectedPaise: r.expectedPaise, utr: r.utr, remittedOn: r.remittedOn, status: r.status, importId };
       await tx.insert(schema.codReceipts).values({ id: newId("crc"), awb: r.awb, ...v }).onConflictDoUpdate({ target: schema.codReceipts.awb, set: { ...v, updatedAt: new Date() } });
@@ -229,5 +238,47 @@ export async function acceptReceipt(id: string, actorUserId: string) {
   if (!r.shipmentId || r.status === "unknown_awb" || r.status === "not_cod") return { ok: false as const, message: "Only a COD order of ours can be accepted" };
   if (r.status === "matched" || r.status === "accepted") return { ok: true as const, receipt: r };
   const [u] = await db.update(schema.codReceipts).set({ status: "accepted", resolvedBy: actorUserId, updatedAt: new Date() }).where(eq(schema.codReceipts.id, id)).returning();
+  return { ok: true as const, receipt: u };
+}
+
+/**
+ * Staff link a courier payment the system could not match (a box waybill, a booking made outside the portal) to one
+ * of our shipments, by its LR / AWB, order number or order id. The amount is then compared with the order's COD like
+ * any other: paid in full → it goes into the client's payout; a different amount waits for staff to accept it.
+ */
+export async function linkReceipt(id: string, ref: string, actorUserId: string) {
+  const db = await getDb();
+  const S = schema.shipments, O = schema.orders, R = schema.codReceipts;
+  const [r] = await db.select().from(R).where(eq(R.id, id));
+  if (!r) return { ok: false as const, message: "Not found" };
+  if (SETTLED.includes(r.status as ReceiptStatus)) return { ok: false as const, message: "This payment is already settled" };
+  const q = ref.trim().toUpperCase();
+  if (q.length < 4) return { ok: false as const, message: "Enter the LR / AWB or the order number" };
+  const hits = await db.select({ s: S, o: O }).from(S).innerJoin(O, eq(O.id, S.orderId))
+    .where(and(sql`${S.bookingStatus} <> 'cancelled'`, or(sql`upper(${S.awb}) = ${q}`, sql`upper(${S.lrNumber}) = ${q}`, sql`upper(${O.orderNumber}) = ${q}`, sql`upper(${O.id}) = ${q}`)));
+  if (!hits.length) return { ok: false as const, message: `No shipment with LR / AWB or order number ${ref.trim()}` };
+  if (new Set(hits.map((h) => h.s.id)).size > 1) return { ok: false as const, message: `${ref.trim()} matches more than one shipment — enter its LR / AWB` };
+  const { s, o } = hits[0];
+  const other = await db.select().from(R).where(and(eq(R.shipmentId, s.id), sql`${R.id} <> ${id}`));
+  if (other.length) return { ok: false as const, message: `Shipment ${s.awb ?? s.lrNumber} already has a courier payment recorded (${other[0].awb}, ${RECEIPT_LABEL[other[0].status as ReceiptStatus] ?? other[0].status})` };
+  let status: ReceiptStatus;
+  if (!collectsCod(o.paymentType, o.codAmountPaise) || o.codAmountPaise <= 0) status = "not_cod";
+  else if (Math.abs(r.amountPaise - o.codAmountPaise) <= TOLERANCE_PAISE) status = "matched";
+  else status = r.amountPaise < o.codAmountPaise ? "short" : "excess";
+  const [u] = await db.update(R).set({ shipmentId: s.id, orgId: s.orgId, expectedPaise: o.codAmountPaise, status, resolvedBy: actorUserId, note: `Linked by staff to ${s.awb ?? s.lrNumber} (order ${o.orderNumber})`, updatedAt: new Date() }).where(eq(R.id, id)).returning();
+  return { ok: true as const, receipt: u, orderNumber: o.orderNumber, shipmentAwb: s.awb ?? s.lrNumber };
+}
+
+/**
+ * Staff mark a courier payment as settled outside the portal (e.g. a booking made on the courier's own panel whose
+ * client is paid by hand). It leaves "to check" and is never paid by a portal payout.
+ */
+export async function markReceiptOutside(id: string, note: string, actorUserId: string) {
+  const db = await getDb();
+  const R = schema.codReceipts;
+  const [r] = await db.select().from(R).where(eq(R.id, id));
+  if (!r) return { ok: false as const, message: "Not found" };
+  if (r.shipmentId && (r.status === "matched" || r.status === "accepted")) return { ok: false as const, message: "This payment is paid to the client by the portal payout" };
+  const [u] = await db.update(R).set({ status: "outside", resolvedBy: actorUserId, note: note.trim().slice(0, 300) || "Marked paid by staff", updatedAt: new Date() }).where(eq(R.id, id)).returning();
   return { ok: true as const, receipt: u };
 }

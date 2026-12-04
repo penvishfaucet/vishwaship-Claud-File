@@ -172,6 +172,50 @@ describe("syncDelhiveryCodMail", () => {
     });
   }, 60_000);
 
+  it("every rupee Delhivery paid is shown with its AWB; staff link an unknown AWB to an order or mark it paid, and a re-read keeps that", async () => {
+    let st = await dm.delhiveryCodMailStatus();
+    let r77 = st.remits.find((x) => x.ref === "R77")!;
+    expect(r77.amountPaise).toBe(129_900);
+    expect(r77.capturedPaise).toBe(129_900); // = what Delhivery paid: 500 + 300 + (250 + 150) + 99
+    expect(r77.lines.map((l) => [l.awb, l.lr, l.status, l.amountPaise])).toEqual([
+      ["323500001", "323500001", "matched", 50_000], ["323500002", "323500002", "matched", 30_000], ["323500003", "323500003", "matched", 40_000], ["24919700000077", null, "unknown_awb", 9_900]]);
+    expect(r77).toMatchObject({ settled: 3, open: 1, settledPaise: 120_000 });
+
+    // the ₹99 AWB was booked on Delhivery's own panel: staff link it to the order they made for it
+    await db.insert(schema.orders).values({ id: "ord_manual99", orgId: O, orderNumber: "VSMANUAL99", mode: "B2B", paymentType: "cod", codAmountPaise: 9_900, declaredValuePaise: 50_000, status: "booked", consignee: { name: "A", city: "Pune", state: "MH" } });
+    await db.insert(schema.shipments).values({ id: "s_manual99", orgId: O, orderId: "ord_manual99", providerAccountId: "pa_dlb", provider: "delhivery-b2b", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Delhivery B2B", awb: "323599999", lrNumber: "323599999",
+      bookingStatus: "confirmed", status: "delivered", quoteId: "q", sellPaise: 80_000, costPaise: 70_000, chargeableWeightGrams: 20_000, deliveredAt: new Date("2026-11-25T12:00:00+05:30") });
+    const unknown = r77.lines.find((l) => l.status === "unknown_awb")!;
+    expect(await rc.linkReceipt(unknown.id, "nope-123", "u_staff")).toMatchObject({ ok: false });
+    expect(await rc.linkReceipt(unknown.id, "323500001", "u_staff")).toMatchObject({ ok: false, message: expect.stringMatching(/already has a courier payment/) });
+    const linked = await rc.linkReceipt(unknown.id, "vsmanual99", "u_staff");
+    expect(linked).toMatchObject({ ok: true, receipt: { status: "matched", shipmentId: "s_manual99", resolvedBy: "u_staff" } });
+    st = await dm.delhiveryCodMailStatus();
+    r77 = st.remits.find((x) => x.ref === "R77")!;
+    expect(r77).toMatchObject({ open: 0, settledPaise: 129_900, capturedPaise: 129_900 });
+    const lines = await cc.codLines({ orgId: O, now: new Date("2026-12-04T12:00:00+05:30") });
+    expect(lines.find((l) => l.awb === "323599999")?.bucket).not.toBe("awaiting_courier");
+
+    // Delhivery sends the same report again: staff's link is kept
+    const again = await rc.importCodReceipts([{ line: 1, awb: "24919700000077", amountPaise: 9_900, utr: "AXISP00000000777", remittedOn: null }], { source: "delhivery_mail", actorUserId: null, commit: true });
+    expect(again).toMatchObject({ matched: 1, flagged: 0 });
+    const [kept] = await db.select().from(schema.codReceipts).where(eq(schema.codReceipts.awb, "24919700000077"));
+    expect(kept).toMatchObject({ status: "matched", shipmentId: "s_manual99" });
+  });
+
+  it("mark paid outside the portal: leaves 'to check', never paid by a payout, kept on re-read", async () => {
+    const [x] = await db.insert(schema.codReceipts).values({ id: "crc_out", awb: "24919700000088", amountPaise: 12_300, status: "unknown_awb" }).returning();
+    const r = await rc.markReceiptOutside(x.id, "paid to client by UPI", "u_staff");
+    expect(r).toMatchObject({ ok: true, receipt: { status: "outside", note: "paid to client by UPI" } });
+    const again = await rc.importCodReceipts([{ line: 1, awb: "24919700000088", amountPaise: 12_300, utr: null, remittedOn: null }], { source: "delhivery_mail", actorUserId: null, commit: true });
+    expect(again).toMatchObject({ flagged: 0 });
+    const [kept] = await db.select().from(schema.codReceipts).where(eq(schema.codReceipts.awb, "24919700000088"));
+    expect(kept.status).toBe("outside");
+    // a matched one cannot be marked outside (it is paid by the payout)
+    const m = (await db.select().from(schema.codReceipts).where(eq(schema.codReceipts.awb, "323500001")))[0];
+    expect(await rc.markReceiptOutside(m.id, "", "u_staff")).toMatchObject({ ok: false });
+  });
+
   it("Delhivery's 'LRN … Update payment mode / COD amount' mails are not COD remittances", () => {
     expect(dm.isCodMail("LRN: 323502363 - Update shipment details - Update payment mode / COD amount", "The COD amount was updated. Payment mode: COD")).toBe(false);
     expect(dm.isCodMail("COD Reconciliation | PENVISH B2B | 2026-12-04", "Remittance Number: R1")).toBe(true);

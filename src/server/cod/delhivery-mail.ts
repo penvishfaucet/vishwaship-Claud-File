@@ -1,12 +1,12 @@
 import "server-only";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { decryptJson } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { mailboxServers, type MailboxRow } from "@/server/support-agent/mailbox";
 import { htmlToText } from "@/server/weight/inbound-mail";
 import { parseCsv, parseXlsx } from "@/server/orders/bulk";
-import { codRowsFromGrid, codRowsFromMail, importCodReceipts, mailRefs, parseDay, rupeesToPaise, type CodRow } from "./receipts";
+import { SETTLED, codRowsFromGrid, codRowsFromMail, importCodReceipts, mailRefs, parseDay, rupeesToPaise, type CodRow } from "./receipts";
 
 /**
  * Delhivery (B2B and B2C) COD remittance e-mails, read straight from the owner's mailbox over IMAP (owner 2026-12-05:
@@ -34,7 +34,7 @@ const DAYS = 45;
 const MAX_MAILS = 60;
 const MAX_REMEMBERED = 3000;
 const MAX_TRIES = 48; // hourly → 2 days
-const READ_VERSION = 2;
+const READ_VERSION = 3; // v3: each remittance keeps its AWB list (mails read before are read once more; staff decisions are kept)
 const TRUSTED = /(^|[.@])delhivery\.com$/i;
 /** Hosts the report link may lead to (the short link and each redirect are checked against these). */
 export const REPORT_HOSTS = ["dlhvr.in", "delhivery.com", "amazonaws.com", "cloudfront.net", "googleapis.com"];
@@ -46,7 +46,7 @@ export type CodMailReader = (m: MailboxRow, password: string, since: Date, skip:
 /** Downloads one report link: the file's bytes and name, or why not. Replaceable in tests. */
 export type ReportFetcher = (url: string) => Promise<{ ok: true; content: Buffer; filename: string } | { ok: false; error: string }>;
 
-export type Remit = { ref: string | null; amountPaise: number | null; utr: string | null; day: string | null; subject: string; rows: number; matched: number; matchedPaise: number; status: "read" | "waiting" | "failed"; note?: string };
+export type Remit = { ref: string | null; amountPaise: number | null; utr: string | null; day: string | null; subject: string; rows: number; matched: number; matchedPaise: number; status: "read" | "waiting" | "failed"; note?: string; awbs?: string[]; capturedPaise?: number };
 export type DelhiveryMailOut = {
   at: string; ok: boolean; message: string; mailboxes: number; mails: number; codMails: number; untrusted: number; rows: number; matched: number; flagged: number; totalPaise: number;
   errors?: string[]; notes?: string[];
@@ -64,9 +64,23 @@ async function saveState(v: State) {
   await db.insert(schema.pricingSettings).values({ key: KEY, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
 }
 /** Last run and the latest remittances (newest first) for Admin → COD Remittance. */
+export type RemitLine = { id: string; awb: string; amountPaise: number; expectedPaise: number | null; status: string; client: string | null; orderNumber: string | null; lr: string | null; note: string | null };
 export async function delhiveryCodMailStatus() {
   const s = await state();
-  const remits = Object.values(s.remits ?? {}).sort((a, b) => (b.day ?? b.at).localeCompare(a.day ?? a.at)).slice(0, 15);
+  const list = Object.values(s.remits ?? {}).sort((a, b) => (b.day ?? b.at).localeCompare(a.day ?? a.at)).slice(0, 15);
+  // every AWB of each remittance, as recorded now (staff links / accepts show at once)
+  const awbs = [...new Set(list.flatMap((r) => r.awbs ?? []))];
+  const db = await getDb();
+  const R = schema.codReceipts, S = schema.shipments, O = schema.orders;
+  const rows = awbs.length ? await db.select({ r: R, client: schema.orgs.businessName, orderNumber: O.orderNumber, lr: S.lrNumber, sawb: S.awb }).from(R)
+    .leftJoin(S, eq(S.id, R.shipmentId)).leftJoin(O, eq(O.id, S.orderId)).leftJoin(schema.orgs, eq(schema.orgs.id, R.orgId)).where(inArray(R.awb, awbs)) : [];
+  const by = new Map(rows.map((x) => [x.r.awb, { id: x.r.id, awb: x.r.awb, amountPaise: x.r.amountPaise, expectedPaise: x.r.expectedPaise, status: x.r.status, client: x.client, orderNumber: x.orderNumber, lr: x.lr ?? x.sawb, note: x.r.note } satisfies RemitLine]));
+  const remits = list.map((r) => {
+    const lines = (r.awbs ?? []).map((a) => by.get(a)).filter((x): x is RemitLine => !!x);
+    const capturedPaise = lines.reduce((t, l) => t + l.amountPaise, 0);
+    const settled = lines.filter((l) => SETTLED.includes(l.status as never));
+    return { ...r, lines, capturedPaise, settledPaise: settled.reduce((t, l) => t + l.amountPaise, 0), settled: settled.length, open: lines.length - settled.length };
+  });
   return { last: s.last ?? null, remits };
 }
 
@@ -334,7 +348,8 @@ export async function syncDelhiveryCodMail(opts: { commit?: boolean; now?: Date;
       const r = await importCodReceipts(parsed.rows, { source: "delhivery_mail", fileName: `${parsed.remit.ref ? `${parsed.remit.ref} · ` : ""}${m.subject}`.slice(0, 200), actorUserId: null, commit });
       t.rows += parsed.rows.length; t.matched += r.matched; t.flagged += r.flagged; t.totalPaise += r.totalPaise;
       const matchedPaise = r.rows.filter((x) => x.status === "matched" || x.status === "accepted").reduce((s, x) => s + x.amountPaise, 0);
-      remits[rkey] = { ...base, rows: parsed.rows.length, matched: r.matched, matchedPaise, status: "read", ...(parsed.notes.length ? { note: parsed.notes.join("; ").slice(0, 300) } : {}) };
+      const valid = r.rows.filter((x) => x.status !== "invalid");
+      remits[rkey] = { ...base, rows: parsed.rows.length, matched: r.matched, matchedPaise, status: "read", awbs: valid.map((x) => x.awb), capturedPaise: valid.reduce((s, x) => s + x.amountPaise, 0), ...(parsed.notes.length ? { note: parsed.notes.join("; ").slice(0, 300) } : {}) };
       if (parsed.notes.length) notes.push(`${subj}: ${parsed.notes.join("; ")}`);
       finish(m.key);
     }

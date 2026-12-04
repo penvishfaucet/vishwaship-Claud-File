@@ -177,9 +177,10 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
             <div className={`note small mb12 ${dlvBad ? "bl-orange" : ""}`} style={{ padding: "8px 10px" }}>
               <b>Delhivery COD mail:</b> {dlv ? <>{dlv.ok ? "OK" : "Problem"} · {d(new Date(dlv.at))} {new Date(dlv.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {dlv.message}{dlv.notes?.length ? <div className="tiny muted">{dlv.notes.slice(0, 5).join(" · ")}</div> : null}</> : "not run yet"}
               {dlvRemits.length > 0 && (
-                <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>Remittance</th><th>Date</th><th className="num">Delhivery paid</th><th>UTR</th><th className="num">LRs</th><th className="num">Matched</th><th>Status</th></tr></thead>
-                  <tbody>{dlvRemits.map((r) => <tr key={`${r.ref ?? r.subject}${r.at}`}><td className="tiny">{r.ref ?? r.subject}</td><td className="tiny">{r.day ?? "—"}</td><td className="num tiny">{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</td><td className="tiny">{r.utr ?? "—"}</td><td className="num tiny">{r.rows}</td><td className="num tiny">{r.matched} · {formatINR(r.matchedPaise)}</td>
-                    <td className="tiny" title={r.note ?? ""}>{r.status === "read" ? (r.amountPaise != null && Math.abs(r.amountPaise - r.matchedPaise) > 100 ? "Read — amounts differ, check" : "Read") : r.status === "waiting" ? "Report not read yet — retrying" : "Upload the report by hand"}</td></tr>)}</tbody></table></div>
+                <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>Remittance</th><th>Date</th><th className="num">Delhivery paid</th><th className="num">Captured</th><th className="num">Settled</th><th>Status</th></tr></thead>
+                  <tbody>{dlvRemits.map((r) => <tr key={`${r.ref ?? r.subject}${r.at}`}><td className="tiny"><a className="link-navy" href={`#dlv-${r.ref ?? ""}`}>{r.ref ?? r.subject}</a></td><td className="tiny">{r.day ?? "—"}</td><td className="num tiny b">{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</td>
+                    <td className={`num tiny ${r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "t-debit b" : ""}`}>{formatINR(r.capturedPaise)} · {r.lines.length} AWB</td><td className="num tiny">{formatINR(r.settledPaise)}</td>
+                    <td className="tiny" title={r.note ?? ""}>{r.status !== "read" ? (r.status === "waiting" ? "Report not read yet — retrying" : "Upload the report by hand") : r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "Captured ≠ paid — check" : r.open ? `${r.open} AWB to link / settle` : "All settled ✓"}</td></tr>)}</tbody></table></div>
               )}
               <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><AdminOpForm op="cod_delhivery_mail_sync" submit="Read Delhivery COD mails now" disabled={!remit} fields={[]} /><AdminOpForm op="cod_delhivery_mail_sync" submit="Test (read only)" disabled={!remit} fields={[]} extra={{ commit: false }} /></div>
             </div>
@@ -189,6 +190,31 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
           </div>
         </section>
       </div>
+
+      {dlvRemits.some((r) => r.lines.length) && (
+        <section className="card p0 mb16" id="dlv-remits">
+          <h2 className="b card-h" style={{ fontSize: 16, margin: 0 }}>Delhivery COD received — every AWB</h2>
+          <p className="tiny muted" style={{ padding: "0 16px", margin: "0 0 8px" }}>Each remittance Delhivery paid, with every AWB in its report. <b>Received in full</b> goes into the client&apos;s next Tuesday / Friday payout. An AWB not found in the portal (booked on Delhivery&apos;s own panel, or before 17 Nov) can be <b>linked</b> to an order by its LR / order number, or <b>marked paid</b> if you settled it yourself.</p>
+          {dlvRemits.filter((r) => r.lines.length).map((r) => (
+            <details key={`${r.ref ?? r.subject}${r.at}`} id={`dlv-${r.ref ?? ""}`} open={r.open > 0} style={{ borderTop: "1px solid var(--line, #e5e7eb)", padding: "8px 16px" }}>
+              <summary className="small"><b>{r.ref ?? r.subject}</b> · {r.day ?? "—"} · UTR {r.utr ?? "—"} · Delhivery paid <b>{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</b> · captured <b className={r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "t-debit" : ""}>{formatINR(r.capturedPaise)}</b> in {r.lines.length} AWB · settled {formatINR(r.settledPaise)}{r.open ? ` · ${r.open} to link / settle` : " ✓"}</summary>
+              <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>AWB (Delhivery)</th><th>Our LR</th><th>Customer</th><th>Order</th><th className="num">Delhivery paid</th><th className="num">Order COD</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>{r.lines.map((l) => (
+                  <tr key={l.id}><td className="mono tiny">{l.awb}</td><td className="mono tiny">{l.lr ?? "—"}</td><td className="small">{l.client ?? "—"}</td><td className="mono tiny">{l.orderNumber ?? "—"}</td>
+                    <td className="num small b">{formatINR(l.amountPaise)}</td><td className="num small">{l.expectedPaise != null ? formatINR(l.expectedPaise) : "—"}</td>
+                    <td><span className={`chip ${l.status === "matched" || l.status === "accepted" || l.status === "outside" ? "c-active" : "c-pending"}`} title={l.note ?? ""}>{RECEIPT_LABEL[l.status as ReceiptStatus] ?? l.status}</span></td>
+                    <td style={{ minWidth: 220 }}>{!remit ? <span className="tiny muted">—</span> : l.status === "matched" || l.status === "accepted" || l.status === "outside" ? <span className="tiny muted">{l.status === "outside" ? (l.note ?? "") : "In payout"}</span> : (
+                      <div className="col" style={{ gap: 4 }}>
+                        {(l.status === "short" || l.status === "excess") && <AdminOpForm op="cod_receipt_accept" submit={`Pay customer ${formatINR(l.amountPaise)}`} confirmText={`Pay the customer ${formatINR(l.amountPaise)} for AWB ${l.awb} (what Delhivery paid)?`} fields={[{ name: "id", label: "", type: "hidden", value: l.id }]} />}
+                        {(l.status === "unknown_awb" || l.status === "not_cod") && <AdminOpForm op="cod_receipt_link" submit="Link to order" fields={[{ name: "id", label: "", type: "hidden", value: l.id }, { name: "ref", label: "LR / AWB or order no.", placeholder: "323721658 or VSMX2WK51J", required: true }]} />}
+                        <AdminOpForm op="cod_receipt_outside" submit="Mark paid (outside portal)" confirmText={`Mark ${formatINR(l.amountPaise)} for AWB ${l.awb} as settled by you, outside the portal? It will not be paid by a portal payout.`} fields={[{ name: "id", label: "", type: "hidden", value: l.id }, { name: "note", label: "Note (optional)", placeholder: "e.g. paid to client by UPI on 6 Dec" }]} />
+                      </div>
+                    )}</td></tr>
+                ))}</tbody></table></div>
+            </details>
+          ))}
+        </section>
+      )}
 
       <section className="card p0 mb16">
         <div className="row between card-h" style={{ gap: 8, flexWrap: "wrap" }}><h2 className="b" style={{ fontSize: 16, margin: 0 }}>COD by customer</h2><a className="btn btn-sm btn-outline" href={x("all")}><Download size={14} /> All COD orders (Excel)</a></div>
