@@ -101,9 +101,10 @@ export function emptyRouteMessage(statuses: Array<Pick<ServiceStatus, "status" |
  * Options (owner 2026-12-04: the Franchise and Portal calculators look and work like the website one):
  *  - default: the website — every courier at Bronze / Silver / Gold, headline price Bronze, nothing saved for the plans;
  *  - orgId: a signed-in customer — their own price (own % / best active plan) with the three plans when they are offered;
- *  - markupBps: the Franchise Rate List — exactly that margin, no plans, nothing saved, no demo rates.
+ *  - franchise: the Franchise Rate List — markupBps exactly (null = each provider's default margin), no plans,
+ *    nothing saved, no demo rates.
  */
-export interface RatesOptions { orgId?: string | null; markupBps?: number | null; includeRestricted?: boolean }
+export interface RatesOptions { orgId?: string | null; franchise?: boolean; markupBps?: number | null; includeRestricted?: boolean }
 
 export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const [o, d] = await Promise.all([lookupPincode(v.originPincode), lookupPincode(v.destinationPincode)]);
@@ -116,9 +117,9 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   // FOD is B2B only; every other payment mode is checked on both service types.
   const modes: Array<"B2C" | "B2B"> = v.paymentType === "fod" ? ["B2B"] : ["B2C", "B2B"];
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
-  const franchise = ro.markupBps != null;
+  const franchise = !!ro.franchise;
   const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), ro.orgId ?? null,
-    franchise ? { persist: false, markupBps: ro.markupBps, includeRestricted: !!ro.includeRestricted } : { withPlans: true })));
+    franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted } : { withPlans: true })));
 
   const db = await getDb();
   const accounts = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.category, "shipping"));

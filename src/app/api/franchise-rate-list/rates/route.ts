@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     const { marginBps } = await getFranchiseRateSettings();
     // a personal link (?link=…) carries its own margin and may include Shipora X rates; the standard page never does
     const link = await getRateLink(new URL(req.url).searchParams.get("link"));
-    const r = await publicRates(v, { markupBps: linkMargin(link, marginBps), includeRestricted: !!link?.shipora });
+    const r = await publicRates(v, { franchise: true, markupBps: linkMargin(link, marginBps), includeRestricted: !!link?.shipora });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     // public page: services that are not set up stay an Admin matter — only the ones that answered are listed
