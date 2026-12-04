@@ -36,7 +36,8 @@ async function ship(orgId: string, o: { awb: string; sellPaise: number; gstBps?:
   });
   return id;
 }
-async function invoice(orgId: string, from: string, to: string, docDate = new Date()) {
+/** Dated on the last day of the billed period (as a real monthly invoice is), never "today": the result must not depend on when the test runs. */
+async function invoice(orgId: string, from: string, to: string, docDate = D(to)) {
   const { lines } = await collectInvoiceLines(orgId, new Date(`${from}T00:00:00+05:30`), new Date(`${to}T23:59:59+05:30`), 1800);
   if (!lines.length) return null;
   const snap = await snapshotFor(orgId, lines, docDate);
