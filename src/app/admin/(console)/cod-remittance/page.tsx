@@ -68,7 +68,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
     .where(inArray(schema.codReceipts.status, ["short", "excess", "unknown_awb", "not_cod"])).orderBy(desc(schema.codReceipts.createdAt)).limit(100);
   const imports = await db.select().from(schema.codReceiptImports).orderBy(desc(schema.codReceiptImports.createdAt)).limit(8);
   const smz = await shipmozoCodStatus();
-  const dlv = await delhiveryCodMailStatus();
+  const { last: dlv, remits: dlvRemits } = await delhiveryCodMailStatus();
   const [mailFail] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.emailLogs).where(and(eq(schema.emailLogs.event, "cod_remittance_paid"), eq(schema.emailLogs.status, "failed")));
   const history = await db.select({ r: P, name: schema.orgs.businessName }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId)).where(inArray(P.status, ["paid", "cancelled"])).orderBy(desc(P.createdAt)).limit(200);
   const pending = await db.select({ orgId: schema.shipments.orgId, name: schema.orgs.businessName, n: sql<number>`count(*)::int`, cod: sql<number>`coalesce(sum(${schema.orders.codAmountPaise}),0)::bigint` })
@@ -176,6 +176,11 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
             </div>
             <div className={`note small mb12 ${dlvBad ? "bl-orange" : ""}`} style={{ padding: "8px 10px" }}>
               <b>Delhivery COD mail:</b> {dlv ? <>{dlv.ok ? "OK" : "Problem"} · {d(new Date(dlv.at))} {new Date(dlv.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {dlv.message}{dlv.notes?.length ? <div className="tiny muted">{dlv.notes.slice(0, 5).join(" · ")}</div> : null}</> : "not run yet"}
+              {dlvRemits.length > 0 && (
+                <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>Remittance</th><th>Date</th><th className="num">Delhivery paid</th><th>UTR</th><th className="num">LRs</th><th className="num">Matched</th><th>Status</th></tr></thead>
+                  <tbody>{dlvRemits.map((r) => <tr key={`${r.ref ?? r.subject}${r.at}`}><td className="tiny">{r.ref ?? r.subject}</td><td className="tiny">{r.day ?? "—"}</td><td className="num tiny">{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</td><td className="tiny">{r.utr ?? "—"}</td><td className="num tiny">{r.rows}</td><td className="num tiny">{r.matched} · {formatINR(r.matchedPaise)}</td>
+                    <td className="tiny" title={r.note ?? ""}>{r.status === "read" ? (r.amountPaise != null && Math.abs(r.amountPaise - r.matchedPaise) > 100 ? "Read — amounts differ, check" : "Read") : r.status === "waiting" ? "Report not read yet — retrying" : "Upload the report by hand"}</td></tr>)}</tbody></table></div>
+              )}
               <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><AdminOpForm op="cod_delhivery_mail_sync" submit="Read Delhivery COD mails now" disabled={!remit} fields={[]} /><AdminOpForm op="cod_delhivery_mail_sync" submit="Test (read only)" disabled={!remit} fields={[]} extra={{ commit: false }} /></div>
             </div>
             {Number(mailFail?.n ?? 0) > 0 && <p className="small t-debit b" style={{ margin: "0 0 6px" }}>{mailFail!.n} remittance email(s) failed — they retry automatically; see Settings → Email &amp; Sign-in → Email Logs.</p>}

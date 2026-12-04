@@ -78,7 +78,9 @@ export function codRowsFromGrid(grid: string[][]): { rows: CodRow[]; error?: str
 
 /** The UTR and remittance date written in a COD mail's text (used when its table or attached sheet has none). */
 export function mailRefs(text: string): { utr: string | null; day: Date | null } {
-  const utr = text.match(/\bUTR\b[\s:#.-]*(?:no\.?|number)?[\s:#.-]*([A-Z0-9]{8,30})/i)?.[1] ?? null;
+  // "UTR No: …", or Delhivery's "Transaction ID: AXISP00865970759" / "Bank Reference: …"
+  const utr = text.match(/\bUTR\b[\s:#.-]*(?:no\.?|number)?[\s:#.-]*([A-Z0-9]{8,30})/i)?.[1]
+    ?? text.match(/\b(?:bank\s+)?(?:transaction|txn|bank\s+ref(?:erence)?)\s*(?:id|no\.?|number|ref(?:erence)?)?\s*[:#-]\s*([A-Z0-9]{8,30})\b/i)?.[1] ?? null;
   const day = parseDay(text.match(/\b(?:remittance|payment|transfer|credit|value)\s*date\b[\s:-]*([0-9]{1,4}[-/.][0-9a-z]{1,3}[-/.][0-9]{2,4}|\d{1,2}\s+[a-z]{3}[a-z]*,?\s+\d{4})/i)?.[1] ?? "");
   return { utr, day };
 }
