@@ -23,7 +23,7 @@ export default async function EarlyCodPage() {
         <section className="card" style={{ padding: 18 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Plan & charges</h2>
           <dl className="kv-list">
-            <dt>Payout schedule</dt><dd>D+{st.sub?.cycleDays ?? st.terms.cycleDays} after delivery <span className="tiny muted">(standard: D+{st.terms.standardCycleDays})</span></dd>
+            <dt>Payout schedule</dt><dd>D+{st.sub?.cycleDays ?? st.terms.cycleDays} after delivery <span className="tiny muted">(standard: the next Wednesday / Saturday after delivery, once the courier pays)</span></dd>
             <dt>Fee</dt><dd>{feePct}% of the COD amount, deducted from each early payout (+ GST)</dd>
             <dt>Who can get it</dt><dd>Accounts older than {EARLY_COD_RULE.months} months that dispatch on average {EARLY_COD_RULE.perMonth} or more orders a month (last {EARLY_COD_RULE.months} months). Vishwaship turns it on after reviewing your request.</dd>
             <dt>Your account</dt><dd>{st.volume.ageDays} day(s) old · {st.volume.dispatched} orders dispatched in the last {EARLY_COD_RULE.months} months (average {st.volume.avgPerMonth} a month)</dd>

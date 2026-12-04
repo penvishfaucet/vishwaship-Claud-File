@@ -5,15 +5,15 @@ import { dbLedgerStore } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { decrypt, encrypt } from "@/server/security/crypto";
 import { codFeesFor, feeRates } from "@/server/store/fee";
-import { earlyCodApprovedOrgs, earlyCodTerms } from "@/server/early-cod";
+import { earlyCodApprovedOrgs } from "@/server/early-cod";
 import { newId } from "@/server/util/ids";
 
 /**
  * Paying clients their COD.
  *
- * When (owner 2026-12-01): COD is paid out twice a week, on TUESDAY and FRIDAY (IST).
- *   - Standard clients: on the first Tuesday / Friday after the courier has paid the AWB's COD to Vishwaship, and not
- *     before D+7 after delivery (Early COD terms' standardCycleDays). No fee.
+ * When (owner 2026-12-05; before: Tue / Fri, D+7): COD is paid out twice a week, on WEDNESDAY and SATURDAY (IST).
+ *   - Standard clients: on the next Wednesday / Saturday after delivery, once the courier has paid the AWB's COD to
+ *     Vishwaship (the first Wed / Sat after both the delivery day and the day the courier paid). No fee.
  *   - Early COD clients: D+N after delivery (their subscription's cycle, e.g. D+2), any day, without waiting for the
  *     courier; the Early COD fee + GST applies.
  * A daily job (codAutoRun) creates the payouts that are due, so the list is ready without a click; staff then upload the
@@ -42,18 +42,18 @@ export type OrgPayout = {
   upcoming: PayoutShipment[]; nextPayOn: string | null;
 };
 
-/** Payout days for standard clients: Tuesday and Friday (IST). */
-export const PAYOUT_WEEKDAYS = [2, 5];
+/** Payout days for standard clients: Wednesday and Saturday (IST). */
+export const PAYOUT_WEEKDAYS = [3, 6];
 const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-/** The first Tuesday or Friday on or after an IST day (YYYY-MM-DD). */
+/** The first Wednesday or Saturday on or after an IST day (YYYY-MM-DD). */
 export function payoutDayOnOrAfter(day: string) {
   for (let i = 0; i < 7; i++) { const d = addDays(day, i); if (PAYOUT_WEEKDAYS.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) return d; }
   return day;
 }
-/** Standard client: the next Tuesday / Friday after the courier paid (received + 1 day), never before D+standardDays. */
-export function standardPayOn(receivedAt: Date, deliveredAt: Date, standardDays: number) {
-  const a = addDays(istDay(receivedAt), 1), b = addDays(istDay(deliveredAt), standardDays);
+/** Standard client: the next Wednesday / Saturday after delivery, once the courier has paid (after both days). */
+export function standardPayOn(receivedAt: Date, deliveredAt: Date) {
+  const a = addDays(istDay(receivedAt), 1), b = addDays(istDay(deliveredAt), 1);
   return payoutDayOnOrAfter(a > b ? a : b);
 }
 
@@ -80,7 +80,6 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
   const wallet = new Map(wallets.map((w) => [w.orgId, w]));
   const rates = await feeRatesOnce();
   // inside a payout transaction (q given) use the value read just before it: no second connection mid-transaction
-  const standardDays = q && standardDaysCache != null ? standardDaysCache : (standardDaysCache = (await earlyCodTerms()).standardCycleDays || 7);
   const today = istDay(now);
   const out: OrgPayout[] = [];
   for (const orgId of orgs) {
@@ -94,7 +93,7 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
       const base = { shipmentId: s.id, awb: s.awb, orderNumber: o.orderNumber };
       let x: PayoutShipment | null = null;
       if (e) x = { ...base, codPaise: paid && r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "early", payOn: istDay(new Date(+deliveredAt + e.cycleDays * DAY)) };
-      else if (paid) x = { ...base, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier", payOn: standardPayOn(r!.remittedOn ?? r!.createdAt, deliveredAt, standardDays) };
+      else if (paid) x = { ...base, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier", payOn: standardPayOn(r!.remittedOn ?? r!.createdAt, deliveredAt) };
       if (!x) { awaiting++; awaitingPaise += o.codAmountPaise; continue; }
       (x.payOn <= today ? ships : upcoming).push(x);
     }
@@ -124,7 +123,7 @@ export type ScheduleRow = {
 };
 
 /**
- * The payout list: who gets how much on which day. Due now (today or overdue) first, then each upcoming Tuesday / Friday
+ * The payout list: who gets how much on which day. Due now (today or overdue) first, then each upcoming Wednesday / Saturday
  * (and Early COD days). Deductions per payout: Online Store fee, Early COD fee + GST, and a negative wallet balance —
  * recovered from the client's next payout(s) until it is cleared. No Early COD and no negative wallet → nothing deducted.
  */
@@ -154,14 +153,13 @@ export async function payoutSchedule(now = new Date(), orgIds?: string[]): Promi
 }
 
 /**
- * Daily (from 10 AM IST): create the payouts that are due today — Tuesday / Friday for standard clients, any day for
+ * Daily (from 10 AM IST): create the payouts that are due today — Wednesday / Saturday for standard clients, any day for
  * Early COD — so staff only upload the bank file and mark them paid. Safe to call repeatedly (each shipment is paid once).
  */
 export async function codAutoRun(now = new Date()) {
   return createPayoutRun(null, undefined, now);
 }
 
-let standardDaysCache: number | null = null;
 let ratesCache: { at: number; v: Awaited<ReturnType<typeof feeRates>> } | null = null;
 async function feeRatesOnce() {
   if (!ratesCache || Date.now() - ratesCache.at > 60_000) ratesCache = { at: Date.now(), v: await feeRates() };

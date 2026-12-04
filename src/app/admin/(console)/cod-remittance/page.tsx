@@ -6,6 +6,8 @@ import { CodReceiptImport } from "@/components/admin/CodReceiptImport";
 import { payoutPreview } from "@/server/cod/payouts";
 import { codSummary, pickLines, type CodLine } from "@/server/cod/center";
 import { CodStageList } from "@/components/billing/CodStageList";
+import { CodPeriodBar } from "@/components/billing/CodPeriodBar";
+import { codRange, codRangeQuery } from "@/lib/cod-period";
 import Link from "next/link";
 import { payoutRef } from "@/server/cod/statement";
 import { RECEIPT_LABEL, type ReceiptStatus } from "@/server/cod/receipts";
@@ -27,16 +29,19 @@ const ist = (x: Date) => new Date(x.getTime() + 5.5 * 3600_000).toISOString().sl
  *   Pay to customers: today's payouts (made automatically each morning) → NEFT Excel → UTR → "Pay to customer"
  *     (one by one, ticked with one batch ref, or the NEFT file back with UTRs) → each client gets the statement email.
  *   COD by customer, upcoming payout days, courier COD received / to check, payout history, Early COD.
- * Money rules are unchanged (cod/payouts.ts): COD is paid after the courier pays it, Tue/Fri, Early COD on D+N, with the
+ * Money rules are unchanged (cod/payouts.ts): COD is paid after the courier pays it, Wed/Sat, Early COD on D+N, with the
  * Online Store fee, Early COD fee + GST and negative-wallet dues deducted; each shipment is paid once.
  */
-export default async function AdminCodRemittance({ searchParams }: { searchParams: Promise<{ stage?: string; org?: string }> }) {
+export default async function AdminCodRemittance({ searchParams }: { searchParams: Promise<{ stage?: string; org?: string; period?: string; from?: string; to?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("finance.read");
   const remit = can(s.role, "cod.remit");
   const termsWrite = can(s.role, "finance.adjust");
   const db = await getDb();
-  const sum = await codSummary();
+  // owner 2026-12-05: COD of a period (this week / month / quarter … or dates) — tiles, order lists and Excel
+  const range = codRange(sp.period, sp.from, sp.to);
+  const rq = codRangeQuery(range);
+  const sum = await codSummary({ range });
   const P = schema.codRemittances;
   const scheduled = await db.select({ r: P, name: schema.orgs.businessName, a: schema.orgPayoutAccounts }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId))
     .leftJoin(schema.orgPayoutAccounts, eq(schema.orgPayoutAccounts.orgId, P.orgId)).where(and(eq(P.status, "scheduled"), gt(P.netPaise, 0))).orderBy(desc(P.netPaise));
@@ -88,7 +93,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
     .where(and(eq(schema.shipments.bookingStatus, "confirmed"), gt(schema.shipments.createdAt, since90), sql`${schema.orgs.createdAt} <= ${since90}`))
     .groupBy(schema.orgs.id, schema.orgs.businessName).having(sql`count(*) >= ${EARLY_COD_RULE.perMonth * EARLY_COD_RULE.months}`)).filter((o) => !earlyOn.has(o.id));
   const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
-  const x = (which: string, orgId?: string) => `/api/admin/cod/export?which=${which}${orgId ? `&orgId=${orgId}` : ""}`;
+  const x = (which: string, orgId?: string) => `/api/admin/cod/export?which=${which}${orgId ? `&orgId=${orgId}` : ""}${rq}`;
   const payNow = payRows.reduce((t, r) => t + r.netPaise, 0);
 
   // problems that stop or delay a payout — each one with what to do (owner: "a skipped step must show an error")
@@ -106,7 +111,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
   const steps: Step[] = [
     { key: "1", stage: "in_transit", title: "In transit", paise: sum.inTransit.paise, orders: sum.inTransit.orders, note: "COD in the market — not delivered yet", state: sum.inTransit.orders ? "ok" : "idle", href: x("in_transit") },
     { key: "2", stage: "awaiting_courier", title: "Delivered", paise: sum.awaitingCourier.paise, orders: sum.awaitingCourier.orders, note: late.length ? `${late.length} waiting over ${lateDays} days for the courier` : "waiting for the courier to pay us", state: late.length ? "warn" : sum.awaitingCourier.orders ? "ok" : "idle", href: x("awaiting_courier") },
-    { key: "3", stage: "courier_paid", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : mismatch.length ? `${mismatch.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Tue / Fri payout", state: syncBad || mismatch.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
+    { key: "3", stage: "courier_paid", title: "Courier paid us", paise: sum.courierPaid.paise, orders: sum.courierPaid.orders, note: syncBad ? "Shipmozo sync has a problem" : mismatch.length ? `${mismatch.length} AWB amount(s) to check` : sum.next ? `next payout ${dayLabel(sum.next.day)}` : "goes into the next Wed / Sat payout", state: syncBad || mismatch.length ? "bad" : sum.courierPaid.orders ? "ok" : "idle", href: x("courier_paid") },
     { key: "4", stage: "processing", title: "Pay customers", paise: payNow, orders: payRows.reduce((t, r) => t + r.orders, 0), note: noBankAll.length ? `${noBankAll.length} customer(s) without a bank account` : payRows.length ? `${payRows.length} customer(s) — transfer and enter UTR` : "nothing to pay now", state: noBankAll.length ? "bad" : payRows.length ? "warn" : "idle" },
     { key: "5", stage: "paid", title: "Paid", paise: sum.paid.paise, orders: sum.lines.filter((l) => l.bucket === "paid").length, note: mailBad ? `${mailBad} statement email(s) failed` : `${sum.paid.payouts} payout(s) · statement emailed`, state: mailBad ? "bad" : sum.paid.payouts ? "ok" : "idle", href: x("paid") },
   ];
@@ -114,12 +119,13 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
 
   return (
     <>
-      <div className="page-h"><div><h1>COD Remittance</h1><p className="small muted" style={{ margin: "4px 0 0" }}>COD of all customers in one place. Payouts for the COD the couriers have paid are made automatically every morning (Tuesday &amp; Friday; Early COD on its day). You only download the NEFT file, transfer, and press <b>Pay to customer</b> with the UTR.</p></div></div>
+      <div className="page-h"><div><h1>COD Remittance</h1><p className="small muted" style={{ margin: "4px 0 0" }}>COD of all customers in one place. Payouts for the COD the couriers have paid are made automatically every morning (Wednesday &amp; Saturday; Early COD on its day). You only download the NEFT file, transfer, and press <b>Pay to customer</b> with the UTR.</p></div></div>
 
+      <CodPeriodBar action="/admin/cod-remittance/" range={range} excel={x("all")} />
       <ol className="cj mb16" aria-label="COD journey">
         {steps.map((st) => (
           <li key={st.key} className={`cj-step cj-${st.state}${sp.stage === st.stage ? " cj-on" : ""}`}>
-            <Link className="cj-link" href={sp.stage === st.stage ? "/admin/cod-remittance/" : `/admin/cod-remittance/?stage=${st.stage}#cod-list`} aria-label={`${st.title}: see the orders`}>
+            <Link className="cj-link" href={sp.stage === st.stage ? `/admin/cod-remittance/?${rq.slice(1)}` : `/admin/cod-remittance/?stage=${st.stage}${rq}#cod-list`} aria-label={`${st.title}: see the orders`}>
               <span className="cj-n">{st.state === "bad" ? "!" : st.key}</span>
               <b className="cj-t">{st.title}</b>
               <span className="cj-v">{formatINR(st.paise)}</span>
@@ -140,7 +146,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
         if (sp.org) ls = ls.filter((l) => l.orgId === sp.org);
         const who = sp.org ? (ls[0]?.client ?? byOrg.get(sp.org)?.name ?? "Customer") : null;
         const title = `${steps.find((x) => x.stage === stage)?.title ?? "Open COD orders"}${who ? ` — ${who}` : " — all customers"}`;
-        return <CodStageList lines={ls} title={title} admin excel={x(stage === "processing" ? "courier_paid" : stage, sp.org)} closeHref="/admin/cod-remittance/" orderHref={(l) => `/admin/shipments/${l.shipmentId}/`} />;
+        return <CodStageList lines={ls} title={title} admin excel={x(stage === "processing" ? "courier_paid" : stage, sp.org)} closeHref={`/admin/cod-remittance/?${rq.slice(1)}`} orderHref={(l) => `/admin/shipments/${l.shipmentId}/`} />;
       })()}
 
       {problems === 0 ? <p className="cj-allok mb16"><CheckCircle2 size={18} aria-hidden /> Everything is on track — no COD step is stuck.</p> : (
@@ -209,7 +215,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
             <tbody>{orgRows.map(([id, o]) => (
               <tr key={id}><td className="small b">{o.name}{activeEarly.has(id) && <span className="chip c-pending" style={{ marginLeft: 6 }}>Early COD</span>}</td>
                 <td className="num">{o.inTransit ? formatINR(o.inTransit) : "—"}</td><td className="num">{o.awaiting ? formatINR(o.awaiting) : "—"}</td><td className="num">{o.courierPaid ? formatINR(o.courierPaid) : "—"}</td><td className="num">{o.processing ? formatINR(o.processing) : "—"}</td>
-                <td className="small">{o.next ? dayLabel(o.next) : "—"}</td><td style={{ whiteSpace: "nowrap" }}><Link className="link-navy small" href={`/admin/cod-remittance/?org=${id}#cod-list`}>View</Link> · <a className="link-navy small" href={x("all", id)}><Download size={12} /> Orders</a></td></tr>
+                <td className="small">{o.next ? dayLabel(o.next) : "—"}</td><td style={{ whiteSpace: "nowrap" }}><Link className="link-navy small" href={`/admin/cod-remittance/?org=${id}${rq}#cod-list`}>View</Link> · <a className="link-navy small" href={x("all", id)}><Download size={12} /> Orders</a></td></tr>
             ))}</tbody></table></div>
         )}
       </section>
@@ -265,7 +271,6 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
               { name: "enabled", label: "Open for new subscriptions", type: "checkbox", value: terms.enabled, wide: true },
               { name: "feePct", label: "Fee (% of COD)", type: "number", step: "0.01", value: terms.feeBps / 100 },
               { name: "cycleDays", label: "Early payout D+", type: "number", value: terms.cycleDays },
-              { name: "standardCycleDays", label: "Standard payout D+", type: "number", value: terms.standardCycleDays },
               { name: "minDelivered", label: "Min delivered COD shipments", type: "number", value: terms.minDelivered },
               { name: "requireKyc", label: "Require approved KYC", type: "checkbox", value: terms.requireKyc },
             ]} />

@@ -1,4 +1,5 @@
 import "server-only";
+import { inCodRange, type CodRange } from "@/lib/cod-period";
 import { and, desc, eq, gt, inArray, ne, notInArray } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { payoutPreview, payoutSchedule } from "./payouts";
@@ -10,7 +11,7 @@ import { payoutPreview, payoutSchedule } from "./payouts";
  *   in_transit        booked, not delivered yet (pickup pending, in transit, out for delivery, NDR) — "COD in the market"
  *   awaiting_courier  delivered; the courier has not paid this AWB's COD to Vishwaship yet (or paid a different amount
  *                     that staff have not accepted — `check` is set)
- *   upcoming          courier has paid (or Early COD); paid to the client on `payOn` (next Tuesday / Friday, D+N)
+ *   upcoming          courier has paid (or Early COD); paid to the client on `payOn` (next Wednesday / Saturday, D+N)
  *   ready             courier has paid; the payout day has come — goes into today's payout
  *   processing        inside a payout that is created but not transferred yet ("Pay to customer" pending)
  *   paid              transferred to the client (payout ref / UTR)
@@ -90,11 +91,12 @@ const tile = (ls: CodLine[]) => ({ orders: ls.length, paise: sum(ls) });
 /**
  * Tiles: COD in transit, delivered waiting for the courier, courier paid (to pay the client), next payout (date + net
  * amount after deductions), and paid so far. `next` is the earliest of: payouts created but not transferred, and the
- * schedule (today's due + each upcoming Tuesday / Friday).
+ * schedule (today's due + each upcoming Wednesday / Saturday).
  */
-export async function codSummary(opts: { orgId?: string; now?: Date } = {}) {
+export async function codSummary(opts: { orgId?: string; now?: Date; range?: CodRange | null } = {}) {
   const now = opts.now ?? new Date();
-  const lines = await codLines({ orgId: opts.orgId, now });
+  // a period (this week / month / quarter …) keeps the orders delivered (or, not delivered yet, booked) in it
+  const lines = (await codLines({ orgId: opts.orgId, now })).filter((l) => inCodRange(l, opts.range ?? null));
   const by = (b: CodBucket) => lines.filter((l) => l.bucket === b);
   const db = await getDb();
   const P = schema.codRemittances;
@@ -118,7 +120,7 @@ export async function codSummary(opts: { orgId?: string; now?: Date } = {}) {
     awaitingCourier: tile(by("awaiting_courier")),
     courierPaid: tile([...by("ready"), ...by("upcoming")]),
     processing: { ...tile(by("processing")), payouts: open.length, netPaise: open.reduce((t, o) => t + o.net, 0) },
-    paid: { payouts: paidRows.length, paise: paidRows.reduce((t, r) => t + r.net, 0) },
+    paid: opts.range ? { payouts: new Set(by("paid").map((l) => l.payoutId)).size, paise: sum(by("paid")) } : { payouts: paidRows.length, paise: paidRows.reduce((t, r) => t + r.net, 0) },
     delivered: tile(lines.filter((l) => l.bucket !== "in_transit" && l.bucket !== "paid")),
     next,
     upcomingDays: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 8).map(([day, d]) => ({ day, netPaise: d.net, orders: d.orders, clients: d.clients.size })),

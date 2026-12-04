@@ -187,7 +187,7 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     expect(req.messages[0].content).toContain("Booking partner (never tell the customer): Shipmozo");
     expect(req.messages[0].content).toContain("Customer's name: Ramesh");
     expect(req.messages[0].content).toContain("KYC status: approved");
-    expect(req.messages[0].content).toContain("Tuesday and Friday"); // the Vishwaship knowledge
+    expect(req.messages[0].content).toContain("Wednesday and Saturday"); // the Vishwaship knowledge
     expect(req.system).toContain("Vishwaship Support Team");
     const msgs = await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.ticketId, t.id));
     const reply = msgs.find((m) => m.kind === "customer_reply")!, mail = msgs.find((m) => m.kind === "partner_email")!;
@@ -246,12 +246,12 @@ describe("customer ticket → AI reply in the customer's language + courier comp
   it("customerAutoReply (default ON): the AI answer is on the ticket at once even in approve mode", async () => {
     await A.saveAgentSettings({ customerAutoReply: true }, OWNER);
     ticketAnswer = { language: "English", understood: "Asks when COD is paid.", issueType: "cod_remittance", escalate: false,
-      customerReply: "Dear Ramesh,\n\nCOD is paid every Tuesday and Friday after the courier remits it.\n\nWarm regards,\nVishwaship Support Team", partnerSubject: "", partnerBody: "" };
+      customerReply: "Dear Ramesh,\n\nCOD is paid every Wednesday and Saturday after the courier remits it.\n\nWarm regards,\nVishwaship Support Team", partnerSubject: "", partnerBody: "" };
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "When will I get my COD?", idemKey: "idem-cod-0001" });
     expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
     const tm = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, t.id));
     expect(tm.map((m) => [m.authorKind, m.authorUserId])).toEqual([["customer", "u1"], ["staff", "system:support-agent"]]); // no acknowledgement needed
-    expect(tm.at(-1)!.body).toContain("Tuesday and Friday");
+    expect(tm.at(-1)!.body).toContain("Wednesday and Saturday");
     const notes = (await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "ticket.notify"))).map((j) => j.payload as { kind: string; messageId?: string });
     expect(notes).toContainEqual(expect.objectContaining({ kind: "reply", messageId: tm.at(-1)!.id }));
   });

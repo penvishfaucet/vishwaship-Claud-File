@@ -30,7 +30,7 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
       {!hideTiles && <div className="cr-tiles" aria-label="Remittance summary">
         {tile(<Wallet size={18} />, "i-blue", "Total Remittance Generated", formatINR(d.totals.generated), "COD put into payouts")}
         {tile(<CheckCircle2 size={18} />, "i-green", "Total Remittance Paid", formatINR(d.totals.paid), "transferred to the bank")}
-        {tile(<CalendarClock size={18} />, "i-orange", `Next Remittance${d.next.day ? ` (${dayLabel(d.next.day)})` : ""}`, formatINR(d.next.amount), d.next.day ? "paid every Tuesday & Friday" : "nothing scheduled yet")}
+        {tile(<CalendarClock size={18} />, "i-orange", `Next Remittance${d.next.day ? ` (${dayLabel(d.next.day)})` : ""}`, formatINR(d.next.amount), d.next.day ? "paid every Wednesday & Saturday" : "nothing scheduled yet")}
         {tile(<Hourglass size={18} />, "i-purple", "Total Remittance Due", formatINR(d.totals.due), `${d.totals.deliveredUnpaidOrders} delivered order${d.totals.deliveredUnpaidOrders === 1 ? "" : "s"} + payouts not yet transferred`)}
       </div>}
 
@@ -54,7 +54,7 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
           <button className="btn btn-sm btn-navy">Show</button>
           {(filters.from || filters.to || filters.q) && <Link className="btn btn-sm btn-outline" href={base}>Clear</Link>}
         </form>
-        {d.rows.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No payouts yet. Delivered COD is paid every Tuesday and Friday once the courier has paid it.</p> : (
+        {d.rows.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No payouts yet. Delivered COD is paid on the next Wednesday or Saturday once the courier has paid it.</p> : (
           <div className="tbl-wrap"><table className="tbl cr-tbl">
             <thead><tr><th>Generated Date</th><th>Ref ID</th>{admin && <th>Client</th>}<th className="num">Generated COD</th><th className="num" title="Early COD fee + GST and Online Store fee">ECOD / Fees</th><th className="num" title="Negative wallet balance recovered from this COD">Wallet Used</th><th className="num">Net COD Amount</th><th className="num">Amount Paid</th><th>Bank Transaction ID</th><th className="num">Orders</th><th>Status</th></tr></thead>
             <tbody>{d.rows.map((r) => {
@@ -77,7 +77,7 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
             })}</tbody>
           </table></div>
         )}
-        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Tuesday and Friday — the first one after the courier pays Vishwaship, not before 7 days after delivery; Early COD on its D+N day (fee + GST). A negative wallet balance is recovered from the payout (Wallet Used).</p>
+        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Wednesday and Saturday — the first one after the courier pays Vishwaship, not before 7 days after delivery; Early COD on its D+N day (fee + GST). A negative wallet balance is recovered from the payout (Wallet Used).</p>
       </section>
     </div>
   );

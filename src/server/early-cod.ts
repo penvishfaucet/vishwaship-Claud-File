@@ -70,7 +70,15 @@ export async function earlyCodState(orgId: string, now = new Date()) {
     const at = d.s.lastEventAt ?? d.s.createdAt;
     const fee = Math.round((d.o.codAmountPaise * feeBps) / 10_000);
     return { shipmentId: d.s.id, orderId: d.o.id, orderNumber: d.o.orderNumber, awb: d.s.awb, deliveredAt: at, cod: d.o.codAmountPaise, fee, net: d.o.codAmountPaise - fee,
-      payoutAt: new Date(at.getTime() + (sub ? cycle : terms.standardCycleDays) * 86400_000) };
+      payoutAt: sub ? new Date(at.getTime() + cycle * 86400_000) : nextWedSat(at) };
   });
   return { terms, sub: sub ?? null, approved, volume, eligible: reasons.length === 0, reasons, qualifying, termsChanged: !!sub && sub.termsVersion !== terms.version };
+}
+
+/** Standard payout day (cod/payouts.ts): the first Wednesday / Saturday (IST) after the delivery day, at the earliest. */
+function nextWedSat(delivered: Date) {
+  const ist = new Date(delivered.getTime() + 5.5 * 3600_000);
+  let d = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) + DAY;
+  while (![3, 6].includes(new Date(d).getUTCDay())) d += DAY;
+  return new Date(d);
 }

@@ -80,24 +80,25 @@ describe("COD payouts to clients", () => {
     expect(await db.select().from(schema.codReceipts)).toHaveLength(6);
   });
 
-  it("payout days: Tuesday / Friday after the courier paid, not before D+7", () => {
-    expect(po.payoutDayOnOrAfter("2026-11-25")).toBe("2026-11-27"); // Wed → Fri
-    expect(po.payoutDayOnOrAfter("2026-11-28")).toBe("2026-12-01"); // Sat → Tue
-    expect(po.payoutDayOnOrAfter("2026-12-01")).toBe("2026-12-01"); // Tue stays
-    expect(po.standardPayOn(at("2026-11-24"), at("2026-11-20"), 7)).toBe("2026-11-27"); // paid Tue, D+7 = Fri 27
-    expect(po.standardPayOn(at("2026-11-27"), at("2026-11-10"), 7)).toBe("2026-12-01"); // paid Fri → next Tue
+  it("payout days (owner 2026-12-05): the next Wednesday / Saturday after delivery, once the courier has paid", () => {
+    expect(po.payoutDayOnOrAfter("2026-11-25")).toBe("2026-11-25"); // Wed stays
+    expect(po.payoutDayOnOrAfter("2026-11-26")).toBe("2026-11-28"); // Thu → Sat
+    expect(po.payoutDayOnOrAfter("2026-11-29")).toBe("2026-12-02"); // Sun → Wed
+    expect(po.standardPayOn(at("2026-11-24"), at("2026-11-20"))).toBe("2026-11-25"); // delivered Fri, courier paid Tue → Wed
+    expect(po.standardPayOn(at("2026-11-21"), at("2026-11-25"))).toBe("2026-11-28"); // delivered Wed → the next Sat, not the same day
+    expect(po.standardPayOn(at("2026-11-27"), at("2026-11-10"))).toBe("2026-11-28"); // courier paid Fri → Sat
   });
 
   it("before the payout day nothing is ready; the schedule shows the date and amount", async () => {
     await po.savePayoutAccount(A, { holderName: "Client A", accountNumber: "1234 5678 9012", ifsc: "hdfc0001234", bankName: "HDFC" }, "st");
     await po.savePayoutAccount(B, { holderName: "Client B", accountNumber: "555566667777", ifsc: "SBIN0000001" }, "st");
-    const early = await po.payoutPreview(at("2026-11-24"));
+    const early = await po.payoutPreview(at("2026-11-24")); // courier paid 24 Nov, delivered 20 Nov → Wed 25 Nov
     expect(early.every((x) => x.shipments.length === 0)).toBe(true);
-    expect(early.find((x) => x.orgId === A)).toMatchObject({ nextPayOn: "2026-11-27", blocked: "Next payout 2026-11-27" });
+    expect(early.find((x) => x.orgId === A)).toMatchObject({ nextPayOn: "2026-11-25", blocked: "Next payout 2026-11-25" });
     const sch = await po.payoutSchedule(at("2026-11-24"));
     const a = sch.find((x) => x.orgId === A)!, b = sch.find((x) => x.orgId === B)!;
-    expect(a).toMatchObject({ payOn: "2026-11-27", grossPaise: 150_000, storeFeePaise: 1_770, duesPaise: 0, netPaise: 148_230, due: false });
-    expect(b).toMatchObject({ payOn: "2026-11-27", grossPaise: 60_000, duesPaise: 30_000, netPaise: 30_000 }); // negative wallet recovered from COD
+    expect(a).toMatchObject({ payOn: "2026-11-25", grossPaise: 150_000, storeFeePaise: 1_770, duesPaise: 0, netPaise: 148_230, due: false });
+    expect(b).toMatchObject({ payOn: "2026-11-25", grossPaise: 60_000, duesPaise: 30_000, netPaise: 30_000 }); // negative wallet recovered from COD
   });
 
   it("preview per client: store fee 1.5% + GST, wallet dues cleared from COD, no bank → held; unpaid AWBs wait", async () => {

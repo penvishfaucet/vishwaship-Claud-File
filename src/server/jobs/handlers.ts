@@ -308,7 +308,7 @@ export async function scheduleSweeps() {
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
-  // COD payouts: once a day from 10 AM IST create the payouts that are due (Tue / Fri; Early COD any day)
+  // COD payouts: once a day from 10 AM IST create the payouts that are due (Wed / Sat; Early COD any day)
   try {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
     if (ist.getUTCHours() >= 10) await enqueue("cod.autorun", {}, { dedupeKey: `cod.autorun:${ist.toISOString().slice(0, 10)}` });

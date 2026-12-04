@@ -25,7 +25,7 @@ const bool = z.union([z.boolean(), z.literal("on"), z.literal("true"), z.literal
 const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("courier_availability"), disabled: z.array(code).max(80) }),
   z.object({ op: z.literal("price_list_zones"), zones: z.array(z.object({ zone: z.string().regex(/^[A-Z]$/), label: z.string().trim().min(2).max(40), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/) })).max(8), zone: z.string().regex(/^[A-Z]$/).optional(), label: z.string().trim().min(2).max(40).optional(), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/, "Sample PIN must be 6 digits, empty (the pickup PIN) or the word state").optional() }),
-  z.object({ op: z.literal("early_cod_terms"), enabled: bool, feePct: z.coerce.number().min(0).max(10), cycleDays: z.coerce.number().int().min(0).max(15), standardCycleDays: z.coerce.number().int().min(1).max(30), minDelivered: z.coerce.number().int().min(0).max(10_000), requireKyc: bool }),
+  z.object({ op: z.literal("early_cod_terms"), enabled: bool, feePct: z.coerce.number().min(0).max(10), cycleDays: z.coerce.number().int().min(0).max(15), standardCycleDays: z.coerce.number().int().min(1).max(30).optional(), minDelivered: z.coerce.number().int().min(0).max(10_000), requireKyc: bool }),
   z.object({ op: z.literal("company_billing"), legalName: z.string().trim().min(2).max(120), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Invalid GSTIN"), address: z.string().trim().max(300), stateCode: z.string().trim().max(2), email: z.string().trim().email(), sac: z.string().trim().regex(/^\d{6}$/) }),
   z.object({ op: z.literal("remittance_create"), orgId: z.string().min(3), early: bool, payoutDate: day }),
   z.object({ op: z.literal("remittance_paid"), id: z.string().min(3), reference: z.string().trim().min(4).max(60) }),
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
     }
     case "early_cod_terms": {
       const cur = await earlyCodTerms();
-      const next = { enabled: b.enabled, feeBps: Math.round(b.feePct * 100), cycleDays: b.cycleDays, standardCycleDays: b.standardCycleDays, minDelivered: b.minDelivered, requireKyc: b.requireKyc };
+      const next = { enabled: b.enabled, feeBps: Math.round(b.feePct * 100), cycleDays: b.cycleDays, standardCycleDays: b.standardCycleDays ?? cur.standardCycleDays, minDelivered: b.minDelivered, requireKyc: b.requireKyc };
       const changed = next.feeBps !== cur.feeBps || next.cycleDays !== cur.cycleDays || next.minDelivered !== cur.minDelivered || next.requireKyc !== cur.requireKyc;
       await setSetting("early_cod_terms", { ...next, version: changed ? cur.version + 1 : cur.version });
       return done(changed ? "Early COD terms updated (new version for new subscribers)" : "Early COD settings saved", next);

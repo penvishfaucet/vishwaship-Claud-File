@@ -36,7 +36,7 @@ const d = (x: Date | null | undefined) => (x ? x.toLocaleDateString("en-IN", { t
 const dt = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const amt = (p: number | null | undefined) => (p == null ? "—" : formatINR(p));
 const R = { textAlign: "right" as const };
-type SP = { from?: string; to?: string; recharge?: string; q?: string; type?: string; amount?: string; next?: string; stage?: string };
+type SP = { period?: string; from?: string; to?: string; recharge?: string; q?: string; type?: string; amount?: string; next?: string; stage?: string };
 /** Continue links after a recharge: only our own pages. */
 const NEXT: Record<string, string> = { deposit: "/portal/store/managed-ads/", plan: "/portal/plan/" };
 
@@ -183,25 +183,29 @@ async function Charges({ orgId, from, to }: { orgId: string; from: Date; to: Dat
 }
 
 /** Owner 2026-12-02: what is in transit, what is delivered and not paid yet, the next remittance (date + amount), what is paid — each with an Excel of its orders. */
-async function CodTiles({ orgId, stage }: { orgId: string; stage?: string }) {
+async function CodTiles({ orgId, stage, range }: { orgId: string; stage?: string; range: import("@/lib/cod-period").CodRange | null }) {
   const { codSummary, pickLines } = await import("@/server/cod/center");
+  const { codRangeQuery } = await import("@/lib/cod-period");
+  const { CodPeriodBar } = await import("@/components/billing/CodPeriodBar");
+  const rq = codRangeQuery(range);
   const { CodStageList } = await import("@/components/billing/CodStageList");
   const { Download: Dl } = await import("lucide-react");
-  const sm = await codSummary({ orgId });
-  const dl = (which: string) => `/api/portal/cod/export?which=${which}`;
+  const sm = await codSummary({ orgId, range });
+  const dl = (which: string) => `/api/portal/cod/export?which=${which}${rq}`;
   const nextLabel = sm.next ? new Date(`${sm.next.day}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }) : null;
   const steps: Array<{ n: string; key: string; title: string; paise: number; orders: number; note: string; state: string; href: string }> = [
     { n: "1", key: "in_transit", title: "In transit", paise: sm.inTransit.paise, orders: sm.inTransit.orders, note: "on the way — COD not collected yet", state: sm.inTransit.orders ? "ok" : "idle", href: dl("in_transit") },
     { n: "2", key: "awaiting_courier", title: "Delivered", paise: sm.awaitingCourier.paise, orders: sm.awaitingCourier.orders, note: "COD collected — waiting for the courier to pay", state: sm.awaitingCourier.orders ? "ok" : "idle", href: dl("awaiting_courier") },
-    { n: "3", key: "next", title: nextLabel ? `Next remittance · ${nextLabel}` : "Next remittance", paise: sm.next?.netPaise ?? 0, orders: sm.next?.orders ?? 0, note: sm.next ? "courier has paid — coming to your bank (after any deductions)" : "paid every Tuesday & Friday once the courier pays", state: sm.next ? "warn" : "idle", href: dl("next") },
+    { n: "3", key: "next", title: nextLabel ? `Next remittance · ${nextLabel}` : "Next remittance", paise: sm.next?.netPaise ?? 0, orders: sm.next?.orders ?? 0, note: sm.next ? "courier has paid — coming to your bank (after any deductions)" : "paid every Wednesday & Saturday once the courier pays", state: sm.next ? "warn" : "idle", href: dl("next") },
     { n: "4", key: "paid", title: "Paid to your bank", paise: sm.paid.paise, orders: sm.paid.payouts, note: "payouts — a statement is emailed with each", state: sm.paid.payouts ? "ok" : "idle", href: dl("paid") },
   ];
   return (
     <>
+      <CodPeriodBar action="/portal/billing/cod-remittance/" range={range} excel={dl("all")} />
       <ol className="cj cj-4 mb12" aria-label="Your COD, step by step">
         {steps.map((st) => (
           <li key={st.n} className={`cj-step cj-${st.state}${stage === st.key ? " cj-on" : ""}`}>
-            <Link className="cj-link" href={stage === st.key ? "/portal/billing/cod-remittance/" : `/portal/billing/cod-remittance/?stage=${st.key}#cod-list`} aria-label={`${st.title}: see the orders`} aria-current={stage === st.key ? "true" : undefined}>
+            <Link className="cj-link" href={stage === st.key ? `/portal/billing/cod-remittance/?${rq.slice(1)}` : `/portal/billing/cod-remittance/?stage=${st.key}${rq}#cod-list`} aria-label={`${st.title}: see the orders`} aria-current={stage === st.key ? "true" : undefined}>
               <span className="cj-n">{st.n}</span><b className="cj-t">{st.title}</b><span className="cj-v">{formatINR(st.paise)}</span>
               <span className="cj-o">{st.orders} {st.n === "4" ? "payout" : "order"}{st.orders === 1 ? "" : "s"}</span><small className="cj-note">{st.note}</small>
               <span className="cj-view">{stage === st.key ? "Hide orders ▴" : "View orders ▾"}</span>
@@ -210,9 +214,9 @@ async function CodTiles({ orgId, stage }: { orgId: string; stage?: string }) {
           </li>
         ))}
       </ol>
-      <p className="small muted mb12">Total COD still to come: <b>{formatINR(sm.inTransit.paise + sm.delivered.paise)}</b> ({sm.inTransit.orders + sm.delivered.orders} orders) · <Link className="link-navy" href="/portal/billing/cod-remittance/?stage=all#cod-list">View all COD orders</Link> · <a className="link-navy" href={dl("all")}>Excel</a></p>
+      <p className="small muted mb12">Total COD still to come: <b>{formatINR(sm.inTransit.paise + sm.delivered.paise)}</b> ({sm.inTransit.orders + sm.delivered.orders} orders) · <Link className="link-navy" href={`/portal/billing/cod-remittance/?stage=all${rq}#cod-list`}>View all COD orders</Link> · <a className="link-navy" href={dl("all")}>Excel</a></p>
       {stage && ["in_transit", "awaiting_courier", "next", "paid", "all"].includes(stage) && (
-        <CodStageList lines={pickLines(sm.lines, stage, sm.next?.day ?? null)} title={stage === "all" ? "All COD orders" : steps.find((x) => x.key === stage)?.title ?? "COD orders"} excel={dl(stage)} closeHref="/portal/billing/cod-remittance/" orderHref={(l) => `/portal/orders/${l.orderId}/`} />
+        <CodStageList lines={pickLines(sm.lines, stage, sm.next?.day ?? null)} title={stage === "all" ? "All COD orders" : steps.find((x) => x.key === stage)?.title ?? "COD orders"} excel={dl(stage)} closeHref={`/portal/billing/cod-remittance/?${rq.slice(1)}`} orderHref={(l) => `/portal/orders/${l.orderId}/`} />
       )}
     </>
   );
@@ -223,8 +227,9 @@ async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
   const { payoutAccount } = await import("@/server/cod/payouts");
   const { codDashboard } = await import("@/server/cod/dashboard");
   const { CodRemittanceView } = await import("@/components/billing/CodRemittanceView");
-  const ok = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const d = await codDashboard({ orgId, from: ok(sp.from) ? new Date(`${sp.from}T00:00:00+05:30`) : undefined, to: ok(sp.to) ? new Date(`${sp.to}T23:59:59+05:30`) : undefined, q: sp.q });
+  // one period for the tiles, the order lists, the payouts list and the Excel (owner 2026-12-05)
+  const range = (await import("@/lib/cod-period")).codRange(sp.period, sp.from, sp.to);
+  const d = await codDashboard({ orgId, from: range ? new Date(`${range.from}T00:00:00+05:30`) : undefined, to: range ? new Date(`${range.to}T23:59:59+05:30`) : undefined, q: sp.q });
   const bank = await payoutAccount(orgId);
   const db = await getDb();
   const [w] = await db.select({ bal: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
@@ -240,7 +245,7 @@ async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
           <span className="small">Your wallet is <b>−{formatINR(owed)}</b> (for example after a weight-discrepancy charge). It is recovered from your next COD payout (shown as Wallet Used), or you can recharge your wallet.</span>
         </div>
       )}
-      <CodTiles orgId={orgId} stage={sp.stage} />
+      <CodTiles orgId={orgId} stage={sp.stage} range={range} />
       <CodRemittanceView d={d} hideTiles base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders?format=xlsx`} pdf={(id) => `/api/portal/cod/payouts/${id}/orders?format=pdf`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
       {c.rows.length > 0 && (
         <details className="card p0 mt12">

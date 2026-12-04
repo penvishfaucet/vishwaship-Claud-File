@@ -70,7 +70,7 @@ export function CodPayTable({ rows, canPay }: { rows: PayRow[]; canPay: boolean 
     router.refresh();
   }
 
-  if (!rows.length) return <p className="small muted" style={{ padding: 16 }}>Nothing to pay right now. Payouts are created automatically every morning for the COD the couriers have paid (Tuesday and Friday, Early COD on its day).</p>;
+  if (!rows.length) return <p className="small muted" style={{ padding: 16 }}>Nothing to pay right now. Payouts are created automatically every morning for the COD the couriers have paid (Wednesday and Saturday, Early COD on its day).</p>;
   return (
     <div className="cp">
       <div className="cp-steps">

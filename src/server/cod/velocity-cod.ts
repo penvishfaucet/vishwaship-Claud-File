@@ -12,7 +12,7 @@ import { importCodReceipts, type CodRow } from "./receipts";
  * Velocity account in the last 90 days that have no courier receipt yet are asked about; those Velocity reports as
  * remitted (a UTR is present) go through importCodReceipts — the same path as an uploaded courier file (matched by AWB,
  * amount compared with the order's COD, mismatches held for staff). Payouts to clients then follow the usual
- * Tuesday / Friday rule. Safe to repeat: an AWB is recorded once and updated if Velocity sends a new figure.
+ * Wednesday / Saturday rule. Safe to repeat: an AWB is recorded once and updated if Velocity sends a new figure.
  */
 const DAYS = 90;
 const MAX_PER_RUN = 400; // 4 calls: stays under the 5-per-minute limit
