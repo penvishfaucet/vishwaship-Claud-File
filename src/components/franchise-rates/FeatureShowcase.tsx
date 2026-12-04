@@ -8,7 +8,7 @@ import { IntegrationsShowcase } from "./IntegrationsShowcase";
 /* ------------------------------------------------------------------ */
 /* COD confirmation: WhatsApp chat, a cursor taps "Confirm order".     */
 /* ------------------------------------------------------------------ */
-function CodConfirmDemo() {
+export function CodConfirmDemo() {
   return (
     <div className="fr-phone" aria-hidden="true">
       <div className="fr-notch" />
@@ -41,7 +41,7 @@ function CodConfirmDemo() {
 /* ------------------------------------------------------------------ */
 /* NDR AI calling: live call + transcript resolving a failed delivery. */
 /* ------------------------------------------------------------------ */
-function NdrAiDemo() {
+export function NdrAiDemo() {
   return (
     <div className="fr-ndr" aria-hidden="true">
       <div className="fr-phone dark">
@@ -69,7 +69,7 @@ function NdrAiDemo() {
 /* ------------------------------------------------------------------ */
 /* Branded website: your logo, checkout, pixel, analytics, Razorpay.   */
 /* ------------------------------------------------------------------ */
-function BrandSiteDemo() {
+export function BrandSiteDemo() {
   return (
     <div className="fr-site" aria-hidden="true">
       <div className="br-win">

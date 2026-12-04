@@ -1,0 +1,58 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { apiError } from "@/server/http";
+import { MSG, pinView, publicRates } from "@/server/quotes/public-rates";
+import { getRateLink } from "@/server/franchise-rates/links";
+import { clientIp, rateLimit } from "@/server/security/rate-limit";
+import { FOD_RULE_TEXT, fodAllowed } from "@/lib/payment";
+import { DEFAULT_INVOICE_RUPEES, LANDING_MARGIN, defaultBox, modeForKg } from "@/lib/landing-rates";
+
+const pin = z.string().regex(/^[1-9]\d{5}$/, MSG.pinFormat);
+const Input = z.object({
+  origin: pin,
+  dest: pin,
+  weightKg: z.number({ invalid_type_error: "Enter the weight in kg." }).positive("Enter the weight in kg.").max(5000, "Maximum 5,000 kg."),
+  pay: z.enum(["prepaid", "cod", "fod"]).default("prepaid"),
+  codAmount: z.number().min(0).max(5_00_000, "Maximum ₹5,00,000.").optional(),
+}).refine((v) => v.pay !== "cod" || (v.codAmount ?? 0) > 0, { message: "Enter the COD amount to collect.", path: ["codAmount"] })
+  .refine((v) => v.pay !== "fod" || fodAllowed(v.weightKg), { message: `FOD is ${FOD_RULE_TEXT.toLowerCase()}.`, path: ["pay"] });
+
+/**
+ * Check Shipping Rates (Franchise Rate List / Meta ads landing page, owner 2026-12-05): pickup PIN, delivery PIN and
+ * weight → every courier partner's live rate + 10% (Velocity + 15%), GST once. Over 15 kg → B2B rates, else B2C.
+ * Prepaid, COD (with the amount to collect) or FOD (over 15 kg only): the courier's own COD / FOD charges are in the cost
+ * the margin is added to, exactly as at booking. One box; invoice value ₹5,000 or the COD amount if higher. A personal link with its own margin keeps that margin. Nothing is saved.
+ */
+export async function POST(req: Request) {
+  const rl = await rateLimit(`frcheck:${clientIp(req)}`, 20, 60);
+  if (!rl.ok) return apiError(429, "rate_limited", "Too many rate checks. Please wait a minute and try again.", { retryAfter: rl.retryAfter });
+  let body: unknown;
+  try { body = await req.json(); } catch { return apiError(400, "validation_error", "Body must be JSON"); }
+  const p = Input.safeParse(body);
+  if (!p.success) {
+    const fields: Record<string, string> = {};
+    for (const i of p.error.issues) fields[String(i.path[0])] ??= i.message;
+    return apiError(422, "validation_error", "Please check the highlighted fields.", { fields });
+  }
+  const { origin, dest, weightKg, pay } = p.data;
+  const cod = pay === "cod" ? p.data.codAmount ?? 0 : 0;
+  const mode = modeForKg(weightKg);
+  try {
+    const link = await getRateLink(new URL(req.url).searchParams.get("link"));
+    const r = await publicRates(
+      { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages: [defaultBox(weightKg)] },
+      { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, ...(link?.marginBps != null ? { markupBps: link.marginBps } : { adapterMarginBps: LANDING_MARGIN }) },
+    );
+    const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
+    if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
+    const offers = r.offers.map((o) => ({
+      carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode,
+      etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, total: o.total, sellingSubtotal: o.sellingSubtotal, gst: o.gst,
+      lines: o.lines, payer: o.payer,
+    }));
+    return NextResponse.json({ mode, pay, offers, empty: r.empty, pins });
+  } catch (e) {
+    console.error("[franchise-check]", (e as Error).message);
+    return apiError(503, "provider_error", MSG.retry);
+  }
+}

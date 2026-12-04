@@ -106,7 +106,9 @@ export function emptyRouteMessage(statuses: Array<Pick<ServiceStatus, "status" |
  *  - franchise: the Franchise Rate List — markupBps exactly (null = each provider's default margin), no plans,
  *    nothing saved, no demo rates.
  */
-export interface RatesOptions { orgId?: string | null; franchise?: boolean; markupBps?: number | null; includeRestricted?: boolean }
+export interface RatesOptions { orgId?: string | null; franchise?: boolean; markupBps?: number | null; includeRestricted?: boolean;
+  /** Only these shipment types (ads landing page: one, by weight). */ modes?: Array<"B2C" | "B2B">;
+  /** Exact margin per adapter on the courier rate (ads landing page). */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> } }
 
 export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const [o, d] = await Promise.all([lookupPincode(v.originPincode), lookupPincode(v.destinationPincode)]);
@@ -117,11 +119,11 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   if (Object.keys(fieldErrors).length) return { ok: false as const, fieldErrors, pins };
 
   // FOD is B2B only; every other payment mode is checked on both service types.
-  const modes: Array<"B2C" | "B2B"> = v.paymentType === "fod" ? ["B2B"] : ["B2C", "B2B"];
+  const modes: Array<"B2C" | "B2B"> = ro.modes ?? (v.paymentType === "fod" ? ["B2B"] : ["B2C", "B2B"]);
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
   const franchise = !!ro.franchise;
   const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), ro.orgId ?? null,
-    franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted } : { withPlans: true })));
+    franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted, adapterMarginBps: ro.adapterMarginBps } : { withPlans: true })));
 
   const db = await getDb();
   const accounts = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.category, "shipping"));
@@ -159,6 +161,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
     const rows = accounts.filter((a) => adapterOf(a) === e.adapter && a.status !== "archived" && accountServes(a, e.mode));
     const connected = rows.some((a) => !!adapterFor(a));
     const live = rows.some((a) => a.status === "enabled" && canTakeBookings(a));
+    if (!modes.includes(e.mode)) continue;
     const notOffered = v.paymentType === "fod" && e.mode === "B2C";
     services.push({
       key: e.key, name: e.name, mode: e.mode, count: 0,

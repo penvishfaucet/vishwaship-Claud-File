@@ -1,110 +1,135 @@
-import { ArrowRight, Building2, Package, ShoppingBag, Store, Users } from "lucide-react";
-import { FeatureShowcase } from "@/components/franchise-rates/FeatureShowcase";
+import { ArrowRight, BadgeIndianRupee, Clock3, Headset, MessageCircle, Search, Truck, UserPlus } from "lucide-react";
 import { FranchiseRateChart } from "@/components/franchise-rates/FranchiseRateChart";
 import { Reveal } from "@/components/franchise-rates/Reveal";
-import { FranchiseCalculator } from "@/components/franchise-rates/FranchiseCalculator";
+import { LandingCalculator } from "@/components/franchise-rates/LandingCalculator";
+import { LandingFeatures } from "@/components/franchise-rates/LandingFeatures";
+import { WhatsAppLead } from "@/components/franchise-rates/WhatsAppLead";
 import { accountHref } from "@/lib/site-content";
 import { LIVE_ORIGIN, LIVE_ROUTES, getLivePriceList } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { getSiteContent } from "@/server/site/content";
 import { type RateLink, linkMargin } from "@/server/franchise-rates/links";
 import "@/styles/franchise.css";
-import "@/styles/franchise-integrations.css";
 import "@/styles/franchise-live.css";
+import "@/styles/franchise-landing.css";
 
-const AUDIENCE = [
-  { icon: Building2, label: "Franchise partners" },
-  { icon: Package, label: "Bulk orders · minimum monthly volume" },
-  { icon: ShoppingBag, label: "E-commerce sellers" },
-  { icon: Users, label: "D2C brands" },
-  { icon: Store, label: "Shopify sellers" },
+const TRUST = [
+  { icon: Truck, label: "100+ courier partners" },
+  { icon: BadgeIndianRupee, label: "COD paid twice a week" },
+  { icon: Headset, label: "24x7 support · your own WhatsApp group" },
 ];
 
-/** The Franchise Rate List page. With `link`, a personal copy for one firm: its name on the page, and Shipora X rates when that link includes them. */
+const STEPS = [
+  { icon: Search, h: "Check rates", p: "Enter pickup & delivery pincode and weight." },
+  { icon: MessageCircle, h: "WhatsApp our team", p: "Get your account set up in minutes." },
+  { icon: Truck, h: "Start shipping", p: "Doorstep pickup across India, from day one." },
+];
+
+/**
+ * Franchise Rate List = "Check Shipping Rates", the Meta-ads landing page (owner 2026-12-05): a 3-field calculator
+ * (courier rate + 10%, Velocity + 15%; over 15 kg B2B), the feature tour, sign-up, and a WhatsApp button that saves a
+ * CRM lead. With `link`, a personal copy for one firm: its name on the page, its own margin, and its zone price list.
+ */
 export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
-  const [c, s] = await Promise.all([getSiteContent(), getFranchiseRateSettings()]);
-  // a personal link with its own margin gets a price list at that margin; the same margin as the page shares its list
-  const margin = linkMargin(link, s.marginBps);
-  const live = await getLivePriceList(!!link?.shipora, margin == null || margin === s.marginBps ? undefined : margin);
+  const c = await getSiteContent();
   const firm = link?.firm;
   // results are matched to logos by courier code, as on the website Rate Calculator
   const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
-  const auth = await (await import("@/server/site/auth")).siteAuth().catch(() => ({ customer: null }));
-  const wa = `https://wa.me/${c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`;
+  const waNumber = c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
+  const signUp = accountHref(c.links.signUp, "/signup/");
+  const login = accountHref(c.links.customerLogin, "/login/");
+  // a personal link keeps its zone-wise price list (the ads page does not show one)
+  let priceList: React.ReactNode = null;
+  if (link) {
+    const s = await getFranchiseRateSettings();
+    const margin = linkMargin(link, s.marginBps);
+    const live = await getLivePriceList(!!link.shipora, margin == null || margin === s.marginBps ? undefined : margin);
+    priceList = (
+      <section className="w-sec fr-price-sec" id="price-list">
+        <div className="w-wrap">
+          <span className="w-eyebrow">Shipping price list</span>
+          <h2 className="w-h2">Zone-wise shipping rates.</h2>
+          <p style={{ margin: "0 0 18px" }}><a className="w-btn fr-btn-ghost" href={`/api/rate-list/pdf/?link=${encodeURIComponent(link.id)}`} download>Download rate list (PDF)</a></p>
+          <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={margin} />
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <div className="fr">
+    <div className="fr lp">
       <Reveal />
-      <section className="fr-hero">
+      <section className="lp-hero">
         <div className="fr-glow" aria-hidden="true" />
-        <div className="w-wrap fr-hero-in">
-          {firm ? (
-            <>
-              <span className="w-eyebrow fr-up">Prepared exclusively for {firm}</span>
-              <h1 className="fr-h1 fr-up" style={{ ["--i" as string]: 1 }}>Rates estimation<br /><span>designed for {firm}.</span></h1>
-              <p className="fr-lead fr-up" style={{ ["--i" as string]: 2 }}>Your personal rate estimate from Vishwaship. Check the exact shipping price for any route — prepaid or COD — across 20+ courier partners. Built for:</p>
-            </>
-          ) : (
-            <>
-              <span className="w-eyebrow fr-up">Franchise rate list</span>
-              <h1 className="fr-h1 fr-up" style={{ ["--i" as string]: 1 }}>Rate calculator for<br /><span>franchise &amp; bulk shippers.</span></h1>
-              <p className="fr-lead fr-up" style={{ ["--i" as string]: 2 }}>Check your exact shipping price for any route — prepaid or COD — across 20+ courier partners. Built for:</p>
-            </>
-          )}
-          <ul className="fr-aud fr-up" style={{ ["--i" as string]: 3 }}>
-            {/* a customer's personal page never says "franchise" */}
-            {AUDIENCE.filter((a) => !(firm && /franchise/i.test(a.label))).map(({ icon: Icon, label }) => <li key={label}><Icon size={16} /> {label}</li>)}
-          </ul>
-          <nav className="fr-jump fr-up" style={{ ["--i" as string]: 4 }} aria-label="On this page">
-            <a href="#calculator">Rate calculator</a><a href="#features">Features</a><a href="#integrations">Integrations</a><a href="#price-list">Price list</a>
-          </nav>
+        <div className="lp-dots" aria-hidden="true" />
+        <div className="w-wrap lp-hero-in">
+          <div className="lp-copy">
+            <span className="lp-eyebrow fr-up">{firm ? `Prepared exclusively for ${firm}` : "Shipping rates for manufacturers & sellers"}</span>
+            <h1 className="lp-h1 fr-up" style={{ ["--i" as string]: 1 }}>
+              {firm ? <>Your shipping rates,<br /><span>{firm}.</span></> : <>Check shipping rates<br /><span>in 10 seconds.</span></>}
+            </h1>
+            <p className="lp-lead fr-up" style={{ ["--i" as string]: 2 }}>100+ courier partners on one dashboard. Enter pincodes and weight — see every courier’s price instantly.</p>
+            <ul className="lp-trust fr-up" style={{ ["--i" as string]: 3 }}>
+              {TRUST.map(({ icon: Icon, label }) => <li key={label}><Icon size={15} aria-hidden="true" /> {label}</li>)}
+            </ul>
+          </div>
+          <div className="lp-card fr-up" style={{ ["--i" as string]: 2 }} id="calculator">
+            <div className="lp-card-h"><b>Rate calculator</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
+            {c.features.calculator
+              ? <LandingCalculator link={link?.id} logos={logos} signUpHref={signUp} />
+              : <p role="status" style={{ padding: 12 }}>{c.features.unavailableText}</p>}
+          </div>
         </div>
       </section>
 
-      <section className="w-sec fr-calc-sec" id="calculator">
-        <div className="w-wrap">
-          <div className="fr-calc-card" data-reveal>
-            <div className="fr-calc-h">
-              <span className="w-eyebrow">Rate calculator</span>
-              <h2 className="w-h2">{firm ? <>Your rates, {firm}. Before you ship.</> : "Know your partner rate. Before you ship."}</h2>
-              <p className="w-lead">Enter pincodes and box details. Choose <b>COD</b> to see the price including the COD charge.</p>
-            </div>
-            {c.features.calculator
-              ? <FranchiseCalculator link={link?.id} logos={logos} signedIn={!!auth.customer} loginHref={accountHref(c.links.customerLogin, "/login/")} />
-              : <p className="w-card" role="status" style={{ padding: 24 }}>{c.features.unavailableText}</p>}
+      <div className="w-wrap">
+        <div className="lp-signup" data-reveal>
+          <div><b>New to Vishwaship?</b><span>Free account · no monthly fee · ship your first order today.</span></div>
+          <div className="lp-signup-btns">
+            <a className="lp-btn pri" href={signUp}><UserPlus size={17} aria-hidden="true" /> Create free account</a>
+            <a className="lp-btn line" href={login}>Login</a>
           </div>
+        </div>
+      </div>
+
+      <section className="w-sec lp-steps-sec">
+        <div className="w-wrap">
+          <ol className="lp-steps">
+            {STEPS.map(({ icon: Icon, h, p }, i) => (
+              <li key={h} data-reveal style={{ ["--i" as string]: i }}>
+                <span className="lp-step-n">{i + 1}</span>
+                <span className="lp-step-ic"><Icon size={22} aria-hidden="true" /></span>
+                <b>{h}</b><small>{p}</small>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
       <section className="w-sec fr-feat-sec" id="features">
         <div className="w-wrap">
           <span className="w-eyebrow">Everything you get</span>
-          <h2 className="w-h2">More than shipping. A complete growth toolkit.</h2>
-          <FeatureShowcase />
+          <h2 className="w-h2">More than shipping. Built so nothing is hidden.</h2>
+          <LandingFeatures />
         </div>
       </section>
 
       <div className="w-wrap">
-        <div className="vs-cta fr-cta" data-reveal>
+        <div className="vs-cta fr-cta lp-final" data-reveal>
           <div style={{ position: "relative", zIndex: 1 }}>
-            <span className="w-eyebrow">Become a partner</span>
-            <h2>Let’s grow together.</h2>
-            <p>Talk to our partner team about volumes, onboarding and your brand website.</p>
+            <span className="w-eyebrow">Start shipping today</span>
+            <h2>Lower rates. Faster COD. Real support.</h2>
+            <p>Create your free account or talk to our team on WhatsApp — we reply 24x7.</p>
           </div>
-          <div className="row wrap" style={{ gap: 12, position: "relative", zIndex: 1 }}>
-            <a className="w-btn pri" href={wa} target="_blank" rel="noreferrer">WhatsApp us <ArrowRight size={18} /></a>
-            <a className="w-btn ghost fr-btn-ghost" href={accountHref(c.links.signUp, "/signup/")}>Create account</a>
+          <div className="lp-signup-btns" style={{ position: "relative", zIndex: 1 }}>
+            <a className="lp-btn pri" href={signUp}>Create free account <ArrowRight size={17} aria-hidden="true" /></a>
+            <a className="lp-btn ghost" href="#calculator">Check rates again</a>
           </div>
         </div>
       </div>
 
-      <section className="w-sec fr-price-sec" id="price-list">
-        <div className="w-wrap">
-          <span className="w-eyebrow">Shipping price list</span>
-          <h2 className="w-h2">Zone-wise shipping rates.</h2>
-          <p style={{ margin: "0 0 18px" }}><a className="w-btn fr-btn-ghost" href={link ? `/api/rate-list/pdf/?link=${encodeURIComponent(link.id)}` : "/api/franchise-rate-list/pdf/"} download>Download rate list (PDF)</a></p>
-          <FranchiseRateChart live={live} routes={LIVE_ROUTES} origin={LIVE_ORIGIN} card={s.card} marginBps={margin} />
-        </div>
-      </section>
+      {priceList}
+      <WhatsAppLead waNumber={waNumber} />
     </div>
   );
 }
