@@ -238,3 +238,6 @@ html body .wv.v4 .lp .w-h2{font-weight:600;letter-spacing:-.015em}
 .lp .vs-cta h2{font-weight:600;letter-spacing:-.6px}
 .lp .lp-trust li{font-weight:500}
 .lp .lc-f input,.lp .wl-sheet input{font-weight:500}
+
+/* courier partner code on each rate (owner 2026-12-05) */
+.lc-code{align-self:flex-start;margin-top:3px;font-size:10px;font-weight:500;letter-spacing:.04em;color:#8a94a6;background:#f1f4f8;border-radius:5px;padding:1px 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}

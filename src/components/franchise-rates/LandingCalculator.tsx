@@ -7,7 +7,7 @@ type Pay = "prepaid" | "cod" | "fod";
 type Line = { code: string; label: string; sellPreTax: number };
 type Offer = {
   carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null; chargeableWeightGrams: number;
-  total: number; sellingSubtotal: number; gst: number; lines: Line[]; payer: { sender: number; receiver: number };
+  total: number; sellingSubtotal: number; gst: number; lines: Line[]; payer: { sender: number; receiver: number }; partnerCode: string | null;
 };
 type Pin = { city: string; state: string; locality: string | null } | null;
 type Result = { mode: "B2C" | "B2B"; pay: Pay; offers: Offer[]; empty: { message: string } | null; pins: { origin: Pin; dest: Pin } };
@@ -171,7 +171,7 @@ export function LandingCalculator({ link, logos, signUpHref }: { link?: string; 
                   <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}`} style={{ ["--i" as string]: i }}>
                     {i === 0 && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
                     <span className="lc-logo">{logo ? <img src={logo} alt="" loading="lazy" /> : <Package size={20} aria-hidden="true" />}</span>
-                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small></span>
+                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
                     <span className="lc-price"><b>{rupees(o.total)}</b><small>incl. GST</small></span>
                     {fod && <span className="lc-split">Receiver pays {rupees(o.payer.receiver)}{o.payer.sender > 0 ? ` · you pay ${rupees(o.payer.sender)}` : ""}</span>}
                     <button type="button" className="lc-brk-t" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i)}>

@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     const offers = r.offers.map((o) => ({
       carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode,
       etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, total: o.total, sellingSubtotal: o.sellingSubtotal, gst: o.gst,
-      lines: o.lines, payer: o.payer,
+      lines: o.lines, payer: o.payer, partnerCode: o.partnerCode,
     }));
     return NextResponse.json({ mode, pay, offers, empty: r.empty, pins });
   } catch (e) {
