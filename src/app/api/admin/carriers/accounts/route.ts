@@ -35,9 +35,8 @@ const Ops = z.discriminatedUnion("op", [
     typeOfPackage: z.string().trim().max(20).default(""), rovType: z.string().trim().max(30).default(""), gstTreatment: z.enum(["auto", "inclusive", "exclusive"]).default("auto"),
     courierIds: z.string().trim().max(500).default(""), skipManualPickup: bool.default(false), useAppliedWeight: bool.default(false), mpsBookingVerified: bool.default(false), noAutoPickup: bool.default(false),
     courierGroups: z.string().trim().max(1000).default(""), courierSelection: bool.default(false), sellerGstin: z.string().trim().max(15).regex(/^[0-9A-Za-z]*$/, "GSTIN: letters and numbers only").default(""),
-    b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"), b2bCourierGroup: z.string().trim().max(80).default(""),
-    rcPerKg: z.coerce.number().min(0).max(10_000).default(0), rcMinKg: z.coerce.number().min(0).max(1000).default(0), rcDocket: z.coerce.number().min(0).max(100_000).default(0),
-    rcFuelPct: z.coerce.number().min(0).max(100).default(0), rcVolDivisor: z.coerce.number().min(0).max(30_000).default(0), rcEtaDays: z.coerce.number().int().min(0).max(59).default(0),
+    b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"),
+    group_delhivery: z.string().trim().max(80).default(""), group_xpressbees: z.string().trim().max(80).default(""), group_movin: z.string().trim().max(80).default(""),
     webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
   z.object({ op: z.literal("test_auth"), id }),
   z.object({ op: z.literal("test_serviceability"), id, from: pin, to: pin }),
@@ -181,8 +180,8 @@ export async function POST(req: Request) {
         patch.sellerGstin = b.sellerGstin ? b.sellerGstin.toUpperCase() : null;
         if (cfg.service === "B2B") {
           patch.b2bServiceType = b.b2bServiceType;
-          patch.b2bCourierGroup = b.b2bCourierGroup || null;
-          patch.b2bRateCard = b.rcPerKg > 0 ? { perKgPaise: Math.round(b.rcPerKg * 100), minKg: b.rcMinKg || 20, docketPaise: Math.round(b.rcDocket * 100), fuelPct: b.rcFuelPct, volDivisor: b.rcVolDivisor >= 1000 ? b.rcVolDivisor : 4500, etaDays: b.rcEtaDays || undefined } : null;
+          const g = (v: string) => v.replace(/[<>"`]/g, "").trim() || undefined;
+          patch.b2bGroups = { delhivery: g(b.group_delhivery), xpressbees: g(b.group_xpressbees), movin: g(b.group_movin) };
         }
       }
       if (acct.adapter === "shiporax") {

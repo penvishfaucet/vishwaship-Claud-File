@@ -183,19 +183,12 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
             ...(a.adapter === "shypfy" ? [
               { name: "gstTreatment", label: "When Shypfy's rate shows no GST, its rates are", type: "select" as const, value: String(cfg.gstTreatment ?? "exclusive"), options: [["exclusive", "Excluding GST (Vishwaship adds 18%)"], ["inclusive", "Including GST"]] as Array<[string, string]> },
               { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },
-              ...(service === "B2C" ? [
-                { name: "courierGroups", label: "Offer only these courier groups, as Shypfy names them (comma-separated; blank = all)", value: ((cfg.courierGroups as string[] | undefined) ?? []).join(", "), wide: true },
-                { name: "courierSelection", label: "Shypfy has confirmed courier selection (courier_group) for our account — show each courier separately and book the one chosen. Off = one rate at the dearest courier, Shypfy picks the courier.", type: "checkbox" as const, value: cfg.courierSelection === true, wide: true },
-              ] : [
+              { name: "courierGroups", label: service === "B2C" ? "Offer only these courier groups, as Shypfy names them (comma-separated; blank = all)" : "Offer only these B2B couriers: Delhivery, Xpressbees, Movin (comma-separated; blank = all)", value: ((cfg.courierGroups as string[] | undefined) ?? []).join(", "), wide: true },
+              { name: "courierSelection", label: "Shypfy has confirmed courier selection (courier_group) for our account — show each courier separately and book the one chosen. Off = one rate at the dearest courier, Shypfy picks the courier.", type: "checkbox" as const, value: cfg.courierSelection === true, wide: true },
+              ...(service === "B2B" ? [
                 { name: "b2bServiceType", label: "B2B service", type: "select" as const, value: String(cfg.b2bServiceType ?? "SURFACE"), options: [["SURFACE", "Surface"], ["EXPRESS", "Express"]] as Array<[string, string]> },
-                { name: "b2bCourierGroup", label: "B2B courier group (optional; only if Shypfy enabled courier selection)", value: String(cfg.b2bCourierGroup ?? "") },
-                { name: "rcPerKg", label: "B2B rate card: ₹ per kg (blank / 0 = no B2B rates shown)", type: "number" as const, step: "0.01", value: ((cfg.b2bRateCard as { perKgPaise?: number } | null)?.perKgPaise ?? 0) / 100 },
-                { name: "rcMinKg", label: "Minimum chargeable kg", type: "number" as const, value: (cfg.b2bRateCard as { minKg?: number } | null)?.minKg ?? 20 },
-                { name: "rcDocket", label: "Docket charge ₹ per shipment", type: "number" as const, step: "0.01", value: ((cfg.b2bRateCard as { docketPaise?: number } | null)?.docketPaise ?? 0) / 100 },
-                { name: "rcFuelPct", label: "Fuel surcharge % on freight", type: "number" as const, step: "0.01", value: (cfg.b2bRateCard as { fuelPct?: number } | null)?.fuelPct ?? 0 },
-                { name: "rcVolDivisor", label: "Volumetric divisor (L×B×H cm ÷ this = kg×1000)", type: "number" as const, value: (cfg.b2bRateCard as { volDivisor?: number } | null)?.volDivisor ?? 4500 },
-                { name: "rcEtaDays", label: "Delivery days shown (optional)", type: "number" as const, value: (cfg.b2bRateCard as { etaDays?: number } | null)?.etaDays ?? 0 },
-              ]),
+                ...(["delhivery", "xpressbees", "movin"] as const).map((k) => ({ name: `group_${k}`, label: `Shypfy courier_group name for ${k === "delhivery" ? "Delhivery" : k === "xpressbees" ? "Xpressbees" : "Movin"} (used only with courier selection)`, value: String((cfg.b2bGroups as Record<string, string> | undefined)?.[k] ?? ""), placeholder: k === "delhivery" ? "Delhivery B2B" : k === "xpressbees" ? "Xpressbees B2B" : "Movin" })),
+              ] : []),
             ] : []),
             ...(a.adapter === "shipmozo" ? [
               { name: "typeOfPackage", label: "type_of_package", value: String(cfg.typeOfPackage ?? (service === "B2B" ? "MPS" : "SPS")) },

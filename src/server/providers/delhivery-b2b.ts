@@ -481,3 +481,10 @@ export async function delhiveryB2bRaw(ctx: ProviderContext, req: import("./types
   out["/freight/estimate"] = est.ok ? JSON.stringify(est.value.json) : `error: ${est.error.message}`;
   return out;
 }
+
+/** Is this delivery PIN an ODA (remote area) for Delhivery B2B? null = Delhivery did not say. Used by other B2B rate cards. */
+export async function delhiveryB2bOda(ctx: ProviderContext, pin: string, grams: number): Promise<Result<boolean | null>> {
+  const r = await call(ctx, `/pincode-service/${pin}?weight=${Math.max(1, Math.round(grams))}`, { timeoutMs: 6_000 });
+  if (!r.ok) return r;
+  return { ok: true, value: odaFlag(r.value.json) };
+}

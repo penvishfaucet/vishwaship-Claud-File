@@ -1,6 +1,9 @@
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
+import { COURIERS, type Zone, priceB2bDocket, zoneCandidates } from "./shypfy-b2b-card";
+import { lookupPincode } from "@/server/pincode";
+import { odaStatus } from "./oda-check";
 import {
   type BookRequest, type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result,
   type ShippingAdapter, type TrackingEvent, chargeableWeight, unsupported,
@@ -20,7 +23,7 @@ import {
  *            Shypfy confirms courier_group is honoured for the account — then every group is shown and booked by name.
  *   B2B      POST /data/v2/b2b/shipment (prepaid only; boxes in cm, input_weight g; courier_group honoured only when
  *            courier selection is enabled for the account) → { tracking_id, wbn, wbns[], vendor }. No B2B rate API is
- *            documented: B2B rates come from the contract rate card saved on the account (Service settings).
+ *            documented: B2B rates come from the courier-wise contract card (shypfy-b2b-card.ts).
  *   Label    B2C POST /api/v1/package/label { ids } → PDF · B2B POST /data/v2/b2b/shipment/label { ids } → PDF
  *   Cancel   DELETE /api/v1/package/cancel?tracking_id=
  *   Track    GET /api/v1/track/{tracking_id} (open API) → { _id, track{ status, ctime, desc, location, ndrStatus, details[] }, edd }
@@ -231,26 +234,47 @@ async function quoteB2c(ctx: ProviderContext, req: QuoteRequest): Promise<Result
   return { ok: true, value: [quote(dearest, one ? brand(dearest.group) : { code: "sf-auto", name: "Best available courier" }, one ? dearest.group : "Courier chosen at booking", "shypfy:auto", slowest > 0 ? slowest : undefined)] };
 }
 
-/** B2B contract rate card saved on the account (Service settings), all money in paise. */
-export type ShypfyB2bCard = { perKgPaise?: number; minKg?: number; docketPaise?: number; fuelPct?: number; volDivisor?: number; etaDays?: number };
+/** Courier names Admin allows (blank = all): matched against the courier key, name or Shypfy group label. */
+const allowsCourier = (ctx: ProviderContext, c: { key: string; name: string; group: string }) => {
+  const allow = allowedGroups(ctx);
+  return !allow.size || [c.key, c.name, c.group, groupLabel(ctx, c)].some((x) => allow.has(x.toLowerCase()));
+};
+/** Shypfy's courier_group label for a card courier (Service settings; default from the card). */
+const groupLabel = (ctx: ProviderContext, c: { key: string; group: string }) => {
+  const own = (ctx.config.b2bGroups as Record<string, string> | undefined)?.[c.key];
+  return typeof own === "string" && own.trim() ? own.trim() : c.group;
+};
 
-export function quoteB2bFromCard(card: ShypfyB2bCard, req: QuoteRequest): Result<ProviderQuote[]> {
-  if (!card.perKgPaise || card.perKgPaise <= 0) return { ok: false, error: { category: "unsupported", message: "Courier partner B2B rate card is not saved yet", retryable: false } };
-  const divisor = card.volDivisor && card.volDivisor >= 1000 ? card.volDivisor : 4500;
-  const w = chargeableWeight(req.packages, { divisor, roundToGrams: 1000, minGrams: Math.max(1, card.minKg ?? 20) * 1000 });
-  const kg = w.chargeableGrams / 1000;
-  const freight = Math.round(kg * card.perKgPaise);
-  const components: ProviderQuoteComponent[] = [{ code: "freight", label: "Base freight", amount: freight }];
-  if (card.fuelPct && card.fuelPct > 0) components.push({ code: "fuel", label: "Fuel surcharge", amount: Math.round((freight * card.fuelPct) / 100) });
-  if (card.docketPaise && card.docketPaise > 0) components.push({ code: "docket", label: "Docket charge", amount: card.docketPaise });
-  return {
-    ok: true,
-    value: [{
-      provider: "shypfy", carrierCode: "sf-b2b", carrierName: "B2B Surface (courier chosen at booking)", serviceName: "B2B Surface", mode: "B2B",
-      etaDays: card.etaDays && card.etaDays > 0 && card.etaDays < 60 ? Math.round(card.etaDays) : undefined,
-      components, taxInclusive: false, taxRateBps: 1800, chargeableWeightGrams: w.chargeableGrams, providerQuoteRef: "shypfy_b2b:rate_card",
-    }],
-  };
+/** PIN → zones, via India Post (district + state). */
+async function pinZones(pin: string): Promise<{ zones: Zone[]; delhi: boolean } | { error: string; retry: boolean }> {
+  const r = await lookupPincode(pin);
+  if (r.status === "not_found") return { error: `PIN ${pin} was not found`, retry: false };
+  if (r.status === "error") return { error: r.message, retry: true };
+  const zones = zoneCandidates(r.state, r.partial ? "" : r.city);
+  return { zones, delhi: /delhi/i.test(r.state) };
+}
+
+/**
+ * B2B rates from the courier-wise contract card (shypfy-b2b-card.ts): Delhivery, Xpressbees and Movin, zone to zone,
+ * with each courier's FSC, docket, FOV, green tax, handling and ODA. Default: one rate at the dearest courier (Shypfy
+ * allocates); with courier selection on, each courier separately, booked by its courier_group label.
+ */
+export async function quoteB2bCard(ctx: ProviderContext, req: QuoteRequest): Promise<Result<ProviderQuote[]>> {
+  const grams = req.packages.reduce((t, p) => t + p.actualWeightGrams * p.count, 0);
+  const [o, d, oda] = await Promise.all([pinZones(req.originPincode), pinZones(req.destinationPincode), odaStatus(req.destinationPincode, grams).catch(() => null)]);
+  if ("error" in o) return fail(o.retry ? "upstream" : "validation", `Pickup PIN: ${o.error}`, o.retry);
+  if ("error" in d) return fail(d.retry ? "upstream" : "validation", `Delivery PIN: ${d.error}`, d.retry);
+  if (!o.zones.length || !d.zones.length) return fail("not_serviceable", `Courier partner B2B does not serve ${!o.zones.length ? req.originPincode : req.destinationPincode}`);
+  const lane = { from: o.zones, to: d.zones, destDelhi: d.delhi, oda };
+  const priced = COURIERS.filter((c) => allowsCourier(ctx, c)).map((c) => priceB2bDocket(c, lane, req.packages, req.declaredValue ?? 0)).filter((p): p is NonNullable<typeof p> => !!p);
+  if (!priced.length) return fail("not_serviceable", "No courier partner B2B courier takes this shipment (box or docket weight limit)");
+  const toQuote = (p: (typeof priced)[number], carrierCode: string, carrierName: string, serviceName: string, ref: string): ProviderQuote => ({
+    provider: "shypfy", carrierCode, carrierName, serviceName, mode: "B2B", components: p.components, taxInclusive: false, taxRateBps: 1800,
+    chargeableWeightGrams: p.chargeableGrams, providerQuoteRef: ref,
+  });
+  if (ctx.config.courierSelection === true) return { ok: true, value: priced.map((p) => toQuote(p, p.courier.carrierCode, p.courier.name, `${p.courier.name} B2B Surface`, `shypfy_b2b:${p.courier.key}`)) };
+  const dearest = priced.reduce((a, b) => (b.prePaise > a.prePaise ? b : a));
+  return { ok: true, value: [priced.length === 1 ? toQuote(dearest, dearest.courier.carrierCode, dearest.courier.name, `${dearest.courier.name} B2B Surface`, `shypfy_b2b:${dearest.courier.key}`) : toQuote(dearest, "sf-b2b", "B2B Surface (courier chosen at booking)", "B2B Surface", "shypfy_b2b:auto")] };
 }
 
 /** The tracking reply → status, events and ETA. Times are epoch ms. */
@@ -336,7 +360,9 @@ export function shypfyB2bBody(ctx: ProviderContext, req: BookRequest) {
   const boxes = req.packages.reduce((t, p) => t + p.count, 0);
   const grams = req.packages.reduce((t, p) => t + p.actualWeightGrams * p.count, 0);
   const value = rupees(req.declaredValue);
-  const group = clean(String(ctx.config.b2bCourierGroup ?? ""), 80);
+  const key = (req.quote.providerQuoteRef ?? "").startsWith("shypfy_b2b:") ? (req.quote.providerQuoteRef ?? "").slice(11) : "";
+  const courier = COURIERS.find((c) => c.key === key);
+  const group = ctx.config.courierSelection === true && courier ? clean(groupLabel(ctx, courier), 80) : "";
   return {
     payment_type: "Prepaid", service_type: ctx.config.b2bServiceType === "EXPRESS" ? "EXPRESS" : "SURFACE", ...(group ? { courier_group: group } : {}),
     total_price: value, total_tax: 0,
@@ -379,7 +405,7 @@ export const shypfyAdapter: ShippingAdapter = {
     if (req.mode !== modeOf(ctx)) return { ok: true, value: [] };
     if (req.mode === "B2C") return quoteB2c(ctx, req);
     if (req.paymentType !== "prepaid" || req.direction === "reverse") return { ok: true, value: [] }; // B2B API: Prepaid forward only
-    return quoteB2bFromCard((ctx.config.b2bRateCard ?? {}) as ShypfyB2bCard, req);
+    return quoteB2bCard(ctx, req);
   },
 
   async registerWarehouse(ctx, w) {
@@ -482,7 +508,7 @@ export const shypfyAdapter: ShippingAdapter = {
 
 /** Raw serviceability reply for Admin → Rate check (the token travels only in the header). */
 export async function shypfyRaw(ctx: ProviderContext, req: QuoteRequest) {
-  if (req.mode === "B2B") return { rates: `B2B rates come from the saved rate card: ${JSON.stringify(ctx.config.b2bRateCard ?? {})}` };
+  if (req.mode === "B2B") return { rates: "B2B rates come from the courier-wise contract card (Delhivery / Xpressbees / Movin) — no Shypfy call" };
   const r = await call(ctx, "POST", "/data/v3/serviceability", shypfyRateBody(req));
   return { rates: (r.ok ? JSON.stringify(r.value.json) : `ERROR: ${r.error.message}`).slice(0, 6000) };
 }

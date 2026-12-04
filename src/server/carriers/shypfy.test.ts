@@ -21,7 +21,17 @@ vi.mock("@/server/security/safe-fetch", () => ({
   },
 }));
 
+const PINS: Record<string, { state: string; city: string; partial?: boolean }> = {
+  "122001": { state: "Haryana", city: "Gurgaon" }, "411001": { state: "Maharashtra", city: "Pune" }, "400601": { state: "Maharashtra", city: "Thane" },
+  "110001": { state: "Delhi", city: "Central Delhi" }, "400001": { state: "Maharashtra", city: "Mumbai" }, "744101": { state: "Andaman and Nicobar Islands", city: "South Andaman" },
+  "781001": { state: "Assam", city: "Kamrup Metropolitan" }, "422001": { state: "Maharashtra", city: "", partial: true },
+};
+vi.mock("@/server/pincode", () => ({ lookupPincode: async (pin: string) => (PINS[pin] ? { status: "found", source: "india_post", ...PINS[pin] } : { status: "not_found" }) }));
+const ODA: Record<string, boolean | null> = { "411001": false, "110001": false, "400601": false, "422001": true };
+vi.mock("@/server/providers/oda-check", () => ({ odaStatus: async (pin: string) => (pin in ODA ? ODA[pin] : null) }));
+
 const S = await import("@/server/providers/shypfy");
+const CARD = await import("@/server/providers/shypfy-b2b-card");
 const { hideProviders } = await import("@/server/customer-safe");
 const { CARRIER_SPECS, partnerCodeFor } = await import("@/server/carriers/specs");
 const { paymentConfig, modeAllowed } = await import("@/server/payment-modes");
@@ -69,7 +79,7 @@ const BREQ = {
   packages: [{ count: 1, lengthMm: 200, breadthMm: 150, heightMm: 100, actualWeightGrams: 500 }], products: [{ name: "Shoes", sku: "SH-1", qty: 1, unitPrice: 49900 }],
 };
 const B2B_BREQ = {
-  ...BREQ, vishwashipOrderId: "ord_s2", mode: "B2B" as const, paymentType: "prepaid" as const, codAmount: 0, declaredValue: 3_000_000, quote: { carrierCode: "sf-b2b", serviceName: "B2B Surface", providerQuoteRef: "shypfy_b2b:rate_card" },
+  ...BREQ, vishwashipOrderId: "ord_s2", mode: "B2B" as const, paymentType: "prepaid" as const, codAmount: 0, declaredValue: 3_000_000, quote: { carrierCode: "delhivery", serviceName: "Delhivery B2B Surface", providerQuoteRef: "shypfy_b2b:delhivery" },
   packages: [{ count: 3, lengthMm: 400, breadthMm: 300, heightMm: 300, actualWeightGrams: 8000 }], products: [{ name: "Cosmetics", qty: 30, unitPrice: 100_000 }],
 };
 
@@ -157,19 +167,65 @@ describe("Shypfy B2C rates", () => {
   });
 });
 
-describe("Shypfy B2B rates (contract rate card)", () => {
-  const B2B_Q = { ...QREQ, mode: "B2B" as const, paymentType: "prepaid" as const, codAmount: 0, packages: [{ count: 3, lengthMm: 400, breadthMm: 300, heightMm: 300, actualWeightGrams: 8000 }] };
-  it("no rate card saved = no B2B rate (never a guess)", async () => {
-    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B" });
-    expect(await sf.quote(ctx, B2B_Q)).toMatchObject({ ok: false, error: { category: "unsupported" } });
+describe("Shypfy B2B rates (courier-wise contract card)", () => {
+  const B2B_Q = { ...QREQ, originPincode: "122001", destinationPincode: "411001", mode: "B2B" as const, paymentType: "prepaid" as const, codAmount: 0, declaredValue: 3_000_000,
+    packages: [{ count: 3, lengthMm: 400, breadthMm: 300, heightMm: 300, actualWeightGrams: 8000 }] };
+  const total = (q: { components: Array<{ amount: number }> }) => q.components.reduce((t, c) => t + c.amount, 0);
+  it("zones from India Post state + district; edge districts and unknown districts give both zones; islands none", () => {
+    expect(CARD.zoneCandidates("Haryana", "Gurgaon")).toEqual(["N1"]);
+    expect(CARD.zoneCandidates("Uttar Pradesh", "Gautam Buddha Nagar")).toEqual(["N1"]);
+    expect(CARD.zoneCandidates("Uttar Pradesh", "Lucknow")).toEqual(["N2"]);
+    expect(CARD.zoneCandidates("Maharashtra", "Thane")).toEqual(["W1", "W2"]);
+    expect(CARD.zoneCandidates("Maharashtra", "")).toEqual(["W1", "W2"]);
+    expect(CARD.zoneCandidates("Karnataka", "Bengaluru Urban")).toEqual(["S1"]);
+    expect(CARD.zoneCandidates("Jammu and Kashmir", "Anantnag")).toEqual(["NE2"]);
+    expect(CARD.zoneCandidates("Assam", "Kamrup Metropolitan")).toEqual(["NE1"]);
+    expect(CARD.zoneCandidates("Andaman and Nicobar Islands", "South Andaman")).toEqual([]);
   });
-  it("per kg × chargeable kg (min kg, volumetric), fuel % and docket; Prepaid only", async () => {
-    const { ctx, hits } = fakeCtx(() => ({ json: {} }), { service: "B2B", b2bRateCard: { perKgPaise: 1200, minKg: 20, docketPaise: 15000, fuelPct: 10, volDivisor: 4500, etaDays: 6 } });
+  it("the card's figures: spot checks against the sheet", () => {
+    expect(CARD.ratePerKg("delhivery", "N1", "W1")).toBe(11.6);
+    expect(CARD.ratePerKg("xpressbees", "NE2", "N4")).toBe(30.46);
+    expect(CARD.ratePerKg("movin", "N1", "S3")).toBe(21.29); // Movin's sheet lists zones in another order
+    expect(CARD.ratePerKg("movin", "C1", "N1")).toBe(9.22);
+  });
+  it("Gurgaon → Pune, 3 × 8 kg, ₹30,000: each courier's charges exactly as the card says", async () => {
+    const { ctx, hits } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierSelection: true });
     const r = await sf.quote(ctx, B2B_Q);
-    // 3 boxes: 24 kg actual; volumetric 40×30×30/4500 = 8 kg each → 24 kg → 24 kg chargeable
-    expect(r.ok && r.value[0]).toMatchObject({ provider: "shypfy", mode: "B2B", chargeableWeightGrams: 24000, etaDays: 6, components: [{ code: "freight", amount: 28800 }, { code: "fuel", amount: 2880 }, { code: "docket", amount: 15000 }] });
-    expect(await sf.quote(ctx, { ...B2B_Q, paymentType: "cod", codAmount: 1000 })).toEqual({ ok: true, value: [] });
     expect(hits).toHaveLength(0); // no Shypfy call for B2B rates
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const by = Object.fromEntries(r.value.map((q) => [q.providerQuoteRef, q]));
+    // Delhivery: 24 kg × ₹11.6 = 278.40, FSC 15% 41.76, docket 65, FOV 0.3% = 90, green tax 75
+    expect(by["shypfy_b2b:delhivery"].components.map((c: { code: string; amount: number }) => [c.code, c.amount])).toEqual([["freight", 27840], ["fuel", 4176], ["docket", 6500], ["fov", 9000], ["other", 7500]]);
+    // Xpressbees: 24 kg × ₹7.89 = 189.36 → minimum ₹300, FSC 45, docket 75, FOV min 150
+    expect(total(by["shypfy_b2b:xpressbees"])).toBe(30000 + 4500 + 7500 + 15000);
+    // Movin: 24 kg × ₹9.79 = 234.96 → minimum ₹250, FSC 37.50, docket 75, FOV min 150, ₹50 × 3 boxes
+    expect(total(by["shypfy_b2b:movin"])).toBe(25000 + 3750 + 7500 + 15000 + 15000);
+    expect(by["shypfy_b2b:delhivery"]).toMatchObject({ carrierCode: "delhivery", carrierName: "Delhivery", mode: "B2B", taxInclusive: false, chargeableWeightGrams: 24000 });
+  });
+  it("default (Shypfy allocates): one rate at the dearest courier", async () => {
+    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B" });
+    const r = await sf.quote(ctx, B2B_Q);
+    expect(r.ok && r.value.map((q) => [q.carrierCode, q.providerQuoteRef, total(q)])).toEqual([["sf-b2b", "shypfy_b2b:auto", 66250]]);
+  });
+  it("an edge district is priced at the dearer zone; ODA added when remote or unknown; Delhi green tax for Xpressbees", async () => {
+    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierSelection: true, courierGroups: ["xpressbees"] });
+    const thane = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "400601" });
+    expect(thane.ok && thane.value[0].components[0].label).toContain("₹8.46"); // W2 (8.46) over W1 (7.89)
+    const nashik = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "422001" }); // ODA PIN
+    expect(nashik.ok && nashik.value[0].components.find((c) => c.code === "oda")?.amount).toBe(75000);
+    const guwahati = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "781001" }); // ODA unknown → charged
+    expect(guwahati.ok && guwahati.value[0].components.find((c) => c.code === "oda")?.label).toMatch(/unavailable/);
+    const delhi = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "110001" });
+    expect(delhi.ok && delhi.value[0].components.find((c) => c.label === "Green tax")?.amount).toBe(7500);
+  });
+  it("no rate for islands, unknown PINs, non-prepaid, Xpressbees boxes over 100 kg", async () => {
+    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierSelection: true });
+    expect(await sf.quote(ctx, { ...B2B_Q, destinationPincode: "744101" })).toMatchObject({ ok: false, error: { category: "not_serviceable" } });
+    expect(await sf.quote(ctx, { ...B2B_Q, destinationPincode: "999999" })).toMatchObject({ ok: false });
+    expect(await sf.quote(ctx, { ...B2B_Q, paymentType: "cod", codAmount: 1000 })).toEqual({ ok: true, value: [] });
+    const heavy = await sf.quote(ctx, { ...B2B_Q, packages: [{ count: 1, lengthMm: 800, breadthMm: 600, heightMm: 600, actualWeightGrams: 120_000 }] });
+    expect(heavy.ok && heavy.value.map((q) => q.carrierCode)).toEqual(["delhivery", "movin"]);
   });
 });
 
@@ -206,7 +262,7 @@ describe("Shypfy booking", () => {
     expect(hits).toHaveLength(0);
   });
   it("B2B: POST b2b/shipment (CUSTOM consignee, boxes = orders, invoice = order value, grams) → tracking id, LR and box waybills", async () => {
-    const { ctx, hits } = fakeCtx(() => ({ json: { status: true, tracking_id: "500999B3408005", wbn: "4400123456", wbns: ["4400123456", "4400123457", "4400123458"], vendor: "Delhivery B2B" } }), { service: "B2B", b2bCourierGroup: "Delhivery B2B" });
+    const { ctx, hits } = fakeCtx(() => ({ json: { status: true, tracking_id: "500999B3408005", wbn: "4400123456", wbns: ["4400123456", "4400123457", "4400123458"], vendor: "Delhivery B2B" } }), { service: "B2B", courierSelection: true });
     const r = await sf.book(ctx, { ...B2B_BREQ, ewayBill: "123456789012" });
     const c = hits.find((h) => h.path === "/data/v2/b2b/shipment")!;
     expect(c.body).toMatchObject({ payment_type: "Prepaid", service_type: "SURFACE", courier_group: "Delhivery B2B", total_price: 30000, total_tax: 0, pickup_location: { name: "VS-W1001" },
@@ -296,7 +352,7 @@ describe("Shypfy rates reach customers with the margin and partner code (PGlite)
       { id: "pa_sf_b2c", adapter: "shypfy", category: "shipping", label: "Shypfy B2C", mode: "live", status: "enabled", capabilities: verified,
         secretsEnc: encryptJson({ live: { clientId: "CL1", username: "api@x.test", password: "pw-test-1" } }), configPublic: { service: "B2C", payments: { prepaid: true, cod: true } } },
       { id: "pa_sf_b2b", adapter: "shypfy", category: "shipping", label: "Shypfy B2B", mode: "live", status: "enabled", capabilities: verified,
-        secretsEnc: encryptJson({ live: { clientId: "CL1", username: "api@x.test", password: "pw-test-1" } }), configPublic: { service: "B2B", payments: { prepaid: true, cod: false }, b2bRateCard: { perKgPaise: 1000, minKg: 20 } } },
+        secretsEnc: encryptJson({ live: { clientId: "CL1", username: "api@x.test", password: "pw-test-1" } }), configPublic: { service: "B2B", payments: { prepaid: true, cod: false } } },
     ]);
     script = (url) => {
       if (url.includes("/auth/token/")) return { json: { access_token: "TOK", token_type: "Bearer", expires_in: 86400 } };
@@ -313,12 +369,13 @@ describe("Shypfy rates reach customers with the margin and partner code (PGlite)
     expect(o[0].total).toBe(10384); // + 18% GST
     expect(`${o[0].carrierName} ${o[0].serviceName} ${o[0].partnerCode}`).not.toMatch(/shyp/i);
   });
-  it("B2B: rate-card rate + margin, partner code VISF002B2B", async () => {
+  it("B2B: courier-wise card rate (dearest courier) + margin, partner code VISF002B2B", async () => {
     const r = await getQuotes({ ...QREQ, mode: "B2B", paymentType: "prepaid", codAmount: 0, packages: [{ count: 2, lengthMm: 300, breadthMm: 300, heightMm: 300, actualWeightGrams: 5000 }] }, ORG, { persist: false });
     const o = r.offers.filter((x) => x.provider === "shypfy");
     expect(o).toHaveLength(1);
-    expect(o[0]).toMatchObject({ partnerCode: "VISF002B2B", mode: "B2B", chargeableWeightGrams: 20000 });
-    expect(o[0].sellingSubtotal).toBe(22000); // 20 kg min × ₹10 = ₹200, × 1.10
+    // Mumbai → Delhi, 2 × 5 kg: Xpressbees is dearest (₹300 min freight + FSC 45 + docket 75 + FOV 150 + Delhi green tax 75 = ₹645)
+    expect(o[0]).toMatchObject({ partnerCode: "VISF002B2B", mode: "B2B", carrierCode: "sf-b2b", chargeableWeightGrams: 20000 });
+    expect(o[0].sellingSubtotal).toBe(70950); // ₹645 × 1.10
   });
   it("switched off (or no keys) = no Shypfy rates", async () => {
     await db.update(schema.providerAccounts).set({ status: "disabled" }).where(eq(schema.providerAccounts.id, "pa_sf_b2c"));

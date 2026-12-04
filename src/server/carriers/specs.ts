@@ -153,7 +153,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     docs: "Shypfy API Docs v3.8.2 + Shypfy B2B API Docs v1.0.0 (OpenAPI files from the owner, 2026-12-04): auth token, v3 serviceability with rates, package create / cancel / label, B2B shipment + label, track, NDR v2, address v2, manifest v2, webhooks v2.",
     missing: {
       general: "No sandbox: every call runs on the live Shypfy account and bookings spend its balance. B2B must be switched on for the account by the Shypfy account manager.",
-      quote: "B2C: live rates from /data/v3/serviceability (GST shown separately). Shypfy picks the courier itself at booking, so one rate is shown at the dearest courier group it could pick — unless Shypfy confirms courier selection (courier_group) for your account and it is switched on below. B2B: no rate API — enter the contract rate card below; no B2B rates are shown until then.",
+      quote: "B2C: live rates from /data/v3/serviceability (GST shown separately). Shypfy picks the courier itself at booking, so one rate is shown at the dearest courier group it could pick — unless Shypfy confirms courier selection (courier_group) for your account and it is switched on below. B2B: no rate API — rates come from the courier-wise contract card in code (Delhivery, Xpressbees, Movin; zone to zone, FSC, docket, FOV, green tax, handling, ODA). ODA is read from the Delhivery B2B account's pincode check and charged whenever it cannot be confirmed.",
       book: "Built from the API documents: B2C package/create (one package, COD up to ₹49,999), B2B shipment (Prepaid only, E-Way Bill needed from ₹50,000). The first live booking of each verifies the reply, label and pickup.",
       pickup: "No pickup API: Shypfy schedules the pickup when the shipment is created.",
       cancel: "B2C cancel by tracking id. The B2B document has no cancel API — the same cancel is tried; if it fails, cancel in the Shypfy panel.",
@@ -161,7 +161,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: {
       B2C: "Single-package parcels. Courier groups come from the rates reply; restrict them below if needed.",
-      B2B: "Multi-box cargo, Prepaid only. Rates come from the contract rate card saved below.",
+      B2B: "Multi-box cargo, Prepaid only. Rates from the courier-wise contract card (Delhivery / Xpressbees / Movin). With courier selection off, one rate at the dearest courier.",
     },
   },
   ekart: {
