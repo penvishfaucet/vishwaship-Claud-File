@@ -5,7 +5,7 @@ import { PLAN_KEYS, PLAN_LABEL, type PlanKey } from "@/lib/plans";
 
 /** Rate Calculator at any plan's prices, so a customer can compare Bronze / Silver / Gold. Booking always uses their own plan. */
 export function PlanRateCompare({ current, origin }: { current: string; origin?: string }) {
-  const [plan, setPlan] = useState<PlanKey>(PLAN_KEYS.includes(current as PlanKey) ? (current as PlanKey) : "gold");
+  const [plan, setPlan] = useState<PlanKey>(PLAN_KEYS.includes(current as PlanKey) ? (current as PlanKey) : "platinum");
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="pills" role="tablist" aria-label="Plan prices">

@@ -12,8 +12,9 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
-import { planBook, planPricing, setOrgPlanMode, setPlanActivated } from "@/server/plans";
-import { PLAN_KEYS, PLAN_LABEL, isPlanKey } from "@/lib/plans";
+import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivated, setStaffPlan } from "@/server/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, isPlanKey } from "@/lib/plans";
+import { PlanBadge } from "@/components/PlanBadge";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
@@ -60,13 +61,22 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.key, mode, null, new Date(), planP) };
   });
 
-  /** Bronze / Silver / Gold per shipment, or the old Standard prices (one price, no plan choice). */
+  /** Bronze / Silver / Gold / Platinum per shipment, or the old Standard prices (one price, no plan choice). */
   async function savePlanMode(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
     const mode = String(fd.get("mode")) === "standard" ? "standard" as const : "plans" as const;
     await setOrgPlanMode(id, mode, st.userId);
-    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(mode === "plans" ? "Customer is on Bronze / Silver / Gold plans." : "Customer is on Standard prices.")}`);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(mode === "plans" ? "Customer is on Bronze / Silver / Gold / Platinum plans." : "Customer is on Standard prices.")}`);
+  }
+  /** Owner 2026-12-04: set the account's plan — open without the recharge, shown as the customer's badge. */
+  async function setPlan(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const plan = String(fd.get("plan"));
+    if (!isPlanKey(plan)) redirect(`/admin/customers/${id}/?tab=pricing`);
+    await setStaffPlan(id, plan, st.userId);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(plan === "bronze" ? "Plan set to Bronze (no plan set by Admin)." : `${PLAN_LABEL[plan]} plan activated for this customer.`)}#plan`);
   }
   async function activatePlan(fd: FormData) {
     "use server";
@@ -204,12 +214,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const [rc] = await db.select({ n: count(), credited: sql<number>`coalesce(sum(case when ${schema.recharges.status} = 'credited' then ${schema.recharges.amountPaise} else 0 end), 0)::bigint` }).from(schema.recharges).where(eq(schema.recharges.orgId, id));
   const avail = wallet ? wallet.postedPaise - wallet.reservedPaise : 0;
   const shipLink = (extra: Record<string, string> = {}) => `/admin/shipments/?${new URLSearchParams({ customer: id, ...ALL_TIME, ...extra })}`;
+  const badge = await accountPlanBadge(id);
   const addr = (org.address ?? {}) as { line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
   return (
     <>
       <div className="page-h cu-head">
         <div><Link className="small link-navy" href="/admin/customers/">← Customers</Link><h1>{org.businessName}</h1>
-          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><span className="tiny muted mono">{org.id}</span><span className={`chip ${org.status === "active" ? "c-active" : "c-cancelled"}`}>{org.status === "active" ? "Active" : "Suspended"}</span><span className={`chip ${KYC_CHIP[org.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[org.kycStatus] ?? org.kycStatus}</span>{ob.step !== "active" && <span className="chip c-pending">Onboarding: {STEP_TEXT[ob.step].title}</span>}{shiporaOn && <span className="chip c-active">Shipora X rates on</span>}{isOwn && <span className="chip c-draft" title="Left out of the Admin dashboard and Profit & Loss totals">Own account · not in P&amp;L</span>}</div>
+          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><span className="tiny muted mono">{org.id}</span><span className={`chip ${org.status === "active" ? "c-active" : "c-cancelled"}`}>{org.status === "active" ? "Active" : "Suspended"}</span><span className={`chip ${KYC_CHIP[org.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[org.kycStatus] ?? org.kycStatus}</span>{ob.step !== "active" && <span className="chip c-pending">Onboarding: {STEP_TEXT[ob.step].title}</span>}{badge && <Link href={`/admin/customers/${id}/?tab=pricing#plan`} title="Customer's plan — change it in Pricing"><PlanBadge plan={badge} size="sm" /></Link>}{shiporaOn && <span className="chip c-active">Shipora X rates on</span>}{isOwn && <span className="chip c-draft" title="Left out of the Admin dashboard and Profit & Loss totals">Own account · not in P&amp;L</span>}</div>
         </div>
         <div className="actions">
           {can(s.role, "customers.write") && <form action={setStatus}><input type="hidden" name="status" value={org.status === "active" ? "suspended" : "active"} /><button className="btn btn-sm btn-outline">{org.status === "active" ? "Suspend" : "Activate"}</button></form>}
@@ -254,21 +265,33 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           <section className="card mb16" style={{ padding: 18 }} id="plan">
             <div className="row between wrap" style={{ gap: 12, alignItems: "start" }}>
               <div style={{ maxWidth: 680 }}>
-                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plans: {pb.mode === "standard" ? <span className="plan-badge plan-standard">Standard</span> : "Bronze / Silver / Gold per shipment"}</h2>
+                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Plan: {pb.mode === "standard" ? <span className="plan-badge plan-standard">Standard</span> : pb.offered ? <PlanBadge plan={pb.defaultPlan} /> : "one price"}</h2>
                 <p className="small muted" style={{ margin: "6px 0 0" }}>
                   {pb.mode === "standard" ? "Standard: one price from the provider defaults in Admin → Pricing, no plan choice (accounts approved before plans started)."
-                    : pb.offered ? "The customer sees all three prices in the Rate Calculator; bookings use the best active plan (or the plan picked on the website calculator, if open)."
+                    : pb.offered ? "The customer sees all four prices (Bronze, Silver, Gold, Platinum) in the Rate Calculator and at booking, and picks one per shipment. The badge on their profile shows their best active plan."
                       : pb.personal ? "This client has their own % below, so they get one price — no plan choice." : "The Flat plan is on, so this client gets one price — no plan choice."}
                   {" "}Automatic bookings (bulk / API) use the best active plan: <b>{PLAN_LABEL[pb.defaultPlan]}</b>.
                 </p>
               </div>
               {can(s.role, "pricing.write") && (
-                <form action={savePlanMode}><input type="hidden" name="mode" value={pb.mode === "plans" ? "standard" : "plans"} /><button className="btn btn-sm btn-outline">{pb.mode === "plans" ? "Move to Standard prices" : "Put on Bronze / Silver / Gold"}</button></form>
+                <form action={savePlanMode}><input type="hidden" name="mode" value={pb.mode === "plans" ? "standard" : "plans"} /><button className="btn btn-sm btn-outline">{pb.mode === "plans" ? "Move to Standard prices" : "Put on the plans"}</button></form>
               )}
             </div>
+            {can(s.role, "pricing.write") && (
+              <div className="mt12">
+                <div className="small b mb8">Set this customer&apos;s plan</div>
+                <div className="plan-set" role="group" aria-label="Set plan">
+                  {PLAN_KEYS.map((k) => {
+                    const cur = (pb.staffPlan ?? "bronze") === k;
+                    return <form key={k} action={setPlan}><input type="hidden" name="plan" value={k} /><button aria-pressed={cur} disabled={cur} title={cur ? `Set: ${PLAN_LABEL[k]}` : `Set ${PLAN_LABEL[k]} plan`}><PlanBadge plan={k} suffix={false} /></button></form>;
+                  })}
+                </div>
+                <p className="tiny muted" style={{ margin: "6px 0 0" }}>The plan you set is open without the recharge and shows as the customer&apos;s badge. Bronze = no plan set by you. A plan the customer activated with a ₹{(pb.plans.platinum.rule.minRechargePaise / 100).toLocaleString("en-IN")}+ recharge stays active.{!pb.offered && pb.mode === "plans" && " This customer gets one price (own % or Flat plan below), so the plan applies only after that is removed."}</p>
+              </div>
+            )}
             <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th>Plan</th><th>Shipments booked</th><th>Condition</th><th>Status</th>{can(s.role, "pricing.write") && <th></th>}</tr></thead>
               <tbody>
-                {(["gold", "silver", "bronze"] as const).map((k) => {
+                {PLANS_BEST_FIRST.map((k) => {
                   const p = pb.plans[k];
                   const free = p.rule.minRechargePaise <= 0;
                   return (

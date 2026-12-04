@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from "react";
 import { type ModuleState, type NavLink, flatNav, visibleNav } from "./nav";
 import { type AvatarData, EditableAvatar } from "./ProfileAvatar";
 import { ThemePicker } from "./ThemePicker";
+import { PlanBadge } from "@/components/PlanBadge";
+import type { PlanKey } from "@/lib/plans";
 
 /**
  * Mobile "More": profile card, account summary, appearance, then every portal destination grouped by what people do.
@@ -60,7 +62,7 @@ const SECTIONS = (supportPhone: string): Section[] => [
 export type AccountSummary = { walletPaise: number | null; status: { label: string; tone: "ok" | "warn" | "bad"; href: string } | null };
 
 export function MoreMenu(p: {
-  user: { name: string; email: string | null; mobile: string | null; role: string; orgName: string }; avatar: AvatarData; summary: AccountSummary;
+  user: { name: string; email: string | null; mobile: string | null; role: string; orgName: string; plan?: PlanKey | null }; avatar: AvatarData; summary: AccountSummary;
   modules: ModuleState; labels: Record<string, string>; supportPhone: string; logout: () => Promise<void>;
 }) {
   const nav = useMemo(() => flatNav(visibleNav(p.modules, p.labels)) as Array<NavLink & { locked?: boolean }>, [p.modules, p.labels]);
@@ -90,6 +92,7 @@ export function MoreMenu(p: {
           {p.user.email && <span className="small">{p.user.email}</span>}
           {p.user.mobile && <span className="small muted">{p.user.mobile}</span>}
           <span className="tiny muted">{p.user.role} · {p.user.orgName}</span>
+          {p.user.plan && <Link href="/portal/plan/" aria-label={`My Plan: ${p.user.plan}`} style={{ marginTop: 4 }}><PlanBadge plan={p.user.plan} size="sm" /></Link>}
         </div>
       </section>
 

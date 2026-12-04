@@ -15,7 +15,7 @@ type Offer = {
   quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null;
   chargeableWeightGrams: number; lines: Line[]; sellingSubtotal: number; gst: number; total: number; isDemo: boolean;
   paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string };
-  /** the same service on Bronze / Silver / Gold (owner 2026-12-03); the price shown is Bronze */
+  /** the same service on Bronze / Silver / Gold / Platinum (owner 2026-12-03/04); the price shown is Bronze */
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
@@ -367,7 +367,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · lowest price first</span>
             </header>
-            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
+            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
               {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
                 const logo = logos[o.carrierCode];

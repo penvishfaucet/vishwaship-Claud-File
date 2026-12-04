@@ -702,7 +702,7 @@ html.dark .uav-emoji{background:#22365e}
 
 /* Customer plans (Bronze / Silver / Gold) */
 .plan-badge{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:12px;vertical-align:middle}
-.plan-bronze{background:#f6e3d3;color:#8a4b1c}.plan-silver{background:#e9ecf2;color:#46506a}.plan-gold{background:#fff1bf;color:#7a5c00}.plan-standard{background:var(--blue-soft);color:var(--blue)}
+.plan-bronze{background:#f6e3d3;color:#8a4b1c}.plan-silver{background:#e9ecf2;color:#46506a}.plan-gold{background:#fff1bf;color:#7a5c00}.plan-platinum{background:#e4e8f7;color:#2a3566}.plan-standard{background:var(--blue-soft);color:var(--blue)}
 .plan-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .plan-card{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--card)}
 .plan-card.on{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange-soft)}
@@ -714,3 +714,33 @@ html.dark .uav-emoji{background:#22365e}
 .plan-dash-t{display:flex;flex-direction:column;gap:4px;min-width:0}
 .plan-dash-a{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:560px){.plan-dash-a{width:100%}.plan-dash-a .btn{flex:1;justify-content:center}}
+
+/* Plan badge (owner 2026-12-04): Bronze · Silver · Gold · Platinum with a medal — profile, menu, dashboard, My Plan, Admin */
+.pb{position:relative;display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 12px 3px 4px;font-weight:800;letter-spacing:.02em;line-height:1.2;white-space:nowrap;vertical-align:middle;overflow:hidden;isolation:isolate;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -1px 0 rgba(0,0,0,.08),0 1px 2px rgba(16,24,40,.12)}
+.pb::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 45%,transparent 60%);transform:translateX(-100%);animation:pb-shine 5s ease-in-out infinite}
+@keyframes pb-shine{0%,70%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.pb::after{animation:none;display:none}}
+.pb-ico{width:20px;height:20px;flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
+.pb-rib{fill:#d64545}
+.pb-s{font-weight:600;opacity:.75}
+.pb-sm{font-size:11px;padding:2px 9px 2px 3px;gap:4px}.pb-sm .pb-ico{width:16px;height:16px}
+.pb-md{font-size:13px}
+.pb-lg{font-size:17px;padding:6px 18px 6px 7px;gap:9px}.pb-lg .pb-ico{width:34px;height:34px}
+.pb-bronze{background:linear-gradient(135deg,#fbe3cf 0%,#e9b48a 55%,#c98451 100%);color:#5b2e0e}.pb-bronze .pb-ico{color:#9c5a2b}.pb-bronze .pb-rib{fill:#b5562e}
+.pb-silver{background:linear-gradient(135deg,#fdfdfe 0%,#dfe3ea 50%,#b3bcc8 100%);color:#2f3a4d}.pb-silver .pb-ico{color:#7a8596}.pb-silver .pb-rib{fill:#4b6cb7}
+.pb-gold{background:linear-gradient(135deg,#fff6cf 0%,#f7d55c 50%,#dba514 100%);color:#4d3800}.pb-gold .pb-ico{color:#b8860b}.pb-gold .pb-rib{fill:#d64545}
+.pb-platinum{background:linear-gradient(135deg,#3a4466 0%,#1d2540 55%,#0f1530 100%);color:#f2f5ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 0 1px #8d9ccc,0 2px 6px rgba(29,37,64,.35)}
+.pb-platinum .pb-ico{color:#a9b6e6}.pb-platinum .pb-rib{fill:#7c8fd6}.pb-platinum .pb-s{opacity:.8}
+.pb-platinum::after{background:linear-gradient(110deg,transparent 30%,rgba(200,212,255,.35) 45%,transparent 60%)}
+/* "Your plan" hero (profile, My Plan) */
+.plan-hero{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 16px}
+.plan-hero-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.plan-hero-t .tiny{text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+/* Admin: set the account's plan */
+.plan-set{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.plan-set form{margin:0}
+.plan-set button{appearance:none;border:0;background:none;padding:2px;border-radius:999px;cursor:pointer;opacity:.55;transition:opacity .15s,transform .15s}
+.plan-set button:hover{opacity:1;transform:translateY(-1px)}
+.plan-set button[aria-pressed="true"]{opacity:1;outline:2px solid var(--orange);outline-offset:2px}
+.plan-set button:disabled{cursor:default}

@@ -32,7 +32,7 @@ describe("Admin → Customers → Pricing: a client's margin per provider", () =
     expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", O)).toMatchObject({ bps: 800 });
     expect(await Q.effectiveMarkup("delhivery_b2b", "B2B", O)).toMatchObject({ bps: 900 });
     expect(await Q.effectiveMarkup("shiprocket", "B2C", O)).toMatchObject({ bps: 0, source: "customer_override" }); // a saved 0% counts
-    expect(await Q.effectiveMarkup("shiporax", "B2C", O)).toMatchObject({ bps: 5000, source: "plan" }); // blank = the plan (Bronze: Gold 30% + 20)
+    expect(await Q.effectiveMarkup("shiporax", "B2C", O)).toMatchObject({ bps: 5000, source: "plan" }); // blank = the plan (Bronze: Platinum 30% + 20)
   });
   it("saving again changes only what changed; blank clears back to the default", async () => {
     const changed = await R.saveClientMargins(O, [{ key: "shipmozo", bps: 1200 }, { key: "velocity", bps: null }, { key: "delhivery_b2c", bps: 850 }], "usr_owner");

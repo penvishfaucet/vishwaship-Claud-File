@@ -17,24 +17,26 @@ import { PLAN_KEYS, PLAN_LABEL } from "@/lib/plans";
 
 const PLAN_ROWS = [...CLIENT_MARGIN_PROVIDERS, { key: GLOBAL_MARKUP_KEY, label: "All other providers" }];
 
-/** Customer plans: Gold % per provider, the Silver and Bronze steps, and each plan's trial shipments and minimum recharge. */
+/** Customer plans: Platinum % per provider, the Gold / Silver / Bronze steps, and each plan's trial shipments and minimum recharge. */
 async function savePlans(fd: FormData) {
   "use server";
   const s = await requireStaff("pricing.write");
   const cur = (await plansConfig()).value;
   const pct = (name: string) => { const raw = String(fd.get(name) ?? "").trim(); const n = Number(raw); return raw !== "" && n >= 0 && n <= 500 ? Math.round(n * 100) : null; };
   const whole = (name: string, max: number) => { const n = Number(String(fd.get(name) ?? "").trim()); return Number.isInteger(n) && n >= 0 && n <= max ? n : null; };
-  const gold: Record<string, number> = {};
-  for (const p of PLAN_ROWS) { const v = pct(`g-${p.key}`); if (v == null) redirect("/admin/pricing/?err=range#plans"); gold[p.key] = v; }
-  const silverAddBps = pct("silverAdd"), bronzeAddBps = pct("bronzeAdd");
-  if (silverAddBps == null || bronzeAddBps == null) redirect("/admin/pricing/?err=range#plans");
+  const platinum: Record<string, number> = {};
+  for (const p of PLAN_ROWS) { const v = pct(`g-${p.key}`); if (v == null) redirect("/admin/pricing/?err=range#plans"); platinum[p.key] = v; }
+  const goldAddBps = pct("goldAdd"), silverAddBps = pct("silverAdd"), bronzeAddBps = pct("bronzeAdd");
+  if (goldAddBps == null || silverAddBps == null || bronzeAddBps == null) redirect("/admin/pricing/?err=range#plans");
+  // Gold sits between Platinum and Silver (owner 2026-12-04)
+  if (goldAddBps > silverAddBps) redirect("/admin/pricing/?err=gold#plans");
   const rules = { ...cur.rules };
   for (const k of PLAN_KEYS) {
     const trial = whole(`t-${k}`, 10_000), min = whole(`r-${k}`, 10_00_000);
     if (trial == null || min == null) redirect("/admin/pricing/?err=range#plans");
     rules[k] = { trialShipments: trial, minRechargePaise: min * 100 };
   }
-  const next: PlansConfig = { ...cur, gold, silverAddBps, bronzeAddBps, rules };
+  const next: PlansConfig = { ...cur, platinum, goldAddBps, silverAddBps, bronzeAddBps, rules };
   await savePlansConfig(next, s.userId);
   revalidatePath("/admin/pricing/");
   redirect("/admin/pricing/?saved=plans#plans");
@@ -114,24 +116,26 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   }).sort((a, b) => Number(!!b.ov) - Number(!!a.ov));
   return (
     <>
-      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> → <b>customer's plan</b> (Bronze / Silver / Gold) → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
+      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> → <b>customer's plan</b> (Bronze / Silver / Gold / Platinum) → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
       <section className="card mb16" style={{ padding: 18 }} id="plans">
-        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold</h2>
-        <p className="small muted">Every courier is offered at three prices — <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — in the website and portal Rate Calculators (not on the booking screen). A booking uses one price: the plan picked on the website calculator if that plan is open to the account, otherwise the account's best active plan (else Bronze). Silver = Gold + the Silver step on every provider; Bronze = Silver + the Bronze step. Each plan allows its trial shipments (counted per plan); after that every wallet recharge on the account must be at least the minimum, and one such recharge activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. Every account is on the plans; <b>Standard</b> = an account you moved to one price (Customers → customer → Pricing): the provider defaults below.</p>
-        <p className="small">Customers now: on Bronze / Silver / Gold {onPlans} · Standard {onStandard}</p>
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold · Platinum</h2>
+        <p className="small muted">Every courier is offered at four prices — <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — in the website and portal Rate Calculators and at booking; the customer picks one per shipment. Platinum = the % below; Gold = Platinum + the Gold step; Silver = Platinum + the Silver step; Bronze = Silver + the Bronze step. You can set any customer's plan in Customers → customer → Pricing; it shows as a badge on their profile. Each plan allows its trial shipments (counted per plan); after that every wallet recharge on the account must be at least the minimum, and one such recharge activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. Every account is on the plans; <b>Standard</b> = an account you moved to one price (Customers → customer → Pricing): the provider defaults below.</p>
+        <p className="small">Customers now: on the plans {onPlans} · Standard {onStandard}</p>
         {sp.saved === "plans" && <p className="small t-credit" role="status">Plans saved. New quotes and rate charts use them now; booked shipments keep their price.</p>}
         <form action={savePlans} className="col" style={{ gap: 12 }}>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Gold (%)</th><th>Silver</th><th>Bronze</th></tr></thead>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Platinum (%)</th><th>Gold</th><th>Silver</th><th>Bronze</th></tr></thead>
             <tbody>{PLAN_ROWS.map((p) => (
               <tr key={p.key}>
                 <td className="small b"><label htmlFor={`g-${p.key}`}>{p.label}</label></td>
-                <td><input id={`g-${p.key}`} name={`g-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 110 }} defaultValue={(plans.gold[p.key] ?? plans.gold[GLOBAL_MARKUP_KEY] ?? 0) / 100} disabled={!canWrite} required /></td>
+                <td><input id={`g-${p.key}`} name={`g-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 110 }} defaultValue={(plans.platinum[p.key] ?? plans.platinum[GLOBAL_MARKUP_KEY] ?? 0) / 100} disabled={!canWrite} required /></td>
+                <td className="small">{pm.gold[p.key] / 100}%</td>
                 <td className="small">{pm.silver[p.key] / 100}%</td>
                 <td className="small">{pm.bronze[p.key] / 100}%</td>
               </tr>
             ))}</tbody></table></div>
           <div className="row wrap" style={{ gap: 12, alignItems: "end" }}>
-            <div className="field"><label htmlFor="silverAdd">Silver = Gold + (% points)</label><input id="silverAdd" name="silverAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.silverAddBps / 100} disabled={!canWrite} required /></div>
+            <div className="field"><label htmlFor="goldAdd">Gold = Platinum + (% points)</label><input id="goldAdd" name="goldAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.goldAddBps / 100} disabled={!canWrite} required /></div>
+            <div className="field"><label htmlFor="silverAdd">Silver = Platinum + (% points)</label><input id="silverAdd" name="silverAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.silverAddBps / 100} disabled={!canWrite} required /></div>
             <div className="field"><label htmlFor="bronzeAdd">Bronze = Silver + (% points)</label><input id="bronzeAdd" name="bronzeAdd" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 120 }} defaultValue={plans.bronzeAddBps / 100} disabled={!canWrite} required /></div>
           </div>
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Plan</th><th>Trial shipments</th><th>Minimum single recharge to activate (₹, 0 = no condition)</th></tr></thead>
@@ -156,7 +160,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
         <p className="tiny muted mt8">Example: provider rate ₹1,000 → ₹{(1000 * (1 + nk.bps / 10000)).toLocaleString("en-IN", { minimumFractionDigits: 2 })} before GST for an account without approved KYC.</p>
       </section>
       {sp.saved && <p className="note small" role="status">Saved. New quotes use it immediately; booked shipments keep the price they were confirmed at.</p>}
-      {sp.err && <p className="small err" role="alert">{sp.err === "range" ? "Enter a percentage between 0 and 500." : "Unknown provider."}</p>}
+      {sp.err && <p className="small err" role="alert">{sp.err === "range" ? "Enter a percentage between 0 and 500." : sp.err === "gold" ? "The Gold step must not be more than the Silver step (Gold sits between Silver and Platinum)." : "Unknown provider."}</p>}
       <div className="split" style={{ gap: 16, alignItems: "start" }}>
         <section className="card" style={{ padding: 18 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>3 · Global default</h2>

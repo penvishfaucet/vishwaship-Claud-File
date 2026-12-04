@@ -3,10 +3,10 @@ import type { PlanBook } from "@/server/plans";
 
 const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
-/** One line: each conditional plan's countdown (Gold / Silver) or "active", with recharge links. Bronze has no condition. */
+/** One line: each conditional plan's countdown (Platinum / Gold / Silver) or "active", with recharge links. Bronze has no condition. */
 export function PlanCountdown({ book, recharge = true }: { book: PlanBook; recharge?: boolean }) {
   if (!book.offered) return null;
-  const parts = (["gold", "silver"] as const).map((k) => {
+  const parts = (["platinum", "gold", "silver"] as const).map((k) => {
     const st = book.plans[k];
     if (st.rule.minRechargePaise <= 0) return null;
     return (

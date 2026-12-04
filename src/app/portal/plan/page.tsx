@@ -6,11 +6,12 @@ import { getDb, schema } from "@/server/db/client";
 import { planBook } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL } from "@/lib/plans";
 import { PlanRateCompare } from "@/components/portal/PlanRateCompare";
+import { PlanBadge } from "@/components/PlanBadge";
 
 const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 const rechargeHref = (paise: number) => `/portal/billing/passbook/?recharge=1${paise > 0 ? `&amount=${Math.ceil(paise / 100)}` : ""}&next=plan`;
 
-/** My Plan: the three plans, their conditions and this account's countdown on each. The plan is chosen per shipment. */
+/** My Plan: the account's plan badge, the four plans, their conditions and this account's countdown on each. The plan is chosen per shipment. */
 export default async function MyPlanPage() {
   const ctx = await portalContext();
   const book = await planBook(ctx.org.id);
@@ -19,7 +20,8 @@ export default async function MyPlanPage() {
   const blurb: Record<string, string> = {
     bronze: "Ship right away — no condition.",
     silver: "Lower prices for regular shippers.",
-    gold: "Our best prices on every courier.",
+    gold: "Even lower prices for growing businesses.",
+    platinum: "Our best prices on every courier.",
   };
 
   if (!book.offered) {
@@ -38,10 +40,19 @@ export default async function MyPlanPage() {
       <div className="page-h">
         <div>
           <h1>My Plan</h1>
-          <p className="small muted" style={{ margin: "4px 0 0" }}>Every courier has a Bronze, Silver and Gold price. Compare them in the Rate Calculator. When you book, your account's price is used: your best active plan, otherwise Bronze.</p>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>Every courier has a Bronze, Silver, Gold and Platinum price. Compare them in the Rate Calculator and pick one each time you book.</p>
         </div>
         <div className="actions"><Link className="btn btn-orange" href="/portal/billing/passbook/?recharge=1">Recharge wallet</Link></div>
       </div>
+
+      <section className="card mb16 plan-hero" aria-label="Your plan">
+        <PlanBadge plan={book.defaultPlan} size="lg" />
+        <div className="plan-hero-t">
+          <span className="tiny muted">Your account</span>
+          <b>{book.defaultPlan === "bronze" ? "You are on Bronze — no condition, ship any time." : `${PLAN_LABEL[book.defaultPlan]} plan is active on your account.`}</b>
+          <span className="small muted">{book.defaultPlan === "platinum" ? "You get our lowest prices on every courier." : "Activate a higher plan below for lower prices."}</span>
+        </div>
+      </section>
 
       <div className="plan-cards mb16">
         {[...PLAN_KEYS].reverse().map((k) => {
@@ -50,10 +61,10 @@ export default async function MyPlanPage() {
           const free = r.minRechargePaise <= 0;
           return (
             <section key={k} id={k} className={`plan-card${st.activated && !free ? " on" : ""}`} aria-label={`${PLAN_LABEL[k]} plan`}>
-              <h3><span className={`plan-badge plan-${k}`}>{PLAN_LABEL[k]}</span>{st.activated && !free && <span className="tiny t-credit" style={{ marginLeft: 8 }}>Active</span>}</h3>
+              <h3><PlanBadge plan={k} suffix={false} />{st.activated && !free && <span className="tiny t-credit" style={{ marginLeft: 8 }}>Active</span>}</h3>
               <p className="small muted" style={{ margin: 0 }}>{blurb[k]}</p>
               <ul>
-                <li>{k === "bronze" ? "Standard prices" : k === "silver" ? "Lower prices than Bronze" : "Lowest prices"}</li>
+                <li>{k === "bronze" ? "Standard prices" : k === "silver" ? "Lower prices than Bronze" : k === "gold" ? "Lower prices than Silver" : "Lowest prices"}</li>
                 {free ? <li>No condition — recharge any amount (minimum ₹500) and ship</li> : <>
                   <li>First <b>{r.trialShipments}</b> {PLAN_LABEL[k]} shipments: recharge any amount (minimum ₹500) and ship</li>
                   <li>After that: every wallet recharge must be <b>{inr(r.minRechargePaise)}</b> or more</li>

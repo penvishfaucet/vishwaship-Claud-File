@@ -17,7 +17,7 @@ export function planCondition(info: PlanInfoView[PlanKey]): { text: string; bloc
 }
 
 /**
- * One courier's Bronze, Silver and Gold prices in one compact strip (owner 2026-12-04), each with its condition or
+ * One courier's Bronze, Silver, Gold and Platinum prices in one compact strip (owner 2026-12-04), each with its condition or
  * this account's countdown and the saving against Bronze. With onSelect the customer picks the plan for the shipment;
  * a plan whose trial is used can't be picked until the recharge.
  */
@@ -29,7 +29,7 @@ export function PlanPriceChart({ plans, info, selected, onSelect, name }: {
   const price = (v: Priced) => (v.payer && v.payer.receiver > 0 ? v.payer.receiver : v.total);
   const bronze = plans.bronze ? price(plans.bronze) : null;
   return (
-    <div className="ppc" role={onSelect ? "radiogroup" : "group"} aria-label={`${name ?? "Price"}: Bronze, Silver and Gold`}>
+    <div className="ppc" style={{ ["--n" as string]: keys.length }} role={onSelect ? "radiogroup" : "group"} aria-label={`${name ?? "Price"}: ${keys.map((k) => info?.[k].label ?? k).join(", ")}`}>
       {keys.map((k) => {
         const v = plans[k]!;
         const cond = info ? planCondition(info[k]) : null;

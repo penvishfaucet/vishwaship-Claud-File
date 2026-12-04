@@ -20,6 +20,7 @@ import { BUCKETS, type BucketKey, bucketCounts, dashRange, isBucket } from "@/se
 import { portalContext } from "@/server/portal/context";
 import { planBook } from "@/server/plans";
 import { PlanCountdown } from "@/components/portal/PlanCountdown";
+import { PlanBadge } from "@/components/PlanBadge";
 import { OfferStrip } from "@/components/site/OfferStrip";
 import { FreeTrialBanner } from "@/components/portal/FreeTrialBanner";
 import { PartnerCard } from "@/components/portal/PartnerCard";
@@ -59,14 +60,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = (b: BucketKey) => `/portal/orders/?bucket=${b}&${rq}`;
   const counts = await bucketCounts(ctx.org.id, r, [...new Set<BucketKey>([...CARDS.map((c) => c.key), ...DONUT.map((d) => d.key), ...PIPE])]);
   const announcement = await t("portal.dashboard.announcement");
-  // Plans (owner 2026-12-03): every shipment can go on Bronze / Silver / Gold — the customer sees each plan's countdown
+  // Plans (owner 2026-12-03/04): every shipment can go on Bronze / Silver / Gold / Platinum — the customer sees each plan's countdown
   const pb = await planBook(ctx.org.id).catch(() => null);
-  // Dashboard (owner 2026-12-04): a clear way in to check the Bronze / Silver / Gold rates
+  // Dashboard (owner 2026-12-04): the account's plan badge and a clear way in to check the plan rates
   const planNote = pb?.offered ? (
     <section className="card mb12 plan-dash" aria-label="Plan rates">
       <div className="plan-dash-t">
+        <span className="row wrap" style={{ gap: 8, alignItems: "center" }}><span className="tiny muted">Your plan</span><PlanBadge plan={pb.defaultPlan} /></span>
         <b>Check your plan rates</b>
-        <span className="small muted">Every courier at <span className="plan-badge plan-bronze">Bronze</span> <span className="plan-badge plan-silver">Silver</span> <span className="plan-badge plan-gold">Gold</span> prices</span>
+        <span className="small muted">Every courier at <span className="plan-badge plan-bronze">Bronze</span> <span className="plan-badge plan-silver">Silver</span> <span className="plan-badge plan-gold">Gold</span> <span className="plan-badge plan-platinum">Platinum</span> prices</span>
         <span className="tiny muted"><PlanCountdown book={pb} recharge={false} /></span>
       </div>
       <div className="plan-dash-a">

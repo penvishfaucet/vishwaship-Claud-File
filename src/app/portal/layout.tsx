@@ -19,6 +19,7 @@ import { weightCounts } from "@/server/weight/courier-dispute";
 import { pendingAcceptanceCount } from "@/server/store/ops";
 import { lowStockCount } from "@/server/store/inventory";
 import { readAvatar } from "@/server/portal/avatar";
+import { accountPlanBadge } from "@/server/plans";
 import { storeForOrg } from "@/server/store/service";
 import { GrowthRunBar } from "@/components/site/Growth";
 import { redirect } from "next/navigation";
@@ -64,7 +65,7 @@ export default async function PortalLayout({ children }: { children: React.React
   const support = { label: await t("portal.support.phone_label"), phone: await t("portal.support.phone"), hours: await t("portal.support.hours") };
   return (
     <PortalShell
-      user={{ name: ctx.session.name, orgName: ctx.org.businessName, kycStatus: ctx.org.kycStatus, email: ctx.session.email, avatar: await readAvatar(ctx.session.userId), profileStep: ob.step }}
+      user={{ name: ctx.session.name, orgName: ctx.org.businessName, kycStatus: ctx.org.kycStatus, email: ctx.session.email, avatar: await readAvatar(ctx.session.userId), profileStep: ob.step, plan: await accountPlanBadge(ctx.org.id) }}
       walletPaise={ctx.walletAvailable}
       credits={ctx.credits}
       tickets={tickets}

@@ -14,9 +14,11 @@ import { BrandLogo, SidebarBrand } from "@/components/BrandLogo";
 import { rememberBrowser } from "@/components/site/nav";
 import { type AvatarData, AvatarEditor, UserAvatar } from "./ProfileAvatar";
 import { ThemePicker } from "./ThemePicker";
+import { PlanBadge } from "@/components/PlanBadge";
+import type { PlanKey } from "@/lib/plans";
 
 interface Props {
-  user: { name: string; orgName: string; kycStatus: string; email?: string | null; avatar: AvatarData; profileStep: string };
+  user: { name: string; orgName: string; kycStatus: string; email?: string | null; avatar: AvatarData; profileStep: string; plan?: PlanKey | null };
   walletPaise: number;
   credits: number;
   unreadAlerts: Array<{ id: string; title: string; href: string | null; createdAt: string }>;
@@ -244,7 +246,7 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
               <div className="dropdown acct-dd" role="menu">
                 <div className="acct-h">
                   <UserAvatar name={user.name} avatar={user.avatar} size={48} />
-                  <div style={{ minWidth: 0 }}><div className="b small" style={{ overflowWrap: "anywhere" }}>{user.name}</div><div className="tiny muted">Account owner · {user.orgName}</div>{user.email && <div className="tiny muted" style={{ overflowWrap: "anywhere" }}>{user.email}</div>}</div>
+                  <div style={{ minWidth: 0 }}><div className="b small" style={{ overflowWrap: "anywhere" }}>{user.name}</div><div className="tiny muted">Account owner · {user.orgName}</div>{user.email && <div className="tiny muted" style={{ overflowWrap: "anywhere" }}>{user.email}</div>}{user.plan && <Link href="/portal/plan/" onClick={() => setMenu(null)} style={{ display: "inline-block", marginTop: 6 }} aria-label="My Plan"><PlanBadge plan={user.plan} size="sm" /></Link>}</div>
                 </div>
                 <div className="acct-sum">
                   <Link href="/portal/billing/passbook/"><span className="tiny muted">Wallet balance</span><b>{formatINR(walletPaise)}</b></Link>

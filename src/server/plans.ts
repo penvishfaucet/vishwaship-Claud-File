@@ -4,25 +4,28 @@ import { getDb, schema } from "@/server/db/client";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { audit } from "@/server/audit";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, hasClientMarkup, type MarkupRow } from "@/server/pricing/engine";
-import { PLAN_KEYS, PLAN_LABEL, type PlanInfoView, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, type PlanInfoView, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
 
 export { PLAN_KEYS, PLAN_LABEL, type PlanKey };
 
 /**
- * Customer plans (owner 2026-12-03). Every rate is offered at three prices — Bronze, Silver, Gold — on the website
- * calculator, the portal calculator and at booking; the customer picks the plan per shipment.
- *   Gold   = the owner's per-provider margins;   first 10 Gold shipments on any recharge (min ₹500), then ₹5,000.
- *   Silver = Gold + 10 points on every provider; first 30 Silver shipments, then one recharge ≥ ₹5,000.
- *   Bronze = Silver + 10 points;                 no condition (recharge any amount and ship).
+ * Customer plans (owner 2026-12-03; four plans since 2026-12-04). Every rate is offered at four prices — Bronze,
+ * Silver, Gold, Platinum — on the website calculator, the portal calculator and at booking; the customer picks per shipment.
+ *   Platinum = the owner's per-provider margins (the old "Gold"); first 10 shipments on any recharge (min ₹500), then ₹5,000.
+ *   Gold     = Platinum + 5 points on every provider (between Silver and Platinum); first 20, then ₹5,000.
+ *   Silver   = Platinum + 10 points; first 30, then ₹5,000.
+ *   Bronze   = Silver + 10 points; no condition (recharge any amount and ship).
  * Each booking records its plan (quotes.priced.plan) and counts toward that plan's trial. Once a plan's trial is used,
  * every wallet recharge on the account must be at least that plan's minimum (owner 2026-12-03, accountMinRecharge).
- * One recharge of the minimum (any time) activates a plan for good; Admin can activate one without it. Automatic bookings (bulk, API,
- * auto-assign) use the best plan already active. A client's own % (Admin → Customers → Pricing), the Flat plan and
- * the old "Standard" accounts (KYC-approved before plans) get one price, no plan choice.
+ * One recharge of the minimum (any time) activates a plan for good; Admin can set an account's plan without it
+ * (setStaffPlan). The account's plan badge = its best active plan; automatic bookings (bulk, API, auto-assign) use it.
+ * A client's own % (Admin → Customers → Pricing), the Flat plan and "Standard" accounts get one price, no plan choice.
  */
 export interface PlansConfig {
-  /** Gold margin per provider key (CLIENT_MARGIN_PROVIDERS) and "*" for any other provider, in bps. */
-  gold: PlanMargins;
+  /** Platinum margin per provider key (CLIENT_MARGIN_PROVIDERS) and "*" for any other provider, in bps. */
+  platinum: PlanMargins;
+  /** Gold = Platinum + goldAddBps; Silver = Platinum + silverAddBps; Bronze = Silver + bronzeAddBps. */
+  goldAddBps: number;
   silverAddBps: number;
   bronzeAddBps: number;
   /** minRechargePaise 0 = no condition (always active). */
@@ -31,11 +34,13 @@ export interface PlansConfig {
 }
 
 export const PLANS_DEFAULT: PlansConfig = {
-  gold: { [GLOBAL_MARKUP_KEY]: 500, shipmozo: 500, velocity: 2500, delhivery_b2b: 1000, delhivery_b2c: 1000, shiporax: 3000, shiprocket: 1000 },
+  platinum: { [GLOBAL_MARKUP_KEY]: 500, shipmozo: 500, velocity: 2500, delhivery_b2b: 1000, delhivery_b2c: 1000, shiporax: 3000, shiprocket: 1000 },
+  goldAddBps: 500,
   silverAddBps: 1000,
   bronzeAddBps: 1000,
   rules: {
-    gold: { trialShipments: 10, minRechargePaise: 5_000_00 },
+    platinum: { trialShipments: 10, minRechargePaise: 5_000_00 },
+    gold: { trialShipments: 20, minRechargePaise: 5_000_00 },
     silver: { trialShipments: 30, minRechargePaise: 5_000_00 },
     bronze: { trialShipments: 0, minRechargePaise: 0 },
   },
@@ -45,22 +50,32 @@ export const PLANS_DEFAULT: PlansConfig = {
 export async function plansConfig(): Promise<{ value: PlansConfig; version: number }> {
   const db = await getDb();
   const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "customer_plans"));
-  const v = (row?.value ?? {}) as Partial<PlansConfig>;
+  let v = (row?.value ?? {}) as Partial<PlansConfig> & { gold?: PlanMargins };
+  // saved before the four plans (migration 0067 moves it): the old "gold" margins and rule are Platinum's
+  if (!v.platinum && v.gold) {
+    const { gold, ...rest } = v;
+    const rules = { ...(rest.rules ?? {}) } as Partial<Record<PlanKey, PlanRule>>;
+    if (rules.gold) { rules.platinum = rules.gold; delete rules.gold; }
+    v = { ...rest, platinum: gold, rules: rules as Record<PlanKey, PlanRule> };
+  }
+  const rules = {} as Record<PlanKey, PlanRule>;
+  for (const k of PLAN_KEYS) rules[k] = { ...PLANS_DEFAULT.rules[k], ...(v.rules?.[k] ?? {}) };
   return {
     version: row?.version ?? 0,
-    value: {
-      ...PLANS_DEFAULT, ...v,
-      gold: { ...PLANS_DEFAULT.gold, ...(v.gold ?? {}) },
-      rules: { gold: { ...PLANS_DEFAULT.rules.gold, ...(v.rules?.gold ?? {}) }, silver: { ...PLANS_DEFAULT.rules.silver, ...(v.rules?.silver ?? {}) }, bronze: { ...PLANS_DEFAULT.rules.bronze, ...(v.rules?.bronze ?? {}) } },
-    },
+    value: { ...PLANS_DEFAULT, ...v, platinum: { ...PLANS_DEFAULT.platinum, ...(v.platinum ?? {}) }, rules },
   };
 }
 
-/** Margin per provider for a plan: Gold as saved, Silver = Gold + step, Bronze = Silver + step. */
+/** Extra margin over Platinum for a plan, in bps. */
+export function planAddBps(cfg: PlansConfig, plan: PlanKey): number {
+  return plan === "platinum" ? 0 : plan === "gold" ? cfg.goldAddBps : plan === "silver" ? cfg.silverAddBps : cfg.silverAddBps + cfg.bronzeAddBps;
+}
+
+/** Margin per provider for a plan: Platinum as saved, plus the plan's step. */
 export function planMargins(cfg: PlansConfig, plan: PlanKey): PlanMargins {
-  const add = plan === "gold" ? 0 : plan === "silver" ? cfg.silverAddBps : cfg.silverAddBps + cfg.bronzeAddBps;
+  const add = planAddBps(cfg, plan);
   const out: PlanMargins = {};
-  for (const k of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) out[k] = (cfg.gold[k] ?? cfg.gold[GLOBAL_MARKUP_KEY] ?? 0) + add;
+  for (const k of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) out[k] = (cfg.platinum[k] ?? cfg.platinum[GLOBAL_MARKUP_KEY] ?? 0) + add;
   return out;
 }
 
@@ -75,7 +90,8 @@ async function orgPlanSetting(orgId: string): Promise<OrgPlanSetting> {
   // first version of plans (one plan per account): "standard" stays; a staff activation carries over to that plan
   if (s.plan === "standard") return { mode: "standard" };
   const act: Partial<Record<PlanKey, string>> = {};
-  if (s.activatedAt && (PLAN_KEYS as readonly string[]).includes(s.plan ?? "")) act[s.plan as PlanKey] = s.activatedAt;
+  const legacy = s.plan === "gold" ? "platinum" : s.plan; // the old Gold is Platinum
+  if (s.activatedAt && (PLAN_KEYS as readonly string[]).includes(legacy ?? "")) act[legacy as PlanKey] = s.activatedAt;
   return { mode: "plans", activated: act };
 }
 
@@ -94,12 +110,12 @@ export interface PlanBook {
   mode: "plans" | "standard";
   personal: boolean;
   plans: Record<PlanKey, PlanState>;
-  /** The best plan already active — automatic bookings and the default choice use it. */
+  /** The best plan already active — the account's plan badge; automatic bookings and the default choice use it. */
   defaultPlan: PlanKey;
+  /** The plan Admin set for the account (null = none set: only what the customer's recharges activated). */
+  staffPlan: PlanKey | null;
   bestRechargePaise: number;
 }
-
-const BEST_FIRST: PlanKey[] = ["gold", "silver", "bronze"];
 
 /** Everything about one account's plans: per-plan countdown and activation. */
 export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanBook> {
@@ -128,7 +144,8 @@ export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanB
   const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
   return {
     offered: set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
-    defaultPlan: BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
+    defaultPlan: PLANS_BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
+    staffPlan: PLANS_BEST_FIRST.find((k) => set.activated?.[k]) ?? null,
   };
 }
 
@@ -151,6 +168,12 @@ export async function orgPlan(orgId: string): Promise<{ plan: PlanKey | "standar
   return { plan: set.mode === "standard" ? "standard" : (await planBook(orgId)).defaultPlan };
 }
 
+/** The plan badge shown on the account (profile, menu, dashboard, My Plan): null = one price (own % / Flat / Standard). */
+export async function accountPlanBadge(orgId: string): Promise<PlanKey | null> {
+  const b = await planBook(orgId).catch(() => null);
+  return b?.offered ? b.defaultPlan : null;
+}
+
 const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
 /** Booking gate for a quote priced on a plan: that plan's trial used and no qualifying recharge → recharge first. */
@@ -162,8 +185,8 @@ export async function planBookingGate(orgId: string, plan: PlanKey | null | unde
 }
 
 /**
- * Smallest wallet recharge this account may make (owner 2026-12-03): after a plan's trial shipments are used (Gold 10,
- * Silver 30), every recharge must be at least that plan's minimum (₹5,000). 0 = only the normal payment limits.
+ * Smallest wallet recharge this account may make (owner 2026-12-03): after a plan's trial shipments are used (Platinum 10,
+ * Gold 20, Silver 30), every recharge must be at least that plan's minimum (₹5,000). 0 = only the normal payment limits.
  */
 export async function accountMinRecharge(orgId: string): Promise<{ minPaise: number; plan: PlanKey | null; message: string | null }> {
   const b = await planBook(orgId).catch(() => null);
@@ -177,7 +200,7 @@ export async function accountMinRecharge(orgId: string): Promise<{ minPaise: num
   return { minPaise: best.rule.minRechargePaise, plan: best.plan, message: `Your ${best.rule.trialShipments} ${best.label} trial shipments are used, so each wallet recharge must be ${rupees(best.rule.minRechargePaise)} or more.` };
 }
 
-/** Admin: put the account on the plans (Bronze / Silver / Gold choice) or keep it on the old Standard prices. */
+/** Admin: put the account on the plans (Bronze / Silver / Gold / Platinum choice) or keep it on the old Standard prices. */
 export async function setOrgPlanMode(orgId: string, mode: "plans" | "standard", actorUserId: string) {
   const cur = await orgPlanSetting(orgId);
   await saveOrgSetting(orgId, "plan", { ...cur, mode, by: actorUserId, at: new Date().toISOString() } satisfies OrgPlanSetting, actorUserId);
@@ -193,6 +216,20 @@ export async function setPlanActivated(orgId: string, plan: PlanKey, on: boolean
   await saveOrgSetting(orgId, "plan", { ...cur, activated } satisfies OrgPlanSetting, actorUserId);
   await saveOrgSetting(orgId, "price_list_cache", {});
   await audit({ actorUserId, actorKind: "staff", orgId, action: on ? "plan.activated_by_staff" : "plan.activation_removed", details: { plan } });
+}
+
+/**
+ * Admin: set the account's plan (owner 2026-12-04). That plan is open without the recharge and becomes the account's
+ * badge. Bronze = no plan set by Admin (plans the customer activates with a recharge still count). Replaces any earlier
+ * Admin choice and puts a Standard account back on the plans.
+ */
+export async function setStaffPlan(orgId: string, plan: PlanKey, actorUserId: string) {
+  const cur = await orgPlanSetting(orgId);
+  const from = PLANS_BEST_FIRST.find((k) => cur.activated?.[k]) ?? null;
+  const activated: Partial<Record<PlanKey, string>> = plan === "bronze" ? {} : { [plan]: new Date().toISOString() };
+  await saveOrgSetting(orgId, "plan", { ...cur, mode: "plans", activated, by: actorUserId, at: new Date().toISOString() } satisfies OrgPlanSetting, actorUserId);
+  await saveOrgSetting(orgId, "price_list_cache", {});
+  await audit({ actorUserId, actorKind: "staff", orgId, action: "plan.set_by_staff", details: { from, to: plan, modeWas: cur.mode } });
 }
 
 export async function savePlansConfig(next: PlansConfig, actorUserId: string) {

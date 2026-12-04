@@ -470,6 +470,13 @@
       "when": 1797600000000,
       "tag": "0066_plans_for_all_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0067_four_plans_platinum",
+      "breakpoints": true
     }
   ]
 }

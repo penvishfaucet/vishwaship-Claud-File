@@ -253,7 +253,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
         {state === "loading" && <><div className="w-skel" /><div className="w-skel" /><div className="w-skel" /></>}
         {msg && state !== "loading" && <div className={`w-status ${state === "error" ? "err" : offers.length ? "warn" : "info"}`} role={state === "error" ? "alert" : undefined}>{msg}</div>}
         {state === "done" && results.length > 0 && <p style={{ margin: "0 0 2px", fontSize: 14, color: "var(--mut)" }}>{results.length} {service} option{results.length > 1 ? "s" : ""} · sorted by price · prices include GST</p>}
-        {state === "done" && planInfo && results.some((o) => o.plans) && <p style={{ margin: "0 0 2px", fontSize: 14, color: "var(--mut)" }}>Each courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — pick a plan and continue to book. Bronze has no condition; Silver and Gold start with trial shipments on any recharge.</p>}
+        {state === "done" && planInfo && results.some((o) => o.plans) && <p style={{ margin: "0 0 2px", fontSize: 14, color: "var(--mut)" }}>Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — pick a plan and continue to book. Bronze has no condition; the others start with trial shipments on any recharge.</p>}
         {state === "done" && results.map((o, i) => {
           const logo = logos[o.carrierCode];
           const isOpen = open === o.quoteId;

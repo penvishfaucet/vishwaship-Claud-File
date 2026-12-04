@@ -28,7 +28,7 @@ export interface OfferView {
   isDemo: boolean;
   isPilot?: boolean;
   partnerCode?: string | null;
-  /** The plan this price is on (Bronze / Silver / Gold). */
+  /** The plan this price is on (Bronze / Silver / Gold / Platinum). */
   plan?: PlanKey | null;
   /** The same service on each plan, each with its own quote to book. */
   plans?: Partial<Record<PlanKey, OfferView>>;
@@ -160,7 +160,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   const results = state === "done" && offers.length > 0 && (
     <div className="calc-results" aria-label="Courier options">
       {offers.some((o) => o.isDemo) && <p className="tiny muted mb8">Demo rates — live courier accounts are not connected yet.</p>}
-      {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices. When you book, your account's price is used (your best active plan, otherwise Bronze).</p>}
+      {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> prices. When you book, your account's price is used (your best active plan, otherwise Bronze).</p>}
       {(limit && !showAll ? offers.slice(0, limit) : offers).map((o) => {
         const logo = carrierLogo(o.carrierCode);
         const expanded = open === o.quoteId;
