@@ -177,6 +177,13 @@ describe("syncDelhiveryCodMail", () => {
     expect(dm.isCodMail("COD Reconciliation | PENVISH B2B | 2026-12-04", "Remittance Number: R1")).toBe(true);
   });
 
+  it("a notice like 'COD Remittance Delay Due to Bank Holiday' is not a remittance and no link is opened", async () => {
+    const fetchReport = vi.fn(async () => ({ ok: false as const, error: "x" }));
+    const r = await dm.codRowsFromDelhiveryMail({ subject: "Important Update: COD Remittance Delay Due to Bank Holiday", text: "Dear partner, COD remittance will be delayed due to a bank holiday. Visit https://one.delhivery.com and https://www.delhivery.com", html: null, attachments: [] }, fetchReport);
+    expect(r.cod).toBe(false);
+    expect(fetchReport).not.toHaveBeenCalled();
+  });
+
   it("a report with no LR rows says what its sheets looked like (column names only)", async () => {
     const sheet = await xlsx([["Remittance Number", "Total AWB", "Remittance Amount"], ["R1", 3, 4130]]);
     const r = await dm.codRowsFromDelhiveryMail({ subject: "COD Reconciliation | X | 2026-12-04", text: "Remittance Number: R1\nhttps://u.dlhvr.in/DLHVRY/abc", html: null, attachments: [] },

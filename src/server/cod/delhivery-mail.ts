@@ -96,7 +96,7 @@ export const isCodMail = (subject: string, text: string) => {
 /** The remittance written in the mail: "Remittance Number / Date / Amount", "Transaction ID" (the UTR). */
 export function remitFromMail(text: string): Pick<Remit, "ref" | "amountPaise" | "utr" | "day"> {
   const field = (re: RegExp) => text.match(re)?.[1]?.trim() ?? null;
-  const ref = field(/remittance\s*(?:number|no\.?|id)\s*[:\-]\s*([A-Z0-9-]{4,40})/i);
+  const ref = field(/remittance\s*(?:number|no\.?|id)\s*[:\-]\s*([A-Z0-9-]{2,40})/i);
   const amt = field(/remittance\s*amount\s*[:\-]\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)/i);
   const amountPaise = amt ? rupeesToPaise(amt) : NaN;
   const refs = mailRefs(text);
@@ -201,6 +201,8 @@ export async function codRowsFromDelhiveryMail(m: Pick<CodMail, "subject" | "tex
   const remit = remitFromMail(text);
   const notes: string[] = [];
   if (!isCodMail(m.subject, text)) return { cod: false, rows: [], notes, remit, pending: false };
+  // a notice ("COD Remittance Delay Due to Bank Holiday"): no remittance number, no sheet, no LR table → not a remittance
+  if (!remit.ref && !m.attachments.some((a) => /\.(xlsx|xlsm|xls|csv)$/i.test(a.filename)) && !codRowsFromMail(`${m.subject} COD remittance`, text).length) return { cod: false, rows: [], notes, remit, pending: false };
   const rows: CodRow[] = [];
   /** The sheet with the most LR rows wins; when none has any, say what each sheet looked like (column names only). */
   const add = (sheets: Array<{ name: string; grid: string[][] }>, label: string) => {
@@ -297,7 +299,8 @@ export async function syncDelhiveryCodMail(opts: { commit?: boolean; now?: Date;
   const fresh = st.v !== READ_VERSION;
   const done = new Set(fresh ? [] : st.seen ?? []);
   const tries = { ...(fresh ? {} : st.tries ?? {}) };
-  const remits = Object.fromEntries(Object.entries(st.remits ?? {}).filter(([, r]) => !fresh || !!r.ref));
+  // notices read as remittances by an earlier version (no remittance number, nothing read) are dropped
+  const remits = Object.fromEntries(Object.entries(st.remits ?? {}).filter(([, r]) => (!fresh || !!r.ref) && (!!r.ref || r.status === "read")));
   const since = new Date(now.getTime() - DAYS * 86400_000);
   const errors: string[] = [], notes: string[] = [], newlyDone: string[] = [];
   const t = { ...zero };
