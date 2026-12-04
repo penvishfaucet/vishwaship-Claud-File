@@ -68,6 +68,9 @@ export interface MarkupRule {
   source: MarkupSource;
   ruleId: string;
   ruleVersion: number;
+  /** Set when the provider's rate is raised first (Velocity +10%): bps is then the combined %, marginBps the % typed in Admin. */
+  baseUpliftBps?: Bps;
+  marginBps?: Bps;
 }
 
 export interface PricedLine {
@@ -214,13 +217,31 @@ export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500 };
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 
 /**
- * Providers whose margin the owner sets per client (Admin → Customers → Pricing). Stored as a customer rule with the
- * provider's adapter key (e.g. provider "velocity", org_id = the client). Provider "*" with the client = one % for all.
+ * Owner 2026-12-04: the provider's rate is raised by this % first, and the margin (default or the client's own %) is
+ * added on top: Velocity ₹100 → ₹110 → ₹110 × (1 + margin). Cost and P&L keep the real provider rate.
  */
-export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string }> = [
-  { key: "shipmozo", label: "Shipmozo" }, { key: "velocity", label: "Velocity" },
-  { key: "delhivery_b2b", label: "Delhivery B2B" }, { key: "delhivery_b2c", label: "Delhivery B2C" },
-  { key: "shiporax", label: "Shipora X" }, { key: "shiprocket", label: "Shiprocket" },
+export const PROVIDER_BASE_UPLIFT_BPS: Record<string, Bps> = { velocity: 1000 };
+
+/** The markup with the provider's base uplift folded in (one combined %, so cost stays the real provider rate). */
+export function withBaseUplift(adapter: string, m: MarkupRule): MarkupRule {
+  const u = PROVIDER_BASE_UPLIFT_BPS[adapter];
+  if (!u) return m;
+  return { ...m, bps: Math.round(((10_000 + u) * (10_000 + m.bps)) / 10_000) - 10_000, baseUpliftBps: u, marginBps: m.bps };
+}
+
+/**
+ * Providers whose margin the owner sets per client (Admin → Customers → Pricing; owner 2026-12-04: every courier
+ * partner, Shipmozo B2B and B2C apart). Stored as a customer rule with this key (provider "velocity" or
+ * "shipmozo:B2C", org_id = the client). Provider "*" with the client = one % for all.
+ */
+export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapter: string; mode: "B2C" | "B2B" }> = [
+  { key: "delhivery_b2b", label: "Delhivery B2B", adapter: "delhivery_b2b", mode: "B2B" },
+  { key: "delhivery_b2c", label: "Delhivery B2C", adapter: "delhivery_b2c", mode: "B2C" },
+  { key: "shiporax", label: "Shipora X", adapter: "shiporax", mode: "B2C" },
+  { key: "shipmozo:B2B", label: "Shipmozo B2B", adapter: "shipmozo", mode: "B2B" },
+  { key: "shipmozo:B2C", label: "Shipmozo B2C", adapter: "shipmozo", mode: "B2C" },
+  { key: "velocity", label: "Velocity B2C", adapter: "velocity", mode: "B2C" },
+  { key: "shiprocket", label: "Shiprocket", adapter: "shiprocket", mode: "B2C" },
 ];
 
 /**

@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   // is Bronze — what a new account pays with no condition.
   const { planInfo } = await import("@/server/plans");
   return NextResponse.json({
-    plans: await planInfo(null),
+    plans: (await import("@/lib/plans")).PLANS_ON ? await planInfo(null) : null,
     defaultPlan: "bronze",
     offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total),
     notices: presentNotices(errors),

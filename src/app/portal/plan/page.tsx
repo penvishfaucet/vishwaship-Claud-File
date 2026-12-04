@@ -4,7 +4,8 @@ import { Download } from "lucide-react";
 import { portalContext } from "@/server/portal/context";
 import { getDb, schema } from "@/server/db/client";
 import { planBook } from "@/server/plans";
-import { PLAN_KEYS, PLAN_LABEL } from "@/lib/plans";
+import { redirect } from "next/navigation";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_ON } from "@/lib/plans";
 import { PlanRateCompare } from "@/components/portal/PlanRateCompare";
 import { PlanBadge } from "@/components/PlanBadge";
 
@@ -13,6 +14,7 @@ const rechargeHref = (paise: number) => `/portal/billing/passbook/?recharge=1${p
 
 /** My Plan: the account's plan badge, the four plans, their conditions and this account's countdown on each. The plan is chosen per shipment. */
 export default async function MyPlanPage() {
+  if (!PLANS_ON) redirect("/portal/rates/"); // plans switched off (owner 2026-12-04)
   const ctx = await portalContext();
   const book = await planBook(ctx.org.id);
   const db = await getDb();

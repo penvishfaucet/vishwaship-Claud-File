@@ -13,10 +13,10 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivated, setStaffPlan } from "@/server/plans";
-import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, isPlanKey } from "@/lib/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, PLANS_ON, isPlanKey } from "@/lib/plans";
 import { PlanBadge, PlanMedal } from "@/components/PlanBadge";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
-import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
+import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, PROVIDER_BASE_UPLIFT_BPS, type MarkupRow, pickMarkup, withBaseUplift } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { newId } from "@/server/util/ids";
@@ -57,9 +57,11 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
   const [pb, planP] = tab === "pricing" ? await Promise.all([planBook(id, markupRows), planPricing(id)]) : [null, null];
   const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
-    const mode = p.key === "delhivery_b2b" ? "B2B" as const : "B2C" as const;
-    return { ...p, own: ownRule(markupRows, p.key), effective: pickMarkup(markupRows, p.key, mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.key, mode, null, new Date(), planP) };
+    // Shipmozo B2B / B2C were one "shipmozo" % before (owner 2026-12-04): that saved % shows in both boxes until saved
+    const own = ownRule(markupRows, p.key) ?? (p.adapter !== p.key ? ownRule(markupRows, p.adapter) : undefined);
+    return { ...p, own, effective: pickMarkup(markupRows, p.adapter, p.mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.adapter, p.mode, null, new Date(), planP), upliftBps: PROVIDER_BASE_UPLIFT_BPS[p.adapter] ?? 0 };
   });
+  const totalPct = (adapter: string, bps: number) => withBaseUplift(adapter, { bps, source: "global", ruleId: "", ruleVersion: 0 }).bps / 100;
 
   /** Bronze / Silver / Gold / Platinum per shipment, or the old Standard prices (one price, no plan choice). */
   async function savePlanMode(fd: FormData) {
@@ -94,18 +96,20 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     const st = await requireStaff("pricing.write");
     const wanted: Array<{ key: string; bps: number | null }> = [];
     for (const key of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) {
-      const raw = String(fd.get(`m-${key}`) ?? "").trim();
+      const raw = String(fd.get(`m-${key.replace(":", "_")}`) ?? "").trim();
       if (raw === "") { wanted.push({ key, bps: null }); continue; }
       const pct = Number(raw);
       if (!(pct >= 0 && pct <= 500)) redirect(`/admin/customers/${id}/?tab=pricing&msg=range`);
       wanted.push({ key, bps: Math.round(pct * 100) });
     }
+    // the old one-for-both Shipmozo % is replaced by the B2B and B2C boxes (prefilled from it)
+    wanted.push({ key: "shipmozo", bps: null });
     const changed = await saveClientMargins(id, wanted, st.userId);
     // the client's Rate Chart is rebuilt with the new margins
     await (await import("@/server/couriers")).saveOrgSetting(id, "price_list_cache", {});
     revalidatePath(`/admin/customers/${id}/`);
     const name = (k: string) => k === GLOBAL_MARKUP_KEY ? "All other providers" : CLIENT_MARGIN_PROVIDERS.find((p) => p.key === k)?.label ?? k;
-    const said = changed.map((k) => { const w = wanted.find((x) => x.key === k); return `${name(k)} ${w?.bps == null ? "→ default" : `${w.bps / 100}%`}`; });
+    const said = changed.filter((k) => k !== "shipmozo").map((k) => { const w = wanted.find((x) => x.key === k); return `${name(k)} ${w?.bps == null ? "→ default" : `${w.bps / 100}%`}`; });
     redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(said.length ? `Margins saved: ${said.join(", ")}.` : "No change — the margins were already these.")}`);
   }
   async function adjust(fd: FormData) {
@@ -261,7 +265,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
-        {pb && (
+        {pb && PLANS_ON && (
           <section className="card mb16" style={{ padding: 18 }} id="plan">
             <div className="row between wrap" style={{ gap: 12, alignItems: "start" }}>
               <div style={{ maxWidth: 680 }}>
@@ -340,15 +344,15 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <div className="split" style={{ gap: 16, alignItems: "start" }}>
           <section className="card" style={{ padding: 18 }}>
             <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin per provider (%)</h2>
-            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin on the courier cost, per provider. Type the % in the box (e.g. 12 for 12%) for each provider you want, then press <b>Save margins</b> — the line above the tabs confirms what was saved. A grey “default” box means that provider uses the customer’s plan % (Standard: the Admin → Pricing default); clear a box to go back to it. Works from sign-up — before KYC approval too. A saved 0% counts.</p>
+            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin per courier partner. Type the % in the box (e.g. 12 for 12%), then press <b>Save margins</b> — the rates are active for this client at once (from sign-up, before KYC approval too). A grey “default” box uses the Admin → Pricing default; clear a box to go back to it. A saved 0% counts. <b>Velocity:</b> its rate gets {PROVIDER_BASE_UPLIFT_BPS.velocity / 100}% added first, then your % — ₹100 → ₹110 → +your %.</p>
             <form action={saveOverride} className="col" style={{ gap: 8 }}>
-              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Provider</th><th>Client's own %</th><th>{planP ? `${PLAN_LABEL[planP.plan]} plan` : "Default"}</th><th>Charged now</th></tr></thead>
+              <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th><th>Client's own %</th><th>Default</th><th>Charged now</th></tr></thead>
                 <tbody>{providerMargins.map((p) => (
                   <tr key={p.key}>
-                    <td className="small b"><label htmlFor={`m-${p.key}`}>{p.label}</label></td>
-                    <td><input id={`m-${p.key}`} name={`m-${p.key}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 150 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={`default ${p.standard.bps / 100}`} disabled={!can(s.role, "pricing.write")} /></td>
+                    <td className="small b"><label htmlFor={`m-${p.key.replace(":", "_")}`}>{p.label}</label>{p.upliftBps > 0 && <div className="tiny muted">rate +{p.upliftBps / 100}% first</div>}</td>
+                    <td><input id={`m-${p.key.replace(":", "_")}`} name={`m-${p.key.replace(":", "_")}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 150 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={`default ${p.standard.bps / 100}`} disabled={!can(s.role, "pricing.write")} /></td>
                     <td className="small">{p.standard.bps / 100}%</td>
-                    <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}</td>
+                    <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}{!nk && p.upliftBps > 0 && <div className="tiny muted">= {totalPct(p.adapter, p.effective.bps)}% on the Velocity rate</div>}</td>
                   </tr>
                 ))}
                 <tr>

@@ -7,7 +7,7 @@ import { portalContext } from "@/server/portal/context";
 import { rateLimit } from "@/server/security/rate-limit";
 import { orgSetting } from "@/server/couriers";
 import { orgPlan } from "@/server/plans";
-import { PLAN_KEYS, PLAN_LABEL, type PlanKey, isPlanKey } from "@/lib/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_ON, type PlanKey, isPlanKey } from "@/lib/plans";
 
 type View = "forward" | "rto" | "both" | "flat";
 const VIEWS: Array<{ key: View; label: string; help: string }> = [
@@ -28,7 +28,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   const ctx = await portalContext();
   // ?plan=gold: the same chart at another plan's prices (compare plans); the customer's own plan = their real prices
   const myPlan = (await orgPlan(ctx.org.id)).plan;
-  const preview: PlanKey | undefined = isPlanKey(sp.plan) && sp.plan !== myPlan ? sp.plan : undefined;
+  const preview: PlanKey | undefined = PLANS_ON && isPlanKey(sp.plan) && sp.plan !== myPlan ? sp.plan : undefined;
   let refresh = false;
   if (sp.refresh) refresh = (await rateLimit(`pricelist:${ctx.org.id}:${mode}:${preview ?? "own"}`, 1, 600)).ok;
   const pl = await priceList(ctx.org.id, refresh, mode, preview);
@@ -44,7 +44,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight and zone, including GST — the same prices you pay when booking.</p></div>
         <div className="actions"><a className="btn btn-navy" href={`/api/portal/rate-chart/${preview ? `?plan=${preview}` : ""}`} download title="Your rate chart as a printable PDF (B2C and B2B, every view)"><Download size={16} /> Download PDF</a><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
       </div>
-      <div className="pills mb12" role="tablist" aria-label="Plan">
+      {PLANS_ON && <div className="pills mb12" role="tablist" aria-label="Plan">
         <span className="small muted" style={{ alignSelf: "center", marginRight: 4 }}>Prices on:</span>
         {myPlan === "standard" && <Link role="tab" aria-selected={!preview} className={!preview ? "pill on" : "pill"} href={href(mode, view, undefined)}>My rates</Link>}
         {PLAN_KEYS.map((k) => {
@@ -52,7 +52,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
           return <Link key={k} role="tab" aria-selected={on} className={on ? "pill on" : "pill"} href={href(mode, view, k === myPlan ? undefined : k)}>{PLAN_LABEL[k]}{k === myPlan ? " (your plan)" : ""}</Link>;
         })}
         <Link className="small link-navy" style={{ alignSelf: "center", marginLeft: 6 }} href="/portal/plan/">About plans →</Link>
-      </div>
+      </div>}
       {preview && <p className="note small" role="status">{PLAN_LABEL[preview]} plan prices, for comparison. Your bookings are charged at your own plan&apos;s prices{myPlan !== "standard" ? ` (${PLAN_LABEL[myPlan]})` : ""}.</p>}
       <nav className="tabs" aria-label="Shipment type">
         <Link href={href("B2C", view)} className={mode === "B2C" ? "on" : ""} aria-current={mode === "B2C" ? "page" : undefined}>B2C (single parcel)</Link>

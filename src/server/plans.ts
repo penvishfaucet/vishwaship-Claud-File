@@ -4,7 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { audit } from "@/server/audit";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, hasClientMarkup, type MarkupRow } from "@/server/pricing/engine";
-import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, type PlanInfoView, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, PLANS_ON, type PlanInfoView, type PlanKey, type PlanMargins, type PlanRule } from "@/lib/plans";
 
 export { PLAN_KEYS, PLAN_LABEL, type PlanKey };
 
@@ -75,7 +75,7 @@ export function planAddBps(cfg: PlansConfig, plan: PlanKey): number {
 export function planMargins(cfg: PlansConfig, plan: PlanKey): PlanMargins {
   const add = planAddBps(cfg, plan);
   const out: PlanMargins = {};
-  for (const k of [GLOBAL_MARKUP_KEY, ...CLIENT_MARGIN_PROVIDERS.map((p) => p.key)]) out[k] = (cfg.platinum[k] ?? cfg.platinum[GLOBAL_MARKUP_KEY] ?? 0) + add;
+  for (const k of [GLOBAL_MARKUP_KEY, ...new Set(CLIENT_MARGIN_PROVIDERS.map((p) => p.adapter))]) out[k] = (cfg.platinum[k] ?? cfg.platinum[GLOBAL_MARKUP_KEY] ?? 0) + add;
   return out;
 }
 
@@ -143,7 +143,7 @@ export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanB
   const personal = hasClientMarkup(markupRows, orgId);
   const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
   return {
-    offered: set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
+    offered: PLANS_ON && set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
     defaultPlan: PLANS_BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
     staffPlan: PLANS_BEST_FIRST.find((k) => set.activated?.[k]) ?? null,
   };
@@ -151,6 +151,7 @@ export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanB
 
 /** Plan margins for this account's single price (null = Standard: provider defaults). A client's own % still wins in pickMarkup. */
 export async function planPricing(orgId: string | null, preview?: PlanKey): Promise<{ plan: PlanKey; margins: PlanMargins; version: number } | null> {
+  if (!PLANS_ON) return null; // plans switched off (owner 2026-12-04): provider defaults / the client's own %
   const cfg = await plansConfig();
   let plan: PlanKey | null = preview ?? null;
   if (!plan && orgId) {
@@ -165,6 +166,7 @@ export async function planPricing(orgId: string | null, preview?: PlanKey): Prom
 /** The account's plan for its own Rate Chart and home page: its default (best active) plan, or "standard". */
 export async function orgPlan(orgId: string): Promise<{ plan: PlanKey | "standard" }> {
   const set = await orgPlanSetting(orgId);
+  if (!PLANS_ON) return { plan: "standard" };
   return { plan: set.mode === "standard" ? "standard" : (await planBook(orgId)).defaultPlan };
 }
 
@@ -178,7 +180,7 @@ const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
 /** Booking gate for a quote priced on a plan: that plan's trial used and no qualifying recharge → recharge first. */
 export async function planBookingGate(orgId: string, plan: PlanKey | null | undefined): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!plan || !(PLAN_KEYS as readonly string[]).includes(plan)) return { ok: true };
+  if (!PLANS_ON || !plan || !(PLAN_KEYS as readonly string[]).includes(plan)) return { ok: true };
   const st = (await planBook(orgId)).plans[plan];
   if (st.canBook) return { ok: true };
   return { ok: false, message: `Your ${st.rule.trialShipments} ${st.label} trial shipments are used. Recharge your wallet with ${rupees(st.rule.minRechargePaise)} or more in one recharge to keep booking at ${st.label} prices — or book this shipment on another plan.` };

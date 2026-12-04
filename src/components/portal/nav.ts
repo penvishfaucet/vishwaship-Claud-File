@@ -4,6 +4,7 @@ import {
   Users, Wallet, Webhook, Wrench, Zap, Award, BookOpen, Globe, Link2, FileBarChart, Gauge, CalendarClock, MessagesSquare, Megaphone,
 } from "lucide-react";
 import type { ModuleKey } from "@/lib/modules";
+import { PLANS_ON } from "@/lib/plans";
 
 type Icon = typeof Home;
 /** `id` is also the CMS key (`nav.<id>`) Admin uses to rename the entry. */
@@ -56,7 +57,7 @@ export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
   { id: "tools", group: "Tools", icon: Wrench, items: [
     { id: "tools.rates", href: "/portal/rates/", label: "Rate Calculator", icon: Calculator },
     { id: "tools.price_list", href: "/portal/tools/price-list/", label: "Rate Chart", icon: ListOrdered },
-    { id: "tools.plan", href: "/portal/plan/", label: "My Plan", icon: Award },
+    ...(PLANS_ON ? [{ id: "tools.plan", href: "/portal/plan/", label: "My Plan", icon: Award } as NavLink] : []),
     { id: "tools.activity", href: "/portal/tools/activity/", label: "Activity logs", icon: Activity },
     { id: "tools.couriers", href: "/portal/tools/couriers/", label: "Manage Courier", icon: Truck },
     { id: "tools.downloads", href: "/portal/tools/downloads/", label: "Report Download", icon: Download, module: "reports" },

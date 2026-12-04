@@ -23,19 +23,19 @@ describe("default margins (owner 2026-12-03) and accounts without approved KYC",
     const bps = Object.fromEntries(rows.map((r) => [r.provider, r.bps]));
     expect(bps).toMatchObject({ "*": 1000, "shipmozo:B2C": 1000, "shipmozo:B2B": 1000, "velocity:B2C": 1500, delhivery_b2c: 1000, delhivery_b2b: 1000, "shiporax:B2C": 1000, "shiprocket:B2C": 1000 });
   });
-  it("the public calculator sees the defaults; new / non-KYC accounts are on the Bronze plan (no separate non-KYC margin)", async () => {
+  it("the public calculator and new / non-KYC accounts see the defaults (plans off, owner 2026-12-04; no separate non-KYC margin)", async () => {
     expect(await Q.effectiveMarkup("shipmozo", "B2C", null)).toMatchObject({ bps: 1000, source: "provider_default" });
     expect(await Q.effectiveMarkup("delhivery_b2b", "B2B", null)).toMatchObject({ bps: 1000 });
     expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500, source: "provider_default" });
-    expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 2500, source: "plan", ruleId: "plan:bronze" });
-    expect(await Q.effectiveMarkup("velocity", "B2C", "o_new")).toMatchObject({ bps: 4500, source: "plan" });
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1000, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", "o_new")).toMatchObject({ bps: 1500, source: "provider_default" });
     expect(await Q.nonKycRule("o_new")).toBeNull();
     expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_ok")).toMatchObject({ bps: 1200, source: "customer_override" });
   });
   it("a client's own % per provider applies before KYC approval too", async () => {
     await db.insert(schema.markupRules).values({ id: "mr_v", provider: "velocity", orgId: "o_new", bps: 2000, version: 1, effectiveFrom: new Date(0) });
     expect(await Q.effectiveMarkup("velocity", "B2C", "o_new")).toMatchObject({ bps: 2000, source: "customer_override" });
-    expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 2500, source: "plan" });
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1000, source: "provider_default" });
   });
   it("Admin can switch the separate non-KYC margin back on; a client's own % still wins; the public calculator is never affected", async () => {
     await db.insert(schema.orgs).values({ id: "o_plain", name: "P", businessName: "Plain Co", kycStatus: "pending" });

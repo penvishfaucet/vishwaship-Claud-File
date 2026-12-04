@@ -10,6 +10,8 @@ const db = drizzle(client, { schema });
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 vi.mock("@/server/audit", () => ({ audit: async () => undefined }));
+// plans are switched off in production (owner 2026-12-04); these tests keep the dormant plan code working
+vi.mock("@/lib/plans", async (orig) => ({ ...(await orig<typeof import("@/lib/plans")>()), PLANS_ON: true }));
 
 const OLD = "o_old_approved", PEND = "o_old_pending";
 beforeAll(async () => {

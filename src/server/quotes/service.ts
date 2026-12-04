@@ -9,7 +9,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import {
   type ComponentCode, type ComponentRule, type MarkupRow, type MarkupRule, type MarkupSettings, type PricedQuote,
-  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote,
+  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote, withBaseUplift,
 } from "@/server/pricing/engine";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { canTakeBookings } from "@/server/carriers/verification";
@@ -18,6 +18,7 @@ import { hideProviders } from "@/server/customer-safe";
 import { isNszPin } from "@/server/carriers/nsz";
 import type { QuoteRequest } from "@/server/providers/types";
 import type { ProviderQuote } from "@/server/pricing/engine";
+import { PLANS_ON } from "@/lib/plans";
 
 /**
  * COD / FOD charge as its own line (owner 2026-12-02): when a courier returns one combined amount for a COD or FOD
@@ -184,7 +185,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const plan = opts.markupBps != null ? null : await plansMod.planPricing(orgId, opts.plan);
   // every plan's price for each service: the website calculator, and accounts on the plans (not Standard / own % / Flat)
   const planCfg = await plansMod.plansConfig();
-  const withPlans = !!opts.withPlans && opts.markupBps == null && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
+  const withPlans = !!opts.withPlans && PLANS_ON && opts.markupBps == null && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
   const flat = orgId && opts.markupBps == null && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   const now = new Date();
@@ -224,9 +225,10 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     }
 
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
-    const markup = opts.markupBps != null
+    // Velocity (owner 2026-12-04): its rate + 10% first, then the margin on top — folded into one markup
+    const markup = withBaseUplift(acct.adapter, opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
-      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan); // a preview shows the plan itself
+      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan)); // a preview shows the plan itself
     const partnerCode = partnerCodeFor(acct.adapter, acct.configPublic as Record<string, unknown>);
     // Owner rule (2026-11-19): margin on the whole verified carrier subtotal (freight + fuel + docket + ODA + FOD + other)
     // for every courier and service; GST once on the result. Older per-provider overrides are no longer applied.
@@ -263,7 +265,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
         offer.plans = {};
         for (const k of plansMod.PLAN_KEYS) {
-          const mk = pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version });
+          const mk = withBaseUplift(acct.adapter, pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version }));
           if (k === onPlan) { offer.plans[k] = offer; continue; }
           const pk = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
           const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);

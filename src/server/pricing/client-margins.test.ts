@@ -32,14 +32,30 @@ describe("Admin → Customers → Pricing: a client's margin per provider", () =
     expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", O)).toMatchObject({ bps: 800 });
     expect(await Q.effectiveMarkup("delhivery_b2b", "B2B", O)).toMatchObject({ bps: 900 });
     expect(await Q.effectiveMarkup("shiprocket", "B2C", O)).toMatchObject({ bps: 0, source: "customer_override" }); // a saved 0% counts
-    expect(await Q.effectiveMarkup("shiporax", "B2C", O)).toMatchObject({ bps: 5000, source: "plan" }); // blank = the plan (Bronze: Platinum 30% + 20)
+    expect(await Q.effectiveMarkup("shiporax", "B2C", O)).toMatchObject({ bps: 1000, source: "provider_default" }); // blank = the Admin → Pricing default (plans off, owner 2026-12-04)
   });
   it("saving again changes only what changed; blank clears back to the default", async () => {
     const changed = await R.saveClientMargins(O, [{ key: "shipmozo", bps: 1200 }, { key: "velocity", bps: null }, { key: "delhivery_b2c", bps: 850 }], "usr_owner");
     expect(changed.sort()).toEqual(["delhivery_b2c", "velocity"]);
-    expect(await Q.effectiveMarkup("velocity", "B2C", O)).toMatchObject({ bps: 4500, source: "plan" }); // back to the plan
+    expect(await Q.effectiveMarkup("velocity", "B2C", O)).toMatchObject({ bps: 1500, source: "provider_default" }); // back to the default
     expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", O)).toMatchObject({ bps: 850 });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", O)).toMatchObject({ bps: 1200 });
+  });
+  it("Shipmozo B2B and B2C each have their own box (owner 2026-12-04); the service % comes before the old one-for-both %", async () => {
+    await R.saveClientMargins(O, [{ key: "shipmozo:B2C", bps: 1400 }, { key: "shipmozo:B2B", bps: 1100 }], "usr_owner");
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", O)).toMatchObject({ bps: 1400, source: "customer_override" });
+    expect(await Q.effectiveMarkup("shipmozo", "B2B", O)).toMatchObject({ bps: 1100, source: "customer_override" });
+    await R.saveClientMargins(O, [{ key: "shipmozo:B2C", bps: null }, { key: "shipmozo:B2B", bps: null }], "usr_owner");
+  });
+  it("Velocity: its rate + 10% first, then the margin — ₹100 → ₹110 → 10% more = ₹121", async () => {
+    const E = await import("./engine");
+    const m = E.withBaseUplift("velocity", { bps: 1000, source: "customer_override", ruleId: "x", ruleVersion: 1 });
+    expect(m).toMatchObject({ bps: 2100, baseUpliftBps: 1000, marginBps: 1000 });
+    expect(E.withBaseUplift("velocity", { bps: 0, source: "global", ruleId: "x", ruleVersion: 0 }).bps).toBe(1000);
+    expect(E.withBaseUplift("shipmozo", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }).bps).toBe(1000); // others: no uplift
+    const q = { carrierCode: "c", carrierName: "C", serviceName: "S", mode: "B2C" as const, chargeableWeightGrams: 500, components: [{ code: "freight" as const, label: "Freight", amount: 100_00 }], taxInclusive: false };
+    const p = E.priceQuote(q as never, m, { gstBps: 0, componentRules: E.ALL_ELIGIBLE_COMPONENT_RULES, componentRulesVersion: 1 });
+    expect(p.sellingSubtotal).toBe(121_00);
   });
   it("one % for all applies to providers left blank", async () => {
     await R.saveClientMargins(O, [{ key: "*", bps: 2500 }], "usr_owner");

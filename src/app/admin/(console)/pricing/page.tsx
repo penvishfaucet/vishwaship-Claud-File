@@ -11,9 +11,9 @@ import { CARRIER_SPECS } from "@/server/carriers/specs";
 import { NON_KYC_DEFAULT, type NonKycMarkup, getSetting, loadMarkupRows } from "@/server/quotes/service";
 import { audit } from "@/server/audit";
 import { and, count, eq, ne } from "drizzle-orm";
-import { CLIENT_MARGIN_PROVIDERS } from "@/server/pricing/engine";
+import { CLIENT_MARGIN_PROVIDERS, PROVIDER_BASE_UPLIFT_BPS } from "@/server/pricing/engine";
 import { type PlansConfig, planMargins, plansConfig, savePlansConfig } from "@/server/plans";
-import { PLAN_KEYS, PLAN_LABEL } from "@/lib/plans";
+import { PLAN_KEYS, PLAN_LABEL, PLANS_ON } from "@/lib/plans";
 
 const PLAN_ROWS = [...CLIENT_MARGIN_PROVIDERS, { key: GLOBAL_MARKUP_KEY, label: "All other providers" }];
 
@@ -116,8 +116,8 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   }).sort((a, b) => Number(!!b.ov) - Number(!!a.ov));
   return (
     <>
-      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> → <b>customer's plan</b> (Bronze / Silver / Gold / Platinum) → <b>provider / service default</b> → <b>global default</b>.</p></div></div>
-      <section className="card mb16" style={{ padding: 18 }} id="plans">
+      <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> (Customers → customer → Pricing, per courier partner) → <b>provider / service default</b> → <b>global default</b>. <b>Velocity:</b> its rate gets {PROVIDER_BASE_UPLIFT_BPS.velocity / 100}% added first, then the margin — ₹100 → ₹110 → ₹110 + margin %.</p></div></div>
+      {PLANS_ON && <section className="card mb16" style={{ padding: 18 }} id="plans">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold · Platinum</h2>
         <p className="small muted">Every courier is offered at four prices — <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — in the website and portal Rate Calculators and at booking; the customer picks one per shipment. Platinum = the % below; Gold = Platinum + the Gold step; Silver = Platinum + the Silver step; Bronze = Silver + the Bronze step. You can set any customer's plan in Customers → customer → Pricing; it shows as a badge on their profile. Each plan allows its trial shipments (counted per plan); after that every wallet recharge on the account must be at least the minimum, and one such recharge activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. Every account is on the plans; <b>Standard</b> = an account you moved to one price (Customers → customer → Pricing): the provider defaults below.</p>
         <p className="small">Customers now: on the plans {onPlans} · Standard {onStandard}</p>
@@ -148,7 +148,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             ))}</tbody></table></div>
           {canWrite && <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save plans</button>}
         </form>
-      </section>
+      </section>}
       <section className="card mb16" style={{ padding: 18 }} id="non-kyc">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>0 · Accounts without approved KYC</h2>
         <p className="small muted">Customers can book only after their KYC is approved, but they can see rates before that. While KYC is not approved, the rates they see use this margin — unless you have activated a customer rate for them (Customers → Pricing), which applies right away. As soon as KYC is approved, their usual margin applies. {Number(nonKycAccounts)} account(s) are without approved KYC now.</p>
