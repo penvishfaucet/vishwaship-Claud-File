@@ -293,6 +293,9 @@ export async function scheduleSweeps() {
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
+  // delivery history for the risk ratio: our Shiprocket accounts' orders (incl. panel bookings), once a day
+  try { await enqueue("risk.partner_history_sync", {}, { dedupeKey: `risk.partner_history_sync:${Math.floor((minute + 200) / 1440)}` }); }
+  catch (e) { console.error("[partner history]", (e as Error).message); }
   // Shipmozo COD paid to Vishwaship, from the Shipmozo panel (remittances → orders report → AWB), every 2 hours
   try { await enqueue("cod.shipmozo_sync", {}, { dedupeKey: `cod.shipmozo_sync:${Math.floor((minute + 30) / 120)}` }); }
   catch (e) { console.error("[shipmozo cod]", (e as Error).message); }
@@ -318,6 +321,14 @@ registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
   if (!(await panelStatus()).configured) return { done: true };
   // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
   await syncShipmozoPanel({ commit: true });
+  return { done: true };
+});
+
+/** risk.partner_history_sync — Shiprocket order list → partner_shipments (risk ratio at booking). Outcome shown in Admin. */
+registerHandler("risk.partner_history_sync", async (): Promise<JobResult> => {
+  const { syncShiprocketHistory } = await import("@/server/risk/partner-history");
+  const r = await syncShiprocketHistory();
+  if (!r.ok) console.error("[partner history]", r.message);
   return { done: true };
 });
 

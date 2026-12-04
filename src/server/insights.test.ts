@@ -109,3 +109,65 @@ describe("courier partner scores from the rate reply", () => {
     expect("quote" in q && q.quote.scores).toBeUndefined();
   });
 });
+
+describe("delivery history from the courier partners (owner 2026-12-04)", () => {
+  it("reads a panel export by its headers: delivery PIN (not the pickup PIN), buyer phone, COD, status, courier", async () => {
+    const H = await import("./risk/partner-history");
+    const csv = [
+      "Shipments report,,,,,,,,",
+      "Order ID,AWB Number,Pickup Pincode,Customer Pincode,Customer Phone,Payment Mode,Courier,Current Status,Order Date",
+      "A1,SMX100001,122001,302001,+91 98765 43210,COD,Xpressbees Surface,Delivered,28-11-2026",
+      "A2,SMX100002,122001,302001,9876543210,COD,Xpressbees Surface,RTO Delivered,27-11-2026",
+      "A3,SMX100003,122001,302001,9876543210,Prepaid,Delhivery Surface,In Transit,26-11-2026",
+      "A4,,122001,302001,9876543210,Prepaid,Delhivery,Delivered,26-11-2026",
+      "A5,SMX100005,122001,30200,9876543210,Prepaid,Delhivery,Delivered,26-11-2026",
+    ].join("\n");
+    const chk = await H.importHistoryFile("shipmozo", Buffer.from(csv), false);
+    expect(chk).toMatchObject({ rows: 5, usable: 3, saved: 0, skipped: { "no AWB": 1, "no delivery PIN": 1 } });
+    expect(chk.columns).toMatchObject({ awb: "AWB Number", pincode: "Customer Pincode", mobile: "Customer Phone", status: "Current Status", courier: "Courier" });
+    expect(chk.sample[0]).toMatchObject({ awb: "SMX100001", pincode: "302001", courier: "Xpressbees", outcome: "delivered", cod: true });
+    expect(chk.sample[1]).toMatchObject({ outcome: "rto" });
+    const db2 = (await import("@/server/db/client")).getDb;
+    expect((await (await db2()).select().from(schema.partnerShipments)).length).toBe(0); // check saves nothing
+    const saved = await H.importHistoryFile("shipmozo", Buffer.from(csv), true);
+    expect(saved.saved).toBe(3);
+    expect((await H.importHistoryFile("shipmozo", Buffer.from(csv), true)).saved).toBe(3); // again: same rows, updated not doubled
+    expect((await (await db2()).select().from(schema.partnerShipments)).length).toBe(3);
+    expect((await H.importHistoryFile("velocity", Buffer.from("a,b\n1,2"), false)).error).toMatch(/AWB and Status/);
+  });
+  it("adds them to the PIN ratios and the buyer's COD risk; an AWB also booked through Vishwaship counts once", async () => {
+    const H = await import("./risk/partner-history");
+    // AWBR10 is one of ours (a Delhivery shipment to 302001): the partner's copy must not count again
+    const dup = H.toRow("shiprocket", { awb: "AWBR10", pincode: "302001", mobile: "9876543210", payment: "cod", status: "DELIVERED", courier: "Delhivery" }, "api");
+    expect(dup).toMatchObject({ awb: "AWBR10" });
+    await H.saveRows([dup as never]);
+    I._clearInsightsCache();
+    const s = await I.pinInsights("302001");
+    expect(s.rapid).toMatchObject({ delivered: 6, rto: 2 }); // unchanged
+    expect(s.delhivery).toMatchObject({ delivered: 5, finished: 5 }); // the partner's copy of AWBR10 not counted again
+    // Xpressbees: 2 finished at this PIN from the partner file — below 5, so the 3-digit area is tried, also below 5
+    expect(s.xpressbees).toBeUndefined();
+    const b = await I.buyerInsights("9876543210");
+    expect(b).toMatchObject({ codDelivered: 1, codReturned: 1, codRisk: "high", delivered: 1, returned: 1 }); // the prepaid in-transit one is still open
+  });
+  it("partner rows reach the 5-shipment minimum together with ours", async () => {
+    const H = await import("./risk/partner-history");
+    const rows = [1, 2, 3].map((k) => H.toRow("velocity", { awb: `VLX20000${k}`, pincode: "302001", status: k === 3 ? "rto_delivered" : "delivered", courier: "Xpressbees" }, "file"));
+    await H.saveRows(rows as never);
+    I._clearInsightsCache();
+    // Shipmozo file: 1 delivered + 1 RTO; Velocity file: 2 delivered + 1 RTO → 5 finished
+    expect((await I.pinInsights("302001")).xpressbees).toMatchObject({ delivered: 3, rto: 2, finished: 5, deliveredPct: 60, scope: "pin" });
+  });
+  it("Shiprocket order list: one row per shipment with an AWB; outcome from the status", async () => {
+    const H = await import("./risk/partner-history");
+    const rows = H.rowsFromShiprocketOrder({ id: 1, customer_pincode: "560001", customer_phone: "9123412345", payment_method: "cod", status: "RTO DELIVERED", created_at: "01 Dec 2026, 10:15 AM", shipments: [{ id: 9, awb: "141123456789", courier: "Delhivery Surface" }] });
+    expect(rows[0]).toMatchObject({ provider: "shiprocket", awb: "141123456789", pincode: "560001", cod: true, carrierKey: "delhivery", outcome: "rto", picked: true, source: "api" });
+    expect(H.rowsFromShiprocketOrder({ customer_pincode: "560001", status: "NEW", shipments: [{ id: 9, awb: "" }] })[0]).toEqual({ skip: "no AWB" });
+    expect(H.outcomeOf("PICKUP SCHEDULED")).toEqual({ outcome: "open", picked: false });
+    expect(H.outcomeOf("IN TRANSIT")).toEqual({ outcome: "open", picked: true });
+    expect(H.outcomeOf("CANCELED")).toEqual({ outcome: "cancelled", picked: false });
+    expect(H.outcomeOf("")).toBeNull();
+    expect(H.mobileHash("+91 91234 12345")).toBe(H.mobileHash("9123412345"));
+    expect(H.mobileHash("123")).toBeNull();
+  });
+});

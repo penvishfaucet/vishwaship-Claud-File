@@ -477,6 +477,13 @@
       "when": 1797700000000,
       "tag": "0067_four_plans_platinum",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0068_partner_shipments",
+      "breakpoints": true
     }
   ]
 }

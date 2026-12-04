@@ -1139,5 +1139,18 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797700000000,
   "hash": "370fafda82c3c6f101d95b1b9da64350e0bfb5b12d3f54cc24564611017014e1"
+ },
+ {
+  "tag": "0068_partner_shipments",
+  "sql": [
+   "-- Owner 2026-12-04: delivery history from the courier partners' own records (our accounts' past shipments on the\n-- Shipmozo / Shiprocket / Velocity panels, incl. those not booked through Vishwaship), for the risk ratio at booking.\n-- Only what the ratio needs: AWB, delivery PIN, courier, final outcome, COD or not, and the buyer mobile as a hash.\nCREATE TABLE IF NOT EXISTS \"partner_shipments\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"awb\" text NOT NULL,\n\t\"pincode\" text NOT NULL,\n\t\"mobile_hash\" text,\n\t\"cod\" boolean DEFAULT false NOT NULL,\n\t\"carrier_key\" text NOT NULL,\n\t\"carrier_name\" text NOT NULL,\n\t\"outcome\" text NOT NULL,\n\t\"picked\" boolean DEFAULT false NOT NULL,\n\t\"booked_at\" timestamp with time zone,\n\t\"source\" text NOT NULL,\n\t\"imported_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"partner_shipments_awb\" ON \"partner_shipments\" USING btree (\"provider\",\"awb\");",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_shipments_pin\" ON \"partner_shipments\" USING btree (\"pincode\");",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_shipments_mobile\" ON \"partner_shipments\" USING btree (\"mobile_hash\");",
+   "\nCREATE INDEX IF NOT EXISTS \"shipments_awb_only\" ON \"shipments\" USING btree (\"awb\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797800000000,
+  "hash": "81ac5d91739e4a818cea7354f60a892b84e780cd2a534499cb06acc7b49d820f"
  }
 ];

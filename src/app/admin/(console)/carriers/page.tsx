@@ -8,6 +8,8 @@ import { ensureDelhiveryAccount } from "@/server/carriers/delhivery";
 import { CAP_LABEL, CARRIER_SPECS, REQUIRED_CAPS, partnerCodeFor } from "@/server/carriers/specs";
 import { SETUP_LABEL, isVerified, setupState } from "@/server/carriers/verification";
 import { getDb, schema } from "@/server/db/client";
+import { PartnerHistoryImport } from "@/components/admin/PartnerHistoryImport";
+import { historyStatus } from "@/server/risk/partner-history";
 
 const EP = "/api/admin/carriers/accounts";
 const LOGO: Record<string, string> = { shipmozo: "", delhivery_b2c: "delhivery", delhivery_b2b: "delhivery", ekart: "ekart", tci: "tci-express", bluedart: "blue-dart", shiporax: "", shiprocket: "", velocity: "" };
@@ -78,6 +80,7 @@ export default async function CourierIntegrations() {
           <p className="tiny muted">A future partner that speaks the Shipmozo API (same hosts) can be added as another Shipmozo account with its own name and keys.</p>
         </section>
       )}
+      <PartnerHistoryImport {...(await historyStatus())} canWrite={write} />
     </>
   );
 }

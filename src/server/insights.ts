@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { carrierKey } from "@/lib/carrier-key";
+import { mobileHash } from "@/server/risk/partner-history";
 
 /**
  * Delivery insights from Vishwaship's own shipment history (all clients, aggregated — never another
@@ -10,6 +11,8 @@ import { carrierKey } from "@/lib/carrier-key";
  *    shipments the courier actually picked up; a PIN with too few shipments falls back to its 3-digit area.
  *    The same courier booked through different courier partners counts as one (see carrierKey).
  *  - per buyer mobile number: how often they accepted delivery vs refused / returned, and a COD risk level.
+ * Both also count the courier partners' own records of our accounts' past shipments (partner_shipments: Shiprocket
+ * order list, panel exports), each AWB once — a shipment booked through Vishwaship is counted from shipments only.
  * Courier partner scores (where a partner's rate reply carries them) come with the quote itself, not from here.
  */
 const MIN_PIN = 5, MIN_AREA = 5;
@@ -76,15 +79,36 @@ export function pinInsights(pin: string): Promise<Record<string, CarrierStat>> {
       from shipments s join orders o on o.id = s.order_id
       where s.booking_status = 'confirmed' and o.direction = 'forward' and ${where}
       group by 1`);
-    const [pinRows, areaRows] = await Promise.all([q(sql`o.consignee->>'pincode' = ${pin}`), q(sql`left(o.consignee->>'pincode', 3) = ${pin.slice(0, 3)}`)]);
+    // the courier partners' records of our accounts (not booked through Vishwaship)
+    const p = (where: ReturnType<typeof sql>) => db.execute(sql`
+      select p.carrier_key, max(p.carrier_name) as carrier_name,
+        count(*) filter (where p.outcome = 'delivered')::int as delivered,
+        count(*) filter (where p.outcome = 'rto')::int as rto,
+        count(*) filter (where p.outcome <> 'cancelled' and (p.picked or p.booked_at < now() - make_interval(days => ${PICKUP_GRACE_DAYS})))::int as pickup_due,
+        count(*) filter (where p.picked and p.outcome <> 'cancelled')::int as picked
+      from partner_shipments p
+      where ${where} and not exists (select 1 from shipments s where s.awb = p.awb)
+      group by 1`);
+    const merge = (a: Row[], b: Row[]) => {
+      const m = new Map<string, Row>();
+      for (const r of [...a, ...b]) {
+        const k = carrierKey(r.carrier_key), o = m.get(k);
+        m.set(k, o ? { carrier_key: k, carrier_name: o.carrier_name, delivered: +o.delivered + +r.delivered, rto: +o.rto + +r.rto, pickup_due: +o.pickup_due + +r.pickup_due, picked: +o.picked + +r.picked } : { ...r, carrier_key: k });
+      }
+      return [...m.values()];
+    };
+    const pinW = sql`o.consignee->>'pincode' = ${pin}`, areaW = sql`left(o.consignee->>'pincode', 3) = ${pin.slice(0, 3)}`;
+    const [a1, a2, b1, b2] = await Promise.all([q(pinW), q(areaW), p(sql`p.pincode = ${pin}`), p(sql`left(p.pincode, 3) = ${pin.slice(0, 3)}`)]);
+    const pinRows = merge(rowsOf<Row>(a1), rowsOf<Row>(b1)).filter((r) => r.carrier_key !== "unknown");
+    const areaRows = merge(rowsOf<Row>(a2), rowsOf<Row>(b2)).filter((r) => r.carrier_key !== "unknown");
     const out: Record<string, CarrierStat> = {};
     const add = (r: Row, scope: "pin" | "area") => {
       const d = Number(r.delivered), x = Number(r.rto), f = d + x, due = Number(r.pickup_due), up = Number(r.picked);
       const key = carrierKey(r.carrier_key);
       out[key] = { carrierCode: key, carrierName: r.carrier_name, delivered: d, rto: x, finished: f, deliveredPct: pct(d, f), rtoPct: pct(x, f), pickupDue: due, pickedUp: up, pickupPct: due ? pct(up, due) : null, scope };
     };
-    for (const r of rowsOf<Row>(areaRows)) if (Number(r.delivered) + Number(r.rto) >= MIN_AREA) add(r, "area");
-    for (const r of rowsOf<Row>(pinRows)) if (Number(r.delivered) + Number(r.rto) >= MIN_PIN) add(r, "pin");
+    for (const r of areaRows) if (Number(r.delivered) + Number(r.rto) >= MIN_AREA) add(r, "area");
+    for (const r of pinRows) if (Number(r.delivered) + Number(r.rto) >= MIN_PIN) add(r, "pin");
     return out;
   });
 }
@@ -108,13 +132,24 @@ export function buyerInsights(mobile: string): Promise<BuyerStat | null> {
       from orders o left join shipments s on s.order_id = o.id and s.booking_status = 'confirmed'
       where o.direction = 'forward' and right(regexp_replace(o.consignee->>'mobile', '\\D', '', 'g'), 10) = ${m}`);
     const row = (rowsOf<Record<string, number>>(r)[0] ?? {}) as Record<string, number>;
-    const delivered = Number(row.delivered ?? 0), returned = Number(row.returned ?? 0), finished = delivered + returned;
+    const ph = await db.execute(sql`
+      select count(*)::int as orders,
+        count(*) filter (where p.outcome = 'delivered')::int as delivered,
+        count(*) filter (where p.outcome = 'rto')::int as returned,
+        count(*) filter (where p.cod)::int as cod_orders,
+        count(*) filter (where p.cod and p.outcome = 'delivered')::int as cod_delivered,
+        count(*) filter (where p.cod and p.outcome = 'rto')::int as cod_returned
+      from partner_shipments p
+      where p.mobile_hash = ${mobileHash(m)} and not exists (select 1 from shipments s where s.awb = p.awb)`);
+    const pr = (rowsOf<Record<string, number>>(ph)[0] ?? {}) as Record<string, number>;
+    const n = (k: string) => Number(row[k] ?? 0) + Number(pr[k] ?? 0);
+    const delivered = n("delivered"), returned = n("returned"), finished = delivered + returned;
     const rejected = Number(row.rejected ?? 0);
-    const codDelivered = Number(row.cod_delivered ?? 0), codReturned = Number(row.cod_returned ?? 0);
+    const codDelivered = n("cod_delivered"), codReturned = n("cod_returned");
     const acceptPct = finished ? pct(delivered, finished + rejected) : rejected ? 0 : null;
     // one bad experience alone is a "watch", not a verdict
     const events = finished + rejected;
     const label: BuyerStat["label"] = acceptPct === null ? "new" : acceptPct >= 80 ? "trusted" : acceptPct >= 50 || events < 2 ? "watch" : "risky";
-    return { orders: Number(row.orders ?? 0), finished, delivered, returned, codOrders: Number(row.cod_orders ?? 0), codDelivered, codReturned, codRejectedOnWhatsapp: rejected, acceptPct, label, codRisk: codRiskOf(codDelivered, codReturned + rejected) };
+    return { orders: n("orders"), finished, delivered, returned, codOrders: n("cod_orders"), codDelivered, codReturned, codRejectedOnWhatsapp: rejected, acceptPct, label, codRisk: codRiskOf(codDelivered, codReturned + rejected) };
   });
 }

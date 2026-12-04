@@ -339,6 +339,31 @@ export const shipments = pgTable("shipments", {
   index("shipments_org_status").on(t.orgId, t.status),
 ]);
 
+/**
+ * Past shipments from the courier partners' own records (API pull or panel export), for the risk ratio at booking:
+ * delivery PIN, courier, outcome (delivered | rto | lost | cancelled | open), COD, buyer mobile as sha256 (never the
+ * number). Rows whose AWB is also in shipments are ignored there (counted once).
+ */
+export const partnerShipments = pgTable("partner_shipments", {
+  id: id(),
+  provider: text("provider").notNull(),
+  awb: text("awb").notNull(),
+  pincode: text("pincode").notNull(),
+  mobileHash: text("mobile_hash"),
+  cod: boolean("cod").notNull().default(false),
+  carrierKey: text("carrier_key").notNull(),
+  carrierName: text("carrier_name").notNull(),
+  outcome: text("outcome").notNull(),
+  picked: boolean("picked").notNull().default(false),
+  bookedAt: ts("booked_at"),
+  source: text("source").notNull(), // api | file
+  importedAt: ts("imported_at").notNull().default(sql`now()`),
+}, (t) => [
+  uniqueIndex("partner_shipments_awb").on(t.provider, t.awb),
+  index("partner_shipments_pin").on(t.pincode),
+  index("partner_shipments_mobile").on(t.mobileHash),
+]);
+
 /** Courier pickup request (PR): one per pickup address + date + courier account; covers one or more shipments. */
 export const pickupRequests = pgTable("pickup_requests", {
   id: id(),

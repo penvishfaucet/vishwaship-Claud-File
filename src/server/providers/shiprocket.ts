@@ -204,6 +204,19 @@ function bookingFromOrder(o: Record<string, unknown>): BookResult | null {
   return { providerOrderRef: srRef(orderId, shipmentId), awb: awb || null, lrNumber: null, state: awb ? "confirmed" : "pending_async", labelAvailable: !!awb };
 }
 
+/**
+ * One page of the account's orders (GET /orders?page&per_page, newest first) — every order on the Shiprocket account,
+ * including ones booked in the Shiprocket panel. Used for the delivery history behind the risk ratio.
+ */
+export async function shiprocketOrdersPage(ctx: ProviderContext, page: number, perPage = 100): Promise<Result<{ rows: Array<Record<string, unknown>>; lastPage: boolean }>> {
+  const r = await call(ctx, `/orders?page=${page}&per_page=${perPage}&sort=DESC&sort_by=id`, { timeoutMs: 25_000 });
+  if (!r.ok) return r;
+  const rows = (Array.isArray(r.value.data) ? r.value.data : []) as Array<Record<string, unknown>>;
+  const pg = ((r.value.meta as Record<string, unknown> | undefined)?.pagination ?? {}) as Record<string, unknown>;
+  const total = Number(pg.total_pages ?? 0);
+  return { ok: true, value: { rows, lastPage: !rows.length || rows.length < perPage || (total > 0 && page >= total) } };
+}
+
 export const shiprocketAdapter: ShippingAdapter = {
   key: "shiprocket",
   displayName: "Shiprocket",
