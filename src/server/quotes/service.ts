@@ -34,10 +34,16 @@ export function splitPaymentCharge(q: ProviderQuote, prepaid: ProviderQuote | un
   if ((!cod || hasCod) && (!fod || hasFod)) return q;
   const sum = (x: ProviderQuote) => x.components.reduce((t, c) => t + c.amount, 0);
   const diff = sum(q) - sum(prepaid);
-  const freight = [...q.components].filter((c) => c.code === "freight").sort((a, b) => b.amount - a.amount)[0];
-  if (!(diff > 0) || !freight || freight.amount - diff <= 0) return q;
+  if (!(diff > 0)) return q;
   const label = cod && fod && !hasCod && !hasFod ? "COD + FOD charge" : fod && !hasFod ? "FOD charge" : "COD charge";
   const code = label === "FOD charge" ? ("other" as const) : ("cod_fee" as const);
+  // The charge already came as its own line under another name (Shipmozo: "Overhead charges", absent from the prepaid
+  // quote): rename that line — taking it out of the freight as well would show the charge twice and the freight too low.
+  const inPrepaid = (c: ProviderQuote["components"][number]) => prepaid.components.some((p) => p.code === c.code && p.label === c.label);
+  const own = q.components.find((c) => c.code !== "freight" && !inPrepaid(c) && Math.abs(c.amount - diff) <= 1);
+  if (own) return { ...q, components: q.components.map((c) => (c === own ? { ...c, code, label } : c)) };
+  const freight = [...q.components].filter((c) => c.code === "freight").sort((a, b) => b.amount - a.amount)[0];
+  if (!freight || freight.amount - diff <= 0) return q;
   return { ...q, components: [...q.components.map((c) => (c === freight ? { ...c, amount: c.amount - diff } : c)), { code, label, amount: diff }] };
 }
 import { applyFlatPlan, flatSlab } from "@/lib/rate-chart";
