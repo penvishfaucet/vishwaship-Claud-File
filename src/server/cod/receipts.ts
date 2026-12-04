@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { collectsCod } from "@/lib/payment";
@@ -13,7 +13,8 @@ import { collectsCod } from "@/lib/payment";
  * different amount staff accepted, is paid on to the client (see payouts.ts); everything else waits in "Check" for staff.
  */
 
-export type CodRow = { line: number; awb: string; amountPaise: number; utr: string | null; remittedOn: Date | null };
+/** `orderRef`: the sheet's order id column, if any (Delhivery B2B: our order id without "_" + the box number). */
+export type CodRow = { line: number; awb: string; amountPaise: number; utr: string | null; remittedOn: Date | null; orderRef?: string | null };
 export type ReceiptStatus = "matched" | "short" | "excess" | "unknown_awb" | "not_cod" | "accepted";
 export const RECEIPT_LABEL: Record<ReceiptStatus, string> = {
   matched: "Received in full", short: "Courier paid less", excess: "Courier paid more", unknown_awb: "AWB not found", not_cod: "Not a COD order", accepted: "Accepted by staff",
@@ -55,21 +56,25 @@ export function parseDay(v: string): Date | null {
   return new Date(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T12:00:00+05:30`);
 }
 
-const cleanAwb = (v: string) => String(v ?? "").replace(/^'+/, "").replace(/\s+/g, "").replace(/\.0+$/, "").toUpperCase();
+/** "'123", " 123 ", "123.0", and Delhivery's Excel-guarded ="24919710015960" → the bare number. */
+const cleanAwb = (v: string) => String(v ?? "").trim().replace(/^=\s*"?/, "").replace(/"$/, "").replace(/^'+/, "").replace(/\s+/g, "").replace(/\.0+$/, "").toUpperCase();
 
 /** Rows of a courier's COD remittance sheet (first rows may be a title; the header row is found by its columns). */
 export function codRowsFromGrid(grid: string[][]): { rows: CodRow[]; error?: string } {
-  for (let h = 0; h < Math.min(grid.length, 15); h++) {
+  for (let h = 0; h < Math.min(grid.length, 40); h++) {
     const header = grid[h].map(norm);
     const a = findCol(header, AWB_COL), m = findCol(header, AMOUNT_COL);
     if (a < 0 || m < 0) continue;
     const u = findCol(header, UTR_COL, /\b(awb|waybill)\b/), dt = findCol(header, DATE_COL, /\b(pickup|delivered|delivery|booking|order|manifest)\b/);
+    const oc = header.findIndex((x) => /^(order id|order no|order number|client order id)$/.test(x));
     const rows: CodRow[] = [];
     for (let i = h + 1; i < grid.length && rows.length < MAX_COD_ROWS; i++) {
       const r = grid[i];
       const awb = cleanAwb(r[a] ?? "");
       if (!/^[A-Z0-9-]{6,30}$/.test(awb)) continue; // totals, blank and note rows
-      rows.push({ line: i + 1, awb, amountPaise: rupeesToPaise(r[m] ?? ""), utr: u >= 0 ? (String(r[u] ?? "").trim() || null) : null, remittedOn: dt >= 0 ? parseDay(r[dt] ?? "") : null });
+      const orderRef = oc >= 0 ? cleanAwb(r[oc] ?? "") : "";
+      rows.push({ line: i + 1, awb, amountPaise: rupeesToPaise(r[m] ?? ""), utr: u >= 0 ? (String(r[u] ?? "").trim() || null) : null, remittedOn: dt >= 0 ? parseDay(r[dt] ?? "") : null,
+        ...(/^[A-Z0-9]{8,40}$/.test(orderRef) ? { orderRef } : {}) });
     }
     return { rows };
   }
@@ -110,6 +115,58 @@ export function codRowsFromMail(subject: string, text: string): CodRow[] {
   return out;
 }
 
+/**
+ * Delhivery B2B remittance reports list each box's waybill (kept as the shipment's pieceIds) and our order id + box
+ * number ("ordmwosv60kr73phmjrgz3qsfpf1"), not the LR. Such rows are moved onto the shipment's AWB / LR, one row per
+ * shipment with its boxes' COD added up (payouts take one receipt per shipment). Rows already on an AWB / LR are kept.
+ */
+export async function toShipmentAwbs(rows: CodRow[]): Promise<CodRow[]> {
+  const db = await getDb();
+  const S = schema.shipments, O = schema.orders;
+  const awbs = [...new Set(rows.map((r) => r.awb))];
+  if (!awbs.length) return rows;
+  const direct = await db.select({ awb: S.awb, lr: S.lrNumber }).from(S).where(or(inArray(S.awb, awbs), inArray(S.lrNumber, awbs)));
+  const known = new Set(direct.flatMap((d) => [d.awb, d.lr]).filter((x): x is string => !!x).map((x) => x.toUpperCase()));
+  const rest = rows.filter((r) => !known.has(r.awb));
+  if (!rest.length) return rows;
+  const target = new Map<string, string>(); // a row's waybill → its shipment's AWB / LR
+  const pieces = [...new Set(rest.map((r) => r.awb))];
+  const byPiece = await db.select({ awb: S.awb, lr: S.lrNumber, pieces: S.pieceIds }).from(S)
+    .where(sql`${S.pieceIds} ?| array[${sql.join(pieces.map((p) => sql`${p}`), sql`, `)}]::text[]`);
+  for (const s of byPiece) {
+    const key = (s.awb ?? s.lr)?.toUpperCase();
+    if (!key) continue;
+    for (const p of (Array.isArray(s.pieces) ? s.pieces : []) as unknown[]) { const k = String(p).toUpperCase(); if (pieces.includes(k)) target.set(k, key); }
+  }
+  // not found by waybill: our order id + box number (1–3 digits) in the order id column
+  const cands = new Map<string, string[]>();
+  for (const r of rest) {
+    if (target.has(r.awb) || !r.orderRef) continue;
+    const c: string[] = [];
+    for (let k = 1; k <= 3; k++) if (/^\d+$/.test(r.orderRef.slice(-k)) && r.orderRef.length - k >= 8) c.push(r.orderRef.slice(0, -k));
+    if (c.length) cands.set(r.awb, c);
+  }
+  const all = [...new Set([...cands.values()].flat())];
+  if (all.length) {
+    const hits = await db.select({ key: sql<string>`upper(replace(${O.id}, '_', ''))`, awb: S.awb, lr: S.lrNumber }).from(S).innerJoin(O, eq(O.id, S.orderId))
+      .where(and(inArray(sql`upper(replace(${O.id}, '_', ''))`, all), sql`${S.bookingStatus} <> 'cancelled'`));
+    const byKey = new Map(hits.filter((h) => h.awb ?? h.lr).map((h) => [h.key, (h.awb ?? h.lr)!.toUpperCase()]));
+    for (const [awb, c] of cands) { const hit = c.find((x) => byKey.has(x)); if (hit) target.set(awb, byKey.get(hit)!); }
+  }
+  if (!target.size) return rows;
+  const out: CodRow[] = [];
+  const merged = new Map<string, CodRow>();
+  for (const r of rows) {
+    const to = target.get(r.awb);
+    if (!to) { out.push(r); continue; }
+    const m = merged.get(to);
+    if (!m) { const n = { ...r, awb: to }; merged.set(to, n); out.push(n); continue; }
+    m.amountPaise += r.amountPaise; // another box of the same LR
+    m.utr ??= r.utr; m.remittedOn ??= r.remittedOn;
+  }
+  return out;
+}
+
 export type ImportedRow = CodRow & { status: ReceiptStatus | "invalid"; expectedPaise: number | null; orgName: string | null; orderNumber: string | null; message?: string };
 
 /**
@@ -117,9 +174,10 @@ export type ImportedRow = CodRow & { status: ReceiptStatus | "invalid"; expected
  * amount staff accepted stays accepted while the courier's amount is unchanged. AWBs already paid to the client are
  * recorded but never paid twice (payouts take each shipment once).
  */
-export async function importCodReceipts(rows: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean }) {
+export async function importCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean }) {
   const db = await getDb();
   const S = schema.shipments, O = schema.orders;
+  const rows = await toShipmentAwbs(input);
   const awbs = [...new Set(rows.map((r) => r.awb))];
   const found = awbs.length ? await db.select({ s: S, o: O, org: schema.orgs.businessName }).from(S).innerJoin(O, eq(O.id, S.orderId)).innerJoin(schema.orgs, eq(schema.orgs.id, S.orgId))
     .where(or(inArray(S.awb, awbs), inArray(S.lrNumber, awbs))) : [];

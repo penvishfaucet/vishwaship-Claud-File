@@ -34,6 +34,7 @@ const DAYS = 45;
 const MAX_MAILS = 60;
 const MAX_REMEMBERED = 3000;
 const MAX_TRIES = 48; // hourly → 2 days
+const READ_VERSION = 2;
 const TRUSTED = /(^|[.@])delhivery\.com$/i;
 /** Hosts the report link may lead to (the short link and each redirect are checked against these). */
 export const REPORT_HOSTS = ["dlhvr.in", "delhivery.com", "amazonaws.com", "cloudfront.net", "googleapis.com"];
@@ -50,7 +51,7 @@ export type DelhiveryMailOut = {
   at: string; ok: boolean; message: string; mailboxes: number; mails: number; codMails: number; untrusted: number; rows: number; matched: number; flagged: number; totalPaise: number;
   errors?: string[]; notes?: string[];
 };
-type State = { seen?: string[]; tries?: Record<string, number>; remits?: Record<string, Remit & { at: string }>; last?: DelhiveryMailOut };
+type State = { v?: number; seen?: string[]; tries?: Record<string, number>; remits?: Record<string, Remit & { at: string }>; last?: DelhiveryMailOut };
 
 async function state(): Promise<State> {
   const db = await getDb();
@@ -85,7 +86,12 @@ export function isGenuineDelhivery(from: string, auth: string[]): boolean {
   return dkim || spf;
 }
 
-export const isCodMail = (subject: string, text: string) => /\bcod\b|cash on delivery/i.test(`${subject} ${text}`) && /remit|settle|reconcil|transfer|credited|paid|payment/i.test(`${subject} ${text}`);
+/** A COD remittance mail ("COD Reconciliation | …", "COD Remittance …"); not Delhivery's "LRN … Update payment mode / COD amount" mails. */
+export const isCodMail = (subject: string, text: string) => {
+  if (/\bupdate\b.*\b(payment mode|cod amount|shipment details)\b|\blrn\s*:/i.test(subject)) return false;
+  const s = `${subject} ${text}`;
+  return /\bcod\b|cash on delivery/i.test(s) && /remit|settle|reconcil/i.test(s);
+};
 
 /** The remittance written in the mail: "Remittance Number / Date / Amount", "Transaction ID" (the UTR). */
 export function remitFromMail(text: string): Pick<Remit, "ref" | "amountPaise" | "utr" | "day"> {
@@ -146,6 +152,34 @@ const httpReport: ReportFetcher = async (start) => {
   return { ok: false, error: "too many redirects" };
 };
 
+/** Every worksheet of an .xlsx (the report's first sheet may be a summary; the LR list is on another). */
+async function xlsxSheets(buf: Buffer): Promise<Array<{ name: string; grid: string[][] }>> {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as unknown as ArrayBuffer);
+  return wb.worksheets.slice(0, 10).map((ws) => {
+    const grid: string[][] = [];
+    ws.eachRow({ includeEmpty: false }, (r) => {
+      grid.push((r.values as unknown[]).slice(1).map((v) => {
+        if (v === null || v === undefined) return "";
+        if (v instanceof Date) return v.toISOString().slice(0, 10);
+        if (typeof v === "object" && v && "text" in v) return String((v as { text: unknown }).text);
+        if (typeof v === "object" && v && "result" in v) return String((v as { result: unknown }).result);
+        return String(v);
+      }));
+    });
+    return { name: ws.name, grid };
+  });
+}
+
+/** A report's bytes → its sheets (xlsx by its zip signature, else CSV text). */
+async function sheetsOf(content: Buffer, filename: string): Promise<{ sheets?: Array<{ name: string; grid: string[][] }>; error?: string }> {
+  const name = filename.toLowerCase();
+  if (content[0] === 0x50 && content[1] === 0x4b) return { sheets: await xlsxSheets(content) };
+  const g = await gridOf(content, filename);
+  return g.grid ? { sheets: [{ name: name || "csv", grid: g.grid }] } : { error: g.error };
+}
+
 /** A sheet's bytes → rows of cells (xlsx by its zip signature, else CSV text). */
 async function gridOf(content: Buffer, filename: string): Promise<{ grid?: string[][]; error?: string }> {
   const name = filename.toLowerCase();
@@ -168,10 +202,18 @@ export async function codRowsFromDelhiveryMail(m: Pick<CodMail, "subject" | "tex
   const notes: string[] = [];
   if (!isCodMail(m.subject, text)) return { cod: false, rows: [], notes, remit, pending: false };
   const rows: CodRow[] = [];
-  const add = (grid: string[][], label: string) => {
-    const r = codRowsFromGrid(grid);
-    if (r.error) { notes.push(`${label}: no LR / AWB and COD amount columns found (columns: ${headerHint(grid) || "none"})`); return; }
-    rows.push(...r.rows.map((x) => ({ ...x, utr: x.utr ?? remit.utr, remittedOn: x.remittedOn ?? (remit.day ? parseDay(remit.day) : null) })));
+  /** The sheet with the most LR rows wins; when none has any, say what each sheet looked like (column names only). */
+  const add = (sheets: Array<{ name: string; grid: string[][] }>, label: string) => {
+    let best: CodRow[] = [];
+    const seenCols: string[] = [];
+    for (const s of sheets) {
+      const r = codRowsFromGrid(s.grid);
+      const good = r.rows.filter((x) => Number.isFinite(x.amountPaise));
+      if (good.length > best.length) best = good;
+      if (!good.length) seenCols.push(`sheet "${s.name}" ${s.grid.length} row(s)${r.error ? ", no LR + COD amount columns" : r.rows.length ? ", COD amount not a number" : ", no LR values"} [${headerHint(s.grid) || "empty"}]`);
+    }
+    if (!best.length) { notes.push(`${label}: no LR rows read — ${seenCols.join("; ").slice(0, 600)}`); return; }
+    rows.push(...best.map((x) => ({ ...x, utr: x.utr ?? remit.utr, remittedOn: x.remittedOn ?? (remit.day ? parseDay(remit.day) : null) })));
   };
   let pending = false;
   const links = reportLinks(text, m.html);
@@ -179,14 +221,14 @@ export async function codRowsFromDelhiveryMail(m: Pick<CodMail, "subject" | "tex
     if (rows.length) break;
     const f = await fetchReport(link);
     if (!f.ok) { notes.push(`report link: ${f.error}`); pending = true; continue; }
-    try { const g = await gridOf(f.content, f.filename); if (g.grid) add(g.grid, `report ${f.filename}`); else notes.push(`report ${f.filename}: ${g.error}`); }
+    try { const g = await sheetsOf(f.content, f.filename); if (g.sheets) add(g.sheets, `report ${f.filename} (${Math.round(f.content.length / 1024)} KB)`); else notes.push(`report ${f.filename}: ${g.error}`); }
     catch (e) { notes.push(`report ${f.filename}: ${(e as Error).message.slice(0, 120)}`); }
   }
   if (rows.length) pending = false;
   for (const a of m.attachments) {
     if (rows.length) break;
     if (!/\.(xlsx|xlsm|xls|csv)$/i.test(a.filename)) continue;
-    try { const g = await gridOf(a.content, a.filename); if (g.grid) add(g.grid, a.filename); else notes.push(`${a.filename}: ${g.error}`); }
+    try { const g = await sheetsOf(a.content, a.filename); if (g.sheets) add(g.sheets, a.filename); else notes.push(`${a.filename}: ${g.error}`); }
     catch (e) { notes.push(`${a.filename}: ${(e as Error).message.slice(0, 120)}`); }
   }
   if (!rows.length) rows.push(...codRowsFromMail(/remit|settle/i.test(`${m.subject} ${text}`) ? m.subject : `${m.subject} COD remittance`, text));
@@ -251,9 +293,11 @@ export async function syncDelhiveryCodMail(opts: { commit?: boolean; now?: Date;
     return out;
   }
   const st = await state();
-  const done = new Set(st.seen ?? []);
-  const tries = { ...(st.tries ?? {}) };
-  const remits = { ...(st.remits ?? {}) };
+  // v2 (2026-12-05): reports are read sheet by sheet — mails read before are read once more
+  const fresh = st.v !== READ_VERSION;
+  const done = new Set(fresh ? [] : st.seen ?? []);
+  const tries = { ...(fresh ? {} : st.tries ?? {}) };
+  const remits = Object.fromEntries(Object.entries(st.remits ?? {}).filter(([, r]) => !fresh || !!r.ref));
   const since = new Date(now.getTime() - DAYS * 86400_000);
   const errors: string[] = [], notes: string[] = [], newlyDone: string[] = [];
   const t = { ...zero };
@@ -300,7 +344,7 @@ export async function syncDelhiveryCodMail(opts: { commit?: boolean; now?: Date;
   const out: DelhiveryMailOut = { at, ok, message, ...t, ...(errors.length ? { errors } : {}), ...(notes.length ? { notes: notes.slice(0, 20) } : {}) };
   if (commit) {
     const keep = Object.fromEntries(Object.entries(remits).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 200));
-    await saveState({ seen: [...(st.seen ?? []), ...newlyDone].slice(-MAX_REMEMBERED), tries, remits: keep, last: out });
+    await saveState({ v: READ_VERSION, seen: [...(fresh ? [] : st.seen ?? []), ...newlyDone].slice(-MAX_REMEMBERED), tries, remits: keep, last: out });
   }
   return out;
 }

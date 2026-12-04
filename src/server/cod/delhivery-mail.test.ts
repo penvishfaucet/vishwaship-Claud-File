@@ -18,11 +18,10 @@ const cc = await import("./center");
 const O = "org_dm";
 const GOOD_AUTH = ["mx.google.com; dkim=pass header.i=@delhivery.com header.s=s1 header.b=abc; spf=pass (google.com: domain of noreply@delhivery.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=noreply@delhivery.com; dmarc=pass (p=REJECT) header.from=delhivery.com"];
 
-async function xlsx(rows: unknown[][]) {
+async function xlsx(rows: unknown[][], ...more: unknown[][][]) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet("COD");
-  rows.forEach((r) => ws.addRow(r));
+  [rows, ...more].forEach((sheet, i) => { const ws = wb.addWorksheet(i ? `Sheet${i + 1}` : "COD"); sheet.forEach((r) => ws.addRow(r)); });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -111,7 +110,9 @@ describe("syncDelhiveryCodMail", () => {
     await ship(4, "323404758", 413_000); // ₹4,130
     const text = "Client Name: PENVISH B2B\nRemittance Number: R2839782026120400000\nRemittance Date: 2026-12-04\nRemittance Amount: 4130.00\nTransaction ID: AXISP00865970759\n\nPFB the link for remittance report :\n\nhttps://u.dlhvr.in/DLHVRY/GL8k50Oo\n\nFor any futher queries please contact codremittances@delhivery.com";
     const real = { key: "<rec1@delhivery.com>", from: "noreply@delhivery.com", subject: "COD Reconciliation | PENVISH B2B | 2026-12-04", auth: GOOD_AUTH, date: new Date(), attachments: [], html: null, text };
-    const sheet = await xlsx([["LRN", "Waybill", "Consignee", "COD Amount", "Delivered On"], ["323404758", "1234567890123", "B", 4130, "2026-11-28"]]);
+    // first sheet: a summary (one "AWB count" row); the LR list is on the second sheet
+    const sheet = await xlsx([["Remittance Number", "Total AWB", "Remittance Amount"], ["R2839782026120400000", 1, 4130]],
+      [["LRN", "Waybill", "Consignee", "COD Amount", "Delivered On"], ["323404758", "1234567890123", "B", 4130, new Date("2026-11-28")]]);
     const asked: string[] = [];
     const fetchReport = vi.fn(async (u: string) => { asked.push(u); return { ok: true as const, content: sheet, filename: "remittance.xlsx" }; });
     const r = await dm.syncDelhiveryCodMail({ reader: async (_m, _p, _s, skip) => (skip.has(real.key) ? [] : [real]), fetchReport });
@@ -139,6 +140,49 @@ describe("syncDelhiveryCodMail", () => {
     const st = await dm.delhiveryCodMailStatus();
     expect(st.remits.find((x) => x.ref === "R999")).toMatchObject({ status: "waiting", amountPaise: 300_000, utr: "AXISP00000000001" });
     expect(await db.select().from(schema.codReceipts).where(eq(schema.codReceipts.awb, "323198958"))).toHaveLength(0);
+  });
+
+  it("Delhivery's real CSV report (box waybills as =\"…\", our order id + box no.) is matched to the LR, boxes added up", async () => {
+    const ins = async (oid: string, sid: string, lr: string, cod: number, pieces: string[] | null) => {
+      await db.insert(schema.orders).values({ id: oid, orgId: O, orderNumber: oid.toUpperCase(), mode: "B2B", paymentType: "cod", codAmountPaise: cod, declaredValuePaise: 500_000, status: "booked", consignee: { name: "A", city: "Pune", state: "MH" } });
+      await db.insert(schema.shipments).values({ id: sid, orgId: O, orderId: oid, providerAccountId: "pa_dlb", provider: "delhivery-b2b", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Delhivery B2B", awb: lr, lrNumber: lr, pieceIds: pieces,
+        bookingStatus: "confirmed", status: "delivered", quoteId: "q", sellPaise: 80_000, costPaise: 70_000, chargeableWeightGrams: 20_000, deliveredAt: new Date("2026-11-25T12:00:00+05:30") });
+    };
+    await ins("ord_csvaaaa1111bbbb", "s_csv1", "323500001", 50_000, ["24919700000011"]); // by box waybill
+    await ins("ord_csvcccc2222dddd", "s_csv2", "323500002", 30_000, null);               // by order id + box no.
+    await ins("ord_csveeee3333ffff", "s_csv3", "323500003", 40_000, ["24919700000031", "24919700000032"]); // 2 boxes
+    const csv = [
+      "waybill_num,order_id,remittance_number,pickup_date,destination_city,destination_pin,package_type,product_value,cod_amount,cod,cop_amount,cop,status,status_date,payable,is_mps,mps_amount,mps,payment_mode,txn_type,product_description,transaction_id,transaction_date",
+      `"=""24919700000011""",Some Name,R77,2026-11-16 17:13:05,Raxaul,845305,COD,10500.00,500.00,500.00,0.00,0.00,Delivered,2026-11-25 10:04:34,500.00,mps,500.00,500.00,QR,CR,Clothes,"",""`,
+      `"=""24919700000099""",ordcsvcccc2222dddd1,R77,2026-11-21 11:54:58,Khammam,507001,COD,9450.00,300.00,300.00,0.00,0.00,Delivered,2026-11-26 12:33:21,300.00,mps,300.00,300.00,"",CR,CLOTH,"",""`,
+      `"=""24919700000031""",ordcsveeee3333ffff1,R77,2026-11-21 11:55:35,Gandoh,182204,COD,10500.00,250.00,250.00,0.00,0.00,Delivered,2026-11-26 12:49:14,250.00,mps,250.00,250.00,"",CR,CLOTH,"",""`,
+      `"=""24919700000032""",ordcsveeee3333ffff2,R77,2026-11-21 11:55:35,Gandoh,182204,COD,10500.00,150.00,150.00,0.00,0.00,Delivered,2026-11-26 12:49:14,150.00,mps,150.00,150.00,"",CR,CLOTH,"",""`,
+      `"=""24919700000077""",Unknown Person,R77,2026-11-21 11:55:35,Gandoh,182204,COD,10500.00,99.00,99.00,0.00,0.00,Delivered,2026-11-26 12:49:14,99.00,mps,99.00,99.00,"",CR,CLOTH,"",""`,
+    ].join("\n");
+    const m = { key: "<csv@delhivery.com>", from: "noreply@delhivery.com", subject: "COD Reconciliation | PENVISH B2B | 2026-12-03", auth: GOOD_AUTH, date: new Date(), attachments: [], html: null,
+      text: "Remittance Number: R77\nRemittance Date: 2026-12-03\nRemittance Amount: 1299.00\nTransaction ID: AXISP00000000777\nPFB the link for remittance report :\nhttps://u.dlhvr.in/DLHVRY/csv1" };
+    const r = await dm.syncDelhiveryCodMail({ reader: async (_m, _p, _s, skip) => (skip.has(m.key) ? [] : [m]), fetchReport: async () => ({ ok: true, content: Buffer.from(csv), filename: "R77_1.csv" }) });
+    expect(r).toMatchObject({ ok: true, codMails: 1, matched: 3, flagged: 1 });
+    const got = Object.fromEntries((await db.select().from(schema.codReceipts)).filter((x) => x.awb.startsWith("3235") || x.awb === "24919700000077").map((x) => [x.awb, [x.status, x.amountPaise, x.shipmentId, x.utr]]));
+    expect(got).toEqual({
+      "323500001": ["matched", 50_000, "s_csv1", "AXISP00000000777"],
+      "323500002": ["matched", 30_000, "s_csv2", "AXISP00000000777"],
+      "323500003": ["matched", 40_000, "s_csv3", "AXISP00000000777"], // ₹250 + ₹150 boxes
+      "24919700000077": ["unknown_awb", 9_900, null, "AXISP00000000777"],
+    });
+  }, 60_000);
+
+  it("Delhivery's 'LRN … Update payment mode / COD amount' mails are not COD remittances", () => {
+    expect(dm.isCodMail("LRN: 323502363 - Update shipment details - Update payment mode / COD amount", "The COD amount was updated. Payment mode: COD")).toBe(false);
+    expect(dm.isCodMail("COD Reconciliation | PENVISH B2B | 2026-12-04", "Remittance Number: R1")).toBe(true);
+  });
+
+  it("a report with no LR rows says what its sheets looked like (column names only)", async () => {
+    const sheet = await xlsx([["Remittance Number", "Total AWB", "Remittance Amount"], ["R1", 3, 4130]]);
+    const r = await dm.codRowsFromDelhiveryMail({ subject: "COD Reconciliation | X | 2026-12-04", text: "Remittance Number: R1\nhttps://u.dlhvr.in/DLHVRY/abc", html: null, attachments: [] },
+      async () => ({ ok: true, content: sheet, filename: "r.xlsx" }));
+    expect(r.rows).toEqual([]);
+    expect(r.notes.join(" ")).toMatch(/sheet "COD" 2 row\(s\), no LR values \[Remittance Number, Total AWB, Remittance Amount\]/);
   });
 
   it("finds only Delhivery report links", () => {
