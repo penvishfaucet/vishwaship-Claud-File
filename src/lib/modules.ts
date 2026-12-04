@@ -12,7 +12,7 @@ export const MODULES = [
   { key: "store_channels", label: "Store channels (Shopify / WooCommerce)", default: true, needsPlan: false },
   { key: "api_integration", label: "API integration", default: true, needsPlan: false },
   { key: "whatsapp_notifications", label: "WhatsApp notifications", default: false, needsPlan: true },
-  { key: "early_cod", label: "Early COD remittance", default: true, needsPlan: false },
+  { key: "early_cod", label: "Early COD remittance (turn on only for approved accounts)", default: false, needsPlan: true },
   { key: "auto_assign", label: "Courier auto-assign rules", default: true, needsPlan: false },
   { key: "oms", label: "OMS connections", default: true, needsPlan: false },
   { key: "edd_widget", label: "EDD widget", default: true, needsPlan: false },

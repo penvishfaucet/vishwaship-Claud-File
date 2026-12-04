@@ -2,8 +2,7 @@ import Link from "next/link";
 import { EarlyCodActions } from "@/components/portal/EarlyCodActions";
 import { formatINR } from "@/lib/money";
 import { t } from "@/server/content";
-import { earlyCodState } from "@/server/early-cod";
-import { requireFeature } from "@/server/features";
+import { EARLY_COD_RULE, earlyCodState, notEligibleText } from "@/server/early-cod";
 import { portalContext } from "@/server/portal/context";
 
 const d = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
@@ -11,7 +10,6 @@ const d = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata",
 export default async function EarlyCodPage() {
   const ctx = await portalContext();
   if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
-  await requireFeature(ctx.org.id, "early_cod");
   const st = await earlyCodState(ctx.org.id);
   const feePct = (st.sub?.feeBps ?? st.terms.feeBps) / 100;
   const total = st.qualifying.reduce((a, q) => ({ cod: a.cod + q.cod, fee: a.fee + q.fee, net: a.net + q.net }), { cod: 0, fee: 0, net: 0 });
@@ -27,12 +25,15 @@ export default async function EarlyCodPage() {
           <dl className="kv-list">
             <dt>Payout schedule</dt><dd>D+{st.sub?.cycleDays ?? st.terms.cycleDays} after delivery <span className="tiny muted">(standard: D+{st.terms.standardCycleDays})</span></dd>
             <dt>Fee</dt><dd>{feePct}% of the COD amount, deducted from each early payout (+ GST)</dd>
-            <dt>Eligibility</dt><dd>{st.eligible || st.sub ? <span className="chip c-active">Eligible</span> : <span className="chip c-pending">Not yet eligible</span>}</dd>
+            <dt>Who can get it</dt><dd>Accounts older than {EARLY_COD_RULE.months} months that dispatch on average {EARLY_COD_RULE.perMonth} or more orders a month (last {EARLY_COD_RULE.months} months). Vishwaship turns it on after reviewing your request.</dd>
+            <dt>Your account</dt><dd>{st.volume.ageDays} day(s) old · {st.volume.dispatched} orders dispatched in the last {EARLY_COD_RULE.months} months (average {st.volume.avgPerMonth} a month)</dd>
+            <dt>Status</dt><dd>{st.sub ? <span className="chip c-active">Active</span> : st.approved ? <span className="chip c-active">Turned on for you — subscribe below</span> : st.volume.qualifies ? <span className="chip c-pending">Eligible to request</span> : <span className="chip c-draft">Not eligible yet</span>}</dd>
             {st.sub && <><dt>Active since</dt><dd>{st.sub.startedAt.toLocaleDateString("en-IN")}</dd></>}
           </dl>
-          {!st.sub && st.reasons.length > 0 && <ul className="small t-debit" style={{ paddingLeft: 18 }}>{st.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+          {!st.approved && !st.volume.qualifies && <p className="small t-debit">{notEligibleText(st.volume)}</p>}
+          {st.approved && !st.sub && st.reasons.length > 0 && <ul className="small t-debit" style={{ paddingLeft: 18 }}>{st.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
           {st.termsChanged && <p className="small note">Vishwaship updated the Early COD terms. Your subscription keeps the fee and schedule you accepted.</p>}
-          <div className="mt12"><EarlyCodActions active={!!st.sub} eligible={st.eligible} termsVersion={st.terms.version} /></div>
+          <div className="mt12"><EarlyCodActions active={!!st.sub} approved={st.approved} canRequest={st.volume.qualifies} eligible={st.eligible} termsVersion={st.terms.version} /></div>
           {!st.sub && st.reasons.some((r) => r.includes("KYC")) && <p className="small mt8"><Link className="link" href="/portal/kyc/">Complete KYC →</Link></p>}
         </section>
         <section className="card" style={{ padding: 18 }}>

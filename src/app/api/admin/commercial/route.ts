@@ -33,6 +33,7 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("cod_run"), orgId: z.string().min(3).optional() }),
   z.object({ op: z.literal("cod_shipmozo_sync"), commit: bool.optional() }),
   z.object({ op: z.literal("cod_delhivery_mail_sync"), commit: bool.optional() }),
+  z.object({ op: z.literal("early_cod_access"), orgId: z.string().trim().min(1).max(60), on: bool }),
   z.object({ op: z.literal("cod_paid_all"), ids: z.union([z.array(z.string().min(3)).max(20_000), z.string().transform((v) => v.split(",").map((x) => x.trim()).filter(Boolean))]), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("cod_receipt_accept"), id: z.string().min(3) }),
   z.object({ op: z.literal("cod_receipt_link"), id: z.string().min(3), ref: z.string().trim().min(4).max(60) }),
@@ -44,7 +45,7 @@ const Ops = z.discriminatedUnion("op", [
 ]);
 const PERM: Record<string, Permission> = {
   courier_availability: "pricing.write", price_list_zones: "pricing.write", early_cod_terms: "finance.adjust", company_billing: "finance.adjust",
-  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_delhivery_mail_sync: "cod.remit", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", cod_receipt_link: "cod.remit", cod_receipt_outside: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
+  remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_delhivery_mail_sync: "cod.remit", early_cod_access: "finance.adjust", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", cod_receipt_link: "cod.remit", cod_receipt_outside: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
 };
 
 /** Admin commercial & operations settings. Every op checks its own permission and is audited. */
@@ -83,6 +84,15 @@ export async function POST(req: Request) {
       const changed = next.feeBps !== cur.feeBps || next.cycleDays !== cur.cycleDays || next.minDelivered !== cur.minDelivered || next.requireKyc !== cur.requireKyc;
       await setSetting("early_cod_terms", { ...next, version: changed ? cur.version + 1 : cur.version });
       return done(changed ? "Early COD terms updated (new version for new subscribers)" : "Early COD settings saved", next);
+    }
+    case "early_cod_access": {
+      // owner 2026-12-05: Early COD only for accounts Vishwaship turns it on for; turning it off ends the subscription
+      if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");
+      const F = schema.featureOverrides;
+      await db.delete(F).where(and(eq(F.orgId, b.orgId), eq(F.module, "early_cod")));
+      if (b.on) await db.insert(F).values({ id: newId("fo"), orgId: b.orgId, module: "early_cod", enabled: true, updatedBy: s.userId });
+      else await db.update(schema.earlyCodSubscriptions).set({ status: "cancelled", cancelledAt: new Date() }).where(and(eq(schema.earlyCodSubscriptions.orgId, b.orgId), eq(schema.earlyCodSubscriptions.status, "active")));
+      return done(b.on ? "Early COD turned on — the customer can now subscribe on their Early COD page" : "Early COD turned off — payouts follow the standard cycle", { on: b.on }, b.orgId);
     }
     case "company_billing": {
       const { op: _op, ...v } = b; void _op;

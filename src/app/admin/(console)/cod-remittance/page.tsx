@@ -13,7 +13,7 @@ import { formatINR } from "@/lib/money";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { earlyCodTerms } from "@/server/early-cod";
+import { EARLY_COD_RULE, earlyCodApprovedOrgs, earlyCodTerms } from "@/server/early-cod";
 import { shipmozoCodStatus } from "@/server/cod/shipmozo-cod";
 import { delhiveryCodMails } from "@/server/cod/delhivery-mail";
 
@@ -78,7 +78,15 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
     .groupBy(schema.shipments.orgId, schema.orgs.businessName);
   const subs = await db.select({ e: schema.earlyCodSubscriptions, name: schema.orgs.businessName }).from(schema.earlyCodSubscriptions).innerJoin(schema.orgs, eq(schema.orgs.id, schema.earlyCodSubscriptions.orgId)).orderBy(desc(schema.earlyCodSubscriptions.startedAt)).limit(100);
   const terms = await earlyCodTerms();
-  const activeEarly = new Set(subs.filter((x) => x.e.status === "active").map((x) => x.e.orgId));
+  // Early COD only for accounts Vishwaship turned it on for (owner 2026-12-05)
+  const earlyOn = await earlyCodApprovedOrgs();
+  const activeEarly = new Set(subs.filter((x) => x.e.status === "active" && earlyOn.has(x.e.orgId)).map((x) => x.e.orgId));
+  const onNames = earlyOn.size ? await db.select({ id: schema.orgs.id, name: schema.orgs.businessName }).from(schema.orgs).where(inArray(schema.orgs.id, [...earlyOn])) : [];
+  // accounts that meet the rule (older than 3 months, average 500+ orders a month dispatched in the last 3 months) and do not have it yet
+  const since90 = new Date(Date.now() - EARLY_COD_RULE.days * 86400_000);
+  const meetRule = (await db.select({ id: schema.orgs.id, name: schema.orgs.businessName, n: sql<number>`count(*)::int` }).from(schema.shipments).innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
+    .where(and(eq(schema.shipments.bookingStatus, "confirmed"), gt(schema.shipments.createdAt, since90), sql`${schema.orgs.createdAt} <= ${since90}`))
+    .groupBy(schema.orgs.id, schema.orgs.businessName).having(sql`count(*) >= ${EARLY_COD_RULE.perMonth * EARLY_COD_RULE.months}`)).filter((o) => !earlyOn.has(o.id));
   const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
   const x = (which: string, orgId?: string) => `/api/admin/cod/export?which=${which}${orgId ? `&orgId=${orgId}` : ""}`;
   const payNow = payRows.reduce((t, r) => t + r.netPaise, 0);
@@ -265,6 +273,13 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
           <div>
             <h3 className="b small">Subscriptions</h3>
             {subs.length === 0 ? <p className="small muted">None yet.</p> : <ul className="plain-list">{subs.map(({ e, name }) => <li key={e.id} className="row between small"><span>{name} · {e.feeBps / 100}% · D+{e.cycleDays}</span><span className={`chip ${e.status === "active" ? "c-active" : "c-draft"}`}>{e.status}</span></li>)}</ul>}
+            <h3 className="b small" style={{ marginTop: 14 }}>Turned on for</h3>
+            <p className="tiny muted" style={{ margin: "0 0 6px" }}>Early COD is off for every account until you turn it on here (or Customers → customer → Features). Rule: account older than {EARLY_COD_RULE.months} months and on average {EARLY_COD_RULE.perMonth}+ orders a month dispatched in the last {EARLY_COD_RULE.months} months; customers who meet it can ask by support ticket.</p>
+            {onNames.length === 0 ? <p className="small muted">No account.</p> : <ul className="plain-list">{onNames.map((o) => <li key={o.id} className="row between small"><span>{o.name}{activeEarly.has(o.id) ? " · subscribed" : " · not subscribed yet"}</span>
+              <AdminOpForm op="early_cod_access" submit="Turn off" disabled={!termsWrite} confirmText={`Turn off Early COD for ${o.name}? Its subscription ends; payouts follow the standard cycle.`} fields={[{ name: "orgId", label: "", type: "hidden", value: o.id }, { name: "on", label: "", type: "hidden", value: "false" }]} /></li>)}</ul>}
+            <h3 className="b small" style={{ marginTop: 14 }}>Meet the rule (not turned on)</h3>
+            {meetRule.length === 0 ? <p className="small muted">No account meets it yet.</p> : <ul className="plain-list">{meetRule.map((o) => <li key={o.id} className="row between small"><span>{o.name} · {o.n} orders in {EARLY_COD_RULE.months} months</span>
+              <AdminOpForm op="early_cod_access" submit="Turn on" disabled={!termsWrite} fields={[{ name: "orgId", label: "", type: "hidden", value: o.id }, { name: "on", label: "", type: "hidden", value: "true" }]} /></li>)}</ul>}
           </div>
         </div>
       </details>

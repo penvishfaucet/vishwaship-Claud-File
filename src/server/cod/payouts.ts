@@ -5,7 +5,7 @@ import { dbLedgerStore } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { decrypt, encrypt } from "@/server/security/crypto";
 import { codFeesFor, feeRates } from "@/server/store/fee";
-import { earlyCodTerms } from "@/server/early-cod";
+import { earlyCodApprovedOrgs, earlyCodTerms } from "@/server/early-cod";
 import { newId } from "@/server/util/ids";
 
 /**
@@ -71,7 +71,9 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
   if (!rows.length) return [];
   const orgs = [...new Set(rows.map((r) => r.s.orgId))];
   const subs = await db.select().from(schema.earlyCodSubscriptions).where(and(inArray(schema.earlyCodSubscriptions.orgId, orgs), eq(schema.earlyCodSubscriptions.status, "active")));
-  const sub = new Map(subs.map((x) => [x.orgId, x]));
+  // Early COD only for accounts Vishwaship turned it on for (owner 2026-12-05); others are paid on the standard cycle
+  const approved = await earlyCodApprovedOrgs(orgs, db);
+  const sub = new Map(subs.filter((x) => approved.has(x.orgId)).map((x) => [x.orgId, x]));
   const banks = await db.select().from(schema.orgPayoutAccounts).where(inArray(schema.orgPayoutAccounts.orgId, orgs));
   const bank = new Map(banks.map((b) => [b.orgId, b]));
   const wallets = await db.select().from(schema.wallets).where(inArray(schema.wallets.orgId, orgs));

@@ -1184,5 +1184,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797990000000,
   "hash": "4e52ebd3d76863ea4b920d381210c7f509f0d4e55b25368ccd44d967d8b6aca9"
+ },
+ {
+  "tag": "0071_early_cod_by_approval",
+  "sql": [
+   "-- Early COD (owner 2026-12-05): off for every account, the owner's own included. Vishwaship turns it on per account in\n-- Admin; plans and the global switch no longer give it. Active subscriptions end now (later payouts: standard cycle).\nUPDATE \"early_cod_subscriptions\" SET \"status\" = 'cancelled', \"cancelled_at\" = now() WHERE \"status\" = 'active';",
+   "\nDELETE FROM \"feature_overrides\" WHERE \"module\" = 'early_cod';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798080000000,
+  "hash": "5ae57fc9b530ff946066e62cb82e1ae9528639e68d811b6d6eb9772712a542bb"
  }
 ];

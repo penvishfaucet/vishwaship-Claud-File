@@ -145,6 +145,9 @@ describe("COD payouts to clients", () => {
 
   it("Early COD clients are paid D+N after delivery without waiting for the courier, with the Early COD fee", async () => {
     await db.insert(schema.earlyCodSubscriptions).values({ id: "ec1", orgId: A, status: "active", feeBps: 150, cycleDays: 2, termsVersion: 1 } as never);
+    // not turned on by Vishwaship: a subscription alone gives no early payout (owner 2026-12-05)
+    expect((await po.payoutPreview(at("2026-11-23"), [A]))[0].shipments.map((x) => x.basis)).not.toContain("early");
+    await db.insert(schema.featureOverrides).values({ id: "fo_ec1", orgId: A, module: "early_cod", enabled: true });
     const p = (await po.payoutPreview(at("2026-11-21"), [A]))[0];
     expect(p).toMatchObject({ shipments: [], nextPayOn: "2026-11-22" }); // delivered 20 Nov: D+2 is 22 Nov, any weekday
     const q = (await po.payoutPreview(at("2026-11-23"), [A]))[0];

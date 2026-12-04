@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function EarlyCodActions({ active, eligible, termsVersion }: { active: boolean; eligible: boolean; termsVersion: number }) {
+export function EarlyCodActions({ active, approved, canRequest, eligible, termsVersion }: { active: boolean; approved: boolean; canRequest: boolean; eligible: boolean; termsVersion: number }) {
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -18,6 +18,13 @@ export function EarlyCodActions({ active, eligible, termsVersion }: { active: bo
   if (active) return (
     <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => { if (confirm("Cancel Early COD? Future payouts move to the standard cycle.")) run({ action: "cancel" }); }}>Cancel subscription</button>
+      {msg && <span className={`small ${msg.ok ? "t-credit" : "t-debit"}`} role="status">{msg.text}</span>}
+    </div>
+  );
+  // not turned on by Vishwaship yet: ask for it (a support ticket) when the account meets the rule
+  if (!approved) return (
+    <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+      <button type="button" className="btn btn-orange" disabled={!canRequest || busy} onClick={() => run({ action: "request" })}>{busy ? "Sending…" : "Request Early COD"}</button>
       {msg && <span className={`small ${msg.ok ? "t-credit" : "t-debit"}`} role="status">{msg.text}</span>}
     </div>
   );
