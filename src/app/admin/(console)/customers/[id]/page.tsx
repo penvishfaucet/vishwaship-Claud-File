@@ -14,7 +14,7 @@ import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivated, setStaffPlan } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, isPlanKey } from "@/lib/plans";
-import { PlanBadge } from "@/components/PlanBadge";
+import { PlanBadge, PlanMedal } from "@/components/PlanBadge";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
@@ -283,7 +283,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
                 <div className="plan-set" role="group" aria-label="Set plan">
                   {PLAN_KEYS.map((k) => {
                     const cur = (pb.staffPlan ?? "bronze") === k;
-                    return <form key={k} action={setPlan}><input type="hidden" name="plan" value={k} /><button aria-pressed={cur} disabled={cur} title={cur ? `Set: ${PLAN_LABEL[k]}` : `Set ${PLAN_LABEL[k]} plan`}><PlanBadge plan={k} suffix={false} /></button></form>;
+                    return <form key={k} action={setPlan}><input type="hidden" name="plan" value={k} /><button aria-pressed={cur} disabled={cur} title={cur ? `Set: ${PLAN_LABEL[k]}` : `Set ${PLAN_LABEL[k]} plan`}><PlanMedal plan={k} size={58} /></button></form>;
                   })}
                 </div>
                 <p className="tiny muted" style={{ margin: "6px 0 0" }}>The plan you set is open without the recharge and shows as the customer&apos;s badge. Bronze = no plan set by you. A plan the customer activated with a ₹{(pb.plans.platinum.rule.minRechargePaise / 100).toLocaleString("en-IN")}+ recharge stays active.{!pb.offered && pb.mode === "plans" && " This customer gets one price (own % or Flat plan below), so the plan applies only after that is removed."}</p>

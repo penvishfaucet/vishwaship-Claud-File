@@ -721,17 +721,16 @@ html.dark .uav-emoji{background:#22365e}
 .pb::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 45%,transparent 60%);transform:translateX(-100%);animation:pb-shine 5s ease-in-out infinite}
 @keyframes pb-shine{0%,70%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){.pb::after{animation:none;display:none}}
-.pb-ico{width:20px;height:20px;flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
-.pb-rib{fill:#d64545}
+.pb .pm{flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+.pb-medal{display:inline-block;line-height:0;flex:none;filter:drop-shadow(0 3px 6px rgba(16,24,40,.25))}
 .pb-s{font-weight:600;opacity:.75}
-.pb-sm{font-size:11px;padding:2px 9px 2px 3px;gap:4px}.pb-sm .pb-ico{width:16px;height:16px}
+.pb-sm{font-size:11px;padding:2px 9px 2px 5px;gap:4px}
 .pb-md{font-size:13px}
-.pb-lg{font-size:17px;padding:6px 18px 6px 7px;gap:9px}.pb-lg .pb-ico{width:34px;height:34px}
-.pb-bronze{background:linear-gradient(135deg,#fbe3cf 0%,#e9b48a 55%,#c98451 100%);color:#5b2e0e}.pb-bronze .pb-ico{color:#9c5a2b}.pb-bronze .pb-rib{fill:#b5562e}
-.pb-silver{background:linear-gradient(135deg,#fdfdfe 0%,#dfe3ea 50%,#b3bcc8 100%);color:#2f3a4d}.pb-silver .pb-ico{color:#7a8596}.pb-silver .pb-rib{fill:#4b6cb7}
-.pb-gold{background:linear-gradient(135deg,#fff6cf 0%,#f7d55c 50%,#dba514 100%);color:#4d3800}.pb-gold .pb-ico{color:#b8860b}.pb-gold .pb-rib{fill:#d64545}
+.pb-bronze{background:linear-gradient(135deg,#fbe3cf 0%,#e9b48a 55%,#c98451 100%);color:#5b2e0e}
+.pb-silver{background:linear-gradient(135deg,#fdfdfe 0%,#dfe3ea 50%,#b3bcc8 100%);color:#2f3a4d}
+.pb-gold{background:linear-gradient(135deg,#fff6cf 0%,#f7d55c 50%,#dba514 100%);color:#4d3800}
 .pb-platinum{background:linear-gradient(135deg,#3a4466 0%,#1d2540 55%,#0f1530 100%);color:#f2f5ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 0 1px #8d9ccc,0 2px 6px rgba(29,37,64,.35)}
-.pb-platinum .pb-ico{color:#a9b6e6}.pb-platinum .pb-rib{fill:#7c8fd6}.pb-platinum .pb-s{opacity:.8}
+.pb-platinum .pb-s{opacity:.8}
 .pb-platinum::after{background:linear-gradient(110deg,transparent 30%,rgba(200,212,255,.35) 45%,transparent 60%)}
 /* "Your plan" hero (profile, My Plan) */
 .plan-hero{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 16px}
@@ -740,7 +739,7 @@ html.dark .uav-emoji{background:#22365e}
 /* Admin: set the account's plan */
 .plan-set{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .plan-set form{margin:0}
-.plan-set button{appearance:none;border:0;background:none;padding:2px;border-radius:999px;cursor:pointer;opacity:.55;transition:opacity .15s,transform .15s}
-.plan-set button:hover{opacity:1;transform:translateY(-1px)}
-.plan-set button[aria-pressed="true"]{opacity:1;outline:2px solid var(--orange);outline-offset:2px}
+.plan-set button{appearance:none;border:0;background:none;padding:4px 6px;border-radius:12px;cursor:pointer;opacity:.5;filter:grayscale(.5);transition:opacity .15s,transform .15s,filter .15s;line-height:0}
+.plan-set button:hover{opacity:1;filter:none;transform:translateY(-2px)}
+.plan-set button[aria-pressed="true"]{opacity:1;filter:none;background:var(--orange-soft);outline:2px solid var(--orange)}
 .plan-set button:disabled{cursor:default}
