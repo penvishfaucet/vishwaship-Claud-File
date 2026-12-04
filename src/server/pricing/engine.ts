@@ -225,11 +225,19 @@ export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${ada
  * Owner 2026-12-04: the provider's rate is raised by this % first, and the margin (default or the client's own %) is
  * added on top: Velocity ₹100 → ₹110 → ₹110 × (1 + margin). Cost and P&L keep the real provider rate.
  */
-export const PROVIDER_BASE_UPLIFT_BPS: Record<string, Bps> = { velocity: 1000 };
+// "shypfy:B2B" (owner 2026-12-04, no loss ever): the B2B rate is our copy of Shypfy's courier-wise card, not a live
+// API rate, and Shypfy bills the actual courier and weight later. 10% safety buffer first, then the margin on top —
+// the client's own margin (even 0%) never eats into it.
+export const PROVIDER_BASE_UPLIFT_BPS: Record<string, Bps> = { velocity: 1000, "shypfy:B2B": 1000 };
+
+/** The base uplift for a provider and service ("adapter:B2B" first, then the adapter). */
+export function baseUpliftFor(adapter: string, mode?: string): Bps {
+  return (mode ? PROVIDER_BASE_UPLIFT_BPS[`${adapter}:${mode}`] : undefined) ?? PROVIDER_BASE_UPLIFT_BPS[adapter] ?? 0;
+}
 
 /** The markup with the provider's base uplift folded in (one combined %, so cost stays the real provider rate). */
-export function withBaseUplift(adapter: string, m: MarkupRule): MarkupRule {
-  const u = PROVIDER_BASE_UPLIFT_BPS[adapter];
+export function withBaseUplift(adapter: string, m: MarkupRule, mode?: string): MarkupRule {
+  const u = baseUpliftFor(adapter, mode);
   if (!u) return m;
   return { ...m, bps: Math.round(((10_000 + u) * (10_000 + m.bps)) / 10_000) - 10_000, baseUpliftBps: u, marginBps: m.bps };
 }

@@ -16,7 +16,7 @@ import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivat
 import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, PLANS_ON, isPlanKey } from "@/lib/plans";
 import { PlanBadge, PlanMedal } from "@/components/PlanBadge";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
-import { CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, PROVIDER_BASE_UPLIFT_BPS, type MarkupRow, pickMarkup, withBaseUplift } from "@/server/pricing/engine";
+import { baseUpliftFor, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup, withBaseUplift } from "@/server/pricing/engine";
 import { withLedger } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import { newId } from "@/server/util/ids";
@@ -59,9 +59,9 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
     // Shipmozo B2B / B2C were one "shipmozo" % before (owner 2026-12-04): that saved % shows in both boxes until saved
     const own = ownRule(markupRows, p.key) ?? (p.adapter !== p.key ? ownRule(markupRows, p.adapter) : undefined);
-    return { ...p, own, effective: pickMarkup(markupRows, p.adapter, p.mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.adapter, p.mode, null, new Date(), planP), upliftBps: PROVIDER_BASE_UPLIFT_BPS[p.adapter] ?? 0 };
+    return { ...p, own, effective: pickMarkup(markupRows, p.adapter, p.mode, id, new Date(), planP), standard: pickMarkup(markupRows, p.adapter, p.mode, null, new Date(), planP), upliftBps: baseUpliftFor(p.adapter, p.mode) };
   });
-  const totalPct = (adapter: string, bps: number) => withBaseUplift(adapter, { bps, source: "global", ruleId: "", ruleVersion: 0 }).bps / 100;
+  const totalPct = (adapter: string, mode: string, bps: number) => withBaseUplift(adapter, { bps, source: "global", ruleId: "", ruleVersion: 0 }, mode).bps / 100;
 
   /** Bronze / Silver / Gold / Platinum per shipment, or the old Standard prices (one price, no plan choice). */
   async function savePlanMode(fd: FormData) {
@@ -344,7 +344,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <div className="split" style={{ gap: 16, alignItems: "start" }}>
           <section className="card" style={{ padding: 18 }}>
             <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Margin per provider (%)</h2>
-            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin per courier partner. Type the % in the box (e.g. 12 for 12%), then press <b>Save margins</b> — the rates are active for this client at once (from sign-up, before KYC approval too). A grey “default” box uses the Admin → Pricing default; clear a box to go back to it. A saved 0% counts. <b>Velocity:</b> its rate gets {PROVIDER_BASE_UPLIFT_BPS.velocity / 100}% added first, then your % — ₹100 → ₹110 → +your %.</p>
+            <p className="small muted" style={{ marginTop: 0 }}>This client's own margin per courier partner. Type the % in the box (e.g. 12 for 12%), then press <b>Save margins</b> — the rates are active for this client at once (from sign-up, before KYC approval too). A grey “default” box uses the Admin → Pricing default; clear a box to go back to it. A saved 0% counts. <b>Velocity</b> and <b>Shypfy B2B</b>: the rate gets {baseUpliftFor("velocity") / 100}% / {baseUpliftFor("shypfy", "B2B") / 100}% added first, then your % — ₹100 → ₹110 → +your % (so even a 0% client never costs us).</p>
             <form action={saveOverride} className="col" style={{ gap: 8 }}>
               <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th><th>Client's own %</th><th>Default</th><th>Charged now</th></tr></thead>
                 <tbody>{providerMargins.map((p) => (
@@ -352,7 +352,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
                     <td className="small b"><label htmlFor={`m-${p.key.replace(":", "_")}`}>{p.label}</label>{p.upliftBps > 0 && <div className="tiny muted">rate +{p.upliftBps / 100}% first</div>}</td>
                     <td><input id={`m-${p.key.replace(":", "_")}`} name={`m-${p.key.replace(":", "_")}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 150 }} defaultValue={p.own ? p.own.bps / 100 : ""} placeholder={`default ${p.standard.bps / 100}`} disabled={!can(s.role, "pricing.write")} /></td>
                     <td className="small">{p.standard.bps / 100}%</td>
-                    <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}{!nk && p.upliftBps > 0 && <div className="tiny muted">= {totalPct(p.adapter, p.effective.bps)}% on the Velocity rate</div>}</td>
+                    <td className="small">{nk ? `${nk.bps / 100}% (non-KYC)` : `${p.effective.bps / 100}%`}{!nk && p.upliftBps > 0 && <div className="tiny muted">= {totalPct(p.adapter, p.mode, p.effective.bps)}% on the {p.label} rate</div>}</td>
                   </tr>
                 ))}
                 <tr>

@@ -213,7 +213,9 @@ async function quoteB2c(ctx: ProviderContext, req: QuoteRequest): Promise<Result
   for (const row of rows) {
     const p = parseShypfyRate(row ?? {}, { cod: req.paymentType === "cod", gstTreatment: String(ctx.config.gstTreatment ?? "exclusive") });
     if ("error" in p) { skipped.push(p.error); continue; }
-    if (allow.size && !allow.has(p.group.toLowerCase())) continue;
+    // The allow-list applies only when the customer picks the courier: in auto mode Shypfy may allot any group,
+    // so every group counts towards the dearest rate (owner 2026-12-04: never a loss).
+    if (ctx.config.courierSelection === true && allow.size && !allow.has(p.group.toLowerCase())) continue;
     if (parsed.some((x) => x.group.toLowerCase() === p.group.toLowerCase())) continue;
     parsed.push(p);
   }
@@ -266,7 +268,9 @@ export async function quoteB2bCard(ctx: ProviderContext, req: QuoteRequest): Pro
   if ("error" in d) return fail(d.retry ? "upstream" : "validation", `Delivery PIN: ${d.error}`, d.retry);
   if (!o.zones.length || !d.zones.length) return fail("not_serviceable", `Courier partner B2B does not serve ${!o.zones.length ? req.originPincode : req.destinationPincode}`);
   const lane = { from: o.zones, to: d.zones, destDelhi: d.delhi, oda };
-  const priced = COURIERS.filter((c) => allowsCourier(ctx, c)).map((c) => priceB2bDocket(c, lane, req.packages, req.declaredValue ?? 0)).filter((p): p is NonNullable<typeof p> => !!p);
+  // Allow-list only with courier selection on; in auto mode Shypfy may allot any card courier → price them all.
+  const pick = ctx.config.courierSelection === true;
+  const priced = COURIERS.filter((c) => !pick || allowsCourier(ctx, c)).map((c) => priceB2bDocket(c, lane, req.packages, req.declaredValue ?? 0)).filter((p): p is NonNullable<typeof p> => !!p);
   if (!priced.length) return fail("not_serviceable", "No courier partner B2B courier takes this shipment (box or docket weight limit)");
   const toQuote = (p: (typeof priced)[number], carrierCode: string, carrierName: string, serviceName: string, ref: string): ProviderQuote => ({
     provider: "shypfy", carrierCode, carrierName, serviceName, mode: "B2B", components: p.components, taxInclusive: false, taxRateBps: 1800,
@@ -381,6 +385,43 @@ export function shypfyB2bBody(ctx: ProviderContext, req: BookRequest) {
   };
 }
 
+const letters = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The card courier a Shypfy `vendor` text names (null = one our B2B card does not price). */
+export function cardCourierOf(ctx: ProviderContext, vendor: string) {
+  const v = letters(vendor);
+  if (!v) return null;
+  return COURIERS.find((c) => [c.key, groupLabel(ctx, c)].some((x) => { const t = letters(x); return !!t && (v.includes(t) || t.includes(v)); })) ?? null;
+}
+
+/**
+ * Loss guard (owner 2026-12-04): Shypfy allotted a courier we did not price. Cancel the booking at once, so the
+ * customer is never charged our lower rate while Shypfy bills a dearer courier; if the cancel fails, the funds stay
+ * on hold (ambiguous) for the owner to cancel in the panel.
+ */
+async function refuseCourier(ctx: ProviderContext, id: string, vendor: string): Promise<Fail> {
+  const why = `The courier partner allotted ${clean(vendor, 40)}, which is not the courier these rates were for.`;
+  const c = await call(ctx, "DELETE", `/api/v1/package/cancel?tracking_id=${encodeURIComponent(id)}`);
+  if (c.ok) return fail("validation", `${why} The booking was cancelled at once and nothing was charged — please refresh rates and book again.`);
+  return fail("ambiguous", `${why} Automatic cancel failed (${c.error.message}) — cancel tracking id ${id} in the courier partner panel.`, false);
+}
+
+/** Does the allotted vendor match what was quoted? B2B: the card courier (any card courier for an auto quote). */
+export function b2bVendorOk(ctx: ProviderContext, quoteRef: string, vendor: string | null): boolean {
+  if (!vendor) return true; // nothing reported: the quote's courier is assumed (the dearest one for an auto quote)
+  const got = cardCourierOf(ctx, vendor);
+  if (!got) return false;
+  const key = quoteRef.startsWith("shypfy_b2b:") ? quoteRef.slice(11) : "auto";
+  return key === "auto" || key === got.key;
+}
+
+/** B2C with courier selection: the allotted vendor must be the chosen group's courier (when both are known couriers). */
+export function b2cVendorOk(group: string, vendor: string | null): boolean {
+  if (!vendor || !group || group === "auto") return true;
+  const a = carrierFromName(group).code, b = carrierFromName(vendor).code;
+  if (a.startsWith("sm-") || b.startsWith("sm-")) return letters(group).includes(letters(vendor)) || letters(vendor).includes(letters(group)) || a === b;
+  return a === b;
+}
+
 const ambiguous = (e: Fail["error"] | { category: string; message: string; retryable: boolean }, note: string): Fail =>
   e.category === "timeout" || e.category === "upstream" ? fail("ambiguous", `${e.message} — ${note}`, true) : { ok: false, error: e as Fail["error"] };
 
@@ -431,6 +472,7 @@ export const shypfyAdapter: ShippingAdapter = {
       if (!r.ok) return ambiguous(r.error, `check the courier partner panel for order ${req.vishwashipOrderId} before booking again`);
       const id = firstString(r.value.json, ["tracking_id"]);
       if (!id) return fail("ambiguous", "Courier partner accepted the B2B shipment but returned no tracking id", true);
+      if (!b2bVendorOk(ctx, req.quote.providerQuoteRef ?? "", firstString(r.value.json, ["vendor", "courier", "courier_name"]))) return refuseCourier(ctx, id, firstString(r.value.json, ["vendor", "courier", "courier_name"]) ?? "");
       const wbns = Array.isArray((r.value.json as Record<string, unknown>).wbns) ? ((r.value.json as Record<string, unknown>).wbns as unknown[]).map(String).filter(Boolean) : [];
       return { ok: true, value: { providerOrderRef: sfRef("B2B", id), awb: id, lrNumber: firstString(r.value.json, ["wbn"]), ...(wbns.length ? { pieceIds: wbns } : {}), state: "confirmed", labelAvailable: true, pickupScheduled: true } };
     }
@@ -443,6 +485,8 @@ export const shypfyAdapter: ShippingAdapter = {
     if (!r.ok) return ambiguous(r.error, `check the courier partner panel for order ${req.vishwashipOrderId} before booking again`);
     const id = firstString(r.value.json, ["tracking_id"]);
     if (!id) return fail("ambiguous", "Courier partner accepted the shipment but returned no tracking id", true);
+    const vendor = firstString(r.value.json, ["vendor", "courier", "courier_name"]);
+    if (!b2cVendorOk(group, vendor)) return refuseCourier(ctx, id, vendor ?? "");
     return { ok: true, value: { providerOrderRef: sfRef("B2C", id), awb: id, lrNumber: firstString(r.value.json, ["barcodes.wbn", "wbn"]), state: "confirmed", labelAvailable: true, pickupScheduled: true } };
   },
 

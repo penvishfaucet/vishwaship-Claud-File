@@ -144,6 +144,11 @@ describe("Shypfy B2C rates", () => {
     expect(r.value[0]).toMatchObject({ provider: "shypfy", carrierCode: "sf-auto", carrierName: "Best available courier", mode: "B2C", taxInclusive: false, etaDays: 5, providerQuoteRef: "shypfy:auto" });
     expect(r.value[0].components).toEqual([{ code: "freight", label: "Freight", amount: 10000 }, { code: "fuel", label: "Fuel surcharge", amount: 1000 }, { code: "cod_fee", label: "COD charge", amount: 3000 }]);
   });
+  it("loss guard: in auto mode an allow-list cannot hide the dearest group", async () => {
+    const { ctx } = fakeCtx(() => ({ json: RATES }), { service: "B2C", courierGroups: ["xpressbees surface"] });
+    const r = await sf.quote(ctx, QREQ);
+    expect(r.ok && r.value.map((q) => [q.providerQuoteRef, q.components.reduce((t, c) => t + c.amount, 0)])).toEqual([["shypfy:auto", 14000]]);
+  });
   it("with courier selection on: every allowed group separately, booked by name; allow-list honoured", async () => {
     const { ctx } = fakeCtx(() => ({ json: RATES }), { service: "B2C", courierSelection: true, courierGroups: ["xpressbees surface"] });
     const r = await sf.quote(ctx, QREQ);
@@ -205,6 +210,11 @@ describe("Shypfy B2B rates (courier-wise contract card)", () => {
   });
   it("default (Shypfy allocates): one rate at the dearest courier", async () => {
     const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B" });
+    const r = await sf.quote(ctx, B2B_Q);
+    expect(r.ok && r.value.map((q) => [q.carrierCode, q.providerQuoteRef, total(q)])).toEqual([["sf-b2b", "shypfy_b2b:auto", 66250]]);
+  });
+  it("loss guard: in auto mode an allow-list cannot hide the dearest courier (Shypfy may still allot it)", async () => {
+    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierGroups: ["delhivery"] });
     const r = await sf.quote(ctx, B2B_Q);
     expect(r.ok && r.value.map((q) => [q.carrierCode, q.providerQuoteRef, total(q)])).toEqual([["sf-b2b", "shypfy_b2b:auto", 66250]]);
   });
@@ -284,6 +294,48 @@ describe("Shypfy booking", () => {
     expect(hits.find((h) => h.path === "/api/v2/address")?.body).toEqual({ alias: "VS-W1001", phone: 9876543210, address_line1: "Plot 1", pincode: 249402, city: "Haridwar", state: "Uttarakhand", country: "India" });
     const dup = fakeCtx(() => ({ status: 400, json: { message: "Address alias already exists" } }));
     expect(await sf.registerWarehouse!(dup.ctx, w)).toEqual({ ok: true, value: { ref: "VS-W1001" } });
+  });
+});
+
+describe("Shypfy loss guard: the allotted courier must be one we priced", () => {
+  const cancelHits = (hits: Array<{ method: string; path: string }>) => hits.filter((h) => h.method === "DELETE" && h.path.startsWith("/api/v1/package/cancel"));
+  it("B2B auto quote: any card courier is fine (priced at the dearest); a courier not on the card is cancelled at once", async () => {
+    const auto = { ...B2B_BREQ, quote: { ...B2B_BREQ.quote, providerQuoteRef: "shypfy_b2b:auto" } };
+    const ok = fakeCtx(() => ({ json: { status: true, tracking_id: "B1", wbn: "W1", vendor: "Movin" } }), { service: "B2B" });
+    expect((await sf.book(ok.ctx, auto)).ok).toBe(true);
+    expect(cancelHits(ok.hits)).toHaveLength(0);
+    const bad = fakeCtx((h) => h.method === "DELETE" ? { json: { status: true } } : { json: { status: true, tracking_id: "B2", wbn: "W2", vendor: "Safexpress" } }, { service: "B2B" });
+    const r = await sf.book(bad.ctx, auto);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error.category).toBe("validation"); // funds released, nothing charged
+    expect(!r.ok && r.error.message).toMatch(/cancelled at once/);
+    expect(cancelHits(bad.hits)).toHaveLength(1);
+  });
+  it("B2B chosen courier: a different courier is cancelled; if the cancel fails the funds stay on hold", async () => {
+    const other = fakeCtx((h) => h.method === "DELETE" ? { status: 500, json: { message: "down" } } : { json: { status: true, tracking_id: "B3", wbn: "W3", vendor: "XPRESSBEES" } }, { service: "B2B", courierSelection: true });
+    const r = await sf.book(other.ctx, B2B_BREQ);
+    expect(!r.ok && r.error.category).toBe("ambiguous");
+    expect(!r.ok && r.error.message).toMatch(/B3/);
+    const same = fakeCtx(() => ({ json: { status: true, tracking_id: "B4", wbn: "W4", vendor: "DELHIVERY" } }), { service: "B2B", courierSelection: true });
+    expect((await sf.book(same.ctx, B2B_BREQ)).ok).toBe(true);
+  });
+  it("B2C chosen group: another courier is cancelled; the same courier or no vendor is fine", async () => {
+    const xb = { ...BREQ, quote: { ...BREQ.quote, providerQuoteRef: "shypfy:Xpressbees Surface" } };
+    const bad = fakeCtx((h) => h.method === "DELETE" ? { json: { status: true } } : { json: { status: true, tracking_id: "C1", vendor: "DELHIVERY", barcodes: { wbn: "W" } } }, { service: "B2C", courierSelection: true });
+    expect((await sf.book(bad.ctx, xb)).ok).toBe(false);
+    expect(cancelHits(bad.hits)).toHaveLength(1);
+    const good = fakeCtx(() => ({ json: { status: true, tracking_id: "C2", vendor: "XpressBees", barcodes: { wbn: "W" } } }), { service: "B2C", courierSelection: true });
+    expect((await sf.book(good.ctx, xb)).ok).toBe(true);
+    expect(S.b2cVendorOk("Xpressbees Surface", null)).toBe(true);
+    expect(S.b2cVendorOk("auto", "BLUEDART")).toBe(true); // auto quotes are priced at the dearest group
+  });
+  it("the 10% safety buffer sits on Shypfy B2B only, under any margin (a 0% client still never costs us)", async () => {
+    const E = await import("@/server/pricing/engine");
+    expect(E.baseUpliftFor("shypfy", "B2B")).toBe(1000);
+    expect(E.baseUpliftFor("shypfy", "B2C")).toBe(0);
+    expect(E.withBaseUplift("shypfy", { bps: 0, source: "customer_override", ruleId: "x", ruleVersion: 1 }, "B2B").bps).toBe(1000);
+    expect(E.withBaseUplift("shypfy", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2B").bps).toBe(2100);
+    expect(E.withBaseUplift("velocity", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2C").bps).toBe(2100);
   });
 });
 
@@ -375,7 +427,7 @@ describe("Shypfy rates reach customers with the margin and partner code (PGlite)
     expect(o).toHaveLength(1);
     // Mumbai → Delhi, 2 × 5 kg: Xpressbees is dearest (₹300 min freight + FSC 45 + docket 75 + FOV 150 + Delhi green tax 75 = ₹645)
     expect(o[0]).toMatchObject({ partnerCode: "VISF002B2B", mode: "B2B", carrierCode: "sf-b2b", chargeableWeightGrams: 20000 });
-    expect(o[0].sellingSubtotal).toBe(70950); // ₹645 × 1.10
+    expect(o[0].sellingSubtotal).toBe(78045); // ₹645 × 1.10 safety buffer × 1.10 margin
   });
   it("switched off (or no keys) = no Shypfy rates", async () => {
     await db.update(schema.providerAccounts).set({ status: "disabled" }).where(eq(schema.providerAccounts.id, "pa_sf_b2c"));

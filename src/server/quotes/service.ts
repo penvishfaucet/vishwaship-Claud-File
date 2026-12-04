@@ -231,7 +231,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     // Velocity (owner 2026-12-04): its rate + 10% first, then the margin on top — folded into one markup
     const markup = withBaseUplift(acct.adapter, opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
-      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan)); // a preview shows the plan itself
+      : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan), req.mode); // a preview shows the plan itself
     const partnerCode = partnerCodeFor(acct.adapter, acct.configPublic as Record<string, unknown>);
     // Owner rule (2026-11-19): margin on the whole verified carrier subtotal (freight + fuel + docket + ODA + FOD + other)
     // for every courier and service; GST once on the result. Older per-provider overrides are no longer applied.
@@ -268,7 +268,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
         offer.plans = {};
         for (const k of plansMod.PLAN_KEYS) {
-          const mk = withBaseUplift(acct.adapter, pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version }));
+          const mk = withBaseUplift(acct.adapter, pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version }), req.mode);
           if (k === onPlan) { offer.plans[k] = offer; continue; }
           const pk = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
           const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);
