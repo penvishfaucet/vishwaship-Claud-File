@@ -22,7 +22,7 @@ import { firstString } from "@/server/providers/delhivery-common";
 export type Outcome = "delivered" | "rto" | "lost" | "cancelled" | "open";
 export type HistoryRow = { provider: string; awb: string; pincode: string; mobileHash: string | null; cod: boolean; carrierKey: string; carrierName: string; outcome: Outcome; picked: boolean; bookedAt: Date | null; source: "api" | "file" };
 
-export const PARTNERS = { shipmozo: "Shipmozo", shiprocket: "Shiprocket", velocity: "Velocity", other: "Other courier partner" } as const;
+export const PARTNERS = { shipmozo: "Shipmozo", shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", other: "Other courier partner" } as const;
 export type Partner = keyof typeof PARTNERS;
 
 /** Buyer mobile → hash of its last 10 digits (the same number in any format gives the same hash). */

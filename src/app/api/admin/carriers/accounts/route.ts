@@ -14,6 +14,7 @@ import type { QuoteRequest } from "@/server/providers/types";
 import { shipmozoRaw } from "@/server/providers/shipmozo";
 import { shiprocketRaw } from "@/server/providers/shiprocket";
 import { velocityRaw } from "@/server/providers/velocity";
+import { shypfyRaw } from "@/server/providers/shypfy";
 import { delhiveryB2bRaw } from "@/server/providers/delhivery-b2b";
 import { refreshFromCarrier } from "@/server/tracking/service";
 import { newId } from "@/server/util/ids";
@@ -32,7 +33,12 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("environment"), id, mode: env }),
   z.object({ op: z.literal("config"), id, brandName: z.string().trim().max(60).default(""), logoCode: z.string().trim().max(60).default(""), baseUrlTest: z.string().trim().max(300).default(""), baseUrlLive: z.string().trim().max(300).default(""),
     typeOfPackage: z.string().trim().max(20).default(""), rovType: z.string().trim().max(30).default(""), gstTreatment: z.enum(["auto", "inclusive", "exclusive"]).default("auto"),
-    courierIds: z.string().trim().max(500).default(""), skipManualPickup: bool.default(false), useAppliedWeight: bool.default(false), mpsBookingVerified: bool.default(false), noAutoPickup: bool.default(false), webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
+    courierIds: z.string().trim().max(500).default(""), skipManualPickup: bool.default(false), useAppliedWeight: bool.default(false), mpsBookingVerified: bool.default(false), noAutoPickup: bool.default(false),
+    courierGroups: z.string().trim().max(1000).default(""), courierSelection: bool.default(false), sellerGstin: z.string().trim().max(15).regex(/^[0-9A-Za-z]*$/, "GSTIN: letters and numbers only").default(""),
+    b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"), b2bCourierGroup: z.string().trim().max(80).default(""),
+    rcPerKg: z.coerce.number().min(0).max(10_000).default(0), rcMinKg: z.coerce.number().min(0).max(1000).default(0), rcDocket: z.coerce.number().min(0).max(100_000).default(0),
+    rcFuelPct: z.coerce.number().min(0).max(100).default(0), rcVolDivisor: z.coerce.number().min(0).max(30_000).default(0), rcEtaDays: z.coerce.number().int().min(0).max(59).default(0),
+    webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
   z.object({ op: z.literal("test_auth"), id }),
   z.object({ op: z.literal("test_serviceability"), id, from: pin, to: pin }),
   z.object({ op: z.literal("rate_check"), id, from: pin, to: pin, weightKg: z.coerce.number().positive().max(5000), lengthCm: z.coerce.number().positive().max(500), widthCm: z.coerce.number().positive().max(500), heightCm: z.coerce.number().positive().max(500),
@@ -167,6 +173,18 @@ export async function POST(req: Request) {
         patch.courierIds = b.courierIds.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
         patch.useAppliedWeight = b.useAppliedWeight;
       }
+      if (acct.adapter === "shypfy") {
+        patch.gstTreatment = b.gstTreatment === "inclusive" ? "inclusive" : "exclusive";
+        // courier group names as Shypfy's rates reply spells them (they contain spaces): one per line or comma-separated
+        patch.courierGroups = b.courierGroups.split(/[\n,]+/).map((x) => x.trim().replace(/[<>"`]/g, "")).filter((x) => x.length > 0 && x.length <= 80).slice(0, 40);
+        patch.courierSelection = b.courierSelection;
+        patch.sellerGstin = b.sellerGstin ? b.sellerGstin.toUpperCase() : null;
+        if (cfg.service === "B2B") {
+          patch.b2bServiceType = b.b2bServiceType;
+          patch.b2bCourierGroup = b.b2bCourierGroup || null;
+          patch.b2bRateCard = b.rcPerKg > 0 ? { perKgPaise: Math.round(b.rcPerKg * 100), minKg: b.rcMinKg || 20, docketPaise: Math.round(b.rcDocket * 100), fuelPct: b.rcFuelPct, volDivisor: b.rcVolDivisor >= 1000 ? b.rcVolDivisor : 4500, etaDays: b.rcEtaDays || undefined } : null;
+        }
+      }
       if (acct.adapter === "shiporax") {
         patch.gstTreatment = b.gstTreatment === "auto" ? null : b.gstTreatment;
         patch.courierIds = b.courierIds.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
@@ -216,6 +234,7 @@ export async function POST(req: Request) {
       const raw = acct.adapter === "shipmozo" ? await shipmozoRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shiprocket" ? await shiprocketRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "velocity" ? await velocityRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "shypfy" ? await shypfyRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "delhivery_b2b" ? await delhiveryB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message })) : null;
       const r = await adapter!.quote(pctx, req);
       if (!r.ok) {
@@ -229,7 +248,7 @@ export async function POST(req: Request) {
       const rows = r.value.map((q) => {
         const pre = q.components.reduce((t, c) => t + (q.taxInclusive ? Math.round((c.amount * 10000) / (10000 + q.taxRateBps)) : c.amount), 0);
         const withGst = pre + Math.round((pre * q.taxRateBps) / 10000);
-        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : null;
+        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : null;
         const key = [courierId, q.serviceName.toLowerCase(), q.carrierName.toLowerCase()].find((k) => k && panel.has(k)) ?? null;
         const panelPaise = key ? Math.round(panel.get(key)! * 100) : null;
         const cmp = b.panelIncludesGst ? withGst : pre;

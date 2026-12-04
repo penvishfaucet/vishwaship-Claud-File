@@ -24,6 +24,7 @@ export const PARTNERS = [
   { key: "shipmozo", label: "Shipmozo" },
   { key: "shiprocket", label: "Shiprocket" },
   { key: "velocity", label: "Velocity" },
+  { key: "shypfy", label: "Shypfy" },
   { key: "shiporax", label: "Shipora X" },
   { key: "delhivery_b2c", label: "Delhivery B2C" },
   { key: "delhivery_b2b", label: "Delhivery B2B" },

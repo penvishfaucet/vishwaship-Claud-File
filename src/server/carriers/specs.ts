@@ -138,6 +138,32 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels. Courier ids (carrier_id) come from the rates reply; restrict them below if needed." },
   },
+  shypfy: {
+    adapter: "shypfy", name: "Shypfy", route: "aggregator", services: ["B2C", "B2B"], build: "implemented",
+    hosts: { test: ["app.shypfy.com"], live: ["app.shypfy.com"] },
+    defaultBaseUrl: { test: "https://app.shypfy.com", live: "https://app.shypfy.com" },
+    fields: [
+      { key: "clientId", label: "Client ID", secret: true, help: "Given by Shypfy at onboarding (ask your Shypfy account manager)" },
+      { key: "username", label: "API username", secret: true },
+      { key: "password", label: "API password", secret: true },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in Shypfy → Webhooks (topic track_updated; Shypfy also asks for a secret of 8–30 characters — any text)" },
+    ],
+    sandbox: false,
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in Shypfy (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 30 minutes.",
+    docs: "Shypfy API Docs v3.8.2 + Shypfy B2B API Docs v1.0.0 (OpenAPI files from the owner, 2026-12-04): auth token, v3 serviceability with rates, package create / cancel / label, B2B shipment + label, track, NDR v2, address v2, manifest v2, webhooks v2.",
+    missing: {
+      general: "No sandbox: every call runs on the live Shypfy account and bookings spend its balance. B2B must be switched on for the account by the Shypfy account manager.",
+      quote: "B2C: live rates from /data/v3/serviceability (GST shown separately). Shypfy picks the courier itself at booking, so one rate is shown at the dearest courier group it could pick — unless Shypfy confirms courier selection (courier_group) for your account and it is switched on below. B2B: no rate API — enter the contract rate card below; no B2B rates are shown until then.",
+      book: "Built from the API documents: B2C package/create (one package, COD up to ₹49,999), B2B shipment (Prepaid only, E-Way Bill needed from ₹50,000). The first live booking of each verifies the reply, label and pickup.",
+      pickup: "No pickup API: Shypfy schedules the pickup when the shipment is created.",
+      cancel: "B2C cancel by tracking id. The B2B document has no cancel API — the same cancel is tried; if it fails, cancel in the Shypfy panel.",
+      reverse: "Reverse pickups (payment_mode Pickup) are not connected yet.",
+    },
+    serviceNotes: {
+      B2C: "Single-package parcels. Courier groups come from the rates reply; restrict them below if needed.",
+      B2B: "Multi-box cargo, Prepaid only. Rates come from the contract rate card saved below.",
+    },
+  },
   ekart: {
     adapter: "ekart", name: "Ekart", route: "direct", services: ["B2C"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -215,6 +241,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shiporax:B2C": "VISIPO00B2C", "shiporax:B2B": "VISIPO00B2B",
   "shiprocket:B2C": "VISR001B2C",
   "velocity:B2C": "VIVL001B2C",
+  "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

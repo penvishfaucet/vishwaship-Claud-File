@@ -4,7 +4,7 @@ import { useState } from "react";
 
 type Res = { rows: number; usable: number; saved: number; skipped: Record<string, number>; columns: Record<string, string | null>; sample: Array<{ awb: string; pincode: string; courier: string; outcome: string; cod: boolean }> };
 type Count = { provider: string; n: number; delivered: number; rto: number };
-const NAMES: Record<string, string> = { shipmozo: "Shipmozo", shiprocket: "Shiprocket", velocity: "Velocity", other: "Other" };
+const NAMES: Record<string, string> = { shipmozo: "Shipmozo", shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", other: "Other" };
 const COL: Record<string, string> = { awb: "AWB", pincode: "Delivery PIN", mobile: "Buyer mobile", payment: "Payment (COD)", status: "Status", courier: "Courier", date: "Date" };
 
 /** Admin → Courier Integrations: delivery history from the courier partners' panels (feeds the risk ratio at booking). */

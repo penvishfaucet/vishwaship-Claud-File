@@ -246,6 +246,8 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "shipmozo:B2B", label: "Shipmozo B2B", adapter: "shipmozo", mode: "B2B" },
   { key: "shipmozo:B2C", label: "Shipmozo B2C", adapter: "shipmozo", mode: "B2C" },
   { key: "velocity", label: "Velocity B2C", adapter: "velocity", mode: "B2C" },
+  { key: "shypfy:B2C", label: "Shypfy B2C", adapter: "shypfy", mode: "B2C" },
+  { key: "shypfy:B2B", label: "Shypfy B2B", adapter: "shypfy", mode: "B2B" },
   { key: "shiprocket", label: "Shiprocket", adapter: "shiprocket", mode: "B2C" },
 ];
 

@@ -71,6 +71,17 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - **Not connected yet:** reverse pickups (`reverse-order-orchestration`), multi-package, B2B.
 - **Before going live (owner):** save the API key → Test authentication → Rate check against the Velocity panel (confirms GST basis) → one pilot booking (spends the Velocity balance — only with the owner's go-ahead).
 
+## Shypfy (implemented, `src/server/providers/shypfy.ts`, 2026-12-04)
+
+- Docs: Shypfy API Docs v3.8.2 (B2C) and Shypfy B2B API Docs v1.0.0, both OpenAPI files from the owner. Host `app.shypfy.com`, no sandbox.
+- Credentials (Admin → Courier Integrations → Shypfy B2C / B2B → Credentials): Client ID, API username, API password, webhook token. Token from `POST /integrations/v2/auth/token/{client_id}`, cached until 5 min before expiry, renewed on a 401.
+- Partner codes: `VISF001B2C`, `VISF002B2B`. Margin: global 10% default; per client in Customers → Pricing (`shypfy:B2C`, `shypfy:B2B`).
+- B2C rates: live `POST /data/v3/serviceability` (freight + fuel + COD, GST separate). The documented create body has no courier field, so by default one rate is shown at the dearest courier group (Shypfy picks the courier). Switch on "courier selection" only after Shypfy confirms `courier_group` works for the account; then each group is shown and sent as `courier_group`.
+- B2B rates: no rate API in the B2B document. Contract rate card in Service settings (₹/kg, min kg, docket, fuel %, volumetric divisor). No B2B rates until it is saved. ODA is not in the card.
+- Booking: B2C `PUT /api/v1/package/create` (one package, COD ≤ ₹49,999); B2B `POST /data/v2/b2b/shipment` (Prepaid, CUSTOM consignee, E-Way Bill needed from ₹50,000). AWB = Shypfy tracking id; courier waybill = LR number; B2B box waybills = piece ids. No lookup API: a timeout is `ambiguous`.
+- Label PDF (B2C `/api/v1/package/label`, B2B `/data/v2/b2b/shipment/label`), cancel `DELETE /api/v1/package/cancel` (B2B: same call tried; no B2B cancel in the doc), NDR v2 Re-Attempt (next day by default) / RTO, track `GET /api/v1/track/{id}` (open), webhook `track_updated` via `/api/webhooks/tracking/<account>?token=`.
+- Not connected yet: reverse pickups, manifest button (`shypfyManifest` helper exists), B2B appointments / invoice update / customer master, `shipment_recreated` (new tracking id) handling, COD remittance sync (no API in the docs).
+
 ## Background jobs and migration
 - **Migration** `0009_courier_integrations` runs automatically at server start (embedded migrations). It adds shipment indexes, moves markup rows to the new keys, and puts any pre-existing Shipmozo account back into setup as the B2C service (it was never verified).
 - **Jobs** run inside the web server by default. If `WORKER_MODE=external` is set, run `npm run worker` as a separate always-on process. Jobs used here: `booking.reconcile` (uncertain / async bookings — asks the provider by order reference first, settles or releases the wallet hold once), `tracking.poll` (every 30 minutes, up to 500 open shipments per slot, all live providers including paused accounts).
