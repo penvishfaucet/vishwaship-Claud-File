@@ -4,7 +4,8 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid";
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid"
+  | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
   key: EmailEventKey; label: string; audience: "signup" | "shipment";
@@ -247,6 +248,92 @@ Track it any time with the button below.
 Regards,
 {{store_name}}`,
     defaults: { enabled: true, toClient: false, toRecipient: true } },
+  // ---- support tickets (src/server/support/notify.ts)
+  { key: "ticket_received", label: "Support: ticket received (to the customer)", audience: "signup", button: "View ticket",
+    placeholders: ["customer_name", "ticket_number", "category", "reference_line", "message", "reply_block", "tracking_link"],
+    subject: "We have received your request — Ticket {{ticket_number}}",
+    body: `Dear {{customer_name}},
+
+Thank you for contacting Vishwaship Support. We have received your request and registered it as ticket {{ticket_number}}.
+
+Category: {{category}}
+{{reference_line}}
+
+Your message:
+{{message}}
+
+{{reply_block}}
+
+Our support team is working on it and will keep you updated on this ticket. You can view the ticket and reply at any time using the button below.
+
+Warm regards,
+Vishwaship Support Team`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "ticket_reply", label: "Support: new reply on a ticket (to the customer)", audience: "signup", button: "View ticket",
+    placeholders: ["customer_name", "ticket_number", "category", "reply", "tracking_link"],
+    subject: "Reply from Vishwaship Support — Ticket {{ticket_number}}",
+    body: `Dear {{customer_name}},
+
+There is a new reply from Vishwaship Support on your ticket {{ticket_number}} ({{category}}):
+
+{{reply}}
+
+If you need anything else, simply reply on the ticket using the button below — we are always happy to help.
+
+Warm regards,
+Vishwaship Support Team`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "ticket_resolved", label: "Support: ticket resolved / closed, with feedback request (to the customer)", audience: "signup", button: "Rate our support",
+    placeholders: ["customer_name", "ticket_number", "category", "status", "reply_block", "reopen_line", "tracking_link"],
+    subject: "Your ticket {{ticket_number}} has been {{status}} — thank you",
+    body: `Dear {{customer_name}},
+
+Your ticket {{ticket_number}} ({{category}}) has been marked as {{status}}.
+
+{{reply_block}}
+
+Thank you for giving us the opportunity to help you. We hope your concern has been resolved to your complete satisfaction.
+
+We would value your feedback — please take a moment to rate our support using the button below. It helps us serve you better.
+
+{{reopen_line}}
+
+Warm regards,
+Vishwaship Support Team`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "ticket_staff_alert", label: "Support: new ticket / new customer message (to the support team)", audience: "signup",
+    placeholders: ["title", "customer_name", "ticket_number", "category", "reference_line", "message", "ai_line", "link"],
+    subject: "{{title}}",
+    body: `Hello team,
+
+{{title}}
+
+Customer: {{customer_name}}
+Ticket: {{ticket_number}} · {{category}}
+{{reference_line}}
+
+Customer's message:
+{{message}}
+
+{{ai_line}}
+
+Open the ticket and reply: {{link}}
+
+Vishwaship Admin`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "ticket_daily_digest", label: "Support: tickets pending, every morning at 9 AM (to the support team)", audience: "signup",
+    placeholders: ["count", "date", "ticket_list", "link"],
+    subject: "{{count}} support ticket(s) pending — {{date}}",
+    body: `Good morning team,
+
+These {{count}} ticket(s) are still pending. Please reply to each of them today:
+
+{{ticket_list}}
+
+Open Tickets: {{link}}
+
+Vishwaship Admin`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
 ];
 export const eventDef = (k: string) => EMAIL_EVENTS.find((e) => e.key === k);
 export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.status === status || (e.key === "shipment_rto" && /^rto_/.test(status) && status !== "rto_delivered"));
@@ -258,6 +345,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   booked_weight: "30.00 kg", courier_weight: "41.00 kg", dispute_by: "29 Nov 2026", lr_number: "323198958", claimed_weight: "30.00 kg",
   reason: "Box was 34 × 26 × 11 cm, 30 kg on our scale.", photo_links: "https://example.com/photo-1.jpg",
   payout_ref: "4F7K2Q9X", utr: "HDFCH01439112646", paid_on: "02 Dec 2026", orders: "50", gross_amount: "₹42,500.00", fees: "₹0.00", wallet_dues: "₹1,250.00", net_amount: "₹41,250.00", deduction_details: "Wallet dues cleared (₹1250.00)", bank_account: "Asha Traders · XXXX1234 · HDFC0001234",
+  ticket_number: "VT10042", category: "Shipment Related Issue", reference_line: "AWB: 1234567890123", message: "My parcel has not moved for 4 days.", reply_block: "", reopen_line: "", reply: "Dear Asha ji,\n\nThank you for your patience. Your shipment is with Delhivery at the Jaipur hub and is expected to be delivered by 6 Dec.\n\nWarm regards,\nVishwaship Support Team", title: "New ticket VT10042 from Asha Traders", ai_line: "AI has already replied to the customer.", ticket_list: "• VT10042 · Asha Traders · Shipment Related Issue · waiting 5 hours", count: "1", date: "05 Dec 2026", link: "https://vishwaship.in/admin/tickets/",
   charge_details: "Extra shipping charge for you: ₹177.87 (incl. GST). It will be debited from your Vishwaship wallet on 29 Nov 2026 unless you raise a dispute before then.\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before 29 Nov 2026 using the button below.",
 };
 

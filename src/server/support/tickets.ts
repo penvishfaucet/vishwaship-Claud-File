@@ -4,6 +4,7 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newKey, putPrivate } from "@/server/storage";
 import { newId } from "@/server/util/ids";
+import { queueTicketNotice } from "./notify";
 import {
   CATEGORY_KEYS, COMMENT_MAX, FILE_LIMITS, type FileKind, MESSAGE_MAX, type TicketAttachment, categoryLabel, categoryNeedsRef,
 } from "@/lib/support";
@@ -101,11 +102,15 @@ export async function resolveRef(orgId: string, raw: string) {
 
 // ------------------------------------------------------------------ create / reply
 
-/** AI support agent (Admin → Support Agent): read the new customer message a minute later (does nothing while the agent is off). */
-async function queueAgent(ticketId: string, msgKey: string) {
+/**
+ * AI support agent (Admin → Support Agent): answers the new customer message within seconds — or, while the AI is
+ * off, posts the formal "we received your ticket" reply. A later message waits a little so a customer typing several
+ * lines gets one answer.
+ */
+export async function queueAgent(ticketId: string, msgKey: string) {
   try {
     const { enqueue } = await import("@/server/jobs/runner");
-    await enqueue("support.ticket", { ticketId }, { dedupeKey: `support.ticket:${ticketId}:${msgKey}`, runAt: new Date(Date.now() + 60_000) });
+    await enqueue("support.ticket", { ticketId }, { dedupeKey: `support.ticket:${ticketId}:${msgKey}`, runAt: new Date(Date.now() + (msgKey === "first" ? 3_000 : 20_000)) });
   } catch (e) { console.error("[support-agent] queue", (e as Error).message); }
 }
 
@@ -155,6 +160,9 @@ export async function createTicket(a: { orgId: string; userId: string; category:
   await db.insert(schema.ticketMessages).values({ id: newId("tm"), ticketId: id, authorUserId: a.userId, authorKind: "customer", body: comment, attachments, clientId: idem });
   await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.create", targetType: "ticket", targetId: id, details: { category: a.category, ref: !!ref, files: attachments.length } });
   await queueAgent(id, "first");
+  const [firstMsg] = await db.select({ id: schema.ticketMessages.id }).from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, id)).limit(1);
+  if (firstMsg) await queueTicketNotice({ kind: "team", ticketId: id, messageId: firstMsg.id, first: true });
+  await queueTicketNotice({ kind: "received", ticketId: id });
   return { id, replay: false };
 }
 
@@ -186,6 +194,28 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
   // customer reply re-opens a resolved ticket; staff sets the status explicitly
   const status = a.authorKind === "staff" ? (a.status ?? (t.status === "closed" || t.status === "resolved" ? t.status : "open")) : t.status === "resolved" ? "open" : t.status;
   await db.update(schema.tickets).set({ status, updatedAt: new Date() }).where(eq(schema.tickets.id, t.id));
-  if (a.authorKind === "customer" && msgId) await queueAgent(t.id, msgId);
+  if (a.authorKind === "customer" && msgId) {
+    await queueAgent(t.id, msgId);
+    await queueTicketNotice({ kind: "team", ticketId: t.id, messageId: msgId, first: false });
+  }
+  if (a.authorKind === "staff") {
+    // closing the ticket: one "thank you, rate us" mail (with the closing note); otherwise each reply is mailed
+    if ((status === "resolved" || status === "closed") && status !== t.status) await queueTicketNotice({ kind: "status", ticketId: t.id, status, messageId: msgId, at: Date.now() });
+    else if (msgId) await queueTicketNotice({ kind: "reply", ticketId: t.id, messageId: msgId });
+  }
   return { id: msgId, replay: false, status, orgId: t.orgId, number: t.number };
+}
+
+/** The customer rates the support on a resolved / closed ticket. A low rating (1–2 stars) alerts the team. */
+export async function rateTicket(a: { ticketId: string; orgId: string; userId: string; rating: number; feedback: string }) {
+  const db = await getDb();
+  const [t] = await db.select().from(schema.tickets).where(and(eq(schema.tickets.id, a.ticketId), eq(schema.tickets.orgId, a.orgId)));
+  if (!t) return { ok: false as const, status: 404, message: "Ticket not found" };
+  if (t.status !== "resolved" && t.status !== "closed") return { ok: false as const, status: 409, message: "You can rate the support once the ticket is resolved." };
+  const rating = Math.min(5, Math.max(1, Math.round(a.rating)));
+  const feedback = a.feedback.trim().slice(0, 500) || null;
+  await db.update(schema.tickets).set({ rating, feedback, ratedAt: new Date() }).where(eq(schema.tickets.id, t.id));
+  await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.rated", targetType: "ticket", targetId: t.id, details: { rating } });
+  if (rating <= 2) await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ticket_rating", title: `Ticket ${t.number} rated ${rating}/5${feedback ? `: “${feedback.slice(0, 80)}”` : ""}`, href: `/admin/tickets/?open=${t.id}`, perm: "tickets.read" });
+  return { ok: true as const };
 }

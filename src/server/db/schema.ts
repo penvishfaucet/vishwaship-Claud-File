@@ -667,6 +667,10 @@ export const tickets = pgTable("tickets", {
   status: text("status").notNull().default("open"),
   /** Client submission key: a retried / double-clicked "Save" returns the same ticket. */
   idemKey: text("idem_key"),
+  /** Customer's rating of the support (1–5) and comment, asked when the ticket is resolved / closed. */
+  rating: integer("rating"),
+  feedback: text("feedback"),
+  ratedAt: timestamp("rated_at", { withTimezone: true }),
   createdAt: created(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status)]);

@@ -320,10 +320,29 @@ export async function scheduleSweeps() {
       }
     } catch (e) { console.error("[support agent]", (e as Error).message); }
   }
+  // Support tickets: every morning from 9 AM IST, the list of pending tickets to the team (bell + email), once a day
+  try {
+    const ist = new Date(Date.now() + 5.5 * 3600_000);
+    if (ist.getUTCHours() >= 9 && ist.getUTCHours() < 14) await enqueue("tickets.digest", {}, { dedupeKey: `tickets.digest:${ist.toISOString().slice(0, 10)}` });
+  } catch (e) { console.error("[tickets digest]", (e as Error).message); }
   // Android push for new in-app alerts (claims each alert once; no-op sends until FCM is configured)
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
 }
+
+/** ticket.notify — one ticket email (customer: received / reply / resolved; team: new ticket or message). */
+registerHandler("ticket.notify", async (p): Promise<JobResult> => {
+  const { sendTicketNotice } = await import("@/server/support/notify");
+  try { await sendTicketNotice(p as never); return { done: true }; }
+  catch (e) { return { retryInSec: 300, error: (e as Error).message }; }
+});
+
+/** tickets.digest — 9 AM IST: pending tickets to the support team. */
+registerHandler("tickets.digest", async (): Promise<JobResult> => {
+  const { sendDailyDigest } = await import("@/server/support/notify");
+  try { await sendDailyDigest(); return { done: true }; }
+  catch (e) { return { retryInSec: 900, error: (e as Error).message }; }
+});
 
 /** support.ticket — AI support agent: reply draft (and courier complaint) for a new customer message on a ticket. */
 registerHandler("support.ticket", async (p): Promise<JobResult> => {

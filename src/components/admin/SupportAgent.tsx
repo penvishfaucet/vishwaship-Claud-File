@@ -119,7 +119,9 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     if (mode === "auto" && s.mode !== "auto" && !confirm("Fully automatic: the AI will reply to customers and mail courier partners without asking you. Switch on?")) return;
     setBusy(true);
     const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, mailboxId: String(fd.get("mailbox") || "") || null,
-      followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? "") });
+      followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? ""),
+      customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on",
+      teamEmails: String(fd.get("team") ?? ""), knowledge: String(fd.get("kb") ?? "") });
     setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text }); if (r.ok) router.refresh();
   }
   return (
@@ -128,7 +130,15 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
       {!aiOn && <p className="note small" style={{ margin: 0 }}>Claude AI is not switched on yet: Admin → Settings → <a className="link" href="/admin/services/">API Keys &amp; Services</a> → Claude AI. Until then the agent cannot read tickets; the AWB complaint screen still works with a ready-made mail.</p>}
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={s.enabled} disabled={!write} /> <b>Agent ON</b> — read new customer tickets, chase courier partners, read their replies</label>
       <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
-        <legend className="small"><b>Who sends?</b></legend>
+        <legend className="small"><b>Customer tickets</b></legend>
+        <label className="check small"><input type="checkbox" name="car" defaultChecked={s.customerAutoReply} disabled={!write} /> AI answers the customer <b>at once</b> on the ticket (formal, in the customer&apos;s language) — your team follows up</label>
+        <label className="check small"><input type="checkbox" name="ack" defaultChecked={s.instantAck} disabled={!write} /> When the AI cannot answer (agent off / no key / Claude busy): send a formal &ldquo;we have received your ticket&rdquo; reply at once</label>
+        <label className="check small"><input type="checkbox" name="dd" defaultChecked={s.dailyDigest} disabled={!write} /> Every morning at 9 AM: bell alert + email with all pending tickets</label>
+      </fieldset>
+      <div className="field"><label htmlFor="s-team">Team emails for new tickets and the 9 AM list <span className="tiny muted">(empty = every staff member who can reply to tickets)</span></label>
+        <input id="s-team" name="team" className="input" defaultValue={s.teamEmails.join(", ")} placeholder="support@yourcompany.com, owner@gmail.com" disabled={!write} /></div>
+      <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
+        <legend className="small"><b>Who sends courier complaints?</b></legend>
         <label className="check small"><input type="radio" name="mode" value="approve" defaultChecked={s.mode !== "auto"} disabled={!write} /> I approve every message (recommended) — the AI only drafts</label>
         <label className="check small"><input type="radio" name="mode" value="auto" defaultChecked={s.mode === "auto"} disabled={!write} /> Fully automatic — the AI sends replies and partner mails itself</label>
       </fieldset>
@@ -138,6 +148,8 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-fh">Follow up after (hours)</label><input id="s-fh" name="fh" type="number" min={4} max={168} className="input" defaultValue={s.followUpHours} disabled={!write} /></div>
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most</label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
       </div>
+      <div className="field"><label htmlFor="s-kb">What the AI knows about Vishwaship <span className="tiny muted">(it answers customers only from this, their account and the shipment record — keep it true and up to date)</span></label>
+        <textarea id="s-kb" name="kb" className="input" rows={10} maxLength={8000} defaultValue={s.knowledge} disabled={!write} /></div>
       <div className="field"><label htmlFor="s-sig">Signature under partner mails</label><textarea id="s-sig" name="sig" className="input" rows={3} maxLength={600} defaultValue={s.signature} disabled={!write} /></div>
       {write && <div className="row" style={{ gap: 8, alignItems: "center" }}><button className="btn btn-orange btn-sm" disabled={busy}>Save</button><Status m={msg} /></div>}
     </form>

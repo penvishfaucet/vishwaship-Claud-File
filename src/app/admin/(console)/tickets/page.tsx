@@ -94,6 +94,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
               {openRow.t.orderNumber && <span><b>Order ID:</b> {openRow.t.shipmentId ? <a className="id-link" href={`/admin/shipments/${openRow.t.shipmentId}/`}>{openRow.t.orderNumber}</a> : openRow.t.orderNumber}</span>}
               {openRow.t.awb && <span><b>AWB:</b> {openRow.t.shipmentId ? <a className="id-link mono" href={`/admin/shipments/${openRow.t.shipmentId}/#tracking`}>{openRow.t.awb}</a> : openRow.t.awb}</span>}
             </div>
+            {openRow.t.rating != null && <p className="note small" style={{ margin: 0 }}>Customer's rating: <b>{"★".repeat(openRow.t.rating)}{"☆".repeat(5 - openRow.t.rating)}</b> ({openRow.t.rating}/5){openRow.t.feedback ? <> — “{openRow.t.feedback}”</> : null}</p>}
             {ticketShip && <SupportShipmentCard x={ticketShip} />}
             {openRow.t.awb && can(s.role, "tickets.write") && <a className="small link" href={`/admin/support-agent/?tab=complaint&awb=${encodeURIComponent(openRow.t.awb)}`}>Raise a complaint with the courier partner (AI drafts the mail) →</a>}
             {linkedRc && <a className="note" href={`/admin/recharges/?id=${linkedRc.id}`}>Manual recharge <b>{linkedRc.n}</b> — open to review the screenshot and approve / reject →</a>}
@@ -102,14 +103,14 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
                 const staff = m.authorKind === "staff";
                 return (
                   <li key={m.id} className={`chat-msg ${staff ? "me" : "them"}`}>
-                    <small className="who">{staff ? "Vishwaship Support" : openRow.o.businessName}, {when(m.createdAt)}</small>
+                    <small className="who">{staff ? `Vishwaship Support${m.clientId?.startsWith("ack_") ? " · auto-reply" : m.authorUserId === "system:support-agent" ? " · AI" : ""}` : openRow.o.businessName}, {when(m.createdAt)}</small>
                     <span>{m.body}{(m.attachments as TicketAttachment[]).length > 0 && <Attachments base={`/api/admin/tickets/${openRow.t.id}/files`} msgId={m.id} files={m.attachments as TicketAttachment[]} />}</span>
                   </li>
                 );
               })}
             </ol>
             {can(s.role, "tickets.write")
-              ? <TicketComposer ticketId={openRow.t.id} endpoint={`/api/admin/tickets/${openRow.t.id}/reply`} withStatus currentStatus={openRow.t.status} />
+              ? <TicketComposer ticketId={openRow.t.id} endpoint={`/api/admin/tickets/${openRow.t.id}/reply`} formalEndpoint={`/api/admin/tickets/${openRow.t.id}/formal`} withStatus currentStatus={openRow.t.status} />
               : <p className="small muted">You can read tickets but not reply.</p>}
           </section>
         ) : <div className="card empty"><p className="muted small">Select a ticket to read the conversation and reply.</p></div>}

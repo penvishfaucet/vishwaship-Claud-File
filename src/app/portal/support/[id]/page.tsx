@@ -8,6 +8,7 @@ import { rechargeStatus } from "@/lib/recharge";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { Attachments } from "@/components/portal/support/Attachments";
+import { TicketRating } from "@/components/portal/support/TicketRating";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 import { STATUS_LABEL, type TicketAttachment, categoryLabel, customerStatus } from "@/lib/support";
@@ -65,6 +66,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
           );
         })}
       </ol>
+      {(st === "resolved" || st === "closed") && <TicketRating ticketId={id} rating={t.rating} feedback={t.feedback} />}
       {st === "closed"
         ? <p className="tk-closed small">This ticket is closed. <Link className="link" href={`/portal/support/new/${sp.back ? `?back=${encodeURIComponent(sp.back)}` : ""}`}>Raise a new ticket</Link> if you still need help.</p>
         : <TicketComposer ticketId={id} />}

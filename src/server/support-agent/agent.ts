@@ -42,6 +42,11 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     followUpHours: Math.min(168, Math.max(4, Math.round(Number(v.followUpHours ?? cur.followUpHours) || 24))),
     maxFollowUps: Math.min(5, Math.max(0, Math.round(Number(v.maxFollowUps ?? cur.maxFollowUps)))),
     signature: String(v.signature ?? cur.signature).slice(0, 600),
+    customerAutoReply: v.customerAutoReply ?? cur.customerAutoReply,
+    instantAck: v.instantAck ?? cur.instantAck,
+    knowledge: String(v.knowledge ?? cur.knowledge).slice(0, 8000),
+    teamEmails: v.teamEmails !== undefined ? parseEmails(v.teamEmails).slice(0, 10) : cur.teamEmails,
+    dailyDigest: v.dailyDigest ?? cur.dailyDigest,
   };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: KEY, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
@@ -250,29 +255,82 @@ export async function setEscalationStatus(id: string, status: "resolved" | "clos
 
 // ------------------------------------------------------------------ 1. customer tickets
 
+/** Customer's first name (or business name) for the greeting. */
+async function customerName(t: { orgId: string }, authorUserId: string | null) {
+  const db = await getDb();
+  const [u] = authorUserId ? await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, authorUserId)) : [];
+  const first = (u?.name ?? "").trim().split(/\s+/)[0];
+  if (first && first.length > 1) return first;
+  const [o] = await db.select({ b: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, t.orgId));
+  return o?.b ?? null;
+}
+
+/** What the AI may know about the customer's account: KYC and wallet. */
+async function accountFacts(orgId: string) {
+  const db = await getDb();
+  const [o] = await db.select({ b: schema.orgs.businessName, kyc: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+  const [w] = await db.select({ p: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+  if (!o) return null;
+  return [`Business: ${o.b}`, `KYC status: ${String(o.kyc).replace(/_/g, " ")}`, w ? `Wallet balance: Rs ${(Number(w.p) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : null].filter(Boolean).join("\n");
+}
+
+const DEVANAGARI = /[\u0900-\u097F]/;
+/** The formal "we received your ticket" reply (no AI needed): Hindi when the customer wrote in Devanagari, else English. */
+export function ackText(name: string | null, number: string, customerText: string) {
+  if (DEVANAGARI.test(customerText)) {
+    return `${name ? `नमस्ते ${name} जी,` : "नमस्ते,"}\n\nVishwaship Support से संपर्क करने के लिए धन्यवाद। आपका टिकट ${number} हमें मिल गया है और हमारी टीम इस पर काम कर रही है। हम जल्द ही इसी टिकट पर आपको जवाब देंगे — जवाब आपके ईमेल पर भी आएगा।\n\nसादर,\nVishwaship Support Team`;
+  }
+  return `${name ? `Dear ${name},` : "Dear Customer,"}\n\nThank you for contacting Vishwaship Support. We have received your ticket ${number} and our team is already looking into it. We will reply on this ticket shortly, and you will also receive our reply by email.\n\nWarm regards,\nVishwaship Support Team`;
+}
+
+/** Post the acknowledgement once per ticket, and only while nobody from Vishwaship has answered yet. */
+async function postAck(t: { id: string; orgId: string; number: string }, msgs: Array<{ authorKind: string; authorUserId: string; body: string }>) {
+  if (msgs.some((m) => m.authorKind === "staff")) return false;
+  const first = msgs.find((m) => m.authorKind === "customer");
+  const { addMessage } = await import("@/server/support/tickets");
+  const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: ackText(await customerName(t, first?.authorUserId ?? null), t.number, msgs.filter((m) => m.authorKind === "customer").map((m) => m.body).join(" ")), clientId: `ack_${t.id}`.slice(0, 64) });
+  if (!r.replay && r.orgId) {
+    const db = await getDb();
+    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: we have received your request`, href: `/portal/support/${t.id}/` });
+  }
+  return !r.replay;
+}
+
 /**
- * A customer wrote on a ticket: draft (or, in auto mode, send) the reply and, when the courier must act, the complaint.
- * Runs once per customer message (dedupe on the message id). Nothing happens while the agent is off.
+ * A customer wrote on a ticket. With Claude: the formal answer goes on the ticket at once (customerAutoReply; or a draft
+ * to approve) and, when the courier must act, the complaint mail (sent in auto mode, else a draft). Without Claude
+ * (agent off, no key, Claude busy): a formal "we received your ticket" reply, so nobody waits in silence.
+ * Runs once per customer message (dedupe on the message id).
  */
 export async function handleTicket(ticketId: string): Promise<{ status: string }> {
   const settings = await getAgentSettings();
-  if (!settings.enabled) return { status: "off" };
-  if (!(await aiReady())) return { status: "no_ai" };
   const db = await getDb();
   const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
   if (!t || t.status === "closed") return { status: "closed" };
   const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, ticketId)).orderBy(asc(schema.ticketMessages.createdAt));
-  const last = msgs.at(-1);
+  // the acknowledgement is not an answer: a retry after it still writes the real reply
+  const last = msgs.filter((m) => m.clientId !== `ack_${t.id}`).at(-1);
   if (!last || last.authorKind !== "customer") return { status: "answered" };
+  const ack = async (why: string) => (settings.instantAck && (await postAck(t, msgs)) ? { status: "ack" } : { status: why });
+  if (!settings.enabled) return ack("off");
+  if (!(await aiReady())) return ack("no_ai");
   const dedupeKey = `ticket:${ticketId}:${last.id}`;
   const [done] = await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.dedupeKey, dedupeKey));
   if (done) return { status: "duplicate" };
 
   const f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
-  const analysis = await analyzeTicket({
-    category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
-    messages: msgs.filter((m) => m.body.trim()).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
-  });
+  let analysis;
+  try {
+    analysis = await analyzeTicket({
+      category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
+      customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,
+      messages: msgs.filter((m) => m.body.trim() && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
+    });
+  } catch (e) {
+    // Claude busy / key problem: the customer is not left waiting; the job tries the AI answer again later
+    if (settings.instantAck) await postAck(t, msgs);
+    throw e;
+  }
   // an earlier unsent draft for this ticket is replaced by this newer one
   await db.update(schema.supportAgentMessages).set({ status: "discarded", error: "Replaced by a newer draft" }).where(and(eq(schema.supportAgentMessages.ticketId, ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"), eq(schema.supportAgentMessages.status, "draft")));
   const replyId = newId("sam");
@@ -280,28 +338,31 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
     await db.insert(schema.supportAgentMessages).values({ id: replyId, kind: "customer_reply", ticketId, body: hideProviders(analysis.customerReply), language: analysis.language, status: "draft", aiGenerated: true, aiNote: analysis.understood, dedupeKey, createdBy: AGENT_USER });
   } catch (e) { if (isUnique(e)) return { status: "duplicate" }; throw e; }
 
-  let partnerMsg: string | null = null, escalationOk = true;
+  let partnerMsg: string | null = null;
   if (analysis.escalate && f) {
     const [open] = await db.select().from(schema.partnerEscalations).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN))).orderBy(desc(schema.partnerEscalations.createdAt)).limit(1);
     if (open) {
       if (!open.ticketId) await db.update(schema.partnerEscalations).set({ ticketId, updatedAt: new Date() }).where(eq(schema.partnerEscalations.id, open.id));
-      escalationOk = open.status !== "draft"; // already raised: the reply may say so
     } else {
       const c = await createComplaint({ shipmentId: f.shipmentId, issueType: analysis.issueType, by: AGENT_USER, ticketId, draft: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null });
-      if (c.ok) partnerMsg = c.messageId; else escalationOk = false;
+      if (c.ok) partnerMsg = c.messageId;
     }
   }
   await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate, language: analysis.language } });
 
-  if (settings.mode !== "auto") { await staffAlert(`AI drafted a reply for ticket ${t.number}${partnerMsg ? " and a courier complaint" : ""} — approve in Support Agent`); return { status: "drafted" }; }
-  // auto: the partner mail first; the customer is told "raised with the courier" only when it really went out
-  if (partnerMsg) { const s = await sendDraft(partnerMsg, {}, AGENT_USER); escalationOk = s.ok; if (!s.ok) await db.update(schema.supportAgentMessages).set({ aiNote: sql`coalesce(${schema.supportAgentMessages.aiNote}, '') || ${` Auto-send stopped: ${s.message}`}` }).where(eq(schema.supportAgentMessages.id, partnerMsg)); }
-  if (analysis.escalate && f && !escalationOk) {
-    await db.update(schema.supportAgentMessages).set({ aiNote: `${analysis.understood} — held for approval: the courier complaint could not be sent automatically.` }).where(eq(schema.supportAgentMessages.id, replyId));
-    await staffAlert(`Ticket ${t.number}: courier complaint could not be sent automatically — check Support Agent`);
-    return { status: "held" };
+  // the courier complaint: sent in auto mode, else waits for the owner
+  let partnerNote = "";
+  if (partnerMsg && settings.mode === "auto") {
+    const s = await sendDraft(partnerMsg, {}, AGENT_USER);
+    if (!s.ok) { partnerNote = " — the courier complaint could not be sent automatically"; await db.update(schema.supportAgentMessages).set({ aiNote: sql`coalesce(${schema.supportAgentMessages.aiNote}, '') || ${` Auto-send stopped: ${s.message}`}` }).where(eq(schema.supportAgentMessages.id, partnerMsg)); }
+  } else if (partnerMsg) partnerNote = " — courier complaint waiting for your approval";
+  // the customer's answer: at once (customerAutoReply or auto mode), else a draft
+  if (!settings.customerAutoReply && settings.mode !== "auto") {
+    await staffAlert(`AI drafted a reply for ticket ${t.number}${partnerMsg ? " and a courier complaint" : ""} — approve in Support Agent`);
+    return { status: "drafted" };
   }
   const s = await sendDraft(replyId, {}, AGENT_USER);
+  if (partnerNote) await staffAlert(`Ticket ${t.number}: AI answered the customer${partnerNote}`);
   return { status: s.ok ? "sent" : "failed" };
 }
 
@@ -409,7 +470,7 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
     const id = newId("sam");
     try {
       await db.insert(schema.supportAgentMessages).values({ id, kind: "customer_reply", ticketId: esc.ticketId, escalationId: esc.id, body: hideProviders(customerUpdate), status: "draft", aiGenerated: true, aiNote: `Update from the courier: ${summary}`.slice(0, 600), dedupeKey: `update:${inId}`, createdBy: AGENT_USER });
-      if (settings.mode === "auto") await sendDraft(id, {}, AGENT_USER);
+      if (settings.mode === "auto" || settings.customerAutoReply) await sendDraft(id, {}, AGENT_USER);
     } catch (e) { if (!isUnique(e)) throw e; }
   }
   return true;

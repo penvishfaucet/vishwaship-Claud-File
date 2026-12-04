@@ -44,10 +44,32 @@ export type AgentSettings = {
   maxFollowUps: number;
   /** Signature under partner mails. */
   signature: string;
+  /** The AI reply to the customer is posted on the ticket at once (in any mode); partner mails still follow `mode`. */
+  customerAutoReply: boolean;
+  /** When the AI cannot answer (agent off, no key, Claude busy) the customer still gets a formal "we received your ticket" reply at once. */
+  instantAck: boolean;
+  /** Facts about Vishwaship the AI may use in its answers (owner-editable). */
+  knowledge: string;
+  /** Who gets "new ticket" emails and the 9 AM pending-tickets email (empty = staff who can answer tickets). */
+  teamEmails: string[];
+  /** 9 AM IST: bell alert + email listing the tickets still pending. */
+  dailyDigest: boolean;
 };
+
+/** Starting knowledge for the AI (Admin → Support Agent → Settings can change it). Only what is true of Vishwaship today. */
+export const DEFAULT_KNOWLEDGE = `Vishwaship (vishwaship.in) is an Indian shipping platform for businesses: customers book B2C parcels and B2B (LTL) shipments with many couriers (Delhivery, Blue Dart, Xpressbees, Ekart, DTDC and others) from one panel, compare rates, print labels, schedule pickups and track everything in one place.
+Wallet: shipping charges are paid from the prepaid Vishwaship wallet. Customers recharge online (payment gateway) or by manual UPI / bank transfer with the payment screenshot (Billing → Recharge); manual recharges are credited after our team verifies the payment.
+KYC: a business must complete KYC before shipping; our team reviews the documents and the customer is told when it is approved.
+COD remittance: COD collected by the courier is paid to the customer's bank account twice a week, on Tuesday and Friday, after the courier has paid that COD to Vishwaship and not earlier than 7 days after delivery. Early COD (a paid plan) pays on the chosen day after delivery (e.g. D+2) for a small fee + GST. Any negative wallet balance is recovered from the next COD payout. The customer's COD page shows upcoming and paid remittances with Excel statements.
+Weight discrepancy: if the courier's measured weight is higher than the booked weight, the extra freight (plus GST) is debited from the wallet and the customer is informed by alert and email. The customer can raise a dispute within 7 days with clear photos of the packed box on a weighing scale and with its dimensions; if the courier accepts, the amount is refunded. For freight-on-delivery (FoD) shipments the receiver pays and the wallet is not charged.
+NDR (failed delivery attempt): the customer chooses Re-attempt (with corrected phone / address if needed) or Return to origin in the NDR section; we pass it to the courier.
+Tracking: every shipment can be tracked at vishwaship.in/track with the AWB number.
+Support: customers raise tickets in Support; replies appear on the ticket and by email.`;
+
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true,
 };
 
 export const MAILBOX_KINDS = [

@@ -1173,5 +1173,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797900000000,
   "hash": "fb123ed579143010caeaf8bb049fabbb816e6dc0aed5085cf5cde17551d3b093"
+ },
+ {
+  "tag": "0070_ticket_feedback",
+  "sql": [
+   "-- Support tickets: the customer's rating of the support (1-5 stars) and a comment, asked when the ticket is resolved / closed.\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"rating\" integer;",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"feedback\" text;",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"rated_at\" timestamp with time zone;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797990000000,
+  "hash": "4e52ebd3d76863ea4b920d381210c7f509f0d4e55b25368ccd44d967d8b6aca9"
  }
 ];
