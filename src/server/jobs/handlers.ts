@@ -310,10 +310,43 @@ export async function scheduleSweeps() {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
     if (ist.getUTCHours() >= 10) await enqueue("cod.autorun", {}, { dedupeKey: `cod.autorun:${ist.toISOString().slice(0, 10)}` });
   } catch (e) { console.error("[cod autorun]", (e as Error).message); }
+  // AI support agent: partner replies every 10 minutes, follow-ups every 30 minutes (only while the agent is on)
+  if (minute % 10 === 4 || minute % 30 === 17) {
+    try {
+      const { getAgentSettings } = await import("@/server/support-agent/agent");
+      if ((await getAgentSettings()).enabled) {
+        if (minute % 10 === 4) await enqueue("support.inbox", {}, { dedupeKey: `support.inbox:${Math.floor(minute / 10)}` });
+        if (minute % 30 === 17) await enqueue("support.followups", {}, { dedupeKey: `support.followups:${Math.floor(minute / 30)}` });
+      }
+    } catch (e) { console.error("[support agent]", (e as Error).message); }
+  }
   // Android push for new in-app alerts (claims each alert once; no-op sends until FCM is configured)
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
 }
+
+/** support.ticket — AI support agent: reply draft (and courier complaint) for a new customer message on a ticket. */
+registerHandler("support.ticket", async (p): Promise<JobResult> => {
+  const { handleTicket } = await import("@/server/support-agent/agent");
+  try { await handleTicket(String((p as { ticketId?: string }).ticketId ?? "")); return { done: true }; }
+  catch (e) {
+    const { AgentAiError } = await import("@/server/support-agent/ai");
+    // Claude busy / key problem: try again later, a few times; the owner can always answer the ticket by hand
+    return e instanceof AgentAiError ? { retryInSec: 600, error: e.message } : { retryInSec: 300, error: (e as Error).message };
+  }
+});
+
+/** support.inbox — partner replies in the owner's mailboxes; support.followups — reminders to partners who did not reply. */
+registerHandler("support.inbox", async (): Promise<JobResult> => {
+  const { pollInboxes } = await import("@/server/support-agent/agent");
+  await pollInboxes();
+  return { done: true };
+});
+registerHandler("support.followups", async (): Promise<JobResult> => {
+  const { sweepFollowUps } = await import("@/server/support-agent/agent");
+  await sweepFollowUps();
+  return { done: true };
+});
 
 /** weight.shipmozo_sync — raise new Shipmozo weight discrepancies read from the Shipmozo panel. */
 registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {

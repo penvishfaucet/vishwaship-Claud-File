@@ -1,4 +1,4 @@
-import { Landmark,
+import { Landmark, Bot,
   Activity, AlertTriangle, Contact, BadgeIndianRupee, Banknote, Bell, CreditCard, Boxes, FileSpreadsheet, Truck as TruckIcon, FileText, Layers, Mail, MapPin, MessageCircle, Palette, KeyRound, CornerUpLeft, FileDown, Handshake, Home, Package, Plug, Scale, ScrollText, ShieldCheck, Store, Tags, Ticket, Truck, Users, Wallet, TrendingUp,
 } from "lucide-react";
 import type { Permission } from "@/server/auth/rbac";
@@ -16,6 +16,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/disputes/", label: "Weight Disputes", icon: Scale, perm: "shipments.read" },
     { href: "/admin/order-exceptions/", label: "Order Exceptions", icon: AlertTriangle, perm: "shipments.read" },
     { href: "/admin/tickets/", label: "Tickets", icon: Ticket, perm: "tickets.read" },
+    { href: "/admin/support-agent/", label: "Support Agent (AI)", icon: Bot, perm: "tickets.read" },
   ] },
   { group: "CUSTOMERS", items: [
     { href: "/admin/customers/", label: "Customers", icon: Users, perm: "customers.read" },

@@ -1152,5 +1152,26 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1797800000000,
   "hash": "81ac5d91739e4a818cea7354f60a892b84e780cd2a534499cb06acc7b49d820f"
+ },
+ {
+  "tag": "0069_support_agent",
+  "sql": [
+   "-- Owner 2026-12-04: AI support agent. Complaints / escalations to courier partners go out from the owner's own\n-- mailbox (Gmail / SMTP, password stored encrypted), to the escalation addresses set per partner and courier.\n-- Every outbound message (partner mail, follow-up, customer reply) is kept here, drafts included, as the audit log.\nCREATE TABLE IF NOT EXISTS \"support_mailboxes\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"label\" text NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"display_name\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"smtp_host\" text,\n\t\"smtp_port\" integer,\n\t\"imap_host\" text,\n\t\"imap_port\" integer,\n\t\"username\" text,\n\t\"secrets_enc\" text,\n\t\"is_default\" boolean DEFAULT false NOT NULL,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"last_test_at\" timestamp with time zone,\n\t\"last_test_ok\" boolean,\n\t\"last_test_message\" text,\n\t\"imap_last_uid\" integer DEFAULT 0 NOT NULL,\n\t\"imap_uid_validity\" text,\n\t\"imap_checked_at\" timestamp with time zone,\n\t\"imap_error\" text,\n\t\"created_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"support_mailboxes_email\" ON \"support_mailboxes\" USING btree (\"email\");",
+   "\nCREATE TABLE IF NOT EXISTS \"escalation_contacts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"carrier_code\" text DEFAULT '*' NOT NULL,\n\t\"to_emails\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"cc_emails\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"note\" text,\n\t\"updated_by\" text,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"escalation_contacts_key\" ON \"escalation_contacts\" USING btree (\"provider\",\"carrier_code\");",
+   "\nCREATE TABLE IF NOT EXISTS \"partner_escalations\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"ref\" text NOT NULL,\n\t\"shipment_id\" text,\n\t\"awb\" text NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"carrier_code\" text,\n\t\"ticket_id\" text,\n\t\"issue_type\" text NOT NULL,\n\t\"status\" text DEFAULT 'draft' NOT NULL,\n\t\"mailbox_id\" text,\n\t\"subject\" text NOT NULL,\n\t\"follow_ups\" integer DEFAULT 0 NOT NULL,\n\t\"next_follow_up_at\" timestamp with time zone,\n\t\"last_sent_at\" timestamp with time zone,\n\t\"last_reply_at\" timestamp with time zone,\n\t\"reply_summary\" text,\n\t\"created_by\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"partner_escalations_ref\" ON \"partner_escalations\" USING btree (\"ref\");",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_escalations_shipment\" ON \"partner_escalations\" USING btree (\"shipment_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_escalations_status\" ON \"partner_escalations\" USING btree (\"status\",\"next_follow_up_at\");",
+   "\nCREATE TABLE IF NOT EXISTS \"support_agent_messages\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"direction\" text DEFAULT 'out' NOT NULL,\n\t\"escalation_id\" text,\n\t\"ticket_id\" text,\n\t\"mailbox_id\" text,\n\t\"from_email\" text,\n\t\"to_emails\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"cc_emails\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"subject\" text,\n\t\"body\" text NOT NULL,\n\t\"language\" text,\n\t\"status\" text DEFAULT 'draft' NOT NULL,\n\t\"ai_generated\" boolean DEFAULT false NOT NULL,\n\t\"ai_note\" text,\n\t\"error\" text,\n\t\"message_id\" text,\n\t\"in_reply_to\" text,\n\t\"dedupe_key\" text,\n\t\"created_by\" text,\n\t\"approved_by\" text,\n\t\"sent_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"support_agent_messages_dedupe\" ON \"support_agent_messages\" USING btree (\"dedupe_key\");",
+   "\nCREATE INDEX IF NOT EXISTS \"support_agent_messages_status\" ON \"support_agent_messages\" USING btree (\"status\",\"created_at\");",
+   "\nCREATE INDEX IF NOT EXISTS \"support_agent_messages_escalation\" ON \"support_agent_messages\" USING btree (\"escalation_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"support_agent_messages_ticket\" ON \"support_agent_messages\" USING btree (\"ticket_id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1797900000000,
+  "hash": "fb123ed579143010caeaf8bb049fabbb816e6dc0aed5085cf5cde17551d3b093"
  }
 ];

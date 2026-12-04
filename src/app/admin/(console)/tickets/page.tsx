@@ -95,6 +95,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
               {openRow.t.awb && <span><b>AWB:</b> {openRow.t.shipmentId ? <a className="id-link mono" href={`/admin/shipments/${openRow.t.shipmentId}/#tracking`}>{openRow.t.awb}</a> : openRow.t.awb}</span>}
             </div>
             {ticketShip && <SupportShipmentCard x={ticketShip} />}
+            {openRow.t.awb && can(s.role, "tickets.write") && <a className="small link" href={`/admin/support-agent/?tab=complaint&awb=${encodeURIComponent(openRow.t.awb)}`}>Raise a complaint with the courier partner (AI drafts the mail) →</a>}
             {linkedRc && <a className="note" href={`/admin/recharges/?id=${linkedRc.id}`}>Manual recharge <b>{linkedRc.n}</b> — open to review the screenshot and approve / reject →</a>}
             <ol className="chat-thread" style={{ padding: 0 }}>
               {msgs.map((m) => {

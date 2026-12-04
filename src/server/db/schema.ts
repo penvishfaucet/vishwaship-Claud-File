@@ -2254,3 +2254,108 @@ export const franchiseAlerts = pgTable("franchise_alerts", {
   readAt: ts("read_at"),
   createdAt: created(),
 }, (t) => [uniqueIndex("franchise_alerts_dedupe").on(t.franchiseId, t.dedupeKey)]);
+
+// ---------- AI support agent (migration 0069) ----------
+/** The owner's own mailboxes that complaints to courier partners go out from (Gmail / SMTP). Password encrypted. */
+export const supportMailboxes = pgTable("support_mailboxes", {
+  id: id(),
+  label: text("label").notNull(),
+  email: text("email").notNull(),
+  displayName: text("display_name").notNull(),
+  kind: text("kind").notNull(), // gmail | smtp
+  smtpHost: text("smtp_host"),
+  smtpPort: integer("smtp_port"),
+  imapHost: text("imap_host"),
+  imapPort: integer("imap_port"),
+  username: text("username"),
+  secretsEnc: text("secrets_enc"), // { password } AES-GCM, write-only
+  isDefault: boolean("is_default").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  lastTestAt: ts("last_test_at"),
+  lastTestOk: boolean("last_test_ok"),
+  lastTestMessage: text("last_test_message"),
+  /** Inbox read position (IMAP UID) for partner replies. */
+  imapLastUid: integer("imap_last_uid").notNull().default(0),
+  imapUidValidity: text("imap_uid_validity"),
+  imapCheckedAt: ts("imap_checked_at"),
+  imapError: text("imap_error"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("support_mailboxes_email").on(t.email)]);
+
+/** Who a complaint goes to: per booking partner, and optionally per courier of that partner ("*" = all couriers). */
+export const escalationContacts = pgTable("escalation_contacts", {
+  id: id(),
+  provider: text("provider").notNull(),
+  carrierCode: text("carrier_code").notNull().default("*"),
+  toEmails: jsonb("to_emails").notNull().default([]),
+  ccEmails: jsonb("cc_emails").notNull().default([]),
+  note: text("note"),
+  updatedBy: text("updated_by"),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("escalation_contacts_key").on(t.provider, t.carrierCode)]);
+
+/** One complaint about one AWB raised with the courier partner (by email; no partner documents a ticket API). */
+export const partnerEscalations = pgTable("partner_escalations", {
+  id: id(),
+  /** Short reference in the mail subject ("[VSE-7K2Q9P]"), used to match the partner's replies. */
+  ref: text("ref").notNull(),
+  shipmentId: text("shipment_id"),
+  awb: text("awb").notNull(),
+  provider: text("provider").notNull(),
+  carrierCode: text("carrier_code"),
+  ticketId: text("ticket_id"),
+  issueType: text("issue_type").notNull(),
+  status: text("status").notNull().default("draft"), // draft | awaiting_reply | replied | resolved | closed
+  mailboxId: text("mailbox_id"),
+  subject: text("subject").notNull(),
+  followUps: integer("follow_ups").notNull().default(0),
+  nextFollowUpAt: ts("next_follow_up_at"),
+  lastSentAt: ts("last_sent_at"),
+  lastReplyAt: ts("last_reply_at"),
+  replySummary: text("reply_summary"),
+  createdBy: text("created_by").notNull(),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [
+  uniqueIndex("partner_escalations_ref").on(t.ref),
+  index("partner_escalations_shipment").on(t.shipmentId),
+  index("partner_escalations_status").on(t.status, t.nextFollowUpAt),
+]);
+
+/**
+ * Every message of the support agent: drafts waiting for the owner's approval, everything sent (partner mails,
+ * follow-ups, customer ticket replies) and partner replies read from the mailbox. This is the audit log.
+ */
+export const supportAgentMessages = pgTable("support_agent_messages", {
+  id: id(),
+  kind: text("kind").notNull(), // partner_email | partner_followup | partner_reply | customer_reply
+  direction: text("direction").notNull().default("out"), // out | in
+  escalationId: text("escalation_id"),
+  ticketId: text("ticket_id"),
+  mailboxId: text("mailbox_id"),
+  fromEmail: text("from_email"),
+  toEmails: jsonb("to_emails").notNull().default([]),
+  ccEmails: jsonb("cc_emails").notNull().default([]),
+  subject: text("subject"),
+  body: text("body").notNull(),
+  language: text("language"),
+  status: text("status").notNull().default("draft"), // draft | sending | sent | failed | discarded | received
+  aiGenerated: boolean("ai_generated").notNull().default(false),
+  /** The agent's own short note for the owner (what it understood). */
+  aiNote: text("ai_note"),
+  error: text("error"),
+  /** RFC Message-ID of the sent / received mail (threads partner replies). */
+  messageId: text("message_id"),
+  inReplyTo: text("in_reply_to"),
+  dedupeKey: text("dedupe_key"),
+  createdBy: text("created_by"),
+  approvedBy: text("approved_by"),
+  sentAt: ts("sent_at"),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("support_agent_messages_dedupe").on(t.dedupeKey),
+  index("support_agent_messages_status").on(t.status, t.createdAt),
+  index("support_agent_messages_escalation").on(t.escalationId),
+  index("support_agent_messages_ticket").on(t.ticketId),
+]);

@@ -1,0 +1,245 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ISSUE_TYPES, MAILBOX_KINDS, PARTNERS, type AgentSettings } from "@/lib/support-agent";
+
+/** Admin → Support Agent: drafts to approve, the AWB complaint form, settings, mailboxes and escalation contacts. */
+
+type Msg = { ok: boolean; text: string } | null;
+async function post(body: Record<string, unknown>): Promise<{ ok: boolean; text: string; data: Record<string, unknown> }> {
+  try {
+    const r = await fetch("/api/admin/support-agent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = (await r.json().catch(() => ({}))) as Record<string, unknown> & { message?: string; error?: { message?: string } };
+    return { ok: r.ok, text: j.message ?? j.error?.message ?? (r.ok ? "Done" : "Failed"), data: j };
+  } catch { return { ok: false, text: "Network error — try again", data: {} }; }
+}
+const Status = ({ m }: { m: Msg }) => (m ? <span className={`small ${m.ok ? "t-credit" : "t-debit"}`} role="status">{m.text}</span> : null);
+
+// ------------------------------------------------------------------ draft card
+
+export type DraftView = {
+  id: string; kind: string; status: string; to: string; cc: string; subject: string; body: string; from: string | null;
+  aiNote: string | null; error: string | null; language: string | null; ai: boolean; createdAt: string;
+  context: string; href: string | null;
+};
+const KIND_LABEL: Record<string, string> = { partner_email: "Complaint to courier partner", partner_followup: "Follow-up to courier partner", customer_reply: "Reply to customer ticket" };
+
+export function DraftCard({ d, write }: { d: DraftView; write: boolean }) {
+  const router = useRouter();
+  const [to, setTo] = useState(d.to), [cc, setCc] = useState(d.cc), [subject, setSubject] = useState(d.subject), [body, setBody] = useState(d.body);
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  const partner = d.kind !== "customer_reply";
+  async function act(op: "send" | "discard") {
+    if (op === "send" && partner && !confirm(`Send this mail from ${d.from ?? "your mailbox"} to ${to}?`)) return;
+    setBusy(true); setMsg(null);
+    const r = await post(op === "send" ? { op, id: d.id, ...(partner ? { to, cc, subject } : {}), body } : { op, id: d.id });
+    setMsg({ ok: r.ok, text: op === "send" && r.ok ? "Sent" : r.text }); setBusy(false);
+    if (r.ok) router.refresh();
+  }
+  return (
+    <article className="card col" style={{ padding: 14, gap: 8 }} aria-label={KIND_LABEL[d.kind] ?? d.kind}>
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <div><b>{KIND_LABEL[d.kind] ?? d.kind}</b> <span className="tiny muted">· {d.context}{d.language && d.kind === "customer_reply" ? ` · ${d.language}` : ""} · {d.createdAt}</span></div>
+        <span className={`chip ${d.status === "failed" ? "c-failed" : "c-pending"}`}>{d.status === "failed" ? "Failed — check and send again" : d.ai ? "AI draft" : "Draft"}</span>
+      </div>
+      {d.aiNote && <p className="note small" style={{ margin: 0 }}>{d.aiNote}</p>}
+      {d.error && <p className="small t-debit" style={{ margin: 0 }}>{d.error}</p>}
+      {d.href && <a className="tiny link" href={d.href}>Open {d.kind === "customer_reply" ? "ticket" : "shipment"} →</a>}
+      {partner && <>
+        <p className="tiny muted" style={{ margin: 0 }}>From: <b>{d.from ?? "default mailbox"}</b></p>
+        <div className="field"><label htmlFor={`to-${d.id}`}>To (comma separated)</label><input id={`to-${d.id}`} className="input" value={to} onChange={(e) => setTo(e.target.value)} disabled={!write} /></div>
+        <div className="field"><label htmlFor={`cc-${d.id}`}>CC</label><input id={`cc-${d.id}`} className="input" value={cc} onChange={(e) => setCc(e.target.value)} disabled={!write} /></div>
+        <div className="field"><label htmlFor={`su-${d.id}`}>Subject</label><input id={`su-${d.id}`} className="input" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!write} /></div>
+      </>}
+      <div className="field"><label htmlFor={`bo-${d.id}`}>{partner ? "Mail (English)" : "Reply to the customer"}</label><textarea id={`bo-${d.id}`} className="input" rows={partner ? 12 : 5} value={body} onChange={(e) => setBody(e.target.value)} disabled={!write} style={{ fontFamily: "inherit" }} /></div>
+      {write && <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+        <button className="btn btn-sm btn-orange" disabled={busy} onClick={() => act("send")}>{busy ? "Working…" : partner ? "Approve & send mail" : "Approve & post reply"}</button>
+        <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => act("discard")}>Discard</button>
+        <Status m={msg} />
+      </div>}
+    </article>
+  );
+}
+
+// ------------------------------------------------------------------ AWB complaint
+
+export function ComplaintForm({ defaultAwb, aiOn }: { defaultAwb: string; aiOn: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setBusy(true); setMsg({ ok: true, text: aiOn ? "Reading the tracking and writing the mail… (up to a minute)" : "Preparing the mail…" });
+    const r = await post({ op: "complaint", awb: String(fd.get("awb") ?? ""), issueType: String(fd.get("issue") ?? ""), note: String(fd.get("note") ?? ""), useAi: fd.get("ai") === "on" });
+    setBusy(false);
+    if (!r.ok) { setMsg({ ok: false, text: r.text }); return; }
+    router.push(`/admin/support-agent/?tab=drafts&focus=${String(r.data.messageId ?? "")}`);
+    router.refresh();
+  }
+  return (
+    <form className="card col" style={{ padding: 14, gap: 10, maxWidth: 720 }} onSubmit={submit}>
+      <h2 style={{ margin: 0, fontSize: 17 }}>Raise a complaint with the courier partner</h2>
+      <p className="small muted" style={{ margin: 0 }}>Enter the AWB and choose the problem. {aiOn ? "The AI reads the shipment's tracking and writes the English mail." : "A mail is prepared from the tracking record (switch on Claude AI in API Keys & Services for AI-written mails)."} You check it, edit it, and send it from your own email.</p>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor="c-awb">AWB / LR number</label><input id="c-awb" name="awb" className="input mono" defaultValue={defaultAwb} required minLength={4} maxLength={60} /></div>
+        <div className="field" style={{ flex: "1 1 260px" }}><label htmlFor="c-issue">Issue</label>
+          <select id="c-issue" name="issue" className="select" defaultValue="delivery_delayed">{ISSUE_TYPES.map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}</select></div>
+      </div>
+      <div className="field"><label htmlFor="c-note">Your note (optional, Hindi or English)</label><textarea id="c-note" name="note" className="input" rows={3} maxLength={2000} placeholder="e.g. customer says delivery boy never came; new phone 98xxxxxx" /></div>
+      {aiOn && <label className="check small"><input type="checkbox" name="ai" defaultChecked /> Let the AI write the mail</label>}
+      <div className="row wrap" style={{ gap: 8, alignItems: "center" }}><button className="btn btn-orange" disabled={busy}>{busy ? "Working…" : "Draft the mail"}</button><Status m={msg} /></div>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ escalation actions
+
+export function EscalationActions({ id, status }: { id: string; status: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const set = async (s: "resolved" | "closed" | "awaiting_reply") => { setBusy(true); await post({ op: "escalation_status", id, status: s }); setBusy(false); router.refresh(); };
+  return (
+    <span className="row wrap" style={{ gap: 4 }}>
+      {status !== "resolved" && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => set("resolved")}>Mark resolved</button>}
+      {status !== "closed" && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => set("closed")}>Close</button>}
+      {(status === "resolved" || status === "closed" || status === "replied") && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => set("awaiting_reply")}>Keep chasing</button>}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ settings
+
+export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSettings; mailboxes: Array<{ id: string; email: string }>; write: boolean; aiOn: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const mode = String(fd.get("mode"));
+    if (mode === "auto" && s.mode !== "auto" && !confirm("Fully automatic: the AI will reply to customers and mail courier partners without asking you. Switch on?")) return;
+    setBusy(true);
+    const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, mailboxId: String(fd.get("mailbox") || "") || null,
+      followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? "") });
+    setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text }); if (r.ok) router.refresh();
+  }
+  return (
+    <form className="card col" style={{ padding: 14, gap: 10 }} onSubmit={submit}>
+      <h2 style={{ margin: 0, fontSize: 17 }}>Agent</h2>
+      {!aiOn && <p className="note small" style={{ margin: 0 }}>Claude AI is not switched on yet: Admin → Settings → <a className="link" href="/admin/services/">API Keys &amp; Services</a> → Claude AI. Until then the agent cannot read tickets; the AWB complaint screen still works with a ready-made mail.</p>}
+      <label className="check"><input type="checkbox" name="enabled" defaultChecked={s.enabled} disabled={!write} /> <b>Agent ON</b> — read new customer tickets, chase courier partners, read their replies</label>
+      <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
+        <legend className="small"><b>Who sends?</b></legend>
+        <label className="check small"><input type="radio" name="mode" value="approve" defaultChecked={s.mode !== "auto"} disabled={!write} /> I approve every message (recommended) — the AI only drafts</label>
+        <label className="check small"><input type="radio" name="mode" value="auto" defaultChecked={s.mode === "auto"} disabled={!write} /> Fully automatic — the AI sends replies and partner mails itself</label>
+      </fieldset>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="s-mb">Send partner mails from</label>
+          <select id="s-mb" name="mailbox" className="select" defaultValue={s.mailboxId ?? ""} disabled={!write}><option value="">Default mailbox</option>{mailboxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}</select></div>
+        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-fh">Follow up after (hours)</label><input id="s-fh" name="fh" type="number" min={4} max={168} className="input" defaultValue={s.followUpHours} disabled={!write} /></div>
+        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most</label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
+      </div>
+      <div className="field"><label htmlFor="s-sig">Signature under partner mails</label><textarea id="s-sig" name="sig" className="input" rows={3} maxLength={600} defaultValue={s.signature} disabled={!write} /></div>
+      {write && <div className="row" style={{ gap: 8, alignItems: "center" }}><button className="btn btn-orange btn-sm" disabled={busy}>Save</button><Status m={msg} /></div>}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ mailboxes
+
+export type MailboxView = { id: string; label: string; email: string; displayName: string; kind: string; smtpHost: string | null; smtpPort: number | null; imapHost: string | null; imapPort: number | null; username: string | null;
+  isDefault: boolean; active: boolean; hasPassword: boolean; lastTestOk: boolean | null; lastTestMessage: string | null; imapError: string | null; imapCheckedAt: string | null };
+
+export function MailboxCard({ m, write }: { m: MailboxView | null; write: boolean }) {
+  const router = useRouter();
+  const [kind, setKind] = useState(m?.kind ?? "gmail");
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null), [open, setOpen] = useState(!m);
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const g = (k: string) => String(fd.get(k) ?? "");
+    setBusy(true);
+    const r = await post({ op: "mailbox_save", id: m?.id ?? null, label: g("label"), email: g("email"), displayName: g("dn"), kind, password: g("pw") || undefined, username: g("user") || undefined,
+      ...(kind === "smtp" ? { smtpHost: g("sh"), smtpPort: Number(g("sp")) || 465, imapHost: g("ih") || undefined, imapPort: Number(g("ip")) || 993 } : {}) });
+    setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved — now Test connection" : r.text });
+    if (r.ok) { if (!m) (e.target as HTMLFormElement).reset(); router.refresh(); }
+  }
+  const op = async (body: Record<string, unknown>) => { setBusy(true); setMsg(null); const r = await post(body); setBusy(false); setMsg({ ok: r.ok, text: r.text }); router.refresh(); };
+  return (
+    <section className="card col" style={{ padding: 14, gap: 8 }}>
+      {m ? (
+        <div className="row between wrap" style={{ gap: 8 }}>
+          <div><b>{m.email}</b> <span className="tiny muted">· {m.label} · {m.kind === "gmail" ? "Gmail" : m.smtpHost}</span>{m.isDefault && <span className="chip c-active" style={{ marginLeft: 6 }}>Default</span>}{!m.active && <span className="chip c-draft" style={{ marginLeft: 6 }}>Off</span>}</div>
+          <span className={`chip ${m.lastTestOk ? "c-active" : m.lastTestOk === false ? "c-failed" : "c-pending"}`}>{m.lastTestOk ? "Connected" : m.lastTestOk === false ? "Test failed" : "Not tested"}</span>
+        </div>
+      ) : <h3 style={{ margin: 0, fontSize: 15 }}>Add a mailbox</h3>}
+      {m?.lastTestMessage && <p className="tiny muted" style={{ margin: 0 }}>{m.lastTestMessage}</p>}
+      {m?.imapError && <p className="tiny t-debit" style={{ margin: 0 }}>Reading replies failed: {m.imapError}</p>}
+      {m && write && <div className="row wrap" style={{ gap: 6 }}>
+        <button className="btn btn-sm btn-navy" disabled={busy} onClick={() => op({ op: "mailbox_test", id: m.id })}>Test connection</button>
+        {!m.isDefault && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => op({ op: "mailbox_default", id: m.id })}>Make default</button>}
+        <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => op({ op: "mailbox_active", id: m.id, active: !m.active })}>{m.active ? "Switch off" : "Switch on"}</button>
+        <button className="btn btn-sm btn-ghost" onClick={() => setOpen((x) => !x)}>{open ? "Hide" : "Edit"}</button>
+      </div>}
+      {open && write && (
+        <form className="col" style={{ gap: 8 }} onSubmit={save}>
+          <div className="row wrap" style={{ gap: 10 }}>
+            <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor={`mk-${m?.id ?? "n"}`}>Type</label>
+              <select id={`mk-${m?.id ?? "n"}`} className="select" value={kind} onChange={(e) => setKind(e.target.value)}>{MAILBOX_KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select></div>
+            <div className="field" style={{ flex: "1 1 220px" }}><label htmlFor={`me-${m?.id ?? "n"}`}>Email address</label><input id={`me-${m?.id ?? "n"}`} name="email" type="email" className="input" defaultValue={m?.email} required /></div>
+            <div className="field" style={{ flex: "1 1 180px" }}><label htmlFor={`md-${m?.id ?? "n"}`}>Name shown to the partner</label><input id={`md-${m?.id ?? "n"}`} name="dn" className="input" defaultValue={m?.displayName ?? "Vishwaship Escalations"} /></div>
+            <div className="field" style={{ flex: "1 1 160px" }}><label htmlFor={`ml-${m?.id ?? "n"}`}>Label (for you)</label><input id={`ml-${m?.id ?? "n"}`} name="label" className="input" defaultValue={m?.label ?? "Owner Gmail"} /></div>
+          </div>
+          {kind === "smtp" && <div className="row wrap" style={{ gap: 10 }}>
+            <div className="field" style={{ flex: "1 1 200px" }}><label htmlFor={`sh-${m?.id ?? "n"}`}>SMTP server</label><input id={`sh-${m?.id ?? "n"}`} name="sh" className="input" defaultValue={m?.smtpHost ?? ""} placeholder="smtp.hostinger.com" /></div>
+            <div className="field" style={{ flex: "0 1 100px" }}><label htmlFor={`sp-${m?.id ?? "n"}`}>Port</label><input id={`sp-${m?.id ?? "n"}`} name="sp" type="number" className="input" defaultValue={m?.smtpPort ?? 465} /></div>
+            <div className="field" style={{ flex: "1 1 200px" }}><label htmlFor={`ih-${m?.id ?? "n"}`}>IMAP server (to read replies)</label><input id={`ih-${m?.id ?? "n"}`} name="ih" className="input" defaultValue={m?.imapHost ?? ""} placeholder="imap.hostinger.com" /></div>
+            <div className="field" style={{ flex: "0 1 100px" }}><label htmlFor={`ip-${m?.id ?? "n"}`}>Port</label><input id={`ip-${m?.id ?? "n"}`} name="ip" type="number" className="input" defaultValue={m?.imapPort ?? 993} /></div>
+            <div className="field" style={{ flex: "1 1 200px" }}><label htmlFor={`us-${m?.id ?? "n"}`}>Username (if not the email)</label><input id={`us-${m?.id ?? "n"}`} name="user" className="input" defaultValue={m?.username ?? ""} /></div>
+          </div>}
+          <div className="field"><label htmlFor={`pw-${m?.id ?? "n"}`}>{kind === "gmail" ? "Google App Password (16 letters)" : "Password"}{m?.hasPassword ? " — saved; type only to replace" : ""}</label>
+            <input id={`pw-${m?.id ?? "n"}`} name="pw" type="password" autoComplete="new-password" className="input" placeholder={m?.hasPassword ? "••••••••" : ""} /></div>
+          {kind === "gmail" && <p className="tiny muted" style={{ margin: 0 }}>Gmail: Google Account → Security → turn on 2-Step Verification → App passwords → create one named “Vishwaship” → paste the 16 letters here. Your normal Gmail password will not work. Mails then go out from your own Gmail and appear in its Sent folder; partner replies are read from its Inbox.</p>}
+          <div className="row" style={{ gap: 8, alignItems: "center" }}><button className="btn btn-sm btn-orange" disabled={busy}>{m ? "Save changes" : "Add mailbox"}</button><Status m={msg} /></div>
+        </form>
+      )}
+      {!open && <Status m={msg} />}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ escalation contacts
+
+export type ContactView = { id: string; provider: string; carrierCode: string; to: string; cc: string; note: string | null };
+
+export function ContactsEditor({ rows, carriers, write }: { rows: ContactView[]; carriers: Array<{ code: string; name: string }>; write: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    const r = await post({ op: "contact_save", provider: String(fd.get("p")), carrierCode: String(fd.get("c") ?? ""), to: String(fd.get("to") ?? ""), cc: String(fd.get("cc") ?? ""), note: String(fd.get("n") ?? "") });
+    setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text });
+    if (r.ok) { (e.target as HTMLFormElement).reset(); router.refresh(); }
+  }
+  const del = async (id: string) => { if (!confirm("Remove these addresses?")) return; await post({ op: "contact_delete", id }); router.refresh(); };
+  const pl = (k: string) => PARTNERS.find((p) => p.key === k)?.label ?? k;
+  return (
+    <section className="card col" style={{ padding: 14, gap: 10 }}>
+      <h2 style={{ margin: 0, fontSize: 17 }}>Escalation contacts</h2>
+      <p className="small muted" style={{ margin: 0 }}>Where complaints go: the courier partner&apos;s escalation / support emails (ask your account manager). Leave “Courier” empty for all couriers of that partner, or add a courier for its own addresses (e.g. Shipmozo + Delhivery). CCs of both are added.</p>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Partner</th><th>Courier</th><th>To</th><th>CC</th><th>Note</th>{write && <th />}</tr></thead><tbody>
+        {rows.length === 0 && <tr><td colSpan={6} className="small muted">No addresses yet. Add the first one below.</td></tr>}
+        {rows.map((r) => <tr key={r.id}><td>{pl(r.provider)}</td><td>{r.carrierCode === "*" ? "All couriers" : r.carrierCode}</td><td className="small">{r.to}</td><td className="small">{r.cc || "—"}</td><td className="small">{r.note ?? ""}</td>{write && <td><button className="btn btn-sm btn-ghost" onClick={() => del(r.id)}>Remove</button></td>}</tr>)}
+      </tbody></table></div>
+      {write && <form className="row wrap" style={{ gap: 10, alignItems: "end" }} onSubmit={save}>
+        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="ct-p">Partner</label><select id="ct-p" name="p" className="select">{PARTNERS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></div>
+        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="ct-c">Courier (optional)</label><input id="ct-c" name="c" className="input" list="ct-carriers" placeholder="All couriers" /><datalist id="ct-carriers">{carriers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist></div>
+        <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="ct-to">To</label><input id="ct-to" name="to" className="input" placeholder="escalation@partner.com" required /></div>
+        <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="ct-cc">CC</label><input id="ct-cc" name="cc" className="input" placeholder="kam@partner.com, ops@partner.com" /></div>
+        <div className="field" style={{ flex: "1 1 160px" }}><label htmlFor="ct-n">Note</label><input id="ct-n" name="n" className="input" placeholder="Account manager: …" /></div>
+        <button className="btn btn-sm btn-orange" disabled={busy}>Save</button><Status m={msg} />
+      </form>}
+    </section>
+  );
+}

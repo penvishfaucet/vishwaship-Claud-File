@@ -16,8 +16,8 @@ import { safeFetch } from "@/server/security/safe-fetch";
 
 export type ServiceField = { key: string; label: string; secret: boolean; required: boolean; placeholder?: string; help?: string };
 export type ServiceDef = {
-  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "crm_whatsapp";
-  group: "Email" | "Sign-in" | "WhatsApp" | "AI calling" | "Analytics" | "Marketing";
+  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "crm_whatsapp" | "anthropic";
+  group: "Email" | "Sign-in" | "WhatsApp" | "AI calling" | "AI" | "Analytics" | "Marketing";
   name: string; purpose: string; fields: ServiceField[];
   /** How to get the keys — shown on the page so anyone on the team can set it up. */
   guide: string[]; links: Array<{ label: string; url: string }>;
@@ -28,6 +28,19 @@ export type ServiceDef = {
 const appUrl = () => (process.env.APP_URL ?? (process.env.NODE_ENV === "production" ? "https://vishwaship.in" : "http://localhost:3000")).replace(/\/+$/, "");
 
 export const SERVICES: ServiceDef[] = [
+  {
+    adapter: "anthropic", group: "AI", name: "Claude AI (support agent)",
+    purpose: "The AI support agent: reads each customer ticket and the shipment's tracking, drafts the reply in the customer's language and the English complaint mail to the courier partner, and reads the partner's replies. Admin → Support Agent decides whether drafts wait for your approval.",
+    fields: [{ key: "apiKey", label: "Claude API key", secret: true, required: true, placeholder: "sk-ant-…", help: "platform.claude.com → Settings → API keys → Create key" }],
+    guide: [
+      "Open platform.claude.com and sign in with the company account (or sign up).",
+      "Settings → Billing: add a payment method and some credit. Set a monthly spend limit (Settings → Limits) so the bill can never surprise you.",
+      "Settings → API keys → Create key → name it Vishwaship Support → copy the key (it is shown only once).",
+      "Paste it below → Save → Test connection → Turn ON.",
+      "Then open Admin → Support Agent → Settings: add your mailbox and switch the agent on. It starts in “I approve every message” mode.",
+    ],
+    links: [{ label: "Claude Console", url: "https://platform.claude.com/settings/keys" }],
+  },
   {
     adapter: "meta_leads", group: "Marketing", name: "Meta Lead Ads → CRM Leads",
     purpose: "Every lead from a Facebook / Instagram Instant Form ad is added to Admin → CRM Leads automatically — instantly through the webhook, and a 5-minute check catches anything missed. Each lead is stored once.",
@@ -239,7 +252,7 @@ export function serviceInfo(adapter: string): Array<{ label: string; value: stri
   return [];
 }
 
-const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", crm_whatsapp: "marketing" };
+const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
 
 /** The account row for a service (created on first use; an older WATI row is reused). */
 export async function serviceRow(adapter: ServiceDef["adapter"]) {
@@ -273,6 +286,7 @@ function hostsFor(adapter: string, v: Record<string, string>): string[] {
   if (adapter === "meta_leads") return ["graph.facebook.com"];
   if (adapter === "aisensy") return ["backend.aisensy.com"];
   if (adapter === "bolna") return ["api.bolna.ai"];
+  if (adapter === "anthropic") return ["api.anthropic.com"];
   if (adapter === "wati") { try { const h = new URL(v.apiEndpoint).hostname.toLowerCase(); return /(^|\.)wati\.io$/.test(h) ? [h] : []; } catch { return []; } }
   return [];
 }
@@ -307,6 +321,7 @@ export async function saveService(adapter: ServiceDef["adapter"], input: Record<
   if (adapter === "meta_leads" && !/^\d{6,20}$/.test(v.pageId)) return { ok: false, message: "The Page ID is a long number (Page → About → Page transparency)" };
   if (adapter === "meta_leads" && v.verifyToken && v.verifyToken.length < 16) return { ok: false, message: "Choose a webhook verify token of at least 16 characters" };
   if (adapter === "meta_leads" && !!v.verifyToken !== !!v.appSecret) return { ok: false, message: "For the instant webhook fill in both the App secret and the verify token (or leave both empty)" };
+  if (adapter === "anthropic" && !/^sk-ant-[\w-]{20,}$/.test(v.apiKey.trim())) return { ok: false, message: "A Claude API key starts with sk-ant-" };
   if (adapter === "aisensy" && v.apiKey.length < 20) return { ok: false, message: "Copy the full AiSensy API key (Manage → API Key)" };
   if (((adapter === "wati" || adapter === "aisensy" || adapter === "bolna") && v.webhookToken.length < 16) || ((adapter === "meta_whatsapp" || adapter === "crm_whatsapp") && v.verifyToken.length < 16)) return { ok: false, message: "Choose a webhook token of at least 16 characters" };
   const changed = def.fields.some((f) => (old[f.key] ?? "") !== v[f.key]);
@@ -388,6 +403,9 @@ export async function testService(adapter: ServiceDef["adapter"], by: string): P
         ? { ok: false, message: "AiSensy rejected the API key — copy it again from Manage → API Key" }
         : x.status >= 500 ? { ok: false, message: `AiSensy HTTP ${x.status} — try again` }
         : { ok: true, message: "AiSensy accepted the API key (test campaign not found, nothing was sent)" };
+    } else if (adapter === "anthropic") {
+      const { testClaudeKey } = await import("@/server/support-agent/ai");
+      res = await testClaudeKey(v.apiKey.trim());
     } else if (adapter === "meta_leads") {
       const { testMetaLeads } = await import("@/server/marketing/meta-leads");
       res = await testMetaLeads(v);

@@ -101,6 +101,14 @@ export async function resolveRef(orgId: string, raw: string) {
 
 // ------------------------------------------------------------------ create / reply
 
+/** AI support agent (Admin → Support Agent): read the new customer message a minute later (does nothing while the agent is off). */
+async function queueAgent(ticketId: string, msgKey: string) {
+  try {
+    const { enqueue } = await import("@/server/jobs/runner");
+    await enqueue("support.ticket", { ticketId }, { dedupeKey: `support.ticket:${ticketId}:${msgKey}`, runAt: new Date(Date.now() + 60_000) });
+  } catch (e) { console.error("[support-agent] queue", (e as Error).message); }
+}
+
 async function nextNumber() {
   const db = await getDb();
   const [{ n }] = await db.select({ n: count() }).from(schema.tickets);
@@ -146,6 +154,7 @@ export async function createTicket(a: { orgId: string; userId: string; category:
   }
   await db.insert(schema.ticketMessages).values({ id: newId("tm"), ticketId: id, authorUserId: a.userId, authorKind: "customer", body: comment, attachments, clientId: idem });
   await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.create", targetType: "ticket", targetId: id, details: { category: a.category, ref: !!ref, files: attachments.length } });
+  await queueAgent(id, "first");
   return { id, replay: false };
 }
 
@@ -177,5 +186,6 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
   // customer reply re-opens a resolved ticket; staff sets the status explicitly
   const status = a.authorKind === "staff" ? (a.status ?? (t.status === "closed" || t.status === "resolved" ? t.status : "open")) : t.status === "resolved" ? "open" : t.status;
   await db.update(schema.tickets).set({ status, updatedAt: new Date() }).where(eq(schema.tickets.id, t.id));
+  if (a.authorKind === "customer" && msgId) await queueAgent(t.id, msgId);
   return { id: msgId, replay: false, status, orgId: t.orgId, number: t.number };
 }
