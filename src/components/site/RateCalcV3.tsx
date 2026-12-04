@@ -47,7 +47,19 @@ const STATE_TEXT: Record<Service["state"], string> = {
   not_offered: "Not offered for this payment mode", inactive: "Not switched on yet", not_connected: "Not connected yet",
 };
 
-export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit }: { logos: Record<string, string>; signedIn?: boolean; loginHref?: string; /** Rates API; the Franchise Rate List page passes its own (margin-priced). */ endpoint?: string; /** Show only the cheapest N options first, with a "Show more" button (Franchise Rate List). */ limit?: number }) {
+export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine }: {
+  logos: Record<string, string>; signedIn?: boolean; loginHref?: string;
+  /** Rates API: the website (default), the Franchise Rate List (margin-priced) or the Customer Portal (the account's prices). */
+  endpoint?: string;
+  /** Show only the cheapest N options first, with a "Show more" button (Franchise Rate List). */
+  limit?: number;
+  /** Customer Portal: the account's saved pickup addresses (the first one fills the pickup pincode). */
+  presets?: Array<{ label: string; pincode: string }>;
+  /** Where this calculator remembers the last details (each page its own). */
+  storeKey?: string;
+  /** Line under the results. */
+  fine?: string;
+}) {
   const [showAll, setShowAll] = useState(false);
   const [origin, setOrigin] = useState("");
   const [dest, setDest] = useState("");
@@ -79,19 +91,20 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(STORE_KEY) ?? localStorage.getItem(STORE_KEY);
+      const raw = sessionStorage.getItem(storeKey) ?? localStorage.getItem(storeKey);
       if (raw) { const s = JSON.parse(raw) as Saved; setOrigin(s.origin ?? ""); setDest(s.dest ?? ""); if (s.boxes?.length) setBoxes(s.boxes); setPay(s.pay ?? "prepaid"); setCod(s.cod ?? ""); setValue(s.value ?? ""); }
     } catch { /* storage unavailable */ }
     const q = new URLSearchParams(window.location.search);
     const qo = q.get("o") ?? "", qd = q.get("d") ?? "", qw = q.get("w") ?? "";
     if (PIN_RE.test(qo)) setOrigin(qo);
     if (PIN_RE.test(qd)) setDest(qd);
+    if (!PIN_RE.test(qo) && presets?.length) setOrigin((o) => (PIN_RE.test(o) ? o : presets[0].pincode));
     if (/^\d{1,4}(\.\d{1,3})?$/.test(qw)) setBoxes([{ ...blank, w: qw }]);
     setRestored(true);
   }, []);
   useEffect(() => {
     if (!restored) return;
-    try { sessionStorage.setItem(STORE_KEY, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
+    try { sessionStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
   }, [restored, origin, dest, boxes, pay, cod, value]);
 
   // FOD needs a parcel over 15 kg: move back to Prepaid when the weight drops.
@@ -194,7 +207,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
   const picked = (o: Offer) => (o.plans && Object.values(o.plans).find((v) => v && v.quoteId === pick[o.quoteId])) || o;
   function continueToBook(o: Offer) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
+    try { localStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
     const pk = boxes.map((b) => [Math.floor(num(b.count)), num(b.l), num(b.b), num(b.h), num(b.w)].join("*")).join("~");
     const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(picked(o).total), ...(picked(o).plan ? { qp: picked(o).plan! } : {}) });
     const next = `/portal/orders/new/?${q.toString()}`;
@@ -242,6 +255,15 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             <button type="button" role="radio" aria-checked={dir === "forward"} className={dir === "forward" ? "on" : ""} onClick={() => setDir("forward")}><b>Forward</b><span>Seller → buyer delivery</span></button>
             <button type="button" role="radio" aria-checked={dir === "reverse"} className={dir === "reverse" ? "on" : ""} onClick={() => { setDir("reverse"); setPay("prepaid"); }}><b>Reverse</b><span>Return pickup from the buyer</span></button>
           </div>
+          {presets && presets.length > 0 && (
+            <div className="rc-fld" style={{ marginBottom: 12 }}>
+              <label htmlFor="rc-preset">Saved pickup address</label>
+              <div className="rc-unit"><select id="rc-preset" value={presets.some((p) => p.pincode === origin) ? origin : ""} onChange={(e) => e.target.value && setOrigin(e.target.value)}>
+                <option value="">Type a pincode below</option>
+                {presets.map((p) => <option key={p.pincode + p.label} value={p.pincode}>{p.label}</option>)}
+              </select></div>
+            </div>
+          )}
           <div className="rc-grid2">
             {PinField({ id: "rc-o", label: dir === "reverse" ? "Pickup Pincode (buyer)" : "Pickup Pincode", which: "origin", value: origin, set: setOrigin, st: oPin, ph: "e.g. 249402" })}
             {PinField({ id: "rc-d", label: dir === "reverse" ? "Return to Pincode (your warehouse)" : "Delivery Pincode", which: "dest", value: dest, set: setDest, st: dPin, ph: "e.g. 400001" })}
@@ -345,7 +367,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · lowest price first</span>
             </header>
-            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Every courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> prices — pick a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")} or more. Gold: first {planInfo.gold.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")} or more.</p>}
+            {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b> and <b>Gold</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
               {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
                 const logo = logos[o.carrierCode];
@@ -408,7 +430,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             </ul>
           </section>
         )}
-        {phase === "done" && offers.length > 0 && <p className="rc-fine">Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login.</p>}
+        {phase === "done" && offers.length > 0 && <p className="rc-fine">{fine ?? "Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login."}</p>}
       </div>
     </div>
   );

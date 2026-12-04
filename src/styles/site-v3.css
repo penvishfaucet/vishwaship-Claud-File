@@ -140,6 +140,7 @@
 .rc-pin:focus-within,.rc-unit:focus-within{border-color:var(--n3);box-shadow:0 0 0 3px rgba(22,58,120,.15)}
 .rc-pin.good{border-color:#9fd3b0}
 .rc-pin.bad,.rc-unit:has(input[aria-invalid=true]){border-color:var(--bad);box-shadow:0 0 0 3px rgba(180,35,24,.1)}
+.rc-unit select{flex:1 1 auto;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:15px;font-weight:600;color:var(--ink);height:100%;cursor:pointer}
 .rc-pin input,.rc-unit input{flex:1 1 auto;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:16px;font-weight:600;color:var(--ink);height:100%;letter-spacing:.02em}
 .rc-unit span{font-size:13px;font-weight:700;color:var(--mut)}
 .rc-unit.pre span{font-size:16px;color:var(--ink)}

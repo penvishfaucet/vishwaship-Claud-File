@@ -1,16 +1,34 @@
 import { and, eq } from "drizzle-orm";
-import { PortalRates } from "@/components/portal/PortalRates";
+import Link from "next/link";
+import { RateCalcV3 } from "@/components/site/RateCalcV3";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
+import { getSiteContent } from "@/server/site/content";
+import "@/styles/site-v2.css";
+import "@/styles/site-v3.css";
 
+/** Customer Portal Rate Calculator: the website calculator's form and results (owner 2026-12-04), at this account's prices. */
 export default async function RatesPage() {
   const ctx = await portalContext();
   const db = await getDb();
-  const wh = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, ctx.org.id), eq(schema.warehouses.active, true)));
+  const [wh, c] = await Promise.all([
+    db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, ctx.org.id), eq(schema.warehouses.active, true))),
+    getSiteContent().catch(() => null),
+  ]);
+  const logos = Object.fromEntries((c?.partners.items ?? []).filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
   return (
     <>
-      <div className="page-h"><div><h1>Rate Calculator</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your account’s rates, including GST. Quotes are valid for 30 minutes.</p></div></div>
-      <PortalRates presets={wh.map((w) => ({ label: `${w.label} (${w.pincode})`, pincode: w.pincode }))} />
+      <div className="page-h">
+        <div>
+          <h1>Rate Calculator</h1>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>Your account’s rates for B2C and B2B, including GST. <Link className="link-navy" href="/portal/plan/">See plans →</Link></p>
+        </div>
+      </div>
+      <div className="wv portal-rc">
+        <RateCalcV3 logos={logos} signedIn endpoint="/api/portal/rates/" storeKey="vs-portal-rate-calc"
+          presets={wh.map((w) => ({ label: `${w.label} (${w.pincode})`, pincode: w.pincode }))}
+          fine="Rates are rechecked when you book. Quotes are valid for 30 minutes." />
+      </div>
     </>
   );
 }

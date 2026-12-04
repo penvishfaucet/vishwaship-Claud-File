@@ -1,0 +1,28 @@
+/* Bronze / Silver / Gold price strip under each courier (owner 2026-12-04): one compact row, three equal parts,
+   readable on a 360 px phone. Used on the website, Franchise and Portal calculators and the booking screens. */
+.ppc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px;border:1px solid #e3e7ef;border-radius:12px;background:#fff;overflow:hidden}
+.ppc-t{appearance:none;margin:0;border:0;border-left:1px solid #e3e7ef;border-radius:0;background:#fff;color:inherit;font:inherit;text-align:left;padding:8px 10px;display:flex;flex-direction:column;gap:1px;min-width:0;min-height:0;box-shadow:none;cursor:default;position:relative}
+.ppc-t:first-child{border-left:0}
+button.ppc-t{cursor:pointer}
+button.ppc-t:hover:not(:disabled){background:#fafbfd}
+.ppc-t.on{background:#fff6f0;box-shadow:inset 0 0 0 2px #e8590c}
+.ppc-t:disabled{cursor:not-allowed;background:#f8f9fb}
+.ppc-t:disabled .ppc-p{color:#98a2b3}
+.ppc-t:focus-visible{outline:3px solid #e8590c;outline-offset:-3px}
+.ppc-l{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#475467;white-space:nowrap}
+.ppc-d{width:9px;height:9px;border-radius:50%;flex:none}
+.ppc-d.bronze{background:linear-gradient(135deg,#d58b4f,#9c5a2b)}
+.ppc-d.silver{background:linear-gradient(135deg,#d7dce3,#8e98a6)}
+.ppc-d.gold{background:linear-gradient(135deg,#f6d365,#c8960c)}
+.ppc-ck{margin-left:auto;color:#e8590c;font-size:13px;line-height:1}
+.ppc-p{font-size:16px;font-weight:800;color:#0b1f3a;white-space:nowrap;line-height:1.25}
+.ppc-s{font-size:10.5px;font-weight:700;color:#067647;white-space:nowrap}
+.ppc-c{font-size:10.5px;line-height:1.25;color:#667085;overflow-wrap:anywhere}
+.ppc-c.ok{color:#067647;font-weight:600}
+.ppc-c.bad{color:#b42318;font-weight:600}
+@media (max-width:480px){
+  .ppc-t{padding:7px 7px}
+  .ppc-p{font-size:14.5px}
+  .ppc-l{font-size:10px;gap:4px;letter-spacing:.03em}
+  .ppc-c,.ppc-s{font-size:10px}
+}

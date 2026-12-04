@@ -61,11 +61,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const announcement = await t("portal.dashboard.announcement");
   // Plans (owner 2026-12-03): every shipment can go on Bronze / Silver / Gold — the customer sees each plan's countdown
   const pb = await planBook(ctx.org.id).catch(() => null);
+  // Dashboard (owner 2026-12-04): a clear way in to check the Bronze / Silver / Gold rates
   const planNote = pb?.offered ? (
-    <p className="small card mb12" style={{ padding: "10px 12px", margin: "0 0 12px" }} role="status">
-      Plans: <PlanCountdown book={pb} recharge={false} />
-      {" · "}<Link className="link-navy" href="/portal/plan/">See plans →</Link>
-    </p>
+    <section className="card mb12 plan-dash" aria-label="Plan rates">
+      <div className="plan-dash-t">
+        <b>Check your plan rates</b>
+        <span className="small muted">Every courier at <span className="plan-badge plan-bronze">Bronze</span> <span className="plan-badge plan-silver">Silver</span> <span className="plan-badge plan-gold">Gold</span> prices</span>
+        <span className="tiny muted"><PlanCountdown book={pb} recharge={false} /></span>
+      </div>
+      <div className="plan-dash-a">
+        <Link className="btn btn-sm btn-orange" href="/portal/rates/">Check plan rates</Link>
+        <Link className="btn btn-sm btn-outline" href="/portal/plan/">My Plan</Link>
+      </div>
+    </section>
   ) : null;
   const offers = await getSiteContent().then((c) => c.offers).catch(() => DEFAULTS.offers);
   // Onboarding: a new account finishes its profile first; then KYC → admin review → Active.

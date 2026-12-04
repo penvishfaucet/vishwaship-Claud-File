@@ -708,3 +708,9 @@ html.dark .uav-emoji{background:#22365e}
 .plan-card.on{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange-soft)}
 .plan-card h3{font-size:16px;margin:0 0 6px}
 .plan-card ul{margin:8px 0 0;padding-left:18px;font-size:12.5px}
+
+/* Dashboard: "Check your plan rates" (owner 2026-12-04) */
+.plan-dash{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px}
+.plan-dash-t{display:flex;flex-direction:column;gap:4px;min-width:0}
+.plan-dash-a{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:560px){.plan-dash-a{width:100%}.plan-dash-a .btn{flex:1;justify-content:center}}

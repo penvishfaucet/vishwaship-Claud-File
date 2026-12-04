@@ -27,6 +27,9 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
   const margin = linkMargin(link, s.marginBps);
   const live = await getLivePriceList(!!link?.shipora, margin == null || margin === s.marginBps ? undefined : margin);
   const firm = link?.firm;
+  // results are matched to logos by courier code, as on the website Rate Calculator
+  const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
+  const auth = await (await import("@/server/site/auth")).siteAuth().catch(() => ({ customer: null }));
   const wa = `https://wa.me/${c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`;
   return (
     <div className="fr">
@@ -66,7 +69,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
               <p className="w-lead">Enter pincodes and box details. Choose <b>COD</b> to see the price including the COD charge.</p>
             </div>
             {c.features.calculator
-              ? <FranchiseCalculator link={link?.id} />
+              ? <FranchiseCalculator link={link?.id} logos={logos} signedIn={!!auth.customer} loginHref={accountHref(c.links.customerLogin, "/login/")} />
               : <p className="w-card" role="status" style={{ padding: 24 }}>{c.features.unavailableText}</p>}
           </div>
         </div>

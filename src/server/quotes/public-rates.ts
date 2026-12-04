@@ -97,7 +97,15 @@ export function emptyRouteMessage(statuses: Array<Pick<ServiceStatus, "status" |
   return failed.length ? { kind: "retry", message: `${MSG.routeNoService} Some services could not be reached — please try again.` } : { kind: "route", message: MSG.routeNoService };
 }
 
-export async function publicRates(v: PublicRatesInput) {
+/**
+ * Options (owner 2026-12-04: the Franchise and Portal calculators look and work like the website one):
+ *  - default: the website — every courier at Bronze / Silver / Gold, headline price Bronze, nothing saved for the plans;
+ *  - orgId: a signed-in customer — their own price (own % / best active plan) with the three plans when they are offered;
+ *  - markupBps: the Franchise Rate List — exactly that margin, no plans, nothing saved, no demo rates.
+ */
+export interface RatesOptions { orgId?: string | null; markupBps?: number | null; includeRestricted?: boolean }
+
+export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const [o, d] = await Promise.all([lookupPincode(v.originPincode), lookupPincode(v.destinationPincode)]);
   const pins: { origin: Pin; dest: Pin } = { origin: { pin: v.originPincode, result: o }, dest: { pin: v.destinationPincode, result: d } };
   const fieldErrors: Record<string, string> = {};
@@ -108,13 +116,16 @@ export async function publicRates(v: PublicRatesInput) {
   // FOD is B2B only; every other payment mode is checked on both service types.
   const modes: Array<"B2C" | "B2B"> = v.paymentType === "fod" ? ["B2B"] : ["B2C", "B2B"];
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
-  const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), null, { withPlans: true })));
+  const franchise = ro.markupBps != null;
+  const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), ro.orgId ?? null,
+    franchise ? { persist: false, markupBps: ro.markupBps, includeRestricted: !!ro.includeRestricted } : { withPlans: true })));
 
   const db = await getDb();
   const accounts = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.category, "shipping"));
   const byId = new Map(accounts.map((a) => [a.id, a]));
 
-  const offers = runs.flatMap((r) => r.offers).map((o: QuoteOffer) => (o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total).map((o: QuoteOffer) => {
+  const offers = runs.flatMap((r) => r.offers).filter((o) => !franchise || !o.isDemo)
+    .map((o: QuoteOffer) => (!ro.orgId && o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total).map((o: QuoteOffer) => {
     const a = o.providerAccountId ? byId.get(o.providerAccountId) : undefined;
     const ad = a ? adapterOf(a) : "unknown";
     return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) } };

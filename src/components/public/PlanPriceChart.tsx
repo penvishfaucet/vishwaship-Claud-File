@@ -1,54 +1,54 @@
 "use client";
 import { formatINR } from "@/lib/money";
 import { PLAN_KEYS, type PlanInfoView, type PlanKey } from "@/lib/plans";
+import "@/styles/plan-chart.css";
 
 type Priced = { quoteId: string; total: number; payer?: { sender: number; receiver: number } };
 
-const COLORS: Record<PlanKey, { bg: string; fg: string; bd: string }> = {
-  bronze: { bg: "#fbf1e8", fg: "#8a4b1c", bd: "#e3b68f" },
-  silver: { bg: "#f2f4f7", fg: "#475467", bd: "#c5ccd6" },
-  gold: { bg: "#fff8e1", fg: "#8a6100", bd: "#e8c45a" },
-};
 const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
-/** The condition (no account) or this account's countdown for one plan. */
+/** The condition (no account) or this account's countdown for one plan — kept short for a phone. */
 export function planCondition(info: PlanInfoView[PlanKey]): { text: string; blocked: boolean; active: boolean } {
   if (info.minRechargePaise <= 0) return { text: "No condition", blocked: false, active: true };
-  if (info.trialLeft === undefined) return { text: `First ${info.trialShipments} on any recharge, then recharges of ${rupees(info.minRechargePaise)}+`, blocked: false, active: false };
+  if (info.trialLeft === undefined) return { text: `First ${info.trialShipments}, then ${rupees(info.minRechargePaise)} recharge`, blocked: false, active: false };
   if (info.activated) return { text: "Active", blocked: false, active: true };
   if ((info.trialLeft ?? 0) > 0) return { text: `${info.trialLeft} of ${info.trialShipments} left`, blocked: false, active: false };
-  return { text: `Used — recharge ${rupees(info.minRechargePaise)}`, blocked: true, active: false };
+  return { text: `Recharge ${rupees(info.minRechargePaise)} to use`, blocked: true, active: false };
 }
 
 /**
- * One courier's price on Bronze, Silver and Gold, side by side (owner 2026-12-03), with each plan's condition or
- * countdown. With onSelect the customer picks the plan for this shipment; a plan whose trial is used can't be picked.
+ * One courier's Bronze, Silver and Gold prices in one compact strip (owner 2026-12-04), each with its condition or
+ * this account's countdown and the saving against Bronze. With onSelect the customer picks the plan for the shipment;
+ * a plan whose trial is used can't be picked until the recharge.
  */
 export function PlanPriceChart({ plans, info, selected, onSelect, name }: {
   plans: Partial<Record<PlanKey, Priced>>; info?: PlanInfoView | null; selected?: string | null; onSelect?: (quoteId: string) => void; name?: string;
 }) {
   const keys = PLAN_KEYS.filter((k) => plans[k]);
   if (keys.length < 2) return null;
+  const price = (v: Priced) => (v.payer && v.payer.receiver > 0 ? v.payer.receiver : v.total);
+  const bronze = plans.bronze ? price(plans.bronze) : null;
   return (
-    <div role={onSelect ? "radiogroup" : undefined} aria-label={`${name ?? "Price"} on each plan`} style={{ display: "grid", gridTemplateColumns: `repeat(${keys.length}, minmax(0, 1fr))`, gap: 6, marginTop: 8 }}>
+    <div className="ppc" role={onSelect ? "radiogroup" : "group"} aria-label={`${name ?? "Price"}: Bronze, Silver and Gold`}>
       {keys.map((k) => {
         const v = plans[k]!;
-        const c = COLORS[k];
         const cond = info ? planCondition(info[k]) : null;
         const on = !!selected && selected === v.quoteId;
-        const price = v.payer && v.payer.receiver > 0 ? v.payer.receiver : v.total;
+        const p = price(v);
+        const save = bronze != null && k !== "bronze" && bronze > p ? bronze - p : 0;
         const body = (
           <>
-            <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: c.fg }}>{info?.[k].label ?? k}</span>
-            <span style={{ display: "block", fontSize: 16, fontWeight: 700, color: "#0b1f3a" }}>{formatINR(price)}</span>
-            {cond && <span style={{ display: "block", fontSize: 11, lineHeight: 1.3, color: cond.blocked ? "#b42318" : cond.active && info?.[k].trialLeft !== undefined ? "#067647" : "#475467" }}>{cond.text}</span>}
+            <span className="ppc-l"><span className={`ppc-d ${k}`} aria-hidden="true" />{info?.[k].label ?? k}{on && <span className="ppc-ck" aria-hidden="true">✓</span>}</span>
+            <span className="ppc-p">{formatINR(p)}</span>
+            {save > 0 && <span className="ppc-s">Save {formatINR(save)}</span>}
+            {cond && <span className={`ppc-c${cond.blocked ? " bad" : cond.active && info?.[k].trialLeft !== undefined && info[k].minRechargePaise > 0 ? " ok" : ""}`}>{cond.text}</span>}
           </>
         );
-        const style: React.CSSProperties = { textAlign: "left", padding: "6px 8px", borderRadius: 10, background: c.bg, border: `${on ? 2 : 1}px solid ${on ? "#f26b1d" : c.bd}`, opacity: cond?.blocked ? 0.6 : 1, minWidth: 0 };
-        if (!onSelect) return <div key={k} style={style}>{body}</div>;
+        if (!onSelect) return <div key={k} className="ppc-t">{body}</div>;
         return (
-          <button key={k} type="button" role="radio" aria-checked={on} disabled={cond?.blocked} title={cond?.blocked ? `Recharge ${rupees(info![k].minRechargePaise)} or more in one go to book on ${info![k].label}` : undefined}
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSelect(v.quoteId); }} style={{ ...style, cursor: cond?.blocked ? "not-allowed" : "pointer", font: "inherit" }}>
+          <button key={k} type="button" role="radio" aria-checked={on} disabled={cond?.blocked} className={`ppc-t${on ? " on" : ""}`}
+            title={cond?.blocked ? `Recharge ${rupees(info![k].minRechargePaise)} or more to book on ${info![k].label}` : undefined}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSelect(v.quoteId); }}>
             {body}
           </button>
         );
