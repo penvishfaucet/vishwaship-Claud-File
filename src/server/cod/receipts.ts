@@ -282,3 +282,21 @@ export async function markReceiptOutside(id: string, note: string, actorUserId: 
   const [u] = await db.update(R).set({ status: "outside", resolvedBy: actorUserId, note: note.trim().slice(0, 300) || "Marked paid by staff", updatedAt: new Date() }).where(eq(R.id, id)).returning();
   return { ok: true as const, receipt: u };
 }
+
+/**
+ * An uploaded courier report (owner 2026-12-05): only AWBs of our portal are recorded, and an AWB already recorded is
+ * never recorded again (a later report that lists it once more changes nothing). The other rows come back marked
+ * "invalid" with the reason, so the preview still shows every row of the file.
+ */
+export async function importNewCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean }) {
+  const look = await importCodReceipts(input, { ...opts, commit: false });
+  const db = await getDb();
+  const cand = look.rows.filter((r) => r.status !== "invalid" && r.status !== "unknown_awb");
+  const had = new Set(cand.length ? (await db.select({ awb: schema.codReceipts.awb }).from(schema.codReceipts).where(inArray(schema.codReceipts.awb, cand.map((r) => r.awb)))).map((x) => x.awb) : []);
+  const fresh = cand.filter((r) => !had.has(r.awb));
+  const skipped = look.rows.filter((r) => !fresh.includes(r)).map((r): ImportedRow => r.status === "invalid" ? r
+    : { ...r, status: "invalid", message: r.status === "unknown_awb" ? "Not in the portal — not recorded" : "Already recorded — skipped" });
+  const r = fresh.length ? await importCodReceipts(fresh.map(({ line, awb, amountPaise, utr, remittedOn }) => ({ line, awb, amountPaise, utr, remittedOn })), opts)
+    : { rows: [] as ImportedRow[], matched: 0, flagged: 0, totalPaise: 0, importId: null as string | null };
+  return { ...r, rows: [...r.rows, ...skipped].sort((a, b) => a.line - b.line), skipped: skipped.length };
+}

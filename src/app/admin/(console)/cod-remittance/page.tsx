@@ -15,7 +15,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { earlyCodTerms } from "@/server/early-cod";
 import { shipmozoCodStatus } from "@/server/cod/shipmozo-cod";
-import { delhiveryCodMailStatus } from "@/server/cod/delhivery-mail";
+import { delhiveryCodMails } from "@/server/cod/delhivery-mail";
 
 const d = (x: Date | null) => x?.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) ?? "—";
 const dayLabel = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -68,7 +68,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
     .where(inArray(schema.codReceipts.status, ["short", "excess", "unknown_awb", "not_cod"])).orderBy(desc(schema.codReceipts.createdAt)).limit(100);
   const imports = await db.select().from(schema.codReceiptImports).orderBy(desc(schema.codReceiptImports.createdAt)).limit(8);
   const smz = await shipmozoCodStatus();
-  const { last: dlv, remits: dlvRemits } = await delhiveryCodMailStatus();
+  const { last: dlv, mails: dlvMails, pending: dlvPending } = await delhiveryCodMails();
   const [mailFail] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.emailLogs).where(and(eq(schema.emailLogs.event, "cod_remittance_paid"), eq(schema.emailLogs.status, "failed")));
   const history = await db.select({ r: P, name: schema.orgs.businessName }).from(P).innerJoin(schema.orgs, eq(schema.orgs.id, P.orgId)).where(inArray(P.status, ["paid", "cancelled"])).orderBy(desc(P.createdAt)).limit(200);
   const pending = await db.select({ orgId: schema.shipments.orgId, name: schema.orgs.businessName, n: sql<number>`count(*)::int`, cod: sql<number>`coalesce(sum(${schema.orders.codAmountPaise}),0)::bigint` })
@@ -169,52 +169,30 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
         <section className="card p0">
           <h2 className="b small card-h" style={{ margin: 0 }}>Courier COD received</h2>
           <div style={{ padding: "0 16px 12px" }}>
-            <p className="small" style={{ margin: "0 0 6px" }}><b>Delhivery (B2B + B2C):</b> COD remittance e-mails are read every hour from your mailbox (Admin → Support Agent → Mailboxes; only mails verified as Delhivery&apos;s). <b>Velocity:</b> from its COD API every 2 hours. <b>Shipmozo:</b> read from the Shipmozo panel every 2 hours (uses the panel login saved in Weight Disputes).</p>
+            <p className="small" style={{ margin: "0 0 6px" }}><b>Delhivery:</b> its COD mails are listed below (read every hour from your mailbox); upload each mail&apos;s file. <b>Velocity:</b> from its COD API every 2 hours. <b>Shipmozo:</b> read from the Shipmozo panel every 2 hours (uses the panel login saved in Weight Disputes).</p>
             <div className={`note small mb12 ${smz.last && !smz.last.ok ? "bl-orange" : ""}`} style={{ padding: "8px 10px" }}>
               <b>Shipmozo COD sync:</b> {smz.last ? <>{smz.last.ok ? "OK" : "Problem"} · {d(new Date(smz.last.at))} {new Date(smz.last.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {smz.last.message}{smz.last.shipmozoPaidPaise != null && <div className="tiny muted">Shipmozo says it paid {formatINR(smz.last.shipmozoPaidPaise)} (last 60 days) · matched to AWBs here: {formatINR(smz.last.matchedPaise ?? 0)} (report files arrive a little after each remittance)</div>}{smz.last.seen && <div className="tiny muted">Shipmozo answered: remittances {smz.last.seen.remRows ?? 0} row(s){smz.last.seen.remMessage ? ` ("${smz.last.seen.remMessage}")` : ""}, reply keys [{(smz.last.seen.remReply ?? []).join(", ")}], statuses [{(smz.last.seen.statuses ?? []).join(", ")}] · reports {smz.last.seen.repRows ?? 0} row(s), types [{(smz.last.seen.reportTypes ?? []).join(", ")}]{smz.last.fields?.remittance?.length ? ` · remittance fields: ${smz.last.fields.remittance.join(", ")}` : ""}{smz.last.fields?.report?.length ? ` · report fields: ${smz.last.fields.report.join(", ")}` : ""}</div>}</> : "not run yet"}
               <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><AdminOpForm op="cod_shipmozo_sync" submit="Sync Shipmozo COD now" disabled={!remit} fields={[]} /><AdminOpForm op="cod_shipmozo_sync" submit="Test (read only)" disabled={!remit} fields={[]} extra={{ commit: false }} /></div>
             </div>
             <div className={`note small mb12 ${dlvBad ? "bl-orange" : ""}`} style={{ padding: "8px 10px" }}>
-              <b>Delhivery COD mail:</b> {dlv ? <>{dlv.ok ? "OK" : "Problem"} · {d(new Date(dlv.at))} {new Date(dlv.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {dlv.message}{dlv.notes?.length ? <div className="tiny muted">{dlv.notes.slice(0, 5).join(" · ")}</div> : null}</> : "not run yet"}
-              {dlvRemits.length > 0 && (
-                <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>Remittance</th><th>Date</th><th className="num">Delhivery paid</th><th className="num">Captured</th><th className="num">Settled</th><th>Status</th></tr></thead>
-                  <tbody>{dlvRemits.map((r) => <tr key={`${r.ref ?? r.subject}${r.at}`}><td className="tiny"><a className="link-navy" href={`#dlv-${r.ref ?? ""}`}>{r.ref ?? r.subject}</a></td><td className="tiny">{r.day ?? "—"}</td><td className="num tiny b">{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</td>
-                    <td className={`num tiny ${r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "t-debit b" : ""}`}>{formatINR(r.capturedPaise)} · {r.lines.length} AWB</td><td className="num tiny">{formatINR(r.settledPaise)}</td>
-                    <td className="tiny" title={r.note ?? ""}>{r.status !== "read" ? (r.status === "waiting" ? "Report not read yet — retrying" : "Upload the report by hand") : r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "Captured ≠ paid — check" : r.open ? `${r.open} AWB to link / settle` : "All settled ✓"}</td></tr>)}</tbody></table></div>
+              <div className="row between wrap" style={{ gap: 6 }}>
+                <span><b>Delhivery COD mails — file not uploaded yet:</b> {dlvPending.length ? `${dlvPending.length} mail(s)` : "none ✓"}</span>
+                <AdminOpForm op="cod_delhivery_mail_sync" submit="Sync" disabled={!remit} fields={[]} />
+              </div>
+              <div className="tiny muted">{dlv ? <>Last checked {d(new Date(dlv.at))} {new Date(dlv.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} — {dlv.message}</> : "Checked every hour."}{dlvMails.length ? ` · ${dlvMails.length} mail(s) in 45 days, last on ${dlvMails[0].day ?? "—"}` : ""}</div>
+              {dlvPending.length > 0 && (
+                <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>Date</th><th>Remittance no.</th><th className="num">Amount</th><th>UTR</th><th>File</th></tr></thead>
+                  <tbody>{dlvPending.map((m) => <tr key={m.ref}><td className="tiny b">{m.day ?? "—"}</td><td className="mono tiny">{m.ref}</td><td className="num tiny b">{m.amountPaise != null ? formatINR(m.amountPaise) : "—"}</td><td className="mono tiny">{m.utr ?? "—"}</td>
+                    <td className="tiny">{m.link ? <a className="link-navy" href={m.link} target="_blank" rel="noopener noreferrer">Download</a> : "open the mail"}</td></tr>)}</tbody></table></div>
               )}
-              <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><AdminOpForm op="cod_delhivery_mail_sync" submit="Read Delhivery COD mails now" disabled={!remit} fields={[]} /><AdminOpForm op="cod_delhivery_mail_sync" submit="Test (read only)" disabled={!remit} fields={[]} extra={{ commit: false }} /></div>
+              <div className="tiny muted" style={{ marginTop: 4 }}>Download the file, then upload it below in &ldquo;COD received from the courier&rdquo;. The mail leaves this list once its file is recorded.</div>
             </div>
             {Number(mailFail?.n ?? 0) > 0 && <p className="small t-debit b" style={{ margin: "0 0 6px" }}>{mailFail!.n} remittance email(s) failed — they retry automatically; see Settings → Email &amp; Sign-in → Email Logs.</p>}
-            {imports.length > 0 && <p className="tiny muted" style={{ margin: 0 }}>Last received: {imports.slice(0, 4).map((i) => `${d(i.createdAt)} ${i.source === "delhivery_mail" ? "Delhivery mail" : i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
+            {imports.some((i) => i.source !== "delhivery_mail") && <p className="tiny muted" style={{ margin: 0 }}>Files uploaded: {imports.filter((i) => i.source !== "delhivery_mail").slice(0, 3).map((i) => `${d(i.createdAt)} ${i.fileName ?? "file"} (${i.matched} ok${i.flagged ? `, ${i.flagged} to check` : ""}, ${formatINR(i.totalPaise)})`).join(" · ")}</p>}
             {mismatch.length > 0 && <p className="small t-debit b" style={{ margin: "6px 0 0" }}><a href="#check">{mismatch.length} AWB{mismatch.length === 1 ? "" : "s"} where the courier paid a different amount — check</a></p>}
           </div>
         </section>
       </div>
-
-      {dlvRemits.some((r) => r.lines.length) && (
-        <section className="card p0 mb16" id="dlv-remits">
-          <h2 className="b card-h" style={{ fontSize: 16, margin: 0 }}>Delhivery COD received — every AWB</h2>
-          <p className="tiny muted" style={{ padding: "0 16px", margin: "0 0 8px" }}>Each remittance Delhivery paid, with every AWB in its report. <b>Received in full</b> goes into the client&apos;s next Tuesday / Friday payout. An AWB not found in the portal (booked on Delhivery&apos;s own panel, or before 17 Nov) can be <b>linked</b> to an order by its LR / order number, or <b>marked paid</b> if you settled it yourself.</p>
-          {dlvRemits.filter((r) => r.lines.length).map((r) => (
-            <details key={`${r.ref ?? r.subject}${r.at}`} id={`dlv-${r.ref ?? ""}`} open={r.open > 0} style={{ borderTop: "1px solid var(--line, #e5e7eb)", padding: "8px 16px" }}>
-              <summary className="small"><b>{r.ref ?? r.subject}</b> · {r.day ?? "—"} · UTR {r.utr ?? "—"} · Delhivery paid <b>{r.amountPaise != null ? formatINR(r.amountPaise) : "—"}</b> · captured <b className={r.amountPaise != null && r.capturedPaise !== r.amountPaise ? "t-debit" : ""}>{formatINR(r.capturedPaise)}</b> in {r.lines.length} AWB · settled {formatINR(r.settledPaise)}{r.open ? ` · ${r.open} to link / settle` : " ✓"}</summary>
-              <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th>AWB (Delhivery)</th><th>Our LR</th><th>Customer</th><th>Order</th><th className="num">Delhivery paid</th><th className="num">Order COD</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>{r.lines.map((l) => (
-                  <tr key={l.id}><td className="mono tiny">{l.awb}</td><td className="mono tiny">{l.lr ?? "—"}</td><td className="small">{l.client ?? "—"}</td><td className="mono tiny">{l.orderNumber ?? "—"}</td>
-                    <td className="num small b">{formatINR(l.amountPaise)}</td><td className="num small">{l.expectedPaise != null ? formatINR(l.expectedPaise) : "—"}</td>
-                    <td><span className={`chip ${l.status === "matched" || l.status === "accepted" || l.status === "outside" ? "c-active" : "c-pending"}`} title={l.note ?? ""}>{RECEIPT_LABEL[l.status as ReceiptStatus] ?? l.status}</span></td>
-                    <td style={{ minWidth: 220 }}>{!remit ? <span className="tiny muted">—</span> : l.status === "matched" || l.status === "accepted" || l.status === "outside" ? <span className="tiny muted">{l.status === "outside" ? (l.note ?? "") : "In payout"}</span> : (
-                      <div className="col" style={{ gap: 4 }}>
-                        {(l.status === "short" || l.status === "excess") && <AdminOpForm op="cod_receipt_accept" submit={`Pay customer ${formatINR(l.amountPaise)}`} confirmText={`Pay the customer ${formatINR(l.amountPaise)} for AWB ${l.awb} (what Delhivery paid)?`} fields={[{ name: "id", label: "", type: "hidden", value: l.id }]} />}
-                        {(l.status === "unknown_awb" || l.status === "not_cod") && <AdminOpForm op="cod_receipt_link" submit="Link to order" fields={[{ name: "id", label: "", type: "hidden", value: l.id }, { name: "ref", label: "LR / AWB or order no.", placeholder: "323721658 or VSMX2WK51J", required: true }]} />}
-                        <AdminOpForm op="cod_receipt_outside" submit="Mark paid (outside portal)" confirmText={`Mark ${formatINR(l.amountPaise)} for AWB ${l.awb} as settled by you, outside the portal? It will not be paid by a portal payout.`} fields={[{ name: "id", label: "", type: "hidden", value: l.id }, { name: "note", label: "Note (optional)", placeholder: "e.g. paid to client by UPI on 6 Dec" }]} />
-                      </div>
-                    )}</td></tr>
-                ))}</tbody></table></div>
-            </details>
-          ))}
-        </section>
-      )}
 
       <section className="card p0 mb16">
         <div className="row between card-h" style={{ gap: 8, flexWrap: "wrap" }}><h2 className="b" style={{ fontSize: 16, margin: 0 }}>COD by customer</h2><a className="btn btn-sm btn-outline" href={x("all")}><Download size={14} /> All COD orders (Excel)</a></div>

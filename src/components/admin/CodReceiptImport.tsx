@@ -4,7 +4,7 @@ import { useState } from "react";
 import { formatINR } from "@/lib/money";
 
 type Row = { line: number; awb: string; amountPaise: number; utr: string | null; remittedOn: string | null; status: string; expectedPaise: number | null; orgName: string | null; orderNumber: string | null; message?: string };
-type Res = { rows: Row[]; matched: number; flagged: number; totalPaise: number };
+type Res = { rows: Row[]; matched: number; flagged: number; totalPaise: number; skipped?: number };
 
 const LABEL: Record<string, string> = { matched: "Received in full", accepted: "Accepted earlier", short: "Courier paid less", excess: "Courier paid more", unknown_awb: "AWB not found", not_cod: "Not a COD order", invalid: "Skipped" };
 
@@ -28,18 +28,18 @@ export function CodReceiptImport() {
     setBusy(false);
     if (!r.ok) { setMsg(j.error?.message ?? "Failed"); return; }
     setRes(j); setDone(commit);
-    if (commit) { setMsg(`Recorded: ${j.matched} ready to pay, ${j.flagged} to check · ${formatINR(j.totalPaise)}`); router.refresh(); }
+    if (commit) { setMsg(`Recorded: ${j.matched} ready to pay, ${j.flagged} to check · ${formatINR(j.totalPaise)}${j.skipped ? ` · ${j.skipped} skipped (not in the portal or already recorded)` : ""}`); router.refresh(); }
   }
   const reset = () => { setRes(null); setDone(false); setMsg(""); };
 
   return (
     <div className="card mb16">
       <h2 className="h3" style={{ marginTop: 0 }}>1 · COD received from the courier</h2>
-      <p className="small" style={{ margin: "0 0 8px" }}>Delhivery COD remittance e-mails are read automatically. For Shipmozo, download the COD remittance report from its panel (Excel / CSV) and upload it here. You can also paste a remittance e-mail. Columns needed: <b>AWB / Waybill</b> and <b>COD amount</b>; UTR and remittance date are read when present.</p>
+      <p className="small" style={{ margin: "0 0 8px" }}>Delhivery: download the report from the mail's link (list above) and upload it here. Shipmozo: download the COD remittance report from its panel (Excel / CSV) and upload it here. You can also paste a remittance e-mail. Columns needed: <b>AWB / Waybill</b> and <b>COD amount</b>; UTR and remittance date are read when present. Only AWBs of our portal not recorded before are recorded.</p>
       <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
         <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setText(""); reset(); }} />
         <button type="button" className="btn btn-sm btn-outline" disabled={busy || (!file && !text.trim())} onClick={() => send(false)}>Preview</button>
-        {res && !done && res.rows.length > 0 && <button type="button" className="btn btn-sm btn-navy" disabled={busy} onClick={() => send(true)}>Record {res.rows.filter((r) => r.status !== "invalid").length} AWB · {formatINR(res.totalPaise)}</button>}
+        {res && !done && res.rows.length > 0 && <button type="button" className="btn btn-sm btn-navy" disabled={busy} onClick={() => send(true)}>{res.rows.some((r) => r.status !== "invalid") ? `Record ${res.rows.filter((r) => r.status !== "invalid").length} AWB · ${formatINR(res.totalPaise)}` : "Nothing new — mark file uploaded"}</button>}
         {msg && <span className="tiny" role="status">{msg}</span>}
       </div>
       {!file && <textarea className="input mt8" rows={3} style={{ width: "100%" }} placeholder="…or paste the courier's COD remittance e-mail here" value={text} onChange={(e) => { setText(e.target.value); reset(); }} />}

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
-import { codRowsFromGrid, codRowsFromMail, importCodReceipts } from "@/server/cod/receipts";
+import { markRemitsUploaded, remitRefsOfFile } from "@/server/cod/delhivery-mail";
+import { codRowsFromGrid, codRowsFromMail, importNewCodReceipts } from "@/server/cod/receipts";
 import { apiError } from "@/server/http";
 import { parseCsv, parseXlsx } from "@/server/orders/bulk";
 
@@ -9,7 +10,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * Courier COD remittance: upload the courier's file (Shipmozo panel export, Delhivery attachment: .xlsx / .csv) or paste
- * the remittance e-mail. Preview first (commit = "false" writes nothing), then record it.
+ * the remittance e-mail. Preview first (commit = "false" writes nothing), then record it. Only AWBs of our portal not
+ * recorded before are recorded; a Delhivery report marks its remittance mail as uploaded.
  */
 export async function POST(req: Request) {
   const s = await apiStaff("cod.remit");
@@ -19,7 +21,7 @@ export async function POST(req: Request) {
   const commit = form.get("commit") === "true";
   const file = form.get("file");
   const pasted = String(form.get("text") ?? "").trim();
-  let rows; let fileName: string | null = null; let source: "courier_file" | "delhivery_mail" = "courier_file";
+  let rows; let refs: string[] = []; let fileName: string | null = null; let source: "courier_file" | "delhivery_mail" = "courier_file";
   if (file instanceof File && file.size) {
     if (file.size > MAX_BYTES) return apiError(413, "validation_error", "File is larger than 5 MB");
     fileName = file.name.slice(0, 200);
@@ -31,13 +33,17 @@ export async function POST(req: Request) {
     const r = codRowsFromGrid(grid);
     if (r.error) return apiError(400, "validation_error", r.error);
     rows = r.rows;
+    refs = remitRefsOfFile(grid, fileName);
   } else if (pasted) {
     source = "delhivery_mail";
     rows = codRowsFromMail(String(form.get("subject") ?? "COD remittance"), pasted.slice(0, 500_000));
     if (!rows.length) return apiError(400, "validation_error", "No AWB with a COD amount found in the pasted text");
   } else return apiError(400, "validation_error", "Choose the courier's file or paste the remittance e-mail");
   if (!rows.length) return apiError(400, "validation_error", "The file has no AWB rows");
-  const r = await importCodReceipts(rows, { source, fileName, actorUserId: s.userId, commit });
-  if (commit) await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_receipts_import", targetType: "cod_receipt_import", targetId: r.importId ?? undefined, details: { fileName, rows: rows.length, matched: r.matched, flagged: r.flagged, totalPaise: r.totalPaise } });
+  // the remittance numbers go into the import's file name, so its Delhivery mail leaves the pending list
+  const tagged = fileName && refs.length && !refs.every((x) => fileName!.toUpperCase().includes(x)) ? `${fileName.slice(0, 120)} [${refs.join(" ")}]`.slice(0, 250) : fileName;
+  const r = await importNewCodReceipts(rows, { source, fileName: tagged, actorUserId: s.userId, commit });
+  if (commit) await markRemitsUploaded(refs);
+  if (commit) await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_receipts_import", targetType: "cod_receipt_import", targetId: r.importId ?? undefined, details: { fileName, refs, rows: rows.length, skipped: r.skipped, matched: r.matched, flagged: r.flagged, totalPaise: r.totalPaise } });
   return NextResponse.json(r);
 }

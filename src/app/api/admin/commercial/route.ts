@@ -138,9 +138,9 @@ export async function POST(req: Request) {
     }
     case "cod_delhivery_mail_sync": {
       const { syncDelhiveryCodMail } = await import("@/server/cod/delhivery-mail");
-      const r = await syncDelhiveryCodMail({ commit: b.commit !== false });
+      const r = await syncDelhiveryCodMail();
       if (!r.ok) return apiError(502, "provider_error", r.message);
-      return done(r.notes?.length ? `${r.message} · ${r.notes.slice(0, 3).join(" · ")}` : r.message, { matched: r.matched, flagged: r.flagged, mails: r.codMails });
+      return done(r.message, { mails: r.newMails });
     }
     case "cod_paid_all": {
       const ids = Array.isArray(b.ids) ? b.ids : [];
