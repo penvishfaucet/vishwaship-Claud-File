@@ -6,7 +6,8 @@ import { collectsCod } from "@/lib/payment";
 
 /**
  * COD the couriers have paid to Vishwaship, per AWB (owner 2026-11-24).
- *   Delhivery  sends a COD remittance e-mail (read automatically, like weight-discrepancy mails)
+ *   Delhivery  sends a COD remittance e-mail: read from the owner's mailbox over IMAP every hour (delhivery-mail.ts),
+ *              or forwarded to the Resend inbox (weight/inbound-mail.ts), or pasted in Admin
  *   Shipmozo   has no remittance API: its panel's COD remittance export (Excel / CSV) is uploaded in Admin → COD Remittance
  * Each AWB is matched to its shipment and compared with the order's COD amount. Only COD paid in full ("matched"), or a
  * different amount staff accepted, is paid on to the client (see payouts.ts); everything else waits in "Check" for staff.
@@ -75,9 +76,16 @@ export function codRowsFromGrid(grid: string[][]): { rows: CodRow[]; error?: str
   return { rows: [], error: "No AWB and COD amount columns found. The file needs an AWB / Waybill column and a COD amount column." };
 }
 
+/** The UTR and remittance date written in a COD mail's text (used when its table or attached sheet has none). */
+export function mailRefs(text: string): { utr: string | null; day: Date | null } {
+  const utr = text.match(/\bUTR\b[\s:#.-]*(?:no\.?|number)?[\s:#.-]*([A-Z0-9]{8,30})/i)?.[1] ?? null;
+  const day = parseDay(text.match(/\b(?:remittance|payment|transfer|credit|value)\s*date\b[\s:-]*([0-9]{1,4}[-/.][0-9a-z]{1,3}[-/.][0-9]{2,4}|\d{1,2}\s+[a-z]{3}[a-z]*,?\s+\d{4})/i)?.[1] ?? "");
+  return { utr, day };
+}
+
 /**
  * A Delhivery COD remittance e-mail (text). Its table comes through as lines of cells; each line with a waybill
- * (10–16 digits) and an amount is one AWB. The UTR and date are read from the mail when the table has none.
+ * (9–16 digits) and an amount is one AWB. The UTR and date are read from the mail when the table has none.
  */
 export function codRowsFromMail(subject: string, text: string): CodRow[] {
   if (!/\bcod\b/i.test(`${subject} ${text}`) || !/remit|settle/i.test(`${subject} ${text}`)) return [];
@@ -85,15 +93,15 @@ export function codRowsFromMail(subject: string, text: string): CodRow[] {
   // a header row with columns → read it like a sheet (cells separated by tabs, "|" or 2+ spaces)
   const grid = lines.map((l) => l.split(/\t|\s*\|\s*|\s{2,}/).map((c) => c.trim()).filter((c, i, all) => c || i < all.length - 1));
   const sheet = codRowsFromGrid(grid);
-  const mailUtr = text.match(/\bUTR\b[\s:#.-]*(?:no\.?|number)?[\s:#.-]*([A-Z0-9]{8,30})/i)?.[1] ?? null;
-  const mailDay = parseDay(text.match(/\b(?:remittance|payment|transfer|credit|value)\s*date\b[\s:-]*([0-9]{1,4}[-/.][0-9a-z]{1,3}[-/.][0-9]{2,4}|\d{1,2}\s+[a-z]{3}[a-z]*,?\s+\d{4})/i)?.[1] ?? "");
+  const { utr: mailUtr, day: mailDay } = mailRefs(text);
   if (sheet.rows.length) return sheet.rows.map((r) => ({ ...r, utr: r.utr ?? mailUtr, remittedOn: r.remittedOn ?? mailDay }));
-  // no header: "<waybill> … <amount>" lines
+  // no header: "<waybill or LR> … <amount>" lines (Delhivery B2B LR numbers are 9 digits, B2C waybills 10–16)
   const out: CodRow[] = [];
   lines.forEach((l, i) => {
-    const awb = l.match(/(?:^|\s)(\d{10,16})(?=\s|$)/)?.[1];
+    const awb = l.match(/(?:^|\s)(\d{9,16})(?=\s|$)/)?.[1];
     if (!awb) return;
-    const money = [...l.matchAll(/(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})|\d+\.\d{1,2})(?=\s|$)/gi)].map((x) => rupeesToPaise(x[1])).filter((n) => Number.isFinite(n));
+    // "499.00", "1,250.50", or a whole amount written with ₹ / Rs / INR ("₹ 1,250")
+    const money = [...l.matchAll(/(?:(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d{1,2})?)|(\d{1,3}(?:,\d{2,3})*\.\d{1,2}|\d+\.\d{1,2}))(?=\s|$|\/)/gi)].map((x) => rupeesToPaise(x[1] ?? x[2])).filter((n) => Number.isFinite(n));
     if (!money.length) return;
     out.push({ line: i + 1, awb, amountPaise: money[money.length - 1], utr: mailUtr, remittedOn: mailDay });
   });

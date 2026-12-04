@@ -302,6 +302,9 @@ export async function scheduleSweeps() {
   // Velocity COD paid to Vishwaship, from Velocity's COD remittance API, every 2 hours (only when a Velocity key is saved)
   try { await enqueue("cod.velocity_sync", {}, { dedupeKey: `cod.velocity_sync:${Math.floor((minute + 60) / 120)}` }); }
   catch (e) { console.error("[velocity cod]", (e as Error).message); }
+  // Delhivery (B2B + B2C) COD remittance mails, read from the owner's mailbox over IMAP, every hour
+  try { await enqueue("cod.delhivery_mail_sync", {}, { dedupeKey: `cod.delhivery_mail_sync:${Math.floor((minute + 15) / 60)}` }); }
+  catch (e) { console.error("[delhivery cod mail]", (e as Error).message); }
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
@@ -549,6 +552,16 @@ registerHandler("cod.velocity_sync", async (): Promise<JobResult> => {
     if (!r.ok) await codAlert("cod_sync", `Velocity COD sync failed: ${r.message}`);
     return { done: true };
   } catch (e) { await codAlert("cod_sync", `Velocity COD sync failed: ${(e as Error).message}`); return { done: true }; }
+});
+
+/** cod.delhivery_mail_sync — Delhivery COD remittance mails read from the owner's mailbox (cod/delhivery-mail.ts). */
+registerHandler("cod.delhivery_mail_sync", async (): Promise<JobResult> => {
+  try {
+    const { syncDelhiveryCodMail } = await import("@/server/cod/delhivery-mail");
+    const r = await syncDelhiveryCodMail();
+    if (!r.ok && r.mailboxes > 0) await codAlert("cod_sync", `Delhivery COD mail read failed: ${r.message}`);
+    return { done: true };
+  } catch (e) { await codAlert("cod_sync", `Delhivery COD mail read failed: ${(e as Error).message}`); return { done: true }; }
 });
 
 /** cod.shipmozo_sync — Shipmozo COD remittances read from the Shipmozo panel (cod/shipmozo-cod.ts). */
