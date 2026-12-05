@@ -14,7 +14,7 @@ const dirLabel = (i: PassbookItem) => (i.direction === "credit" ? "Credit" : i.d
  */
 export function PassbookView({ items, balance, links }: { items: PassbookItem[]; balance?: { availablePaise: number; postedPaise: number; reservedPaise: number }; links: { order: (id: string, orderNumber: string) => string; recharge: (id: string) => string } }) {
   return (
-    <div className="pb">
+    <div className="passbook">
       {balance && (
         <div className="pb-bal" aria-label="Wallet balance">
           <span className="pb-bal-t">Current wallet balance</span>
@@ -30,7 +30,7 @@ export function PassbookView({ items, balance, links }: { items: PassbookItem[];
               <tbody>{items.map((i) => (
                 <tr key={i.id}>
                   <td className="small nowrap">{when(i.at)}</td>
-                  <td className="small"><b>{i.title}</b><div className="tiny muted">{i.description}</div></td>
+                  <td className="small pb-tx"><b>{i.title}</b><div className="tiny muted">{i.description}</div><Why i={i} /></td>
                   <td><span className={`chip ${i.statusChip}`}>{i.status}</span></td>
                   <td className="tiny"><Refs i={i} links={links} /></td>
                   <td className={`small b nowrap pb-amt ${i.direction}`} style={{ textAlign: "right" }}>{signed(i)}<div className="tiny">{dirLabel(i)}</div></td>
@@ -47,6 +47,7 @@ export function PassbookView({ items, balance, links }: { items: PassbookItem[];
                     <span className="pb-l1"><b className="pb-title">{i.title}</b><b className={`pb-amt ${i.direction}`}>{signed(i)}</b></span>
                     <span className="pb-l2"><span className={`pb-dir ${i.direction}`}>{dirLabel(i)}</span><span className={`chip ${i.statusChip}`}>{i.status}</span><time>{when(i.at)}</time></span>
                     <span className="pb-desc">{i.description}</span>
+                    <Why i={i} />
                   </summary>
                   <dl className="pb-more">
                     {i.balanceAfterPaise != null && <><dt>Balance after</dt><dd>{formatINR(i.balanceAfterPaise)}</dd></>}
@@ -61,6 +62,20 @@ export function PassbookView({ items, balance, links }: { items: PassbookItem[];
             ))}
           </ul>
         </>
+      )}
+    </div>
+  );
+}
+
+/** Why the wallet moved and how the amount is made up — shown on every entry, never hidden. */
+function Why({ i }: { i: PassbookItem }) {
+  return (
+    <div className="pb-why">
+      <p className="pb-reason"><b>Why: </b>{i.reason}</p>
+      {i.breakdown.length > 0 && (
+        <dl className="pb-bd" aria-label="How this amount is made up">
+          {i.breakdown.map((l, k) => <div key={k} className={l.label === "Total" ? "pb-bd-t" : undefined}><dt>{l.label}</dt><dd>{formatINR(l.paise)}</dd></div>)}
+        </dl>
       )}
     </div>
   );

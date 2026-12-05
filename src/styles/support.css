@@ -166,7 +166,17 @@
 .svc-form { display: grid; gap: 10px; }
 
 /* Wallet passbook (Customer Portal + Admin) — table on desktop, cards on phones */
-.pb { display: grid; gap: 12px; min-width: 0; }
+/* "passbook", not "pb": .pb is the plan badge (app.css: pill, overflow hidden), which clipped the whole table */
+.passbook { display: grid; gap: 12px; min-width: 0; }
+.passbook .pb-table { overflow-x: auto; }
+.pb-tx { min-width: 280px; max-width: 520px; }
+.pb-why { margin-top: 6px; display: grid; gap: 4px; }
+.pb-reason { margin: 0; font-size: 12px; color: #26324d; line-height: 1.4; overflow-wrap: anywhere; }
+.pb-bd { margin: 0; display: grid; gap: 1px; max-width: 320px; font-size: 12px; background: #F4F8FD; border: 1px solid #D7E4F3; border-radius: 8px; padding: 6px 8px; }
+.pb-bd > div { display: flex; justify-content: space-between; gap: 12px; }
+.pb-bd dt { color: #4a5a78; } .pb-bd dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pb-bd .pb-bd-t { border-top: 1px solid #D7E4F3; margin-top: 2px; padding-top: 2px; font-weight: 700; }
+.pb-card .pb-why { margin-top: 2px; }
 .pb-bal { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; background: #051C46; color: #fff; }
 .pb-bal-t { font-size: 12px; opacity: .85; }
 .pb-bal-v { font-size: 26px; line-height: 1.15; overflow-wrap: anywhere; }
@@ -216,6 +226,10 @@
 .cu-filters .cu-q { grid-column: span 2; }
 @media (max-width: 520px) { .cu-filters .cu-q { grid-column: auto; } }
 .cu-tbl td { vertical-align: top; }
+.cu-contact { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cu-contact a { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cu-wa { background: #25D366; color: #fff; } .cu-wa:hover { background: #1da851; }
+.cu-call { border: 1px solid #0057B8; color: #0057B8; background: #fff; } .cu-call:hover { background: #EDF5FF; }
 .cu-sum { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .cu-fig { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid #D7E4F3; border-radius: 12px; background: #fff; color: #051C46; text-decoration: none; min-width: 0; }
 .cu-fig:hover { border-color: #0057B8; }

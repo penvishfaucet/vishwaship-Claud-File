@@ -9,7 +9,7 @@ const db = drizzle(client, { schema });
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 
-const { passbookHistory } = await import("./passbook");
+const { passbookHistory, explain } = await import("./passbook");
 const { withLedger } = await import("@/server/ledger/db-store");
 const W = await import("@/server/ledger/wallet");
 const ORG = "org_pb", OTHER = "org_pb2";
@@ -63,5 +63,36 @@ describe("wallet passbook", () => {
     expect((await passbookHistory(ORG, { ...range, type: "shipment" })).map((i) => i.title)).toEqual(["Shipment Charge"]);
     expect((await passbookHistory(ORG, { ...range, type: "recharge" })).length).toBe(4);
     expect((await passbookHistory(ORG, { ...range, type: "adjustment" })).map((i) => i.direction)).toEqual(["debit"]);
+  });
+});
+
+describe("every entry says why the wallet moved and how the amount is made up", () => {
+  it("each entry has a reason; a staff adjustment never shows the staff user's id", async () => {
+    const items = await passbookHistory(ORG, range);
+    for (const i of items) expect(i.reason.length).toBeGreaterThan(10);
+    const adj = items.find((i) => i.title === "Adjustment (debit)")!;
+    expect(adj.reference).toBeNull();
+    expect(adj.reason).toBe("Deducted by the Vishwaship team: correction.");
+    expect(items.find((i) => i.title === "Shipment Charge")!.reason).toContain("order VS-PB1 (AWB AWBPB1): Delhivery Surface, chargeable weight 0.5 kg.");
+  });
+
+  const sh = { awb: "22785511053743", lr: null, orderNumber: "VSMWW48ZOX", carrier: "Delhivery", service: "Surface 10kg", grams: 18_000 };
+  it("shipment charge: the price saved at booking, lines + GST = exactly the amount charged", () => {
+    const priced = { lines: [{ label: "Freight", sellPreTax: 33_465 }, { label: "COD charge", sellPreTax: 4_600 }, { label: "Fuel", sellPreTax: 0 }], gstBps: 1800, gst: 6_852, total: 44_917 } as never;
+    const r = explain("reserve_settle", 44_917, null, { sh, priced });
+    expect(r.breakdown).toEqual([{ label: "Freight", paise: 33_465 }, { label: "COD charge", paise: 4_600 }, { label: "GST 18%", paise: 6_852 }, { label: "Total", paise: 44_917 }]);
+    // a different amount (e.g. reconciled later) never shows a breakdown that does not add up
+    expect(explain("reserve_settle", 45_000, null, { sh, priced }).breakdown).toEqual([]);
+  });
+
+  it("weight charge (VSMWW48ZOX revision): booked vs courier weight, before GST + GST = amount", () => {
+    const wd = { carrierGrams: 30_510, bookedChargeableGrams: 18_000, declaredGrams: 18_000 } as never;
+    const r = explain("weight_charge", 17_098, "Weight discrepancy revised by the courier · AWB 22785511053743", { sh, wd });
+    expect(r.reason).toContain("revised the weight again at 30.51 kg; you booked 18 kg for order VSMWW48ZOX (AWB 22785511053743)");
+    expect(r.reason).toMatch(/only the difference/);
+    const [pre, gst, total] = r.breakdown;
+    expect(pre.paise + gst.paise).toBe(17_098);
+    expect(total).toEqual({ label: "Total", paise: 17_098 });
+    expect(pre.paise).toBe(14_490);
   });
 });

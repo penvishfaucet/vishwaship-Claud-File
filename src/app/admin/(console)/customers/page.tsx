@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, count, desc, eq, ilike, or, sql } from "drizzle-orm";
-import { LogIn, Wallet } from "lucide-react";
+import { LogIn, MessageCircle, Phone, Wallet } from "lucide-react";
 import { formatINR } from "@/lib/money";
 import { loginAsCustomer } from "@/server/admin/impersonate";
 import { can } from "@/server/auth/rbac";
@@ -8,6 +8,24 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 
 export const dynamic = "force-dynamic";
+
+/** Indian mobile as 91XXXXXXXXXX (wa.me / tel:), or null when it is not a 10-digit mobile. */
+function in91(mobile: string | null): string | null {
+  const d = (mobile ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  const ten = d.length === 12 && d.startsWith("91") ? d.slice(2) : d;
+  return /^[6-9]\d{9}$/.test(ten) ? `91${ten}` : null;
+}
+/** WhatsApp and call buttons (owner 2026-12-05): the chat opens with only "Hello <name>"; the rest is typed by staff. */
+function ContactButtons({ mobile, name }: { mobile: string | null; name: string }) {
+  const n = in91(mobile);
+  if (!n) return null;
+  return (
+    <span className="cu-contact">
+      <a className="cu-wa" href={`https://wa.me/${n}?text=${encodeURIComponent(`Hello ${name.trim()}`)}`} target="_blank" rel="noopener noreferrer" title={`WhatsApp ${name}`} aria-label={`WhatsApp ${name}`}><MessageCircle size={15} /> WhatsApp</a>
+      <a className="cu-call" href={`tel:+${n}`} title={`Call ${name}`} aria-label={`Call ${name}`}><Phone size={14} /> Call</a>
+    </span>
+  );
+}
 const PAGE = 50;
 const KYC_LABEL: Record<string, string> = { not_started: "KYC not started", pending: "KYC under review", approved: "KYC approved", changes_requested: "KYC changes needed", rejected: "KYC rejected" };
 const KYC_CHIP: Record<string, string> = { approved: "c-active", pending: "c-pending", changes_requested: "c-awaiting_customer", rejected: "c-failed", not_started: "c-draft" };
@@ -72,7 +90,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
           {rows.map((r) => (
             <tr key={r.o.id}>
               <td><Link className="b link-navy" href={`/admin/customers/${r.o.id}/`}>{r.o.businessName}</Link><div className="tiny muted mono">{r.o.id}</div></td>
-              <td className="small">{r.contactName ?? "—"}<div className="tiny muted">{[r.contactEmail, r.contactMobile].filter(Boolean).join(" · ") || "—"}</div></td>
+              <td className="small">{r.contactName ?? "—"}<div className="tiny muted">{[r.contactEmail, r.contactMobile].filter(Boolean).join(" · ") || "—"}</div><ContactButtons mobile={r.contactMobile} name={r.contactName || r.o.businessName} /></td>
               <td><span className={`chip ${r.o.status === "active" ? "c-active" : "c-cancelled"}`}>{r.o.status === "active" ? "Active" : "Suspended"}</span> <span className={`chip ${KYC_CHIP[r.o.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[r.o.kycStatus] ?? r.o.kycStatus}</span></td>
               {showWallet && <td className="r nowrap"><Link className="b link-navy" href={`/admin/customers/${r.o.id}/?tab=wallet`}>{formatINR(Number(r.available))}</Link>{r.reserved ? <div className="tiny muted">+ {formatINR(r.reserved)} on hold</div> : null}</td>}
               <td className="r"><Link className="link-navy" href={`/admin/shipments/?customer=${r.o.id}&from=2020-01-01`}>{Number(r.shipments).toLocaleString("en-IN")}</Link></td>
