@@ -16,6 +16,20 @@ describe("onboarding WhatsApp templates", async () => {
       expect(t.body.length).toBeLessThan(1024);
       expect(t.body.toLowerCase()).not.toContain("franchise");
     });
+    it(`${kind}: photo header, footer and link button within Meta's limits`, async () => {
+      const { existsSync } = await import("node:fs");
+      const { onboardingComponents } = await import("./crm/onboarding-wa");
+      expect(existsSync(`public${t.image}`)).toBe(true);
+      expect(t.footer.length).toBeLessThanOrEqual(60);
+      expect(t.button.text.length).toBeLessThanOrEqual(25);
+      expect(t.button.url).toMatch(/^https:\/\//);
+      expect(t.legacy).not.toBe(t.name);
+      const c = onboardingComponents(kind as "signup", "4::aGFuZGxl");
+      expect(c.map((x) => x.type)).toEqual(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
+      expect(c[0]).toMatchObject({ format: "IMAGE", example: { header_handle: ["4::aGFuZGxl"] } });
+      // WhatsApp shows emojis: the body keeps them as written
+      expect(/\p{Extended_Pictographic}/u.test(t.body)).toBe(true);
+    });
   }
 });
 

@@ -142,7 +142,15 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
             return (
               <tr key={k}>
                 <td className="b small" style={{ width: 220 }}>{t.label}</td>
-                <td><pre className="small" style={{ whiteSpace: "pre-wrap", margin: 0, fontFamily: "inherit" }}>{t.body}</pre></td>
+                <td>
+                  <div style={{ maxWidth: 420, background: "#E7FFDB", borderRadius: 10, padding: 6, boxShadow: "0 1px 2px rgba(0,0,0,.15)" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={t.image} alt="" width={408} height={214} style={{ width: "100%", height: "auto", borderRadius: 8, display: "block" }} />
+                    <pre className="small" style={{ whiteSpace: "pre-wrap", margin: "6px 4px 0", fontFamily: "inherit" }}>{t.body}</pre>
+                    <div className="tiny muted" style={{ margin: "4px 4px 0" }}>{t.footer}</div>
+                    <div className="small b" style={{ textAlign: "center", color: "#027EB5", borderTop: "1px solid rgba(0,0,0,.1)", marginTop: 6, paddingTop: 6 }}>🔗 {t.button.text}</div>
+                  </div>
+                </td>
                 <td>{states.ok && <span className={`chip ${s.cls}`}>{s.label}</span>}</td>
               </tr>
             );

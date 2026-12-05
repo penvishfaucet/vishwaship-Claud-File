@@ -2,6 +2,9 @@ import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { getSetting } from "@/server/quotes/service";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { siteUrl } from "@/lib/seo";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { createLead, getLead } from "./leads";
 import { crmWaConfig, sendTemplate, type SendResult } from "./whatsapp";
@@ -11,44 +14,63 @@ import { crmWaConfig, sendTemplate, type SendResult } from "./whatsapp";
  *  - Sign-up: welcome + "complete your KYC for the best rates" + questions (parcels per day, weight, box size,
  *    prepaid / COD, pickup city). Replies land on the customer's CRM lead, so the team sees the answers there.
  *  - KYC approved: "your KYC is approved and your rates are active".
+ * Since 2026-12-05 each has a branded photo (public/wa/onboarding-*.jpg), emojis, a footer and a link button (owner: "too plain").
  * Both are Utility templates created on Meta from Admin → Send Rate List & Messages; nothing is sent until Meta approves them.
  * Each message goes once per customer (checked on the lead's timeline).
  */
 export const ONBOARDING_TEMPLATES = {
   signup: {
-    name: "vishwaship_welcome_kyc",
+    name: "vishwaship_welcome_v2",
+    /** The plain-text one approved before 2026-12-05: still used until Meta approves the new one. */
+    legacy: "vishwaship_welcome_kyc",
     label: "On sign-up: complete KYC + shipping questions",
+    image: "/wa/onboarding-welcome.jpg",
     vars: ["name"],
     sample: { name: "Ravi" },
     body: [
-      "Hello {{name}}, welcome to Vishwaship!",
+      "Hello {{name}} 👋",
+      "*Vishwaship me aapka swagat hai!* 🎉",
       "",
-      "To unlock our best courier rates, please complete your KYC (PAN, Aadhaar and cancelled cheque) in your account: https://vishwaship.in/portal/kyc/",
+      "Aapka account ban gaya hai ✅ Ab bas ek step baaki hai:",
       "",
-      "To set the right rates for you, please reply here with:",
-      "1. How many shipments do you send per day?",
-      "2. Usual parcel weight (for example 0.5 kg or 2 kg)?",
-      "3. Usual box size in cm (length x width x height)?",
-      "4. Mostly prepaid or COD?",
-      "5. Pickup city and PIN code?",
+      "📝 *KYC complete kijiye* (PAN, Aadhaar aur cancelled cheque) — aur apne best courier rates unlock kijiye 🚀",
       "",
-      "Our team will review your KYC and activate your rates.",
+      "Sahi rates set karne ke liye, is message ka reply karke bataiye:",
+      "1️⃣ Roz kitne parcel bhejte hain? 📦",
+      "2️⃣ Parcel ka usual weight? ⚖️ (jaise 0.5 kg / 2 kg)",
+      "3️⃣ Box size cm me? 📏 (L x W x H)",
+      "4️⃣ Zyada Prepaid ya COD? 💰",
+      "5️⃣ Pickup city aur PIN code? 📍",
+      "",
+      "Hamari team aapki KYC check karke rates turant activate kar degi 🤝",
     ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Complete KYC", url: "https://vishwaship.in/portal/kyc/" },
   },
   kycApproved: {
-    name: "vishwaship_kyc_approved",
+    name: "vishwaship_kyc_active_v2",
+    legacy: "vishwaship_kyc_approved",
     label: "On KYC approval: rates activated",
+    image: "/wa/onboarding-kyc-approved.jpg",
     vars: ["name", "business"],
     sample: { name: "Ravi", business: "Ravi Traders" },
     body: [
-      "Hello {{name}}, good news!",
+      "Badhai ho {{name}} ji! 🎉",
       "",
-      "Your KYC for {{business}} is approved and your Vishwaship shipping rates are now active.",
+      "✅ *{{business}}* ki KYC approve ho gayi hai.",
+      "🚚 Aapke Vishwaship shipping rates ab *ACTIVE* hain.",
       "",
-      "Start booking your shipments here: https://vishwaship.in/portal/",
+      "Ab aap:",
+      "📦 Order book kar sakte hain",
+      "🏷️ Label print kar sakte hain",
+      "🛵 Pickup schedule kar sakte hain",
+      "💰 COD ka paisa wallet me paa sakte hain",
       "",
-      "For any help, just reply to this message. Thank you for choosing Vishwaship!",
+      "Koi bhi madad chahiye to bas is message ka reply kijiye 🙏",
+      "Vishwaship chunne ke liye dhanyavaad! 💙",
     ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
   },
 } as const;
 export type OnboardingKind = keyof typeof ONBOARDING_TEMPLATES;
@@ -81,7 +103,55 @@ export async function onboardingTemplateStates(): Promise<{ ok: true; states: Re
   return { ok: true, states: { signup: by.get(ONBOARDING_TEMPLATES.signup.name) ?? "MISSING", kycApproved: by.get(ONBOARDING_TEMPLATES.kycApproved.name) ?? "MISSING" } };
 }
 
-/** Submit the onboarding templates that are not on the WhatsApp account yet (Utility, English, named variables). */
+/** Public link of a template's header photo (served from /public/wa on the main site). */
+export const onboardingImageUrl = (kind: OnboardingKind) => `${siteUrl()}${ONBOARDING_TEMPLATES[kind].image}`;
+
+/**
+ * Meta wants a sample of the header photo when a template is created: upload it with the Resumable Upload API
+ * (POST /<app-id>/uploads, then the bytes) and pass back the handle. The app ID comes from the access token.
+ */
+async function headerHandle(cfg: Record<string, string>, kind: OnboardingKind): Promise<{ ok: true; h: string } | { ok: false; message: string }> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(join(process.cwd(), "public", ONBOARDING_TEMPLATES[kind].image));
+  } catch {
+    const r = await safeFetch(onboardingImageUrl(kind), { timeoutMs: 20_000 }).catch(() => null);
+    if (!r?.ok) return { ok: false, message: "Could not read the message photo" };
+    bytes = Buffer.from(await r.arrayBuffer());
+  }
+  let appId = cfg.appId ?? "";
+  if (!appId) {
+    const a = await graph<{ id?: string }>(cfg, "app");
+    appId = a.j.id ?? "";
+    if (!appId) {
+      const d = await graph<{ data?: { app_id?: string } }>(cfg, `debug_token?input_token=${encodeURIComponent(cfg.accessToken)}`);
+      appId = d.j.data?.app_id ?? "";
+    }
+  }
+  if (!appId) return { ok: false, message: "Could not find the Meta app of the access token (needed to upload the photo)" };
+  const file = ONBOARDING_TEMPLATES[kind].image.split("/").pop()!;
+  const up = await graph<{ id?: string }>(cfg, `${encodeURIComponent(appId)}/uploads?file_name=${encodeURIComponent(file)}&file_length=${bytes.length}&file_type=image/jpeg`, {});
+  if (!up.j.id) return { ok: false, message: `Photo upload: ${up.error || "no upload id"}` };
+  const r = await safeFetch(`${GRAPH}/${up.j.id}`, {
+    method: "POST", allowedHosts: ["graph.facebook.com"], timeoutMs: 30_000,
+    headers: { authorization: `OAuth ${cfg.accessToken}`, file_offset: "0", "content-type": "application/octet-stream" }, body: new Uint8Array(bytes),
+  });
+  const j = (await r.json().catch(() => ({}))) as { h?: string; error?: { message?: string } };
+  return j.h ? { ok: true, h: j.h } : { ok: false, message: `Photo upload: ${j.error?.message ?? `HTTP ${r.status}`}` };
+}
+
+/** The template as Meta wants it: photo header, body with named variables, footer, one link button. */
+export function onboardingComponents(kind: OnboardingKind, handle: string) {
+  const t = ONBOARDING_TEMPLATES[kind];
+  return [
+    { type: "HEADER", format: "IMAGE", example: { header_handle: [handle] } },
+    { type: "BODY", text: t.body, example: { body_text_named_params: t.vars.map((v) => ({ param_name: v, example: (t.sample as Record<string, string>)[v] })) } },
+    { type: "FOOTER", text: t.footer },
+    { type: "BUTTONS", buttons: [{ type: "URL", text: t.button.text, url: t.button.url }] },
+  ];
+}
+
+/** Submit the onboarding templates that are not on the WhatsApp account yet (Utility, photo header, named variables). */
 export async function createOnboardingTemplates(): Promise<{ ok: boolean; message: string }> {
   const cfg = await crmWaConfig();
   if (!cfg) return { ok: false, message: "Connect WhatsApp (Meta WhatsApp Cloud API or WhatsApp for CRM Leads) in Admin → API Keys & Services first" };
@@ -91,9 +161,10 @@ export async function createOnboardingTemplates(): Promise<{ ok: boolean; messag
   for (const kind of Object.keys(ONBOARDING_TEMPLATES) as OnboardingKind[]) {
     const t = ONBOARDING_TEMPLATES[kind];
     if (st.states[kind] !== "MISSING") { out.push(`${t.name}: already ${st.states[kind].toLowerCase()}`); continue; }
+    const h = await headerHandle(cfg, kind);
+    if (!h.ok) { out.push(`${t.name}: ${h.message}`); continue; }
     const r = await graph<{ id?: string; status?: string }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates`, {
-      name: t.name, language: "en", category: "UTILITY", allow_category_change: true, parameter_format: "NAMED",
-      components: [{ type: "BODY", text: t.body, example: { body_text_named_params: t.vars.map((v) => ({ param_name: v, example: (t.sample as Record<string, string>)[v] })) } }],
+      name: t.name, language: "en", category: "UTILITY", allow_category_change: true, parameter_format: "NAMED", components: onboardingComponents(kind, h.h),
     });
     out.push(r.ok ? `${t.name}: submitted (${(r.j.status ?? "pending").toLowerCase()})` : `${t.name}: ${r.error}`);
   }
@@ -110,9 +181,12 @@ async function alreadySent(leadId: string, template: string) {
 }
 
 async function sendOnce(leadId: string, kind: OnboardingKind): Promise<SendResult | null> {
-  const name = ONBOARDING_TEMPLATES[kind].name;
-  if (await alreadySent(leadId, name)) return null;
-  return sendTemplate(leadId, name, "");
+  const t = ONBOARDING_TEMPLATES[kind];
+  if ((await alreadySent(leadId, t.name)) || (await alreadySent(leadId, t.legacy))) return null;
+  const r = await sendTemplate(leadId, t.name, "", onboardingImageUrl(kind));
+  // the new one (with photo) is still in Meta's review: the plain approved one goes instead
+  if (!r.ok && /not approved/i.test(r.message)) return sendTemplate(leadId, t.legacy, "");
+  return r;
 }
 
 /** Sign-up welcome to the customer's lead (called from the sign-up flow). Never throws. */
