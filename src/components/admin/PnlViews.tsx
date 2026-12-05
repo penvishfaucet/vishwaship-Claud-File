@@ -122,7 +122,7 @@ export function PnlShipmentTable({ rows, names }: { rows: ShipPnl[]; names?: Map
           <td className="num">{formatINR(s.charged)}<div className="tiny muted">{parts([["freight", s.chFreight], ["weight", s.chWeight], ["RTO", s.chRto], ["msgs", s.chMessages], ["AI", s.chAiCalls]])}</div></td>
           <td className="num">{formatINR(s.cost)}<div className="tiny muted">{parts([["courier", s.coCourier], ["weight", s.coWeight], ["RTO", s.coRto], ["msgs", s.coMessages], ["AI", s.coAiCalls]])}</div></td>
           <td className="num">{signed(s.gstNet)}<div className="tiny muted">{formatINR(s.gst)} − {formatINR(s.gstIn)}</div></td>
-          <td className={`num b ${tone(s.profit)}`}>{signed(s.profit)}</td>
+          <td className={`num b ${tone(s.profit)}`}>{signed(s.profit)}{s.pendingRecovery > 0 ? <div className="tiny t-debit" style={{ fontWeight: 400 }}><Link className="link" href="/admin/disputes/">{formatINR(s.pendingRecovery)} courier revision not yet debited — approve</Link></div> : null}</td>
         </tr>
       ))}</tbody></table></div>
   );

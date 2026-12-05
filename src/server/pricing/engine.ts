@@ -179,6 +179,17 @@ export function priceQuote(
   };
 }
 
+/**
+ * Owner rule (2026-12-05): a client is never charged less than Vishwaship's own courier cost. True when a saved quote
+ * would sell below its cost (pre-tax) — booking refuses it. Margins are ≥ 0, so this only catches a bad snapshot
+ * (e.g. a flat price or a hand-made rate below cost).
+ */
+export function sellsBelowCost(p: { costPreTax?: number; sellingSubtotal?: number }): boolean {
+  const cost = Number(p.costPreTax), sell = Number(p.sellingSubtotal);
+  if (!Number.isFinite(cost) || !Number.isFinite(sell)) return false; // old snapshots without these fields
+  return sell < cost;
+}
+
 export interface MarkupSettings {
   global: { bps: Bps; ruleId: string; version: number };
   overrides: Array<{

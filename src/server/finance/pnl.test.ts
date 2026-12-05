@@ -143,3 +143,30 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
     await db.delete(schema.pricingSettings).where(eq(schema.pricingSettings.key, "own_accounts"));
   });
 });
+
+describe("courier revision not yet charged to the client (VSMWW48ZOX)", () => {
+  it("cost = Shipmozo's real ₹556.96; the shipment shows as a loss of ₹74.10 and what is still to recover", async () => {
+    await db.insert(schema.orgs).values({ id: "vs", name: "Ganga", businessName: "GANGA SUPER COLLECTION" });
+    await db.insert(schema.wallets).values({ id: "wvs", orgId: "vs", postedPaise: 0 });
+    // booked ₹449.17 on Shipmozo's ₹331 quote (shipping ₹291 + COD ₹40); first discrepancy ₹20.35 for Shipmozo's ₹15
+    await ship("vs", 1, 44_917, 33_100);
+    await db.insert(schema.weightDisputes).values({ id: "wdvs", orgId: "vs", shipmentId: "s_vs_1", declaredGrams: 18_000, carrierGrams: 21_500, revisedChargeableGrams: 21_500, chargePaise: 2_035,
+      deadlineAt: new Date(), status: "charged", chargedAt: new Date(), courierExtraPaise: 1_500,
+      // Shipmozo later: 30.51 kg, shipping ₹432 → extra ₹141, waiting for the owner's approval (booked before automatic recovery)
+      calc: { basis: "courier", extraCostPreTax: 1_500, pendingRevision: { chargePaise: 19_133, deltaPaise: 17_098, carrierGrams: 30_510, courierExtraPaise: 14_100, extraCostPreTax: 14_100, reason: "before_auto" } } });
+    const s = (await pnlShipments(null, "vs")).rows[0];
+    expect(s.cost).toBe(55_696); // ₹331 × 1.18 + ₹141 × 1.18 = exactly what Shipmozo charged
+    expect(s.charged).toBe(46_952); // ₹449.17 + ₹20.35
+    expect(s.profit).toBe(-7_410); // loss ₹74.10 (pre-GST), not a profit
+    expect(s.pendingRecovery).toBe(17_098);
+    const v = (await pnlByOrg(null, "vs")).rows[0];
+    expect(v.lossShipments).toBe(1);
+    expect(v.pendingRecovery).toBe(17_098);
+    // once approved and debited, the margin is back: ₹472 × 15% = ₹70.80
+    await db.update(schema.weightDisputes).set({ chargePaise: 19_133, courierExtraPaise: 14_100, calc: { basis: "courier", extraCostPreTax: 14_100 } }).where(eq(schema.weightDisputes.id, "wdvs"));
+    const after = (await pnlShipments(null, "vs")).rows[0];
+    expect(after.cost).toBe(55_696);
+    expect(after.pendingRecovery).toBe(0);
+    expect(after.profit).toBe(7_079); // 1 paisa: GST is taken out of each charge separately
+  });
+});

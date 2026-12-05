@@ -77,7 +77,7 @@ export async function processCourierMail(m: { from: string; subject: string; tex
   const r = await importWeightReport(m.text, { commit: true, actorUserId: null });
   if (r.error) return { status: "error", message: r.error };
   const notes = r.rows.map((x) => `LR ${x.ref}: ${x.status === "ok" ? "raised" : x.message ?? x.status}`).join("; ");
-  return { status: r.created ? "raised" : "no_match", message: notes.slice(0, 900), created: r.created };
+  return { status: r.created || r.revised ? "raised" : "no_match", message: notes.slice(0, 900), created: r.created + r.revised };
 }
 
 type Received = { from?: string; subject?: string; text?: string | null; html?: string | null; authentication?: Record<string, unknown> };

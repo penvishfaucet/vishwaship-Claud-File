@@ -512,6 +512,13 @@
       "when": 1798170000000,
       "tag": "0072_cod_upload_only",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798180000000,
+      "tag": "0073_cost_recovery_from",
+      "breakpoints": true
     }
   ]
 }

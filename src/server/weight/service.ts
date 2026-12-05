@@ -6,6 +6,7 @@ import { parseCsv } from "@/server/orders/bulk";
 import { formatINR, pctOf } from "@/lib/money";
 import { newId } from "@/server/util/ids";
 import { computeWeightCharge, type PricedSnapshot, type WeightCalc } from "./calc";
+import { PENDING_REASON_TEXT, planRevision, type RevisionReport } from "./revise";
 
 const APP_URL = () => (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
 
@@ -15,6 +16,8 @@ export const MAX_IMPORT_ROWS = 2000;
 
 export type RaiseOutcome =
   | { status: "created"; disputeId: string; chargePaise: number; receiverExtraPaise: number; calc: WeightCalc }
+  /** The courier raised its charge again on an existing discrepancy: `deltaPaise` debited now ("revised") or waiting for the owner ("revision_pending"). */
+  | { status: "revised" | "revision_pending"; disputeId: string; deltaPaise: number; message: string }
   | { status: "exists" | "no_extra" | "not_found" | "no_quote"; message: string };
 
 type Shipment = typeof schema.shipments.$inferSelect;
@@ -46,9 +49,130 @@ async function evaluate(sh: Shipment, carrierGrams: number, courierExtraPaise: n
   const priced = q.priced as PricedSnapshot & { payer?: { basis?: string } };
   const calc = computeWeightCharge({ priced, bookedGrams: sh.chargeableWeightGrams, revisedGrams: carrierGrams, courierExtraPreTax: courierExtraPaise });
   if (!calc) return { status: "no_extra" as const, message: `Courier weight ${(carrierGrams / 1000).toFixed(2)} kg is not above the booked ${(sh.chargeableWeightGrams / 1000).toFixed(2)} kg` };
-  const [dup] = await db.select({ id: schema.weightDisputes.id, status: schema.weightDisputes.status }).from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, sh.id)).limit(1);
-  if (dup) return { status: "exists" as const, message: `A weight discrepancy already exists for this shipment (${dup.status})` };
+  const [dup] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, sh.id)).limit(1);
+  if (dup) return { status: "exists" as const, message: `A weight discrepancy already exists for this shipment (${dup.status})`, dispute: dup, priced };
   return { status: "ok" as const, calc, ...splitForPayer(calc, sh.freightPayer, priced.payer?.basis) };
+}
+
+type Dispute = typeof schema.weightDisputes.$inferSelect;
+
+/** From when a courier's later, higher charge is debited automatically (set by migration 0073 at deploy). */
+export async function costRecoveryFrom(): Promise<Date | null> {
+  const { getSetting } = await import("@/server/quotes/service");
+  const v = (await getSetting<string | null>(COST_RECOVERY_KEY, null)).value;
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+export const COST_RECOVERY_KEY = "cost_recovery_from";
+
+/** The revision a courier report would make on an existing discrepancy (no writes; also used by the import preview). */
+async function planFor(d: Dispute, sh: Shipment, report: RevisionReport, opts: { autoForPast?: boolean } = {}) {
+  const db = await getDb();
+  const [q] = await db.select({ priced: schema.quotes.priced }).from(schema.quotes).where(eq(schema.quotes.id, sh.quoteId));
+  if (!q) return { action: "none" as const, reason: "Booking quote not found — cannot re-rate" };
+  return planRevision(d, sh, q.priced as PricedSnapshot, report, { autoFrom: await costRecoveryFrom(), autoForPast: opts.autoForPast, maxRatio: AUTO_CHARGE_MAX_RATIO });
+}
+
+/**
+ * The courier reported a higher weight / charge for a shipment whose discrepancy already exists (Shipmozo panel, CSV,
+ * courier mail, tracking, Delhivery B2B freight breakup). Owner 2026-12-05: the client pays the real courier cost +
+ * the booking margin + GST, so the difference is debited at once with the reason (passbook, debit note, alert, email)
+ * — except for shipments booked before automatic recovery started, which wait for the owner (Admin → Weight Disputes).
+ */
+export async function reviseWeightDiscrepancy(d: Dispute, sh: Shipment, report: RevisionReport, source: string, opts: { autoForPast?: boolean } = {}) {
+  const plan = await planFor(d, sh, report, opts);
+  if (plan.action === "none") return plan;
+  const db = await getDb();
+  const c = (d.calc ?? {}) as Record<string, unknown>;
+  if (plan.action === "debit") {
+    await debitRevision(d, sh, plan, source, null);
+  } else if (plan.action === "store") {
+    // not debited yet (open / under review): the amount debited when it is charged becomes the courier's new figure
+    await db.update(schema.weightDisputes).set({ chargePaise: plan.targetPaise, courierExtraPaise: plan.courierExtraPaise ?? d.courierExtraPaise, carrierGrams: plan.grams, revisedChargeableGrams: plan.grams,
+      calc: { ...c, ...plan.calc, walletChargePaise: plan.targetPaise, pendingRevision: undefined } }).where(eq(schema.weightDisputes.id, d.id));
+    await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.revised_before_charge", targetType: "weight_dispute", targetId: d.id, details: { source, grams: plan.grams, courierExtraPaise: plan.courierExtraPaise, chargePaise: plan.targetPaise } });
+  } else if (plan.action === "cost") {
+    // the client already pays at least the new cost: record the courier's real figure for P&L, charge nothing more
+    if ((c.courierCost as { extraCostPreTax?: number } | undefined)?.extraCostPreTax !== plan.calc.extraCostPreTax) {
+      await db.update(schema.weightDisputes).set({ calc: { ...c, courierCost: { extraCostPreTax: plan.calc.extraCostPreTax, grams: plan.grams, at: new Date().toISOString(), source } } }).where(eq(schema.weightDisputes.id, d.id));
+    }
+  } else {
+    const prev = c.pendingRevision as { chargePaise?: number } | undefined;
+    if (prev?.chargePaise === plan.targetPaise) return plan; // same revision seen again: already waiting for the owner
+    await db.update(schema.weightDisputes).set({ calc: { ...c, pendingRevision: { chargePaise: plan.targetPaise, deltaPaise: plan.deltaPaise, carrierGrams: plan.grams, courierExtraPaise: plan.courierExtraPaise,
+      extraCostPreTax: plan.calc.extraCostPreTax, reason: plan.reason, source, at: new Date().toISOString(), calc: plan.calc } } }).where(eq(schema.weightDisputes.id, d.id));
+    const kgs = (g: number) => `${(g / 1000).toFixed(2)} kg`;
+    const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, sh.orgId));
+    await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_discrepancy", href: "/admin/disputes/", perm: "shipments.read",
+      title: `Courier charged more again on AWB ${sh.awb ?? sh.lrNumber ?? ""} (${org?.name ?? ""}): ${kgs(d.carrierGrams)} → ${kgs(plan.grams)} · ${formatINR(plan.deltaPaise)} NOT debited — ${PENDING_REASON_TEXT[plan.reason!]}`.slice(0, 200) });
+    await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.revision_pending", targetType: "weight_dispute", targetId: d.id, details: { source, reason: plan.reason, grams: plan.grams, courierExtraPaise: plan.courierExtraPaise, targetPaise: plan.targetPaise, deltaPaise: plan.deltaPaise } });
+  }
+  return plan;
+}
+
+/** Debit the difference of a courier revision (once per revision: ledger key wd-revise:<id>:<new total>) and tell the client why. */
+async function debitRevision(d: Dispute, sh: Shipment, plan: { calc: WeightCalc; grams: number; courierExtraPaise: number | null; targetPaise: number; deltaPaise: number }, source: string, actorUserId: string | null) {
+  const db = await getDb();
+  const kgs = (g: number) => `${(g / 1000).toFixed(2)} kg`;
+  const [w] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, sh.orgId));
+  const [info] = await db.select({ order: schema.orders.orderNumber, client: schema.orgs.businessName }).from(schema.orders).innerJoin(schema.orgs, eq(schema.orgs.id, schema.orders.orgId)).where(eq(schema.orders.id, sh.orderId));
+  const ref = sh.awb ?? sh.lrNumber ?? "";
+  const { withLedger } = await import("@/server/ledger/db-store");
+  const { debit } = await import("@/server/ledger/wallet");
+  await withLedger((st) => debit(st, { walletId: w.id, amount: plan.deltaPaise, kind: "weight_charge", idempotencyKey: `wd-revise:${d.id}:${plan.targetPaise}`, refType: "weight_dispute", refId: d.id, allowNegative: true,
+    memo: `Weight discrepancy revised by the courier · AWB ${ref} · order ${info?.order ?? "—"} · ${info?.client ?? ""} · booked ${kgs(sh.chargeableWeightGrams)} → courier ${kgs(plan.grams)}`.slice(0, 250) }));
+  const c = (d.calc ?? {}) as Record<string, unknown>;
+  const revisions = [...((c.revisions as unknown[] | undefined) ?? []), { at: new Date().toISOString(), fromPaise: d.chargePaise, toPaise: plan.targetPaise, fromGrams: d.carrierGrams, grams: plan.grams, courierExtraPaise: plan.courierExtraPaise, source, by: actorUserId }];
+  await db.update(schema.weightDisputes).set({ chargePaise: plan.targetPaise, courierExtraPaise: plan.courierExtraPaise ?? d.courierExtraPaise, carrierGrams: plan.grams, revisedChargeableGrams: plan.grams,
+    calc: { ...c, ...plan.calc, walletChargePaise: plan.targetPaise, revisions, pendingRevision: undefined } }).where(eq(schema.weightDisputes.id, d.id));
+  if (sh.carrierWeightGrams !== plan.grams) await db.update(schema.shipments).set({ carrierWeightGrams: plan.grams }).where(eq(schema.shipments.id, sh.id));
+  const { issueAutoNote } = await import("@/server/billing");
+  await issueAutoNote({ orgId: sh.orgId, kind: "debit_note", totalPaise: plan.deltaPaise, reason: "Weight discrepancy revised by the courier — courier-measured weight higher again", refType: "dispute_topup", refId: `${d.id}:${plan.targetPaise}`, actor: actorUserId ?? undefined });
+  const why = `The courier revised the weight of AWB ${ref} again: now ${kgs(plan.grams)} (you booked ${kgs(sh.chargeableWeightGrams)}; earlier ${kgs(d.carrierGrams)}), and charged Vishwaship more for it. ${formatINR(plan.deltaPaise)} more (incl. GST, same rate as your booking) has been debited from your wallet — ${formatINR(plan.targetPaise)} in all for this discrepancy.`;
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "wallet", href: `/portal/tools/weight-discrepancy/?id=${d.id}`,
+    title: `Weight discrepancy revised on AWB ${ref}: courier weight now ${kgs(plan.grams)}. ${formatINR(plan.deltaPaise)} more debited from your wallet.`.slice(0, 200) });
+  await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_discrepancy", href: "/admin/disputes/", perm: "shipments.read",
+    title: `Weight discrepancy revised ${info?.client ?? ""} · AWB ${ref}: ${kgs(d.carrierGrams)} → ${kgs(plan.grams)} · ${formatINR(plan.deltaPaise)} more debited`.slice(0, 200) });
+  try {
+    const { clientEmail } = await import("@/server/client-email");
+    const to = await clientEmail(sh.orgId);
+    if (to) {
+      const { sendEmail } = await import("@/server/email/service");
+      const { shipmentDetailVars } = await import("@/server/email/shipment-details");
+      await sendEmail({ event: "weight_discrepancy", to, toKind: "client", orgId: sh.orgId, shipmentId: sh.id, dedupeKey: `weight_discrepancy:${d.id}:${plan.targetPaise}`,
+        vars: { ...(await shipmentDetailVars(sh.id)), customer_name: info?.client ?? "", order_id: info?.order ?? "", awb_number: sh.awb ?? "", courier_name: sh.carrierName, booked_weight: kgs(sh.chargeableWeightGrams), courier_weight: kgs(plan.grams),
+          charge_details: `${why}\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box using the button below. If the courier accepts your dispute, the whole amount is refunded to your wallet.`,
+          dispute_by: d.deadlineAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), tracking_link: `${APP_URL()}/portal/tools/weight-discrepancy/?id=${d.id}` } });
+    }
+  } catch (e) { console.error("[weight revision email]", (e as Error).message); }
+  await audit({ actorUserId: actorUserId ?? undefined, actorKind: actorUserId ? "staff" : "system", orgId: sh.orgId, action: "weight_dispute.revised", targetType: "weight_dispute", targetId: d.id,
+    details: { source, fromPaise: d.chargePaise, toPaise: plan.targetPaise, deltaPaise: plan.deltaPaise, grams: plan.grams, courierExtraPaise: plan.courierExtraPaise } });
+}
+
+/**
+ * Owner approves a revision that waited (booked before automatic recovery, or a weight over 5× booked): the difference
+ * is debited exactly as an automatic revision would have been. Safe to press twice (same ledger key).
+ */
+export async function approveRevision(disputeId: string, actorUserId: string): Promise<{ ok: boolean; message: string }> {
+  const db = await getDb();
+  const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, disputeId));
+  const p = ((d?.calc ?? {}) as { pendingRevision?: { chargePaise: number; carrierGrams: number; courierExtraPaise: number | null; source?: string; calc: WeightCalc } }).pendingRevision;
+  if (!d || !p) return { ok: false, message: "No courier revision is waiting on this discrepancy" };
+  if (d.status === "waived") return { ok: false, message: "This discrepancy was waived" };
+  const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, d.shipmentId));
+  if (!sh) return { ok: false, message: "Shipment not found" };
+  const delta = p.chargePaise - d.chargePaise;
+  if (!(delta > 0)) return { ok: false, message: "Nothing more to debit" };
+  const plan = { calc: p.calc, grams: p.carrierGrams, courierExtraPaise: p.courierExtraPaise, targetPaise: p.chargePaise, deltaPaise: delta };
+  if (!d.chargedAt) {
+    // never debited: it becomes the discrepancy's amount and is debited by the normal charge
+    await db.update(schema.weightDisputes).set({ chargePaise: plan.targetPaise, courierExtraPaise: plan.courierExtraPaise ?? d.courierExtraPaise, carrierGrams: plan.grams, revisedChargeableGrams: plan.grams,
+      calc: { ...(d.calc as object), ...plan.calc, walletChargePaise: plan.targetPaise, pendingRevision: undefined } }).where(eq(schema.weightDisputes.id, d.id));
+    const { resolveWeightDispute } = await import("@/server/admin/disputes");
+    return resolveWeightDispute(d.id, "charge", actorUserId);
+  }
+  await debitRevision(d, sh, plan, `approved:${p.source ?? ""}`, actorUserId);
+  return { ok: true, message: `${formatINR(delta)} debited` };
 }
 
 /**
@@ -67,6 +191,14 @@ export async function raiseWeightDiscrepancy(a: { shipmentId: string; carrierGra
   if (!(grams > 0)) return { status: "no_extra", message: "No courier weight" };
   if (sh.carrierWeightGrams !== grams) await db.update(schema.shipments).set({ carrierWeightGrams: grams }).where(eq(schema.shipments.id, sh.id));
   const r = await evaluate(sh, grams, a.courierExtraPaise);
+  if (r.status === "exists") {
+    // the courier raised its charge again: never dropped (owner 2026-12-05, VSMWW48ZOX 21.5 → 30.51 kg)
+    const plan = await reviseWeightDiscrepancy(r.dispute, sh, { grams, courierExtraPaise: a.courierExtraPaise ?? null }, a.source);
+    if (plan.action === "debit") return { status: "revised", disputeId: r.dispute.id, deltaPaise: plan.deltaPaise, message: `Courier revised it again: ${formatINR(plan.deltaPaise)} more debited` };
+    if (plan.action === "pending") return { status: "revision_pending", disputeId: r.dispute.id, deltaPaise: plan.deltaPaise, message: `Courier revised it again: ${formatINR(plan.deltaPaise)} more — ${PENDING_REASON_TEXT[plan.reason!]}` };
+    if (plan.action === "store") return { status: "exists", message: `${r.message} — amount raised to the courier's new figure (debited when charged)` };
+    return { status: "exists", message: r.message };
+  }
   if (r.status !== "ok") return r;
   const id = newId("wd");
   const fod = sh.freightPayer === "receiver";
@@ -188,7 +320,8 @@ function findCol(header: string[], pats: RegExp[], skip: number[] = []) {
 }
 
 export interface ImportRow {
-  line: number; ref: string; status: "ok" | "not_found" | "no_extra" | "exists" | "no_quote" | "invalid";
+  /** revised = the courier raised an existing discrepancy again and the difference was (or would be) debited; revision_pending = waits for the owner. */
+  line: number; ref: string; status: "ok" | "not_found" | "no_extra" | "exists" | "no_quote" | "invalid" | "revised" | "revision_pending";
   message?: string; shipmentId?: string; orgName?: string; awb?: string | null; carrierName?: string;
   bookedGrams?: number; carrierGrams?: number; courierExtraPaise?: number | null; chargePaise?: number; receiverExtraPaise?: number; note?: string;
 }
@@ -298,9 +431,9 @@ export function clientDeadline(raisedAt: Date | undefined, now = new Date()): Da
 }
 
 /** Preview (commit = false) or apply (commit = true) a courier weight report. Preview writes nothing. */
-export async function importWeightReport(text: string, opts: { commit: boolean; actorUserId: string | null }): Promise<{ rows: ImportRow[]; error?: string; created: number; totalChargePaise: number }> {
+export async function importWeightReport(text: string, opts: { commit: boolean; actorUserId: string | null }): Promise<{ rows: ImportRow[]; error?: string; created: number; revised: number; pending: number; totalChargePaise: number }> {
   const parsed = parseWeightReport(text);
-  if (parsed.error) return { rows: [], error: parsed.error, created: 0, totalChargePaise: 0 };
+  if (parsed.error) return { rows: [], error: parsed.error, created: 0, revised: 0, pending: 0, totalChargePaise: 0 };
   const db = await getDb();
   const refs = [...new Set(parsed.rows.map((r) => r.ref).filter(Boolean))];
   const ships = refs.length ? await db.select({ s: schema.shipments, org: schema.orgs.businessName }).from(schema.shipments).innerJoin(schema.orgs, eq(schema.orgs.id, schema.shipments.orgId))
@@ -325,13 +458,22 @@ export async function importWeightReport(text: string, opts: { commit: boolean; 
     if (opts.commit) {
       const res = await raiseWeightDiscrepancy({ shipmentId: m.s.id, carrierGrams: r.grams, courierExtraPaise: extra, source: "csv", actorUserId: opts.actorUserId, ...(deadlineAt ? { deadlineAt } : {}), ...(r.note ? { evidence: [{ kind: "courier", label: r.note }] } : {}) });
       if (res.status === "created") { created++; total += res.chargePaise; out.push({ ...base, ...info, status: "ok", chargePaise: res.chargePaise, receiverExtraPaise: res.receiverExtraPaise || undefined }); }
+      else if (res.status === "revised" || res.status === "revision_pending") { if (res.status === "revised") total += res.deltaPaise; out.push({ ...base, ...info, status: res.status, chargePaise: res.deltaPaise, message: res.message }); }
       else out.push({ ...base, ...info, status: res.status, message: res.message });
     } else {
       const res = await evaluate(m.s, r.grams, extra);
       if (res.status === "ok") { total += res.walletCharge; out.push({ ...base, ...info, status: "ok", chargePaise: res.walletCharge, receiverExtraPaise: res.receiverExtra || undefined }); }
+      else if (res.status === "exists") {
+        // preview: what the courier's new figure would do to the existing discrepancy (nothing is written)
+        const plan = await planFor(res.dispute, m.s, { grams: r.grams, courierExtraPaise: extra });
+        if (plan.action === "debit") { total += plan.deltaPaise; out.push({ ...base, ...info, status: "revised", chargePaise: plan.deltaPaise, message: `Courier revised it again: ${formatINR(plan.deltaPaise)} more would be debited` }); }
+        else if (plan.action === "pending") out.push({ ...base, ...info, status: "revision_pending", chargePaise: plan.deltaPaise, message: `Courier revised it again: ${formatINR(plan.deltaPaise)} more — ${PENDING_REASON_TEXT[plan.reason!]}` });
+        else out.push({ ...base, ...info, status: "exists", message: res.message });
+      }
       else out.push({ ...base, ...info, status: res.status, message: res.message });
     }
   }
-  if (opts.commit) await audit({ actorUserId: opts.actorUserId, actorKind: opts.actorUserId ? "staff" : "system", action: "weight_dispute.import", targetType: "weight_dispute", targetId: "import", details: { rows: parsed.rows.length, created, totalChargePaise: total } });
-  return { rows: out, created, totalChargePaise: total };
+  const revised = out.filter((x) => x.status === "revised").length, pending = out.filter((x) => x.status === "revision_pending").length;
+  if (opts.commit) await audit({ actorUserId: opts.actorUserId, actorKind: opts.actorUserId ? "staff" : "system", action: "weight_dispute.import", targetType: "weight_dispute", targetId: "import", details: { rows: parsed.rows.length, created, revised, pending, totalChargePaise: total } });
+  return { rows: out, created, revised, pending, totalChargePaise: total };
 }

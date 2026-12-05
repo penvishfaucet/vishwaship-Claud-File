@@ -163,7 +163,7 @@ export async function syncShipmozoPanel(opts: { commit: boolean; days?: number; 
           ...parsed.map((x) => [x.awb, x.kg, x.oldC > 0 ? x.oldC : "", x.newC > 0 ? x.newC : "", x.status, x.date].map(csvCell).join(","))].join("\n");
         const r = await importWeightReport(csv, { commit: opts.commit, actorUserId: null });
         const okRows = r.rows.filter((x) => x.status === "ok").length;
-        res = { at, ok: !r.error, message: r.error ?? `${parsed.length} discrepanc${parsed.length === 1 ? "y" : "ies"} on Shipmozo · ${opts.commit ? `${r.created} new raised` : `${okRows} would be raised`} · ${r.rows.filter((x) => x.status === "exists").length} already here · ${r.rows.filter((x) => x.status === "not_found").length} not Vishwaship shipments`, rows: rows.length, created: r.created, fields };
+        res = { at, ok: !r.error, message: r.error ?? `${parsed.length} discrepanc${parsed.length === 1 ? "y" : "ies"} on Shipmozo · ${opts.commit ? `${r.created} new raised` : `${okRows} would be raised`}${r.revised ? ` · ${r.revised} revised by Shipmozo again (difference ${opts.commit ? "debited" : "would be debited"})` : ""}${r.pending ? ` · ${r.pending} revised again — waiting for approval in the list below` : ""} · ${r.rows.filter((x) => x.status === "exists").length} already here · ${r.rows.filter((x) => x.status === "not_found").length} not Vishwaship shipments`, rows: rows.length, created: r.created, fields };
       }
     }
   } catch (e) { res = { at, ok: false, message: (e as Error).message.slice(0, 300) }; }

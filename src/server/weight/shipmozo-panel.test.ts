@@ -74,3 +74,71 @@ describe("Shipmozo panel weight discrepancies", () => {
     expect((await pm.panelStatus()).last?.ok).toBe(false);
   });
 });
+
+// Owner 2026-12-05 (VSMWW48ZOX): Shipmozo later raised the same AWB to 30.51 kg (shipping ₹291 → ₹432); that second
+// revision was dropped as "already here", so the client paid less than Shipmozo charged.
+describe("Shipmozo revises a discrepancy again", () => {
+  const revised = (excess: string, courier: string) => ({ result: "1", message: "Success", data: { data: [
+    { order_id: "61041AP943129488604", awb_number: "22785511053743", applied_weight: "21000", excess_weight: excess, entered_weight_charge: "390.58", courier_weight_charge: courier, weight_dispute_status: "New Discrepancy", disputed_date: "2026-12-03 10:00:00" },
+  ] } });
+  const ok = { result: "1", data: { auth_key: "tok" } };
+  const wallet = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, ORG)))[0].postedPaise;
+  const dispute = async () => (await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s_sm1")))[0];
+
+  it("the difference is debited at once (same margin + GST), with a debit note and a client alert — once", async () => {
+    const before = await dispute(), w0 = await wallet();
+    // 21 + 9.51 = 30.51 kg; courier charge ₹556.96 incl. GST → extra (556.96 − 390.58) ÷ 1.18 = ₹141.00
+    const f = fakeFetch(ok, revised("9510", "556.96"));
+    const t = await pm.syncShipmozoPanel({ commit: false, fetchImpl: f });
+    expect(t.message).toMatch(/1 revised by Shipmozo again \(difference would be debited\)/);
+    expect(await wallet()).toBe(w0); // preview writes nothing
+    const s = await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
+    expect(s.message).toMatch(/1 revised by Shipmozo again \(difference debited\)/);
+    const d = await dispute();
+    expect(d).toMatchObject({ carrierGrams: 30_510, courierExtraPaise: 14_100, status: "charged" });
+    const { computeWeightCharge } = await import("./calc");
+    expect(d.chargePaise).toBe(computeWeightCharge({ priced, bookedGrams: 21_000, revisedGrams: 30_510, courierExtraPreTax: 14_100 })!.chargePaise);
+    expect(await wallet()).toBe(w0 - (d.chargePaise - before.chargePaise));
+    const notes = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.refType, "dispute_topup"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ kind: "debit_note", totalPaise: d.chargePaise - before.chargePaise, refId: `${d.id}:${d.chargePaise}` });
+    const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
+    expect(alerts.some((a) => /revised on AWB 22785511053743: courier weight now 30.51 kg/.test(a.title))).toBe(true);
+    // the same report again: nothing more
+    await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
+    expect(await wallet()).toBe(w0 - (d.chargePaise - before.chargePaise));
+  });
+
+  it("shipments booked before automatic recovery started wait for the owner; approving debits once", async () => {
+    // automatic recovery started after this shipment was booked
+    await db.insert(schema.pricingSettings).values({ key: "cost_recovery_from", value: new Date(Date.now() + 86_400_000).toISOString() })
+      .onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: new Date(Date.now() + 86_400_000).toISOString() } });
+    const before = await dispute(), w0 = await wallet();
+    const f = fakeFetch(ok, revised("12000", "650.00")); // 33 kg, ₹650 incl. GST
+    const s = await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
+    expect(s.message).toMatch(/1 revised again — waiting for approval/);
+    expect(await wallet()).toBe(w0); // not debited
+    const d = await dispute();
+    expect(d.chargePaise).toBe(before.chargePaise);
+    const p = (d.calc as { pendingRevision?: { chargePaise: number; deltaPaise: number; reason: string; extraCostPreTax: number } }).pendingRevision!;
+    expect(p).toMatchObject({ reason: "before_auto", extraCostPreTax: Math.round(((65_000 - 39_058) * 100) / 118) });
+    // P&L already counts the courier's higher cost, and shows what is not yet charged
+    const { pnlShipments } = await import("@/server/finance/pnl");
+    const row = (await pnlShipments(null, ORG)).rows.find((r) => r.id === "s_sm1")!;
+    expect(row.pendingRecovery).toBe(p.deltaPaise);
+    expect(row.coWeight).toBe(p.extraCostPreTax + Math.round((p.extraCostPreTax * 1800) / 10_000));
+    // seen again: no second staff alert
+    const alertsBefore = (await db.select().from(schema.staffAlerts)).length;
+    await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
+    expect((await db.select().from(schema.staffAlerts)).length).toBe(alertsBefore);
+    // owner approves → debited once
+    const svc = await import("./service");
+    expect((await svc.approveRevision(d.id, "u_owner")).ok).toBe(true);
+    expect(await wallet()).toBe(w0 - p.deltaPaise);
+    const d2 = await dispute();
+    expect(d2.chargePaise).toBe(p.chargePaise);
+    expect((d2.calc as { pendingRevision?: unknown }).pendingRevision).toBeUndefined();
+    expect((await svc.approveRevision(d.id, "u_owner")).ok).toBe(false);
+    expect(await wallet()).toBe(w0 - p.deltaPaise);
+  });
+});

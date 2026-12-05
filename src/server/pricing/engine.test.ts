@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type MarkupSettings, type ProviderQuote, priceQuote, resolveMarkup } from "./engine";
+import { type MarkupSettings, type ProviderQuote, priceQuote, resolveMarkup, sellsBelowCost } from "./engine";
 
 const settings: MarkupSettings = {
   global: { bps: 2500, ruleId: "g1", version: 1 },
@@ -68,5 +68,14 @@ describe("component rules", () => {
     };
     const p = priceQuote(q, { bps: 2500, source: "global", ruleId: "g", ruleVersion: 1 }, { gstBps: 1800 });
     expect(p.lines.reduce((s, l) => s + l.sellPreTax, 0)).toBe(12_500);
+  });
+});
+
+describe("never below cost (owner 2026-12-05)", () => {
+  it("a quote selling below Vishwaship's courier cost is caught; 0% margin (= cost) is allowed", () => {
+    expect(sellsBelowCost({ costPreTax: 33_100, sellingSubtotal: 38_065 })).toBe(false);
+    expect(sellsBelowCost({ costPreTax: 33_100, sellingSubtotal: 33_100 })).toBe(false);
+    expect(sellsBelowCost({ costPreTax: 33_100, sellingSubtotal: 33_099 })).toBe(true);
+    expect(sellsBelowCost({})).toBe(false); // old snapshots without the fields are not blocked
   });
 });

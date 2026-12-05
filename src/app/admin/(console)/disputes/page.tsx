@@ -11,6 +11,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { inboundSecret, recentCourierMails } from "@/server/weight/inbound-mail";
+import { PENDING_REASON_TEXT } from "@/server/weight/revise";
 
 /** Shipmozo panel login (encrypted) + test / sync now. */
 async function panelAction(fd: FormData) {
@@ -30,6 +31,18 @@ async function panelAction(fd: FormData) {
   redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);
 }
 
+/** Owner approves a courier revision that waited (booked before automatic recovery / weight over 5× booked): debit the difference. */
+async function revisionAction(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const { approveRevision } = await import("@/server/weight/service");
+  const r = await approveRevision(String(fd.get("id") ?? ""), s.userId);
+  revalidatePath("/admin/disputes/");
+  redirect(`/admin/disputes/?panel=${encodeURIComponent(r.message.slice(0, 300))}`);
+}
+
+type PendingRev = { chargePaise: number; deltaPaise: number; carrierGrams: number; courierExtraPaise: number | null; extraCostPreTax: number; reason: import("@/server/weight/revise").PendingReason; at: string };
+
 export default async function Disputes({ searchParams }: { searchParams: Promise<{ id?: string; panel?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("shipments.read");
@@ -43,6 +56,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
   const [mails, auto] = fin ? await Promise.all([recentCourierMails(), inboundSecret().then(Boolean)]) : [[], false];
   const cmail = fin ? await courierMailSettings() : { to: [], cc: [] };
   const panel = fin ? await panelStatus() : null;
+  const waiting = allRows.flatMap((r) => { const p = (r.d.calc as { pendingRevision?: PendingRev } | null)?.pendingRevision; return p && r.d.status !== "waived" && p.chargePaise > r.d.chargePaise ? [{ ...r, p: { ...p, deltaPaise: p.chargePaise - r.d.chargePaise } }] : []; });
   return (
     <>
       <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. Clients get 7 days to dispute; undisputed ones are debited automatically.</p></div></div>
@@ -84,6 +98,21 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
                   <td className="tiny"><span className={`chip ${p.status === "raised" ? "c-active" : p.status === "error" ? "c-failed" : "c-draft"}`}>{p.status ?? "processing"}</span><div className="muted">{p.result}</div>{p.preview && <details><summary className="link">Mail text</summary><pre className="tiny" style={{ whiteSpace: "pre-wrap", maxWidth: 520 }}>{p.preview}</pre></details>}</td></tr>); })}</tbody>
             </table></div>
           )}
+        </div>
+      )}
+      {waiting.length > 0 && (
+        <div className="card mb12" style={{ borderColor: "var(--bad, #c0392b)" }}>
+          <h2 className="h3" style={{ marginTop: 0 }}>Courier charged more again — waiting for your approval ({waiting.length})</h2>
+          <p className="small muted" style={{ margin: "0 0 8px" }}>The courier revised these discrepancies upwards after the client was debited. Vishwaship already pays the courier the higher amount (it shows as cost in Profit &amp; Loss). Approve to debit the difference from the client&apos;s wallet — the same margin as at booking, plus GST — with a debit note, a portal alert and an email.</p>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Customer</th><th>AWB</th><th>Courier weight</th><th>Courier extra (pre-GST)</th><th className="num">Client paid</th><th className="num">Should pay</th><th className="num">To debit</th><th>Why waiting</th><th /></tr></thead>
+            <tbody>{waiting.map(({ d, sh, o, p }) => (
+              <tr key={d.id}><td className="small">{o.businessName}</td><td className="mono tiny">{sh.lrNumber ?? sh.awb}</td>
+                <td className="small">{d.carrierGrams / 1000} → <b>{p.carrierGrams / 1000} kg</b></td>
+                <td className="small">{formatINR((d.calc as { extraCostPreTax?: number } | null)?.extraCostPreTax ?? d.courierExtraPaise ?? 0)} → <b>{formatINR(p.extraCostPreTax)}</b></td>
+                <td className="num">{formatINR(d.chargePaise)}</td><td className="num">{formatINR(p.chargePaise)}</td><td className="num b t-bad">{formatINR(p.deltaPaise)}</td>
+                <td className="tiny">{PENDING_REASON_TEXT[p.reason] ?? p.reason}</td>
+                <td>{fin && <form action={revisionAction}><input type="hidden" name="id" value={d.id} /><button className="btn btn-sm">Approve &amp; debit {formatINR(p.deltaPaise)}</button></form>}</td></tr>
+            ))}</tbody></table></div>
         </div>
       )}
       {focus && <p className="note mb12" role="status">Showing the weight discrepancy for AWB <b className="mono">{focus.sh.awb}</b> ({focus.o.businessName}). <a className="link" href="/admin/disputes/">Show all</a></p>}

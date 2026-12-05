@@ -95,10 +95,17 @@ describe("raise and debit at once, dispute afterwards", () => {
     expect(notes.map((n) => n.kind)).toEqual(["debit_note"]);
     const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
     expect(alerts.some((a) => /AWB LR1001.*debited from your wallet/.test(a.title))).toBe(true);
+    // the same courier weight again: nothing more
+    expect((await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 70_000, source: "api" })).status).toBe("exists");
+    // the courier re-weighs it again at 80 kg (owner 2026-12-05): only the difference is debited, once —
+    // 80 kg re-rated = ₹477.90 in all, ₹318.60 already debited → ₹159.30 more
+    expect(await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 80_000, source: "api" })).toMatchObject({ status: "revised", deltaPaise: 15_930 });
     expect((await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 80_000, source: "api" })).status).toBe("exists");
+    const [d2] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh1"));
+    expect(d2).toMatchObject({ chargePaise: 47_790, carrierGrams: 80_000, status: "charged" });
     // the scheduled job never debits it twice
     expect((await svc.chargeDueDisputes(new Date(Date.now() + 8 * 86400_000))).charged).toBe(0);
-    expect((await wallet()).postedPaise).toBe(-31_860);
+    expect((await wallet()).postedPaise).toBe(-47_790);
   });
 
   it("client disputes after the debit; courier accepts → refunded; upheld → stays debited", async () => {

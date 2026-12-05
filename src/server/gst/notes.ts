@@ -21,9 +21,11 @@ export async function postNote(a: {
   const { taxablePaise, gstPaise } = fromInclusive(a.totalPaise, rate);
 
   let shipment: { id: string; awb: string | null } | null = null, originalDocId: string | null = null;
-  if (a.refId && (a.refType === "shipment" || a.refType === "dispute")) {
-    const sid = a.refType === "dispute"
-      ? (await db.select({ s: schema.weightDisputes.shipmentId }).from(schema.weightDisputes).where(and(eq(schema.weightDisputes.id, a.refId), eq(schema.weightDisputes.orgId, a.orgId))))[0]?.s
+  // "dispute_topup" = a courier revision debited on top of a weight discrepancy: refId "<dispute id>:<new total>"
+  const isDispute = a.refType === "dispute" || a.refType === "dispute_topup";
+  if (a.refId && (a.refType === "shipment" || isDispute)) {
+    const sid = isDispute
+      ? (await db.select({ s: schema.weightDisputes.shipmentId }).from(schema.weightDisputes).where(and(eq(schema.weightDisputes.id, a.refType === "dispute_topup" ? a.refId.split(":")[0] : a.refId), eq(schema.weightDisputes.orgId, a.orgId))))[0]?.s
       : null;
     const [s] = await db.select({ id: schema.shipments.id, awb: schema.shipments.awb }).from(schema.shipments)
       .where(and(eq(schema.shipments.orgId, a.orgId), sid ? eq(schema.shipments.id, sid) : or(eq(schema.shipments.id, a.refId), eq(schema.shipments.awb, a.refId))!));
@@ -38,7 +40,7 @@ export async function postNote(a: {
   const docDate = new Date();
   const line = {
     description: a.reason, ref: shipment?.awb ?? a.refId, taxablePaise, gstPaise, rateBps: rate,
-    chargeType: a.chargeType ?? (a.refType === "dispute" ? "weight" : "other"), awb: shipment?.awb ?? null, shipmentId: shipment?.id ?? null,
+    chargeType: a.chargeType ?? (isDispute ? "weight" : "other"), awb: shipment?.awb ?? null, shipmentId: shipment?.id ?? null,
   };
   const snap = await snapshotFor(a.orgId, [line], docDate);
   const id = newId("doc"), number = await nextDocNumber(a.kind, docDate);

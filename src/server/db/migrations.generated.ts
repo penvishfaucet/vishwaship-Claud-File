@@ -1207,5 +1207,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798170000000,
   "hash": "915484766ad21446f1e6ec93c6d693263c504464760cec257bfdca0b83259ba2"
+ },
+ {
+  "tag": "0073_cost_recovery_from",
+  "sql": [
+   "-- Courier cost recovery (owner 2026-12-05): when a courier raises its charge again after a weight discrepancy was\n-- debited (Shipmozo 18 → 21.5 → 30.51 kg on VSMWW48ZOX), the client is debited the difference automatically — but only\n-- for shipments booked from this moment on. Older shipments wait for the owner's approval in Admin → Weight Disputes.\nINSERT INTO \"pricing_settings\" (\"key\", \"value\") VALUES ('cost_recovery_from', to_jsonb(now())) ON CONFLICT (\"key\") DO NOTHING;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798180000000,
+  "hash": "eff3cca95332bd43b2e221749e23157bb0a0ebb26237271d2df18d8d07d97775"
  }
 ];

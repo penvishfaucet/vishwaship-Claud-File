@@ -15,6 +15,7 @@ import { registerWarehouseAt } from "@/server/carriers/automation";
 import { hideProviders } from "@/server/customer-safe";
 import { ACTIVATION_MESSAGE, onboardingState } from "@/server/onboarding";
 import { courierEmail } from "@/server/client-email";
+import { sellsBelowCost } from "@/server/pricing/engine";
 
 /** Comparable view of a quote request (field order and optional defaults normalised). */
 function normReq(r: QuoteRequest) {
@@ -66,6 +67,11 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   // A surcharge (e.g. ODA) whose amount the carrier has not confirmed: never book at an unverified rate.
   const pendingReason = (quote.priced as { pending?: string }).pending;
   if (pendingReason) return { ok: false, code: "unsupported", message: `Rate pending confirmation — ${pendingReason}. This service cannot be booked until the charge is confirmed; choose another courier or try again later.` };
+  // Owner 2026-12-05: never charge a client less than the courier charges Vishwaship
+  if (sellsBelowCost(quote.priced as { costPreTax?: number; sellingSubtotal?: number })) {
+    await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.below_cost_blocked", targetType: "quote", targetId: quote.id, details: { priced: quote.priced } });
+    return { ok: false, code: "unsupported", message: "This rate could not be confirmed. Refresh rates and choose again." };
+  }
   const entered = order.consignee as BookRequest["consignee"];
   // couriers require a receiver email; it is optional for our customers → the client's own account email is sent instead
   const consignee: BookRequest["consignee"] = { ...entered, email: await courierEmail(args.orgId, entered.email) };

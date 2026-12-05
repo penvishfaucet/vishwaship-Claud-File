@@ -22,7 +22,8 @@ import { creditPrice } from "@/server/notifications/credits";
  *   Cost to Vishwaship (incl. GST)
  *     - courier: the courier bill's AWB lines (forward, COD, fuel … less courier credit notes) when billed, else the
  *       courier-confirmed charge, else the quoted cost, + GST
- *     - weight discrepancy: the courier bill's weight lines, else the extra the courier stated, + GST
+ *     - weight discrepancy: the courier bill's weight lines, else the extra the courier stated (its latest revision,
+ *       even one not yet debited from the client), + GST
  *     - RTO: the courier bill's RTO lines
  *     - WhatsApp / AI calling: provider rate (Admin setting, excl. GST) + GST
  *   GST: output on everything charged; input = the courier bill's GST where billed, else 18% on the pre-GST cost.
@@ -41,9 +42,11 @@ export type ShipPnl = {
   gstInFod: number;
   /** charged − cost − GST payable. */
   profit: number; messages: number; aiCredits: number; aiSeconds: number;
+  /** A courier revision of the weight charge not yet debited from the client (incl. GST): waits for the owner's approval. */
+  pendingRecovery: number;
 };
 
-const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "gstInFod", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds"] as const;
+const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "gstInFod", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds", "pendingRecovery"] as const;
 type ShipSums = Record<(typeof SHIP_SUMS)[number], number>;
 
 export type PnlRow = ShipSums & {
@@ -107,9 +110,14 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       select shipment_id,
         sum(case when status <> 'waived' and (charged_at is not null or status = 'charged') then charge_paise else 0 end) as charged,
         -- what the courier charges Vishwaship for the extra weight: as the courier stated it, else re-rated at the booking rate.
+        -- The courier's LATEST figure counts (owner 2026-12-05): a later revision still waiting for the owner's approval
+        -- (pendingRevision) or one the client already covers (courierCost) is a cost now, even before the client pays it.
         -- Not a Vishwaship cost when waived (the courier accepted the dispute) or on FoD (the receiver pays the courier at delivery).
         sum(case when status = 'waived' or calc->>'fod' = 'true' then 0
-          else coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) end) as extra,
+          else greatest(coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0),
+            coalesce((calc->'pendingRevision'->>'extraCostPreTax')::numeric, 0), coalesce((calc->'courierCost'->>'extraCostPreTax')::numeric, 0)) end) as extra,
+        -- courier revisions not yet debited from the client (incl. GST): waiting for the owner's approval
+        sum(case when status = 'waived' or calc->>'fod' = 'true' then 0 else coalesce((calc->'pendingRevision'->>'deltaPaise')::numeric, 0) end) as pending,
         -- FoD: not our cost, but the courier's GST on it is claimed as input credit (owner 2026-12-02)
         sum(case when status <> 'waived' and calc->>'fod' = 'true' then coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) else 0 end) as fod_extra
       from weight_disputes where shipment_id in (select id from s) group by shipment_id),
@@ -127,7 +135,7 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       where shipment_id in (select id from s) and request_payload->'aiCall'->>'state' = 'completed' and coalesce((request_payload->'aiCall'->>'credits')::numeric, 0) > 0
       group by shipment_id)
     select s.*, bl.fwd, bl.wt, bl.rto, bl.fwd_gst, bl.wt_gst, bl.rto_gst, coalesce(bl.fwd_lines, 0) as fwd_lines, coalesce(bl.wt_lines, 0) as wt_lines,
-      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(wd.fod_extra, 0) as wd_fod_extra, coalesce(rc.charged, 0) as rto_charged,
+      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(wd.pending, 0) as wd_pending, coalesce(wd.fod_extra, 0) as wd_fod_extra, coalesce(rc.charged, 0) as rto_charged,
       coalesce(wa.credits, 0) as wa_credits, coalesce(wa.msgs, 0) as wa_msgs, coalesce(ai.credits, 0) as ai_credits, coalesce(aisec.secs, 0) as ai_secs
     from s left join bl on bl.shipment_id = s.id left join wd on wd.shipment_id = s.id left join rc on rc.shipment_id = s.id
       left join wa on wa.shipment_id = s.id left join ai on ai.shipment_id = s.id left join aisec on aisec.shipment_id = s.id
@@ -162,6 +170,7 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
       chFreight, chWeight, chRto, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coMessages, coAiCalls, cost,
       gst, gstIn, gstInFod, gstNet: gst - gstIn, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
+      pendingRecovery: n(x.wd_pending),
     };
   });
   return { rows, gstBps, costs };

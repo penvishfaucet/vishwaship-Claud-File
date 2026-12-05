@@ -4,10 +4,11 @@ import { useState } from "react";
 import { formatINR } from "@/lib/money";
 
 type Row = { line: number; ref: string; status: string; message?: string; note?: string; receiverExtraPaise?: number; orgName?: string; carrierName?: string; bookedGrams?: number; carrierGrams?: number; courierExtraPaise?: number | null; chargePaise?: number };
-type Res = { rows: Row[]; created: number; totalChargePaise: number };
+type Res = { rows: Row[]; created: number; revised?: number; pending?: number; totalChargePaise: number };
 
 const kg = (g?: number) => (g ? `${(g / 1000).toFixed(2)} kg` : "—");
-const LABEL: Record<string, string> = { ok: "Will raise", not_found: "AWB not found", no_extra: "No extra weight", exists: "Already raised", no_quote: "No booking quote", invalid: "Invalid row" };
+const LABEL: Record<string, string> = { ok: "Will raise", not_found: "AWB not found", no_extra: "No extra weight", exists: "Already raised", no_quote: "No booking quote", invalid: "Invalid row",
+  revised: "Courier revised again — difference debited", revision_pending: "Courier revised again — waits for approval" };
 
 /** Admin: upload the courier's weight report (CSV), check the preview, then raise discrepancies for the clients. */
 export function WeightImport() {
@@ -20,14 +21,15 @@ export function WeightImport() {
   const router = useRouter();
 
   async function send(commit: boolean) {
-    if (commit && !confirm(`Raise ${res?.rows.filter((r) => r.status === "ok").length ?? 0} weight discrepancies? Clients get ${7} days to dispute; undisputed ones are then debited from their wallet.`)) return;
+    const rev = res?.rows.filter((r) => r.status === "revised").length ?? 0;
+    if (commit && !confirm(`Raise ${res?.rows.filter((r) => r.status === "ok").length ?? 0} weight discrepancies${rev ? ` and debit ${rev} courier revision(s)` : ""}? Clients get ${7} days to dispute; undisputed ones are then debited from their wallet.`)) return;
     setBusy(true); setMsg("");
     const r = await fetch("/api/admin/disputes/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ csv, commit }) });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg(j.error?.message ?? "Failed"); return; }
     setRes(j); setDone(commit);
-    if (commit) { setMsg(`${j.created} discrepancies raised · ${formatINR(j.totalChargePaise)}`); router.refresh(); }
+    if (commit) { setMsg(`${j.created} discrepancies raised${j.revised ? ` · ${j.revised} courier revision(s) debited` : ""}${j.pending ? ` · ${j.pending} revision(s) waiting for approval` : ""} · ${formatINR(j.totalChargePaise)}`); router.refresh(); }
   }
 
   const ok = res?.rows.filter((r) => r.status === "ok") ?? [];
