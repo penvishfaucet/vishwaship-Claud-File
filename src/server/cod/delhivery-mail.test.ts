@@ -111,10 +111,14 @@ describe("Delhivery COD mails: listed only, file uploaded by staff", () => {
     expect(got).toEqual({ "323500001": ["matched", 50_000, "s_csv1"], "323500002": ["matched", 30_000, "s_csv2"], "323500003": ["matched", 40_000, "s_csv3"] });
     expect((await dm.delhiveryCodMails()).pending).toEqual([]);
 
-    // the same AWBs in a later file are skipped, nothing is recorded again
-    const again = await rc.importNewCodReceipts(rows, { source: "courier_file", fileName: "again.csv", actorUserId: "u", commit: true });
-    expect(again).toMatchObject({ matched: 0, totalPaise: 0, skipped: 4, importId: null });
+    // the same AWBs in a later file are skipped, nothing is recorded again — but the file itself is listed as uploaded,
+    // with its courier and the whole file's total (owner 2026-12-05)
+    const again = await rc.importNewCodReceipts(rows, { source: "courier_file", fileName: "again.csv", actorUserId: "u", commit: true, courier: "delhivery", ...rc.fileTotals(rows) });
+    expect(again).toMatchObject({ matched: 0, totalPaise: 0, skipped: 4 });
     expect(again.rows.filter((x) => x.message === "Already recorded — skipped")).toHaveLength(3);
+    const [imp] = await db.select().from(schema.codReceiptImports).where(eq(schema.codReceiptImports.id, again.importId!));
+    expect(imp).toMatchObject({ courier: "delhivery", rows: 0, totalPaise: 0, fileRows: rows.length, fileTotalPaise: rc.fileTotals(rows).fileTotalPaise });
+    expect(imp.fileTotalPaise).toBeGreaterThan(120_000); // includes the row that is not ours
   }, 60_000);
 
   it("a remittance whose file name carries its number counts as uploaded (older automatic reads too)", async () => {

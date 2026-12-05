@@ -142,7 +142,8 @@ export async function POST(req: Request) {
     }
     case "cod_shipmozo_sync": {
       const { syncShipmozoCod } = await import("@/server/cod/shipmozo-cod");
-      const r = await syncShipmozoCod({ commit: b.commit !== false });
+      // read only (owner 2026-12-05): COD received is recorded only from a file staff upload, never from this sync
+      const r = await syncShipmozoCod({ commit: false });
       if (!r.ok) return apiError(502, "provider_error", r.message);
       return done(r.message, { matched: r.matched ?? 0, flagged: r.flagged ?? 0, reports: r.reportsRead ?? 0 });
     }

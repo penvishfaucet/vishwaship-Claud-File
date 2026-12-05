@@ -177,7 +177,16 @@ export type ImportedRow = CodRow & { status: ReceiptStatus | "invalid"; expected
  * amount staff accepted stays accepted while the courier's amount is unchanged. AWBs already paid to the client are
  * recorded but never paid twice (payouts take each shipment once).
  */
-export async function importCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean }) {
+/** What staff tell us about an uploaded file: which courier sent it, and the whole file (every row, ours or not). */
+export type UploadInfo = { courier?: CodCourier | null; fileRows?: number | null; fileTotalPaise?: number | null };
+export const COD_COURIERS = ["delhivery", "shipmozo", "velocity", "other"] as const;
+export type CodCourier = (typeof COD_COURIERS)[number];
+export const COURIER_LABEL: Record<CodCourier, string> = { delhivery: "Delhivery", shipmozo: "Shipmozo", velocity: "Velocity", other: "Other" };
+
+/** Every COD amount in the file, ours or not (rows whose amount is not a number are left out). */
+export const fileTotals = (rows: CodRow[]) => ({ fileRows: rows.length, fileTotalPaise: rows.reduce((t, r) => t + (Number.isFinite(r.amountPaise) && r.amountPaise > 0 ? r.amountPaise : 0), 0) });
+
+export async function importCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean } & UploadInfo) {
   const db = await getDb();
   const S = schema.shipments, O = schema.orders;
   const rows = await toShipmentAwbs(input);
@@ -218,7 +227,8 @@ export async function importCodReceipts(input: CodRow[], opts: { source: "delhiv
   if (!opts.commit || !valid.length) return summary;
   const importId = newId("cri");
   await db.transaction(async (tx) => {
-    await tx.insert(schema.codReceiptImports).values({ id: importId, source: opts.source, fileName: opts.fileName ?? null, rows: valid.length, matched: summary.matched, flagged: summary.flagged, totalPaise: summary.totalPaise, createdBy: opts.actorUserId });
+    await tx.insert(schema.codReceiptImports).values({ id: importId, source: opts.source, fileName: opts.fileName ?? null, rows: valid.length, matched: summary.matched, flagged: summary.flagged, totalPaise: summary.totalPaise, createdBy: opts.actorUserId,
+      courier: opts.courier ?? null, fileRows: opts.fileRows ?? null, fileTotalPaise: opts.fileTotalPaise ?? null });
     for (const r of valid) {
       if (r.kept) { await tx.update(schema.codReceipts).set({ utr: r.utr, remittedOn: r.remittedOn, importId, updatedAt: new Date() }).where(eq(schema.codReceipts.awb, r.awb)); continue; }
       const f = byAwb.get(r.awb);
@@ -288,7 +298,7 @@ export async function markReceiptOutside(id: string, note: string, actorUserId: 
  * never recorded again (a later report that lists it once more changes nothing). The other rows come back marked
  * "invalid" with the reason, so the preview still shows every row of the file.
  */
-export async function importNewCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean }) {
+export async function importNewCodReceipts(input: CodRow[], opts: { source: "delhivery_mail" | "courier_file"; fileName?: string | null; actorUserId: string | null; commit: boolean } & UploadInfo) {
   const look = await importCodReceipts(input, { ...opts, commit: false });
   const db = await getDb();
   const cand = look.rows.filter((r) => r.status !== "invalid" && r.status !== "unknown_awb");
@@ -298,5 +308,11 @@ export async function importNewCodReceipts(input: CodRow[], opts: { source: "del
     : { ...r, status: "invalid", message: r.status === "unknown_awb" ? "Not in the portal — not recorded" : "Already recorded — skipped" });
   const r = fresh.length ? await importCodReceipts(fresh.map(({ line, awb, amountPaise, utr, remittedOn }) => ({ line, awb, amountPaise, utr, remittedOn })), opts)
     : { rows: [] as ImportedRow[], matched: 0, flagged: 0, totalPaise: 0, importId: null as string | null };
+  // a file with nothing new is still listed as uploaded (with its total), so staff see every file they sent
+  if (opts.commit && !r.importId) {
+    r.importId = newId("cri");
+    await db.insert(schema.codReceiptImports).values({ id: r.importId, source: opts.source, fileName: opts.fileName ?? null, rows: 0, matched: 0, flagged: 0, totalPaise: 0, createdBy: opts.actorUserId,
+      courier: opts.courier ?? null, fileRows: opts.fileRows ?? null, fileTotalPaise: opts.fileTotalPaise ?? null });
+  }
   return { ...r, rows: [...r.rows, ...skipped].sort((a, b) => a.line - b.line), skipped: skipped.length };
 }

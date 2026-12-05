@@ -1001,6 +1001,9 @@ export const codReceiptImports = pgTable("cod_receipt_imports", {
   id: id(),
   source: text("source").notNull(), // delhivery_mail | courier_file
   fileName: text("file_name"),
+  courier: text("courier"), // delhivery | shipmozo | velocity | other — chosen by staff on upload
+  fileRows: integer("file_rows"), // AWB rows in the whole file
+  fileTotalPaise: paise("file_total_paise"), // sum of every COD amount in the file (ours or not)
   rows: integer("rows").notNull().default(0),
   matched: integer("matched").notNull().default(0),
   flagged: integer("flagged").notNull().default(0),

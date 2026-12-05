@@ -1194,5 +1194,18 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798080000000,
   "hash": "5ae57fc9b530ff946066e62cb82e1ae9528639e68d811b6d6eb9772712a542bb"
+ },
+ {
+  "tag": "0072_cod_upload_only",
+  "sql": [
+   "-- COD received only from files staff upload (owner 2026-12-05). Each upload keeps the courier and the whole file's total.\nALTER TABLE \"cod_receipt_imports\" ADD COLUMN IF NOT EXISTS \"courier\" text;",
+   "\nALTER TABLE \"cod_receipt_imports\" ADD COLUMN IF NOT EXISTS \"file_rows\" integer;",
+   "\nALTER TABLE \"cod_receipt_imports\" ADD COLUMN IF NOT EXISTS \"file_total_paise\" bigint;",
+   "\n-- COD recorded automatically (Shipmozo panel / Velocity API / Delhivery mail: no staff uploader) and not yet in a\n-- payout is removed: those orders go back to \"delivered, not received\" until their courier file is uploaded.\nDELETE FROM \"cod_receipts\" r\n WHERE r.\"import_id\" IN (SELECT \"id\" FROM \"cod_receipt_imports\" WHERE \"created_by\" IS NULL)\n   AND NOT EXISTS (SELECT 1 FROM \"cod_remittance_items\" i WHERE i.\"shipment_id\" = r.\"shipment_id\");",
+   "\nDELETE FROM \"cod_receipt_imports\" i\n WHERE i.\"created_by\" IS NULL AND NOT EXISTS (SELECT 1 FROM \"cod_receipts\" r WHERE r.\"import_id\" = i.\"id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798170000000,
+  "hash": "915484766ad21446f1e6ec93c6d693263c504464760cec257bfdca0b83259ba2"
  }
 ];

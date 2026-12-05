@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
 import { markRemitsUploaded, remitRefsOfFile } from "@/server/cod/delhivery-mail";
-import { codRowsFromGrid, codRowsFromMail, importNewCodReceipts } from "@/server/cod/receipts";
+import { COD_COURIERS, codRowsFromGrid, codRowsFromMail, fileTotals, importNewCodReceipts, type CodCourier } from "@/server/cod/receipts";
 import { apiError } from "@/server/http";
 import { parseCsv, parseXlsx } from "@/server/orders/bulk";
 
@@ -19,6 +19,10 @@ export async function POST(req: Request) {
   let form: FormData;
   try { form = await req.formData(); } catch { return apiError(400, "validation_error", "Send the file as a form upload"); }
   const commit = form.get("commit") === "true";
+  // which courier sent the file (owner 2026-12-05: Delhivery, Shipmozo, Velocity …) — kept with the upload
+  const courierRaw = String(form.get("courier") ?? "").trim().toLowerCase();
+  if (!(COD_COURIERS as readonly string[]).includes(courierRaw)) return apiError(422, "validation_error", "Choose the courier the file is from");
+  const courier = courierRaw as CodCourier;
   const file = form.get("file");
   const pasted = String(form.get("text") ?? "").trim();
   let rows; let refs: string[] = []; let fileName: string | null = null; let source: "courier_file" | "delhivery_mail" = "courier_file";
@@ -42,8 +46,9 @@ export async function POST(req: Request) {
   if (!rows.length) return apiError(400, "validation_error", "The file has no AWB rows");
   // the remittance numbers go into the import's file name, so its Delhivery mail leaves the pending list
   const tagged = fileName && refs.length && !refs.every((x) => fileName!.toUpperCase().includes(x)) ? `${fileName.slice(0, 120)} [${refs.join(" ")}]`.slice(0, 250) : fileName;
-  const r = await importNewCodReceipts(rows, { source, fileName: tagged, actorUserId: s.userId, commit });
+  const totals = fileTotals(rows);
+  const r = await importNewCodReceipts(rows, { source, fileName: tagged, actorUserId: s.userId, commit, courier, ...totals });
   if (commit) await markRemitsUploaded(refs);
-  if (commit) await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_receipts_import", targetType: "cod_receipt_import", targetId: r.importId ?? undefined, details: { fileName, refs, rows: rows.length, skipped: r.skipped, matched: r.matched, flagged: r.flagged, totalPaise: r.totalPaise } });
-  return NextResponse.json(r);
+  if (commit) await audit({ actorUserId: s.userId, actorKind: "staff", action: "admin.cod_receipts_import", targetType: "cod_receipt_import", targetId: r.importId ?? undefined, details: { fileName, courier, fileRows: totals.fileRows, fileTotalPaise: totals.fileTotalPaise, refs, rows: rows.length, skipped: r.skipped, matched: r.matched, flagged: r.flagged, totalPaise: r.totalPaise } });
+  return NextResponse.json({ ...r, courier, ...totals });
 }

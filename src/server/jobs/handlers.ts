@@ -296,23 +296,16 @@ export async function scheduleSweeps() {
   // delivery history for the risk ratio: our Shiprocket accounts' orders (incl. panel bookings), once a day
   try { await enqueue("risk.partner_history_sync", {}, { dedupeKey: `risk.partner_history_sync:${Math.floor((minute + 200) / 1440)}` }); }
   catch (e) { console.error("[partner history]", (e as Error).message); }
-  // Shipmozo COD paid to Vishwaship, from the Shipmozo panel (remittances → orders report → AWB), every 2 hours
-  try { await enqueue("cod.shipmozo_sync", {}, { dedupeKey: `cod.shipmozo_sync:${Math.floor((minute + 30) / 120)}` }); }
-  catch (e) { console.error("[shipmozo cod]", (e as Error).message); }
-  // Velocity COD paid to Vishwaship, from Velocity's COD remittance API, every 2 hours (only when a Velocity key is saved)
-  try { await enqueue("cod.velocity_sync", {}, { dedupeKey: `cod.velocity_sync:${Math.floor((minute + 60) / 120)}` }); }
-  catch (e) { console.error("[velocity cod]", (e as Error).message); }
-  // Delhivery (B2B + B2C) COD remittance mails, read from the owner's mailbox over IMAP, every hour
+  // Courier COD received is recorded ONLY from files staff upload in Admin → COD Remittance (owner 2026-12-05: an
+  // automatic Shipmozo read once marked COD "received" that never reached the bank). The Shipmozo / Velocity COD
+  // syncs are no longer scheduled; the Delhivery mail job below only lists remittance mails as a reminder.
+  // Delhivery (B2B + B2C) COD remittance mails, read from the owner's mailbox over IMAP, every hour (list only)
   try { await enqueue("cod.delhivery_mail_sync", {}, { dedupeKey: `cod.delhivery_mail_sync:${Math.floor((minute + 15) / 60)}` }); }
   catch (e) { console.error("[delhivery cod mail]", (e as Error).message); }
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
-  // COD payouts: once a day from 10 AM IST create the payouts that are due (Wed / Sat; Early COD any day)
-  try {
-    const ist = new Date(Date.now() + 5.5 * 3600_000);
-    if (ist.getUTCHours() >= 10) await enqueue("cod.autorun", {}, { dedupeKey: `cod.autorun:${ist.toISOString().slice(0, 10)}` });
-  } catch (e) { console.error("[cod autorun]", (e as Error).message); }
+  // COD payouts are created by staff from the payout calendar on their due day (owner 2026-12-05) — no daily auto run.
   // AI support agent: partner replies every 10 minutes, follow-ups every 30 minutes (only while the agent is on)
   if (minute % 10 === 4 || minute % 30 === 17) {
     try {
@@ -396,14 +389,8 @@ registerHandler("weight.delhivery_reconcile", async (): Promise<JobResult> => {
 });
 
 /** cod.autorun — the day's due COD payouts (see cod/payouts.ts codAutoRun). */
-registerHandler("cod.autorun", async (): Promise<JobResult> => {
-  try {
-    const { codAutoRun } = await import("@/server/cod/payouts");
-    const r = await codAutoRun();
-    if (r.skipped.length) await codAlert("cod_payout", `COD payouts skipped for ${r.skipped.length} customer(s): ${r.skipped.slice(0, 3).map((x) => `${x.name} (${x.reason})`).join(", ")}`);
-    return { done: true };
-  } catch (e) { await codAlert("cod_payout", `Daily COD payout run failed: ${(e as Error).message}`); return { retryInSec: 1800, error: (e as Error).message }; }
-});
+// retired 2026-12-05 (owner): staff create payouts from the payout calendar on the due day; a job queued earlier does nothing
+registerHandler("cod.autorun", async (): Promise<JobResult> => ({ done: true }));
 
 /** report.export — build a CSV/XLSX for Tools → Report Download (same filters and tenant scope as on screen). */
 registerHandler("report.export", async (p): Promise<JobResult> => {
@@ -545,14 +532,8 @@ async function codAlert(kind: string, title: string) {
 }
 
 /** cod.velocity_sync — Velocity COD remittances from its API (cod/velocity-cod.ts). */
-registerHandler("cod.velocity_sync", async (): Promise<JobResult> => {
-  try {
-    const { syncVelocityCod } = await import("@/server/cod/velocity-cod");
-    const r = await syncVelocityCod();
-    if (!r.ok) await codAlert("cod_sync", `Velocity COD sync failed: ${r.message}`);
-    return { done: true };
-  } catch (e) { await codAlert("cod_sync", `Velocity COD sync failed: ${(e as Error).message}`); return { done: true }; }
-});
+// retired 2026-12-05 (owner): courier COD received is recorded only from files staff upload; a job queued earlier does nothing
+registerHandler("cod.velocity_sync", async (): Promise<JobResult> => ({ done: true }));
 
 /** cod.delhivery_mail_sync — Delhivery COD remittance mails read from the owner's mailbox (cod/delhivery-mail.ts). */
 registerHandler("cod.delhivery_mail_sync", async (): Promise<JobResult> => {
@@ -565,11 +546,5 @@ registerHandler("cod.delhivery_mail_sync", async (): Promise<JobResult> => {
 });
 
 /** cod.shipmozo_sync — Shipmozo COD remittances read from the Shipmozo panel (cod/shipmozo-cod.ts). */
-registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => {
-  try {
-    const { syncShipmozoCod } = await import("@/server/cod/shipmozo-cod");
-    const r = await syncShipmozoCod();
-    if (!r.ok && !/login not saved/i.test(r.message)) await codAlert("cod_sync", `Shipmozo COD sync failed: ${r.message}`);
-    return { done: true };
-  } catch (e) { await codAlert("cod_sync", `Shipmozo COD sync failed: ${(e as Error).message}`); return { done: true }; }
-});
+// retired 2026-12-05 (owner): courier COD received is recorded only from files staff upload; a job queued earlier does nothing
+registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: true }));
