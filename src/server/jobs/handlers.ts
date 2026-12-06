@@ -286,6 +286,8 @@ export async function scheduleSweeps() {
   catch (e) { console.error("[pod]", (e as Error).message); }
   // sales team commission on delivered shipments of customers a salesman converted (idempotent), every 15 minutes
   if (minute % 360 === 47) { try { await (await import("@/server/finance/meta-ads")).syncMetaAds(); } catch (e) { console.error("[meta ads spend]", (e as Error).message); } }
+  // the WhatsApp bill (cost per day + 18% GST) from Meta → Profit & Loss business expenses
+  if (minute % 360 === 53) { try { await (await import("@/server/finance/meta-whatsapp-spend")).syncWhatsappSpend(); } catch (e) { console.error("[whatsapp spend]", (e as Error).message); } }
   if (minute % 15 === 2) { try { await (await import("@/server/crm/sales")).accrueSalesCommissions(); } catch (e) { console.error("[sales commission]", (e as Error).message); } }
   // franchise commission on newly delivered shipments of franchise customers (idempotent)
   try { const { accrueCommissions } = await import("@/server/franchise/commission"); await accrueCommissions(); }

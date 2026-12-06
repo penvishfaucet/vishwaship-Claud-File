@@ -1268,5 +1268,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798380000000,
   "hash": "155ef410d38027ec03b1afd02e73595a5c3472e602c88ce256efc794018fed1f"
+ },
+ {
+  "tag": "0078_expense_gst_credit",
+  "sql": [
+   "-- Business expenses: is the GST on this row input credit (claimed against GST payable) or a cost?\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"gst_credit\" boolean NOT NULL DEFAULT false;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798466400000,
+  "hash": "8fe423f3ed11f7cc59e4d2ee94ed3af7daf805e8f3b36f14fb22662ac85eb46e"
  }
 ];
