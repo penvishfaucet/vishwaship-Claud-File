@@ -52,7 +52,7 @@ function wrap(s: string, font: PDFFont, size: number, max: number): string[] {
 /** True when a box has room for the table layout; smaller rolls use the compact label. */
 export const tableFits = (box: Box) => box.w / PT >= 70 && box.h / PT >= 95;
 
-export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null }, d: TableLabel, box: Box): string | null {
+export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: PDFImage | null }, d: TableLabel, box: Box): string | null {
   let err: string | null = null;
   const black = rgb(0, 0, 0), grey = rgb(0.35, 0.35, 0.35);
   const fixedMm = ROWS.a + ROWS.b + ROWS.c + ROWS.d + ROWS.e + ROWS.g;
@@ -97,8 +97,21 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   // ---- A: Vishwaship logo | Date / ID
   const aH = mm(ROWS.a);
   rect(x0, y - aH, half, aH); rect(x0 + half, y - aH, W - half, aH / 2); rect(x0 + half, y - aH, W - half, aH);
-  if (logos.vs) image(logos.vs, x0, y, half, aH); else cell(x0, y, half, aH, [{ t: "vishwaship.com", font: f.b, size: big, center: true }]);
-  cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
+  if (logos.seller) {
+    // the customer's own logo is the main mark; Vishwaship's logo sits small at the side of the date row
+    image(logos.seller, x0, y, half, aH);
+    cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
+    if (logos.vs) {
+      const cw = W - half, ch = aH / 2;
+      const room = cw - 2 * pad - f.r.widthOfTextAtSize(ansi(`Date: ${d.date}`), small) - pad;
+      const vh0 = ch - 2 * pad * 0.8;
+      const vw = Math.min(room, cw * 0.5, (vh0 * logos.vs.width) / logos.vs.height), vh = (vw * logos.vs.height) / logos.vs.width;
+      if (vw > 0) page.drawImage(logos.vs, { x: x0 + W - pad - vw, y: y - ch + (ch - vh) / 2, width: vw, height: vh });
+    }
+  } else {
+    if (logos.vs) image(logos.vs, x0, y, half, aH); else cell(x0, y, half, aH, [{ t: "vishwaship.com", font: f.b, size: big, center: true }]);
+    cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
+  }
   cell(x0 + half, y - aH / 2, W - half, aH / 2, [{ t: `${d.idLabel}: ${d.parentId}`, font: f.b, size: small }]);
   y -= aH;
 

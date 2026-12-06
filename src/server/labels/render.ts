@@ -106,6 +106,13 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const invoice = new Map<string, { businessName?: string; gstin?: string }>();
   for (const oid of new Set(rows.map((r) => r.org.id))) invoice.set(oid, (await orgSetting<{ businessName?: string; gstin?: string }>(oid, "invoice_settings")) ?? {});
   const inv = (oid: string) => invoice.get(oid) ?? {};
+  // the shipper's own logo (Label setting): the main mark on its labels, Vishwaship's logo small at the side
+  const sellerLogos = new Map<string, PDFImage | null>();
+  for (const oid of new Set(rows.map((r) => r.org.id))) {
+    const ls = (await orgSetting<{ showLogo?: boolean; logo?: string }>(oid, "label_settings")) ?? {};
+    sellerLogos.set(oid, ls.showLogo ? await embedLogo(doc, ls.logo || (invoice.get(oid) as { logo?: string } | undefined)?.logo) : null);
+  }
+  const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));
   const brandedOf = new Map<BrandedLabel, string>(); // label → shipment id (for errors)
   const invoices = new Map<string, InvoiceBlock>(); // shipment id → invoice (A4 · label + invoice)
 
@@ -322,7 +329,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       for (const it of keep.filter((x) => x.page === n)) {
         // light cut guide around each label on A4 sheets
         if (fmt.group === "a4") page.drawRectangle({ x: it.box.x, y: it.box.y, width: it.box.w, height: it.box.h, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5, borderDashArray: [3, 3] });
-        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null }, it.l, it.box);
+        const seller = sellerLogos.get(orgOfShipment.get(brandedOf.get(it.l)!) ?? "") ?? null;
+        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null, seller }, it.l, it.box);
       }
       const invPage = invoicePages.find((x) => x.page === n && !failed.has(x.sid));
       if (invPage) {
@@ -335,6 +343,47 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   }
   const pages = doc.getPageCount();
   return { pdf: pages ? await doc.save() : null, pages, labels: branded.length, skipped, notices: [...notices] };
+}
+
+/** A customer's logo (PNG / JPG data URL) embedded in the label PDF; null when missing or unreadable (the label still prints). */
+export async function embedLogo(doc: PDFDocument, dataUrl: string | null | undefined): Promise<PDFImage | null> {
+  const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl ?? "");
+  if (!m) return null;
+  try {
+    const bytes = Buffer.from(m[2], "base64");
+    return m[1] === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  } catch (e) {
+    console.error("label seller logo", (e as Error).message);
+    return null;
+  }
+}
+
+/**
+ * One sample label (made-up order) at the size it prints, for the Label Setting preview: shows how the customer's
+ * logo and the small Vishwaship mark sit on the label before they save. Nothing is booked or read.
+ */
+export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", logo: string | null): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle("Sample label");
+  doc.setCreator("Vishwaship");
+  const fonts = { r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold) };
+  const thermal = format === "thermal_4x6";
+  const vsLogo = await doc.embedPng(Buffer.from(thermal ? VISHWASHIP_LOGO.mono : VISHWASHIP_LOGO.color, "base64"));
+  const carrierLogo = carrierLogoFor("Delhivery");
+  const carrier = carrierLogo ? await doc.embedPng(Buffer.from(thermal ? carrierLogo.mono : carrierLogo.color, "base64")) : null;
+  const seller = await embedLogo(doc, logo);
+  const box = thermal ? { x: 0, y: 0, w: 101.6 * PT, h: 152.4 * PT } : (() => { const b = gridBoxes(2, 2, 0, 297)[0]; return { x: 0, y: 0, w: b.w, h: b.h }; })();
+  const page = doc.addPage([box.w, box.h]);
+  const sample: BrandedLabel = {
+    demo: false, carrier: "Delhivery", carrierLogo, mode: "B2C", service: "Surface", payment: "PREPAID",
+    idLabel: "AWB", parentId: "1234567890123", carton: 1, cartons: 1, cartonId: null,
+    to: { name: "Ravi Kumar", mobile: "98XXXXXX10", line1: "12 MG Road, Sector 4", city: "Mumbai", state: "Maharashtra", pincode: "400001" },
+    shipper: { company: "Your Business Name", gstin: null, pickup: { line1: "Your pickup address", city: "Haridwar", state: "Uttarakhand", pincode: "249401" } },
+    orderNumber: "SAMPLE-1001", invoiceNumber: "INV-1001", invoicePaise: 149900, products: "Sample product x2", weightKg: 0.5,
+    date: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), masterId: null,
+  };
+  drawBranded(page, fonts, { vs: vsLogo, carrier, seller }, sample, box);
+  return doc.save();
 }
 
 /**
@@ -525,7 +574,7 @@ type Box = { x: number; y: number; w: number; h: number };
  * (narrow rolls turned landscape, A4 2-up) use two columns. Returns an error instead of clipping when the mandatory
  * text or a readable barcode does not fit.
  */
-export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null }, d: BrandedLabel, box: Box): string | null {
+export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: PDFImage | null }, d: BrandedLabel, box: Box): string | null {
   if (tableFits(box)) return drawTableLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null }, box);
   const wMm = box.w / PT, hMm = box.h / PT;
   // two columns when the label is wide or short (narrow rolls turned landscape, 4 × 4 in, A4 2-up)
@@ -602,6 +651,29 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
         const hh = Math.min((small ? 4.6 : 9) * PT, col.w * 0.16);
         if (!fits(hh + 2)) return;
         y -= hh;
+        if (logos.seller) {
+          // the customer's logo is the main mark (left, large); Vishwaship small at the side, then the courier
+          const sl = logos.seller;
+          const sW = Math.min(col.w * 0.5, (hh * sl.width) / sl.height), sH = (sW * sl.height) / sl.width;
+          page.drawImage(sl, { x: col.x, y: y + (hh - sH) / 2, width: sW, height: sH });
+          const room = Math.min((col.w - sW - 6) / 2, col.w * 0.24), ch = hh * 0.55;
+          let cw = 0;
+          if (logos.carrier) {
+            cw = Math.min(room, (ch * logos.carrier.width) / logos.carrier.height); const chh = (cw * logos.carrier.height) / logos.carrier.width;
+            page.drawImage(logos.carrier, { x: col.x + col.w - cw, y: y + (hh - chh) / 2, width: cw, height: chh });
+          } else {
+            const size = Math.max(MIN_FONT, Math.min(base, ch));
+            const name = ellipsize(ansi(d.carrier), f.b, size, room);
+            cw = f.b.widthOfTextAtSize(name, size);
+            page.drawText(name, { x: col.x + col.w - cw, y: y + (hh - size) / 2, size, font: f.b, color: black });
+          }
+          if (logos.vs) {
+            const vw = Math.min(room, (hh * 0.45 * logos.vs.width) / logos.vs.height), vh = (vw * logos.vs.height) / logos.vs.width;
+            page.drawImage(logos.vs, { x: col.x + col.w - cw - 3 - vw, y: y + (hh - vh) / 2, width: vw, height: vh });
+          }
+          y -= 1.5;
+          return;
+        }
         let vsW = 0;
         if (logos.vs) { vsW = Math.min(col.w * 0.58, (hh * logos.vs.width) / logos.vs.height); const vh = (vsW * logos.vs.height) / logos.vs.width; page.drawImage(logos.vs, { x: col.x, y: y + (hh - vh) / 2, width: vsW, height: vh }); }
         else { vsW = col.w * 0.55; }
