@@ -19,9 +19,9 @@ async function saveProviderCosts(fd: FormData) {
   "use server";
   const s = await requireStaff("finance.adjust");
   const rupees = (k: string) => Number(String(fd.get(k) ?? "").trim() || 0);
-  const wa = rupees("wa"), ai = rupees("ai");
-  if (!(wa >= 0 && wa <= 100 && ai >= 0 && ai <= 1000)) redirect("/admin/pnl/?err=rates");
-  const value = { whatsappMsgPaise: Math.round(wa * 100), aiCallMinutePaise: Math.round(ai * 100) };
+  const wa = rupees("wa"), ai = rupees("ai"), rz = rupees("rz"), cf = rupees("cf");
+  if (!(wa >= 0 && wa <= 100 && ai >= 0 && ai <= 1000 && rz >= 0 && rz <= 10 && cf >= 0 && cf <= 10)) redirect("/admin/pnl/?err=rates");
+  const value = { whatsappMsgPaise: Math.round(wa * 100), aiCallMinutePaise: Math.round(ai * 100), razorpayFeeBps: Math.round(rz * 100), cashfreeFeeBps: Math.round(cf * 100) };
   const db = await getDb();
   const [cur] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, PROVIDER_COSTS_KEY));
   await db.insert(schema.pricingSettings).values({ key: PROVIDER_COSTS_KEY, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, version: (cur?.version ?? 0) + 1, updatedAt: new Date() } });
@@ -108,7 +108,7 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
       <PnlSummary r={total} scope="all customers" />
       <section className="card mt16" id="expenses" style={{ padding: 12 }}>
         <h2 className="b" style={{ fontSize: 17, margin: "0 0 4px" }}>Business expenses &amp; final profit</h2>
-        <p className="tiny muted" style={{ margin: "0 0 10px" }}>Your other costs — Meta ads, salaries, rent and anything else — taken out of the profit for their date. Meta ad spend and its GST come by themselves from your ad account; add the others here. Courier, WhatsApp, AI-calling costs and sales commission are already counted above — do not add them again.</p>
+        <p className="tiny muted" style={{ margin: "0 0 10px" }}>Your other costs — Meta ads, salaries, rent and anything else — taken out of the profit for their date. Meta ad spend and its GST come by themselves from your ad account; add the others here. Courier, WhatsApp, AI-calling costs, payment gateway charges and sales commission are already counted above — do not add them again.</p>
         <div className="row between wrap mb12" style={{ gap: 8, alignItems: "center" }}>
           <p className="small" style={{ margin: 0 }}>
             {meta.on
@@ -163,12 +163,15 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
         <h2 className="b small card-h" style={{ margin: 0 }}>All customers — per shipment (latest {ships.length}) · incl. GST</h2>
         {ships.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No booked shipments in this period.</p> : <PnlShipmentTable rows={ships} names={names} />}
       </section>
-      <p className="tiny muted mt12">Per shipment, as actually charged and paid (incl. GST): charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls; costs = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. GST payable = GST collected from customers − GST paid to couriers and providers (input credit; from courier bills where billed, else 18% of the cost). Profit = charged − costs − GST payable. Net profit adds Online Store fees and deducts manual payment discounts and credit notes. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
+      <p className="tiny muted mt12">Per shipment, as actually charged and paid (incl. GST): charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls; costs = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. GST payable = GST collected from customers − GST paid to couriers and providers (input credit; from courier bills where billed, else 18% of the cost). Profit = charged − costs − GST payable. Net profit adds Online Store fees and deducts manual payment discounts, credit notes, payment gateway charges on online recharges and sales commission. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
 
       <section className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
         <form action={saveProviderCosts}>
           <div className="field"><label htmlFor="wa">WhatsApp — per message</label><input id="wa" name="wa" className="input" inputMode="decimal" defaultValue={costs.whatsappMsgPaise / 100} disabled={!write} /></div>
           <div className="field mt8"><label htmlFor="ai">AI calling — per minute</label><input id="ai" name="ai" className="input" inputMode="decimal" defaultValue={costs.aiCallMinutePaise / 100} disabled={!write} /></div>
+          <div className="field mt8"><label htmlFor="rz">Razorpay — charge on a recharge (%)</label><input id="rz" name="rz" className="input" inputMode="decimal" defaultValue={costs.razorpayFeeBps / 100} disabled={!write} /></div>
+          <div className="field mt8"><label htmlFor="cf">Cashfree — charge on a recharge (%)</label><input id="cf" name="cf" className="input" inputMode="decimal" defaultValue={costs.cashfreeFeeBps / 100} disabled={!write} /></div>
+          <p className="tiny muted mt8">The gateway charge + 18% GST on it is taken out of net profit for every online wallet recharge. Set the % from your Razorpay / Cashfree plan.</p>
           {!costs.whatsappMsgPaise && !costs.aiCallMinutePaise && <p className="tiny t-debit mt8">Rates are ₹0 — WhatsApp and AI-calling expenses are not counted until you set them.</p>}
           {write && <button className="btn btn-sm mt8">Save rates</button>}
         </form>

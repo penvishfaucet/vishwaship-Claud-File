@@ -64,6 +64,7 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
             {r.storeIncome ? <tr><td className="small">+ Online Store plan &amp; order fees (excl. their GST)</td><td className="num">{formatINR(r.storeIncome - r.storeGst)}</td></tr> : null}
             {r.manualDiscounts ? <tr><td className="small">− Manual payment discounts</td><td className="num">−{formatINR(r.manualDiscounts)}</td></tr> : null}
             {r.creditNotes ? <tr><td className="small">− Credit notes</td><td className="num">−{formatINR(r.creditNotes)}</td></tr> : null}
+            {r.gatewayFees ? <tr><td className="small">− Payment gateway charges<div className="tiny muted">Razorpay / Cashfree charge on online wallet recharges, incl. GST</div></td><td className="num">−{formatINR(r.gatewayFees)}</td></tr> : null}
             {r.salesCommission ? <tr><td className="small">− Sales team commission</td><td className="num">−{formatINR(r.salesCommission)}</td></tr> : null}
             <tr><th>Net profit</th><th className={`num ${tone(r.netProfit)}`}>{signed(r.netProfit)}</th></tr>
             {r.uncollected ? <>

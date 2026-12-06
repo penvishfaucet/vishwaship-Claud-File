@@ -64,6 +64,14 @@ beforeAll(async () => {
   await led("wg", "recharge_credit", 100_000);
   await db.insert(schema.recharges).values({ id: "rc1", orgId: "good", amountPaise: 50_000, method: "manual", status: "credited", discountBps: 50, discountPaise: 250, payablePaise: 49_750 });
   await led("wg", "recharge_credit", 50_000, { refType: "recharge", refId: "rc1" });
+  // paid online: Razorpay ₹1,000 and Cashfree ₹500 — the gateway keeps 2% + 18% GST (₹23.60 + ₹11.80); an unpaid one costs nothing
+  await db.insert(schema.recharges).values([
+    { id: "rc2", orgId: "good", amountPaise: 100_000, method: "razorpay", status: "credited", paidPaise: 100_000 },
+    { id: "rc3", orgId: "good", amountPaise: 50_000, method: "cashfree", status: "credited" },
+    { id: "rc4", orgId: "good", amountPaise: 90_000, method: "razorpay", status: "failed" },
+  ]);
+  await led("wg", "recharge_credit", 100_000, { refType: "recharge", refId: "rc2" });
+  await led("wg", "recharge_credit", 50_000, { refType: "recharge", refId: "rc3" });
   await led("wg", "adjustment_credit", 70_000, { refType: "staff", refId: "staff1" });
   await led("wg", "adjustment_credit", 1_000, { refType: "billing_document", refId: "CN1" });
   await led("wg", "store_plan", -11_800, { refType: "store_subscription", refId: "sub1" });
@@ -104,7 +112,8 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
     expect(g.cost).toBe(11_021 + 11_210);
     expect(g.profit).toBe(5_648);
     expect([g.storeIncome, g.storeGst, g.manualDiscounts, g.creditNotes]).toEqual([11_800, 1_800, 250, 1_000]);
-    expect(g.netProfit).toBe(5_648 + 10_000 - 250 - 1_000);
+    expect(g.gatewayFees).toBe(2_360 + 1_180);
+    expect(g.netProfit).toBe(5_648 + 10_000 - 250 - 1_000 - 3_540);
     expect(g.gstTotal).toBe(2_247 + 2_160 + 1_800);
     expect(g.gstInTotal).toBe(1_681 + 1_710);
     expect(g.gstPayable).toBe(6_207 - 3_391);
