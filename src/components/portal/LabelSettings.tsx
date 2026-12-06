@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { LABEL_FORMATS } from "@/lib/org-settings";
 import { PRINT_HINT } from "@/lib/order-view";
 
@@ -34,33 +34,29 @@ export function LabelSettings({ initial, invoiceLogo }: { initial: V; invoiceLog
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [err, setErr] = useState("");
   const [logoErr, setLogoErr] = useState("");
-  const [preview, setPreview] = useState<{ url: string; loading: boolean; error: string }>({ url: "", loading: false, error: "" });
-  const lastUrl = useRef("");
+  const [preview, setPreview] = useState<{ busy: boolean; error: string }>({ busy: false, error: "" });
   const f = LABEL_FORMATS.find((x) => x.key === v.format) ?? LABEL_FORMATS[0];
   const set = <K extends keyof V>(k: K, x: V[K]) => { setV((o) => ({ ...o, [k]: x })); setState("idle"); };
   // the invoice logo can be reused when it is PNG / JPG (the label PDF cannot take WebP)
   const reusable = !!invoiceLogo && /^data:image\/(png|jpeg);base64,/.test(invoiceLogo) && invoiceLogo !== v.logo;
   const shownLogo = v.showLogo ? v.logo : "";
-  const previewFormat = v.format === "a4_4up" ? "a4_4up" : "thermal_4x6";
 
-  useEffect(() => {
-    const ctl = new AbortController();
-    const t = setTimeout(async () => {
-      setPreview((p) => ({ ...p, loading: true, error: "" }));
-      try {
-        const r = await fetch("/api/portal/labels/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format: previewFormat, logo: shownLogo }), signal: ctl.signal });
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message ?? "Preview not available");
-        const url = URL.createObjectURL(await r.blob());
-        if (lastUrl.current) URL.revokeObjectURL(lastUrl.current);
-        lastUrl.current = url;
-        setPreview({ url, loading: false, error: "" });
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") setPreview((p) => ({ ...p, loading: false, error: (e as Error).message }));
-      }
-    }, 350);
-    return () => { clearTimeout(t); ctl.abort(); };
-  }, [shownLogo, previewFormat]);
-  useEffect(() => () => { if (lastUrl.current) URL.revokeObjectURL(lastUrl.current); }, []);
+  /** Opens the sample label PDF in a new tab (as Download Label does): the tab opens on the click so it is not blocked. */
+  async function openPreview(format: "a4_4up" | "thermal_4x6") {
+    setPreview({ busy: true, error: "" });
+    const win = window.open("about:blank", "_blank");
+    try {
+      const r = await fetch("/api/portal/labels/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format, logo: shownLogo }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message ?? "Preview not available");
+      const url = URL.createObjectURL(await r.blob());
+      if (win) win.location.href = url; else window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 120_000);
+      setPreview({ busy: false, error: "" });
+    } catch (e) {
+      win?.close();
+      setPreview({ busy: false, error: (e as Error).message });
+    }
+  }
 
   async function onLogo(file?: File) {
     setLogoErr("");
@@ -122,13 +118,32 @@ export function LabelSettings({ initial, invoiceLogo }: { initial: V; invoiceLog
       </div>
 
       <section className="card" style={{ padding: 14 }} aria-label="Label preview">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <b className="small">Preview ({previewFormat === "a4_4up" ? "one A4 label" : "thermal 4 × 6 in"}, sample order)</b>
-          {preview.loading && <span className="tiny muted">Updating…</span>}
+        <b className="small">Top of your label</b>
+        {/* the label's first row, as it prints: your logo large on the left, Vishwaship small beside the date */}
+        <div className="mt8" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
+          <div style={{ borderRight: "1.5px solid #111", height: 72, display: "grid", placeItems: "center", padding: 6 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+              /* eslint-disable-next-line @next/next/no-img-element */
+              : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ maxWidth: "90%", maxHeight: "70%", objectFit: "contain" }} />}
+          </div>
+          <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
+            <div style={{ borderBottom: "1.5px solid #111", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", fontSize: 11 }}>
+              <span>Date: {new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {shownLogo && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 14, width: "auto" }} />}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", padding: "0 6px", fontSize: 11, fontWeight: 700 }}>AWB: 1234567890123</div>
+          </div>
         </div>
-        {preview.error ? <p className="small t-debit mt8" role="alert">{preview.error}</p>
-          : preview.url ? <iframe title="Sample label preview" src={`${preview.url}#toolbar=0&navpanes=0&view=FitH`} style={{ width: "100%", height: 560, border: "1px solid var(--line)", borderRadius: 8, marginTop: 8, background: "#fff" }} />
-          : <p className="tiny muted mt8">Loading preview…</p>}
+        <p className="tiny muted mt8">{shownLogo ? "Your logo is the main mark; Vishwaship stays small at the side." : "Upload your logo to put it here in place of the Vishwaship logo."}</p>
+        <b className="small" style={{ display: "block", marginTop: 12 }}>See the full sample label</b>
+        <div className="row wrap mt8" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("thermal_4x6")}>Open preview · Thermal 4 × 6</button>
+          <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("a4_4up")}>Open preview · A4</button>
+        </div>
+        <p className="tiny muted mt8">Opens in a new tab with a sample order{v.logo && !v.showLogo ? " (your logo is switched off)" : ""}. Save to use it on your real labels.</p>
+        {preview.error && <p className="small t-debit mt8" role="alert">{preview.error}</p>}
         <ul className="tiny muted" style={{ margin: "10px 0 0", paddingLeft: 18, display: "grid", gap: 3 }}>
           <li>Barcodes, AWB and addresses stay exactly as the courier needs them; only the logo area changes</li>
           <li>A4 (4 labels per sheet) or thermal 4 × 6 in; one label per carton, plus the shipment document for LR (B2B)</li>
