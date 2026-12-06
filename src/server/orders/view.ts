@@ -1,4 +1,5 @@
 import "server-only";
+import type { RtoRisk } from "@/lib/rto-risk";
 import { type SQL, and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { eventIncluded } from "@/server/features";
@@ -183,6 +184,12 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
   const toggles = orgIds.length ? await db.select({ orgId: schema.notificationSettings.orgId, enabled: schema.notificationSettings.enabled }).from(schema.notificationSettings)
     .where(and(inArray(schema.notificationSettings.orgId, orgIds), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "cod_confirmation"))) : [];
 
+  // RTO risk (High / Medium / Low + reason) for forward orders that are still open
+  const DONE = ["delivered", "rto_initiated", "rto_in_transit", "rto_delivered", "cancelled", "lost"];
+  const { orderRtoRisks } = await import("@/server/risk/order-risk");
+  const risks = await orderRtoRisks(base.filter(({ o, s }) => o.direction === "forward" && o.status !== "cancelled" && !(s && DONE.includes(s.status)))
+    .map(({ o }) => { const c = (o.consignee ?? {}) as Addr; return { id: o.id, mobile: c.mobile, pincode: c.pincode, cod: o.paymentType === "cod" || o.codAmountPaise > 0 }; })).catch((e) => { console.error("[rto risk]", (e as Error).message); return new Map<string, RtoRisk>(); });
+
   const rows = base.map(({ o, s, org }) => {
     const toggle = toggles.find((t) => t.orgId === o.orgId);
     const p = pkgs.filter((x) => x.orderId === o.id);
@@ -237,6 +244,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       cod: codIn, codDecidedAt: cod?.decidedAt?.toISOString() ?? null, codResponse: cod?.buyerResponse ?? null,
       tags: tags.filter((t) => t.orderId === o.id).map((t) => ({ id: t.id, name: t.name, color: t.color })),
       weight,
+      rtoRisk: risks.get(o.id) ?? null,
     };
   });
   return { rows, total: Number(total), page: f.page, pageSize: f.pageSize };

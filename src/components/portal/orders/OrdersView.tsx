@@ -1,4 +1,5 @@
 "use client";
+import { RTO_RISK_LABEL } from "@/lib/rto-risk";
 import { paymentLabel } from "@/lib/payment";
 import { fetchLabels } from "@/components/labels/LabelDownload";
 import Link from "next/link";
@@ -665,6 +666,18 @@ function CodLine({ r, label, open }: { r: OrderRow; label: string; open: (d: Dia
   );
 }
 
+/** RTO risk of an open order: High / Medium / Low, with the reason on hover / tap and for screen readers. */
+function RtoRiskBadge({ r }: { r: OrderRow }) {
+  const k = r.rtoRisk;
+  if (!k) return null;
+  return (
+    <details className={`ov-risk ${k.level}`}>
+      <summary title={k.remark}>RTO Risk: <b>{RTO_RISK_LABEL[k.level]}</b></summary>
+      <p>{k.remark}</p>
+    </details>
+  );
+}
+
 function Addr({ a }: { a: OrderRow["consignee"] }) {
   return (
     <div className="ov-addr">
@@ -695,6 +708,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
           <span className={`ov-badge ${b.cls}`}>{b.text}</span>
           <CodBadge r={r} open={open} />
           <WeightMark r={r} />
+          <RtoRiskBadge r={r} />
           {r.tags.length > 0 && <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>{r.tags.map((t) => <span key={t.id} className="ov-badge" style={{ background: t.color, color: "#fff" }}><Tag size={10} aria-hidden /> {t.name}</span>)}</div>}
         </td>
         {admin && <td className="cust"><Link className="ov-link" href={`/admin/customers/${r.customer.id}/`}>{r.customer.name}</Link><div className="tiny muted mono">{r.customer.id}</div></td>}
@@ -736,6 +750,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
         <span className={`ov-badge ${b.cls}`}>{b.text}</span>
       </div>
       <WeightMark r={r} />
+      <RtoRiskBadge r={r} />
       <div className="ov-awb">
         {s ? <><span className="muted small">AWB</span> {s.awb ? <><b className="mono">{s.awb}</b><CopyBtn value={s.awb} label="AWB" /></> : <span className="ov-badge orange">AWB Pending</span>}</> : <span className="muted small">Not shipped yet</span>}
       </div>
@@ -804,6 +819,7 @@ function SimpleCard({ r, selected, onToggle, onCancel, onClone, busy }: { r: Ord
         <span className={`ov-badge ${b.cls}`}>{b.text}</span>
       </div>
       <WeightMark r={r} />
+      <RtoRiskBadge r={r} />
       <div className="ov-sc-mid">
         <span className={`ov-pay ${r.payment}`}>{pay}</span>
         <span className="tiny muted">{istDate(r.createdAt)}</span>
@@ -858,7 +874,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       </div>
       <div className="oc-row">
         <UserRound size={30} aria-hidden className="oc-ico" />
-        <div className="oc-who"><b>{r.consignee.name || "—"}</b><span>{r.consignee.mobile ?? ""}</span></div>
+        <div className="oc-who"><b>{r.consignee.name || "—"}</b><span>{r.consignee.mobile ?? ""}</span><RtoRiskBadge r={r} /></div>
         <span className={`oc-pay ${r.payment}`}>{paymentLabel(r.payment, r.codPaise)}</span>
         <b className="oc-amt">{inr(amount)}</b>
       </div>
