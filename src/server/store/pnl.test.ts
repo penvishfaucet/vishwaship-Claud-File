@@ -97,6 +97,26 @@ describe("store P&L", () => {
     await pnl.savePnlSettings(A, "u_pl", { gstRegistered: true, gatewayFeeBps: 0 });
   });
 
+  it("ad spend from the ad account comes in by itself: GST is input credit when registered, else part of the cost", async () => {
+    const [st] = await db.select({ id: schema.stores.id }).from(schema.stores).where(eq(schema.stores.orgId, A));
+    const before = await pnl.storePnl(A, R);
+    await db.insert(schema.storeAdStats).values([
+      { id: "sas_1", storeId: st.id, orgId: A, platform: "meta", day: R.from, campaignId: "c1", spendPaise: 30_000, source: "api" },
+      { id: "sas_2", storeId: st.id, orgId: A, platform: "meta", day: R.to, campaignId: "c1", spendPaise: 20_000, source: "api" },
+      { id: "sas_3", storeId: st.id, orgId: A, platform: "meta", day: "2020-01-01", campaignId: "c1", spendPaise: 99_000, source: "api" },
+    ]);
+    const reg = await pnl.storePnl(A, R);
+    expect(reg.ads).toEqual({ spend: 50_000, gst: 9_000, gstIsCredit: true });
+    expect(reg.overhead.find((o) => o.key === "ads_auto_meta")?.amount).toBe(50_000);
+    expect(reg.summary.net).toBe(before.summary.net - 50_000);
+    expect(reg.gst.inputRecoverable).toBe(before.gst.inputRecoverable + 9_000);
+    await pnl.savePnlSettings(A, "u_pl", { gstRegistered: false, gatewayFeeBps: 0 });
+    const un = await pnl.storePnl(A, R);
+    expect(un.overhead.find((o) => o.key === "ads_auto_meta")?.amount).toBe(59_000);
+    await pnl.savePnlSettings(A, "u_pl", { gstRegistered: true, gatewayFeeBps: 0 });
+    await db.delete(schema.storeAdStats).where(eq(schema.storeAdStats.orgId, A));
+  });
+
   it("expenses: validated, private receipts, soft delete, monthly copies made once", async () => {
     await expect(ex.addExpense(A, "u_pl", ex.ExpenseInput.parse({ spentOn: "2026-11-02", category: "ads", amountPaise: 100, gstPaise: 100 }))).rejects.toThrow(/GST must be less/);
     await expect(ex.addExpense(A, "u_pl", ex.ExpenseInput.parse({ spentOn: "2026-11-02", category: "ads", amountPaise: 100, orderNumber: "NOPE1" }))).rejects.toThrow(/No order/);

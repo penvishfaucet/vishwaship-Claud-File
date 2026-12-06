@@ -16,7 +16,7 @@ import { safeFetch } from "@/server/security/safe-fetch";
 
 export type ServiceField = { key: string; label: string; secret: boolean; required: boolean; placeholder?: string; help?: string };
 export type ServiceDef = {
-  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "crm_whatsapp" | "anthropic";
+  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "meta_ads" | "crm_whatsapp" | "anthropic";
   group: "Email" | "Sign-in" | "WhatsApp" | "AI calling" | "AI" | "Analytics" | "Marketing";
   name: string; purpose: string; fields: ServiceField[];
   /** How to get the keys — shown on the page so anyone on the team can set it up. */
@@ -40,6 +40,22 @@ export const SERVICES: ServiceDef[] = [
       "Then open Admin → Support Agent → Settings: add your mailbox and switch the agent on. It starts in “I approve every message” mode.",
     ],
     links: [{ label: "Claude Console", url: "https://platform.claude.com/settings/keys" }],
+  },
+  {
+    adapter: "meta_ads", group: "Marketing", name: "Meta Ads spend → Profit & Loss",
+    purpose: "Reads what your Facebook / Instagram ads cost each day from your Meta ad account and puts it in Admin → Profit & Loss as a business expense, with the 18% GST Meta charges on top. Checked every 6 hours; the last 7 days are re-read each time because Meta finalises a day's spend a little later.",
+    fields: [
+      { key: "adAccountId", label: "Ad account ID", secret: false, required: true, placeholder: "act_1234567890", help: "Ads Manager → the number in the account menu, or Business Settings → Accounts → Ad accounts" },
+      { key: "accessToken", label: "Access token (system user)", secret: true, required: true, placeholder: "EAA…", help: "System user token with ads_read (or ads_management). The same token as Meta Lead Ads works when the ad account is assigned to that system user." },
+      { key: "gstCredit", label: "Is your GSTIN added in the Meta ad account? (yes / no)", secret: false, required: false, placeholder: "no", help: "yes = Meta's GST is your input credit, so only the ad spend counts as a cost. no = spend + GST both count as a cost." },
+    ],
+    guide: [
+      "business.facebook.com → Settings → Users → System users → your system user → Assign assets → Ad accounts → choose the ad account → View performance.",
+      "Generate token for your app with the ads_read permission (never expiring) — or reuse the Meta Lead Ads token if it already has ads_management.",
+      "Paste the Ad account ID and the token below → Save → Test connection → Turn ON. The last 30 days of spend are read on the first check.",
+      "Meta's API gives the spend before tax. GST is worked out at 18% of the spend, which is what Meta India bills. Do not also type Meta ads in by hand in Profit & Loss — that would count it twice.",
+    ],
+    links: [{ label: "Business Settings", url: "https://business.facebook.com/settings" }, { label: "Ads Manager billing", url: "https://business.facebook.com/billing_hub/payment_activity" }],
   },
   {
     adapter: "meta_leads", group: "Marketing", name: "Meta Lead Ads → CRM Leads",
@@ -252,7 +268,7 @@ export function serviceInfo(adapter: string): Array<{ label: string; value: stri
   return [];
 }
 
-const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
+const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", meta_ads: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
 
 /** The account row for a service (created on first use; an older WATI row is reused). */
 export async function serviceRow(adapter: ServiceDef["adapter"]) {
@@ -283,7 +299,7 @@ function hostsFor(adapter: string, v: Record<string, string>): string[] {
   if (adapter === "google_oauth") return ["oauth2.googleapis.com"];
   if (adapter === "firebase_phone") return ["www.googleapis.com"];
   if (adapter === "meta_whatsapp" || adapter === "crm_whatsapp") return ["graph.facebook.com"];
-  if (adapter === "meta_leads") return ["graph.facebook.com"];
+  if (adapter === "meta_leads" || adapter === "meta_ads") return ["graph.facebook.com"];
   if (adapter === "aisensy") return ["backend.aisensy.com"];
   if (adapter === "bolna") return ["api.bolna.ai"];
   if (adapter === "anthropic") return ["api.anthropic.com"];
@@ -317,6 +333,8 @@ export async function saveService(adapter: ServiceDef["adapter"], input: Record<
   if (adapter === "firebase_phone" && !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(v.authDomain.toLowerCase())) return { ok: false, message: "The Auth domain looks like your-project.firebaseapp.com" };
   if (adapter === "wati" && !hostsFor("wati", v).length) return { ok: false, message: "The WATI API endpoint must be an https://…wati.io URL (copy it from WATI → API Docs)" };
   if ((adapter === "meta_whatsapp" || adapter === "crm_whatsapp") && !/^\d{6,}$/.test(v.phoneNumberId)) return { ok: false, message: "The Phone number ID is a number (Meta → WhatsApp → API Setup)" };
+  if (adapter === "meta_ads") { v.adAccountId = v.adAccountId.replace(/\s/g, "").replace(/^act_/i, ""); v.gstCredit = /^(y|yes|haan|ha|true|1)$/i.test(v.gstCredit ?? "") ? "yes" : "no"; }
+  if (adapter === "meta_ads" && !/^\d{6,25}$/.test(v.adAccountId)) return { ok: false, message: "The Ad account ID is a long number (Ads Manager → account menu), with or without act_" };
   if (adapter === "meta_leads") v.pageId = v.pageId.replace(/\s/g, "");
   if (adapter === "meta_leads" && !/^\d{6,20}$/.test(v.pageId)) return { ok: false, message: "The Page ID is a long number (Page → About → Page transparency)" };
   if (adapter === "meta_leads" && v.verifyToken && v.verifyToken.length < 16) return { ok: false, message: "Choose a webhook verify token of at least 16 characters" };
@@ -406,6 +424,9 @@ export async function testService(adapter: ServiceDef["adapter"], by: string): P
     } else if (adapter === "anthropic") {
       const { testClaudeKey } = await import("@/server/support-agent/ai");
       res = await testClaudeKey(v.apiKey.trim());
+    } else if (adapter === "meta_ads") {
+      const { testMetaAds } = await import("@/server/finance/meta-ads");
+      res = await testMetaAds(v);
     } else if (adapter === "meta_leads") {
       const { testMetaLeads } = await import("@/server/marketing/meta-leads");
       res = await testMetaLeads(v);

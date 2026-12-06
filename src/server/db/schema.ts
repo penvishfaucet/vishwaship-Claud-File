@@ -40,8 +40,11 @@ export const orgs = pgTable("orgs", {
   franchiseLinkSource: text("franchise_link_source"),
   /** Franchise campaign the customer signed up from (tracked link ?c=), migration 0057. */
   franchiseCampaignId: text("franchise_campaign_id"),
+  /** Salesman (staff user) who converted this customer from a CRM lead, and since when (migration 0074). */
+  salesUserId: text("sales_user_id"),
+  salesFrom: ts("sales_from"),
   createdAt: created(),
-}, (t) => [index("orgs_franchise").on(t.franchiseId)]);
+}, (t) => [index("orgs_franchise").on(t.franchiseId), index("orgs_sales_user").on(t.salesUserId)]);
 
 export const users = pgTable("users", {
   id: id(),
@@ -2366,3 +2369,69 @@ export const supportAgentMessages = pgTable("support_agent_messages", {
   index("support_agent_messages_escalation").on(t.escalationId),
   index("support_agent_messages_ticket").on(t.ticketId),
 ]);
+
+// ---------- sales team commission (Admin → CRM → Sales Team, migration 0074) ----------
+/** A salesman's own commission terms (null = the default in pricing_settings "sales_commission") and payout details. */
+export const salesReps = pgTable("sales_reps", {
+  userId: text("user_id").primaryKey(),
+  shareBps: integer("share_bps"),
+  bonusPaise: paise("bonus_paise"),
+  months: integer("months"),
+  /** Gets new leads automatically (round robin). */
+  autoAssign: boolean("auto_assign").notNull().default(true),
+  upiId: text("upi_id"),
+  accountName: text("account_name"),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+});
+
+/** One commission line: kind share (a delivered shipment of the salesman's customer) | bonus (once per customer). status: earned | void. */
+export const salesCommissions = pgTable("sales_commissions", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  orgId: text("org_id").notNull(),
+  shipmentId: text("shipment_id"),
+  kind: text("kind").notNull(),
+  /** Vishwaship's profit on the shipment the share was taken from. */
+  basisPaise: paise("basis_paise").notNull().default(0),
+  bps: integer("bps").notNull().default(0),
+  amountPaise: paise("amount_paise").notNull(),
+  status: text("status").notNull().default("earned"),
+  voidReason: text("void_reason"),
+  earnedAt: ts("earned_at").notNull().default(sql`now()`),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("sales_commissions_shipment").on(t.shipmentId).where(sql`shipment_id is not null`),
+  uniqueIndex("sales_commissions_bonus").on(t.orgId).where(sql`kind = 'bonus'`),
+  index("sales_commissions_user").on(t.userId, t.earnedAt),
+  index("sales_commissions_org").on(t.orgId, t.earnedAt),
+]);
+
+/** A salesman's withdrawal request. status: requested | paid | rejected. Paid by the owner (UPI / bank) and marked with the UTR. */
+export const salesPayouts = pgTable("sales_payouts", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  amountPaise: paise("amount_paise").notNull(),
+  status: text("status").notNull().default("requested"),
+  upiId: text("upi_id"),
+  accountName: text("account_name"),
+  utr: text("utr"),
+  note: text("note"),
+  requestedAt: ts("requested_at").notNull().default(sql`now()`),
+  decidedBy: text("decided_by"),
+  decidedAt: ts("decided_at"),
+}, (t) => [index("sales_payouts_user").on(t.userId, t.requestedAt)]);
+
+/** Business expenses outside shipments (Meta ads, salaries, rent …) — entered by the owner, deducted in Profit & Loss. */
+export const businessExpenses = pgTable("business_expenses", {
+  id: id(),
+  category: text("category").notNull(),
+  spentOn: ts("spent_on").notNull(),
+  amountPaise: paise("amount_paise").notNull(),
+  /** GST paid on top of amountPaise (Meta ads: 18%); 0 for hand-entered rows, whose amount is what was paid. */
+  gstPaise: paise("gst_paise").notNull().default(0),
+  /** manual | meta (read from the Meta ad account; replaced on every sync, never edited by hand). */
+  source: text("source").notNull().default("manual"),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: ts("created_at").notNull().default(sql`now()`),
+}, (t) => [index("business_expenses_spent").on(t.spentOn)]);

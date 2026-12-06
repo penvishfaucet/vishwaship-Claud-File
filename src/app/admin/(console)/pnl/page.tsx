@@ -10,6 +10,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { PROVIDER_COSTS_KEY, pnlByOrg, pnlShipments } from "@/server/finance/pnl";
 import { pnlPresets, pnlRange } from "@/server/finance/pnl-range";
+import { EXPENSE_CATEGORIES, ExpenseError, addExpense, deleteExpense, expensesIn, metaAdsStatus } from "@/server/finance/expenses";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +30,57 @@ async function saveProviderCosts(fd: FormData) {
   redirect("/admin/pnl/?saved=rates");
 }
 
+/** Owner types in a business expense (Meta ads, salary, rent …); it is deducted in the final profit. */
+async function saveExpense(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const back = String(fd.get("back") ?? "");
+  const qs = /^from=d{4}-d{2}-d{2}&to=d{4}-d{2}-d{2}$/.test(back) ? `&${back}` : "";
+  const picked = String(fd.get("category") ?? ""), other = String(fd.get("other") ?? "").trim();
+  try {
+    await addExpense(s.userId, { category: picked === "Other" && other ? other : picked, date: String(fd.get("date") ?? ""), amountRupees: Number(String(fd.get("amount") ?? "").trim() || 0), note: String(fd.get("note") ?? "") });
+  } catch (e) {
+    if (e instanceof ExpenseError) redirect(`/admin/pnl/?err=expense${qs}#expenses`);
+    throw e;
+  }
+  revalidatePath("/admin/pnl/");
+  redirect(`/admin/pnl/?saved=expense${qs}#expenses`);
+}
+
+/** "Fetch from Meta now": read the ad account's spend straight away instead of waiting for the 6-hourly check. */
+async function fetchMetaAds() {
+  "use server";
+  await requireStaff("finance.adjust");
+  let out = "meta_off";
+  try {
+    const { syncMetaAds } = await import("@/server/finance/meta-ads");
+    const res = await syncMetaAds();
+    if (res) out = "meta";
+  } catch { out = "meta_err"; }
+  revalidatePath("/admin/pnl/");
+  redirect(out === "meta" ? "/admin/pnl/?saved=meta#expenses" : `/admin/pnl/?err=${out}#expenses`);
+}
+
+async function removeExpense(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const back = String(fd.get("back") ?? "");
+  const qs = /^from=d{4}-d{2}-d{2}&to=d{4}-d{2}-d{2}$/.test(back) ? `&${back}` : "";
+  await deleteExpense(s.userId, String(fd.get("id") ?? ""));
+  revalidatePath("/admin/pnl/");
+  redirect(`/admin/pnl/?saved=expense_removed${qs}#expenses`);
+}
+
 /** Admin → Profit & Loss: Vishwaship's profit or loss overall and per customer. Cost access only. */
 export default async function PnlPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; q?: string; only?: string; saved?: string; err?: string }> }) {
   const sp = await searchParams;
   const st = await requireStaff("shipments.cost.read");
   const write = can(st.role, "finance.adjust");
   const r = pnlRange(sp);
-  const [{ rows, own, total, costs }, { rows: allShips }] = await Promise.all([pnlByOrg(r.range), pnlShipments(r.range, undefined, 500)]);
+  const [{ rows, own, total, costs }, { rows: allShips }, exp] = await Promise.all([pnlByOrg(r.range), pnlShipments(r.range, undefined, 500), expensesIn(r.range)]);
+  const meta = await metaAdsStatus();
+  const finalProfit = total.netProfit - exp.total;
+  const todayIst = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const names = new Map(rows.map((x) => [x.orgId, x.name]));
   const ships = allShips.filter((x) => names.has(x.orgId)).slice(0, 200); // own accounts left out, like the totals
   const q = (sp.q ?? "").trim().toLowerCase();
@@ -45,6 +90,12 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
     <>
       <div className="page-h"><div><h1>Profit &amp; Loss</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Shipment by shipment: what each customer was charged minus what it cost Vishwaship — {r.label}. Charges and costs incl. GST; GST collected, paid and payable in its own box.</p></div></div>
       {sp.saved === "rates" && <p className="note small">Provider rates saved.</p>}
+      {sp.saved === "expense" && <p className="note small">Expense added.</p>}
+      {sp.saved === "expense_removed" && <p className="note small">Expense removed.</p>}
+      {sp.err === "expense" && <p className="note small t-debit">Expense not saved — choose what it was for, a date (not in the future) and an amount above ₹0.</p>}
+      {sp.saved === "meta" && <p className="note small">Meta ad spend fetched.</p>}
+      {sp.err === "meta_off" && <p className="note small t-debit">Meta Ads spend is not connected yet — set it up in API Keys &amp; Services → Meta Ads spend and turn it ON.</p>}
+      {sp.err === "meta_err" && <p className="note small t-debit">Could not read the Meta ad account — see the message under Business expenses.</p>}
       {sp.err === "rates" && <p className="note small t-debit">Enter rates in ₹ (WhatsApp 0–100, AI calling 0–1000 per minute).</p>}
       <div className="row between wrap mb12" style={{ gap: 10 }}>
         <nav className="pills">{pnlPresets().map((p) => <Link key={p.label} className={p.qs === r.qs ? "pill on" : "pill"} href={`/admin/pnl/${p.qs ? `?${p.qs}` : ""}`}>{p.label}</Link>)}</nav>
@@ -55,6 +106,41 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
         </form>
       </div>
       <PnlSummary r={total} scope="all customers" />
+      <section className="card mt16" id="expenses" style={{ padding: 12 }}>
+        <h2 className="b" style={{ fontSize: 17, margin: "0 0 4px" }}>Business expenses &amp; final profit</h2>
+        <p className="tiny muted" style={{ margin: "0 0 10px" }}>Your other costs — Meta ads, salaries, rent and anything else — taken out of the profit for their date. Meta ad spend and its GST come by themselves from your ad account; add the others here. Courier, WhatsApp, AI-calling costs and sales commission are already counted above — do not add them again.</p>
+        <div className="row between wrap mb12" style={{ gap: 8, alignItems: "center" }}>
+          <p className="small" style={{ margin: 0 }}>
+            {meta.on
+              ? <>Meta ads: <b>fetched automatically</b> every 6 hours{meta.syncedAt ? ` · last ${meta.syncedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}` : " · first fetch pending"} · GST 18% {meta.gstCredit ? "is your input credit (not a cost)" : "counted as a cost"}.</>
+              : <>Meta ads: <b>not connected</b> — <Link className="link-navy" href="/admin/services/">API Keys &amp; Services → Meta Ads spend</Link> to fetch spend and GST automatically.</>}
+            {meta.error ? <span className="t-debit"> Last error: {meta.error}</span> : null}
+          </p>
+          {write && meta.on && <form action={fetchMetaAds}><button className="btn btn-sm btn-outline">Fetch from Meta now</button></form>}
+        </div>
+        <table className="tbl pl-tbl" aria-label="Final profit"><tbody>
+          <tr><td className="small">Net profit from customers (above)</td><td className={`num ${total.netProfit < 0 ? "pl-down" : ""}`}>{total.netProfit < 0 ? "−" : ""}{formatINR(Math.abs(total.netProfit))}</td></tr>
+          {exp.byCategory.map((c) => <tr key={c.category}><td className="small">− {c.category}{c.gstPaise ? <div className="tiny muted">ad spend before GST</div> : null}</td><td className="num">−{formatINR(c.paise)}</td></tr>)}
+          {exp.gstPaise > 0 && <tr><td className="small">− GST on Meta ads (18%)<div className="tiny muted">{exp.gstCredit ? "your GSTIN is on the Meta account — claimed as input credit, not a cost" : "paid to Meta on top of the spend"}</div></td><td className="num">{exp.gstCredit ? <span className="muted">{formatINR(exp.gstPaise)} (credit)</span> : <>−{formatINR(exp.gstPaise)}</>}</td></tr>}
+          {exp.byCategory.length === 0 && <tr><td className="small muted">− Business expenses<div className="tiny muted">none added for this period</div></td><td className="num">−{formatINR(0)}</td></tr>}
+          <tr><th>Final profit after all expenses</th><th className={`num ${finalProfit < 0 ? "pl-down" : "pl-up"}`}>{finalProfit < 0 ? "−" : ""}{formatINR(Math.abs(finalProfit))}</th></tr>
+        </tbody></table>
+        {write && (
+          <form action={saveExpense} className="row wrap mt12" style={{ gap: 8, alignItems: "end" }}>
+            <input type="hidden" name="back" value={r.qs} />
+            <div className="field"><label htmlFor="ex-cat">Spent on</label><select id="ex-cat" name="category" className="select" defaultValue={EXPENSE_CATEGORIES[0]}>{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+            <div className="field"><label htmlFor="ex-other">If “Other” — name it</label><input id="ex-other" name="other" className="input" maxLength={60} placeholder="e.g. Electricity bill" /></div>
+            <div className="field"><label htmlFor="ex-date">Date</label><input id="ex-date" name="date" type="date" className="input" defaultValue={todayIst} max={todayIst} required /></div>
+            <div className="field"><label htmlFor="ex-amt">Amount paid (₹)</label><input id="ex-amt" name="amount" className="input" inputMode="decimal" required placeholder="300" style={{ width: 120 }} /></div>
+            <div className="field"><label htmlFor="ex-note">Note (optional)</label><input id="ex-note" name="note" className="input" maxLength={200} placeholder="e.g. Dec week 1 reels" /></div>
+            <button className="btn btn-sm">Add expense</button>
+          </form>
+        )}
+        {exp.rows.length > 0 && (
+          <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th>Date</th><th>Spent on</th><th>Note</th><th className="num">Amount</th><th className="num">GST</th>{write && <th />}</tr></thead>
+            <tbody>{exp.rows.slice(0, 200).map((x) => <tr key={x.id}><td className="small">{new Date(x.spentOn.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)}</td><td className="small">{x.category}</td><td className="small muted">{x.note ?? ""}</td><td className="num">{formatINR(x.amountPaise)}</td><td className="num">{x.gstPaise ? formatINR(x.gstPaise) : "—"}</td>{write && <td>{x.source === "meta" ? <span className="tiny muted">auto</span> : <form action={removeExpense}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={r.qs} /><button className="btn btn-sm btn-outline">Remove</button></form>}</td>}</tr>)}</tbody></table></div>
+        )}
+      </section>
       <div className="row between wrap mt16 mb12" style={{ gap: 10 }}>
         <h2 className="b" style={{ fontSize: 17, margin: 0 }}>Customer-wise</h2>
         <form method="get" className="row wrap" style={{ gap: 6 }}>

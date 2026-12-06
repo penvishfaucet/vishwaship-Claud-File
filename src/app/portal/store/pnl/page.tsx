@@ -152,6 +152,11 @@ export default async function StorePnl({ searchParams }: { searchParams: SP }) {
         <div className="grid2" style={{ alignItems: "start" }}>
           <ExpenseForm categories={cats} today={today} />
           <div className="card" style={{ padding: 14 }}>
+            <p className="small" style={{ margin: "0 0 10px" }}>
+              {p.ads.spend > 0
+                ? <>Ads from your ad account in this period: <b>{rs(p.ads.spend)}</b> + 18% GST <b>{rs(p.ads.gst)}</b> ({p.ads.gstIsCredit ? "GST is your input credit, not a cost" : "GST counted as a cost"}). This comes in by itself — do not add the same ad spend below as well.</>
+                : <>Ad spend comes in by itself once your Meta ad account is connected: <a className="link-navy" href="/portal/store/connect/">Connect Meta</a>. Until then add ads below under “Ads &amp; marketing”.</>}
+            </p>
             <h3 style={{ fontSize: 14, margin: "0 0 8px" }}>Expenses in this period · {rs(expenses.reduce((t, x) => t + x.e.amountPaise, 0))}</h3>
             {expenses.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing added for these dates.</p> : (
               <ul className="dp-files">

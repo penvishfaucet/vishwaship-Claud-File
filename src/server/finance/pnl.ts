@@ -57,6 +57,8 @@ export type PnlRow = ShipSums & {
   uncollected: number;
   /** Online Store plan + order fees incl. GST, and the GST inside. */
   storeIncome: number; storeGst: number; manualDiscounts: number; creditNotes: number; netProfit: number;
+  /** Sales team commission earned on this customer in the period (a cost; inside netProfit). */
+  salesCommission: number;
   /** GST collected in all (shipments + Online Store), GST paid on costs (input credit), net GST payable. */
   gstTotal: number; gstInTotal: number; gstPayable: number;
   // information only (customer's money, not profit)
@@ -197,6 +199,7 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
     db.execute(sql`select org_id, count(*)::int as open from weight_disputes where status in ('open', 'disputed') ${org(sql`org_id`)} group by org_id`),
     db.execute(sql`select org_id, (posted_paise - reserved_paise)::bigint as bal from wallets where true ${org(sql`org_id`)}`),
   ]);
+  const C = await (await import("@/server/crm/sales")).commissionByOrg(range, orgId);
   const by = <T,>(r: unknown, f: (x: Q) => T) => new Map(rowsOf(r).map((x) => [String(x.org_id), f(x)]));
   const O = by(other, (x) => x), D = by(disputes, (x) => n(x.open)), W = by(wallets, (x) => n(x.bal));
   const S = new Map<string, ShipPnl[]>();
@@ -207,12 +210,12 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
     const sums = Object.fromEntries(SHIP_SUMS.map((k) => [k, list.reduce((t, s) => t + s[k], 0)])) as ShipSums;
     // Online Store plan + order fees, incl. GST, and the GST inside
     const storeIncome = Math.max(n(x?.store), 0), storeGst = storeIncome - pre(storeIncome);
-    const manualDiscounts = n(x?.discounts), creditNotes = n(x?.credit_notes);
+    const manualDiscounts = n(x?.discounts), creditNotes = n(x?.credit_notes), salesCommission = C.get(id) ?? 0;
     return {
       ...sums, orgId: id, name: String(o.name ?? id),
       shipments: list.length, billedShipments: list.filter((s) => s.billed).length, lossShipments: list.filter((s) => s.profit < 0).length,
       marginPct: sums.charged > 0 ? Math.round((sums.profit * 1000) / sums.charged) / 10 : null,
-      storeIncome, storeGst, manualDiscounts, creditNotes, netProfit: sums.profit + storeIncome - storeGst - manualDiscounts - creditNotes,
+      storeIncome, storeGst, manualDiscounts, creditNotes, salesCommission, netProfit: sums.profit + storeIncome - storeGst - manualDiscounts - creditNotes - salesCommission,
       gstTotal: sums.gst + storeGst, gstInTotal: sums.gstIn, gstPayable: sums.gst + storeGst - sums.gstIn,
       walletBalance: W.get(id) ?? 0, uncollected: Math.max(0, -(W.get(id) ?? 0)), openDisputes: D.get(id) ?? 0,
     };
@@ -222,7 +225,7 @@ export async function pnlByOrg(range: PnlRange, orgId?: string): Promise<{ rows:
   const ownIds = new Set(orgId ? [] : await ownAccountIds());
   const own = rows.filter((r) => ownIds.has(r.orgId));
   const counted = rows.filter((r) => !ownIds.has(r.orgId));
-  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "netProfit", "gstTotal", "gstInTotal", "gstPayable", "walletBalance", "uncollected", "openDisputes"];
+  const keys: Array<keyof PnlRow> = [...SHIP_SUMS, "shipments", "billedShipments", "lossShipments", "storeIncome", "storeGst", "manualDiscounts", "creditNotes", "salesCommission", "netProfit", "gstTotal", "gstInTotal", "gstPayable", "walletBalance", "uncollected", "openDisputes"];
   const total = { orgId: "all", name: "All customers", marginPct: null } as PnlRow;
   for (const k of keys) (total as Record<string, unknown>)[k] = counted.reduce((t, r) => t + (r[k] as number), 0);
   total.marginPct = total.charged > 0 ? Math.round((total.profit * 1000) / total.charged) / 10 : null;

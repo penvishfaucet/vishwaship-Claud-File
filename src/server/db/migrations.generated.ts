@@ -1216,5 +1216,26 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798180000000,
   "hash": "eff3cca95332bd43b2e221749e23157bb0a0ebb26237271d2df18d8d07d97775"
+ },
+ {
+  "tag": "0074_sales_commission",
+  "sql": [
+   "-- Sales team commission (owner 2026-12-06): CRM leads are given to salesmen; when a lead becomes a customer the salesman\n-- earns a share of Vishwaship's profit on that customer's delivered shipments (and an optional one-time bonus), for a\n-- set number of months. The commission is a cost in Profit & Loss. Salesmen see their own numbers and ask for payouts.\nALTER TABLE \"orgs\" ADD COLUMN IF NOT EXISTS \"sales_user_id\" text;",
+   "\nALTER TABLE \"orgs\" ADD COLUMN IF NOT EXISTS \"sales_from\" timestamp with time zone;",
+   "\nCREATE INDEX IF NOT EXISTS \"orgs_sales_user\" ON \"orgs\" USING btree (\"sales_user_id\");",
+   "\nCREATE TABLE IF NOT EXISTS \"sales_reps\" (\n\t\"user_id\" text PRIMARY KEY NOT NULL,\n\t\"share_bps\" integer,\n\t\"bonus_paise\" bigint,\n\t\"months\" integer,\n\t\"auto_assign\" boolean DEFAULT true NOT NULL,\n\t\"upi_id\" text,\n\t\"account_name\" text,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"sales_commissions\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"shipment_id\" text,\n\t\"kind\" text NOT NULL,\n\t\"basis_paise\" bigint DEFAULT 0 NOT NULL,\n\t\"bps\" integer DEFAULT 0 NOT NULL,\n\t\"amount_paise\" bigint NOT NULL,\n\t\"status\" text DEFAULT 'earned' NOT NULL,\n\t\"void_reason\" text,\n\t\"earned_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"sales_commissions_shipment\" ON \"sales_commissions\" USING btree (\"shipment_id\") WHERE \"shipment_id\" IS NOT NULL;",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"sales_commissions_bonus\" ON \"sales_commissions\" USING btree (\"org_id\") WHERE \"kind\" = 'bonus';",
+   "\nCREATE INDEX IF NOT EXISTS \"sales_commissions_user\" ON \"sales_commissions\" USING btree (\"user_id\",\"earned_at\");",
+   "\nCREATE INDEX IF NOT EXISTS \"sales_commissions_org\" ON \"sales_commissions\" USING btree (\"org_id\",\"earned_at\");",
+   "\nCREATE TABLE IF NOT EXISTS \"sales_payouts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"amount_paise\" bigint NOT NULL,\n\t\"status\" text DEFAULT 'requested' NOT NULL,\n\t\"upi_id\" text,\n\t\"account_name\" text,\n\t\"utr\" text,\n\t\"note\" text,\n\t\"requested_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"decided_by\" text,\n\t\"decided_at\" timestamp with time zone\n);",
+   "\nCREATE INDEX IF NOT EXISTS \"sales_payouts_user\" ON \"sales_payouts\" USING btree (\"user_id\",\"requested_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"business_expenses\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"category\" text NOT NULL,\n\t\"spent_on\" timestamp with time zone NOT NULL,\n\t\"amount_paise\" bigint NOT NULL,\n\t\"gst_paise\" bigint DEFAULT 0 NOT NULL,\n\t\"source\" text DEFAULT 'manual' NOT NULL,\n\t\"note\" text,\n\t\"created_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE INDEX IF NOT EXISTS \"business_expenses_spent\" ON \"business_expenses\" USING btree (\"spent_on\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798270000000,
+  "hash": "9815bf379445d0016d996fb73add198c1a6c8967744e91aa4e38d5a40307257d"
  }
 ];

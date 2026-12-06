@@ -22,7 +22,11 @@ import { EXPENSE_CATEGORIES, type ExpenseCategory } from "./expenses";
  * Vishwaship shipping invoices and on expenses marked "claimable" is input credit (not a cost). Otherwise all GST paid
  * is part of the cost and there is no output GST.
  */
-export type PnlSettings = { gstRegistered: boolean; gatewayFeeBps: number };
+/** GST the ad platforms bill in India on top of the reported spend. */
+export const AD_GST_BPS = 1800;
+const adLabel = (platform: string, credit: boolean) => `${platform === "meta" ? "Meta ads (Facebook / Instagram)" : platform === "google" ? "Google ads" : `${platform} ads`} — from your ad account${credit ? " (18% GST is input credit)" : ", incl. 18% GST"}`;
+
+export type PnlSettings ={ gstRegistered: boolean; gatewayFeeBps: number };
 const KEY = "store_pnl";
 
 export async function pnlSettings(orgId: string): Promise<PnlSettings> {
@@ -160,6 +164,19 @@ async function compute(orgId: string, r: Range) {
     overhead.set("vishwaship_plan", net);
     overheadInputGst += planGross - net;
   }
+  // ad spend read from the merchant's own ad account (Meta API) or uploaded (CSV): comes in by itself, never typed.
+  // The platforms report spend before tax; India bills 18% GST on top — input credit when GST-registered, else a cost.
+  const ads = await db.select({ platform: schema.storeAdStats.platform, spend: sql<number>`coalesce(sum(${schema.storeAdStats.spendPaise}), 0)::bigint` }).from(schema.storeAdStats)
+    .where(and(eq(schema.storeAdStats.orgId, orgId), gte(schema.storeAdStats.day, r.from), lte(schema.storeAdStats.day, r.to))).groupBy(schema.storeAdStats.platform);
+  let adSpend = 0, adGst = 0;
+  for (const a of ads) {
+    const spend = Number(a.spend) || 0;
+    if (!(spend > 0)) continue;
+    const gst = Math.round((spend * AD_GST_BPS) / 10_000);
+    adSpend += spend; adGst += gst;
+    overhead.set(`ads_auto_${a.platform}`, st.gstRegistered ? spend : spend + gst);
+    if (st.gstRegistered) overheadInputGst += gst; else nonRecoverableGst += gst;
+  }
   const sum = (k: keyof OrderPnl) => orders.reduce((t, x) => t + (x[k] as number), 0);
   const overheadTotal = [...overhead.values()].reduce((t, v) => t + v, 0);
   const revenue = sum("netSales") + sum("shippingCollected");
@@ -178,7 +195,8 @@ async function compute(orgId: string, r: Range) {
       incomplete: orders.filter((x) => x.flags.includes("cost missing")).length,
     },
     gst: { registered: st.gstRegistered, output: outputGst, inputRecoverable: inputGst, nonRecoverable: nonRecoverableGst, payable: outputGst - inputGst },
-    overhead: [...overhead.entries()].map(([k, v]) => ({ key: k, label: k === "vishwaship_plan" ? "Vishwaship Online Store plan" : EXPENSE_CATEGORIES[k as ExpenseCategory]?.label ?? k, amount: v })).sort((a, b) => b.amount - a.amount),
+    ads: { spend: adSpend, gst: adGst, gstIsCredit: st.gstRegistered },
+    overhead: [...overhead.entries()].map(([k, v]) => ({ key: k, label: k === "vishwaship_plan" ? "Vishwaship Online Store plan" : k.startsWith("ads_auto_") ? adLabel(k.slice(9), st.gstRegistered) : EXPENSE_CATEGORIES[k as ExpenseCategory]?.label ?? k, amount: v })).sort((a, b) => b.amount - a.amount),
     orders,
   };
 }

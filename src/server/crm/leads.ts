@@ -56,6 +56,10 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   }
   const db = await getDb();
   const id = newId("lead", 12);
+  // leads that come in on their own (ads, WhatsApp, website) go to the sales team in turn, when that is switched on
+  let autoTo: string | null = null;
+  if (!input.assignedTo && by == null) { try { autoTo = await (await import("./sales")).nextSalesman(); } catch { autoTo = null; } }
+  if (autoTo) input = { ...input, assignedTo: autoTo };
   await db.insert(schema.crmLeads).values({
     id, name: input.name.trim().slice(0, 120) || "Unknown", mobile, email: input.email?.trim() || null, city: input.city?.trim() || null,
     company: input.company?.trim() || null, source: input.source ?? "manual", campaign: input.campaign ?? null, adName: input.adName ?? null,
@@ -65,6 +69,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
   }).onConflictDoNothing();
   await addActivity(id, "created", null, by, { source: input.source ?? "manual" });
+  if (autoTo) await addActivity(id, "assign", "Given to the sales team automatically (in turn)", null, { to: autoTo, auto: true });
   if (input.note?.trim()) await addActivity(id, "note", input.note.trim(), by);
   return { id, existing: false };
 }

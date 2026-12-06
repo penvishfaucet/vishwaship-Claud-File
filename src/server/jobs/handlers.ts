@@ -284,6 +284,9 @@ export async function scheduleSweeps() {
   // Proof of Delivery: open rows for newly delivered shipments and queue retries that are due
   try { const { sweepPods } = await import("@/server/tracking/pod"); await sweepPods(); }
   catch (e) { console.error("[pod]", (e as Error).message); }
+  // sales team commission on delivered shipments of customers a salesman converted (idempotent), every 15 minutes
+  if (minute % 360 === 47) { try { await (await import("@/server/finance/meta-ads")).syncMetaAds(); } catch (e) { console.error("[meta ads spend]", (e as Error).message); } }
+  if (minute % 15 === 2) { try { await (await import("@/server/crm/sales")).accrueSalesCommissions(); } catch (e) { console.error("[sales commission]", (e as Error).message); } }
   // franchise commission on newly delivered shipments of franchise customers (idempotent)
   try { const { accrueCommissions } = await import("@/server/franchise/commission"); await accrueCommissions(); }
   catch (e) { console.error("[franchise]", (e as Error).message); }
