@@ -14,6 +14,9 @@ export const WA_IMAGES: Partial<Record<string, string>> = {
   delivered: "/wa/delivered.jpg",
   cancelled: "/wa/cancelled.jpg",
   review_request: "/wa/review_request.jpg",
+  store_order_accepted: "/wa/store_order_accepted.jpg",
+  store_order_dispatched: "/wa/store_order_dispatched.jpg",
+  store_order_cancelled: "/wa/store_order_cancelled.jpg",
 };
 
 /** Template names of the photo + emoji versions (Meta names cannot be reused once created, so they get _v2). */

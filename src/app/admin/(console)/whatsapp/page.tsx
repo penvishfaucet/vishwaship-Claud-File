@@ -5,6 +5,7 @@ import { metaCodTemplate, metaWhatsappNumber, retryWhatsapp, saveCodSettings, sa
 import { COD_BUTTONS, COD_TEMPLATE, numbered } from "@/lib/cod-template";
 import { NDR_BUTTONS, NDR_TEMPLATE } from "@/lib/ndr-template";
 import { JOURNEY_EVENTS, JOURNEY_LABEL, JOURNEY_TEMPLATE, OFD_TEMPLATE } from "@/lib/journey-templates";
+import { STORE_WA_EVENTS, STORE_WA_LABEL, STORE_WA_TEMPLATE, type StoreWaEvent } from "@/lib/store-wa-templates";
 import { CART_TEMPLATE } from "@/lib/cart-template";
 import { PROMO_TEMPLATE } from "@/lib/promo-template";
 import { can } from "@/server/auth/rbac";
@@ -12,6 +13,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { WA_EVENT_LABEL, codSettings, whatsappAccount, whatsappMode } from "@/server/whatsapp/service";
 
+const isStoreWa = (ev: string): ev is StoreWaEvent => (STORE_WA_EVENTS as readonly string[]).includes(ev);
 const CANCEL: Record<string, string> = { requested: "Cancellation requested", cancelled: "Cancelled", failed: "Cancellation Failed", action_required: "Action Required" };
 const fmt = (d: Date | null) => d?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }) ?? "—";
 
@@ -148,11 +150,11 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
             <p className="tiny muted" style={{ margin: "6px 0 0" }}>Re-attempt goes to the courier&apos;s NDR API where one exists (Delhivery); otherwise — and for every return — it lands in Admin → NDR / RTO → push queue for the team to pass on. Uses the store name, help number and language from the client&apos;s COD Confirmation settings.</p>
           </div>
           <div className="note small" style={{ whiteSpace: "normal" }} id="journey">
-            <b>Ready-made buyer updates</b> — one WhatsApp per shipment step and a review request after delivery (category Utility, no buttons). Clients switch each one on in Notifications → WhatsApp; each message costs 1 credit.
+            <b>Ready-made buyer updates</b> — one WhatsApp per shipment step, the Online Store order confirmed / dispatched / cancelled messages, and a review request after delivery (category Utility, no buttons). Clients switch each one on in Notifications → WhatsApp; each message costs 1 credit.
             <div className="tbl-wrap mt8"><table className="tbl"><thead><tr><th>Message</th><th>Template</th><th>Status</th>{write && <th>Actions</th>}</tr></thead>
-              <tbody>{["out_for_delivery" as const, ...JOURNEY_EVENTS, "cart_recovery" as const, "store_promo" as const].map((ev) => { const t = templates.find((x) => x.event === ev); return (
+              <tbody>{["out_for_delivery" as const, ...JOURNEY_EVENTS, ...STORE_WA_EVENTS, "cart_recovery" as const, "store_promo" as const].map((ev) => { const t = templates.find((x) => x.event === ev); return (
                 <tr key={ev}>
-                  <td className="small"><b>{ev === "out_for_delivery" ? "Out for Delivery" : ev === "cart_recovery" ? "Abandoned cart (Online Store, Marketing)" : ev === "store_promo" ? "Weekly offer (Online Store, Marketing)" : JOURNEY_LABEL[ev]}</b><details><summary className="tiny link">Text</summary><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{(ev === "out_for_delivery" ? OFD_TEMPLATE : ev === "cart_recovery" ? CART_TEMPLATE : ev === "store_promo" ? PROMO_TEMPLATE : JOURNEY_TEMPLATE[ev])[t?.language === "hi" ? "hi" : "en"]}</pre></details></td>
+                  <td className="small"><b>{ev === "out_for_delivery" ? "Out for Delivery" : ev === "cart_recovery" ? "Abandoned cart (Online Store, Marketing)" : ev === "store_promo" ? "Weekly offer (Online Store, Marketing)" : isStoreWa(ev) ? STORE_WA_LABEL[ev] : JOURNEY_LABEL[ev]}</b><details><summary className="tiny link">Text</summary><pre className="tiny mono" style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{(ev === "out_for_delivery" ? OFD_TEMPLATE : ev === "cart_recovery" ? CART_TEMPLATE : ev === "store_promo" ? PROMO_TEMPLATE : isStoreWa(ev) ? STORE_WA_TEMPLATE[ev] : JOURNEY_TEMPLATE[ev])[t?.language === "hi" ? "hi" : "en"]}</pre></details></td>
                   <td className="small mono">{t?.providerTemplateName ?? "—"}{t && <span className="tiny muted"> · {t.language}</span>}</td>
                   <td><span className={`chip ${t?.approvalState === "approved" ? "c-active" : t?.approvalState === "rejected" ? "c-failed" : t ? "c-pending" : "c-draft"}`}>{t?.approvalState ?? "not set"}</span></td>
                   {write && <td><div className="row wrap" style={{ gap: 6 }}>

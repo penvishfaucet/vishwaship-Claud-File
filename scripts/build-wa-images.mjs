@@ -34,6 +34,9 @@ const IMAGES = {
   delivered: { title: "Delivered!", sub: "Umeed hai aapko pasand aayega", icon: "check", step: 4, accent: GREEN },
   cancelled: { title: "Order cancelled", sub: "Koi sawaal ho to isi message ka jawab dein", icon: "cross", accent: RED },
   review_request: { title: "How was your order?", sub: "30 second mein rating dein — bahut madad milegi", icon: "star", stars: true },
+  store_order_accepted: { title: "Order confirmed!", sub: "Seller ne aapka order confirm kar diya hai", icon: "check", accent: GREEN, step: 0 },
+  store_order_dispatched: { title: "Dispatched!", sub: "Aapka order courier ke saath nikal gaya hai", icon: "truck", step: 1 },
+  store_order_cancelled: { title: "Order cancelled", sub: "Refund / jaankari message mein hai", icon: "cross", accent: RED },
   // Vishwaship's own customers (CRM / onboarding): KYC reminder and offers
   "crm-kyc-reminder": { title: "KYC pending", sub: "2 minute mein complete karein — best rates unlock", icon: "clock", cards: [["1", "PAN card", "Business / owner", ORANGE], ["2", "Aadhaar", "Owner ka", NAVY], ["3", "Cheque", "Cancelled cheque", GREEN]] },
   "crm-offer-rates": { title: "Special rates for you", sub: "Jitne zyada parcel, utne kam rates", icon: "box", accent: GREEN, cards: [["1", "Custom quote", "Aapke volume par", ORANGE], ["2", "COD in wallet", "Seedha aapke paas", NAVY], ["3", "Kam RTO", "WhatsApp COD confirm", GREEN]] },
