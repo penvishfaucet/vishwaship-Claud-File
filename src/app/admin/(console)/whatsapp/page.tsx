@@ -121,7 +121,7 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
             ); })()}
             {write && (
               <div className="row wrap mt8" style={{ gap: 8 }}>
-                <form action={fillDefaultCodTemplate} className="row" style={{ gap: 6 }}><input type="hidden" name="language" value="en" /><input type="hidden" name="templateName" value={templates.find((x) => x.event === "cod_confirmation")?.providerTemplateName ?? ""} /><button className="btn btn-sm btn-outline">Use English template</button></form>
+                <form action={fillDefaultCodTemplate} className="row" style={{ gap: 6 }}><input type="hidden" name="language" value="en" /><button className="btn btn-sm btn-outline">Use English template</button></form>
                 <form action={fillDefaultCodTemplate} className="row" style={{ gap: 6 }}><input type="hidden" name="language" value="hi" /><button className="btn btn-sm btn-outline">Use Hindi template</button></form>
                 {isMeta && <form action={metaCodTemplate}><input type="hidden" name="op" value="create" /><button className="btn btn-sm btn-orange">Create on Meta (send for approval)</button></form>}
                 {isMeta && <form action={metaCodTemplate}><input type="hidden" name="op" value="check" /><button className="btn btn-sm btn-navy">Check Meta approval</button></form>}

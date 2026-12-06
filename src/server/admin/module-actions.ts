@@ -131,14 +131,26 @@ export async function fillDefaultCodTemplate(fd: FormData) {
   const event = readyEvent(fd);
   const rm = await readyMade(event);
   const language = str(fd, "language") === "hi" ? "hi" : "en";
-  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || `${rm.prefix}_${language}`).slice(0, 60);
+  const { waTemplateName } = await import("@/lib/wa-images");
+  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || waTemplateName(rm.prefix, language)).slice(0, 60);
   const db = await getDb();
   const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
-  const v = { providerTemplateName: name, language, body: rm.text[language], approvalState: "draft", updatedAt: new Date() };
+  const v = { providerTemplateName: name, language, body: rm.text[language], approvalState: "draft", headerImage: null, updatedAt: new Date() };
   if (row) await db.update(schema.notificationTemplates).set(v).where(eq(schema.notificationTemplates.id, row.id));
   else await db.insert(schema.notificationTemplates).values({ id: newId("tpl"), channel: "whatsapp", event, ...v });
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "whatsapp.template_default", targetType: "template", targetId: event, details: { language, name } });
   redirect(`/admin/whatsapp/?ok=${encodeURIComponent(`Ready-made ${rm.label} template filled in (draft)`)}`);
+}
+
+/** A file from /public (template photos): from disk, else from the live site. */
+async function readPublicFile(path: string): Promise<Uint8Array | undefined> {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  try { return new Uint8Array(await readFile(join(process.cwd(), "public", path))); } catch { /* standalone build: read it over HTTP */ }
+  const base = (process.env.APP_URL ?? "https://vishwaship.com").replace(/\/$/, "");
+  const { safeFetch } = await import("@/server/security/safe-fetch");
+  const res = await safeFetch(`${base}${path}`, { timeoutMs: 20_000, allowedHosts: [new URL(base).hostname] }).catch(() => null);
+  return res?.ok ? new Uint8Array(await res.arrayBuffer()) : undefined;
 }
 
 /** Meta Cloud API: create the COD / NDR template on Meta, or read its approval status (APPROVED → mapping becomes Approved). */
@@ -158,11 +170,16 @@ export async function metaCodTemplate(fd: FormData) {
   const check = str(fd, "op") === "check";
   // make sure this WhatsApp account sends its webhooks (buyer replies, template results) to our app
   const sub = check ? { ok: true, message: "" } : await metaSubscribeApp(ctx);
-  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY" });
+  // the emoji + photo versions (owner 2026-12-06): every ready-made buyer message goes to Meta with its header photo
+  const { WA_IMAGES } = await import("@/lib/wa-images");
+  const imagePath = check ? undefined : WA_IMAGES[event];
+  const headerImage = imagePath ? await readPublicFile(imagePath) : undefined;
+  if (imagePath && !headerImage) redirect(`/admin/whatsapp/?err=${encodeURIComponent(`Could not read the ${rm.label} photo (${imagePath})`)}`);
+  const r = check ? await metaTemplateStatus(ctx, row!.providerTemplateName!) : await metaCreateTemplate(ctx, { name: row!.providerTemplateName!, language: row!.language, body: row!.body, examples: rm.sample, buttons: rm.buttons, category: "category" in rm ? rm.category : "UTILITY", headerImage: headerImage ? { bytes: headerImage, fileName: imagePath!.split("/").pop()! } : undefined });
   const st = (r as { status?: string }).status?.toUpperCase();
   const { stateFromMeta } = await import("@/server/whatsapp/template-sync");
   const approvalState = (st && stateFromMeta(st)) || (r.ok ? "submitted" : row!.approvalState);
-  await db.update(schema.notificationTemplates).set({ approvalState, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
+  await db.update(schema.notificationTemplates).set({ approvalState, ...(!check && r.ok ? { headerImage: imagePath ?? null } : {}), updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
   await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: event, details: { ok: r.ok, status: st ?? null } });
   redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(sub.ok ? r.message : `${r.message} · ${sub.message}`)}`);
 }

@@ -126,7 +126,7 @@ export async function sendTemplate(leadId: string, templateName: string, by: str
   if (!t) return { ok: false, message: "That template is not approved on WhatsApp (yet)" };
   let mediaUrl: string | undefined;
   if (t.header === "IMAGE" || t.header === "VIDEO" || t.header === "DOCUMENT") {
-    mediaUrl = mediaOverride?.trim() || (await getSetting<CrmWaMedia>(MEDIA_SETTING, {})).value[t.name]?.url;
+    mediaUrl = mediaOverride?.trim() || (await getSetting<CrmWaMedia>(MEDIA_SETTING, {})).value[t.name]?.url || (await import("./onboarding-wa")).builtinTemplatePhoto(t.name);
     if (!mediaUrl || !MEDIA_RE.test(mediaUrl)) return { ok: false, message: `Add the ${t.header === "VIDEO" ? "video" : "photo"} link for “${t.name}” in CRM Leads → WhatsApp settings` };
   }
   const values = fillVars(t, lead);

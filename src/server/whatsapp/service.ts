@@ -220,7 +220,7 @@ export async function sendEvent(a: {
   const ctx = own ? own.ctx : await providerContext(acct!);
   const adapter = own ? own.adapter : acct!.adapter;
   const r = adapter === "meta_whatsapp"
-    ? await metaSendTemplate(ctx, { toE164, templateName, language: tpl?.language ?? "en", body: tpl?.body ?? "", params })
+    ? await metaSendTemplate(ctx, { toE164, templateName, language: tpl?.language ?? "en", body: tpl?.body ?? "", params, headerImageUrl: !own && tpl?.headerImage ? `${appUrl()}${tpl.headerImage}` : undefined })
     : adapter === "aisensy"
       ? await aisensySendTemplate(ctx, { toE164, campaignName: templateName, event: a.event, body: own ? "" : tpl?.body ?? "", params })
       : await watiSendTemplate(ctx, { toE164, templateName, broadcastName: `${a.event}_${orderNumber}`.slice(0, 60), params });

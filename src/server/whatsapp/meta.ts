@@ -11,11 +11,13 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 /** Variables used in an approved template body, in order (named: {{buyer_name}}; numbered {{1}} are not supported). */
 export const templateVars = (body: string) => [...new Set([...body.matchAll(/\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi)].map((m) => m[1]))];
 
-export async function metaSendTemplate(ctx: ProviderContext, a: { toE164: string; templateName: string; language: string; body: string; params: Record<string, string> }): Promise<WatiSendResult> {
+export async function metaSendTemplate(ctx: ProviderContext, a: { toE164: string; templateName: string; language: string; body: string; params: Record<string, string>; headerImageUrl?: string }): Promise<WatiSendResult> {
   const phoneId = String(ctx.secrets.phoneNumberId ?? ""), token = String(ctx.secrets.accessToken ?? "");
   if (!phoneId || !token) return { ok: false, error: "Meta WhatsApp phone number ID / token not configured", retryable: false };
   const names = templateVars(a.body);
-  const components = names.length ? [{ type: "body", parameters: names.map((n) => ({ type: "text", parameter_name: n, text: a.params[n] ?? "" })) }] : [];
+  const components: Array<Record<string, unknown>> = names.length ? [{ type: "body", parameters: names.map((n) => ({ type: "text", parameter_name: n, text: a.params[n] ?? "" })) }] : [];
+  // templates created with a photo header need the photo again on every send
+  if (a.headerImageUrl) components.unshift({ type: "header", parameters: [{ type: "image", image: { link: a.headerImageUrl } }] });
   let r: Response;
   try {
     r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
@@ -57,13 +59,18 @@ export function parseMetaWebhook(body: Record<string, unknown>): InboundWa[] {
 }
 
 /** Submit a template to Meta for approval (WhatsApp Manager → message templates). Named variables, quick-reply buttons. */
-export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string; language: string; body: string; examples: Record<string, string>; buttons: string[]; category?: "UTILITY" | "MARKETING" }): Promise<{ ok: boolean; message: string; status?: string }> {
+export async function metaCreateTemplate(ctx: ProviderContext, a: { name: string; language: string; body: string; examples: Record<string, string>; buttons: string[]; category?: "UTILITY" | "MARKETING"; headerImage?: { bytes: Uint8Array; fileName: string } }): Promise<{ ok: boolean; message: string; status?: string }> {
   const waba = String(ctx.secrets.wabaId || (ctx.config.values as Record<string, string> | undefined)?.wabaId || ""), token = String(ctx.secrets.accessToken ?? "");
   if (!waba || !token) return { ok: false, message: "Add the WhatsApp Business Account ID in API Keys & Services → Meta WhatsApp" };
   const names = templateVars(a.body);
   const components: Array<Record<string, unknown>> = [{ type: "BODY", text: a.body, ...(names.length ? { example: { body_text_named_params: names.map((n) => ({ param_name: n, example: a.examples[n] ?? n })) } } : {}) }];
   if (a.buttons.length) components.push({ type: "BUTTONS", buttons: a.buttons.map((t) => ({ type: "QUICK_REPLY", text: t })) });
   if (metaPaused()) return { ok: false, message: PAUSED_MSG };
+  if (a.headerImage) {
+    const h = await metaUploadHandle(ctx, a.headerImage.bytes, a.headerImage.fileName);
+    if (!h.ok) return { ok: false, message: h.message };
+    components.unshift({ type: "HEADER", format: "IMAGE", example: { header_handle: [h.handle] } });
+  }
   try {
     const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(waba)}/message_templates`, {
       method: "POST", timeoutMs: 20_000, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -176,4 +183,30 @@ export async function metaRegisterNumber(ctx: ProviderContext, pin: string): Pro
     const why = j.error?.error_user_msg || j.error?.message || `HTTP ${r.status}`;
     return { ok: false, message: (pinWrong ? `Meta: two-step PIN mismatch (${why}). Reset the PIN in WhatsApp Manager → Phone numbers → ⚙ → Two-step verification, then try again.` : `Meta: ${why} (#${j.error?.code ?? r.status})`).slice(0, 300) };
   } catch (e) { return { ok: false, message: `Network error: ${(e as Error).message}` }; }
+}
+
+/**
+ * Meta wants a sample of a template's header photo when the template is created: upload it with the Resumable Upload
+ * API (POST /<app-id>/uploads, then the bytes) and pass back the handle. The app ID comes from the access token.
+ */
+export async function metaUploadHandle(ctx: ProviderContext, bytes: Uint8Array, fileName: string): Promise<{ ok: true; handle: string } | { ok: false; message: string }> {
+  const token = String(ctx.secrets.accessToken ?? "");
+  if (!token) return { ok: false, message: "Meta WhatsApp token not configured" };
+  const auth = { authorization: `Bearer ${token}` };
+  try {
+    let appId = "";
+    const a = await ctx.fetch(`${GRAPH}/app`, { headers: auth, timeoutMs: 15_000 });
+    appId = String(((await a.json().catch(() => ({}))) as { id?: string }).id ?? "");
+    if (!appId) {
+      const d = await ctx.fetch(`${GRAPH}/debug_token?input_token=${encodeURIComponent(token)}`, { headers: auth, timeoutMs: 15_000 });
+      appId = String(((await d.json().catch(() => ({}))) as { data?: { app_id?: string } }).data?.app_id ?? "");
+    }
+    if (!appId) return { ok: false, message: "Could not find the Meta app of the access token (needed to upload the photo)" };
+    const up = await ctx.fetch(`${GRAPH}/${encodeURIComponent(appId)}/uploads?file_name=${encodeURIComponent(fileName)}&file_length=${bytes.length}&file_type=image/jpeg`, { method: "POST", headers: auth, timeoutMs: 20_000 });
+    const uj = (await up.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+    if (!uj.id) return { ok: false, message: `Photo upload: ${uj.error?.message ?? `HTTP ${up.status}`}` };
+    const r = await ctx.fetch(`${GRAPH}/${uj.id}`, { method: "POST", timeoutMs: 30_000, headers: { authorization: `OAuth ${token}`, file_offset: "0", "content-type": "application/octet-stream" }, body: bytes });
+    const j = (await r.json().catch(() => ({}))) as { h?: string; error?: { message?: string } };
+    return j.h ? { ok: true, handle: j.h } : { ok: false, message: `Photo upload: ${j.error?.message ?? `HTTP ${r.status}`}` };
+  } catch (e) { return { ok: false, message: `Photo upload: ${(e as Error).message}` }; }
 }

@@ -7,7 +7,7 @@ import { marginFromForm } from "@/server/franchise-rates/links";
 import { sendRateList } from "@/server/rate-list-email";
 import { sendKycApprovedEmail } from "@/server/kyc-approval";
 import {
-  createOnboardingTemplates, ONBOARDING_SETTING, ONBOARDING_TEMPLATES, onboardingSettings, onboardingTemplateStates, type OnboardingKind,
+  createOnboardingTemplates, CRM_EXTRA_TEMPLATES, extraTemplateStates, ONBOARDING_SETTING, ONBOARDING_TEMPLATES, onboardingSettings, onboardingTemplateStates, type OnboardingKind,
 } from "@/server/crm/onboarding-wa";
 
 export const metadata = { title: "Send Rate List & Messages — Admin" };
@@ -80,8 +80,17 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
   const canSend = can(st.role, "pricing.write");
   const canWa = can(st.role, "notifications.write");
   const canKyc = can(st.role, "kyc.review");
-  const [states, sw] = await Promise.all([onboardingTemplateStates(), onboardingSettings()]);
-  const missing = states.ok && Object.values(states.states).some((v) => v === "MISSING");
+  const [states, sw, extra] = await Promise.all([onboardingTemplateStates(), onboardingSettings(), extraTemplateStates()]);
+  const missing = (states.ok && Object.values(states.states).some((v) => v === "MISSING")) || (extra.ok && Object.values(extra.states).some((v) => v === "MISSING"));
+  const preview = (t: { image: string; body: string; footer: string; button: { text: string } }) => (
+    <div style={{ maxWidth: 420, background: "#E7FFDB", borderRadius: 10, padding: 6, boxShadow: "0 1px 2px rgba(0,0,0,.15)" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={t.image} alt="" width={408} height={214} style={{ width: "100%", height: "auto", borderRadius: 8, display: "block" }} />
+      <pre className="small" style={{ whiteSpace: "pre-wrap", margin: "6px 4px 0", fontFamily: "inherit" }}>{t.body}</pre>
+      <div className="tiny muted" style={{ margin: "4px 4px 0" }}>{t.footer}</div>
+      <div className="small b" style={{ textAlign: "center", color: "#027EB5", borderTop: "1px solid rgba(0,0,0,.1)", marginTop: 6, paddingTop: 6 }}>🔗 {t.button.text}</div>
+    </div>
+  );
   return (
     <>
       <div className="page-h"><h1>Send Rate List &amp; Messages</h1></div>
@@ -152,6 +161,21 @@ export default async function CustomerMessages({ searchParams }: { searchParams:
                   </div>
                 </td>
                 <td>{states.ok && <span className={`chip ${s.cls}`}>{s.label}</span>}</td>
+              </tr>
+            );
+          })}</tbody></table></div>
+        <h3 className="b small mt16" style={{ marginBottom: 4 }}>KYC reminder &amp; offers (send from a CRM lead)</h3>
+        <p className="tiny muted" style={{ marginTop: 0, maxWidth: 780 }}>Open the customer in CRM Leads → WhatsApp and pick the message; the photo goes with it. No price or discount is promised in the text, so the team quotes rates per customer.</p>
+        {!extra.ok && <p className="small err" role="alert">{extra.message}</p>}
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Use</th><th>Message</th><th>WhatsApp status</th></tr></thead>
+          <tbody>{Object.entries(CRM_EXTRA_TEMPLATES).map(([k, t]) => {
+            const state = extra.ok ? extra.states[k] : "";
+            const s = STATE_TEXT[state] ?? { label: state || "—", cls: "c-pending" };
+            return (
+              <tr key={k}>
+                <td className="b small" style={{ width: 220 }}>{t.label}<div className="tiny muted">{t.category === "MARKETING" ? "Marketing" : "Utility"}</div></td>
+                <td>{preview(t)}</td>
+                <td>{extra.ok && <span className={`chip ${s.cls}`}>{s.label}</span>}</td>
               </tr>
             );
           })}</tbody></table></div>

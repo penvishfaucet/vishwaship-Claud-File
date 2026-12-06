@@ -33,6 +33,27 @@ describe("onboarding WhatsApp templates", async () => {
   }
 });
 
+describe("KYC reminder and offer templates", async () => {
+  const { CRM_EXTRA_TEMPLATES, ONBOARDING_TEMPLATES, onboardingComponents, builtinTemplatePhoto } = await import("./crm/onboarding-wa");
+  const { existsSync } = await import("node:fs");
+  it("photo, emojis, Meta limits, unique names, no promised price", () => {
+    const names = new Set([...Object.values(ONBOARDING_TEMPLATES), ...Object.values(CRM_EXTRA_TEMPLATES)].map((t) => t.name));
+    expect(names.size).toBe(Object.keys(ONBOARDING_TEMPLATES).length + Object.keys(CRM_EXTRA_TEMPLATES).length);
+    for (const t of Object.values(CRM_EXTRA_TEMPLATES)) {
+      expect(existsSync("public" + t.image), t.name).toBe(true);
+      expect(t.body.length).toBeLessThan(1024);
+      expect(t.footer.length).toBeLessThanOrEqual(60);
+      expect(t.button.text.length).toBeLessThanOrEqual(25);
+      expect(/\p{Extended_Pictographic}/u.test(t.body)).toBe(true);
+      expect(t.body).not.toMatch(/₹|%|\bfree\b|discount/i);
+      for (const v of t.vars) expect(t.sample[v]).toBeTruthy();
+      expect(onboardingComponents(t, "h").map((x) => x.type)).toEqual(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
+      expect(builtinTemplatePhoto(t.name)?.endsWith(t.image)).toBe(true);
+    }
+    expect(builtinTemplatePhoto("someone_elses_template")).toBeUndefined();
+  });
+});
+
 describe("rate list email", async () => {
   const { rateListEmail } = await import("./rate-list-email");
   const m = rateListEmail({ name: "Ravi <b>", business: "Ravi & Sons", calcLink: "https://vishwaship.in/rate-list/ravi-1/", pdfLink: "https://vishwaship.in/api/rate-list/pdf/?link=ravi-1", replyTo: "contact@vishwaship.in" });

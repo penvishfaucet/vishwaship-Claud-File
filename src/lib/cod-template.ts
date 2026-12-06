@@ -10,36 +10,8 @@ export type CodVar = (typeof COD_VARS)[number];
 export const COD_BUTTONS = { confirm: "Confirm Order", cancel: "Cancel Order" } as const;
 
 export const COD_TEMPLATE: Record<"en" | "hi", string> = {
-  en: [
-    "Hello {{buyer_name}},",
-    "Thank you for shopping with {{store_name}}.",
-    "",
-    "Order ID: {{order_id}}",
-    "Amount to pay on delivery (COD): {{cod_amount}}",
-    "Delivery address: {{delivery_address}}",
-    "Expected delivery: {{expected_delivery}}",
-    "",
-    "{{store_note}}",
-    "",
-    "Please confirm the order and address so we can ship it. Tap Confirm Order or Cancel Order below.",
-    "Help: {{support_phone}}",
-    "Thank you!",
-  ].join("\n"),
-  hi: [
-    "नमस्ते {{buyer_name}},",
-    "{{store_name}} से खरीदारी के लिए धन्यवाद।",
-    "",
-    "ऑर्डर ID: {{order_id}}",
-    "डिलीवरी पर देने की राशि (COD): {{cod_amount}}",
-    "डिलीवरी पता: {{delivery_address}}",
-    "संभावित डिलीवरी: {{expected_delivery}}",
-    "",
-    "{{store_note}}",
-    "",
-    "कृपया ऑर्डर और पता कन्फर्म करें ताकि हम इसे भेज सकें। नीचे Confirm Order या Cancel Order दबाएँ।",
-    "मदद: {{support_phone}}",
-    "धन्यवाद!",
-  ].join("\n"),
+  en: "👋 Hello {{buyer_name}},\nThank you for shopping with *{{store_name}}* 🛍️\n\n🧾 *Order ID:* {{order_id}}\n💰 *Pay on delivery (COD):* {{cod_amount}}\n📍 *Delivery address:* {{delivery_address}}\n🚚 *Expected delivery:* {{expected_delivery}}\n\n📝 {{store_note}}\n\n✅ Please confirm your order and address so we can ship it today.\nTap *Confirm Order* or *Cancel Order* below 👇\n\n📞 Help: {{support_phone}}\nThank you! 🙏",
+  hi: "👋 नमस्ते {{buyer_name}},\n*{{store_name}}* से खरीदारी के लिए धन्यवाद 🛍️\n\n🧾 *ऑर्डर ID:* {{order_id}}\n💰 *डिलीवरी पर भुगतान (COD):* {{cod_amount}}\n📍 *डिलीवरी पता:* {{delivery_address}}\n🚚 *संभावित डिलीवरी:* {{expected_delivery}}\n\n📝 {{store_note}}\n\n✅ कृपया ऑर्डर और पता कन्फर्म करें ताकि हम आज ही भेज सकें।\nनीचे *Confirm Order* या *Cancel Order* दबाएँ 👇\n\n📞 मदद: {{support_phone}}\nधन्यवाद! 🙏",
 };
 
 /** Same template with numbered variables ({{1}} …), for WATI / AiSensy dashboards that number them. */

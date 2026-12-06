@@ -11,26 +11,8 @@ export const NDR_VARS = ["buyer_name", "store_name", "order_id", "ndr_reason", "
 export const NDR_BUTTONS = { reattempt: "Deliver again", rto: "Return the order" } as const;
 
 export const NDR_TEMPLATE: Record<"en" | "hi", string> = {
-  en: [
-    "Hello {{buyer_name}},",
-    "Our courier could not deliver your order {{order_id}} from {{store_name}}.",
-    "Reason given by the courier: {{ndr_reason}}",
-    "",
-    "Did the delivery person call you? If you did not get a call, or you still want the order, tap Deliver again and we will ask the courier to try again.",
-    "If you do not want the order, tap Return the order.",
-    "Help: {{support_phone}}",
-    "Thank you!",
-  ].join("\n"),
-  hi: [
-    "नमस्ते {{buyer_name}},",
-    "हमारा कूरियर {{store_name}} से आपका ऑर्डर {{order_id}} डिलीवर नहीं कर पाया।",
-    "कूरियर ने कारण बताया: {{ndr_reason}}",
-    "",
-    "क्या डिलीवरी वाले ने आपको कॉल किया था? अगर कोई कॉल नहीं आई, या आपको ऑर्डर अभी भी चाहिए, तो Deliver again दबाएँ — हम कूरियर से दोबारा डिलीवरी करवाएँगे।",
-    "अगर ऑर्डर नहीं चाहिए, तो Return the order दबाएँ।",
-    "मदद: {{support_phone}}",
-    "धन्यवाद!",
-  ].join("\n"),
+  en: "👋 Hello {{buyer_name}},\n😟 Our courier could not deliver your order *{{order_id}}* from *{{store_name}}*.\n📋 *Reason given by the courier:* {{ndr_reason}}\n\n📞 Did the delivery person call you?\n🔁 If you did not get a call, or you still want the order, tap *Deliver again* and we will ask the courier to try again.\n↩️ If you do not want the order, tap *Return the order*.\n\n☎️ Help: {{support_phone}}\nThank you! 🙏",
+  hi: "👋 नमस्ते {{buyer_name}},\n😟 हमारा कूरियर *{{store_name}}* से आपका ऑर्डर *{{order_id}}* डिलीवर नहीं कर पाया।\n📋 *कूरियर ने कारण बताया:* {{ndr_reason}}\n\n📞 क्या डिलीवरी वाले ने आपको कॉल किया था?\n🔁 अगर कोई कॉल नहीं आई, या आपको ऑर्डर अभी भी चाहिए, तो *Deliver again* दबाएँ — हम कूरियर से दोबारा डिलीवरी करवाएँगे।\n↩️ अगर ऑर्डर नहीं चाहिए, तो *Return the order* दबाएँ।\n\n☎️ मदद: {{support_phone}}\nधन्यवाद! 🙏",
 };
 
 /** Sample values (Meta needs an example for each variable when the template is submitted). */

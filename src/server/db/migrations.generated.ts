@@ -1259,5 +1259,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798370000000,
   "hash": "7037e13a98790dbb966fdfd7cb4d1e2ee06835d488c69c23506c4754b1a3f79f"
+ },
+ {
+  "tag": "0077_wa_header_image",
+  "sql": [
+   "ALTER TABLE \"notification_templates\" ADD COLUMN IF NOT EXISTS \"header_image\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798380000000,
+  "hash": "155ef410d38027ec03b1afd02e73595a5c3472e602c88ce256efc794018fed1f"
  }
 ];

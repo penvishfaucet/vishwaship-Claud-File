@@ -28,3 +28,15 @@ describe("Out for Delivery template", () => {
     }
   });
 });
+
+describe("template photos", () => {
+  it("every ready-made buyer message has a photo file", async () => {
+    const { WA_IMAGES, waTemplateName } = await import("./wa-images");
+    const { existsSync } = await import("node:fs");
+    for (const e of [...JOURNEY_EVENTS, "out_for_delivery", "cod_confirmation", "ndr_confirmation"]) {
+      expect(WA_IMAGES[e], e).toBeTruthy();
+      expect(existsSync(`public${WA_IMAGES[e]}`), e).toBe(true);
+    }
+    expect(waTemplateName("vs_cod_confirm", "hi")).toBe("vs_cod_confirm_v2_hi");
+  });
+});

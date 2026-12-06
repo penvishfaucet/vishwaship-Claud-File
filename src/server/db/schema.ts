@@ -618,6 +618,7 @@ export const notificationTemplates = pgTable("notification_templates", {
   language: text("language").notNull().default("en"),
   body: text("body").notNull(),
   providerTemplateName: text("provider_template_name"),
+  headerImage: text("header_image"), // Meta templates with a photo header: public path of the photo (/wa/<event>.jpg)
   approvalState: text("approval_state").notNull().default("draft"), // draft | submitted | approved | rejected
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 });

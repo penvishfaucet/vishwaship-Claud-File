@@ -75,6 +75,112 @@ export const ONBOARDING_TEMPLATES = {
 } as const;
 export type OnboardingKind = keyof typeof ONBOARDING_TEMPLATES;
 
+type PhotoTemplate = { name: string; label: string; image: string; vars: readonly string[]; sample: Record<string, string>; body: string; footer: string; button: { text: string; url: string }; category?: "UTILITY" | "MARKETING" };
+
+/**
+ * More photo templates for Vishwaship's own customers (owner 2026-12-06): a KYC reminder and offers. Staff send them
+ * from a CRM lead (CRM Leads → WhatsApp); the photo goes with them automatically. No discount or price is promised in
+ * the text, so the team quotes rates per customer.
+ */
+export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
+  kycReminder: {
+    name: "vishwaship_kyc_reminder_v1",
+    label: "KYC reminder (customer signed up, KYC not done)",
+    image: "/wa/crm-kyc-reminder.jpg",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    category: "UTILITY",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "⏳ *Aapki Vishwaship KYC abhi pending hai.*",
+      "KYC complete hote hi aapke *best courier rates* active ho jaayenge 🚀",
+      "",
+      "📝 Bas 3 cheezein chahiye:",
+      "🪪 PAN card",
+      "🆔 Aadhaar",
+      "🧾 Cancelled cheque",
+      "",
+      "⏱️ Sirf 2 minute lagte hain!",
+      "Koi dikkat ho to is message ka reply kijiye, hamari team madad karegi 🙏",
+    ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Complete KYC", url: "https://vishwaship.in/portal/kyc/" },
+  },
+  offerRates: {
+    name: "vishwaship_offer_rates_v1",
+    label: "Offer: special rates for your volume",
+    image: "/wa/crm-offer-rates.jpg",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    category: "MARKETING",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "🎯 *Aapke business ke liye special shipping rates!*",
+      "",
+      "📦 Jitne zyada parcel, utne kam rates",
+      "🚚 Top couriers, ek hi dashboard",
+      "💰 COD ka paisa seedha aapke wallet me",
+      "📉 Kam RTO, COD confirm WhatsApp par",
+      "",
+      "👉 Is message ka reply karke bataiye roz kitne parcel bhejte hain, hum aapke liye *custom rate* bhejenge 🤝",
+    ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Check Rates", url: "https://vishwaship.in/" },
+  },
+  offerFestive: {
+    name: "vishwaship_offer_season_v1",
+    label: "Offer: sale season shipping",
+    image: "/wa/crm-offer-festive.jpg",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    category: "MARKETING",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "🎉 *Sale season ki taiyari ho gayi?*",
+      "Orders badhne wale hain, shipping hum sambhal lenge 💪",
+      "",
+      "✅ Top couriers, sabse kam rates",
+      "✅ COD + Prepaid dono",
+      "✅ Live tracking + WhatsApp updates",
+      "✅ COD confirm on WhatsApp, kam RTO",
+      "",
+      "🚀 Aaj hi shipment book kijiye aur bina tension ke deliver kijiye!",
+    ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
+  },
+  offerComeback: {
+    name: "vishwaship_offer_comeback_v1",
+    label: "Offer: come back (no shipment for a while)",
+    image: "/wa/crm-offer-comeback.jpg",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    category: "MARKETING",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "😊 Kaafi din se aapka koi shipment nahi aaya, hum aapko miss kar rahe hain!",
+      "",
+      "✅ Aapka account aur rates abhi bhi *active* hain",
+      "📦 Order book karna sirf 2 minute ka kaam",
+      "🛵 Pickup aapke address se",
+      "",
+      "Koi problem thi to is message ka reply karke zaroor bataiye, hum turant theek karenge 🙏",
+    ].join("\n"),
+    footer: "Vishwaship · Sasta shipping, kam RTO",
+    button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
+  },
+};
+
+/** Built-in photo of our own templates (by Meta template name), so CRM sends need no saved photo link. */
+export function builtinTemplatePhoto(name: string): string | undefined {
+  const t = [...Object.values(ONBOARDING_TEMPLATES), ...Object.values(CRM_EXTRA_TEMPLATES)].find((x) => x.name === name);
+  return t ? `${siteUrl()}${t.image}` : undefined;
+}
+
 export type OnboardingSettings = { signup: boolean; kycApproved: boolean };
 export const ONBOARDING_SETTING = "onboarding_wa";
 export async function onboardingSettings(): Promise<OnboardingSettings> {
@@ -103,6 +209,16 @@ export async function onboardingTemplateStates(): Promise<{ ok: true; states: Re
   return { ok: true, states: { signup: by.get(ONBOARDING_TEMPLATES.signup.name) ?? "MISSING", kycApproved: by.get(ONBOARDING_TEMPLATES.kycApproved.name) ?? "MISSING" } };
 }
 
+/** Meta review state of the KYC reminder / offer templates (same values as onboardingTemplateStates). */
+export async function extraTemplateStates(): Promise<{ ok: true; states: Record<string, string> } | { ok: false; message: string }> {
+  const cfg = await crmWaConfig();
+  if (!cfg) return { ok: false, message: "Connect WhatsApp in Admin → API Keys & Services first" };
+  const r = await graph<{ data?: Array<{ name: string; status: string }> }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates?fields=name,status&limit=200`);
+  if (!r.ok) return { ok: false, message: `WhatsApp: ${r.error}` };
+  const by = new Map((r.j.data ?? []).map((t) => [t.name, t.status]));
+  return { ok: true, states: Object.fromEntries(Object.entries(CRM_EXTRA_TEMPLATES).map(([k, t]) => [k, by.get(t.name) ?? "MISSING"])) };
+}
+
 /** Public link of a template's header photo (served from /public/wa on the main site). */
 export const onboardingImageUrl = (kind: OnboardingKind) => `${siteUrl()}${ONBOARDING_TEMPLATES[kind].image}`;
 
@@ -110,12 +226,12 @@ export const onboardingImageUrl = (kind: OnboardingKind) => `${siteUrl()}${ONBOA
  * Meta wants a sample of the header photo when a template is created: upload it with the Resumable Upload API
  * (POST /<app-id>/uploads, then the bytes) and pass back the handle. The app ID comes from the access token.
  */
-async function headerHandle(cfg: Record<string, string>, kind: OnboardingKind): Promise<{ ok: true; h: string } | { ok: false; message: string }> {
+async function headerHandle(cfg: Record<string, string>, image: string): Promise<{ ok: true; h: string } | { ok: false; message: string }> {
   let bytes: Buffer;
   try {
-    bytes = await readFile(join(process.cwd(), "public", ONBOARDING_TEMPLATES[kind].image));
+    bytes = await readFile(join(process.cwd(), "public", image));
   } catch {
-    const r = await safeFetch(onboardingImageUrl(kind), { timeoutMs: 20_000 }).catch(() => null);
+    const r = await safeFetch(`${siteUrl()}${image}`, { timeoutMs: 20_000 }).catch(() => null);
     if (!r?.ok) return { ok: false, message: "Could not read the message photo" };
     bytes = Buffer.from(await r.arrayBuffer());
   }
@@ -129,7 +245,7 @@ async function headerHandle(cfg: Record<string, string>, kind: OnboardingKind): 
     }
   }
   if (!appId) return { ok: false, message: "Could not find the Meta app of the access token (needed to upload the photo)" };
-  const file = ONBOARDING_TEMPLATES[kind].image.split("/").pop()!;
+  const file = image.split("/").pop()!;
   const up = await graph<{ id?: string }>(cfg, `${encodeURIComponent(appId)}/uploads?file_name=${encodeURIComponent(file)}&file_length=${bytes.length}&file_type=image/jpeg`, {});
   if (!up.j.id) return { ok: false, message: `Photo upload: ${up.error || "no upload id"}` };
   const r = await safeFetch(`${GRAPH}/${up.j.id}`, {
@@ -141,8 +257,8 @@ async function headerHandle(cfg: Record<string, string>, kind: OnboardingKind): 
 }
 
 /** The template as Meta wants it: photo header, body with named variables, footer, one link button. */
-export function onboardingComponents(kind: OnboardingKind, handle: string) {
-  const t = ONBOARDING_TEMPLATES[kind];
+export function onboardingComponents(kind: OnboardingKind | PhotoTemplate, handle: string) {
+  const t: PhotoTemplate = typeof kind === "string" ? ONBOARDING_TEMPLATES[kind] : kind;
   return [
     { type: "HEADER", format: "IMAGE", example: { header_handle: [handle] } },
     { type: "BODY", text: t.body, example: { body_text_named_params: t.vars.map((v) => ({ param_name: v, example: (t.sample as Record<string, string>)[v] })) } },
@@ -161,10 +277,21 @@ export async function createOnboardingTemplates(): Promise<{ ok: boolean; messag
   for (const kind of Object.keys(ONBOARDING_TEMPLATES) as OnboardingKind[]) {
     const t = ONBOARDING_TEMPLATES[kind];
     if (st.states[kind] !== "MISSING") { out.push(`${t.name}: already ${st.states[kind].toLowerCase()}`); continue; }
-    const h = await headerHandle(cfg, kind);
+    const h = await headerHandle(cfg, t.image);
     if (!h.ok) { out.push(`${t.name}: ${h.message}`); continue; }
     const r = await graph<{ id?: string; status?: string }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates`, {
       name: t.name, language: "en", category: "UTILITY", allow_category_change: true, parameter_format: "NAMED", components: onboardingComponents(kind, h.h),
+    });
+    out.push(r.ok ? `${t.name}: submitted (${(r.j.status ?? "pending").toLowerCase()})` : `${t.name}: ${r.error}`);
+  }
+  // KYC reminder + offers (same photo + emoji style)
+  const ex = await extraTemplateStates();
+  if (ex.ok) for (const [k, t] of Object.entries(CRM_EXTRA_TEMPLATES)) {
+    if (ex.states[k] !== "MISSING") { out.push(`${t.name}: already ${ex.states[k].toLowerCase()}`); continue; }
+    const h = await headerHandle(cfg, t.image);
+    if (!h.ok) { out.push(`${t.name}: ${h.message}`); continue; }
+    const r = await graph<{ id?: string; status?: string }>(cfg, `${encodeURIComponent(cfg.wabaId)}/message_templates`, {
+      name: t.name, language: "en", category: t.category ?? "UTILITY", allow_category_change: true, parameter_format: "NAMED", components: onboardingComponents(t, h.h),
     });
     out.push(r.ok ? `${t.name}: submitted (${(r.j.status ?? "pending").toLowerCase()})` : `${t.name}: ${r.error}`);
   }
