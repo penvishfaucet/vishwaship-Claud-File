@@ -91,9 +91,9 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
 
           {v.brandMode === "logo" ? (
             <div className="row wrap mt12" style={{ gap: 12, alignItems: "center" }}>
-              <div style={{ width: 160, height: 64, border: "1px dashed var(--line)", borderRadius: 8, background: "#fff", display: "grid", placeItems: "center", overflow: "hidden" }}>
+              <div style={{ width: 160, height: 64, boxSizing: "border-box", padding: 4, border: "1px dashed var(--line)", borderRadius: 8, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {v.logo ? <img src={v.logo} alt="Your logo" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : <span className="tiny muted">No logo yet</span>}
+                {v.logo ? <img src={v.logo} alt="Your logo" style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} /> : <span className="tiny muted">No logo yet</span>}
               </div>
               <div style={{ display: "grid", gap: 6 }}>
                 <label className="btn btn-sm btn-outline" style={{ cursor: "pointer" }}>
@@ -149,18 +149,21 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
         <b className="small">Top of your label</b>
         {/* the label's first row, as it prints: your logo large on the left, Vishwaship small beside the date */}
         <div className="mt8" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
-          <div style={{ borderRight: "1.5px solid #111", height: 72, display: "grid", placeItems: "center", padding: 6 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ maxWidth: `${scale * 100}%`, maxHeight: `${scale * 100}%`, objectFit: "contain" }} />
-              : shownText ? <b style={{ fontSize: Math.max(9, Math.min(34, (150 / Math.max(shownText.length, 4)) * 1.6)) * scale, lineHeight: 1.05, textAlign: "center", textTransform: "uppercase", wordBreak: "break-word" }}>{shownText}</b>
-              /* eslint-disable-next-line @next/next/no-img-element */
-              : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ maxWidth: "90%", maxHeight: "70%", objectFit: "contain" }} />}
+          {/* the picture is drawn inside a fixed box (as on the label): it can never spill out of its cell */}
+          <div style={{ borderRight: "1.5px solid #111", height: 72, position: "relative", overflow: "hidden", minWidth: 0 }}>
+            <div style={{ position: "absolute", inset: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ display: "block", width: `${scale * 100}%`, height: `${scale * 100}%`, objectFit: "contain" }} />
+                : shownText ? <b style={{ fontSize: Math.max(9, Math.min(30, (150 / Math.max(shownText.length, 4)) * 1.6)) * scale, lineHeight: 1.05, textAlign: "center", textTransform: "uppercase", wordBreak: "break-word" }}>{shownText}</b>
+                /* eslint-disable-next-line @next/next/no-img-element */
+                : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ display: "block", width: "90%", height: "70%", objectFit: "contain" }} />}
+            </div>
           </div>
           <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
             <div style={{ borderBottom: "1.5px solid #111", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", fontSize: 11 }}>
               <span>Date: {new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {active && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 14, width: "auto" }} />}
+              {active && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 16, width: "auto", maxWidth: "45%", objectFit: "contain" }} />}
             </div>
             <div style={{ display: "flex", alignItems: "center", padding: "0 6px", fontSize: 11, fontWeight: 700 }}>AWB: 1234567890123</div>
           </div>
