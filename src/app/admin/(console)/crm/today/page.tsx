@@ -5,6 +5,7 @@ import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { requireStaff } from "@/server/auth/session";
 import { isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
+import { fmtMinutes, myPresenceToday } from "@/server/crm/presence";
 import { CLOSED_STATUSES, CONNECTED_OUTCOMES, istShort, leadConnection, leadPriority, leadTemp, messageKeyFor, waited } from "@/lib/crm";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
   const open = await db.select().from(L).where(and(...scope)).orderBy(asc(L.createdAt)).limit(1000);
   const names = await staffNames([...new Set(open.map((l) => l.assignedTo).filter(Boolean) as string[])]);
   const messages = await quickMessages();
+  const me = await myPresenceToday(s.userId).catch(() => ({ activeMinutes: 0, firstSeenAt: null as Date | null }));
 
   const pri = (l: Lead) => (l.priority === 1 ? leadPriority(l) : l.priority);
   const wa = open.filter((l) => l.waUnread > 0);
@@ -84,6 +86,7 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
       <div className="page-h"><div><h1>Aaj ka kaam</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Upar se neeche kaam karte jaiye: pehle WhatsApp ke jawab, phir naye leads (Hot pehle), phir late follow-ups. Call ke baad ek button dabaiye — agla call apne aap set ho jata hai.</p></div>
         {manager && <nav className="pills"><Link className={!mineOnly ? "pill on" : "pill"} href="/admin/crm/today/">Sab ke leads</Link><Link className={mineOnly ? "pill on" : "pill"} href="/admin/crm/today/?who=me">Mere leads</Link></nav>}
       </div>
+      <p className="tiny" style={{ margin: "0 0 10px" }}>🟢 Aap online hain · aaj ka kaam ka time: <b>{fmtMinutes(me.activeMinutes)}</b>{me.firstSeenAt && <> · aaj shuru: {me.firstSeenAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true })}</>} <span className="muted">— aapke calls, WhatsApp aur notes owner ko Team Live me dikhte hain.</span>{manager && <> <Link className="link" href="/admin/crm/team/">Team Live →</Link></>}</p>
       <div className="grid3 mb16" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))" }}>
         {tile("Aaj ke calls", calls?.n ?? 0, `${calls?.connected ?? 0} se baat hui`)}
         {tile("Interested", calls?.interested ?? 0, "aaj ke calls me")}

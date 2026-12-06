@@ -9,6 +9,7 @@ import { markStaffAlertsSeen, staffBell } from "@/server/admin/alerts";
 import { weightCounts } from "@/server/weight/courier-dispute";
 import { pendingSummary } from "@/server/support/notify";
 import { PendingTicketsPopup } from "@/components/admin/PendingTicketsPopup";
+import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin — Vishwaship" };
@@ -29,6 +30,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <AdminShell user={{ name: s.name, role: s.role }} allowed={ROLE_PERMISSIONS[s.role]} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>
       {children}
+      {!s.impersonatorId && <StaffHeartbeat />}
       {tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}
     </AdminShell>
   );

@@ -526,6 +526,13 @@
       "when": 1798270000000,
       "tag": "0074_sales_commission",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798360000000,
+      "tag": "0075_staff_presence",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/crm/today/", label: "Aaj ka kaam", icon: Contact, perm: "crm.read" },
     { href: "/admin/crm/", label: "CRM Leads", icon: Contact, perm: "crm.read" },
     { href: "/admin/crm/earnings/", label: "My Earnings", icon: BadgeIndianRupee, perm: "crm.read" },
+    { href: "/admin/crm/team/", label: "Team Live", icon: Activity, perm: "crm.manage" },
     { href: "/admin/crm/sales/", label: "Sales Team", icon: Users, perm: "crm.manage" },
   ] },
   { group: "OPERATIONS", items: [

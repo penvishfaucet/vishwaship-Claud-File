@@ -2435,3 +2435,17 @@ export const businessExpenses = pgTable("business_expenses", {
   createdBy: text("created_by"),
   createdAt: ts("created_at").notNull().default(sql`now()`),
 }, (t) => [index("business_expenses_spent").on(t.spentOn)]);
+
+// ---------- Team Live: staff online / active time per IST day (Admin → CRM → Team Live, migration 0075) ----------
+export const staffPresence = pgTable("staff_presence", {
+  userId: text("user_id").notNull(),
+  /** IST date, "2026-12-06". */
+  day: text("day").notNull(),
+  firstSeenAt: ts("first_seen_at").notNull().default(sql`now()`),
+  /** Admin panel open on screen. */
+  lastSeenAt: ts("last_seen_at").notNull().default(sql`now()`),
+  /** Mouse / keyboard / touch in the last 10 minutes. */
+  lastActiveAt: ts("last_active_at"),
+  activeMinutes: integer("active_minutes").notNull().default(0),
+  lastPath: text("last_path"),
+}, (t) => [primaryKey({ name: "staff_presence_pk", columns: [t.userId, t.day] })]);

@@ -81,6 +81,7 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
       </div>
         <div className="row wrap" style={{ gap: 8 }}>
           <Link className="btn btn-orange" href="/admin/crm/today/">📋 Aaj ka kaam</Link>
+          {manager && <Link className="btn btn-outline" href="/admin/crm/team/">🟢 Team Live</Link>}
           <Link className="btn btn-outline" href="/admin/crm/messages/">WhatsApp messages</Link>
         </div>
       </div>

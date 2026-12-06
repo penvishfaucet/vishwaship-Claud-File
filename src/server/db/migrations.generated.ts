@@ -1237,5 +1237,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798270000000,
   "hash": "9815bf379445d0016d996fb73add198c1a6c8967744e91aa4e38d5a40307257d"
+ },
+ {
+  "tag": "0075_staff_presence",
+  "sql": [
+   "-- Team Live (owner 2026-12-06): the owner sees which salesman is online right now and how long each worked today.\n-- One row per staff member per IST day; the admin panel sends a heartbeat every minute while it is open on screen.\nCREATE TABLE IF NOT EXISTS \"staff_presence\" (\n\t\"user_id\" text NOT NULL,\n\t\"day\" text NOT NULL,\n\t\"first_seen_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"last_seen_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"last_active_at\" timestamp with time zone,\n\t\"active_minutes\" integer DEFAULT 0 NOT NULL,\n\t\"last_path\" text,\n\tCONSTRAINT \"staff_presence_pk\" PRIMARY KEY(\"user_id\",\"day\")\n);\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798360000000,
+  "hash": "aad05d8ac36db54d2fb996661888579b068e46c5565028316a256c8bb38fdea2"
  }
 ];
