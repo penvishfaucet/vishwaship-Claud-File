@@ -143,3 +143,37 @@ export async function metaTemplateStatus(ctx: ProviderContext, name: string): Pr
     return { ok: true, status: t.status, reason, message: `Meta status: ${t.status}${t.category ? ` (${t.category})` : ""}${reason ? ` · reason: ${reason}` : ""}${t.status === "PENDING" ? " · still in Meta's review" : ""}` };
   } catch (e) { return { ok: false, message: `Could not reach Meta: ${(e as Error).message}` }; }
 }
+
+/** The WhatsApp number's state on Meta (CONNECTED / OFFLINE / …) with the token saved in Admin. */
+export async function metaPhoneStatus(ctx: ProviderContext): Promise<{ ok: boolean; status?: string; message: string }> {
+  const phoneId = String(ctx.secrets.phoneNumberId ?? ""), token = String(ctx.secrets.accessToken ?? "");
+  if (!phoneId || !token) return { ok: false, message: "Meta WhatsApp phone number ID / token not configured" };
+  try {
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(phoneId)}?fields=display_phone_number,status,name_status`, { headers: { authorization: `Bearer ${token}` }, timeoutMs: 15_000 });
+    const j = (await r.json().catch(() => ({}))) as { status?: string; display_phone_number?: string; error?: { message?: string } };
+    if (!r.ok) return { ok: false, message: `Meta: ${j.error?.message ?? `HTTP ${r.status}`}`.slice(0, 200) };
+    return { ok: true, status: j.status, message: `${j.display_phone_number ?? phoneId}: ${j.status ?? "unknown"}` };
+  } catch (e) { return { ok: false, message: `Network error: ${(e as Error).message}` }; }
+}
+
+/**
+ * Register the number on the Cloud API (POST /<phone id>/register). Needed when Meta says "#133010 Account not
+ * registered" / WhatsApp Manager shows the number Offline, e.g. after another provider (WATI) let go of it.
+ * The 6-digit PIN becomes the number's two-step verification PIN; it is sent to Meta only, never stored or logged.
+ */
+export async function metaRegisterNumber(ctx: ProviderContext, pin: string): Promise<{ ok: boolean; message: string }> {
+  const phoneId = String(ctx.secrets.phoneNumberId ?? ""), token = String(ctx.secrets.accessToken ?? "");
+  if (!phoneId || !token) return { ok: false, message: "Meta WhatsApp phone number ID / token not configured" };
+  if (!/^\d{6}$/.test(pin)) return { ok: false, message: "The PIN must be exactly 6 digits" };
+  try {
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/register`, {
+      method: "POST", timeoutMs: 20_000, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } };
+    if (r.ok && j.success !== false) return { ok: true, message: "WhatsApp number registered — messages can be sent again" };
+    const pinWrong = j.error?.code === 133005 || /pin/i.test(j.error?.message ?? "");
+    const why = j.error?.error_user_msg || j.error?.message || `HTTP ${r.status}`;
+    return { ok: false, message: (pinWrong ? `Meta: two-step PIN mismatch (${why}). Reset the PIN in WhatsApp Manager → Phone numbers → ⚙ → Two-step verification, then try again.` : `Meta: ${why} (#${j.error?.code ?? r.status})`).slice(0, 300) };
+  } catch (e) { return { ok: false, message: `Network error: ${(e as Error).message}` }; }
+}

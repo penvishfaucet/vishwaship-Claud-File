@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { metaCodTemplate, retryWhatsapp, saveCodSettings, saveTemplateMapping, fillDefaultCodTemplate } from "@/server/admin/module-actions";
+import { metaCodTemplate, metaWhatsappNumber, retryWhatsapp, saveCodSettings, saveTemplateMapping, fillDefaultCodTemplate } from "@/server/admin/module-actions";
 import { COD_BUTTONS, COD_TEMPLATE, numbered } from "@/lib/cod-template";
 import { NDR_BUTTONS, NDR_TEMPLATE } from "@/lib/ndr-template";
 import { JOURNEY_EVENTS, JOURNEY_LABEL, JOURNEY_TEMPLATE, OFD_TEMPLATE } from "@/lib/journey-templates";
@@ -64,6 +64,20 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
           <p className="small mt8">Webhook URL for the provider:</p>
           <p className="small mono" style={{ wordBreak: "break-all" }}>{isMeta ? `${appUrl}/api/webhooks/meta-whatsapp/` : isAisensy ? `${appUrl}/api/webhooks/aisensy/?token=<webhookToken>` : `${appUrl}/api/webhooks/wati/?token=<webhookToken>`}</p>
           <p className="tiny muted">Keys are stored encrypted and never shown again. Add, change or switch provider (WATI / AiSensy / Meta) in <Link className="link" href="/admin/services/">API Keys &amp; Services</Link>.</p>
+          {isMeta && write && (
+            <div className="mt8" style={{ borderTop: "1px solid var(--line, #e5e7eb)", paddingTop: 10 }}>
+              <p className="small b" style={{ margin: "0 0 4px" }}>WhatsApp number on Meta</p>
+              <p className="tiny muted" style={{ margin: "0 0 8px" }}>If sends fail with “#133010 Account not registered” (WhatsApp Manager shows the number Offline), register it here. Choose a 6-digit PIN and keep it safe: it becomes the number’s two-step verification PIN. It is sent to Meta only and never saved.</p>
+              <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                <form action={metaWhatsappNumber}><input type="hidden" name="op" value="status" /><button className="btn btn-sm btn-outline">Check number status</button></form>
+                <form action={metaWhatsappNumber} className="row" style={{ gap: 6 }}>
+                  <input type="hidden" name="op" value="register" />
+                  <input className="input" name="pin" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" minLength={6} maxLength={6} required placeholder="6-digit PIN" aria-label="6-digit PIN" style={{ width: 120 }} />
+                  <button className="btn btn-sm btn-orange">Register number</button>
+                </form>
+              </div>
+            </div>
+          )}
           {unmatched > 0 && <p className="small t-debit">{unmatched} recent inbound event(s) could not be matched — see below.</p>}
         </section>
 

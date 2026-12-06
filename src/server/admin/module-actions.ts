@@ -167,6 +167,22 @@ export async function metaCodTemplate(fd: FormData) {
   redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(sub.ok ? r.message : `${r.message} · ${sub.message}`)}`);
 }
 
+/** Meta Cloud API: check the WhatsApp number's status, or register it with a 6-digit PIN (fixes "#133010 Account not registered"). */
+export async function metaWhatsappNumber(fd: FormData) {
+  const s = await requireStaff("notifications.write");
+  const { metaPhoneStatus, metaRegisterNumber } = await import("@/server/whatsapp/meta");
+  const { whatsappAccount } = await import("@/server/whatsapp/service");
+  const { providerContext } = await import("@/server/providers/registry");
+  const acct = await whatsappAccount();
+  if (!acct || acct.adapter !== "meta_whatsapp") redirect("/admin/whatsapp/?err=Turn+on+Meta+WhatsApp+Cloud+API+first");
+  const ctx = await providerContext(acct!);
+  const register = str(fd, "op") === "register";
+  const r = register ? await metaRegisterNumber(ctx, str(fd, "pin")) : await metaPhoneStatus(ctx);
+  // the PIN is never written to the audit log
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: register ? "whatsapp.number_register" : "whatsapp.number_status", targetType: "integration", targetId: acct!.id, details: { ok: r.ok, message: r.message } });
+  redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(register ? r.message : `Number status — ${r.message}`)}`);
+}
+
 export async function saveCodSettings(fd: FormData) {
   const s = await requireStaff("notifications.write");
   const value = {
