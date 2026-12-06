@@ -3,7 +3,8 @@ import { CrmMessagesEditor } from "@/components/admin/CrmMessagesEditor";
 import { requireStaff } from "@/server/auth/session";
 import { isManager, quickMessages } from "@/server/crm/leads";
 import { AdminOpForm } from "@/components/admin/AdminOpForm";
-import { approvedTemplates, autoIntroSettings, crmWaConfig } from "@/server/crm/whatsapp";
+import { approvedTemplates, autoIntroSettings, autoReplySettings, crmWaConfig } from "@/server/crm/whatsapp";
+import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "WhatsApp messages — CRM — Vishwaship Admin" };
@@ -15,6 +16,7 @@ export default async function CrmMessages() {
   const manager = isManager(s);
   const wa = await crmWaConfig();
   const auto = await autoIntroSettings();
+  const reply = await autoReplySettings();
   const tl = wa ? await approvedTemplates(wa).catch(() => null) : null;
   const names = tl && tl.ok ? tl.templates.map((t) => t.name) : [];
   return (
@@ -34,6 +36,18 @@ export default async function CrmMessages() {
             ]} />
           ) : <p className="small">{auto.enabled ? `ON — ${auto.template}` : "OFF"}</p>}
         {wa && tl && !tl.ok && <p className="tiny red">{tl.message}</p>}
+      </section>
+      <section className="card mb16" style={{ padding: 16 }}>
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>🤖 WhatsApp auto reply (business number)</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>Koi bhi aapke WhatsApp number par message kare to use turant jawab jata hai — office timing ({SITE.hours}) me “office open” wala, baaki samay “office band” wala. Ek number ko 12 ghante me ek hi baar, aur jab staff khud chat kar raha ho tab nahi. <b>{"{name}"}</b> ki jagah unka pehla naam aata hai. Ye reply free hai (customer ne pehle message kiya).</p>
+        {!wa ? <p className="small">Pehle <Link className="link" href="/admin/services/">Meta WhatsApp</Link> jodiye (API Keys &amp; Services).</p>
+          : manager ? (
+            <AdminOpForm endpoint="/api/admin/crm" op="auto_reply_save" submit="Save" fields={[
+              { name: "enabled", label: "ON — har naye message par auto reply bhejo", type: "checkbox", value: reply.enabled },
+              { name: "openText", label: "Office open (Mon–Sat, 10 AM – 7 PM)", type: "textarea", value: reply.openText },
+              { name: "closedText", label: "Office band (raat, Sunday)", type: "textarea", value: reply.closedText },
+            ]} />
+          ) : <p className="small">{reply.enabled ? "ON" : "OFF"}</p>}
       </section>
       <CrmMessagesEditor initial={list} canEdit={manager} />
       <p className="tiny muted mt16">Ye messages aapke apne WhatsApp se jaate hain (chat khulti hai, aap Send dabate hain). Approved Meta templates (photo / video ke saath, ek click me) “WhatsApp for CRM Leads” jodne ke baad lead page par milte hain.</p>

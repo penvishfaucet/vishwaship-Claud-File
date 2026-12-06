@@ -6,6 +6,7 @@ import { safeFetch } from "@/server/security/safe-fetch";
 import { getSetting } from "@/server/quotes/service";
 import { newId } from "@/server/util/ids";
 import { normMobile } from "@/lib/crm";
+import { SITE } from "@/lib/site";
 import { addActivity, createLead, getLead } from "./leads";
 
 /**
@@ -234,10 +235,69 @@ export async function isBuyerReply(m: WaMsg): Promise<boolean> {
   return false;
 }
 
+// ---------- automatic reply (owner 2026-12-07: "working hour and auto reply") ----------
+/**
+ * Meta gives Cloud API numbers no away / greeting message, so the portal answers: anyone who writes to the business
+ * number gets one reply — office-hours text or after-hours text — at most once every 12 hours, and not while staff
+ * are already chatting with them. A reply to someone who wrote first is a free service message on Meta.
+ */
+export type AutoReply = { enabled: boolean; openText: string; closedText: string };
+export const AUTO_REPLY_SETTING = "wa_auto_reply";
+export const AUTO_REPLY_GAP_MS = 12 * 3600_000;
+/** Staff wrote to them this recently: a live chat, no automatic reply. */
+export const AUTO_REPLY_STAFF_QUIET_MS = 2 * 3600_000;
+const LINKS = "📦 Parcel track karein: https://vishwaship.com/track\n💰 Courier rates dekhein: https://vishwaship.com/shipping-rate-calculator\n📝 Free account banayein: https://vishwaship.com/signup";
+export const DEFAULT_AUTO_REPLY: AutoReply = {
+  enabled: true,
+  openText: `Namaste {name} 🙏\n*Vishwaship* ko message karne ke liye dhanyavaad! 🚚\n\n✅ Aapka message mil gaya hai — humari team thodi der me aapko reply karegi.\n\nTab tak:\n${LINKS}\n\n🕙 Timing: ${SITE.hours}\n📞 Call: ${SITE.phone}`,
+  closedText: `Namaste {name} 🙏\n*Vishwaship* ko message karne ke liye dhanyavaad! 🚚\n\n🌙 Abhi office band hai. Humari timing: *${SITE.hours}*.\n✅ Aapka message mil gaya hai — office khulte hi team sabse pehle aapko reply karegi.\n\nTab tak:\n${LINKS}\n\n📧 ${SITE.email}`,
+};
+export async function autoReplySettings(): Promise<AutoReply> {
+  const v = (await getSetting<Partial<AutoReply>>(AUTO_REPLY_SETTING, {})).value;
+  return { enabled: v.enabled ?? DEFAULT_AUTO_REPLY.enabled, openText: v.openText?.trim() || DEFAULT_AUTO_REPLY.openText, closedText: v.closedText?.trim() || DEFAULT_AUTO_REPLY.closedText };
+}
+/** Office hours in India: Monday–Saturday, 10 AM – 7 PM IST. */
+export function officeOpen(now = new Date()): boolean {
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  const day = ist.getUTCDay(), h = ist.getUTCHours();
+  return day !== 0 && h >= 10 && h < 19;
+}
+/** The reply text for this moment, with {name} → the sender's first name (or nothing). */
+export function autoReplyText(s: AutoReply, profileName: string, now = new Date()): string {
+  const first = profileName.trim().split(/\s+/)[0]?.replace(/[^\p{L}\p{N}.'-]/gu, "").slice(0, 30) ?? "";
+  return (officeOpen(now) ? s.openText : s.closedText).replace(/\{name\}/g, first).replace(/ {2,}/g, " ").replace(/ ([,!])/g, "$1").slice(0, 4096);
+}
+/** Should this inbound message get the automatic reply? (no for reactions / stickers, recent auto reply, live staff chat) */
+export function wantsAutoReply(a: { type?: string; lastAutoAt: Date | null; lastStaffAt: Date | null; now?: number }): boolean {
+  const now = a.now ?? Date.now();
+  if (a.type === "reaction" || a.type === "sticker" || a.type === "unsupported") return false;
+  if (a.lastAutoAt && now - a.lastAutoAt.getTime() < AUTO_REPLY_GAP_MS) return false;
+  if (a.lastStaffAt && now - a.lastStaffAt.getTime() < AUTO_REPLY_STAFF_QUIET_MS) return false;
+  return true;
+}
+async function maybeAutoReply(cfg: Cfg | null, s: AutoReply, leadId: string, m: WaMsg, profileName: string) {
+  if (!cfg?.accessToken || !cfg.phoneNumberId || !m.from) return;
+  const db = await getDb();
+  const [last] = await db.select({ at: schema.crmActivities.createdAt }).from(schema.crmActivities)
+    .where(and(eq(schema.crmActivities.leadId, leadId), eq(schema.crmActivities.kind, "wa_out"), sql`${schema.crmActivities.meta}->>'autoReply' = 'true'`))
+    .orderBy(desc(schema.crmActivities.createdAt)).limit(1);
+  const [staff] = await db.select({ at: schema.crmActivities.createdAt }).from(schema.crmActivities)
+    .where(and(eq(schema.crmActivities.leadId, leadId), eq(schema.crmActivities.kind, "wa_out"), sql`coalesce(${schema.crmActivities.meta}->>'autoReply', '') <> 'true'`, sql`${schema.crmActivities.byUserId} is not null`))
+    .orderBy(desc(schema.crmActivities.createdAt)).limit(1);
+  if (!wantsAutoReply({ type: m.type, lastAutoAt: last?.at ?? null, lastStaffAt: staff?.at ?? null })) return;
+  const text = autoReplyText(s, profileName);
+  const r = await graph<{ messages?: Array<{ id: string }> }>(cfg, `${encodeURIComponent(cfg.phoneNumberId)}/messages`, { method: "POST",
+    body: { messaging_product: "whatsapp", to: m.from, type: "text", text: { body: text, preview_url: false } } });
+  const id = r.j.messages?.[0]?.id;
+  // on the lead's timeline, but the chat stays unread for staff (they still have to answer)
+  await addActivity(leadId, "wa_out", `🤖 ${text}`, null, id ? { waMsgId: id, status: "sent", autoReply: true } : { status: "failed", autoReply: true, error: metaError(r.j, r.status) });
+}
+
 /** Entries of a Meta webhook for the CRM number. Returns how many messages / statuses were stored. */
 export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumberId: string, opts: { sharedNumber?: boolean } = {}): Promise<{ messages: number; statuses: number }> {
   const db = await getDb();
   let messages = 0, statuses = 0;
+  let auto: { s: AutoReply; cfg: Cfg | null } | null = null;
   const entries = Array.isArray(body.entry) ? (body.entry as Array<{ changes?: Array<{ field?: string; value?: WaValue }> }>) : [];
   for (const e of entries) for (const ch of e.changes ?? []) {
     const v = ch.value ?? {};
@@ -252,6 +312,10 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
       await db.update(schema.crmLeads).set({ lastWaInAt: new Date(), waUnread: sql`${schema.crmLeads.waUnread} + 1`, lastActivityAt: new Date(), lastNote: `💬 ${text}`.slice(0, 300), updatedAt: new Date() })
         .where(eq(schema.crmLeads.id, leadId));
       messages++;
+      try {
+        auto ??= { s: await autoReplySettings(), cfg: (await crmWaConfig()) as Cfg | null };
+        if (auto.s.enabled) await maybeAutoReply(auto.cfg, auto.s, leadId, m, profile);
+      } catch { /* the reply is a courtesy: never fail the webhook over it */ }
     }
     for (const st of v.statuses ?? []) {
       if (!st.id || !st.status) continue;

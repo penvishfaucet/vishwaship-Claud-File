@@ -92,4 +92,49 @@ describe("CRM WhatsApp (Cloud API)", () => {
     expect(l).toMatchObject({ name: "Sunita", source: "whatsapp", waUnread: 1, lastNote: "💬 🖼️ Photo: rate card bhejo" });
     expect(await W.handleCrmWebhook(hook("919800000000", { id: "inX", type: "text", text: { body: "hi" } }), "other-number")).toEqual({ messages: 0, statuses: 0 });
   });
+
+  it("auto reply: office-hours text by day, after-hours text at night / Sunday, first name filled", () => {
+    const s = W.DEFAULT_AUTO_REPLY;
+    // 2026-12-07 is a Monday; 11:00 IST = 05:30 UTC
+    expect(W.officeOpen(new Date("2026-12-07T05:30:00Z"))).toBe(true);
+    expect(W.officeOpen(new Date("2026-12-07T13:45:00Z"))).toBe(false); // 19:15 IST
+    expect(W.officeOpen(new Date("2026-12-07T04:00:00Z"))).toBe(false); // 09:30 IST
+    expect(W.officeOpen(new Date("2026-12-13T06:00:00Z"))).toBe(false); // Sunday
+    expect(W.autoReplyText(s, "Ramesh Kumar", new Date("2026-12-07T05:30:00Z"))).toMatch(/^Namaste Ramesh 🙏/);
+    expect(W.autoReplyText(s, "", new Date("2026-12-13T06:00:00Z"))).toMatch(/^Namaste 🙏[\s\S]*office band/);
+    expect(s.openText + s.closedText).not.toMatch(/₹|%|free shipping|discount/i);
+  });
+
+  it("auto reply: once per 12 h, never during a live staff chat, never to a reaction", () => {
+    const now = Date.now(), h = 3600_000;
+    expect(W.wantsAutoReply({ type: "text", lastAutoAt: null, lastStaffAt: null, now })).toBe(true);
+    expect(W.wantsAutoReply({ type: "text", lastAutoAt: new Date(now - 3 * h), lastStaffAt: null, now })).toBe(false);
+    expect(W.wantsAutoReply({ type: "text", lastAutoAt: new Date(now - 13 * h), lastStaffAt: null, now })).toBe(true);
+    expect(W.wantsAutoReply({ type: "text", lastAutoAt: null, lastStaffAt: new Date(now - h), now })).toBe(false);
+    expect(W.wantsAutoReply({ type: "reaction", lastAutoAt: null, lastStaffAt: null, now })).toBe(false);
+  });
+
+  it("webhook: a new chat gets one auto reply (logged, chat stays unread); the second message does not", async () => {
+    const before = sent.length;
+    await W.handleCrmWebhook(hook("919822200011", { id: "ar1", type: "text", text: { body: "Rates kya hai?" } }, "Mohan Lal"), CFG.phoneNumberId);
+    const replies = sent.slice(before).filter((x) => x.body?.type === "text");
+    expect(replies).toHaveLength(1);
+    expect(replies[0].body).toMatchObject({ to: "919822200011", type: "text" });
+    expect(String((replies[0].body!.text as { body: string }).body)).toContain("Namaste Mohan");
+    const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.mobile, "9822200011"));
+    expect(l.waUnread).toBe(1);
+    const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, l.id));
+    expect(acts.find((a) => a.kind === "wa_out")?.meta).toMatchObject({ autoReply: true, status: "sent" });
+    const mid = sent.length;
+    await W.handleCrmWebhook(hook("919822200011", { id: "ar2", type: "text", text: { body: "Hello?" } }, "Mohan Lal"), CFG.phoneNumberId);
+    expect(sent.slice(mid).filter((x) => x.body?.type === "text")).toHaveLength(0);
+  });
+
+  it("auto reply can be switched off", async () => {
+    await db.insert(schema.pricingSettings).values({ key: W.AUTO_REPLY_SETTING, value: { enabled: false } });
+    const before = sent.length;
+    await W.handleCrmWebhook(hook("919833300022", { id: "ar3", type: "text", text: { body: "hi" } }), CFG.phoneNumberId);
+    expect(sent.length).toBe(before);
+    await db.delete(schema.pricingSettings).where(eq(schema.pricingSettings.key, W.AUTO_REPLY_SETTING));
+  });
 });

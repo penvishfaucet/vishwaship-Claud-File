@@ -7,7 +7,7 @@ import { addActivity, canSee, createLead, crmStaff, getLead, isManager, quickMes
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
 import { CONNECTED_OUTCOMES, LEAD_SOURCES, MAX_CALL_ATTEMPTS, QUICK_MESSAGES_SETTING, STATUS_LABEL, callOutcome, fromIstInput, isLeadStatus, istShort, leadPriority, nextAttemptAt, normMobile } from "@/lib/crm";
-import { type CrmWaMedia, MEDIA_SETTING, sendSession, sendTemplate } from "@/server/crm/whatsapp";
+import { AUTO_REPLY_SETTING, type CrmWaMedia, MEDIA_SETTING, sendSession, sendTemplate } from "@/server/crm/whatsapp";
 import { getSetting } from "@/server/quotes/service";
 
 const str = (max: number) => z.string().max(max).optional().default("");
@@ -25,6 +25,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wa_media"), template: z.string().min(1).max(512), url: str(1000) }),
   z.object({ op: z.literal("temp"), id: z.string().max(40), temperature: z.enum(["hot", "potential", "cold", ""]) }),
   z.object({ op: z.literal("connected"), id: z.string().max(40), note: str(1000) }),
+  z.object({ op: z.literal("auto_reply_save"), enabled: z.boolean(), openText: str(4000), closedText: str(4000) }),
   z.object({ op: z.literal("auto_intro_save"), enabled: z.boolean(), template: str(512), b2bTemplate: str(512) }),
   z.object({ op: z.literal("messages_save"), messages: z.array(z.object({ key: z.string().max(40), label: z.string().trim().min(1).max(60), text: z.string().max(1000) })).max(20) }),
 ]);
@@ -51,6 +52,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, id: r.id, message: "Lead added" });
   }
 
+  if (b.op === "auto_reply_save") {
+    if (!isManager(s)) return apiError(403, "forbidden", "Only the owner / a CRM manager can change this");
+    const value = { enabled: b.enabled, openText: b.openText.trim(), closedText: b.closedText.trim() };
+    await db.insert(schema.pricingSettings).values({ key: AUTO_REPLY_SETTING, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
+    await audit({ actorUserId: s.userId, actorKind: "staff", action: "crm.auto_reply", targetType: "setting", targetId: AUTO_REPLY_SETTING, details: { enabled: b.enabled } });
+    return NextResponse.json({ ok: true, message: b.enabled ? "WhatsApp auto reply is ON" : "WhatsApp auto reply is OFF" });
+  }
   if (b.op === "auto_intro_save") {
     if (!isManager(s)) return apiError(403, "forbidden", "Only the owner / a CRM manager can change this");
     if (b.enabled && !b.template.trim()) return apiError(422, "validation_error", "Pick the intro template first");
