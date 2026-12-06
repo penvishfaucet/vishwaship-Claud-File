@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
 import { INVOICE_CSS, type InvoiceLook, invoiceBodyHtml } from "@/lib/sales-invoice";
+import { INVOICE_TEMPLATES } from "@/lib/org-settings";
 
-type V = Required<Pick<InvoiceLook, "businessName" | "gstin" | "address" | "phone" | "email" | "logo" | "prefix" | "footer" | "signatureText" | "showHsn" | "color">>;
+type V = Required<Pick<InvoiceLook, "businessName" | "gstin" | "address" | "phone" | "email" | "logo" | "prefix" | "footer" | "signatureText" | "showHsn" | "color" | "template" | "logoSize">>;
 const SAMPLE = {
   number: "1001", date: new Date().toLocaleDateString("en-IN"), consignee: { name: "Ravi Kumar", line1: "12 MG Road, Sector 4", city: "Mumbai", state: "Maharashtra", pincode: "400001" },
   items: [{ name: "Cotton kurta", qty: 2, unitPrice: 74950, hsn: "6211" }], payment: "Cash on delivery ₹1,499.00", shippedVia: "Delhivery AWB 1234567890",
@@ -31,6 +32,22 @@ export function InvoiceSettings({ initial }: { initial: V }) {
   return (
     <div className="split" style={{ gap: 16, alignItems: "start" }}>
       <section className="card" style={{ padding: 18 }}>
+        <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
+          <legend className="b small mb8">Invoice design</legend>
+          <div className="grid3" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+            {INVOICE_TEMPLATES.map((t) => (
+              <label key={t.key} className={`card check small${v.template === t.key ? " on" : ""}`} style={{ padding: 10, borderColor: v.template === t.key ? "var(--orange)" : undefined }}>
+                <input type="radio" name="iv-tpl" checked={v.template === t.key} onChange={() => set("template", t.key)} /> {t.name}
+              </label>
+            ))}
+          </div>
+          <div className="row wrap mt8" style={{ gap: 8, alignItems: "center" }}>
+            <span className="small">Logo size</span>
+            {([["s", "Small"], ["m", "Medium"], ["l", "Large"]] as const).map(([k, n]) => (
+              <label key={k} className="check small"><input type="radio" name="iv-ls" checked={v.logoSize === k} onChange={() => set("logoSize", k)} /> {n}</label>
+            ))}
+          </div>
+        </fieldset>
         <div className="grid2" style={{ gap: 10 }}>
           {F("businessName", "Business name *", { required: true, maxLength: 80 })}
           {F("gstin", "GSTIN", { maxLength: 15, placeholder: "22AAAAA0000A1Z5" })}

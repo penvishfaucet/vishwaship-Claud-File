@@ -4,6 +4,15 @@ import { z } from "zod";
 const code = z.string().regex(/^[a-z0-9-]{2,40}$/);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const logo = z.string().max(210_000).regex(/^$|^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "Logo must be PNG, JPG or WebP");
+/** Label logos are drawn into the label PDF, which takes PNG or JPG only (the upload converts any image to PNG). */
+const labelLogo = z.string().max(400_000).regex(/^$|^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, "Logo must be PNG or JPG");
+
+/** Invoice looks the customer can pick. */
+export const INVOICE_TEMPLATES = [
+  { key: "classic", name: "Classic" },
+  { key: "modern", name: "Modern (colour band)" },
+  { key: "minimal", name: "Minimal" },
+] as const;
 
 /** Default label format choices: A4 (4 per sheet), thermal 4 × 6 in, or the courier's own label. */
 export const LABEL_FORMATS = [
@@ -19,12 +28,16 @@ export const ORG_SETTING_SCHEMAS = {
     format: z.preprocess((x) => (x === "original" ? x : typeof x === "string" && x.startsWith("thermal") ? "thermal_4x6" : typeof x === "string" ? "a4_4up" : x), z.enum(LABEL_FORMATS.map((f) => f.key) as [string, ...string[]])).default("a4_4up"),
     showSellerAddress: z.boolean().default(true), showProducts: z.boolean().default(true), showCodAmount: z.boolean().default(true),
     showOrderValue: z.boolean().default(false), showSellerPhone: z.boolean().default(true), showLogo: z.boolean().default(false),
+    /** The customer's own logo: the main mark on the Vishwaship label (Vishwaship's logo moves, small, to the side). */
+    logo: labelLogo.default(""),
   }),
   invoice_settings: z.object({
     businessName: z.string().trim().min(2).max(80), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN").default(""),
     address: z.string().trim().max(300).default(""), phone: z.string().trim().max(20).default(""), email: z.string().trim().email().or(z.literal("")).default(""),
     logo: logo.default(""), prefix: z.string().trim().max(10).regex(/^[A-Za-z0-9/-]*$/).default("INV-"), footer: z.string().trim().max(300).default("Thank you for shopping with us."),
     signatureText: z.string().trim().max(60).default("Authorised signatory"), showHsn: z.boolean().default(true), color: hex.default("#0b1f3a"),
+    template: z.enum(INVOICE_TEMPLATES.map((t) => t.key) as [string, ...string[]]).default("classic"),
+    logoSize: z.enum(["s", "m", "l"]).default("m"),
   }),
   edd_widget: z.object({
     enabled: z.boolean().default(false), heading: z.string().trim().max(60).default("Check delivery date"), buttonText: z.string().trim().max(24).default("Check"),
