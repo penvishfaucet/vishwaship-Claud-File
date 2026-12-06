@@ -52,7 +52,48 @@ function wrap(s: string, font: PDFFont, size: number, max: number): string[] {
 /** True when a box has room for the table layout; smaller rolls use the compact label. */
 export const tableFits = (box: Box) => box.w / PT >= 70 && box.h / PT >= 95;
 
-export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: PDFImage | null }, d: TableLabel, box: Box): string | null {
+/** The shipper's own mark on the label: its uploaded logo, or its brand name in bold; `scale` = share of the cell it fills. */
+export type SellerMark = { img: PDFImage | null; text: string; scale: number };
+
+/**
+ * Draws the shipper's mark inside `area` (points, bottom-left origin), scaled down by its size choice.
+ * Returns the width used. Text is one line when it fits large enough, else two.
+ */
+export function drawSellerMark(page: PDFPage, bold: PDFFont, m: SellerMark, area: Box, align: "center" | "left"): number {
+  const w = area.w * m.scale, h = area.h * m.scale;
+  if (m.img) {
+    const s = Math.min(w / m.img.width, h / m.img.height);
+    const iw = m.img.width * s, ih = m.img.height * s;
+    page.drawImage(m.img, { x: align === "center" ? area.x + (area.w - iw) / 2 : area.x, y: area.y + (area.h - ih) / 2, width: iw, height: ih });
+    return iw;
+  }
+  const t = ansi(m.text).toUpperCase();
+  if (!t) return 0;
+  const fit1 = Math.min(h * 0.78, (w / bold.widthOfTextAtSize(t, 10)) * 10);
+  let lines = [t], size = fit1;
+  if (fit1 < h * 0.4 && t.includes(" ")) {
+    // long names: two lines, as large as fits
+    const words = t.split(/\s+/);
+    let best: string[] = [t], bestSize = fit1;
+    for (let i = 1; i < words.length; i++) {
+      const two = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+      const sz = Math.min(h * 0.78 / 2 / 1.05, ...two.map((l) => (w / bold.widthOfTextAtSize(l, 10)) * 10));
+      if (sz > bestSize) { best = two; bestSize = sz; }
+    }
+    lines = best; size = bestSize;
+  }
+  size = Math.max(MIN_FONT, size);
+  const lh = size * 1.05, total = lh * lines.length;
+  let used = 0;
+  lines.forEach((l, i) => {
+    const tw = bold.widthOfTextAtSize(l, size); used = Math.max(used, tw);
+    const ly = area.y + (area.h + total) / 2 - lh * (i + 1) + size * 0.2;
+    page.drawText(l, { x: align === "center" ? area.x + (area.w - tw) / 2 : area.x, y: ly, size, font: bold, color: rgb(0, 0, 0) });
+  });
+  return used;
+}
+
+export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: TableLabel, box: Box): string | null {
   let err: string | null = null;
   const black = rgb(0, 0, 0), grey = rgb(0.35, 0.35, 0.35);
   const fixedMm = ROWS.a + ROWS.b + ROWS.c + ROWS.d + ROWS.e + ROWS.g;
@@ -98,8 +139,8 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   const aH = mm(ROWS.a);
   rect(x0, y - aH, half, aH); rect(x0 + half, y - aH, W - half, aH / 2); rect(x0 + half, y - aH, W - half, aH);
   if (logos.seller) {
-    // the customer's own logo is the main mark; Vishwaship's logo sits small at the side of the date row
-    image(logos.seller, x0, y, half, aH);
+    // the customer's own logo (or brand name) is the main mark; Vishwaship's logo sits small at the side of the date row
+    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - aH + pad, w: half - 2 * pad, h: aH - 2 * pad }, "center");
     cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
     if (logos.vs) {
       const cw = W - half, ch = aH / 2;

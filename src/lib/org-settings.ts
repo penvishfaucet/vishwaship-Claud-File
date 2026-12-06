@@ -7,6 +7,9 @@ const logo = z.string().max(210_000).regex(/^$|^data:image\/(png|jpeg|webp);base
 /** Label logos are drawn into the label PDF, which takes PNG or JPG only (the upload converts any image to PNG). */
 const labelLogo = z.string().max(400_000).regex(/^$|^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, "Logo must be PNG or JPG");
 
+/** Share of the label's logo cell the customer's logo / text fills, by size. */
+export const LABEL_BRAND_SCALE = { s: 0.55, m: 0.78, l: 1 } as const;
+
 /** Invoice looks the customer can pick. */
 export const INVOICE_TEMPLATES = [
   { key: "classic", name: "Classic" },
@@ -30,6 +33,11 @@ export const ORG_SETTING_SCHEMAS = {
     showOrderValue: z.boolean().default(false), showSellerPhone: z.boolean().default(true), showLogo: z.boolean().default(false),
     /** The customer's own logo: the main mark on the Vishwaship label (Vishwaship's logo moves, small, to the side). */
     logo: labelLogo.default(""),
+    /** "logo" = the uploaded picture; "text" = the brand name typed below, printed in bold instead of a picture. */
+    brandMode: z.enum(["logo", "text"]).default("logo"),
+    brandText: z.string().trim().max(40).default(""),
+    /** How large the logo / text prints in its cell. */
+    logoSize: z.enum(["s", "m", "l"]).default("l"),
   }),
   invoice_settings: z.object({
     businessName: z.string().trim().min(2).max(80), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN").default(""),

@@ -19,7 +19,8 @@ import { labelStrings } from "./strings";
 import { orgSetting } from "@/server/couriers";
 import { paymentLabel } from "@/lib/payment";
 import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
-import { drawTableLabel, tableFits } from "./table-label";
+import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
+import { LABEL_BRAND_SCALE } from "@/lib/org-settings";
 export { B2B_HANDOVER };
 
 const PT = 72 / 25.4;
@@ -107,10 +108,10 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   for (const oid of new Set(rows.map((r) => r.org.id))) invoice.set(oid, (await orgSetting<{ businessName?: string; gstin?: string }>(oid, "invoice_settings")) ?? {});
   const inv = (oid: string) => invoice.get(oid) ?? {};
   // the shipper's own logo (Label setting): the main mark on its labels, Vishwaship's logo small at the side
-  const sellerLogos = new Map<string, PDFImage | null>();
+  const sellerLogos = new Map<string, SellerMark | null>();
   for (const oid of new Set(rows.map((r) => r.org.id))) {
-    const ls = (await orgSetting<{ showLogo?: boolean; logo?: string }>(oid, "label_settings")) ?? {};
-    sellerLogos.set(oid, ls.showLogo ? await embedLogo(doc, ls.logo || (invoice.get(oid) as { logo?: string } | undefined)?.logo) : null);
+    const ls = (await orgSetting<LabelBrandSetting>(oid, "label_settings")) ?? {};
+    sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo));
   }
   const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));
   const brandedOf = new Map<BrandedLabel, string>(); // label → shipment id (for errors)
@@ -358,11 +359,25 @@ export async function embedLogo(doc: PDFDocument, dataUrl: string | null | undef
   }
 }
 
+export type LabelBrandSetting = { showLogo?: boolean; logo?: string; brandMode?: string; brandText?: string; logoSize?: string };
+
+/** The shipper's mark from its Label setting: its logo (else its invoice logo) or its brand name; null = Vishwaship's label as before. */
+export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fallbackLogo?: string): Promise<SellerMark | null> {
+  if (!ls.showLogo) return null;
+  const scale = LABEL_BRAND_SCALE[(ls.logoSize as keyof typeof LABEL_BRAND_SCALE) ?? "l"] ?? 1;
+  if (ls.brandMode === "text") {
+    const text = (ls.brandText ?? "").trim();
+    return text ? { img: null, text, scale } : null;
+  }
+  const img = await embedLogo(doc, ls.logo || fallbackLogo);
+  return img ? { img, text: "", scale } : null;
+}
+
 /**
  * One sample label (made-up order) at the size it prints, for the Label Setting preview: shows how the customer's
  * logo and the small Vishwaship mark sit on the label before they save. Nothing is booked or read.
  */
-export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", logo: string | null): Promise<Uint8Array> {
+export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", brand: LabelBrandSetting): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Sample label");
   doc.setCreator("Vishwaship");
@@ -371,7 +386,7 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", logo: 
   const vsLogo = await doc.embedPng(Buffer.from(thermal ? VISHWASHIP_LOGO.mono : VISHWASHIP_LOGO.color, "base64"));
   const carrierLogo = carrierLogoFor("Delhivery");
   const carrier = carrierLogo ? await doc.embedPng(Buffer.from(thermal ? carrierLogo.mono : carrierLogo.color, "base64")) : null;
-  const seller = await embedLogo(doc, logo);
+  const seller = await sellerMarkFor(doc, brand);
   const box = thermal ? { x: 0, y: 0, w: 101.6 * PT, h: 152.4 * PT } : (() => { const b = gridBoxes(2, 2, 0, 297)[0]; return { x: 0, y: 0, w: b.w, h: b.h }; })();
   const page = doc.addPage([box.w, box.h]);
   const sample: BrandedLabel = {
@@ -574,7 +589,7 @@ type Box = { x: number; y: number; w: number; h: number };
  * (narrow rolls turned landscape, A4 2-up) use two columns. Returns an error instead of clipping when the mandatory
  * text or a readable barcode does not fit.
  */
-export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: PDFImage | null }, d: BrandedLabel, box: Box): string | null {
+export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: BrandedLabel, box: Box): string | null {
   if (tableFits(box)) return drawTableLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null }, box);
   const wMm = box.w / PT, hMm = box.h / PT;
   // two columns when the label is wide or short (narrow rolls turned landscape, 4 × 4 in, A4 2-up)
@@ -652,10 +667,8 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
         if (!fits(hh + 2)) return;
         y -= hh;
         if (logos.seller) {
-          // the customer's logo is the main mark (left, large); Vishwaship small at the side, then the courier
-          const sl = logos.seller;
-          const sW = Math.min(col.w * 0.5, (hh * sl.width) / sl.height), sH = (sW * sl.height) / sl.width;
-          page.drawImage(sl, { x: col.x, y: y + (hh - sH) / 2, width: sW, height: sH });
+          // the customer's logo / brand name is the main mark (left, large); Vishwaship small at the side, then the courier
+          const sW = drawSellerMark(page, f.b, logos.seller, { x: col.x, y, w: col.w * 0.5, h: hh }, "left");
           const room = Math.min((col.w - sW - 6) / 2, col.w * 0.24), ch = hh * 0.55;
           let cw = 0;
           if (logos.carrier) {
