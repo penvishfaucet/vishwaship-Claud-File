@@ -1246,5 +1246,18 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798360000000,
   "hash": "aad05d8ac36db54d2fb996661888579b068e46c5565028316a256c8bb38fdea2"
+ },
+ {
+  "tag": "0076_support_chat",
+  "sql": [
+   "-- WhatsApp-style Support Chat (owner 2026-12-06): a chat is a ticket (category \"chat\") opened from an AWB in the portal.\n-- Read markers give both sides unread counts and the blue ✓✓; chat_topic is the quick reply the customer picked.\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"customer_read_at\" timestamp with time zone;",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"staff_read_at\" timestamp with time zone;",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"chat_topic\" text;",
+   "\nCREATE INDEX IF NOT EXISTS \"ticket_messages_ticket_created\" ON \"ticket_messages\" (\"ticket_id\", \"created_at\");",
+   "\nCREATE INDEX IF NOT EXISTS \"tickets_category_updated\" ON \"tickets\" (\"category\", \"updated_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798370000000,
+  "hash": "7037e13a98790dbb966fdfd7cb4d1e2ee06835d488c69c23506c4754b1a3f79f"
  }
 ];

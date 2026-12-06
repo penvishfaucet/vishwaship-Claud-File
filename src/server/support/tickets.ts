@@ -13,7 +13,7 @@ export class TicketError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-const isUnique = (e: unknown) => {
+export const isUnique = (e: unknown) => {
   const x = e as { code?: string; cause?: { code?: string }; message?: string };
   return x?.code === "23505" || x?.cause?.code === "23505" || /duplicate key|unique constraint/i.test(x?.message ?? "");
 };
@@ -114,7 +114,7 @@ export async function queueAgent(ticketId: string, msgKey: string) {
   } catch (e) { console.error("[support-agent] queue", (e as Error).message); }
 }
 
-async function nextNumber() {
+export async function nextNumber() {
   const db = await getDb();
   const [{ n }] = await db.select({ n: count() }).from(schema.tickets);
   return Number(n);
@@ -167,7 +167,7 @@ export async function createTicket(a: { orgId: string; userId: string; category:
 }
 
 /** Add a message (customer or staff) to a ticket. `clientId` makes a retried send idempotent. */
-export async function addMessage(a: { ticketId: string; userId: string; authorKind: "customer" | "staff"; body: string; file?: File | null; clientId: string; status?: "open" | "resolved" | "closed" }) {
+export async function addMessage(a: { ticketId: string; userId: string; authorKind: "customer" | "staff"; body: string; file?: File | null; clientId: string; status?: "open" | "resolved" | "closed"; first?: boolean }) {
   const db = await getDb();
   const clientId = a.clientId.slice(0, 64);
   const [dup] = await db.select({ id: schema.ticketMessages.id }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, a.ticketId), eq(schema.ticketMessages.clientId, clientId)));
@@ -196,7 +196,7 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
   await db.update(schema.tickets).set({ status, updatedAt: new Date() }).where(eq(schema.tickets.id, t.id));
   if (a.authorKind === "customer" && msgId) {
     await queueAgent(t.id, msgId);
-    await queueTicketNotice({ kind: "team", ticketId: t.id, messageId: msgId, first: false });
+    await queueTicketNotice({ kind: "team", ticketId: t.id, messageId: msgId, first: a.first ?? false });
   }
   if (a.authorKind === "staff") {
     // closing the ticket: one "thank you, rate us" mail (with the closing note); otherwise each reply is mailed

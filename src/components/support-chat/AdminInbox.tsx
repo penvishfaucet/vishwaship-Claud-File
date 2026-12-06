@@ -1,0 +1,295 @@
+"use client";
+import "@/styles/support-chat.css";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Info, Lock, MessageCircle, RotateCcw, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatSummary } from "@/lib/support-chat";
+import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
+
+/**
+ * Admin → Support Chat (owner 2026-12-06): WhatsApp-Web-like inbox. Chats on the left (unread first-class), the
+ * conversation in the middle, the customer and the AWB on the right. Polls every 5 s (list) / 4 s (open chat).
+ */
+
+type Row = ChatSummary & { business: string; orgId: string };
+type Detail = {
+  chat: ChatSummary & { business: string; orgId: string; createdAt: string };
+  customer: { business: string; kyc: string; name: string | null; email: string | null; mobile: string | null; walletPaise: number };
+  shipment: null | { id: string; awb: string | null; carrier: string; service: string | null; status: string; orderNumber: string | null; orderId: string; payment: string; codPaise: number; consignee: string; city: string; pincode: string; bookedAt: string };
+  messages: UiMessage[];
+};
+
+const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const nice = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const CANNED = [
+  "Namaste 🙏 Hum aapka AWB check kar rahe hain, 10 minute mein update dete hain.",
+  "Courier se baat ho gayi hai, kal tak deliver ho jayega.",
+  "Reattempt request courier ko bhej di hai.",
+  "Weight dispute ke liye packed parcel ki photo (weight scale ke saath) bhejein.",
+  "Aapka COD next payout (Wednesday / Saturday) mein aa jayega.",
+  "Problem solve ho gayi hai. Aur kuch help chahiye to yahin message karein 🙏",
+];
+
+async function getJson<T>(url: string): Promise<T | null> {
+  try { const r = await fetch(url, { cache: "no-store" }); return r.ok ? (await r.json()) as T : null; } catch { return null; }
+}
+/** Polls never stack: while one request for `key` is running, the next tick is skipped. */
+const running = new Set<string>();
+async function once<T>(key: string, f: () => Promise<T | null>): Promise<T | null> {
+  if (running.has(key)) return null;
+  running.add(key);
+  try { return await f(); } finally { running.delete(key); }
+}
+
+export function AdminInbox({ canWrite }: { canWrite: boolean }) {
+  const router = useRouter();
+  const sp = useSearchParams();
+  const selected = sp.get("c");
+  const [filter, setFilter] = useState<"open" | "closed" | "all">("open");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [info, setInfo] = useState(false);
+  const qRef = useRef(q); qRef.current = q;
+
+  const selRef = useRef(selected); selRef.current = selected;
+  const loadList = useCallback(async () => {
+    const r = await once("list", () => getJson<{ chats: Row[] }>(`/api/admin/support-chat/?filter=${filter}&q=${encodeURIComponent(qRef.current)}`));
+    if (r) setRows(r.chats);
+  }, [filter]);
+  useEffect(() => {
+    void loadList();
+    const t = setInterval(() => { if (document.visibilityState === "visible") void loadList(); }, 5000);
+    return () => clearInterval(t);
+  }, [loadList]);
+  useEffect(() => { const t = setTimeout(() => void loadList(), 300); return () => clearTimeout(t); }, [q, loadList]);
+
+  const loadChat = useCallback(async () => {
+    if (!selected) { setDetail(null); return; }
+    const r = await once(`chat:${selected}`, () => getJson<Detail>(`/api/admin/support-chat/${selected}/?read=${document.visibilityState === "visible" ? 1 : 0}`));
+    if (r && r.chat.id === selRef.current) setDetail(r);
+  }, [selected]);
+  useEffect(() => {
+    setDetail(null);
+    void loadChat();
+    const t = setInterval(() => { if (document.visibilityState === "visible") void loadChat(); }, 4000);
+    return () => clearInterval(t);
+  }, [loadChat]);
+
+  const pick = (id: string | null) => {
+    const p = new URLSearchParams(sp.toString());
+    if (id) p.set("c", id); else p.delete("c");
+    router.replace(`/admin/support-chat/${p.toString() ? `?${p}` : ""}`, { scroll: false });
+    if (id) setRows((rs) => rs?.map((r) => (r.id === id ? { ...r, unread: 0 } : r)) ?? rs);
+  };
+
+  return (
+    <div className={`wai${selected ? " chat" : ""}${info ? " info" : ""}`}>
+      <aside className="wai-side" aria-label="Chats">
+        <div className="wai-sh">
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search AWB, order, chat ID or customer" aria-label="Search chats" />
+          <div className="wai-tabs" role="tablist">
+            {(["open", "closed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f === "open" ? "Open" : f === "closed" ? "Closed" : "All"}</button>)}
+          </div>
+        </div>
+        <div className="wa-list">
+          {rows === null && <p className="wa-empty">Loading…</p>}
+          {rows?.length === 0 && <p className="wa-empty">No {filter === "all" ? "" : filter} chats{q ? ` for “${q}”` : ""}.</p>}
+          {rows?.map((c) => (
+            <button key={c.id} type="button" className={`wa-li${c.id === selected ? " on" : ""}`} onClick={() => pick(c.id)}>
+              <span className="wa-av" style={{ width: 44, height: 44, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{c.business.slice(0, 1).toUpperCase()}</span>
+              <span className="wa-li-m">
+                <span className="wa-li-r"><b>{c.business}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
+                <span className="wa-li-r"><span className="wa-li-p">{c.awb ? `AWB ${c.awb} · ` : ""}{c.last ? `${c.last.from === "support" ? "You: " : c.last.from === "bot" ? "Bot: " : ""}${c.last.body}` : ""}</span>
+                  {c.unread > 0 ? <i className="wa-un">{c.unread}</i> : c.status !== "open" ? <small className="wa-closed">{c.status === "closed" ? "Closed" : "Resolved"}</small> : null}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </aside>
+      <div className="wai-main">
+        {!selected
+          ? <div className="wai-blank"><div><MessageCircle size={56} color="#00a884" aria-hidden /><p style={{ fontSize: 18, color: "#41525d", margin: "10px 0 4px" }}>Vishwaship Support Chat</p><p className="small">Pick a chat on the left. New customer messages appear here by themselves.</p></div></div>
+          : <ChatPane key={selected} d={detail} canWrite={canWrite} onBack={() => pick(null)} onInfo={() => setInfo(true)} reload={async () => { await loadChat(); void loadList(); }} />}
+      </div>
+      <aside className="wai-info" aria-label="Customer and shipment">
+        {info && <button type="button" className="wa-hbtn" style={{ color: "#54656f", float: "right" }} aria-label="Close details" onClick={() => setInfo(false)}><X size={18} /></button>}
+        {detail ? <Details d={detail} /> : <p className="wa-empty">Customer and AWB details show here.</p>}
+      </aside>
+    </div>
+  );
+}
+
+function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; canWrite: boolean; onBack: () => void; onInfo: () => void; reload: () => Promise<void> }) {
+  const [local, setLocal] = useState<UiMessage[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!d) return <section className="wa-panel"><p className="wa-empty">Loading…</p></section>;
+  const id = d.chat.id;
+
+  const post = async (fd: FormData) => {
+    const r = await fetch(`/api/admin/support-chat/${id}/`, { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message ?? j?.message ?? "Not sent. Try again.");
+    return j as { id: string | null };
+  };
+  const send = async (body: string, file: File | null) => {
+    setErr(null);
+    const key = cid("s");
+    setLocal((l) => [...l, { id: key, from: "support", body, at: new Date().toISOString(), read: false, pending: true, attachments: file ? [{ name: file.name, kind: "document" }] : [] }]);
+    const fd = new FormData();
+    fd.set("cid", key); fd.set("body", body);
+    if (file) fd.set("file", file);
+    try {
+      const j = await post(fd);
+      setLocal((l) => l.map((m) => (m.id === key ? { ...m, id: j.id ?? key, pending: false } : m)));
+      await reload();
+      return true;
+    } catch (e) {
+      setLocal((l) => l.filter((m) => m.id !== key));
+      setErr((e as Error).message);
+      return false;
+    }
+  };
+  const setStatus = async (status: "open" | "closed") => {
+    setBusy(true); setErr(null);
+    const fd = new FormData();
+    fd.set("cid", cid("st")); fd.set("body", ""); fd.set("status", status);
+    try { await post(fd); await reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const messages = [...d.messages, ...local.filter((m) => !d.messages.some((x) => x.id === m.id))];
+  const closed = d.chat.status === "closed";
+
+  return (
+    <section className="wa-panel">
+      <header className="wa-head">
+        <button type="button" className="wa-hbtn hide-desk" aria-label="Back to chats" onClick={onBack}><ArrowLeft size={20} /></button>
+        <span className="wa-av" style={{ width: 38, height: 38, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{d.customer.business.slice(0, 1).toUpperCase()}</span>
+        <div className="wa-ht">
+          <b>{d.customer.business}</b>
+          <span>{d.chat.number}{d.chat.awb ? ` · AWB ${d.chat.awb}` : ""}{d.chat.topic ? ` · ${d.chat.topic}` : ""}</span>
+        </div>
+        {canWrite && (closed
+          ? <button type="button" className="wa-hbtn" title="Reopen chat" aria-label="Reopen chat" disabled={busy} onClick={() => void setStatus("open")}><RotateCcw size={19} /></button>
+          : <button type="button" className="wa-hbtn" title="Close chat (solved)" aria-label="Close chat" disabled={busy} onClick={() => { if (confirm("Close this chat as solved? The customer can start a new chat any time.")) void setStatus("closed"); }}><Lock size={18} /></button>)}
+        <button type="button" className="wa-hbtn" aria-label="Customer and AWB details" onClick={onInfo}><Info size={19} /></button>
+      </header>
+      <Thread messages={messages} mine={(m) => m.from !== "customer"}
+        label={(m) => (m.from === "bot" ? "🤖 Bot" : m.from === "support" ? m.by ?? "Vishwaship" : null)}
+        fileHref={(m, i) => (m.pending ? null : `/api/admin/tickets/${id}/files/?m=${m.id}&i=${i}`)} />
+      {err && <div className="wa-err" role="alert">{err}</div>}
+      {!canWrite
+        ? <div className="wa-closedbar"><span>You can read chats; replying needs the “tickets.write” permission.</span></div>
+        : closed
+          ? <div className="wa-closedbar"><span>Chat closed {d.messages.length ? `· last message ${timeOf(d.messages.at(-1)!.at)}` : ""}</span><button type="button" className="wa-new" disabled={busy} onClick={() => void setStatus("open")}><RotateCcw size={15} aria-hidden /> Reopen</button></div>
+          : <>
+            <div className="wai-canned" aria-label="Quick replies">{CANNED.map((c) => <button key={c} type="button" onClick={() => setDraft(c)} title={c}>{c.length > 34 ? `${c.slice(0, 34)}…` : c}</button>)}</div>
+            {draft !== null
+              ? <DraftComposer text={draft} onCancel={() => setDraft(null)} onSend={async (t) => { const ok = await send(t, null); if (ok) setDraft(null); return ok; }} />
+              : <Composer onSend={send} placeholder="Type a reply" />}
+          </>}
+    </section>
+  );
+}
+
+/** A quick reply put in the box to edit before sending. */
+function DraftComposer({ text, onSend, onCancel }: { text: string; onSend: (t: string) => Promise<boolean>; onCancel: () => void }) {
+  const [t, setT] = useState(text);
+  useEffect(() => setT(text), [text]);
+  return (
+    <div className="wa-foot">
+      <div className="wa-inrow">
+        <div className="wa-input"><button type="button" className="wa-clip" aria-label="Cancel quick reply" onClick={onCancel}><X size={18} /></button>
+          <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} aria-label="Message" autoFocus /></div>
+        <button type="button" className="wa-send" aria-label="Send" disabled={!t.trim()} onClick={() => void onSend(t.trim())}>➤</button>
+      </div>
+    </div>
+  );
+}
+
+function Details({ d }: { d: Detail }) {
+  const s = d.shipment;
+  return (
+    <>
+      <h3>Customer</h3>
+      <p style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 600 }}>{d.customer.business}</p>
+      <div className="wai-kv">
+        {d.customer.name && <><span>Name</span><b>{d.customer.name}</b></>}
+        {d.customer.mobile && <><span>Mobile</span><b><a href={`tel:${d.customer.mobile}`}>{d.customer.mobile}</a></b></>}
+        {d.customer.email && <><span>Email</span><b>{d.customer.email}</b></>}
+        <span>KYC</span><b>{nice(d.customer.kyc || "—")}</b>
+        <span>Wallet</span><b>{inr(d.customer.walletPaise)}</b>
+      </div>
+      <div className="wai-acts">
+        <Link className="wai-btn" href={`/admin/customers/${d.chat.orgId}/`}>Open customer</Link>
+        {d.customer.mobile && <a className="wai-btn" href={`https://wa.me/91${d.customer.mobile.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener">WhatsApp customer</a>}
+      </div>
+      <h3>Shipment</h3>
+      {s ? (
+        <>
+          <div className="wai-kv">
+            <span>AWB</span><b className="mono">{s.awb ?? "Pending"}</b>
+            {s.orderNumber && <><span>Order</span><b>{s.orderNumber}</b></>}
+            <span>Courier</span><b>{s.carrier}{s.service && s.service !== s.carrier ? ` · ${s.service}` : ""}</b>
+            <span>Status</span><b>{nice(s.status)}</b>
+            <span>Payment</span><b>{s.payment === "cod" ? `COD ${inr(s.codPaise)}` : nice(s.payment)}</b>
+            <span>Receiver</span><b>{s.consignee}{s.city ? `, ${s.city}` : ""}{s.pincode ? ` ${s.pincode}` : ""}</b>
+            <span>Booked</span><b>{new Date(s.bookedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</b>
+          </div>
+          <div className="wai-acts">
+            {s.awb && <Link className="wai-btn green" href={`/admin/tickets/?q=${encodeURIComponent(s.awb)}`}>Full AWB details</Link>}
+            <Link className="wai-btn" href={`/admin/tickets/?open=${d.chat.id}`}>Open as ticket</Link>
+          </div>
+        </>
+      ) : <p className="small muted">General chat (no AWB attached).</p>}
+      <h3>Chat</h3>
+      <div className="wai-kv">
+        <span>ID</span><b>{d.chat.number}</b>
+        <span>Status</span><b><span className={`wai-status ${d.chat.status}`}>{nice(d.chat.status)}</span></b>
+        {d.chat.topic && <><span>Topic</span><b>{d.chat.topic}</b></>}
+        <span>Started</span><b>{new Date(d.chat.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}</b>
+      </div>
+    </>
+  );
+}
+
+/** Every Admin page: a popup + nav badge refresh when a customer writes in Support Chat (polled every 20 s). */
+export function SupportChatWatcher() {
+  const path = usePathname();
+  const router = useRouter();
+  const [toast, setToast] = useState<null | { id: string; ticketId: string; business: string; awb: string | null; body: string }>(null);
+  const last = useRef<string | null>(null);
+  const count = useRef<number | null>(null);
+  useEffect(() => {
+    const KEY = "vs-admin-chat-toasted";
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await once("watch", () => getJson<{ chats: number; latest: null | { id: string; ticketId: string; business: string; awb: string | null; body: string } }>("/api/admin/support-chat/?lite=1"));
+      if (!r) return;
+      if (count.current !== null && r.chats !== count.current) router.refresh(); // nav badge
+      count.current = r.chats;
+      const l = r.latest;
+      if (!l || l.id === last.current) return;
+      last.current = l.id;
+      let seen: string | null = null;
+      try { seen = sessionStorage.getItem(KEY); } catch { /* ignore */ }
+      if (seen === l.id || window.location.pathname.startsWith("/admin/support-chat")) return;
+      try { sessionStorage.setItem(KEY, l.id); } catch { /* ignore */ }
+      setToast(l);
+    };
+    void tick();
+    const t = setInterval(tick, 20_000);
+    return () => clearInterval(t);
+  }, [router]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 12_000); return () => clearTimeout(t); }, [toast]);
+  if (!toast || path?.startsWith("/admin/support-chat")) return null;
+  return (
+    <Link href={`/admin/support-chat/?c=${toast.ticketId}`} className="wa-toast admin" onClick={() => setToast(null)} aria-live="polite">
+      <span className="wa-av" style={{ width: 36, height: 36, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{toast.business.slice(0, 1).toUpperCase()}</span>
+      <span className="wa-toast-t"><b>💬 {toast.business}{toast.awb ? ` · AWB ${toast.awb}` : ""}</b><span>{toast.body}</span></span>
+      <span className="wa-toast-x" role="button" aria-label="Dismiss" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setToast(null); }}><X size={16} /></span>
+    </Link>
+  );
+}

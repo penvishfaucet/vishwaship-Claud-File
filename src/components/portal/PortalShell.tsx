@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
-  MessageCircleMore, Bell, ChevronDown, Clock, CornerUpLeft, Home, LayoutGrid, Lock, Menu, Package, Phone, Pin, PinOff, Plus, PlusCircle, Printer, RefreshCw, Search, ShieldCheck, Ticket, Wallet, X, Zap, Calculator, Truck, MapPin, LifeBuoy,
+  Bell, ChevronDown, Clock, CornerUpLeft, Home, LayoutGrid, Lock, Menu, Package, Phone, Pin, PinOff, Plus, PlusCircle, Printer, RefreshCw, Search, ShieldCheck, Ticket, Wallet, X, Zap, Calculator, Truck, MapPin, LifeBuoy,
 } from "lucide-react";
 import { formatINR } from "@/lib/money";
 import { type ModuleState, flatNav, isNavGroup, visibleNav } from "./nav";
@@ -15,6 +15,7 @@ import { rememberBrowser } from "@/components/site/nav";
 import { type AvatarData, AvatarEditor, UserAvatar } from "./ProfileAvatar";
 import { ThemePicker } from "./ThemePicker";
 import { PlanBadge } from "@/components/PlanBadge";
+import { SupportChatHost, SupportChatIcon } from "@/components/support-chat/PortalChat";
 import type { PlanKey } from "@/lib/plans";
 
 interface Props {
@@ -226,7 +227,8 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
               </div>
             )}
           </div>
-          <Link href="/portal/support/" className="hdr-ico hchat" aria-label={`Support Chat${tickets.open ? `, ${tickets.open} open tickets` : ""}`} title="Support Chat"><MessageCircleMore size={19} aria-hidden />{tickets.open > 0 && <i>{tickets.open > 9 ? "9+" : tickets.open}</i>}</Link>
+          {/* WhatsApp-style Support Chat (owner 2026-12-06): badge = unread replies from our team */}
+          <SupportChatIcon className="hdr-ico hchat" />
           <div style={{ position: "relative" }}>
             <button className="hdr-ico" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ""}`} aria-haspopup="menu" aria-expanded={menu === "alerts"} onClick={() => setMenu(menu === "alerts" ? null : "alerts")}>
               <Bell size={19} />{unreadAlerts.length > 0 && <i>{unreadAlerts.length > 9 ? "9+" : unreadAlerts.length}</i>}
@@ -275,6 +277,7 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
         </div>
         <button type="button" className="qa-fab" aria-label="Quick Actions" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}><Zap size={26} aria-hidden /></button>
         {sheet && <QaSheet items={qa} onClose={() => setSheet(false)} />}
+        <SupportChatHost />
         <nav className={`bnav${modules.online_store?.enabled ? " bnav5" : ""}`} aria-label="Quick navigation">
           {[
             { href: "/portal/", label: "Home", icon: Home },

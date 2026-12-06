@@ -16,7 +16,7 @@ export function PendingTicketsPopup({ count, waiting, oldestSince }: { count: nu
     const d = Number(sessionStorage.getItem(key) ?? "-1");
     setHidden(count === 0 || waiting <= d);
   }, [count, waiting]);
-  if (hidden || path?.startsWith("/admin/tickets")) return null;
+  if (hidden || path?.startsWith("/admin/tickets") || path?.startsWith("/admin/support-chat")) return null;
   const hours = oldestSince ? Math.floor((Date.now() - new Date(oldestSince).getTime()) / 3600_000) : 0;
   return (
     <div role="status" aria-live="polite" className="card" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 60, width: 300, padding: 14, borderLeft: "4px solid #d32f2f", boxShadow: "0 8px 28px rgba(5,28,70,.18)" }}>

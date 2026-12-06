@@ -20,6 +20,7 @@ import type { OrderFilters, OrderRow } from "@/server/orders/view";
 import { BreakdownDialog, CodDialog, PickupDialog, TrackDialog } from "./dialogs";
 import { DailyManifest, openManifest } from "@/components/portal/ManifestActions";
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
+import { openSupportChat } from "@/components/support-chat/PortalChat";
 
 interface Props {
   filters: OrderFilters;
@@ -727,6 +728,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
               : <Link className="oc-btn" href={detail}>{r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
             <ActionMenu r={r} open={open} onLabel={onLabel} onCancel={onCancel} onClone={onClone} onArchive={onArchive} onMenu={onMenu} />
           </div>
+          {!admin && s && <button type="button" className="ov-help" onClick={() => openSupportChat({ shipmentId: s.id, awb: s.awb, orderNumber: r.orderNumber })}><MessageCircle size={13} aria-hidden /> Need help</button>}
           {busy === `cancel:${r.id}` && <div className="tiny muted" role="status">Cancelling…</div>}
         </td>
       </tr>
@@ -740,6 +742,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
   onLabel: (f: PrintFormat) => void; onCancel: () => void; onArchive: (on: boolean) => void; busy: string | null;
 }) {
   const s = r.shipment;
+  const admin = useContext(AdminMode);
   const b = bookingBadge(r);
   const fmt = s?.labelFormats.find((x) => x.key === defaultLabel && x.ok) ?? s?.labelFormats.find((x) => x.ok);
   const canCancel = s ? s.cancellable : r.cancellableOrder;
@@ -766,6 +769,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
         {s?.awb ? <button type="button" className="ov-btn navy" onClick={() => open({ kind: "track", shipmentId: s.id })}><Truck size={16} aria-hidden /> Track</button>
           : <Link className="ov-btn orange" href={orderHref(r)}>{s || r.orderStatus === "cancelled" ? "View order" : r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
         {s?.awb && fmt && <button type="button" className="ov-btn ghost" onClick={() => onLabel(fmt.key)} disabled={busy === "labels"}><Download size={16} aria-hidden /> Download Label</button>}
+        {!admin && s && <button type="button" className="ov-btn ghost" onClick={() => openSupportChat({ shipmentId: s.id, awb: s.awb, orderNumber: r.orderNumber })}><MessageCircle size={16} aria-hidden /> Need help</button>}
       </div>
       <details>
         <summary>Products ({r.products.length})</summary>

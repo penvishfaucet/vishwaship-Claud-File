@@ -674,9 +674,14 @@ export const tickets = pgTable("tickets", {
   rating: integer("rating"),
   feedback: text("feedback"),
   ratedAt: timestamp("rated_at", { withTimezone: true }),
+  /** Support Chat (0076): when the customer / our team last read the conversation (unread counts, blue ✓✓). */
+  customerReadAt: timestamp("customer_read_at", { withTimezone: true }),
+  staffReadAt: timestamp("staff_read_at", { withTimezone: true }),
+  /** Support Chat: the quick reply the customer picked (delay, weight, ndr, cod, pickup, other). */
+  chatTopic: text("chat_topic"),
   createdAt: created(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status)]);
+}, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status), index("tickets_category_updated").on(t.category, t.updatedAt)]);
 
 export const ticketMessages = pgTable("ticket_messages", {
   id: id(),
@@ -688,7 +693,7 @@ export const ticketMessages = pgTable("ticket_messages", {
   /** Client message key: a retried send never creates a second message. */
   clientId: text("client_id"),
   createdAt: created(),
-}, (t) => [uniqueIndex("ticket_messages_client").on(t.ticketId, t.clientId)]);
+}, (t) => [uniqueIndex("ticket_messages_client").on(t.ticketId, t.clientId), index("ticket_messages_ticket_created").on(t.ticketId, t.createdAt)]);
 
 export const inAppAlerts = pgTable("in_app_alerts", {
   id: id(),

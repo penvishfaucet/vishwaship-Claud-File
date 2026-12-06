@@ -10,6 +10,7 @@ import { CancelOrder } from "@/components/portal/CancelOrder";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, FileText, Ticket } from "lucide-react";
+import { NeedHelpButton } from "@/components/support-chat/PortalChat";
 import { BookExisting } from "@/components/portal/BookExisting";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { labelFormatsFor } from "@/server/labels/formats";
@@ -29,7 +30,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const trackHref = shipment?.awb ? portalTrackHref(shipment.awb) : null;
 
   const actions = <>
-    <Link className="btn btn-sm btn-navy" href={`/portal/support/new/?awb=${shipment?.awb ?? ""}&order=${order.orderNumber}`}><Ticket size={15} /> Need Help</Link>
+    {shipment
+      ? <NeedHelpButton shipmentId={shipment.id} awb={shipment.awb} orderNumber={order.orderNumber} label="Need Help / Support" />
+      : <Link className="btn btn-sm btn-navy" href={`/portal/support/new/?order=${order.orderNumber}`}><Ticket size={15} /> Need Help</Link>}
     {shipment && <a className="btn btn-sm btn-outline" href={`/api/portal/shipments/${shipment.id}/invoice`}><FileText size={15} /> Invoice</a>}
     {shipment && shipment.bookingStatus === "confirmed" && shipment.pickupStatus === "not_scheduled" && <SchedulePickup shipmentId={shipment.id} defaultDate={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} />}
     {(!shipment ? ["draft", "ready", "cod_hold", "booking_failed"].includes(order.status) : shipment.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(shipment.status)) && <CancelOrder orderId={order.id} booked={!!shipment} />}

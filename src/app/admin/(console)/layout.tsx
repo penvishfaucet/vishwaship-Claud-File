@@ -10,6 +10,8 @@ import { weightCounts } from "@/server/weight/courier-dispute";
 import { pendingSummary } from "@/server/support/notify";
 import { PendingTicketsPopup } from "@/components/admin/PendingTicketsPopup";
 import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
+import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
+import { staffUnread } from "@/server/support/chat";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin — Vishwaship" };
@@ -22,7 +24,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const wc = await weightCounts().catch(() => ({ open: 0, disputed: 0 }));
   const crm = can(s.role, "crm.read") ? await crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 };
   const tk = can(s.role, "tickets.read") ? await pendingSummary().catch(() => null) : null;
+  const chats = can(s.role, "tickets.read") ? await staffUnread().catch(() => null) : null;
   const navBadges = {
+    ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
     ...(tk?.count ? { "/admin/tickets/": { n: tk.count, tone: "red" as const, title: `${tk.count} ticket(s) pending · ${tk.waiting} waiting for our reply` } } : {}),
     "/admin/disputes/": wc.disputed ? { n: wc.disputed, tone: "red" as const, title: `${wc.disputed} client dispute(s) to review` } : { n: wc.open, tone: "green" as const, title: `${wc.open} open weight discrepancies` },
     "/admin/crm/": { n: crm.dueCount + crm.waCount, tone: "red" as const, title: `${crm.dueCount} follow-up(s) due today · ${crm.waCount} lead(s) with new WhatsApp replies` },
@@ -31,6 +35,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AdminShell user={{ name: s.name, role: s.role }} allowed={ROLE_PERMISSIONS[s.role]} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>
       {children}
       {!s.impersonatorId && <StaffHeartbeat />}
+      {can(s.role, "tickets.read") && <SupportChatWatcher />}
       {tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}
     </AdminShell>
   );
