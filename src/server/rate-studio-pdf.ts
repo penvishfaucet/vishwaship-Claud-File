@@ -16,7 +16,8 @@ export const isStudioPdf = (k: string): k is StudioPdfKind => k in STUDIO_PDFS;
 
 const kg = (g: number) => `${g / 1000} kg`;
 const pct = (bps: number) => `${(bps / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}%`;
-const cod = (r: CourierRow) => (r.codFee != null ? `Rs.${rupees(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}` : "-");
+/** "Rs.29.50 | 1.5%": the fixed COD charge or that % of the COD value, whichever is higher (courier rate-card style). */
+const cod = (r: CourierRow) => (r.codFee != null ? `Rs.${rupees(r.codFee)}${r.codPct != null ? ` | ${r.codPct}%` : ""}` : "-");
 const group = (r: CourierRow) => ({ name: r.carrierName, logo: logoFor(r.carrierName) });
 
 /** Courier aggregator / account behind a cost, for the internal cost sheet. */
@@ -31,7 +32,7 @@ function zoneSection(c: StudioChart, title: string, note: string, accent: ChartS
   const internal = metric === "fwdCost" || metric === "rtoCost";
   const value = (x: CourierRow["cells"][string][number]) => (metric === "rto" ? x.rto : metric === "net" ? x.net : metric === "fwdCost" ? exGst(x.fwdCost, c.snap.gstBps) : metric === "rtoCost" ? exGst(x.rtoCost, c.snap.gstBps) : x.fwd);
   return {
-    title, note, accent, exact: true, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges" : undefined,
+    title, note, accent, exact: true, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges / COD%" : undefined,
     columns: c.snap.zones.map((z) => ({ head: `Zone ${z.zone}`, sub: z.label })),
     rows: cheapestByCourier(c.rows, metric).flatMap((r) => c.snap.slabs.map((g, i) => ({
       ...(i === 0 ? { group: group(r) } : {}),
@@ -55,9 +56,14 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
   let sections: ChartSection[] = [], notes: string[] = [], zones = snap.zones.map((z) => ({ code: z.zone, label: z.label }));
 
   if (kind === "rates") {
-    sections = [zoneSection(c, `${mode} · Forward charges`, "Delivery to the buyer, prepaid", "navy", "fwd", true)];
-    notes = [weightNote, "COD charges are before GST: the fixed amount or the percentage of the COD value, whichever is higher. They are not charged again on RTO.",
-      "RTO (return to origin) is charged separately when a delivery fails - see the RTO Charges chart - or choose the Forward + RTO net rate.", surcharges, live];
+    // owner 2026-12-08: one complete chart — forward with COD, and the RTO charges, every zone A to E
+    sections = [
+      zoneSection(c, `${mode} · Forward charges`, "Delivery to the buyer, prepaid", "navy", "fwd", true),
+      zoneSection(c, `${mode} · RTO (return) charges`, "When a delivery fails and the parcel returns to you", "orange", "rto", false),
+    ];
+    notes = [weightNote, "COD charges / COD%: before GST, the fixed amount or that percentage of the COD value, whichever is higher - e.g. Rs.29.50 | 1.5% on a Rs.3,000 COD order = Rs.45. Not charged again on RTO.",
+      "RTO (return to origin) is charged only when a delivery fails and the parcel comes back: the return freight shown in the RTO table. The final RTO charge follows the courier's return invoice for the charged weight. Prefer no RTO bills? Ask for the Forward + RTO net rate.",
+      "Zones: A within city, B within state (or the neighbouring region for Delhi / Chandigarh), C metro to metro, D rest of India, E North-East & J&K. '-' means the courier does not serve that zone or weight from this pickup PIN.", surcharges, live];
   } else if (kind === "rto") {
     sections = [zoneSection(c, `${mode} · RTO (return) charges`, "When a delivery fails and the parcel returns to you", "orange", "rto", false)];
     notes = [weightNote, "RTO is charged only when a parcel comes back to you. It is the return freight; the COD charge is not charged on a return.",
@@ -68,7 +74,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
     zones = [];
     sections = [{
       title: `${mode} · Flat rate (All India)`, note: "One price for every zone in India", accent: "teal",
-      columns: [{ head: "All India", sub: "every zone" }], firstLabel: "Weight up to", grouped: true, tailLabel: "COD charges",
+      columns: [{ head: "All India", sub: "every zone" }], firstLabel: "Weight up to", grouped: true, tailLabel: "COD charges / COD%",
       rows: cheapestByCourier(c.rows, "flat").flatMap((r) => snap.slabs.map((g, i) => ({ ...(i === 0 ? { group: group(r), tail: cod(r) } : {}), label: kg(g), cells: [{ v: r.flat[g]?.flat ?? null }] }))),
     }];
     notes = [weightNote, `Flat rate: one price for all of India, worked out from where the orders go (${mix}${snap.mixFromOrders ? ", from the last 90 days of orders" : ", typical mix"}).`,

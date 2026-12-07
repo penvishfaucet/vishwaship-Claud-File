@@ -36,11 +36,37 @@ const STATE_PINS: Record<string, string[]> = {
   "Assam": ["781001", "786001"], "Bihar": ["800001", "842001"], "Jharkhand": ["834001", "831001"],
 };
 
-/** A PIN in the pickup's state but another city, or null when the state is unknown. */
+/**
+ * One-city states and UTs have no "other city" in the state: their within-state / regional lane is the
+ * neighbouring city that courier rate cards put in the same zone (Delhi → Gurgaon / Noida / Faridabad).
+ */
+const REGION_PINS: Record<string, string[]> = { "Delhi": ["122001", "201301", "121001"], "Chandigarh": ["160062", "134109"] };
+
+/** A PIN in the pickup's state but another city (or its regional neighbour), or null when the state is unknown. */
 export function withinStatePin(origin: string): string | null {
+  return zoneSamplePins(origin, "B")[0] ?? null;
+}
+
+/** Big-city sample PINs for zones C, D and E (head-office PINs, served by every national courier). */
+const METRO_PINS = ["400001", "560001", "600001", "700001", "110001", "500001"];
+const ROI_PINS = ["302001", "452001", "226001", "800001", "751001", "641001"];
+const NEJK_PINS = ["781001", "180001", "190001", "799001"];
+
+/**
+ * Sample delivery PINs for one zone from this pickup, best first (owner 2026-12-08: every courier must show all five
+ * zones). The Rate Chart asks the first; a courier that does not serve it is asked the next, so a "-" means the courier
+ * serves none of them. `configured` (Admin → zone settings) goes first when set.
+ */
+export function zoneSamplePins(origin: string, zone: Zone, configured?: string): string[] {
   const st = guessPincode(origin).state;
-  const pins = st ? STATE_PINS[st] : undefined;
-  return pins?.find((p) => p.slice(0, 3) !== origin.slice(0, 3)) ?? null;
+  const pfx = origin.slice(0, 3);
+  const otherCity = (p: string) => p.slice(0, 3) !== pfx;
+  const otherState = (p: string) => otherCity(p) && (!st || guessPincode(p).state !== st);
+  if (zone === "A") return [origin];
+  const cfg = configured && /^[1-9]\d{5}$/.test(configured) ? [configured] : [];
+  const list = zone === "B" ? [...cfg, ...(st ? STATE_PINS[st] ?? [] : []), ...(st ? REGION_PINS[st] ?? [] : [])].filter(otherCity)
+    : [...cfg, ...(zone === "C" ? METRO_PINS : zone === "D" ? ROI_PINS : NEJK_PINS)].filter(otherState);
+  return [...new Set(list)].slice(0, 4);
 }
 
 /** Where orders usually go when the client has too little history (percent per zone). Admin can change it. */

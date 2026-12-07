@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ZONE_MIX, applyFlatPlan, ceilRupee, flatRate, flatSlab, rtoOf, withinStatePin, zoneMixFrom, zoneOf } from "./rate-chart";
+import { DEFAULT_ZONE_MIX, applyFlatPlan, ceilRupee, flatRate, flatSlab, rtoOf, withinStatePin, zoneMixFrom, zoneOf, zoneSamplePins } from "./rate-chart";
 
 describe("zones", () => {
   it("classifies lanes like a courier rate card", () => {
@@ -14,6 +14,19 @@ describe("zones", () => {
     const p = withinStatePin("400001")!;
     expect(zoneOf("400001", p)).toBe("B");
     expect(withinStatePin("411001")).toBe("400001");
+  });
+  it("every zone A-E gets sample PINs, with backups, never in the wrong zone (owner 2026-12-08)", () => {
+    for (const origin of ["110034", "249408", "400001", "302001", "781001", "160017"]) {
+      for (const z of ["A", "B", "C", "D", "E"] as const) {
+        const pins = zoneSamplePins(origin, z, z === "C" ? "400001" : z === "D" ? "302001" : z === "E" ? "781001" : undefined);
+        expect(pins.length, `${origin} zone ${z}`).toBeGreaterThan(0);
+        if (z !== "A" && z !== "B") for (const p of pins) expect(p.slice(0, 3)).not.toBe(origin.slice(0, 3));
+      }
+      expect(zoneSamplePins(origin, "C").length + zoneSamplePins(origin, "D").length).toBeGreaterThan(2); // backups exist
+    }
+    expect(withinStatePin("110034")).toBe("122001"); // Delhi: its region (Gurgaon) — zone B no longer missing
+    expect(zoneSamplePins("302001", "D")[0]).not.toBe("302001"); // a Jaipur pickup never samples Jaipur as rest of India
+    expect(zoneSamplePins("781001", "E")[0]).toBe("180001"); // Guwahati pickup: NE / J&K sample outside Assam
   });
   it("builds the client's zone mix from their orders, or none with too little history", () => {
     expect(zoneMixFrom([{ origin: "400001", dest: "400070" }])).toBeNull();
