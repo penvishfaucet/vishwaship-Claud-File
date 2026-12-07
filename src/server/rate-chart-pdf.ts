@@ -198,7 +198,7 @@ export async function renderRateChartPdf(m: ChartModel): Promise<Uint8Array> {
   pages.forEach((p, i) => {
     page = p;
     p.drawLine({ start: { x: M, y: M + 10 }, end: { x: W - M, y: M + 10 }, thickness: 0.5, color: C.line });
-    t("vishwaship.in  ·  Prices in Rs. (rounded up), including GST unless stated  ·  Rates follow live courier prices and may change", M, M - 2, 7, font, C.mut);
+    t(`vishwaship.in  ·  Prices in Rs.${m.sections.every((x) => x.exact) ? "" : " (rounded up)"}, including GST unless stated  ·  Rates follow live courier prices and may change`, M, M - 2, 7, font, C.mut);
     tr(`Page ${i + 1} of ${pages.length}`, W - M, M - 2, 7.5, bold, C.mut);
   });
   return pdf.save();
