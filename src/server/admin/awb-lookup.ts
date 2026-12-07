@@ -3,7 +3,7 @@ import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /** The booking partner (aggregator / direct account) as staff call it. Customers never see this. */
-const PARTNER_NAME: Record<string, string> = {
+export const PARTNER_NAME: Record<string, string> = {
   shipmozo: "Shipmozo", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
   shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", ekart: "Ekart", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo network",
 };

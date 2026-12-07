@@ -1277,5 +1277,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798466400000,
   "hash": "8fe423f3ed11f7cc59e4d2ee94ed3af7daf805e8f3b36f14fb22662ac85eb46e"
+ },
+ {
+  "tag": "0079_courier_tickets",
+  "sql": [
+   "-- Courier Tickets (owner 2026-12-07): tickets Vishwaship raises with the booking partner (Velocity, Shipmozo,\n-- Delhivery B2B/B2C, Shiprocket, Shipora X …) about one AWB, e-mailed to the partner's support address.\nCREATE TABLE IF NOT EXISTS \"courier_tickets\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"number\" text NOT NULL,\n\t\"shipment_id\" text NOT NULL REFERENCES \"shipments\"(\"id\"),\n\t\"org_id\" text NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"partner_name\" text NOT NULL,\n\t\"awb\" text,\n\t\"issue\" text NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"attachments\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"partner_ref\" text,\n\t\"sends\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"last_error\" text,\n\t\"created_by\" text NOT NULL,\n\t\"closed_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"courier_tickets_number_unique\" UNIQUE(\"number\")\n);",
+   "\nCREATE INDEX IF NOT EXISTS \"courier_tickets_shipment\" ON \"courier_tickets\" (\"shipment_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"courier_tickets_status_updated\" ON \"courier_tickets\" (\"status\", \"updated_at\");",
+   "\nCREATE INDEX IF NOT EXISTS \"courier_tickets_provider\" ON \"courier_tickets\" (\"provider\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798470000000,
+  "hash": "14bbd0d18169ba4fc65f7bd8011c05619b26d84fabc3bd0c0e8d2218d1f21aec"
  }
 ];

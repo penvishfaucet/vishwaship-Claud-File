@@ -696,6 +696,37 @@ export const ticketMessages = pgTable("ticket_messages", {
   createdAt: created(),
 }, (t) => [uniqueIndex("ticket_messages_client").on(t.ticketId, t.clientId), index("ticket_messages_ticket_created").on(t.ticketId, t.createdAt)]);
 
+/**
+ * Courier Tickets (0078): a ticket Vishwaship raises WITH the booking partner (Velocity, Shipmozo, Delhivery,
+ * Shiprocket …) about one AWB. None of the partners has a ticket API, so it is e-mailed to the partner's
+ * support address saved in Admin → Courier Tickets; the partner's own ticket number can be noted afterwards.
+ */
+export const courierTickets = pgTable("courier_tickets", {
+  id: id(),
+  number: text("number").notNull().unique(),
+  shipmentId: text("shipment_id").notNull().references(() => shipments.id),
+  orgId: text("org_id").notNull(),
+  /** Booking partner adapter (velocity, shipmozo, delhivery_b2b …) and its display name at the time. */
+  provider: text("provider").notNull(),
+  partnerName: text("partner_name").notNull(),
+  awb: text("awb"),
+  issue: text("issue").notNull(),
+  note: text("note").notNull().default(""),
+  /** [{ key, name, mime, size, kind }] — proof files, stored privately and attached to the e-mail. */
+  attachments: jsonb("attachments").notNull().default([]),
+  /** open | closed */
+  status: text("status").notNull().default("open"),
+  /** The partner's own ticket number (e.g. Velocity #128637), typed in by staff. */
+  partnerRef: text("partner_ref"),
+  /** Every e-mail sent for this ticket: [{ at, to[], kind: "new" | "reminder", by }]. */
+  sends: jsonb("sends").notNull().default([]),
+  lastError: text("last_error"),
+  createdBy: text("created_by").notNull(),
+  closedAt: ts("closed_at"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [index("courier_tickets_shipment").on(t.shipmentId), index("courier_tickets_status_updated").on(t.status, t.updatedAt), index("courier_tickets_provider").on(t.provider)]);
+
 export const inAppAlerts = pgTable("in_app_alerts", {
   id: id(),
   orgId: text("org_id").notNull(),

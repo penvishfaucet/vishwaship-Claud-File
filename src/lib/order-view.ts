@@ -53,7 +53,7 @@ export const LEGACY_GROUP: Record<string, TabKey> = { drafts: "drafts", pickup: 
 
 export type CodDisplay =
   | "setup_required" | "disabled" | "not_applicable" | "pending" | "sent" | "delivered"
-  | "confirmed" | "rejected" | "no_response" | "message_failed"
+  | "confirmed" | "seller_confirmed" | "rejected" | "no_response" | "message_failed"
   | "cancellation_pending" | "cancelled" | "cancellation_failed";
 
 export const COD_DISPLAY: Record<CodDisplay, { label: string; tone: "muted" | "info" | "ok" | "warn" | "bad" }> = {
@@ -64,6 +64,7 @@ export const COD_DISPLAY: Record<CodDisplay, { label: string; tone: "muted" | "i
   sent: { label: "Sent — waiting for buyer", tone: "info" },
   delivered: { label: "Delivered — waiting for buyer", tone: "info" },
   confirmed: { label: "Buyer confirmed — ship it", tone: "ok" },
+  seller_confirmed: { label: "Confirmed by seller — ship it", tone: "ok" },
   rejected: { label: "Buyer wants to cancel", tone: "bad" },
   no_response: { label: "No reply from buyer", tone: "warn" },
   message_failed: { label: "Message not sent", tone: "bad" },
@@ -80,7 +81,8 @@ export interface CodInputs {
   included: boolean;
   /** Customer toggle: null = never configured. */
   enabled: boolean | null;
-  confirmation: null | { status: string; cancellationStatus: string | null };
+  /** buyerResponse null on a confirmed row = the seller (or staff) confirmed it, not the buyer. Omitted = treated as the buyer. */
+  confirmation: null | { status: string; cancellationStatus: string | null; buyerResponse?: string | null };
   /** Latest WhatsApp message status for the confirmation (queued | sent | delivered | read | failed | skipped). */
   messageStatus: string | null;
 }
@@ -103,7 +105,7 @@ export function codDisplay(i: CodInputs): { buyer: CodDisplay; cancellation: Cod
         : c.cancellationStatus === "failed" || c.cancellationStatus === "action_required" ? "cancellation_failed" : null;
   let buyer: CodDisplay;
   switch (c.status) {
-    case "confirmed": buyer = "confirmed"; break;
+    case "confirmed": buyer = c.buyerResponse === undefined || c.buyerResponse === "confirm" ? "confirmed" : "seller_confirmed"; break;
     case "rejected": buyer = "rejected"; break;
     case "no_response": case "expired": buyer = "no_response"; break;
     case "send_failed": buyer = "message_failed"; break;

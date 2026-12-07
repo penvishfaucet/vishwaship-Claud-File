@@ -14,6 +14,10 @@ import { PodRetry } from "@/components/tracking/PodRetry";
 import { podView } from "@/server/tracking/pod";
 import { OrderSummary } from "@/components/orders/OrderSummary";
 import { orderSummary } from "@/server/orders/summary";
+import { partnerName } from "@/server/admin/awb-lookup";
+import { listCourierTickets, partnerMailSettings } from "@/server/support/courier-tickets";
+import { PartnerBadge, RaiseCourierTicket } from "@/components/admin/CourierTickets";
+import { courierIssueLabel } from "@/lib/courier-tickets";
 
 export default async function AdminShipment({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -40,6 +44,8 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
   const pod = await podView(id, null);
   const [podRow] = await db.select().from(schema.shipmentPods).where(eq(schema.shipmentPods.shipmentId, id));
   const summary = await orderSummary(o.id, { customerSafe: false });
+  const partner = partnerName(x.provider, o.mode);
+  const [cTickets, cMail] = await Promise.all([listCourierTickets({ status: "all", shipmentId: x.id, limit: 20 }), partnerMailSettings()]);
   return (
     <>
       {summary && <div className="mb16"><OrderSummary s={summary}
@@ -56,7 +62,7 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
         <section className="card" style={{ padding: 16 }}>
           <h2 className="b small" style={{ marginTop: 0 }}>Operations</h2>
           <dl className="kv-list">
-            <dt>Booking provider</dt><dd>{x.provider} ({x.providerAccountId})</dd><dt>Actual carrier</dt><dd>{x.carrierName} · {x.serviceName}</dd>
+            <dt>Booked via</dt><dd><PartnerBadge partner={partner} courier={x.carrierName} /> <span className="tiny muted">({x.provider} · {x.providerAccountId})</span></dd><dt>Actual carrier</dt><dd>{x.carrierName} · {x.serviceName}</dd>
             <dt>Provider ref</dt><dd className="mono">{x.providerOrderRef ?? "—"}</dd><dt>LR / pieces</dt><dd className="mono">{x.lrNumber ?? "—"}{x.pieceIds ? ` · ${(x.pieceIds as string[]).length} pieces` : ""}</dd>
             <dt>Booking / pickup / label</dt><dd>{x.bookingStatus} / {x.pickupStatus} / {x.labelStatus}</dd>
             <dt>Boxes</dt><dd>{pkgs.reduce((t, p) => t + p.count, 0)}</dd><dt>Chargeable / carrier wt</dt><dd>{(x.chargeableWeightGrams / 1000).toFixed(2)} kg / {x.carrierWeightGrams ? `${(x.carrierWeightGrams / 1000).toFixed(2)} kg` : "—"}</dd>
@@ -103,6 +109,26 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
               <tr><td className="b small">Customer total</td><td /><td /><td className="b">{formatINR(priced?.total ?? q.totalPaise)}</td></tr>
             </tbody></table></div>
           {priced?.providerComponents && <p className="tiny muted" style={{ marginTop: 8 }}>Raw courier components: {priced.providerComponents.map((c) => `${c.label} ${formatINR(c.amount)}`).join(" · ")}</p>}
+        </section>
+      )}
+      {x.provider !== "demo" && (
+        <section className="card mt16" id="courier-ticket" style={{ padding: 16, scrollMarginTop: 80 }} aria-label="Courier ticket">
+          <div className="row between wrap" style={{ gap: 8, marginBottom: 10 }}>
+            <h2 className="b small" style={{ margin: 0 }}>Courier ticket</h2>
+            <PartnerBadge partner={partner} courier={x.carrierName} />
+          </div>
+          {cTickets.length > 0 && (
+            <ul className="col small" style={{ gap: 4, margin: "0 0 12px", padding: 0, listStyle: "none" }}>
+              {cTickets.map((t) => <li key={t.id}>
+                <a className="mono b link" href={`/admin/courier-tickets/?tab=all&q=${t.number}`}>{t.number}</a> · {courierIssueLabel(t.issue)} · {t.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" })}
+                {" · "}{t.status === "open" ? <b className="t-warn">Open</b> : <span className="t-ok">Closed</span>}{t.partnerRef ? <> · partner #<span className="mono">{t.partnerRef}</span></> : null}
+                {(t.sends as unknown[]).length === 0 && <span className="t-bad"> · not sent</span>}
+              </li>)}
+            </ul>
+          )}
+          {can(s.role, "tickets.write")
+            ? <RaiseCourierTicket shipmentId={x.id} partner={partner} awb={x.awb ?? x.lrNumber} mailReady={!!cMail[x.provider]?.to.length} />
+            : <p className="tiny muted" style={{ margin: 0 }}>Only support staff can raise courier tickets.</p>}
         </section>
       )}
       {pod && pod.state !== "not_delivered" && (

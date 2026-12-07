@@ -28,6 +28,11 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const { order, shipment } = s;
   const tagList = await (await getDbTags()).select({ id: schemaTags.orderTags.id, name: schemaTags.orderTags.name, color: schemaTags.orderTags.color }).from(schemaTags.orderTags).where(eqTags(schemaTags.orderTags.orgId, ctx.org.id)).orderBy(ascTags(schemaTags.orderTags.name));
   const trackHref = shipment?.awb ? portalTrackHref(shipment.awb) : null;
+  // COD hold still waiting for the buyer: the seller may confirm it themselves (e.g. after a call) and ship
+  const [codConf] = !shipment && order.status === "cod_hold"
+    ? await (await getDbTags()).select({ id: schemaTags.codConfirmations.id, status: schemaTags.codConfirmations.status, cancellationStatus: schemaTags.codConfirmations.cancellationStatus }).from(schemaTags.codConfirmations).where(eqTags(schemaTags.codConfirmations.orderId, order.id))
+    : [];
+  const sellerConfirmId = codConf && !codConf.cancellationStatus && ["pending", "needs_review", "send_failed", "no_response", "expired"].includes(codConf.status) ? codConf.id : null;
 
   const actions = <>
     {shipment
@@ -42,7 +47,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     <>
       {(order.status === "booking" || order.status === "needs_reconcile" || (shipment && !["delivered", "rto_delivered", "cancelled", "lost"].includes(shipment.status))) && <AutoRefresh active everyMs={60_000} />}
       {!shipment && order.status === "draft" && <section className="card mb12 row between wrap" style={{ padding: 16, gap: 8 }}><span><b>Draft</b> <span className="small muted">— finish the details, then save it to assign a courier.</span></span><Link className="btn btn-orange btn-sm" href={`/portal/orders/new/?draft=${order.id}`}>Edit draft</Link></section>}
-      {!shipment && ["ready", "booking_failed", "cod_hold"].includes(order.status) && <div className="mb12"><BookExisting orderId={order.id} pin={String((order.consignee as { pincode?: string })?.pincode ?? "")} mobile={String((order.consignee as { mobile?: string })?.mobile ?? "")} cod={order.paymentType === "cod" || order.codAmountPaise > 0} held={order.status === "cod_hold"} autoAssign={await hasFeature(ctx.org.id, "auto_assign")} /></div>}
+      {!shipment && ["ready", "booking_failed", "cod_hold"].includes(order.status) && <div className="mb12"><BookExisting orderId={order.id} pin={String((order.consignee as { pincode?: string })?.pincode ?? "")} mobile={String((order.consignee as { mobile?: string })?.mobile ?? "")} cod={order.paymentType === "cod" || order.codAmountPaise > 0} held={order.status === "cod_hold"} sellerConfirmId={sellerConfirmId} storeName={ctx.org.businessName} autoAssign={await hasFeature(ctx.org.id, "auto_assign")} /></div>}
       <OrderSummary
         s={s}
         back={<Link className="btn btn-sm btn-soft" href="/portal/orders/" aria-label="Back to orders"><ArrowLeft size={15} /></Link>}

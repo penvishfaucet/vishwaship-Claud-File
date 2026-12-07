@@ -327,14 +327,16 @@ export async function applyDecision(a: { confirmationId: string; decision: "conf
     .where(and(eq(schema.codConfirmations.id, a.confirmationId), inArray(schema.codConfirmations.status, ["pending", "no_response", "needs_review", "send_failed", "expired"])))
     .returning();
   if (!c) return { ok: false, message: "Already decided — duplicate or late response ignored" };
-  await db.update(schema.whatsappMessages).set({ buyerResponse: a.decision, respondedAt: new Date(), updatedAt: new Date() })
+  // Only a real (or simulated) buyer reply marks the WhatsApp message as answered; a seller/staff decision does not.
+  const byBuyer = a.source === "buyer" || a.source === "simulator";
+  if (byBuyer) await db.update(schema.whatsappMessages).set({ buyerResponse: a.decision, respondedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(schema.whatsappMessages.orderId, c.orderId), eq(schema.whatsappMessages.event, "cod_confirmation")));
   await audit({ actorUserId: a.actorUserId, actorKind: a.source === "admin" ? "staff" : a.source === "customer" ? "customer" : "system", orgId: c.orgId, action: `cod.${status}`, targetType: "order", targetId: c.orderId, details: { source: a.source } });
 
   if (a.decision === "confirm") {
     await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, c.orderId), eq(schema.orders.status, "cod_hold")));
-    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "cod", title: "Buyer confirmed a COD order — it is ready to ship.", href: `/portal/orders/${c.orderId}/` });
-    return { ok: true, status, message: "Confirmed — order released for shipping" };
+    if (byBuyer) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "cod", title: "Buyer confirmed a COD order — it is ready to ship.", href: `/portal/orders/${c.orderId}/` });
+    return { ok: true, status, message: byBuyer ? "Confirmed — order released for shipping" : "Confirmed by you — order released for shipping" };
   }
   const cancellation = await startCancellation(c.id, "Buyer cancelled via WhatsApp COD confirmation");
   return { ok: true, status, cancellation, message: `Rejected — cancellation ${cancellation}` };

@@ -242,6 +242,11 @@ describe("WhatsApp COD display status", () => {
     expect(codDisplay({ ...base, enabled: null }).buyer).toBe("setup_required");
     expect(codDisplay({ ...base, enabled: false }).buyer).toBe("disabled");
   });
+  it("confirmed by the buyer vs confirmed by the seller themselves", () => {
+    const c = (buyerResponse: string | null) => codDisplay({ ...base, confirmation: { status: "confirmed", cancellationStatus: null, buyerResponse }, messageStatus: "delivered" }).buyer;
+    expect(c("confirm")).toBe("confirmed");
+    expect(c(null)).toBe("seller_confirmed");
+  });
   it("message progress and buyer decisions; cancellation shown separately", () => {
     const c = (status: string, cancellationStatus: string | null = null, messageStatus: string | null = null) => codDisplay({ ...base, confirmation: { status, cancellationStatus }, messageStatus });
     expect(c("pending").buyer).toBe("pending");
