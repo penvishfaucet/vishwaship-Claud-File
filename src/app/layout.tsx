@@ -7,7 +7,10 @@ import "@/styles/tracking.css";
 import "@/styles/order-summary.css";
 import "@/styles/cod-remittance.css";
 import "@/styles/mobile.css";
+import "@/styles/route-transition.css";
+import { Suspense } from "react";
 import { TableScroll } from "@/components/TableScroll";
+import { RouteTransition } from "@/components/RouteTransition";
 import { BRAND, DEFAULT_DESCRIPTION, TAGLINE, siteUrl } from "@/lib/seo";
 /*
  * Archivo (the site font, owner reference 2026-11-23) is loaded with a plain Google Fonts stylesheet link instead of
@@ -50,7 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800;900&display=swap" />
       </head>
-      <body>{children}<TableScroll /></body>
+      <body>{children}<TableScroll /><Suspense fallback={null}><RouteTransition /></Suspense></body>
     </html>
   );
 }

@@ -1,0 +1,106 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+
+/**
+ * Branded "buffering" transition between pages / tabs (owner request 2026-12-07).
+ * Click any internal link (e.g. Orders → COD Remittance) → an orange progress bar runs along the top at once and,
+ * if the next page is not ready within ~120 ms, a Vishwaship buffering card covers the page area (#main), so the
+ * sidebar and header stay in place. When the new page arrives it fades/slides in. Mounted once in the root layout.
+ */
+const SHOW_OVERLAY_AFTER = 120; // ms — fast navigations only show the bar, no flicker
+const MIN_OVERLAY = 450; // ms — once shown, the buffering card stays long enough to read as a transition
+const GIVE_UP = 15000; // ms — never leave the overlay stuck
+
+type Rect = { top: number; left: number; width: number; height: number };
+
+function isInternalNav(e: MouseEvent): string | null {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
+  const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+  if (!a || a.hasAttribute("download") || a.dataset.noTransition !== undefined) return null;
+  if (a.target && a.target !== "_self") return null;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin) return null;
+  if (url.pathname === location.pathname && url.search === location.search) return null; // same page / hash link
+  if (/\.(pdf|csv|xlsx?|zip|png|jpe?g|webp)$/i.test(url.pathname) || url.pathname.startsWith("/api/")) return null;
+  return url.pathname + url.search;
+}
+
+function mainRect(): Rect | null {
+  const m = document.getElementById("main");
+  if (!m) return null;
+  const r = m.getBoundingClientRect();
+  const top = Math.max(r.top, 0);
+  const height = Math.min(r.bottom, innerHeight) - top;
+  if (r.width < 200 || height < 160) return null;
+  return { top, left: r.left, width: r.width, height };
+}
+
+export function RouteTransition() {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const [bar, setBar] = useState<"idle" | "run" | "done">("idle");
+  const [overlay, setOverlay] = useState<{ rect: Rect | null; leaving: boolean } | null>(null);
+  const t = useRef({ show: 0, give: 0, hide: 0, bar: 0, shownAt: 0, active: false });
+
+  useEffect(() => {
+    const clear = () => { clearTimeout(t.current.show); clearTimeout(t.current.give); clearTimeout(t.current.hide); clearTimeout(t.current.bar); };
+    const start = () => {
+      clear();
+      t.current.active = true; t.current.shownAt = 0;
+      setBar("run"); setOverlay(null);
+      t.current.show = window.setTimeout(() => { t.current.shownAt = Date.now(); setOverlay({ rect: mainRect(), leaving: false }); }, SHOW_OVERLAY_AFTER);
+      t.current.give = window.setTimeout(() => finish(false), GIVE_UP);
+    };
+    const onClick = (e: MouseEvent) => { if (isInternalNav(e)) start(); };
+    const onPop = () => start();
+    document.addEventListener("click", onClick); // bubble phase: runs after a link's own onClick may have cancelled it
+    window.addEventListener("popstate", onPop);
+    (window as unknown as { __vsFinish?: (animate: boolean) => void }).__vsFinish = finish;
+    function finish(animate: boolean) {
+      if (!t.current.active) return;
+      t.current.active = false;
+      clearTimeout(t.current.show); clearTimeout(t.current.give);
+      setBar("done");
+      t.current.bar = window.setTimeout(() => setBar("idle"), 450);
+      const wait = t.current.shownAt ? Math.max(0, MIN_OVERLAY - (Date.now() - t.current.shownAt)) : 0;
+      t.current.hide = window.setTimeout(() => {
+        setOverlay((o) => (o ? { ...o, leaving: true } : null));
+        window.setTimeout(() => setOverlay(null), 260);
+        if (animate) enterAnimation();
+      }, wait);
+    }
+    return () => { document.removeEventListener("click", onClick); window.removeEventListener("popstate", onPop); clear(); };
+  }, []);
+
+  // new page committed → finish
+  useEffect(() => {
+    (window as unknown as { __vsFinish?: (animate: boolean) => void }).__vsFinish?.(true);
+  }, [pathname, search]);
+
+  return (
+    <>
+      <div className={`vs-rt-bar ${bar}`} aria-hidden />
+      {overlay && (
+        <div className={`vs-rt-overlay${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-live="polite">
+          <div className="vs-rt-card">
+            <div className="vs-rt-spin">
+              <svg viewBox="0 0 64 64" aria-hidden><circle className="trk" cx="32" cy="32" r="28" /><circle className="arc" cx="32" cy="32" r="28" /></svg>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/logo-icon.png" alt="" width={34} height={34} />
+            </div>
+            <div className="vs-rt-txt">Loading<span className="vs-rt-dots"><i>.</i><i>.</i><i>.</i></span></div>
+            <div className="vs-rt-sk" aria-hidden><span /><span /><span /></div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function enterAnimation() {
+  const m = document.getElementById("main");
+  if (!m || !m.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  m.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
+}
