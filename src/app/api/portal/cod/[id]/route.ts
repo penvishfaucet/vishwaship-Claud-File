@@ -4,7 +4,7 @@ import { z } from "zod";
 import { apiCustomer } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
-import { applyDecision, resendCodConfirmation, whatsappMode } from "@/server/whatsapp/service";
+import { applyDecision, releaseConfirmedHold, resendCodConfirmation, whatsappMode } from "@/server/whatsapp/service";
 
 const Body = z.object({ decision: z.enum(["confirm", "cancel", "resend"]), simulate: z.boolean().optional() });
 
@@ -28,6 +28,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const decision = p.data.decision;
   if (decision === "resend") {
     const r = await resendCodConfirmation(c.id, s.orgId, s.userId);
+    if (!r.ok) return apiError(409, "conflict", r.message);
+    return NextResponse.json(r);
+  }
+  if (decision === "confirm" && !p.data.simulate && c.status === "confirmed") {
+    // confirmed earlier but the order is still held (older courier-step save re-held it): just release it
+    const r = await releaseConfirmedHold(c.id, s.orgId, s.userId);
     if (!r.ok) return apiError(409, "conflict", r.message);
     return NextResponse.json(r);
   }

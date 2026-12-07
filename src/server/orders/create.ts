@@ -96,7 +96,11 @@ export async function updateOrder(orgId: string, orderId: string, input: z.infer
     if (dup.length) return { ok: false as const, message: `Order ID ${orderNumber} already exists` };
   }
   const codOn = await (await import("@/server/whatsapp/service")).codConfirmationOn(orgId);
-  const codHold = input.saveAs !== "draft" && collectsCod(input.paymentType, rupeesToPaise(input.codAmountRupees)) && input.direction === "forward" && codOn;
+  // Already settled once — the buyer confirmed on WhatsApp, the seller confirmed it themselves, or a no-reply was
+  // released — so saving it again (e.g. Save & Assign on the courier step) must not put it back on hold.
+  const [prevCod] = await db.select({ status: schema.codConfirmations.status }).from(schema.codConfirmations).where(eq(schema.codConfirmations.orderId, o.id));
+  const codSettled = !!prevCod && ["confirmed", "no_response", "expired"].includes(prevCod.status);
+  const codHold = input.saveAs !== "draft" && collectsCod(input.paymentType, rupeesToPaise(input.codAmountRupees)) && input.direction === "forward" && codOn && !codSettled;
   await db.update(schema.orders).set({
     orderNumber, mode: input.mode, direction: input.direction, paymentType: input.paymentType,
     status: input.saveAs === "draft" ? "draft" : codHold ? "cod_hold" : "ready",
