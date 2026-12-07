@@ -21,6 +21,7 @@ export function zoneOf(origin: string, dest: string): Zone {
   if (origin.slice(0, 3) === dest.slice(0, 3)) return "A";
   const so = guessPincode(origin).state, sd = guessPincode(dest).state;
   if (so && so === sd) return "B";
+  if (isRegional(origin, dest)) return "B";
   if (METRO.has(origin.slice(0, 3)) && METRO.has(dest.slice(0, 3))) return "C";
   return "D";
 }
@@ -41,6 +42,45 @@ const STATE_PINS: Record<string, string[]> = {
  * neighbouring city that courier rate cards put in the same zone (Delhi → Gurgaon / Noida / Faridabad).
  */
 const REGION_PINS: Record<string, string[]> = { "Delhi": ["122001", "201301", "121001"], "Chandigarh": ["160062", "134109"] };
+
+/** Neighbouring cities courier rate cards zone together (Delhi ↔ Gurgaon / Noida / Faridabad), either way round. */
+function isRegional(a: string, b: string): boolean {
+  const near = (x: string, y: string) => { const st = guessPincode(x).state; return !!st && (REGION_PINS[st] ?? []).some((p) => p.slice(0, 3) === y.slice(0, 3)); };
+  return near(a, b) || near(b, a);
+}
+
+/** Zone names as shown to clients (Shipmozo-style). */
+export const ZONE_LABELS: Record<Zone, string> = {
+  A: "Within city", B: "Within state / nearby region", C: "Metro to metro", D: "Rest of India", E: "North East, J&K",
+};
+
+/**
+ * Zone matrix for a pickup PIN: every state's big cities with the zone a parcel from this pickup falls in
+ * (the usual rate-card rule; a courier may zone a lane its own way, which Zone search shows).
+ */
+export function zoneMatrix(origin: string): Array<{ state: string; city: string; pin: string; zone: Zone }> {
+  if (!/^[1-9]\d{5}$/.test(origin)) return [];
+  const order = "ABCDE";
+  return MATRIX_CITIES.map(([state, city, pin]) => ({ state, city, pin, zone: zoneOf(origin, pin) }))
+    .sort((x, y) => order.indexOf(x.zone) - order.indexOf(y.zone) || x.state.localeCompare(y.state) || x.city.localeCompare(y.city));
+}
+
+/** Big cities per state / UT for the zone matrix (head-office PINs). */
+const MATRIX_CITIES: Array<[string, string, string]> = [
+  ["Delhi", "New Delhi", "110001"], ["Haryana", "Gurugram", "122001"], ["Haryana", "Faridabad", "121001"], ["Haryana", "Panipat", "132103"],
+  ["Uttar Pradesh", "Noida", "201301"], ["Uttar Pradesh", "Lucknow", "226001"], ["Uttar Pradesh", "Kanpur", "208001"], ["Uttar Pradesh", "Varanasi", "221001"],
+  ["Uttarakhand", "Dehradun", "248001"], ["Uttarakhand", "Haridwar", "249401"], ["Punjab", "Ludhiana", "141001"], ["Punjab", "Amritsar", "143001"],
+  ["Chandigarh", "Chandigarh", "160017"], ["Himachal Pradesh", "Shimla", "171001"], ["Rajasthan", "Jaipur", "302001"], ["Rajasthan", "Jodhpur", "342001"],
+  ["Gujarat", "Ahmedabad", "380001"], ["Gujarat", "Surat", "395003"], ["Maharashtra", "Mumbai", "400001"], ["Maharashtra", "Pune", "411001"],
+  ["Maharashtra", "Nagpur", "440001"], ["Goa", "Panaji", "403001"], ["Madhya Pradesh", "Indore", "452001"], ["Madhya Pradesh", "Bhopal", "462001"],
+  ["Chhattisgarh", "Raipur", "492001"], ["Telangana", "Hyderabad", "500001"], ["Andhra Pradesh", "Vijayawada", "520001"], ["Andhra Pradesh", "Visakhapatnam", "530001"],
+  ["Karnataka", "Bengaluru", "560001"], ["Karnataka", "Mysuru", "570001"], ["Tamil Nadu", "Chennai", "600001"], ["Tamil Nadu", "Coimbatore", "641001"],
+  ["Kerala", "Kochi", "682001"], ["Kerala", "Thiruvananthapuram", "695001"], ["West Bengal", "Kolkata", "700001"], ["West Bengal", "Siliguri", "734001"],
+  ["Odisha", "Bhubaneswar", "751001"], ["Bihar", "Patna", "800001"], ["Jharkhand", "Ranchi", "834001"], ["Jharkhand", "Jamshedpur", "831001"],
+  ["Assam", "Guwahati", "781001"], ["Tripura", "Agartala", "799001"], ["Meghalaya", "Shillong", "793001"], ["Manipur", "Imphal", "795001"],
+  ["Sikkim", "Gangtok", "737101"], ["Jammu & Kashmir", "Jammu", "180001"], ["Jammu & Kashmir", "Srinagar", "190001"], ["Ladakh", "Leh", "194101"],
+  ["Andaman & Nicobar", "Port Blair", "744101"],
+];
 
 /** A PIN in the pickup's state but another city (or its regional neighbour), or null when the state is unknown. */
 export function withinStatePin(origin: string): string | null {

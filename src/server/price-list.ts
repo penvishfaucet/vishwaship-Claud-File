@@ -20,7 +20,7 @@ export type ChartMode = "B2C" | "B2B";
 /** Sample destination per zone. "" = the pickup PIN itself, "state" = another city in the pickup's state. */
 export const DEFAULT_ZONES = [
   { zone: "A", label: "Within city", pin: "" },
-  { zone: "B", label: "Within state", pin: "state" },
+  { zone: "B", label: "Within state / region", pin: "state" },
   { zone: "C", label: "Metro to metro", pin: "400001" },
   { zone: "D", label: "Rest of India", pin: "302001" },
   { zone: "E", label: "North-East & J&K", pin: "781001" },

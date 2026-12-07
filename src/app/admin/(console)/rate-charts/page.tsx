@@ -100,7 +100,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
 
   return (
     <>
-      <div className="page-h"><h1>Rate Charts</h1></div>
+      <div className="page-h"><h1>Rate Charts</h1><Link className="btn btn-sm btn-outline" href={`/admin/zone-search/?mode=${p.mode}&origin=${p.origin}${p.orgId ? `&org=${p.orgId}` : ""}`}>Zone Search</Link></div>
       <p className="small muted" style={{ marginTop: -6, maxWidth: 860 }}>
         Make four client PDFs from live courier rates — the zone-wise <b>Rate chart</b>, the <b>Flat rate</b> (one price for all India),
         the <b>Forward + RTO net rate</b> and the <b>RTO charges</b> — at today&apos;s default margins, or move every margin up or down.

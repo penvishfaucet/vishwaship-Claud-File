@@ -21,7 +21,7 @@ export default async function RatesPage() {
       <div className="page-h">
         <div>
           <h1>Rate Calculator</h1>
-          <p className="small muted" style={{ margin: "4px 0 0" }}>Your account’s rates for B2C and B2B, including GST.</p>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>Your account’s rates for B2C and B2B, including GST. Which zone is a PIN in? <Link className="link-navy" href="/portal/tools/zones/">Zone Search</Link></p>
         </div>
       </div>
       <div className="wv portal-rc">
