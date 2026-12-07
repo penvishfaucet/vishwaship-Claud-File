@@ -246,6 +246,17 @@ export async function activateStudioRates(orgId: string, a: { adjBps: number; fl
   return { table, changed };
 }
 
+/**
+ * Does this client's account price at exactly the chart's margins? True only when their own margin for every key equals
+ * the table (own margins beat plans and defaults at booking), so the PDF figures are the figures they will see.
+ */
+export async function accountMatch(orgId: string, adjBps: number): Promise<{ match: boolean; differ: string[] }> {
+  const table = adjustedMargins(await defaultMarginTable(), adjBps);
+  const { ownMargins } = await clientRateState(orgId);
+  const differ = Object.entries(table).filter(([k, bps]) => ownMargins[k] !== bps).map(([k]) => (k === GLOBAL_MARKUP_KEY ? "others" : k));
+  return { match: differ.length === 0, differ };
+}
+
 /** Customers for the studio's "prepare for" list (active first, by name). */
 export async function studioCustomers() {
   const db = await getDb();
@@ -276,10 +287,14 @@ export async function parseStudioParams(sp: Record<string, string | undefined>):
   const typed = (sp.origin ?? "").trim();
   const origin = /^[1-9]\d{5}$/.test(typed) ? typed : (orgId ? await clientOrigin(orgId) : null) ?? (await import("@/server/franchise-rates/live-list")).LIVE_ORIGIN.pin;
   const { validCover } = await import("@/lib/rate-studio");
+  // a client whose rates were activated opens at those same rates, so the PDF shows exactly what their account shows
+  const saved = orgId ? await orgSetting<{ adjBps?: number }>(orgId, "rate_studio") : null;
+  const savedCover = orgId ? await orgSetting<{ enabled?: boolean; coverBps?: number; marginBps?: number }>(orgId, "rto_cover") : null;
+  const coverDef = savedCover?.enabled ? savedCover : null;
   return {
     mode, origin, orgId, orgName,
-    adjBps: Math.round(Math.max(-100, Math.min(100, num(sp.adj, 0))) * 100),
-    cover: validCover({ coverBps: Math.round(num(sp.cover, 20) * 100), marginBps: Math.round(num(sp.cm, 10) * 100) }),
+    adjBps: Math.round(Math.max(-100, Math.min(100, num(sp.adj, (saved?.adjBps ?? 0) / 100))) * 100),
+    cover: validCover({ coverBps: Math.round(num(sp.cover, (coverDef?.coverBps ?? 2000) / 100) * 100), marginBps: Math.round(num(sp.cm, (coverDef?.marginBps ?? 1000) / 100) * 100) }),
     preparedFor: (sp.for ?? "").trim().slice(0, 80) || orgName || "Our valued client",
   };
 }

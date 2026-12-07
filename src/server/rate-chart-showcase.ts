@@ -1,3 +1,4 @@
+import { drawBackdrop } from "@/server/rate-chart-backdrop";
 import "server-only";
 import { type Color, type PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from "pdf-lib";
 import { CARRIER_LOGOS } from "@/server/labels/logos.generated";
@@ -334,7 +335,7 @@ export async function drawShowcase(pdf: PDFDocument, f: Fonts, brand: PDFImage):
 
   // 1 · WhatsApp COD confirmation + NDR AI calling
   {
-    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page);
+    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page); drawBackdrop(p.page, brand, 1);
     header(p, brand, "More than shipping: tools that cut RTO and save you money", "INCLUDED WITH YOUR ACCOUNT");
     const a = featureColumn(p, M, top, colW, colH, {
       pill: "WHATSAPP COD CONFIRMATION", accent: K.green, accentSoft: K.greenSoft,
@@ -360,7 +361,7 @@ export async function drawShowcase(pdf: PDFDocument, f: Fonts, brand: PDFImage):
 
   // 2 · Own online store + Profit & Loss
   {
-    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page);
+    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page); drawBackdrop(p.page, brand, 2);
     header(p, brand, "Sell on your own website, and see your real profit", "GROW YOUR BRAND");
     const a = featureColumn(p, M, top, colW, colH, {
       pill: "YOUR OWN ONLINE STORE", accent: K.purple, accentSoft: K.purpleSoft,
@@ -380,7 +381,7 @@ export async function drawShowcase(pdf: PDFDocument, f: Fonts, brand: PDFImage):
 
   // 3 · Couriers, everything else, call to action
   {
-    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page);
+    const p = new Pen(pdf.addPage([W, H]), f); pages.push(p.page); drawBackdrop(p.page, brand, 3);
     header(p, brand, "Everything you need to ship, in one account", "ONE ACCOUNT, ALL COURIERS");
     // courier logos
     let y = H - 104;

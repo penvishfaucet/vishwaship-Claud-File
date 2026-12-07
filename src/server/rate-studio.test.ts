@@ -115,6 +115,10 @@ describe("studio prices = booking prices after activation", () => {
     await S.activateStudioRates(ORG, { adjBps: -200, flat: true, cover: null, origin: "110034" }, "usr_owner");
     expect(await Q.rtoCoverFor(ORG)).toBeNull();
     expect((await S.clientRateState(ORG)).flat).toBe(true);
+    // the account now prices at exactly this chart, and the studio reopens this client at the same rates
+    expect((await S.accountMatch(ORG, -200)).match).toBe(true);
+    expect((await S.accountMatch(ORG, 0)).match).toBe(false);
+    expect((await S.parseStudioParams({ org: ORG })).adjBps).toBe(-200);
   });
 });
 

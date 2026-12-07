@@ -4,7 +4,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { formatINR } from "@/lib/money";
 import {
-  activateStudioRates, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
+  accountMatch, activateStudioRates, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
   cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
 } from "@/server/rate-studio";
 import { STUDIO_PDFS, type StudioPdfKind } from "@/server/rate-studio-pdf";
@@ -87,6 +87,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
   const [customers, snap, defaults] = await Promise.all([studioCustomers(), readSnapshot(p.mode, p.origin, p.orgId), defaultMarginTable()]);
   const chart = snap ? await studioChart(p.mode, p.origin, p.orgId, p.adjBps, p.cover) : null;
   const client = p.orgId ? await Promise.all([clientRateState(p.orgId), clientRtoRate(p.orgId), rtoCoverPool(p.orgId)]) : null;
+  const matchState = p.orgId ? await accountMatch(p.orgId, p.adjBps) : null;
   const q = (extra: Partial<Record<keyof StudioParams | "view", string>> & Record<string, string> = {}) => `/admin/rate-charts/?${studioQuery(p, { view, ...extra })}`;
   const adjLink = (d: number) => q({ adj: String(Math.round((p.adjBps / 100 + d) * 100) / 100) });
   const pdfHref = (k: StudioPdfKind) => `/api/admin/rate-charts/pdf/?${studioQuery(p, { kind: k })}`;
@@ -159,6 +160,9 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
                 <button className="btn btn-sm btn-outline">Reload live rates</button>
               </form>
             </div>
+            {matchState && (matchState.match
+              ? <p className="small mt12" style={{ margin: "12px 0 0", padding: "8px 12px", borderRadius: 8, background: "#e8f7ee", color: "#146c3a" }}>✓ These are exactly the rates on {p.orgName}&apos;s account: every price in the PDFs is what they will see when they book (courier rate changes apply to both).</p>
+              : <p className="small mt12" style={{ margin: "12px 0 0", padding: "8px 12px", borderRadius: 8, background: "#fff4e5", color: "#8a4b00" }}>These rates are <b>not on {p.orgName}&apos;s account yet</b> ({matchState.differ.length} margin{matchState.differ.length === 1 ? "" : "s"} differ). Their account shows these same prices only after you click <b>Activate</b> below.</p>)}
             <div className="row wrap mt12" style={{ gap: 8 }}>
               {VIEWS.map((v) => (v.b2b || p.mode === "B2C")
                 ? <a key={v.key} className="btn btn-orange" href={pdfHref(v.key)} download>{STUDIO_PDFS[v.key].label} PDF</a>
