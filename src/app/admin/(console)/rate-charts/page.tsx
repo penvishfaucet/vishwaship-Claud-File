@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { formatINR } from "@/lib/money";
+import { rupees } from "@/server/rate-chart-pdf";
 import {
   accountMatch, activateStudioRates, suggestedCover, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
   cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
@@ -17,7 +18,8 @@ export const maxDuration = 120;
 
 type SP = Record<string, string | undefined>;
 const pctTxt = (bps: number) => `${(bps / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}%`;
-const rs = (p: number) => `₹${Math.ceil(p / 100).toLocaleString("en-IN")}`;
+/** Exactly the website / booking price (to the paisa), as on the PDFs. */
+const rs = (p: number) => `₹${rupees(p)}`;
 const VIEWS: Array<{ key: StudioPdfKind; label: string; b2b: boolean }> = [
   { key: "rates", label: "1 · Rate chart", b2b: true },
   { key: "flat", label: "2 · Flat rate", b2b: false },

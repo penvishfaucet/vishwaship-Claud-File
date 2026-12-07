@@ -26,11 +26,12 @@ const exGst = (paise: number, gstBps: number) => Math.round((paise * 10_000) / (
 
 /** One row per courier, its lowest price per zone and weight for this chart's figure. */
 function zoneSection(c: StudioChart, title: string, note: string, accent: ChartSection["accent"], metric: Exclude<CheapMetric, "flat">, withCod: boolean): ChartSection {
+  // every figure to the paisa: exactly the price the website / booking shows (owner 2026-12-08)
   // the cost sheet shows the courier's cost before GST (as on the courier rate cards) and which account gives it
   const internal = metric === "fwdCost" || metric === "rtoCost";
   const value = (x: CourierRow["cells"][string][number]) => (metric === "rto" ? x.rto : metric === "net" ? x.net : metric === "fwdCost" ? exGst(x.fwdCost, c.snap.gstBps) : metric === "rtoCost" ? exGst(x.rtoCost, c.snap.gstBps) : x.fwd);
   return {
-    title, note, accent, exact: internal, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges" : undefined,
+    title, note, accent, exact: true, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges" : undefined,
     columns: c.snap.zones.map((z) => ({ head: `Zone ${z.zone}`, sub: z.label })),
     rows: cheapestByCourier(c.rows, metric).flatMap((r) => c.snap.slabs.map((g, i) => ({
       ...(i === 0 ? { group: group(r) } : {}),
@@ -46,7 +47,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
   const mode = snap.mode;
   const date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
   const facts = [`Pickup PIN ${snap.origin}`, mode, "GST included", `Valid from ${date}`];
-  const weightNote = "Prices are per parcel in Rupees, including GST, for the weight shown (the higher of actual and volumetric weight; volumetric = L x B x H in cm / 5000). Rounded up to the next rupee.";
+  const weightNote = "Prices are per parcel in Rupees, including GST, for the weight shown (the higher of actual and volumetric weight; volumetric = L x B x H in cm / 5000), exactly as your account shows at booking.";
   const surcharges = "Surcharges such as ODA (out-of-delivery-area), docket, appointment delivery or insurance are added at booking when they apply. '-' means the courier does not serve that zone or weight from this pickup PIN.";
   const lowest = "Each courier shows its lowest price for every zone and weight; at booking, pick that courier's lowest-priced service to get this price.";
   const live = "Prices follow live courier rates on the date above; your account always books at the latest price, shown before you pay.";
