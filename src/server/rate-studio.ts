@@ -7,7 +7,7 @@ import { getQuotes, getSetting, loadMarkupRows } from "@/server/quotes/service";
 import { ALL_ELIGIBLE_COMPONENT_RULES, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, type ProviderQuote, pickMarkup, priceQuote, withBaseUplift } from "@/server/pricing/engine";
 import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-list";
 import { saveClientMargins } from "@/server/pricing/rules";
-import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin } from "@/lib/rate-chart";
+import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, zoneSamplePins } from "@/lib/rate-chart";
 import { carrierKey } from "@/lib/carrier-key";
 import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, suggestCoverBps } from "@/lib/rate-studio";
 
@@ -18,7 +18,7 @@ import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargi
  * activated on the client (they are saved as the client's own margins, the same lookup).
  */
 
-const SNAP_VERSION = 1;
+const SNAP_VERSION = 2; // 2: backup sample PINs per zone (every courier shows every zone it serves)
 const SNAP_TTL_MS = 12 * 3600_000;
 /** Fake client id used to run the client-margin lookup on a margin table that is not saved yet. */
 const PREVIEW_ORG = "__rate_studio__";
@@ -32,7 +32,8 @@ interface SnapRow {
 }
 export interface StudioSnapshot {
   v: number; mode: ChartMode; origin: string; orgId: string | null; fetchedAt: string; gstBps: number;
-  zones: Array<{ zone: string; label: string; pin: string }>; slabs: number[];
+  /** pin: the zone's main sample PIN; pins: it and the backups asked for couriers that do not serve it */
+  zones: Array<{ zone: string; label: string; pin: string; pins?: string[] }>; slabs: number[];
   mix: Record<Zone, number>; mixFromOrders: boolean;
   rows: SnapRow[];
 }
@@ -59,8 +60,7 @@ export async function readSnapshot(mode: ChartMode, origin: string, orgId: strin
 export async function loadSnapshot(mode: ChartMode, origin: string, orgId: string | null): Promise<StudioSnapshot | { error: string }> {
   if (!/^[1-9]\d{5}$/.test(origin)) return { error: "Enter a 6-digit pickup PIN code." };
   const zones = (await getSetting("price_list_zones_v2", DEFAULT_ZONES)).value
-    .map((z) => ({ zone: z.zone, label: z.label, pin: z.pin === "state" ? withinStatePin(origin) ?? "" : z.pin || origin }))
-    .filter((z) => !!z.pin);
+    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin); return { zone: z.zone, label: z.label, pin: pins[0] ?? "", pins }; }); // every zone A-E stays a column (owner 2026-12-08); no sample PIN = "-"
   const slabs = SLABS[mode];
   const gst = (await getSetting<number>("gst_bps", 1800)).value;
   const pkg = (g: number) => mode === "B2C"
@@ -71,21 +71,37 @@ export async function loadSnapshot(mode: ChartMode, origin: string, orgId: strin
   const rows = new Map<string, SnapRow>();
   // markupBps 0: the offer lines carry the courier's own cost (costPreTax); the margin is put on later
   const ask = (dest: string, g: number, cod?: number) => getQuotes({ mode, originPincode: origin, destinationPincode: dest, paymentType: cod ? "cod" : "prepaid", ...(cod ? { codAmount: cod } : {}), declaredValue: cod ?? 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, markupBps: 0 });
+  const put = (zone: string, results: Array<{ offers: Awaited<ReturnType<typeof ask>>["offers"] }>, need?: Set<string>) => results.forEach(({ offers }, i) => {
+    for (const o of offers) {
+      if (need && !need.has(`${carrierKey(o.carrierCode)}|${slabs[i]}`)) continue; // a backup PIN fills only a courier's gaps
+      const adapter = accts.get(o.providerAccountId) ?? o.pricingSource;
+      const key = `${o.carrierCode}|${o.serviceName}`;
+      let r = rows.get(key);
+      if (!r) { r = { key, adapter, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, eta: o.etaDays ?? null, cells: {} }; rows.set(key, r); }
+      (r.cells[zone] ??= {})[slabs[i]] = costQuote(o, adapter);
+    }
+  });
   for (const z of zones) {
-    const results = await Promise.all(slabs.map((g) => ask(z.pin, g)));
-    results.forEach(({ offers }, i) => {
-      for (const o of offers) {
-        const adapter = accts.get(o.providerAccountId) ?? o.pricingSource;
-        const key = `${o.carrierCode}|${o.serviceName}`;
-        let r = rows.get(key);
-        if (!r) { r = { key, adapter, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, eta: o.etaDays ?? null, cells: {} }; rows.set(key, r); }
-        (r.cells[z.zone] ??= {})[slabs[i]] = costQuote(o, adapter);
-      }
-    });
+    if (!z.pin) continue;
+    put(z.zone, await Promise.all(slabs.map((g) => ask(z.pin, g))));
     if (z === zones[0]) {
       const [small, large] = await Promise.all([ask(z.pin, slabs[0], 10_000), ask(z.pin, slabs[0], 2_000_000)]);
       for (const o of small.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codSmall = costQuote(o, r.adapter); }
       for (const o of large.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codLarge = costQuote(o, r.adapter); }
+    }
+  }
+  // owner 2026-12-08: no courier left blank in a zone just because it skips one sample PIN — ask the zone's backups
+  // for the courier + weight pairs it quotes in another zone but has no price for in this one
+  const gaps = (zone: string) => {
+    const have = new Set<string>(), want = new Set<string>();
+    for (const r of rows.values()) for (const [z, bySlab] of Object.entries(r.cells)) for (const g of Object.keys(bySlab)) (z === zone ? have : want).add(`${carrierKey(r.carrierCode)}|${g}`);
+    return new Set([...want].filter((k) => !have.has(k)));
+  };
+  for (const z of zones) {
+    for (const pin of (z.pins ?? []).slice(1)) {
+      const need = gaps(z.zone);
+      if (!need.size) break;
+      put(z.zone, await Promise.all(slabs.map((g) => ask(pin, g))), need);
     }
   }
   if (!rows.size) return { error: `No courier quoted from PIN ${origin} right now. Check the PIN, or try again in a few minutes.` };
