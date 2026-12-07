@@ -140,6 +140,12 @@ describe("studio prices = booking prices after activation", () => {
     }
   });
 
+  it("a client with no own margins is on the defaults: it matches the default chart, not a changed one", async () => {
+    expect((await S.clientRateState(ORG)).ownMargins).toEqual({});
+    expect(await S.accountMatch(ORG, 0)).toEqual({ match: true, differ: [] });
+    expect((await S.accountMatch(ORG, 200)).match).toBe(false);
+  });
+
   it("activation saves the chart's margins: the client's quotes match the PDF cell for cell", async () => {
     const adj = 300;
     const snap = snapshot();
