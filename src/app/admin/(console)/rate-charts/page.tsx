@@ -4,7 +4,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { formatINR } from "@/lib/money";
 import {
-  accountMatch, activateStudioRates, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
+  accountMatch, activateStudioRates, suggestedCover, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
   cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
 } from "@/server/rate-studio";
 import { STUDIO_PDFS, type StudioPdfKind } from "@/server/rate-studio-pdf";
@@ -88,6 +88,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
   const chart = snap ? await studioChart(p.mode, p.origin, p.orgId, p.adjBps, p.cover) : null;
   const client = p.orgId ? await Promise.all([clientRateState(p.orgId), clientRtoRate(p.orgId), rtoCoverPool(p.orgId)]) : null;
   const matchState = p.orgId ? await accountMatch(p.orgId, p.adjBps) : null;
+  const sug = await suggestedCover(p.orgId);
   const q = (extra: Partial<Record<keyof StudioParams | "view", string>> & Record<string, string> = {}) => `/admin/rate-charts/?${studioQuery(p, { view, ...extra })}`;
   const adjLink = (d: number) => q({ adj: String(Math.round((p.adjBps / 100 + d) * 100) / 100) });
   const pdfHref = (k: StudioPdfKind) => `/api/admin/rate-charts/pdf/?${studioQuery(p, { kind: k })}`;
@@ -121,8 +122,8 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
           <div className="field"><label htmlFor="origin">Pickup PIN</label><input id="origin" name="origin" className="input" inputMode="numeric" pattern="[1-9][0-9]{5}" defaultValue={p.origin} style={{ maxWidth: 110 }} /></div>
           <div className="field"><label htmlFor="mode">Service</label><select id="mode" name="mode" className="select" defaultValue={p.mode}><option value="B2C">B2C (parcels)</option><option value="B2B">B2B (cargo)</option></select></div>
           <div className="field"><label htmlFor="adj">Margin change (% points)</label><input id="adj" name="adj" type="number" step="0.5" min="-100" max="100" className="input" defaultValue={p.adjBps / 100} style={{ maxWidth: 110 }} /></div>
-          <div className="field"><label htmlFor="cover">RTO cover (% of shipments)</label><input id="cover" name="cover" type="number" step="1" min="5" max="60" className="input" defaultValue={p.cover.coverBps / 100} style={{ maxWidth: 100 }} /></div>
-          <div className="field"><label htmlFor="cm">Cover safety margin (%)</label><input id="cm" name="cm" type="number" step="1" min="0" max="50" className="input" defaultValue={p.cover.marginBps / 100} style={{ maxWidth: 100 }} /></div>
+          <div className="field"><label htmlFor="cover">RTO % in the net rate</label><input id="cover" name="cover" type="number" step="0.5" min="2" max="60" className="input" defaultValue={p.cover.coverBps / 100} style={{ maxWidth: 100 }} /></div>
+          <div className="field"><label htmlFor="cm">Margin on the RTO part (%)</label><input id="cm" name="cm" type="number" step="1" min="0" max="50" className="input" defaultValue={p.cover.marginBps / 100} style={{ maxWidth: 100 }} /></div>
           <div className="field" style={{ minWidth: 200 }}><label htmlFor="for">Name on the PDF</label><input id="for" name="for" className="input" defaultValue={p.preparedFor} maxLength={80} /></div>
           <button className="btn btn-navy">Show</button>
         </form>
@@ -183,7 +184,9 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
             <p className="tiny muted mt8" style={{ maxWidth: 900 }}>
               Forward and RTO: courier cost × (1 + margin) + GST, margin never below 0% (Velocity and Shypfy B2B keep their 10% safety uplift on top).
               Flat: the average price over the zone mix, never below the average courier cost + 5%; at booking a lane costing more than the flat price is charged at its actual cost, so no shipment is at a loss.
-              Forward + RTO: each parcel adds {pctTxt(p.cover.coverBps)} × RTO cost × {pctTxt(10_000 + p.cover.marginBps)} to the client&apos;s RTO cover pool; a return is waived only while the pool holds its full cost, otherwise it is charged at the normal RTO rate — the waived returns can never cost more than the cover collected.
+              Forward + RTO (average system): every parcel pays {pctTxt(p.cover.coverBps)} × its RTO cost × {pctTxt(10_000 + p.cover.marginBps)} into the client&apos;s RTO cover balance, and Vishwaship pays the courier only for the parcels that really return, from that balance — the client gets no separate RTO bill.
+              The balance may go short by at most one month of the client&apos;s contributions; beyond that a return is charged at the normal RTO rate. Every 30 days the % is set again from the client&apos;s real returns plus any shortfall, so over time the contributions always pay for the returns — no loss.
+              Suggested RTO % for {p.orgName ?? "a new client"}: <b>{pctTxt(sug.coverBps)}</b> ({sug.ownBps != null ? `own returns ${pctTxt(sug.ownBps)} over ${sug.finished} shipments` : "no own shipments yet"}, platform {sug.platformBps != null ? pctTxt(sug.platformBps) : "15% (not enough data yet)"}{sug.recoveryBps ? `, ${sug.recoveryBps > 0 ? "+" : ""}${pctTxt(sug.recoveryBps)} to settle the balance` : ""}).
             </p>
           </section>
 
@@ -209,7 +212,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
                     </tr>
                   );
                 })}</tbody></table></div>
-              <p className="tiny muted mt8">Clients whose returns are near the cover level gain the most; for a client with very few returns the normal rate chart is cheaper — offer them that one. Set the cover a little above the client&apos;s own RTO rate.</p>
+              <p className="tiny muted mt8">With the RTO % set from the client&apos;s own returns, the client pays about the same for returns as before but with a smaller margin on them, one known price per parcel and no RTO bills; Vishwaship keeps its forward margin and the margin on the RTO part. If the client&apos;s returns change, the monthly review moves the % with them.</p>
             </section>
           )}
 
@@ -242,13 +245,13 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
             <div className="small"><div className="muted">RTO rate, last 90 days</div><b>{clientRto ? `${pctTxt(clientRto.rateBps)} of ${clientRto.finished} finished` : "not enough shipments"}</b></div>
             <div className="small"><div className="muted">RTO cover balance</div><b>{formatINR(client[2].poolPaise)}</b><div className="tiny muted">{client[2].covered} returns covered</div></div>
           </div>
-          {clientRto && clientRto.rateBps > p.cover.coverBps && <p className="small err mt8">This client&apos;s RTO rate is above the cover level: returns above it will be charged at the normal RTO rate. Consider a cover of about {Math.ceil(clientRto.rateBps / 100) + 5}%.</p>}
+          {clientRto && clientRto.rateBps > p.cover.coverBps && <p className="small err mt8">This client&apos;s RTO rate ({pctTxt(clientRto.rateBps)}) is above the RTO % in this net rate: their balance will run short and some returns will be charged at the normal RTO rate until the monthly review raises the %. Use the suggested {pctTxt(sug.coverBps)} instead.</p>}
           {canWrite ? (
             <form action={activate} className="col mt12" style={{ gap: 8 }}>
               {Object.entries({ mode: p.mode, origin: p.origin, org: p.orgId, adj: String(p.adjBps / 100), cover: String(p.cover.coverBps / 100), cm: String(p.cover.marginBps / 100), for: p.preparedFor }).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
               <p className="small" style={{ margin: 0 }}>Saves the margins above as {p.orgName}&apos;s own margins (zone-wise rates and RTO charges, B2C and B2B), replacing any earlier own %. Plans (Bronze … Platinum) stop for this client: they get one price.</p>
               <label className="check small"><input type="checkbox" name="flat" defaultChecked={client[0].flat} /> Flat plan — B2C parcels pay the all-India flat rate</label>
-              <label className="check small"><input type="checkbox" name="cover_on" defaultChecked={!!client[0].cover} /> Forward + RTO plan — B2C parcels pay the net rate; returns up to {pctTxt(p.cover.coverBps)} are included</label>
+              <label className="check small"><input type="checkbox" name="cover_on" defaultChecked={!!client[0].cover} /> Forward + RTO plan — B2C parcels pay the net rate (RTO % {pctTxt(p.cover.coverBps)}, reviewed every 30 days); returns are included, no separate RTO bill</label>
               <label className="check small"><input type="checkbox" name="confirm" /> I checked the PDFs and the no-loss check above</label>
               <button className="btn btn-orange" style={{ alignSelf: "start" }} disabled={!chart}>Activate for {p.orgName}</button>
               {!chart && <p className="tiny muted">Load live rates first.</p>}

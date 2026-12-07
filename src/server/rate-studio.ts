@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, isNull } from "drizzle-orm";
+import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
@@ -9,7 +9,7 @@ import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-li
 import { saveClientMargins } from "@/server/pricing/rules";
 import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin } from "@/lib/rate-chart";
 import { carrierKey } from "@/lib/carrier-key";
-import { type MarginTable, type RtoCoverConfig, adjustedMargins, netRate } from "@/lib/rate-studio";
+import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, suggestCoverBps } from "@/lib/rate-studio";
 
 /**
  * Rate Chart Studio (Admin → Rate Charts). One live snapshot of courier COSTS per pickup PIN (+ client) and mode,
@@ -215,6 +215,58 @@ export async function clientRtoRate(orgId: string): Promise<{ rateBps: number; f
   return { rateBps: Math.round((rto / finished.length) * 10_000), finished: finished.length };
 }
 
+/** Returns and finished (delivered + returned) confirmed shipments of the last 90 days — one client, or everyone. */
+export async function rtoCounts(orgId: string | null): Promise<{ finished: number; rto: number }> {
+  const db = await getDb();
+  const since = new Date(Date.now() - 90 * 86400_000);
+  const [r] = await db.select({
+    finished: sql<number>`count(*) filter (where ${schema.shipments.status} = 'delivered' or ${schema.shipments.status} like 'rto%')::int`,
+    rto: sql<number>`count(*) filter (where ${schema.shipments.status} like 'rto%')::int`,
+  }).from(schema.shipments).where(and(eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, since), ...(orgId ? [eq(schema.shipments.orgId, orgId)] : [])));
+  return { finished: Number(r?.finished ?? 0), rto: Number(r?.rto ?? 0) };
+}
+
+/**
+ * The fair RTO % for a client's Forward + RTO rate: their own return rate blended with the platform's (see
+ * suggestCoverBps), plus any shortfall of their cover pool to recover (or less, for a large surplus).
+ */
+export async function suggestedCover(orgId: string | null) {
+  const [own, all] = await Promise.all([orgId ? rtoCounts(orgId) : Promise.resolve({ finished: 0, rto: 0 }), rtoCounts(null)]);
+  const platformBps = all.finished >= 200 ? Math.round((all.rto / all.finished) * 10_000) : null;
+  const ownBps = own.finished > 0 ? Math.round((own.rto / own.finished) * 10_000) : null;
+  const pool = orgId ? await (await import("@/server/rto/charges")).rtoCoverPool(orgId) : null;
+  const s = suggestCoverBps({ ownBps, n: own.finished, platformBps, poolPaise: pool?.poolPaise, premiums30Paise: pool?.premiums30Paise, exposure30Paise: pool?.exposure30Paise });
+  return { ...s, ownBps, finished: own.finished, platformBps, pool };
+}
+
+/** A client's Forward + RTO % is reviewed this often from their real returns. */
+export const COVER_REVIEW_DAYS = 30;
+
+/**
+ * Monthly review (background, hourly check): every client on the Forward + RTO plan whose % was set 30+ days ago gets
+ * the fair % again — their real returns, plus any shortfall of the pool. The cover margin they were given stays.
+ */
+export async function reviewRtoCovers(now = new Date()) {
+  const db = await getDb();
+  const rows = await db.select().from(schema.orgSettings).where(and(eq(schema.orgSettings.key, "rto_cover"), sql`(${schema.orgSettings.value}->>'enabled')::boolean is true`));
+  let changed = 0;
+  for (const r of rows) {
+    const v = r.value as { enabled: boolean; coverBps?: number; marginBps?: number; at?: string; reviewedAt?: string; auto?: boolean };
+    if (v.auto === false) continue;
+    const last = Date.parse(v.reviewedAt ?? v.at ?? "");
+    if (Number.isFinite(last) && now.getTime() - last < COVER_REVIEW_DAYS * 86400_000) continue;
+    const sug = await suggestedCover(r.orgId);
+    const next = { ...v, coverBps: sug.coverBps, reviewedAt: now.toISOString() };
+    await saveOrgSetting(r.orgId, "rto_cover", next);
+    if (sug.coverBps !== v.coverBps) {
+      changed++;
+      await saveOrgSetting(r.orgId, "price_list_cache", {});
+      await audit({ actorKind: "system", orgId: r.orgId, action: "pricing.rto_cover_reviewed", details: { from: v.coverBps ?? null, to: sug.coverBps, ownBps: sug.ownBps, finished: sug.finished, platformBps: sug.platformBps, recoveryBps: sug.recoveryBps, poolPaise: sug.pool?.poolPaise ?? null } });
+    }
+  }
+  return { checked: rows.length, changed };
+}
+
 /** What the client has active today: own margins, Flat plan, Forward + RTO plan. */
 export async function clientRateState(orgId: string) {
   const db = await getDb();
@@ -237,7 +289,7 @@ export async function activateStudioRates(orgId: string, a: { adjBps: number; fl
   const changed = await saveClientMargins(orgId, [...Object.entries(table).map(([key, bps]) => ({ key, bps })), ...stale.map((key) => ({ key, bps: null }))], actorUserId);
   const at = new Date().toISOString();
   await saveOrgSetting(orgId, "flat_plan", { enabled: a.flat, at }, actorUserId);
-  await saveOrgSetting(orgId, "rto_cover", a.cover ? { enabled: true, ...a.cover, at } : { enabled: false, at }, actorUserId);
+  await saveOrgSetting(orgId, "rto_cover", a.cover ? { enabled: true, ...a.cover, at, reviewedAt: at } : { enabled: false, at }, actorUserId);
   await saveOrgSetting(orgId, "rate_studio", { adjBps: a.adjBps, origin: a.origin, at, by: actorUserId }, actorUserId);
   await saveOrgSetting(orgId, "price_list_cache", {});
   await audit({ actorUserId, actorKind: "staff", orgId, action: "pricing.rate_studio_activated", details: { adjBps: a.adjBps, table, changed, flat: a.flat, cover: a.cover, origin: a.origin } });
@@ -290,11 +342,12 @@ export async function parseStudioParams(sp: Record<string, string | undefined>):
   // a client whose rates were activated opens at those same rates, so the PDF shows exactly what their account shows
   const saved = orgId ? await orgSetting<{ adjBps?: number }>(orgId, "rate_studio") : null;
   const savedCover = orgId ? await orgSetting<{ enabled?: boolean; coverBps?: number; marginBps?: number }>(orgId, "rto_cover") : null;
-  const coverDef = savedCover?.enabled ? savedCover : null;
+  // no saved plan: the fair % from this client's own returns (or the platform's, for a general chart)
+  const coverDef = savedCover?.enabled ? savedCover : { coverBps: (await suggestedCover(orgId)).coverBps, marginBps: DEFAULT_RTO_COVER.marginBps };
   return {
     mode, origin, orgId, orgName,
     adjBps: Math.round(Math.max(-100, Math.min(100, num(sp.adj, (saved?.adjBps ?? 0) / 100))) * 100),
-    cover: validCover({ coverBps: Math.round(num(sp.cover, (coverDef?.coverBps ?? 2000) / 100) * 100), marginBps: Math.round(num(sp.cm, (coverDef?.marginBps ?? 1000) / 100) * 100) }),
+    cover: validCover({ coverBps: Math.round(num(sp.cover, (coverDef.coverBps ?? DEFAULT_RTO_COVER.coverBps) / 100) * 100), marginBps: Math.round(num(sp.cm, (coverDef.marginBps ?? DEFAULT_RTO_COVER.marginBps) / 100) * 100) }),
     preparedFor: (sp.for ?? "").trim().slice(0, 80) || orgName || "Our valued client",
   };
 }
