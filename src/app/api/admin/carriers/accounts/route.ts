@@ -15,6 +15,7 @@ import { shipmozoRaw } from "@/server/providers/shipmozo";
 import { shiprocketRaw } from "@/server/providers/shiprocket";
 import { velocityRaw } from "@/server/providers/velocity";
 import { shypfyRaw } from "@/server/providers/shypfy";
+import { indiaPostRaw } from "@/server/providers/indiapost";
 import { delhiveryB2bRaw } from "@/server/providers/delhivery-b2b";
 import { refreshFromCarrier } from "@/server/tracking/service";
 import { newId } from "@/server/util/ids";
@@ -234,6 +235,7 @@ export async function POST(req: Request) {
         : acct.adapter === "shiprocket" ? await shiprocketRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "velocity" ? await velocityRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shypfy" ? await shypfyRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "indiapost" ? await indiaPostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "delhivery_b2b" ? await delhiveryB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message })) : null;
       const r = await adapter!.quote(pctx, req);
       if (!r.ok) {
