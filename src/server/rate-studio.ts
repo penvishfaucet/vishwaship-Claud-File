@@ -8,6 +8,7 @@ import { ALL_ELIGIBLE_COMPONENT_RULES, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KE
 import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-list";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin } from "@/lib/rate-chart";
+import { carrierKey } from "@/lib/carrier-key";
 import { type MarginTable, type RtoCoverConfig, adjustedMargins, netRate } from "@/lib/rate-studio";
 
 /**
@@ -115,7 +116,7 @@ function markupFor(table: MarginTable, adapter: string, mode: "B2C" | "B2B") {
 /** One weight × zone in the studio, paise incl. GST. net = Forward + RTO cover price. */
 export interface StudioCell { fwd: number; fwdCost: number; rto: number; rtoCost: number; net: number }
 export interface StudioRow {
-  carrierName: string; serviceName: string; adapter: string; marginPct: number;
+  carrierCode: string; carrierName: string; serviceName: string; adapter: string; marginPct: number;
   cells: Record<string, Record<number, StudioCell>>;
   flat: Record<number, { flat: number; average: number; floor: number }>;
   codFee: number | null; codPct: number | null;
@@ -124,6 +125,42 @@ export interface StudioCheck { cells: number; minFwdProfit: number; minRtoProfit
 export interface StudioChart { snap: StudioSnapshot; table: MarginTable; cover: RtoCoverConfig; rows: StudioRow[]; check: StudioCheck }
 
 /** Price the whole snapshot at a margin table — the booking engine, cell by cell. */
+/** Which price a client chart shows: forward, Forward + RTO net, RTO, or the all-India flat rate. */
+export type CheapMetric = "fwd" | "net" | "rto" | "flat";
+/** One courier (Delhivery, Xpressbees, Amazon Shipping …) with its lowest price per zone and weight across all its services. */
+export interface CourierRow {
+  carrierName: string; services: string[]; marginPct: { min: number; max: number };
+  cells: Record<string, Record<number, StudioCell & { service: string }>>;
+  flat: Record<number, { flat: number; average: number; floor: number; service: string }>;
+  codFee: number | null; codPct: number | null;
+}
+
+/**
+ * Owner 2026-12-07: the client PDFs show one row per courier, not every service ("Delhivery Surface", "Delhivery
+ * Express", three Amazon rows …). Each zone × weight takes the lowest price of that courier's services for the chart's
+ * own figure (forward, net or RTO; flat per weight). Every figure is a real, bookable service's price, so it is never
+ * below cost; the client books that service at that price.
+ */
+export function cheapestByCourier(rows: StudioRow[], metric: CheapMetric): CourierRow[] {
+  const groups = new Map<string, StudioRow[]>();
+  for (const r of rows) { const k = carrierKey(r.carrierCode); groups.set(k, [...(groups.get(k) ?? []), r]); }
+  const pick = (c: StudioCell) => (metric === "rto" ? c.rto : metric === "net" ? c.net : c.fwd);
+  return [...groups.values()].map((rs) => {
+    const cells: CourierRow["cells"] = {};
+    const flat: CourierRow["flat"] = {};
+    for (const r of rs) {
+      for (const [zone, bySlab] of Object.entries(r.cells)) for (const [g, c] of Object.entries(bySlab)) {
+        const cur = cells[zone]?.[Number(g)];
+        if (!cur || pick(c) < pick(cur)) (cells[zone] ??= {})[Number(g)] = { ...c, service: r.serviceName };
+      }
+      for (const [g, f] of Object.entries(r.flat)) { const cur = flat[Number(g)]; if (!cur || f.flat < cur.flat) flat[Number(g)] = { ...f, service: r.serviceName }; }
+    }
+    const cod = rs.filter((r) => r.codFee != null).sort((a, b) => a.codFee! - b.codFee!)[0];
+    const m = rs.map((r) => r.marginPct);
+    return { carrierName: rs[0].carrierName, services: rs.map((r) => r.serviceName), marginPct: { min: Math.min(...m), max: Math.max(...m) }, cells, flat, codFee: cod?.codFee ?? null, codPct: cod?.codPct ?? null };
+  }).sort((a, b) => a.carrierName.localeCompare(b.carrierName));
+}
+
 export function priceSnapshot(snap: StudioSnapshot, table: MarginTable, cover: RtoCoverConfig): StudioChart {
   const opts = { gstBps: snap.gstBps, componentRules: ALL_ELIGIBLE_COMPONENT_RULES, componentRulesVersion: 2 };
   const check: StudioCheck = { cells: 0, minFwdProfit: Infinity, minRtoProfit: Infinity, minFlatProfit: Infinity, belowCost: 0 };
@@ -152,7 +189,7 @@ export function priceSnapshot(snap: StudioSnapshot, table: MarginTable, cover: R
     const codOf = (q?: ProviderQuote) => (q ? priceQuote(q, mk, opts).lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0) : 0);
     const small = codOf(r.codSmall), big = codOf(r.codLarge);
     return {
-      carrierName: r.carrierName, serviceName: r.serviceName, adapter: r.adapter, marginPct: (mk.marginBps ?? mk.bps) / 100, cells, flat,
+      carrierCode: r.carrierCode, carrierName: r.carrierName, serviceName: r.serviceName, adapter: r.adapter, marginPct: (mk.marginBps ?? mk.bps) / 100, cells, flat,
       codFee: small || null, codPct: big > small + 100 ? Math.round((big / 2_000_000) * 10_000) / 100 : null,
     };
   });

@@ -29,6 +29,8 @@ export interface ChartModel {
   sections: ChartSection[];
   notes: string[];
   generatedAt: Date;
+  /** Add the feature pages (WhatsApp COD confirmation, NDR AI calling, own store, P&L …) at the end. */
+  showcase?: boolean;
 }
 
 const C = {
@@ -37,7 +39,7 @@ const C = {
   navy: rgb(0.02, 0.11, 0.27), teal: rgb(0.05, 0.55, 0.5), purple: rgb(0.42, 0.27, 0.72),
 };
 const ZONE_DOT = [rgb(0.05, 0.6, 0.53), rgb(0.15, 0.45, 0.85), rgb(0.42, 0.27, 0.72), rgb(0.99, 0.4, 0.09), rgb(0.85, 0.2, 0.25)];
-const latin = (s: unknown) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[—–]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[→]/g, "->").replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
+export const latin = (s: unknown) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[—–]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[→]/g, "->").replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
 /** Paise → "1,234" (whole rupees) or "1,234.50". */
 export const rupees = (p: number) => (p % 100 === 0 ? (p / 100).toLocaleString("en-IN") : (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -186,6 +188,8 @@ export async function renderRateChartPdf(m: ChartModel): Promise<Uint8Array> {
     t("Good to know", M + 14, y, 9.5, bold, C.ink); y -= 15;
     for (const { l, first } of lines) { if (first) page.drawCircle({ x: M + 17, y: y + 2.5, size: 1.6, color: C.orange }); t(l, M + 24, y, 7.8, font, C.ink); y -= 11; }
   }
+
+  if (m.showcase) pages.push(...(await (await import("@/server/rate-chart-showcase")).drawShowcase(pdf, { font, bold, latin }, brand)));
 
   // footers
   pages.forEach((p, i) => {
