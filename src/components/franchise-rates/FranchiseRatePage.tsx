@@ -27,7 +27,7 @@ const STEPS = [
 
 /**
  * Franchise Rate List = "Check Shipping Rates", the Meta-ads landing page (owner 2026-12-05): a 3-field calculator
- * (courier rate + 10%, Velocity + 15%; over 15 kg B2B), the feature tour, sign-up, and a WhatsApp button that saves a
+ * (default margins, as booking; over 15 kg B2B), the feature tour, sign-up, and a WhatsApp button that saves a
  * CRM lead. With `link`, a personal copy for one firm: its name on the page, its own margin, and its zone price list.
  */
 export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {

@@ -5,7 +5,7 @@ import { MSG, pinView, publicRates } from "@/server/quotes/public-rates";
 import { getRateLink } from "@/server/franchise-rates/links";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
 import { FOD_RULE_TEXT, fodAllowed } from "@/lib/payment";
-import { DEFAULT_INVOICE_RUPEES, LANDING_MARGIN, defaultBox, modeForKg } from "@/lib/landing-rates";
+import { DEFAULT_INVOICE_RUPEES, defaultBox, modeForKg } from "@/lib/landing-rates";
 
 const pin = z.string().regex(/^[1-9]\d{5}$/, MSG.pinFormat);
 const Input = z.object({
@@ -19,7 +19,8 @@ const Input = z.object({
 
 /**
  * Check Shipping Rates (Franchise Rate List / Meta ads landing page, owner 2026-12-05): pickup PIN, delivery PIN and
- * weight → every courier partner's live rate + 10% (Velocity + 15%), GST once. Over 15 kg → B2B rates, else B2C.
+ * weight → every courier partner's live rate at the default margins of Admin → Pricing (Velocity / Shypfy B2B with their
+ * 10% safety uplift) — exactly the website calculator, booking and the default Rate Chart PDF (owner 2026-12-08). GST once. Over 15 kg → B2B rates, else B2C.
  * Prepaid, COD (with the amount to collect) or FOD (over 15 kg only): the courier's own COD / FOD charges are in the cost
  * the margin is added to, exactly as at booking. One box; invoice value ₹5,000 or the COD amount if higher. A personal link with its own margin keeps that margin. Nothing is saved.
  */
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
     const link = await getRateLink(new URL(req.url).searchParams.get("link"));
     const r = await publicRates(
       { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages: [defaultBox(weightKg)] },
-      { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, ...(link?.marginBps != null ? { markupBps: link.marginBps } : { adapterMarginBps: LANDING_MARGIN }) },
+      { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null },
     );
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
