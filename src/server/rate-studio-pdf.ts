@@ -67,12 +67,13 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
       "A lane on which the courier's own cost is above the flat price (rare, e.g. remote areas) is charged at that lane's actual cost, never more.",
       "COD charges are before GST and are added to COD orders. RTO is charged separately when a delivery fails.", surcharges, live];
   } else {
-    facts.push(`Returns covered up to ${pct(cover.coverBps)} of shipments`);
+    facts.push("Returns included - no RTO bills");
     sections = [zoneSection(c, `${mode} · Forward + RTO net rate`, "One price per parcel - returns included", "purple", "net", true)];
     notes = [weightNote,
-      `Net rate = forward delivery + RTO cover. When a parcel returns, you pay nothing more for the return - for returns up to ${pct(cover.coverBps)} of your shipments.`,
-      "How the cover works: every shipment adds a small amount to your RTO cover balance, and each return is paid from it. If returns go above that level and the balance runs short, the extra return is charged at the normal RTO rate (see the RTO Charges chart).",
-      "Why it helps you: returns inside the cover work out cheaper than paying the normal RTO price on each return, and you know your full cost per parcel up front - no surprise return bills.",
+      `Net rate = forward delivery + RTO share. When a parcel returns, you pay nothing more - the return is already in the price. The RTO share is set from a return rate of ${pct(cover.coverBps)}, based on your shipments (our platform average for a new account).`,
+      "How it works: every shipment adds a small RTO share to your RTO cover balance, and each return is paid from it. You only ever pay the average, never a full RTO bill on one parcel.",
+      "Fair every month: the RTO share is reviewed every 30 days from your real returns - fewer returns, lower net rate. If returns in a month go far above your usual level, the extra returns are charged at the normal RTO rate (see the RTO Charges chart).",
+      "Why it helps you: one known price per parcel, a smaller margin on returns than the normal RTO price, and no surprise return bills.",
       "COD charges are before GST and are added to COD orders; they are never charged on a return.", surcharges, live];
   }
   notes = [lowest, ...notes];

@@ -39,19 +39,24 @@ function estimate(s: typeof schema.shipments.$inferSelect, q: { priced: unknown 
 
 /**
  * Forward + RTO plan: the client's RTO cover pool, pre-tax paise = premiums on their live shipments booked with RTO
- * cover − RTO costs already taken from it. Cancelled / failed bookings are refunded, so their premium is not counted.
+ * cover − RTO costs already taken from it (may be below zero by at most one month of premiums, see coverDecision).
+ * Cancelled / failed bookings are refunded, so their premium is not counted. premiums30 / exposure30: premiums and
+ * RTO cost of the covered shipments of the last 30 days — the allowed shortfall and the base of the monthly review.
  */
-export async function rtoCoverPool(orgId: string): Promise<{ premiumsPaise: number; usedPaise: number; poolPaise: number; shipments: number; covered: number }> {
+export async function rtoCoverPool(orgId: string): Promise<{ premiumsPaise: number; usedPaise: number; poolPaise: number; shipments: number; covered: number; premiums30Paise: number; exposure30Paise: number }> {
   const db = await getDb();
+  const since = new Date(Date.now() - 30 * 86400_000);
   const [p] = await db.select({
     sum: sql<number>`coalesce(sum((${schema.quotes.priced}->'rtoCover'->>'premiumPrePaise')::bigint), 0)::bigint`,
     n: sql<number>`count(*)::int`,
+    p30: sql<number>`coalesce(sum((${schema.quotes.priced}->'rtoCover'->>'premiumPrePaise')::bigint) filter (where ${schema.shipments.createdAt} >= ${since}), 0)::bigint`,
+    e30: sql<number>`coalesce(sum((${schema.quotes.priced}->'rtoCover'->>'rtoCostPrePaise')::bigint) filter (where ${schema.shipments.createdAt} >= ${since}), 0)::bigint`,
   }).from(schema.shipments).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
     .where(and(eq(schema.shipments.orgId, orgId), sql`${schema.shipments.bookingStatus} not in ('failed', 'cancelled')`, sql`${schema.quotes.priced} ? 'rtoCover'`));
   const [u] = await db.select({ sum: sql<number>`coalesce(sum(${schema.rtoCharges.coverPaise}), 0)::bigint`, n: sql<number>`count(*) filter (where ${schema.rtoCharges.coverPaise} > 0)::int` })
     .from(schema.rtoCharges).where(eq(schema.rtoCharges.orgId, orgId));
   const premiumsPaise = Number(p?.sum ?? 0), usedPaise = Number(u?.sum ?? 0);
-  return { premiumsPaise, usedPaise, poolPaise: premiumsPaise - usedPaise, shipments: Number(p?.n ?? 0), covered: Number(u?.n ?? 0) };
+  return { premiumsPaise, usedPaise, poolPaise: premiumsPaise - usedPaise, shipments: Number(p?.n ?? 0), covered: Number(u?.n ?? 0), premiums30Paise: Number(p?.p30 ?? 0), exposure30Paise: Number(p?.e30 ?? 0) };
 }
 
 /** Background: open a record for every shipment that turned RTO (once). */
@@ -64,14 +69,16 @@ export async function sweepRtoCharges() {
   let made = 0;
   for (const { s, q } of rows) {
     let e: { paise: number; basis: string } = estimate(s, q);
-    // Forward + RTO plan: the RTO is paid from the client's cover pool when the pool holds its whole cost (never a loss);
-    // otherwise it is charged at the normal RTO rate like any other shipment
+    // Forward + RTO plan: the RTO is paid from the client's cover pool, which may run short by at most one month of
+    // premiums (the monthly review adds any shortfall back to the client's RTO %). Beyond that the return is charged at
+    // the normal RTO rate like any other shipment, so the open shortfall is always capped.
     const stamp = (q?.priced as PricedQuote | undefined)?.rtoCover;
     let coverPaise = 0;
     if (stamp && stamp.rtoCostPrePaise > 0) {
-      const d = coverDecision((await rtoCoverPool(s.orgId)).poolPaise, stamp.rtoCostPrePaise);
+      const pool = await rtoCoverPool(s.orgId);
+      const d = coverDecision(pool.poolPaise, stamp.rtoCostPrePaise, pool.premiums30Paise);
       if (d.covered) { coverPaise = d.usePaise; e = { paise: 0, basis: "Included in your Forward + RTO rate (RTO cover)" }; }
-      else e = { ...e, basis: `${e.basis} · RTO cover balance too low for this return, so the normal RTO rate applies` };
+      else e = { ...e, basis: `${e.basis} · returns this month are far above your usual level, so this return is charged at the normal RTO rate` };
     }
     const r = await db.insert(schema.rtoCharges).values({ id: newId("rto"), orgId: s.orgId, shipmentId: s.id, state: s.status === "rto_initiated" ? "quoted" : "awaiting", estimatePaise: e.paise, estimateBasis: e.basis, coverPaise })
       .onConflictDoNothing().returning({ id: schema.rtoCharges.id });
@@ -125,7 +132,11 @@ export async function confirmRtoCharge(staffId: string, input: z.input<typeof Co
   const state = charged === net && a.chargeWallet ? "reconciled" : rc.finalPaise === null ? "confirmed" : "adjusted";
   const h: Hist = { at: new Date().toISOString(), by: staffId, state, finalPaise: a.finalPaise, creditsPaise: a.creditsPaise, source: a.source, reference: a.reference || null, reason: a.reason || null, walletDeltaPaise: delta };
   // the history length doubles as a version: a parallel confirmation of the same version loses
-  const upd = await db.update(schema.rtoCharges).set({ state, finalPaise: a.finalPaise, gstPaise: a.gstPaise, otherPaise: a.otherPaise, creditsPaise: a.creditsPaise, source: a.source,
+  // covered return: the pool pays the courier's real RTO bill (pre-tax), not the booking-time estimate, so a bill above
+  // the estimate is never left on Vishwaship; the monthly review recovers it in the client's RTO %. Never below the
+  // estimate (a 0 typed for a covered return, because the client pays nothing, must not hand the cost back to the pool)
+  const coverPaise = rc.coverPaise > 0 ? Math.max(rc.coverPaise, Math.round(((a.finalPaise - a.creditsPaise) * 10_000) / (10_000 + GST_BPS))) : 0;
+  const upd = await db.update(schema.rtoCharges).set({ state, finalPaise: a.finalPaise, coverPaise, gstPaise: a.gstPaise, otherPaise: a.otherPaise, creditsPaise: a.creditsPaise, source: a.source,
     reference: a.reference || null, chargedPaise: charged, history: [...history, h], updatedAt: new Date() })
     .where(and(eq(schema.rtoCharges.id, rc.id), sql`jsonb_array_length(${schema.rtoCharges.history}) = ${history.length}`)).returning({ id: schema.rtoCharges.id });
   if (!upd.length) throw new RtoError("Someone changed this charge at the same time. Refresh and try again.");
