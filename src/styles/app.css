@@ -745,3 +745,7 @@ html.dark .uav-emoji{background:#22365e}
 .plan-set button:hover{opacity:1;filter:none;transform:translateY(-2px)}
 .plan-set button[aria-pressed="true"]{opacity:1;filter:none;background:var(--orange-soft);outline:2px solid var(--orange)}
 .plan-set button:disabled{cursor:default}
+/* Courier Tickets (owner 2026-12-07): "Booked via" partner badge */
+.ct-partner{display:inline-flex;align-items:center;gap:2px;flex-wrap:wrap;padding:3px 10px;border-radius:999px;background:var(--yellow-soft);font-size:12.5px;line-height:1.4}
+.ct-partner b{color:var(--orange-2)}
+.ct-overdue{color:var(--red,#c62828);font-weight:600}

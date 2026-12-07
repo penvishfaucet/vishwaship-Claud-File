@@ -20,6 +20,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/order-exceptions/", label: "Order Exceptions", icon: AlertTriangle, perm: "shipments.read" },
     { href: "/admin/support-chat/", label: "Support Chat", icon: MessageCircle, perm: "tickets.read" },
     { href: "/admin/tickets/", label: "Tickets", icon: Ticket, perm: "tickets.read" },
+    { href: "/admin/courier-tickets/", label: "Courier Tickets", icon: Truck, perm: "tickets.read" },
     { href: "/admin/support-agent/", label: "Support Agent (AI)", icon: Bot, perm: "tickets.read" },
   ] },
   { group: "CUSTOMERS", items: [

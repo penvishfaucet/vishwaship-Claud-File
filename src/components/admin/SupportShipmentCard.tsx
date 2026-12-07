@@ -15,6 +15,7 @@ export function SupportShipmentCard({ x }: { x: SupportShipment }) {
       </div>
       <dl className="kv-list" style={{ fontSize: 13 }}>
         <dt>Booked through</dt><dd><b style={{ color: "var(--orange-2)" }}>{x.partner}</b>{x.accountLabel && x.accountLabel !== x.partner ? <span className="muted"> · account “{x.accountLabel}”</span> : null}</dd>
+        <dt>Courier ticket</dt><dd><a className="link" href={`/admin/shipments/${x.shipmentId}/#courier-ticket`}>Raise ticket with {x.partner} →</a></dd>
         <dt>Courier</dt><dd>{x.courier}{x.service && x.service !== x.courier ? ` · ${x.service}` : ""}</dd>
         <dt>Client</dt><dd><a className="link" href={`/admin/customers/${x.orgId}/`}>{x.clientName}</a></dd>
         <dt>Order ID</dt><dd><a className="id-link" href={`/admin/shipments/${x.shipmentId}/`}>{x.orderNumber}</a>{x.lrNumber ? <span className="muted"> · LR <span className="mono">{x.lrNumber}</span></span> : null}</dd>

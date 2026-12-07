@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -114,6 +114,26 @@ Photos / videos of the packed shipment (on a weighing scale, with dimensions):
 Please review and confirm.
 
 Regards,
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: false, toRecipient: false } },
+  { key: "courier_ticket", label: "Ticket raised with the courier partner (Admin → Courier Tickets)", audience: "shipment",
+    placeholders: ["ticket_number", "partner_name", "issue", "awb_number", "courier_name", "pickup_place", "delivery_place", "details", "prefix"],
+    subject: "{{prefix}}{{issue}} — AWB {{awb_number}} [{{ticket_number}}]",
+    body: `Hi {{partner_name}} team,
+
+{{prefix}}Please raise a ticket for this shipment.
+
+AWB: {{awb_number}}
+Courier: {{courier_name}}
+Issue: {{issue}}
+Pickup: {{pickup_place}}
+Delivery: {{delivery_place}}
+
+{{details}}
+
+Please check and update us. Proof is attached, if any.
+
+Thanks,
 Team Vishwaship`,
     defaults: { enabled: true, toClient: false, toRecipient: false } },
   { key: "store_plan_reminder", label: "Online Store: plan / trial ending or ended (to the merchant)", audience: "shipment", button: "Renew store plan",

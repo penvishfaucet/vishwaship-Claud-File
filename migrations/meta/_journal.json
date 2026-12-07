@@ -547,6 +547,13 @@
       "when": 1798380000000,
       "tag": "0077_wa_header_image",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798390000000,
+      "tag": "0078_courier_tickets",
+      "breakpoints": true
     }
   ]
 }
