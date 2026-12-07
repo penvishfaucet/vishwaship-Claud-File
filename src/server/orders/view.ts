@@ -215,7 +215,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     const wh = warehouses.find((w) => w.id === o.warehouseId);
     const snap = (o.pickupSnapshot ?? null) as Addr | null;
     const pickup: Addr | null = snap ?? (wh ? { label: wh.label, contactName: wh.contactName, mobile: wh.mobile, line1: wh.line1, line2: wh.line2 ?? undefined, city: wh.city, state: wh.state, pincode: wh.pincode } : null);
-    const codIn: CodInputs = { paymentType: o.paymentType, codPaise: o.codAmountPaise, included: included.get(o.orgId) ?? false, enabled: toggle ? toggle.enabled : codOn.get(o.orgId) ? true : null, confirmation: cod ? { status: cod.status, cancellationStatus: cod.cancellationStatus } : null, messageStatus: msg?.status ?? null };
+    const codIn: CodInputs = { paymentType: o.paymentType, codPaise: o.codAmountPaise, included: included.get(o.orgId) ?? false, enabled: toggle ? toggle.enabled : codOn.get(o.orgId) ? true : null, confirmation: cod ? { status: cod.status, cancellationStatus: cod.cancellationStatus, buyerResponse: cod.buyerResponse } : null, messageStatus: msg?.status ?? null };
     return {
       id: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt.toISOString(), source: o.source, mode: o.mode, direction: o.direction,
       customer: org,
@@ -241,7 +241,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
         cancellable: s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && o.status !== "cancelled",
       } : null,
       cancellableOrder: !s && ["draft", "ready", "cod_hold", "booking_failed"].includes(o.status),
-      cod: codIn, codDecidedAt: cod?.decidedAt?.toISOString() ?? null, codResponse: cod?.buyerResponse ?? null,
+      cod: codIn, codConfirmationId: cod?.id ?? null, codDecidedAt: cod?.decidedAt?.toISOString() ?? null, codResponse: cod?.buyerResponse ?? null,
       tags: tags.filter((t) => t.orderId === o.id).map((t) => ({ id: t.id, name: t.name, color: t.color })),
       weight,
       rtoRisk: risks.get(o.id) ?? null,

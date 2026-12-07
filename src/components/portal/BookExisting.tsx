@@ -7,10 +7,11 @@ import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type Scores } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
+import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 
 type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
-export function BookExisting({ orderId, held, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
+export function BookExisting({ orderId, held, sellerConfirmId = null, storeName, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; sellerConfirmId?: string | null; storeName?: string; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
   const router = useRouter();
   const [auto, setAuto] = useState<{ quoteId: string; carrierName: string; serviceName: string; total: number; reason: string } | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
@@ -23,7 +24,15 @@ export function BookExisting({ orderId, held, autoAssign = false, pin = "", mobi
   // delivery / pickup / RTO record of each courier on this PIN, and the buyer's COD record (once rates are shown)
   const insights = useInsights(pin, mobile, !!offers);
   const best = bestCarrierOf(offers ?? [], insights);
-  if (held) return <p className="note small">Waiting for the buyer to confirm this COD order on WhatsApp. It can be booked once confirmed.</p>;
+  if (held) return (
+    <div className="note small">
+      <p style={{ margin: 0 }}>Waiting for the buyer to confirm this COD order on WhatsApp. It can be booked once confirmed.</p>
+      {sellerConfirmId && <div className="row wrap" style={{ gap: 8, marginTop: 8, alignItems: "center" }}>
+        <span className="muted">Already spoke to the buyer (e.g. on a call)? Confirm it yourself and ship now:</span>
+        <SellerCodConfirm confirmationId={sellerConfirmId} orderId={orderId} storeName={storeName} className="btn btn-sm btn-orange" />
+      </div>}
+    </div>
+  );
   async function quote() {
     setBusy(true); setErr(null);
     const r = await fetch(`/api/portal/orders/${orderId}/quote`, { method: "POST" });

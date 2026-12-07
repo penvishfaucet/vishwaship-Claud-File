@@ -21,6 +21,7 @@ import { BreakdownDialog, CodDialog, PickupDialog, TrackDialog } from "./dialogs
 import { DailyManifest, openManifest } from "@/components/portal/ManifestActions";
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
 import { openSupportChat } from "@/components/support-chat/PortalChat";
+import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 
 interface Props {
   filters: OrderFilters;
@@ -607,9 +608,17 @@ function WeightMark({ r }: { r: OrderRow }) {
   );
 }
 
+/** Order is held only for the buyer's WhatsApp COD reply — the seller may confirm it themselves and ship. */
+function canSellerConfirm(r: OrderRow) {
+  if (r.orderStatus !== "cod_hold" || r.shipment || !r.codConfirmationId) return false;
+  const c = codDisplay(r.cod);
+  return !c.cancellation && !["rejected", "confirmed", "seller_confirmed"].includes(c.buyer);
+}
+
 function CodBadge({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
   const c = codDisplay(r.cod);
-  const shown = c.cancellation === "cancelled" ? { text: "✕ Cancelled by buyer", cls: "bad" } : COD_BADGE[c.buyer];
+  const shown = c.cancellation === "cancelled" ? { text: "✕ Cancelled by buyer", cls: "bad" }
+    : c.buyer === "seller_confirmed" ? { text: `✓ Confirmed by ${r.customer.name || "seller"}`, cls: "ok" } : COD_BADGE[c.buyer];
   if (!shown) return null;
   return <button type="button" className={`cod-chip ${shown.cls}`} onClick={() => open({ kind: "cod", row: r })} title="WhatsApp COD confirmation — details">{shown.text}</button>;
 }
@@ -653,15 +662,18 @@ function ProductCell({ r }: { r: OrderRow }) {
 }
 
 function CodLine({ r, label, open }: { r: OrderRow; label: string; open: (d: DialogState) => void }) {
+  const admin = useContext(AdminMode);
   const c = codDisplay(r.cod);
   return (
     <div className="ov-cod">
       <span>{label}:</span>
       {c.buyer === "setup_required"
         ? <Link className="ov-codbtn t-warn" href="/portal/notifications/cod/"><Settings2 size={15} aria-hidden /> Setup</Link>
-        : <button type="button" className="ov-codbtn" onClick={() => open({ kind: "cod", row: r })} title={c.reason}><MessageCircle size={14} aria-hidden /><CodStatusText s={c.buyer} /></button>}
+        : <button type="button" className="ov-codbtn" onClick={() => open({ kind: "cod", row: r })} title={c.reason}><MessageCircle size={14} aria-hidden />{c.buyer === "seller_confirmed" ? <span className="t-ok">Confirmed by {r.customer.name || "seller"} — ship it</span> : <CodStatusText s={c.buyer} />}</button>}
       {c.cancellation && <button type="button" className="ov-codbtn" onClick={() => open({ kind: "cod", row: r })}>· <CodStatusText s={c.cancellation} /></button>}
       {r.codResponse && r.codDecidedAt && <span className="tiny muted">“{r.codResponse === "confirm" ? "Confirm Order" : "Cancel Order"}” · {istDate(r.codDecidedAt)} {istTime(r.codDecidedAt)}</span>}
+      {c.buyer === "seller_confirmed" && r.codDecidedAt && <span className="tiny muted">Confirmed manually · {istDate(r.codDecidedAt)} {istTime(r.codDecidedAt)}</span>}
+      {!admin && canSellerConfirm(r) && <SellerCodConfirm confirmationId={r.codConfirmationId!} orderId={r.id} storeName={r.customer.name} className="ov-codbtn ov-link" label="Spoke to the buyer? Confirm yourself & ship →" />}
       {c.buyer === "disabled" && <Link className="tiny ov-link" href="/portal/notifications/cod/">Turn on</Link>}
     </div>
   );
@@ -725,6 +737,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
               ? <LabelSplit formats={s.labelFormats} main={fmt?.key ?? "a4_4up"} onLabel={onLabel} busy={busy === "labels"} cartons={Math.max(r.boxes, s.pieces)} onMenu={onMenu} />
               : r.orderStatus === "cancelled" || s ? <Link className="oc-btn ghost" href={detail}>View</Link>
               : admin ? <Link className="oc-btn ghost" href={detail}>View</Link>
+              : canSellerConfirm(r) ? <SellerCodConfirm confirmationId={r.codConfirmationId!} orderId={r.id} storeName={r.customer.name} />
               : <Link className="oc-btn" href={detail}>{r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
             <ActionMenu r={r} open={open} onLabel={onLabel} onCancel={onCancel} onClone={onClone} onArchive={onArchive} onMenu={onMenu} />
           </div>
@@ -887,6 +900,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
         {s?.awb
           ? <LabelSplit formats={s.labelFormats} main={fmt?.key ?? "a4_4up"} onLabel={onLabel} busy={busy === "labels"} cartons={Math.max(r.boxes, s.pieces)} onMenu={onMenu} />
           : r.orderStatus === "cancelled" || s || admin ? <Link className="oc-btn ghost" href={detail}>View</Link>
+          : canSellerConfirm(r) ? <SellerCodConfirm confirmationId={r.codConfirmationId!} orderId={r.id} storeName={r.customer.name} />
           : <Link className="oc-btn" href={detail}>{r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
       </footer>
       {busy === `cancel:${r.id}` && <div className="tiny muted" role="status">Cancelling…</div>}
