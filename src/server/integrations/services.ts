@@ -219,6 +219,7 @@ export const SERVICES: ServiceDef[] = [
       { key: "accessToken", label: "Permanent access token", secret: true, required: true, placeholder: "EAA…", help: "System user token with whatsapp_business_messaging" },
       { key: "appSecret", label: "App secret", secret: true, required: true, help: "App settings → Basic → App secret (checks webhook signatures)" },
       { key: "verifyToken", label: "Webhook verify token", secret: true, required: true, help: "Any long random text you choose" },
+      { key: "gstCredit", label: "Is your GSTIN added in WhatsApp Manager billing? (yes / no)", secret: false, required: false, placeholder: "no", help: "The WhatsApp bill comes into Profit & Loss by itself. yes = Meta's 18% GST is your input credit (lowers GST payable). no = bill + GST both count as a cost." },
     ],
     guide: [
       "Open developers.facebook.com → My Apps → Create app (type Business) → add the WhatsApp product.",
@@ -333,6 +334,7 @@ export async function saveService(adapter: ServiceDef["adapter"], input: Record<
   if (adapter === "firebase_phone" && !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(v.authDomain.toLowerCase())) return { ok: false, message: "The Auth domain looks like your-project.firebaseapp.com" };
   if (adapter === "wati" && !hostsFor("wati", v).length) return { ok: false, message: "The WATI API endpoint must be an https://…wati.io URL (copy it from WATI → API Docs)" };
   if ((adapter === "meta_whatsapp" || adapter === "crm_whatsapp") && !/^\d{6,}$/.test(v.phoneNumberId)) return { ok: false, message: "The Phone number ID is a number (Meta → WhatsApp → API Setup)" };
+  if (adapter === "meta_whatsapp") v.gstCredit = /^(y|yes|haan|ha|true|1)$/i.test(v.gstCredit ?? "") ? "yes" : "no";
   if (adapter === "meta_ads") { v.adAccountId = v.adAccountId.replace(/\s/g, "").replace(/^act_/i, ""); v.gstCredit = /^(y|yes|haan|ha|true|1)$/i.test(v.gstCredit ?? "") ? "yes" : "no"; }
   if (adapter === "meta_ads" && !/^\d{6,25}$/.test(v.adAccountId)) return { ok: false, message: "The Ad account ID is a long number (Ads Manager → account menu), with or without act_" };
   if (adapter === "meta_leads") v.pageId = v.pageId.replace(/\s/g, "");

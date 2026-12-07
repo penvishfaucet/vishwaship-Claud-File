@@ -111,6 +111,11 @@ async function readyMade(event: string) {
     const { PROMO_TEMPLATE, PROMO_SAMPLE } = await import("@/lib/promo-template");
     return { label: "Weekly offer", prefix: "vs_store_promo", text: PROMO_TEMPLATE, buttons: [] as string[], sample: PROMO_SAMPLE, category: "MARKETING" as const };
   }
+  const { STORE_WA_EVENTS, STORE_WA_TEMPLATE, STORE_WA_LABEL, STORE_WA_SAMPLE } = await import("@/lib/store-wa-templates");
+  if ((STORE_WA_EVENTS as readonly string[]).includes(event)) {
+    const e = event as (typeof STORE_WA_EVENTS)[number];
+    return { label: STORE_WA_LABEL[e], prefix: `vs_${e}`, text: STORE_WA_TEMPLATE[e], buttons: [] as string[], sample: STORE_WA_SAMPLE };
+  }
   if ((JOURNEY_EVENTS as readonly string[]).includes(event)) {
     const e = event as (typeof JOURNEY_EVENTS)[number];
     return { label: JOURNEY_LABEL[e], prefix: `vs_${e}`, text: JOURNEY_TEMPLATE[e], buttons: [] as string[], sample: JOURNEY_SAMPLE };
@@ -122,7 +127,7 @@ async function readyMade(event: string) {
   const { COD_TEMPLATE, COD_BUTTONS, COD_SAMPLE } = await import("@/lib/cod-template");
   return { label: "COD", prefix: "vs_cod_confirm", text: COD_TEMPLATE, buttons: [COD_BUTTONS.confirm, COD_BUTTONS.cancel], sample: COD_SAMPLE as Record<string, string> };
 }
-const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "cart_recovery", "store_promo", "out_for_delivery", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request"];
+const READY_EVENTS = ["cod_confirmation", "ndr_confirmation", "cart_recovery", "store_promo", "out_for_delivery", "order_placed", "pickup_pending", "picked_up", "in_transit", "delivered", "cancelled", "review_request", "store_order_accepted", "store_order_dispatched", "store_order_cancelled"];
 const readyEvent = (fd: FormData) => (READY_EVENTS.includes(str(fd, "event")) ? str(fd, "event") : "cod_confirmation");
 
 /** COD confirmation / NDR: put the ready-made template text (English or Hindi) into the mapping, as a draft. */

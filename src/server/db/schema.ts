@@ -2466,7 +2466,9 @@ export const businessExpenses = pgTable("business_expenses", {
   amountPaise: paise("amount_paise").notNull(),
   /** GST paid on top of amountPaise (Meta ads: 18%); 0 for hand-entered rows, whose amount is what was paid. */
   gstPaise: paise("gst_paise").notNull().default(0),
-  /** manual | meta (read from the Meta ad account; replaced on every sync, never edited by hand). */
+  /** The GST is input credit (bill in Vishwaship's GSTIN): it lowers GST payable and is not a cost. Migration 0078. */
+  gstCredit: boolean("gst_credit").notNull().default(false),
+  /** manual | meta (Meta ad account) | meta_wa (WhatsApp bill from Meta) — synced rows are replaced on every sync. */
   source: text("source").notNull().default("manual"),
   note: text("note"),
   createdBy: text("created_by"),

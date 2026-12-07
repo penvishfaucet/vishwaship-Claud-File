@@ -40,3 +40,27 @@ describe("template photos", () => {
     expect(waTemplateName("vs_cod_confirm", "hi")).toBe("vs_cod_confirm_v2_hi");
   });
 });
+
+describe("Online Store order templates", () => {
+  // what src/server/store/notify.ts + sendEvent fill for each message
+  const base = ["buyer_name", "order_id", "store_name", "merchant_name", "customer_name", "tracking_link"];
+  const filled: Record<string, string[]> = {
+    store_order_accepted: [...base, "order_total", "dispatch_by", "expected_delivery", "payment_line"],
+    store_order_dispatched: [...base, "courier_name", "awb_number", "expected_delivery"],
+    store_order_cancelled: [...base, "reason", "refund_line"],
+  };
+  it("fixed text at both ends, only variables the server fills, each with a sample; photo file exists", async () => {
+    const { STORE_WA_EVENTS, STORE_WA_TEMPLATE, STORE_WA_SAMPLE } = await import("./store-wa-templates");
+    const { WA_IMAGES } = await import("./wa-images");
+    const { existsSync } = await import("node:fs");
+    for (const e of STORE_WA_EVENTS) {
+      for (const body of Object.values(STORE_WA_TEMPLATE[e])) {
+        expect(body.trim().startsWith("{{"), e).toBe(false);
+        expect(body.trim().endsWith("}}"), e).toBe(false);
+        expect(body.length).toBeLessThan(1024);
+        for (const v of templateVars(body)) { expect(filled[e], `${e}: ${v}`).toContain(v); expect(STORE_WA_SAMPLE[v], v).toBeTruthy(); }
+      }
+      expect(existsSync(`public${WA_IMAGES[e]}`), e).toBe(true);
+    }
+  });
+});
