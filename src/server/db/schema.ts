@@ -1657,6 +1657,8 @@ export const rtoCharges = pgTable("rto_charges", {
   source: text("source"), // carrier_invoice | settlement_file | integration | staff_adjustment
   reference: text("reference"),
   chargedPaise: paise("charged_paise").notNull().default(0),
+  /** Forward + RTO plan: RTO cost (pre-tax) taken from the client's RTO cover pool for this return; 0 = not covered. */
+  coverPaise: paise("cover_paise").notNull().default(0),
   history: jsonb("history").notNull().default([]),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),

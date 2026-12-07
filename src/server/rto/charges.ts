@@ -6,6 +6,7 @@ import { withLedger } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
 import type { PricedQuote } from "@/server/pricing/engine";
 import { newId } from "@/server/util/ids";
+import { coverDecision } from "@/lib/rate-studio";
 
 /**
  * RTO charges to the merchant, per shipment.
@@ -36,6 +37,23 @@ function estimate(s: typeof schema.shipments.$inferSelect, q: { priced: unknown 
   return { paise: s.sellPaise, basis: "Estimate: same as the forward charge" };
 }
 
+/**
+ * Forward + RTO plan: the client's RTO cover pool, pre-tax paise = premiums on their live shipments booked with RTO
+ * cover − RTO costs already taken from it. Cancelled / failed bookings are refunded, so their premium is not counted.
+ */
+export async function rtoCoverPool(orgId: string): Promise<{ premiumsPaise: number; usedPaise: number; poolPaise: number; shipments: number; covered: number }> {
+  const db = await getDb();
+  const [p] = await db.select({
+    sum: sql<number>`coalesce(sum((${schema.quotes.priced}->'rtoCover'->>'premiumPrePaise')::bigint), 0)::bigint`,
+    n: sql<number>`count(*)::int`,
+  }).from(schema.shipments).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
+    .where(and(eq(schema.shipments.orgId, orgId), sql`${schema.shipments.bookingStatus} not in ('failed', 'cancelled')`, sql`${schema.quotes.priced} ? 'rtoCover'`));
+  const [u] = await db.select({ sum: sql<number>`coalesce(sum(${schema.rtoCharges.coverPaise}), 0)::bigint`, n: sql<number>`count(*) filter (where ${schema.rtoCharges.coverPaise} > 0)::int` })
+    .from(schema.rtoCharges).where(eq(schema.rtoCharges.orgId, orgId));
+  const premiumsPaise = Number(p?.sum ?? 0), usedPaise = Number(u?.sum ?? 0);
+  return { premiumsPaise, usedPaise, poolPaise: premiumsPaise - usedPaise, shipments: Number(p?.n ?? 0), covered: Number(u?.n ?? 0) };
+}
+
 /** Background: open a record for every shipment that turned RTO (once). */
 export async function sweepRtoCharges() {
   const db = await getDb();
@@ -45,8 +63,17 @@ export async function sweepRtoCharges() {
     .where(and(like(schema.shipments.status, "rto%"), sql`${schema.rtoCharges.id} is null`, eq(schema.shipments.bookingStatus, "confirmed"))).limit(300);
   let made = 0;
   for (const { s, q } of rows) {
-    const e = estimate(s, q);
-    const r = await db.insert(schema.rtoCharges).values({ id: newId("rto"), orgId: s.orgId, shipmentId: s.id, state: s.status === "rto_initiated" ? "quoted" : "awaiting", estimatePaise: e.paise, estimateBasis: e.basis })
+    let e: { paise: number; basis: string } = estimate(s, q);
+    // Forward + RTO plan: the RTO is paid from the client's cover pool when the pool holds its whole cost (never a loss);
+    // otherwise it is charged at the normal RTO rate like any other shipment
+    const stamp = (q?.priced as PricedQuote | undefined)?.rtoCover;
+    let coverPaise = 0;
+    if (stamp && stamp.rtoCostPrePaise > 0) {
+      const d = coverDecision((await rtoCoverPool(s.orgId)).poolPaise, stamp.rtoCostPrePaise);
+      if (d.covered) { coverPaise = d.usePaise; e = { paise: 0, basis: "Included in your Forward + RTO rate (RTO cover)" }; }
+      else e = { ...e, basis: `${e.basis} · RTO cover balance too low for this return, so the normal RTO rate applies` };
+    }
+    const r = await db.insert(schema.rtoCharges).values({ id: newId("rto"), orgId: s.orgId, shipmentId: s.id, state: s.status === "rto_initiated" ? "quoted" : "awaiting", estimatePaise: e.paise, estimateBasis: e.basis, coverPaise })
       .onConflictDoNothing().returning({ id: schema.rtoCharges.id });
     made += r.length;
   }
@@ -83,7 +110,8 @@ export async function confirmRtoCharge(staffId: string, input: z.input<typeof Co
   if (!rc) { await sweepRtoCharges(); [rc] = await db.select().from(schema.rtoCharges).where(eq(schema.rtoCharges.shipmentId, s.id)); }
   if (!rc) throw new RtoError("Shipment not found");
   const history = (rc.history as Hist[]) ?? [];
-  const net = a.finalPaise - a.creditsPaise;
+  // covered by the Forward + RTO plan: the client already paid for it in the forward price — nothing goes to the wallet
+  const net = rc.coverPaise > 0 ? 0 : a.finalPaise - a.creditsPaise;
   let delta = 0;
   if (a.chargeWallet) {
     delta = net - rc.chargedPaise;
@@ -179,7 +207,7 @@ export async function rtoReport(orgId: string | null, f: RtoFilter, opts: { inte
       forwardFreightPaise: line(["freight", "fuel"]), forwardSurchargesPaise: line(["fov", "oda", "handling", "docket", "other", "cod_fee"]), forwardGstPaise: p?.gst ?? 0, forwardTotalPaise: s.sellPaise,
       rtoChargePaise: est ? rc?.estimatePaise ?? 0 : rc!.finalPaise!, estimated: est, estimateBasis: rc?.estimateBasis ?? null,
       otherReversePaise: rc?.otherPaise ?? 0, rtoGstPaise: rc?.gstPaise ?? null, creditsPaise: rc?.creditsPaise ?? 0,
-      finalChargePaise: est ? null : rc!.finalPaise! - rc!.creditsPaise, chargedPaise: rc?.chargedPaise ?? 0,
+      finalChargePaise: est ? null : (rc!.coverPaise > 0 ? 0 : rc!.finalPaise! - rc!.creditsPaise), chargedPaise: rc?.chargedPaise ?? 0, covered: (rc?.coverPaise ?? 0) > 0,
       state: rc?.state ?? "awaiting", source: rc?.source ?? null, reference: rc?.reference ?? null, history: (rc?.history as Hist[] | undefined) ?? [],
       ...(opts.internal ? { carrierChargePaise: s.carrierChargePaise, quotedCostPaise: s.costPaise } : {}),
     };

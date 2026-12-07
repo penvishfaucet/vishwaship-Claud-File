@@ -39,18 +39,29 @@ describe("Flat (all-India) rate", () => {
     const r = flatRate(cells, DEFAULT_ZONE_MIX)!;
     // 0.1×3000 + 0.2×3500 + 0.2×4000 + 0.4×4500 + 0.1×6000 = 4200
     expect(r.average).toBe(4200);
-    expect(r.flat).toBe(5000); // but never below the highest cost (zone E costs ₹50)
-    expect(r.floor).toBe(5000);
+    expect(r.flat).toBe(4200); // not lifted to the costliest zone any more (owner 2026-12-07)
+    // safety floor = average cost over the mix (₹34.70) + 5%
+    expect(r.floor).toBe(3644);
   });
-  it("uses the average when it already covers every zone's cost", () => {
-    const r = flatRate(cells.map((c) => (c.zone === "E" ? { ...c, cost: 4000 } : c)), DEFAULT_ZONE_MIX)!;
-    expect(r.flat).toBe(4200);
+  it("is lifted to average cost + 5% when the margins are thin", () => {
+    const r = flatRate(cells.map((c) => ({ ...c, sell: c.cost })), DEFAULT_ZONE_MIX)!;
+    expect(r.flat).toBe(3700); // ₹36.44 → whole rupees up
   });
-  it("never sells any served zone below cost, whatever the mix", () => {
+  it("is never below the average cost of the client's mix, whatever the mix", () => {
     for (const mix of [DEFAULT_ZONE_MIX, { A: 100, B: 0, C: 0, D: 0, E: 0 }, { A: 0, B: 0, C: 0, D: 0, E: 100 }]) {
       const r = flatRate(cells, mix)!;
-      for (const c of cells) expect(r.flat).toBeGreaterThanOrEqual(c.cost);
+      const total = Object.values(mix).reduce((t, v) => t + v, 0);
+      const avgCost = cells.reduce((t, c) => t + c.cost * (mix[c.zone] ?? 0), 0) / total;
+      expect(r.flat).toBeGreaterThan(avgCost);
     }
+  });
+  it("a costlier lane booked on the flat plan is charged at its own cost, never below", () => {
+    const flat = flatRate(cells, DEFAULT_ZONE_MIX)!.flat; // ₹42 incl. GST
+    const zoneE = { gstBps: 1800, costPreTax: 5000, sellingSubtotal: 6000, gst: 1080, total: 7080,
+      lines: [{ code: "freight", costPreTax: 5000, sellPreTax: 6000 }] };
+    const booked = applyFlatPlan(zoneE, flat);
+    expect(booked.sellingSubtotal).toBe(5000);
+    expect(booked.sellingSubtotal).toBeGreaterThanOrEqual(zoneE.costPreTax);
   });
   it("leaves out zones the courier does not serve, and rounds up to whole rupees", () => {
     const r = flatRate([{ zone: "A", sell: 3010, cost: 2000 }, { zone: "E", sell: 0, cost: 0 }], DEFAULT_ZONE_MIX)!;

@@ -26,8 +26,8 @@ export const DEFAULT_ZONES = [
   { zone: "E", label: "North-East & J&K", pin: "781001" },
 ];
 export const SLABS: Record<ChartMode, number[]> = { B2C: [500, 1000, 2000, 5000, 10000], B2B: [20000, 50000, 100000, 200000] };
-/** Bumped when the cached list's shape or pricing basis changes, so older caches are rebuilt. 4: per-provider default margins (2026-12-03). */
-const LIST_VERSION = 4;
+/** Bumped when the cached list's shape or pricing basis changes, so older caches are rebuilt. 4: per-provider default margins (2026-12-03). 5: Flat = average + safety margin, not the costliest zone (2026-12-07). */
+const LIST_VERSION = 5;
 
 /** One weight × zone: client price and Vishwaship cost, forward and RTO, in paise incl. GST. */
 export interface Cell { fwd: number; fwdCost: number; rto: number; rtoCost: number }
@@ -35,7 +35,7 @@ export interface PriceRow {
   carrierCode: string; carrierName: string; serviceName: string; mode: string;
   /** zone → slab grams → cell */
   zones: Record<string, Record<number, Cell>>;
-  /** slab grams → flat (all-India) price, the average it came from and the cost floor */
+  /** slab grams → flat (all-India) price, the average it came from and the safety floor (average cost + margin) */
   flat: Record<number, { flat: number; average: number; floor: number }>;
   codFee: number | null; codPct?: number | null; eta: number | null;
 }
@@ -50,7 +50,7 @@ export interface PriceList {
 type Cache = Partial<Record<string, PriceList>>;
 
 /** The client's zone mix from the last 90 days of orders, else the admin default. */
-async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ mix: Record<Zone, number>; fromOrders: boolean }> {
+export async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ mix: Record<Zone, number>; fromOrders: boolean }> {
   const db = await getDb();
   const since = new Date(Date.now() - 90 * 86400_000);
   const orders = await db.select({ consignee: schema.orders.consignee, pickup: schema.orders.pickupSnapshot }).from(schema.orders)

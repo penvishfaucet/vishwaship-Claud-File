@@ -25,7 +25,7 @@ type List = Exclude<Awaited<ReturnType<typeof priceList>>, { error: string }>;
 const cells = (pl: List) => pl.rows.flatMap((r) => Object.values(r.zones).flatMap((z) => Object.values(z)));
 
 describe("Rate Chart", () => {
-  it("B2C: five zones, forward and RTO never below cost, flat never below any zone's cost", async () => {
+  it("B2C: five zones, forward and RTO never below cost, flat never below average cost + safety margin", async () => {
     const pl = (await priceList(ORG, true, "B2C")) as List;
     expect("error" in pl).toBe(false);
     expect(pl.zones.map((z) => z.zone)).toEqual(["A", "B", "C", "D", "E"]);
@@ -39,7 +39,9 @@ describe("Rate Chart", () => {
     for (const r of pl.rows) for (const g of pl.slabs) {
       const f = r.flat[g];
       if (!f) continue;
-      for (const z of Object.values(r.zones)) if (z[g]) expect(f.flat).toBeGreaterThanOrEqual(z[g].fwdCost);
+      // owner 2026-12-07: average price over the mix, at least average cost + 5% (a costlier lane is charged at cost at booking)
+      expect(f.flat).toBeGreaterThanOrEqual(f.floor);
+      expect(f.flat).toBeGreaterThanOrEqual(Math.min(...Object.values(r.zones).flatMap((z) => (z[g] ? [z[g].fwdCost] : []))));
     }
   });
 
@@ -81,7 +83,12 @@ describe("Flat plan at booking", () => {
       const row = chart.rows.find((r) => r.carrierCode === o.carrierCode && r.serviceName === o.serviceName)!;
       expect(o.flatPlan?.slabGrams).toBe(1000);
       expect(o.total).toBeGreaterThanOrEqual(o.costPreTax); // never below cost
-      if (f) expect(Math.abs(f.total - o.total)).toBeLessThanOrEqual(1); // same price near and far (paise rounding)
+      // far lane: the same flat price, unless its own cost is higher — then its cost (never a loss)
+      if (f) {
+        expect(f.total).toBeGreaterThanOrEqual(o.total - 1);
+        expect(f.sellingSubtotal).toBeGreaterThanOrEqual(f.costPreTax);
+        if (f.total > o.total + 1) expect(f.sellingSubtotal).toBe(f.costPreTax);
+      }
       expect(Math.abs(o.total - row.flat[1000].flat)).toBeLessThanOrEqual(1);
     }
     const rev = (await getQuotes(req("781001", "reverse"), ORG, { persist: false })).offers;

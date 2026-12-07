@@ -1,0 +1,253 @@
+import "server-only";
+import { and, eq, gte, isNull } from "drizzle-orm";
+import { getDb, schema } from "@/server/db/client";
+import { audit } from "@/server/audit";
+import { orgSetting, saveOrgSetting } from "@/server/couriers";
+import { getQuotes, getSetting, loadMarkupRows } from "@/server/quotes/service";
+import { ALL_ELIGIBLE_COMPONENT_RULES, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, type ProviderQuote, pickMarkup, priceQuote, withBaseUplift } from "@/server/pricing/engine";
+import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-list";
+import { saveClientMargins } from "@/server/pricing/rules";
+import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin } from "@/lib/rate-chart";
+import { type MarginTable, type RtoCoverConfig, adjustedMargins, netRate } from "@/lib/rate-studio";
+
+/**
+ * Rate Chart Studio (Admin → Rate Charts). One live snapshot of courier COSTS per pickup PIN (+ client) and mode,
+ * then every margin the owner tries is priced instantly from it with the booking engine itself (priceQuote,
+ * pickMarkup, withBaseUplift) — no new courier calls, and exactly the prices booking gives once the margins are
+ * activated on the client (they are saved as the client's own margins, the same lookup).
+ */
+
+const SNAP_VERSION = 1;
+const SNAP_TTL_MS = 12 * 3600_000;
+/** Fake client id used to run the client-margin lookup on a margin table that is not saved yet. */
+const PREVIEW_ORG = "__rate_studio__";
+
+interface SnapRow {
+  key: string; adapter: string; carrierCode: string; carrierName: string; serviceName: string; eta: number | null;
+  /** zone → slab grams → the courier's cost quote (pre-tax components) */
+  cells: Record<string, Record<number, ProviderQuote>>;
+  /** COD quotes for a small (₹100) and a large (₹20,000) COD order, first zone, first slab: for "₹30 or 1.5%". */
+  codSmall?: ProviderQuote; codLarge?: ProviderQuote;
+}
+export interface StudioSnapshot {
+  v: number; mode: ChartMode; origin: string; orgId: string | null; fetchedAt: string; gstBps: number;
+  zones: Array<{ zone: string; label: string; pin: string }>; slabs: number[];
+  mix: Record<Zone, number>; mixFromOrders: boolean;
+  rows: SnapRow[];
+}
+
+const snapKey = (mode: ChartMode, origin: string, orgId: string | null) => `rate_studio:${mode}:${origin}:${orgId ?? "-"}`;
+
+/** Cost-only copy of a priced offer: its pre-tax cost lines, as a provider quote the engine can price again. */
+function costQuote(o: { carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays?: number; chargeableWeightGrams: number; lines: Array<{ code: ProviderQuote["components"][number]["code"]; label: string; costPreTax: number }> }, adapter: string): ProviderQuote {
+  return {
+    provider: adapter, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode, etaDays: o.etaDays,
+    components: o.lines.map((l) => ({ code: l.code, label: l.label, amount: l.costPreTax })), taxInclusive: false, taxRateBps: 0, chargeableWeightGrams: o.chargeableWeightGrams,
+  };
+}
+
+export async function readSnapshot(mode: ChartMode, origin: string, orgId: string | null): Promise<StudioSnapshot | null> {
+  const s = (await getSetting<StudioSnapshot | null>(snapKey(mode, origin, orgId), null)).value;
+  return s && s.v === SNAP_VERSION && Date.now() - new Date(s.fetchedAt).getTime() < SNAP_TTL_MS ? s : null;
+}
+
+/**
+ * Ask every courier once for this pickup PIN (and client: their couriers, pilots and zone mix) — 5 zones × the slabs,
+ * prepaid, plus two COD quotes. Costs only; saved for 12 h. Takes up to a minute.
+ */
+export async function loadSnapshot(mode: ChartMode, origin: string, orgId: string | null): Promise<StudioSnapshot | { error: string }> {
+  if (!/^[1-9]\d{5}$/.test(origin)) return { error: "Enter a 6-digit pickup PIN code." };
+  const zones = (await getSetting("price_list_zones_v2", DEFAULT_ZONES)).value
+    .map((z) => ({ zone: z.zone, label: z.label, pin: z.pin === "state" ? withinStatePin(origin) ?? "" : z.pin || origin }))
+    .filter((z) => !!z.pin);
+  const slabs = SLABS[mode];
+  const gst = (await getSetting<number>("gst_bps", 1800)).value;
+  const pkg = (g: number) => mode === "B2C"
+    ? [{ count: 1, lengthMm: 100, breadthMm: 100, heightMm: 100, actualWeightGrams: g }]
+    : [{ count: 1, lengthMm: 400, breadthMm: 400, heightMm: 400, actualWeightGrams: g }];
+  const db = await getDb();
+  const accts = new Map((await db.select({ id: schema.providerAccounts.id, adapter: schema.providerAccounts.adapter }).from(schema.providerAccounts)).map((a) => [a.id, a.adapter]));
+  const rows = new Map<string, SnapRow>();
+  // markupBps 0: the offer lines carry the courier's own cost (costPreTax); the margin is put on later
+  const ask = (dest: string, g: number, cod?: number) => getQuotes({ mode, originPincode: origin, destinationPincode: dest, paymentType: cod ? "cod" : "prepaid", ...(cod ? { codAmount: cod } : {}), declaredValue: cod ?? 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, markupBps: 0 });
+  for (const z of zones) {
+    const results = await Promise.all(slabs.map((g) => ask(z.pin, g)));
+    results.forEach(({ offers }, i) => {
+      for (const o of offers) {
+        const adapter = accts.get(o.providerAccountId) ?? o.pricingSource;
+        const key = `${o.carrierCode}|${o.serviceName}`;
+        let r = rows.get(key);
+        if (!r) { r = { key, adapter, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, eta: o.etaDays ?? null, cells: {} }; rows.set(key, r); }
+        (r.cells[z.zone] ??= {})[slabs[i]] = costQuote(o, adapter);
+      }
+    });
+    if (z === zones[0]) {
+      const [small, large] = await Promise.all([ask(z.pin, slabs[0], 10_000), ask(z.pin, slabs[0], 2_000_000)]);
+      for (const o of small.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codSmall = costQuote(o, r.adapter); }
+      for (const o of large.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codLarge = costQuote(o, r.adapter); }
+    }
+  }
+  if (!rows.size) return { error: `No courier quoted from PIN ${origin} right now. Check the PIN, or try again in a few minutes.` };
+  const m = orgId ? await zoneMix(orgId, origin) : { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
+  const snap: StudioSnapshot = {
+    v: SNAP_VERSION, mode, origin, orgId, fetchedAt: new Date().toISOString(), gstBps: gst, zones, slabs, mix: m.mix, mixFromOrders: m.fromOrders,
+    rows: [...rows.values()].sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
+  };
+  await db.insert(schema.pricingSettings).values({ key: snapKey(mode, origin, orgId), value: snap })
+    .onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: snap, updatedAt: new Date() } });
+  return snap;
+}
+
+/** Today's default margin per client-margin key (Admin → Pricing provider defaults; "*" = global default). */
+export async function defaultMarginTable(rows?: MarkupRow[]): Promise<MarginTable> {
+  const r = rows ?? (await loadMarkupRows());
+  const out: MarginTable = { [GLOBAL_MARKUP_KEY]: pickMarkup(r, "__other__", "B2C", null).bps };
+  for (const p of CLIENT_MARGIN_PROVIDERS) out[p.key] = pickMarkup(r, p.adapter, p.mode, null).bps;
+  return out;
+}
+
+/** The markup booking would use for this courier once the table is the client's own margins (same lookup). */
+function markupFor(table: MarginTable, adapter: string, mode: "B2C" | "B2B") {
+  const synth: MarkupRow[] = Object.entries(table).map(([provider, bps]) => ({ id: `studio:${provider}`, provider, orgId: PREVIEW_ORG, bps, version: 1, effectiveFrom: new Date(0) }));
+  return withBaseUplift(adapter, pickMarkup(synth, adapter, mode, PREVIEW_ORG), mode);
+}
+
+/** One weight × zone in the studio, paise incl. GST. net = Forward + RTO cover price. */
+export interface StudioCell { fwd: number; fwdCost: number; rto: number; rtoCost: number; net: number }
+export interface StudioRow {
+  carrierName: string; serviceName: string; adapter: string; marginPct: number;
+  cells: Record<string, Record<number, StudioCell>>;
+  flat: Record<number, { flat: number; average: number; floor: number }>;
+  codFee: number | null; codPct: number | null;
+}
+export interface StudioCheck { cells: number; minFwdProfit: number; minRtoProfit: number; minFlatProfit: number; belowCost: number }
+export interface StudioChart { snap: StudioSnapshot; table: MarginTable; cover: RtoCoverConfig; rows: StudioRow[]; check: StudioCheck }
+
+/** Price the whole snapshot at a margin table — the booking engine, cell by cell. */
+export function priceSnapshot(snap: StudioSnapshot, table: MarginTable, cover: RtoCoverConfig): StudioChart {
+  const opts = { gstBps: snap.gstBps, componentRules: ALL_ELIGIBLE_COMPONENT_RULES, componentRulesVersion: 2 };
+  const check: StudioCheck = { cells: 0, minFwdProfit: Infinity, minRtoProfit: Infinity, minFlatProfit: Infinity, belowCost: 0 };
+  const withGst = (x: number) => Math.round((x * (10_000 + snap.gstBps)) / 10_000);
+  const rows: StudioRow[] = snap.rows.map((r) => {
+    const mk = markupFor(table, r.adapter, snap.mode);
+    const cells: StudioRow["cells"] = {};
+    for (const [zone, bySlab] of Object.entries(r.cells)) {
+      for (const [g, q] of Object.entries(bySlab)) {
+        const p = priceQuote(q, mk, opts);
+        const rto = rtoOf(p.lines, p.gstBps);
+        const fwdCost = withGst(p.costPreTax);
+        const c: StudioCell = { fwd: p.total, fwdCost, rto: rto.sell, rtoCost: rto.cost, net: netRate(p.total, rto.cost, cover) };
+        (cells[zone] ??= {})[Number(g)] = c;
+        check.cells++;
+        check.minFwdProfit = Math.min(check.minFwdProfit, c.fwd - c.fwdCost);
+        check.minRtoProfit = Math.min(check.minRtoProfit, c.rto - c.rtoCost);
+        if (c.fwd < c.fwdCost || c.rto < c.rtoCost) check.belowCost++;
+      }
+    }
+    const flat: StudioRow["flat"] = {};
+    for (const g of snap.slabs) {
+      const f = flatRate(Object.entries(cells).flatMap(([zone, c]) => (c[g] ? [{ zone: zone as Zone, sell: c[g].fwd, cost: c[g].fwdCost }] : [])), snap.mix);
+      if (f) { flat[g] = f; check.minFlatProfit = Math.min(check.minFlatProfit, f.flat - f.floor); }
+    }
+    const codOf = (q?: ProviderQuote) => (q ? priceQuote(q, mk, opts).lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.sellPreTax, 0) : 0);
+    const small = codOf(r.codSmall), big = codOf(r.codLarge);
+    return {
+      carrierName: r.carrierName, serviceName: r.serviceName, adapter: r.adapter, marginPct: (mk.marginBps ?? mk.bps) / 100, cells, flat,
+      codFee: small || null, codPct: big > small + 100 ? Math.round((big / 2_000_000) * 10_000) / 100 : null,
+    };
+  });
+  for (const k of ["minFwdProfit", "minRtoProfit", "minFlatProfit"] as const) if (!Number.isFinite(check[k])) check[k] = 0;
+  return { snap, table, cover, rows, check };
+}
+
+export async function studioChart(mode: ChartMode, origin: string, orgId: string | null, adjBps: number, cover: RtoCoverConfig) {
+  const snap = await readSnapshot(mode, origin, orgId);
+  if (!snap) return null;
+  return priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), adjBps), cover);
+}
+
+/** The client's RTO rate (returns ÷ delivered + returned) over the last 90 days, or null below 20 finished shipments. */
+export async function clientRtoRate(orgId: string): Promise<{ rateBps: number; finished: number } | null> {
+  const db = await getDb();
+  const since = new Date(Date.now() - 90 * 86400_000);
+  const rows = await db.select({ status: schema.shipments.status }).from(schema.shipments)
+    .where(and(eq(schema.shipments.orgId, orgId), eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, since))).limit(20_000);
+  const finished = rows.filter((r) => r.status === "delivered" || r.status.startsWith("rto"));
+  if (finished.length < 20) return null;
+  const rto = finished.filter((r) => r.status.startsWith("rto")).length;
+  return { rateBps: Math.round((rto / finished.length) * 10_000), finished: finished.length };
+}
+
+/** What the client has active today: own margins, Flat plan, Forward + RTO plan. */
+export async function clientRateState(orgId: string) {
+  const db = await getDb();
+  const own = await db.select().from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt)));
+  const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
+  const cover = await orgSetting<{ enabled?: boolean } & Partial<RtoCoverConfig> & { adjBps?: number; at?: string }>(orgId, "rto_cover");
+  const studio = await orgSetting<{ adjBps: number; at: string; origin: string }>(orgId, "rate_studio");
+  return { ownMargins: Object.fromEntries(own.map((r) => [r.provider, r.bps])), flat, cover: cover?.enabled ? cover : null, studio };
+}
+
+/**
+ * Switch the studio's prices on for a client: the margin table becomes their own margins (every key, other own keys
+ * cleared, so nothing older wins), Flat plan and Forward + RTO plan on or off. Their Rate Chart cache is rebuilt.
+ */
+export async function activateStudioRates(orgId: string, a: { adjBps: number; flat: boolean; cover: RtoCoverConfig | null; origin: string }, actorUserId: string) {
+  const db = await getDb();
+  const table = adjustedMargins(await defaultMarginTable(), a.adjBps);
+  const active = await db.select({ provider: schema.markupRules.provider }).from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt)));
+  const stale = [...new Set(active.map((r) => r.provider))].filter((k) => !(k in table));
+  const changed = await saveClientMargins(orgId, [...Object.entries(table).map(([key, bps]) => ({ key, bps })), ...stale.map((key) => ({ key, bps: null }))], actorUserId);
+  const at = new Date().toISOString();
+  await saveOrgSetting(orgId, "flat_plan", { enabled: a.flat, at }, actorUserId);
+  await saveOrgSetting(orgId, "rto_cover", a.cover ? { enabled: true, ...a.cover, at } : { enabled: false, at }, actorUserId);
+  await saveOrgSetting(orgId, "rate_studio", { adjBps: a.adjBps, origin: a.origin, at, by: actorUserId }, actorUserId);
+  await saveOrgSetting(orgId, "price_list_cache", {});
+  await audit({ actorUserId, actorKind: "staff", orgId, action: "pricing.rate_studio_activated", details: { adjBps: a.adjBps, table, changed, flat: a.flat, cover: a.cover, origin: a.origin } });
+  // the Flat prices come from the client's B2C Rate Chart: build it now so bookings use it
+  void (await import("@/server/price-list")).priceList(orgId, true, "B2C").catch((e) => console.error("[rate-studio] rate chart", (e as Error).message));
+  return { table, changed };
+}
+
+/** Customers for the studio's "prepare for" list (active first, by name). */
+export async function studioCustomers() {
+  const db = await getDb();
+  const orgs = await db.select({ id: schema.orgs.id, name: schema.orgs.businessName, status: schema.orgs.status }).from(schema.orgs).limit(3000);
+  return orgs.sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name) : a.status === "active" ? -1 : 1));
+}
+
+/** Default pickup PIN of a client (their default warehouse, else any active one). */
+export async function clientOrigin(orgId: string): Promise<string | null> {
+  const db = await getDb();
+  const whs = await db.select({ pin: schema.warehouses.pincode, def: schema.warehouses.isDefault }).from(schema.warehouses).where(and(eq(schema.warehouses.orgId, orgId), eq(schema.warehouses.active, true)));
+  return (whs.find((w) => w.def) ?? whs[0])?.pin ?? null;
+}
+
+export interface StudioParams { mode: ChartMode; origin: string; orgId: string | null; adjBps: number; cover: RtoCoverConfig; preparedFor: string }
+
+/** Page / PDF query → studio settings. adj, cover and cm are in percent ("5", "-2.5"). */
+export async function parseStudioParams(sp: Record<string, string | undefined>): Promise<StudioParams & { orgName: string | null }> {
+  const num = (v: string | undefined, d: number) => (v != null && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+  const mode: ChartMode = sp.mode === "B2B" ? "B2B" : "B2C";
+  let orgId: string | null = sp.org && /^[\w-]{3,64}$/.test(sp.org) ? sp.org : null;
+  let orgName: string | null = null;
+  if (orgId) {
+    const db = await getDb();
+    const [o] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+    if (o) orgName = o.name; else orgId = null;
+  }
+  const typed = (sp.origin ?? "").trim();
+  const origin = /^[1-9]\d{5}$/.test(typed) ? typed : (orgId ? await clientOrigin(orgId) : null) ?? (await import("@/server/franchise-rates/live-list")).LIVE_ORIGIN.pin;
+  const { validCover } = await import("@/lib/rate-studio");
+  return {
+    mode, origin, orgId, orgName,
+    adjBps: Math.round(Math.max(-100, Math.min(100, num(sp.adj, 0))) * 100),
+    cover: validCover({ coverBps: Math.round(num(sp.cover, 20) * 100), marginBps: Math.round(num(sp.cm, 10) * 100) }),
+    preparedFor: (sp.for ?? "").trim().slice(0, 80) || orgName || "Our valued client",
+  };
+}
+
+/** Back to a query string (links to the PDFs and between page states). */
+export function studioQuery(p: StudioParams, extra: Record<string, string> = {}) {
+  return new URLSearchParams({ mode: p.mode, origin: p.origin, ...(p.orgId ? { org: p.orgId } : {}), adj: String(p.adjBps / 100), cover: String(p.cover.coverBps / 100), cm: String(p.cover.marginBps / 100), for: p.preparedFor, ...extra }).toString();
+}

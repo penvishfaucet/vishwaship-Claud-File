@@ -47,6 +47,7 @@ export function splitPaymentCharge(q: ProviderQuote, prepaid: ProviderQuote | un
   return { ...q, components: [...q.components.map((c) => (c === freight ? { ...c, amount: c.amount - diff } : c)), { code, label, amount: diff }] };
 }
 import { applyFlatPlan, flatSlab } from "@/lib/rate-chart";
+import { type RtoCoverConfig, applyRtoCover, validCover } from "@/lib/rate-studio";
 import type { PriceList } from "@/server/price-list";
 
 export const QUOTE_TTL_MS = 30 * 60 * 1000;
@@ -198,6 +199,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const withPlans = !!opts.withPlans && PLANS_ON && !fixedMargin && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
   const flat = orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  // Forward + RTO plan (Admin → Rate Charts → activate): B2C forward bookings carry the RTO cover premium
+  const cover = orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -256,6 +259,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         const f = row && slab != null ? row.flat[slab] : undefined;
         if (f) priced = { ...applyFlatPlan(priced, f.flat), flatPlan: { slabGrams: slab!, flatPaise: f.flat } };
       }
+      if (cover) priced = applyRtoCover(priced, cover);
       const payer = payerSplit(priced, req.paymentType, pay.fodBasis, gst.value);
       const pricingSource = q.providerQuoteRef?.split(":")[0] ?? acct.adapter;
       const quoteId = newId("qt");
@@ -326,6 +330,13 @@ export function sameService(a: { carrierCode: string; serviceName: string; provi
   const id = (r?: string) => (r?.startsWith("shipmozo_api:") ? r.split(":")[1] : null);
   if (id(a.providerQuoteRef) || id(b.providerQuoteRef)) return id(a.providerQuoteRef) === id(b.providerQuoteRef);
   return a.carrierCode === b.carrierCode && a.serviceName === b.serviceName;
+}
+
+/** The client's Forward + RTO plan (RTO cover) settings, or null when it is off. */
+export async function rtoCoverFor(orgId: string): Promise<RtoCoverConfig | null> {
+  const { orgSetting } = await import("@/server/couriers");
+  const s = await orgSetting<{ enabled?: boolean } & Partial<RtoCoverConfig>>(orgId, "rto_cover");
+  return s?.enabled ? validCover(s) : null;
 }
 
 /** The client's Flat plan price list (their B2C Rate Chart), or null when the plan is off or no chart is built yet. */

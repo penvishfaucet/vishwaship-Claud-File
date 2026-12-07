@@ -3,8 +3,10 @@
  *
  * Never a loss:
  *   - Forward and RTO cells come from the same pricing engine as booking: cost × (1 + the client's margin), margin ≥ 0.
- *   - The Flat rate is the client's average over their own zone mix, but never below Vishwaship's highest
- *     cost on any zone — so even an order to the costliest zone is not shipped at a loss.
+ *   - The Flat rate is the client's average over their own zone mix, never below the average courier cost over that
+ *     mix + a safety margin (FLAT_SAFETY_BPS). Owner 2026-12-07: no longer lifted to the costliest zone's cost (that
+ *     made the flat price too high for the client); instead booking charges a lane that costs more than the flat price
+ *     at its actual cost (applyFlatPlan), so no single shipment is ever at a loss.
  */
 import { guessPincode } from "./pincodes";
 
@@ -72,9 +74,13 @@ export function rtoOf(lines: Line[], gstBps: number): { sell: number; cost: numb
 /** Whole rupees, rounded up (a chart price never rounds below the real rate). */
 export const ceilRupee = (paise: number) => Math.ceil(paise / 100) * 100;
 
+/** Flat rate safety margin over the average courier cost of the client's zone mix (500 = 5%). */
+export const FLAT_SAFETY_BPS = 500;
+
 /**
- * Flat (all-India) rate for one courier service and weight: the client's average price over their zone mix,
- * never below Vishwaship's highest cost on any served zone. Zones the courier does not serve are left out.
+ * Flat (all-India) rate for one courier service and weight: the client's average price over their zone mix, never
+ * below the average courier cost over that mix + FLAT_SAFETY_BPS (`floor`). Zones the courier does not serve are left
+ * out. A lane costing more than the flat price is charged at its own cost at booking (applyFlatPlan).
  */
 export function flatRate(cells: Array<{ zone: Zone; sell: number; cost: number }>, mix: Record<Zone, number>): { flat: number; average: number; floor: number } | null {
   const served = cells.filter((c) => c.sell > 0);
@@ -83,7 +89,10 @@ export function flatRate(cells: Array<{ zone: Zone; sell: number; cost: number }
   const average = weight > 0
     ? served.reduce((t, c) => t + c.sell * (mix[c.zone] ?? 0), 0) / weight
     : served.reduce((t, c) => t + c.sell, 0) / served.length;
-  const floor = Math.max(...served.map((c) => c.cost));
+  const avgCost = weight > 0
+    ? served.reduce((t, c) => t + c.cost * (mix[c.zone] ?? 0), 0) / weight
+    : served.reduce((t, c) => t + c.cost, 0) / served.length;
+  const floor = Math.ceil((avgCost * (10_000 + FLAT_SAFETY_BPS)) / 10_000);
   return { flat: ceilRupee(Math.max(average, floor)), average: Math.round(average), floor };
 }
 

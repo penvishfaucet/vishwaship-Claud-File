@@ -1289,5 +1289,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798470000000,
   "hash": "14bbd0d18169ba4fc65f7bd8011c05619b26d84fabc3bd0c0e8d2218d1f21aec"
+ },
+ {
+  "tag": "0080_rto_cover",
+  "sql": [
+   "-- Forward + RTO (RTO cover): the RTO cost taken from the client's RTO cover pool for this return (0 = not covered).\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"cover_paise\" bigint NOT NULL DEFAULT 0;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798480000000,
+  "hash": "e061722889d7fa22bf284afb2a4ed1f343cc0faabd1714bc2221f6073574609a"
  }
 ];

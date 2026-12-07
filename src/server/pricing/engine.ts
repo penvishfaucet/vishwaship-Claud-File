@@ -108,6 +108,8 @@ export interface PricedQuote {
   componentRulesVersion: number;
   /** Set when the client is on the Flat plan: the all-India slab price replaced the zone price. */
   flatPlan?: { slabGrams: number; flatPaise: number };
+  /** Set when the client is on the Forward + RTO plan: the RTO cover premium in this price (src/lib/rate-studio.ts). */
+  rtoCover?: import("@/lib/rate-studio").RtoCoverStamp;
 }
 
 /** Remove tax from a tax-inclusive amount: amount * 10000 / (10000 + rate). */

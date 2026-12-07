@@ -8,7 +8,7 @@ import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { type RateLink, linkMargin } from "@/server/franchise-rates/links";
 
 /** Courier logo by name ("Delhivery Surface" → delhivery), else none (the name is printed). */
-function logoFor(name: string): LabelLogo | null {
+export function logoFor(name: string): LabelLogo | null {
   const n = name.toLowerCase().replace(/[^a-z0-9]/g, "");
   const keys = Object.keys(CARRIER_LOGOS).sort((a, b) => b.length - a.length);
   const k = keys.find((x) => n.startsWith(x.replace(/[^a-z0-9]/g, ""))) ?? keys.find((x) => n.includes(x.replace(/[^a-z0-9]/g, "")));
@@ -66,7 +66,7 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string, p
       "Prices are per parcel in Rupees, including GST, for the weight shown (the higher of actual and volumetric weight; volumetric = L x B x H in cm / 5000).",
       "COD charges are before GST: the fixed amount or the percentage of the COD value, whichever is higher. They are not charged again on RTO.",
       "RTO is an estimate from the forward freight; the final RTO charge follows the courier's invoice.",
-      `Flat rate: one price for all of India, worked out from where your orders go (${mix}${first.mixFromOrders ? ", from your last 90 days" : ", typical mix"}) and never below the courier's cost on any zone.`,
+      `Flat rate: one price for all of India, worked out from where your orders go (${mix}${first.mixFromOrders ? ", from your last 90 days" : ", typical mix"}) A lane on which the courier's own cost is above the flat price is charged at that lane's actual cost, never more.`,
       "Surcharges such as ODA (out-of-delivery-area), docket or appointment delivery are added at booking when they apply. '-' means the courier does not serve that zone or weight from your pickup PIN.",
       "These are your live account prices on the date above; booking always uses the latest price, shown before you pay.",
     ],
