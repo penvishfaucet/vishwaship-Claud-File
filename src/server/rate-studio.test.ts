@@ -261,3 +261,16 @@ describe("zone search", () => {
     expect("error" in (await zoneCheck("B2C", "11003", "400001", null))).toBe(true);
   }, 60_000);
 });
+
+describe("city zones", () => {
+  it("puts every matrix city in the zone the couriers charge it at, and saves it (owner 2026-12-08)", async () => {
+    await db.insert(schema.providerAccounts).values({ id: "pa_demo_load", adapter: "demo", category: "shipping", label: "Demo", mode: "test", status: "enabled", configPublic: {} }).onConflictDoNothing();
+    const Z = await import("./zone-check");
+    const cities = await Z.cityZones("B2C", "110034");
+    expect(cities.find((c) => c.city === "Guwahati")?.zone).toBe("E");
+    expect(cities.find((c) => c.city === "Mumbai")?.zone).toBe("C");
+    expect(cities.some((c) => c.byCouriers)).toBe(true);
+    expect((await Z.readCityZones("B2C", "110034"))?.length).toBe(cities.length);
+    expect(Z.cityZoneLines(cities)[0]).toMatch(/^Zone A/);
+  }, 90_000);
+});

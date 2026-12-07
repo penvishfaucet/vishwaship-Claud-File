@@ -4,6 +4,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { formatINR } from "@/lib/money";
 import { rupees } from "@/server/rate-chart-pdf";
+import { cityZones } from "@/server/zone-check";
 import {
   accountMatch, activateStudioRates, suggestedCover, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
   cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
@@ -33,7 +34,8 @@ async function loadRates(fd: FormData) {
   "use server";
   await requireStaff("pricing.read");
   const p = await parseStudioParams(fdParams(fd));
-  const r = await loadSnapshot(p.mode, p.origin, p.orgId);
+  // the courier zone of every big city from this pickup (for the PDF's "Which zone is your city?"), alongside
+  const [r] = await Promise.all([loadSnapshot(p.mode, p.origin, p.orgId), cityZones(p.mode, p.origin).catch(() => [])]);
   redirect(`/admin/rate-charts/?${studioQuery(p, "error" in r ? { err: r.error } : { loaded: "1" })}`);
 }
 
