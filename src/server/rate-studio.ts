@@ -304,9 +304,12 @@ export async function activateStudioRates(orgId: string, a: { adjBps: number; fl
  * the table (own margins beat plans and defaults at booking), so the PDF figures are the figures they will see.
  */
 export async function accountMatch(orgId: string, adjBps: number): Promise<{ match: boolean; differ: string[] }> {
-  const table = adjustedMargins(await defaultMarginTable(), adjBps);
+  const defaults = await defaultMarginTable();
+  const table = adjustedMargins(defaults, adjBps);
   const { ownMargins } = await clientRateState(orgId);
-  const differ = Object.entries(table).filter(([k, bps]) => ownMargins[k] !== bps).map(([k]) => (k === GLOBAL_MARKUP_KEY ? "others" : k));
+  // what the account is charged now: its own % for the provider, else its one % for all, else the default
+  const charged = (k: string) => ownMargins[k] ?? ownMargins[GLOBAL_MARKUP_KEY] ?? defaults[k];
+  const differ = Object.entries(table).filter(([k, bps]) => charged(k) !== bps).map(([k]) => (k === GLOBAL_MARKUP_KEY ? "others" : k));
   return { match: differ.length === 0, differ };
 }
 
