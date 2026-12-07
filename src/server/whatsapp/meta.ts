@@ -33,7 +33,34 @@ export async function metaSendTemplate(ctx: ProviderContext, a: { toE164: string
   return { ok: false, error: msg, retryable: r.status === 429 || r.status >= 500 || j.error?.code === 131016 };
 }
 
-export type InboundWa = { eventType: string; waId: string; msgId: string; replyText: string; replyContextId: string; deliveryStatus: string | null; isReply: boolean };
+export type InboundWa = { eventType: string; waId: string; msgId: string; replyText: string; replyContextId: string; deliveryStatus: string | null; isReply: boolean;
+  /** Why a sent message failed later (Meta status "failed" carries errors[]), e.g. "Meta: (#131026) Message undeliverable". */
+  deliveryError?: string };
+
+/** Plain-language hints for Meta's delivery failure codes (the raw code and title are always kept too). */
+const FAIL_HINTS: Record<number, string> = {
+  131026: "the number is not on WhatsApp, uses an old WhatsApp version, or has not accepted WhatsApp's latest terms",
+  131047: "more than 24 hours since the buyer last messaged; only an approved template can be sent",
+  131049: "Meta held this message back to protect the buyer's experience; try again later",
+  131050: "the buyer stopped marketing messages from this business",
+  131051: "unsupported message type",
+  131052: "media download error",
+  131053: "header photo could not be fetched by Meta (check the image link)",
+  131056: "too many messages to this number in a short time; try again later",
+  132000: "template variables do not match the approved template",
+  132001: "template name / language not found on Meta (not approved in this language)",
+  132012: "template parameters do not match the approved template (e.g. header photo)",
+  130472: "Meta did not deliver this as part of an experiment; try again later",
+};
+
+/** "Meta: (#131026) Message undeliverable — details / hint" from one entry of a status' errors[]. */
+export function metaFailureText(err: { code?: number; title?: string; message?: string; error_data?: { details?: string } } | undefined) {
+  if (!err) return "Meta: delivery failed (no reason given)";
+  const code = Number(err.code ?? 0);
+  const title = err.title ?? err.message ?? "Delivery failed";
+  const extra = [err.error_data?.details, FAIL_HINTS[code]].filter((x) => x && x !== title).join(" — ");
+  return `Meta: ${code ? `(#${code}) ` : ""}${title}${extra ? ` — ${extra}` : ""}`.slice(0, 300);
+}
 
 /** Flatten a Meta webhook (entry → changes → value.messages / value.statuses) into the shape the COD flow uses. */
 export function parseMetaWebhook(body: Record<string, unknown>): InboundWa[] {
@@ -52,7 +79,8 @@ export function parseMetaWebhook(body: Record<string, unknown>): InboundWa[] {
     for (const s of (Array.isArray(v.statuses) ? v.statuses : []) as Array<Record<string, unknown>>) {
       const st = String(s.status ?? "");
       out.push({ eventType: `status_${st}`, waId: String(s.recipient_id ?? ""), msgId: String(s.id ?? ""), replyText: "", replyContextId: "",
-        deliveryStatus: ["sent", "delivered", "read", "failed"].includes(st) ? st : null, isReply: false });
+        deliveryStatus: ["sent", "delivered", "read", "failed"].includes(st) ? st : null, isReply: false,
+        ...(st === "failed" ? { deliveryError: metaFailureText((s.errors as Parameters<typeof metaFailureText>[0][] | undefined)?.[0]) } : {}) });
     }
   }
   return out;

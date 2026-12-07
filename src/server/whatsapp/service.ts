@@ -509,8 +509,12 @@ async function handleInbound(provider: string, p: InboundWa, key: string): Promi
   const done = async (result: string) => { await db.update(schema.inboundEvents).set({ processedAt: new Date(), error: result.startsWith("ok") ? null : result }).where(eq(schema.inboundEvents.id, ins[0].id)); return { result }; };
 
   if (p.deliveryStatus && p.msgId) {
-    await db.update(schema.whatsappMessages).set({ status: p.deliveryStatus, updatedAt: new Date() }).where(and(eq(schema.whatsappMessages.providerMessageId, p.msgId), inArray(schema.whatsappMessages.status, ["sent", "delivered"])));
-    return done("ok:status");
+    const failed = p.deliveryStatus === "failed";
+    const upd = await db.update(schema.whatsappMessages)
+      .set({ status: p.deliveryStatus, updatedAt: new Date(), ...(failed ? { error: p.deliveryError ?? "Delivery failed (no reason given by the provider)" } : {}) })
+      .where(and(eq(schema.whatsappMessages.providerMessageId, p.msgId), inArray(schema.whatsappMessages.status, ["sent", "delivered"]))).returning();
+    if (failed && upd[0]) await afterDeliveryFailed(upd[0]);
+    return done(failed ? `ok:status:failed` : "ok:status");
   }
   if (!p.isReply) return done("ignored:event");
   // STOP / unsubscribe: no marketing WhatsApp (cart reminders, offers) to this number from any store again
@@ -538,6 +542,25 @@ async function handleInbound(provider: string, p: InboundWa, key: string): Promi
   if (!c) return done("unmatched");
   const r = await applyDecision({ confirmationId: c.id, decision, source: "buyer", replyMessageId: p.msgId });
   return done(r.ok ? `ok:${r.status}` : "ignored:already_decided");
+}
+
+/**
+ * The provider accepted a message but reported later that it could not be delivered. Meta does not bill
+ * undelivered messages, so the credits go back. A COD confirmation that never reached the buyer moves to
+ * "Send failed" at once (alert to the client: resend, ship or cancel) instead of waiting out the reply window;
+ * an NDR message notes the failure on the case.
+ */
+async function afterDeliveryFailed(m: typeof schema.whatsappMessages.$inferSelect) {
+  const reason = m.error ?? "Delivery failed";
+  if (m.creditsCharged > 0) {
+    await refundCredits(m.orgId, m.id, m.creditsCharged);
+    const db = await getDb();
+    await db.update(schema.whatsappMessages).set({ creditsCharged: 0 }).where(eq(schema.whatsappMessages.id, m.id));
+  }
+  // only the live message of an order / case (a resend retires the older key and has its own message)
+  if (m.event === "cod_confirmation" && m.orderId && m.dedupeKey === `wa:cod:${m.orderId}`) await codSendFailed(m.orderId, reason);
+  const ndr = m.event === "ndr_confirmation" ? m.dedupeKey.match(/^wa:ndr:([^:]+)$/)?.[1] : undefined;
+  if (ndr) await noteNdrWhatsapp(ndr, "failed", reason);
 }
 
 /** NDR case a reply belongs to, from the replied-to message (only exact context matches — never by phone). */
