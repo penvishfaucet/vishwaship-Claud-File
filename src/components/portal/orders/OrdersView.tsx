@@ -612,7 +612,8 @@ function WeightMark({ r }: { r: OrderRow }) {
 function canSellerConfirm(r: OrderRow) {
   if (r.orderStatus !== "cod_hold" || r.shipment || !r.codConfirmationId) return false;
   const c = codDisplay(r.cod);
-  return !c.cancellation && !["rejected", "confirmed", "seller_confirmed"].includes(c.buyer);
+  // confirmed but still held (an older courier-step save re-held it) is offered too: the button just releases it
+  return !c.cancellation && c.buyer !== "rejected";
 }
 
 function CodBadge({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
@@ -780,6 +781,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       </div>
       <div className="btns">
         {s?.awb ? <button type="button" className="ov-btn navy" onClick={() => open({ kind: "track", shipmentId: s.id })}><Truck size={16} aria-hidden /> Track</button>
+          : !admin && canSellerConfirm(r) ? <SellerCodConfirm confirmationId={r.codConfirmationId!} orderId={r.id} storeName={r.customer.name} className="ov-btn orange" />
           : <Link className="ov-btn orange" href={orderHref(r)}>{s || r.orderStatus === "cancelled" ? "View order" : r.orderStatus === "draft" ? "Edit Draft" : "Assign Courier"}</Link>}
         {s?.awb && fmt && <button type="button" className="ov-btn ghost" onClick={() => onLabel(fmt.key)} disabled={busy === "labels"}><Download size={16} aria-hidden /> Download Label</button>}
         {!admin && s && <button type="button" className="ov-btn ghost" onClick={() => openSupportChat({ shipmentId: s.id, awb: s.awb, orderNumber: r.orderNumber })}><MessageCircle size={16} aria-hidden /> Need help</button>}

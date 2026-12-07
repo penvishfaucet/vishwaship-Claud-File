@@ -342,6 +342,20 @@ export async function applyDecision(a: { confirmationId: string; decision: "conf
   return { ok: true, status, cancellation, message: `Rejected — cancellation ${cancellation}` };
 }
 
+/**
+ * Already-confirmed COD order that is still on hold (an older save on the courier step put it back on hold):
+ * release it so it can be booked. Nothing to do when the order is not held.
+ */
+export async function releaseConfirmedHold(confirmationId: string, orgId: string, actorUserId?: string): Promise<DecisionResult> {
+  const db = await getDb();
+  const [c] = await db.select().from(schema.codConfirmations).where(and(eq(schema.codConfirmations.id, confirmationId), eq(schema.codConfirmations.orgId, orgId)));
+  if (!c || c.status !== "confirmed") return { ok: false, message: "This COD order is not confirmed" };
+  const [o] = await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, c.orderId), eq(schema.orders.status, "cod_hold"))).returning({ id: schema.orders.id });
+  if (!o) return { ok: false, message: "This order is not on COD hold" };
+  await audit({ actorUserId, actorKind: "customer", orgId, action: "cod.hold_released", targetType: "order", targetId: c.orderId, details: { reason: "already confirmed" } });
+  return { ok: true, status: "confirmed", message: "Already confirmed — order released for shipping" };
+}
+
 async function setCancellation(confirmationId: string, s: "requested" | "cancelled" | "failed" | "action_required", reason: string | null) {
   const db = await getDb();
   await db.update(schema.codConfirmations).set({ cancellationStatus: s, cancellationReason: reason, cancellationAt: new Date() }).where(eq(schema.codConfirmations.id, confirmationId));

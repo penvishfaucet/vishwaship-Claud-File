@@ -363,6 +363,8 @@ html .oc-split .oc-btn:disabled{background:#e6ebf2!important;color:#4f5d78!impor
 .cod-chip.wait{background:#e0f2fe;color:#075985;border-color:#7dd3fc}
 .cod-chip.warn{background:#fef3c7;color:#92400e;border-color:#fcd34d}
 .oc-mid .cod-chip{margin:6px auto 0}
+/* "✓ Confirmed by <store name>" can be long: wrap inside the Order Details column instead of spilling over Product */
+.ov-table td.ord .cod-chip{white-space:normal;text-align:left;max-width:100%}
 
 /* ===== Orders (portal + Admin): Shipmozo-style fit ===== */
 .ov-table td.pkg{white-space:normal;min-width:120px;max-width:160px}

@@ -32,7 +32,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const [codConf] = !shipment && order.status === "cod_hold"
     ? await (await getDbTags()).select({ id: schemaTags.codConfirmations.id, status: schemaTags.codConfirmations.status, cancellationStatus: schemaTags.codConfirmations.cancellationStatus }).from(schemaTags.codConfirmations).where(eqTags(schemaTags.codConfirmations.orderId, order.id))
     : [];
-  const sellerConfirmId = codConf && !codConf.cancellationStatus && ["pending", "needs_review", "send_failed", "no_response", "expired"].includes(codConf.status) ? codConf.id : null;
+  const sellerConfirmId = codConf && !codConf.cancellationStatus && ["pending", "needs_review", "send_failed", "no_response", "expired", "confirmed"].includes(codConf.status) ? codConf.id : null;
 
   const actions = <>
     {shipment
