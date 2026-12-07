@@ -1,3 +1,4 @@
+import { drawBackdrop } from "@/server/rate-chart-backdrop";
 import "server-only";
 import { PDFDocument, type PDFFont, type PDFImage, type PDFPage, StandardFonts, rgb } from "pdf-lib";
 import { type LabelLogo, VISHWASHIP_LOGO } from "@/server/labels/logos.generated";
@@ -65,8 +66,8 @@ export async function renderRateChartPdf(m: ChartModel): Promise<Uint8Array> {
   /** New page: slim header on later pages; the full header on the first. */
   const newPage = (first = false) => {
     page = pdf.addPage([W, H]); pages.push(page);
+    drawBackdrop(page, brand, pages.length - 1);
     if (first) {
-      box(0, H - 92, W, 92, C.white);
       const lh = 40, lw = (VISHWASHIP_LOGO.w / VISHWASHIP_LOGO.h) * lh;
       page.drawImage(brand, { x: M, y: H - 26 - lh, width: lw, height: lh });
       tr(m.title, W - M, H - 44, 22, bold, C.ink);
