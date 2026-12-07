@@ -23,6 +23,8 @@ export interface ChartSection {
   firstLabel: string; grouped: boolean; tailLabel?: string;
   rows: ChartRow[];
   accent?: "navy" | "orange" | "teal" | "purple";
+  /** Show figures to the paisa (internal cost sheet) instead of rounded up to the rupee. */
+  exact?: boolean;
 }
 export interface ChartModel {
   title: string; preparedFor: string; facts: string[];
@@ -165,7 +167,7 @@ export async function renderRateChartPdf(m: ChartModel): Promise<Uint8Array> {
       r.cells.forEach((c, i) => {
         const cx = colsX0 + cw * i + cw / 2;
         if (c.v == null) tc("-", cx, y, 9, font, C.line);
-        else tc(rupees(Math.ceil(c.v / 100) * 100), cx, y + (c.sub ? 2 : 0), 9.5, bold, C.ink); // whole rupees, never below the real price
+        else tc(rupees(s.exact ? c.v : Math.ceil(c.v / 100) * 100), cx, y + (c.sub ? 2 : 0), 9.5, bold, C.ink); // whole rupees, never below the real price
         if (c.sub) tc(fit(c.sub, cw - 6, 6), cx, y - 7, 6, font, C.mut);
       });
       if (r.tail) tr(r.tail, W - M - 8, y, 8, font, C.ink);
