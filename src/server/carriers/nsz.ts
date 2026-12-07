@@ -40,3 +40,51 @@ export async function isNszPin(adapter: string, pin: string, now = new Date()) {
   const at = (await load(adapter))[pin];
   return !!at && now.getTime() - Date.parse(at) < NSZ_DAYS * 86_400_000;
 }
+
+/**
+ * Serviceability rejections at booking, per courier (owner 2026-12-07). A courier partner can return a rate and then
+ * refuse the booking, e.g. "Delhivery - Error due to serviceability for pincode: 121003". That courier on that
+ * integration is then left out of the rates for that PIN (pickup or delivery side) for NSZ_DAYS days, so the
+ * customer is never offered it there again. Other couriers of the same partner are still offered.
+ * Stored in pricing_settings under `unserviceable:<adapter>` as { "<carrierCode>|<o|d>|<pin>": ISO time }.
+ */
+export type PinSide = "o" | "d";
+const SERVICEABILITY_RE = /serviceab|not\s+(?:deliver|servic)|pick\s*up\s+(?:is\s+)?not\s+available/i;
+const ukey = (adapter: string) => `unserviceable:${adapter}`;
+const ucell = (carrierCode: string, side: PinSide, pin: string) => `${carrierCode}|${side}|${pin}`;
+
+/** True when a booking error says the courier does not serve a PIN (delivery, pickup or NSZ). */
+export const isServiceabilityError = (message: string) => isNszError(message) || SERVICEABILITY_RE.test(message);
+
+/** Which PIN the error is about: the pickup PIN when only it is named, otherwise the delivery PIN. */
+export function rejectedPin(message: string, pickupPin: string, deliveryPin: string): { side: PinSide; pin: string } {
+  const named = new Set([...message.matchAll(/(?<!\d)[1-9]\d{5}(?!\d)/g)].map((m) => m[0]));
+  return named.has(pickupPin) && !named.has(deliveryPin) ? { side: "o", pin: pickupPin } : { side: "d", pin: deliveryPin };
+}
+
+/** Customer-facing message for a serviceability rejection (no raw courier text). */
+export const serviceabilityMessage = (carrier: string, side: PinSide, pin: string) =>
+  `${carrier} cannot ${side === "o" ? "pick up from" : "deliver to"} PIN ${pin} right now. Nothing was charged — it is removed from the rates for this PIN. Please choose another courier.`;
+
+async function loadU(adapter: string): Promise<Record<string, string>> {
+  const db = await getDb();
+  const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, ukey(adapter)));
+  return (row?.value as Record<string, string> | undefined) ?? {};
+}
+
+/** Remember that this courier on this integration refused this PIN (older entries are dropped). */
+export async function rememberUnserviceable(adapter: string, carrierCode: string, side: PinSide, pin: string, now = new Date()) {
+  const cutoff = now.getTime() - NSZ_DAYS * 86_400_000;
+  const kept = Object.fromEntries(Object.entries(await loadU(adapter)).filter(([, at]) => Date.parse(at) > cutoff));
+  kept[ucell(carrierCode, side, pin)] = now.toISOString();
+  const db = await getDb();
+  await db.insert(schema.pricingSettings).values({ key: ukey(adapter), value: kept })
+    .onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: kept, updatedAt: now } });
+}
+
+/** For one quote: is this courier of this integration known not to serve the pickup or the delivery PIN? */
+export async function unserviceableCheck(adapter: string, originPin: string, deliveryPin: string, now = new Date()) {
+  const cells = await loadU(adapter);
+  const fresh = (k: string) => { const at = cells[k]; return !!at && now.getTime() - Date.parse(at) < NSZ_DAYS * 86_400_000; };
+  return (carrierCode: string) => fresh(ucell(carrierCode, "o", originPin)) || fresh(ucell(carrierCode, "d", deliveryPin));
+}

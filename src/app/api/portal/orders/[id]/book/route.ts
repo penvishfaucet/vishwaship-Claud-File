@@ -4,7 +4,7 @@ import { apiCustomer } from "@/server/auth/session";
 import { bookOrder } from "@/server/booking/service";
 import { apiError, parseJson } from "@/server/http";
 
-const STATUS: Record<string, number> = { not_found: 404, quote_expired: 409, quote_mismatch: 409, price_changed: 409, insufficient_balance: 402, cod_hold: 409, already_booked: 409, provider_failed: 502, ambiguous: 202, unsupported: 422 };
+const STATUS: Record<string, number> = { not_found: 404, quote_expired: 409, quote_mismatch: 409, price_changed: 409, insufficient_balance: 402, cod_hold: 409, already_booked: 409, provider_failed: 502, not_serviceable: 409, ambiguous: 202, unsupported: 422 };
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const s = await apiCustomer();

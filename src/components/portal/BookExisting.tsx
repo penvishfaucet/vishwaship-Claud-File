@@ -59,6 +59,8 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
 Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
       setErr("Not booked — the courier's price changed. Confirm the new price or choose another courier."); return;
     }
+    // the courier refused this PIN: show fresh rates (it is no longer offered here) with the reason
+    if (j.error?.code === "not_serviceable") { setAuto(null); await quote(); setErr(j.error.message); return; }
     if (!r.ok && r.status !== 202) { setErr(j.error?.message ?? "Booking failed"); return; }
     router.refresh();
   }

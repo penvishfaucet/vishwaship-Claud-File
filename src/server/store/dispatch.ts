@@ -224,9 +224,14 @@ export async function packAndBook(orgId: string, userId: string, ids: string[], 
       await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, sid), eq(schema.orders.status, "cod_hold")));
       await logOrderEvent(db, o, "cod_hold_released", codConfirmOn ? "Shipped without the buyer's COD confirmation (seller's decision)" : "COD confirmation is switched off: hold released", userId);
     }
-    const pick = await pickCourier(orgId, sid, opts.courier ?? "rules");
+    let pick = await pickCourier(orgId, sid, opts.courier ?? "rules");
     if (!pick.ok) { out.push(res(false, pick.message)); continue; }
-    const b = await bookOrder({ orgId, orderId: sid, quoteId: pick.offer.quoteId, actorUserId: userId });
+    let b = await bookOrder({ orgId, orderId: sid, quoteId: pick.offer.quoteId, actorUserId: userId });
+    // the courier refused the PIN: it is now left out of the rates there, so pick again once
+    if (!b.ok && b.code === "not_serviceable") {
+      const again = await pickCourier(orgId, sid, opts.courier ?? "rules");
+      if (again.ok) { pick = again; b = await bookOrder({ orgId, orderId: sid, quoteId: again.offer.quoteId, actorUserId: userId }); }
+    }
     if (!b.ok) { out.push(res(false, b.message)); continue; }
     ship = await live();
     await logOrderEvent(db, o, "booked", `Courier booked: ${hideProviders(pick.offer.carrierName)}${b.awb ? ` (AWB ${b.awb})` : ""}`, userId);
