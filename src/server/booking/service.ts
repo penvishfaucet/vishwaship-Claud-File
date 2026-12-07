@@ -1,5 +1,6 @@
 import { modeAllowed, paymentConfig } from "@/server/payment-modes";
-import { isNszError, nszMessage, rememberNsz } from "@/server/carriers/nsz";
+import { isNszError, isServiceabilityError, nszMessage, rejectedPin, rememberNsz, rememberUnserviceable, serviceabilityMessage } from "@/server/carriers/nsz";
+import { CARRIER_SPECS } from "@/server/carriers/specs";
 import type { PaymentMode } from "@/server/providers/types";
 import "server-only";
 import { and, eq } from "drizzle-orm";
@@ -26,7 +27,7 @@ import { newId } from "@/server/util/ids";
 
 export type BookOutcome =
   | { ok: true; shipmentId: string; awb: string | null; state: "confirmed" | "pending_async" }
-  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "cod_hold" | "already_booked" | "provider_failed" | "ambiguous" | "unsupported"; message: string }
+  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "cod_hold" | "already_booked" | "provider_failed" | "not_serviceable" | "ambiguous" | "unsupported"; message: string }
   | { ok: false; code: "price_changed"; message: string; newQuoteId: string; oldTotal: number; newTotal: number };
 
 /**
@@ -173,12 +174,17 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     }
     if (reservationId) await withLedger((s) => release(s, { walletId: wallet.id, reservationId, idempotencyKey: `release:${reservationId}`, refType: "order", refId: order.id, memo: `Released: ${order.orderNumber} not booked` }));
     await db.update(schema.orders).set({ status: "booking_failed" }).where(eq(schema.orders.id, order.id));
-    // "Destination Center is NSZ": the courier quoted but will not deliver to this PIN. Remember it so this
-    // courier is not offered there again for a while, and tell the customer plainly what to do.
-    if (isNszError(res.error.message)) {
-      await rememberNsz(acct.adapter, consignee.pincode).catch(() => {});
-      await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.nsz", targetType: "order", targetId: order.id, details: { provider: acct.adapter, pin: consignee.pincode, message: res.error.message } });
-      return { ok: false, code: "provider_failed", message: nszMessage(quote.serviceName || "This courier", consignee.pincode) };
+    // The courier quoted but refused the PIN ("Destination Center is NSZ", "Error due to serviceability for pincode …").
+    // Remember it so this courier is not offered there again for a while, and tell the customer plainly what to do.
+    if (isServiceabilityError(res.error.message)) {
+      const { side, pin } = rejectedPin(res.error.message, wh.pincode, consignee.pincode);
+      await rememberUnserviceable(acct.adapter, quote.carrierCode, side, pin).catch(() => {});
+      // a direct integration is one courier: an NSZ there leaves out the whole integration (as before)
+      const nsz = isNszError(res.error.message);
+      if (nsz && side === "d" && CARRIER_SPECS[acct.adapter]?.route !== "aggregator") await rememberNsz(acct.adapter, pin).catch(() => {});
+      await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: nsz ? "booking.nsz" : "booking.not_serviceable", targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, side, pin, message: res.error.message } });
+      const name = priced.carrierName || quote.serviceName || "This courier";
+      return { ok: false, code: "not_serviceable", message: nsz && side === "d" ? nszMessage(name, pin) : serviceabilityMessage(name, side, pin) };
     }
     return { ok: false, code: res.error.category === "unsupported" ? "unsupported" : "provider_failed", message: res.error.message };
   }

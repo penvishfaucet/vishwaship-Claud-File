@@ -327,6 +327,8 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
         j = await r.json();
       }
       if (r.status === 202) { setDone({ awb: null, shipmentId: "", state: "ambiguous" }); return; }
+      // the courier refused this PIN: show fresh rates (it is no longer offered here) with the reason
+      if (j.error?.code === "not_serviceable") { const m = j.error.message as string; await fetchQuotes(); setErr(m); return; }
       if (!r.ok) throw new Error(j.error?.message ?? "Booking failed");
       setDone({ awb: j.awb, shipmentId: j.shipmentId, state: j.state });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }

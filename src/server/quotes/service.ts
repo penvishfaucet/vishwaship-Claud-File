@@ -16,7 +16,7 @@ import { canTakeBookings } from "@/server/carriers/verification";
 import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
 import { hideProviders } from "@/server/customer-safe";
 import { carrierKey } from "@/lib/carrier-key";
-import { isNszPin } from "@/server/carriers/nsz";
+import { isNszPin, unserviceableCheck } from "@/server/carriers/nsz";
 import type { QuoteRequest } from "@/server/providers/types";
 import type { ProviderQuote } from "@/server/pricing/engine";
 import { PLANS_ON } from "@/lib/plans";
@@ -220,6 +220,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     if (await isNszPin(acct.adapter, req.destinationPincode).catch(() => false)) {
       return { offers, error: `${label}: does not deliver to ${req.destinationPincode} (non-serviceable zone)`, status: st("no_service", `does not deliver to ${req.destinationPincode} (non-serviceable zone)`, "not_serviceable") };
     }
+    // couriers of this integration that refused the pickup or delivery PIN at an earlier booking are left out
+    const refused = await unserviceableCheck(acct.adapter, req.originPincode, req.destinationPincode).catch(() => () => false);
     let res;
     // COD / FOD: the prepaid quote for the same parcel, asked at the same time, separates the COD / FOD charge
     const needBase = req.paymentType === "cod" || req.paymentType === "fod" || (req.codAmount ?? 0) > 0;
@@ -251,6 +253,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const baseQuotes = base && base.ok ? base.value : [];
     for (const q0 of res.value) {
       if (!allowed(q0.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
+      if (refused(q0.carrierCode)) continue; // refused this PIN at booking (serviceability) — never offer it there again for a while
       const q = splitPaymentCharge(q0, baseQuotes.find((b) => b.carrierCode === q0.carrierCode && b.serviceName === q0.serviceName), req);
       let priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
       if (flat) {
