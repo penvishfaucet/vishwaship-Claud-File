@@ -233,3 +233,16 @@ describe("RTO cover at return time", () => {
     expect((await S.reviewRtoCovers()).changed).toBe(0);
   });
 });
+
+describe("loading live rates", () => {
+  it("every zone A-E is a column with its sample PINs, and each courier gets a price in every zone (owner 2026-12-08)", async () => {
+    await db.insert(schema.providerAccounts).values({ id: "pa_demo_load", adapter: "demo", category: "shipping", label: "Demo", mode: "test", status: "enabled", configPublic: {} }).onConflictDoNothing();
+    const snap = await S.loadSnapshot("B2C", "110034", null);
+    if ("error" in snap) throw new Error(snap.error);
+    expect(snap.zones.map((z) => z.zone)).toEqual(["A", "B", "C", "D", "E"]);
+    expect(snap.zones.find((z) => z.zone === "B")?.pin).toBe("122001"); // Delhi: its region, never a missing column
+    for (const z of snap.zones) expect(z.pins?.length).toBeGreaterThan(0);
+    expect(snap.rows.length).toBeGreaterThan(0);
+    for (const r of snap.rows) for (const z of snap.zones) expect(Object.keys(r.cells[z.zone] ?? {}).length, `${r.serviceName} zone ${z.zone}`).toBeGreaterThan(0);
+  }, 60_000);
+});
