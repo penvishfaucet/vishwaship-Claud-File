@@ -20,6 +20,8 @@ import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargi
 
 const SNAP_VERSION = 2; // 2: backup sample PINs per zone (every courier shows every zone it serves)
 const SNAP_TTL_MS = 12 * 3600_000;
+/** Backup-PIN rounds start only within this time, so loading the live rates stays inside the page's 120 s limit. */
+const LOAD_BUDGET_MS = 60_000;
 /** Fake client id used to run the client-margin lookup on a margin table that is not saved yet. */
 const PREVIEW_ORG = "__rate_studio__";
 
@@ -81,28 +83,37 @@ export async function loadSnapshot(mode: ChartMode, origin: string, orgId: strin
       (r.cells[zone] ??= {})[slabs[i]] = costQuote(o, adapter);
     }
   });
-  for (const z of zones) {
-    if (!z.pin) continue;
-    put(z.zone, await Promise.all(slabs.map((g) => ask(z.pin, g))));
-    if (z === zones[0]) {
-      const [small, large] = await Promise.all([ask(z.pin, slabs[0], 10_000), ask(z.pin, slabs[0], 2_000_000)]);
-      for (const o of small.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codSmall = costQuote(o, r.adapter); }
-      for (const o of large.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codLarge = costQuote(o, r.adapter); }
-    }
+  // at most 10 courier rate checks at a time; backups stop after LOAD_BUDGET_MS so loading stays inside the page limit
+  const started = Date.now();
+  let running = 0; const queue: Array<() => void> = [];
+  const limited = <T,>(fn: () => Promise<T>) => new Promise<T>((resolve, reject) => {
+    const go = () => { running++; fn().then(resolve, reject).finally(() => { running--; queue.shift()?.(); }); };
+    if (running < 10) go(); else queue.push(go);
+  });
+  const askAll = (pin: string) => Promise.all(slabs.map((g) => limited(() => ask(pin, g))));
+  const first = zones[0];
+  const [firstPass, cod] = await Promise.all([
+    Promise.all(zones.map((z) => (z.pin ? askAll(z.pin) : Promise.resolve(null)))),
+    first?.pin ? Promise.all([limited(() => ask(first.pin, slabs[0], 10_000)), limited(() => ask(first.pin, slabs[0], 2_000_000))]) : Promise.resolve(null),
+  ]);
+  zones.forEach((z, i) => { const res = firstPass[i]; if (res) put(z.zone, res); });
+  if (cod) {
+    const [small, large] = cod;
+    for (const o of small.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codSmall = costQuote(o, r.adapter); }
+    for (const o of large.offers) { const r = rows.get(`${o.carrierCode}|${o.serviceName}`); if (r) r.codLarge = costQuote(o, r.adapter); }
   }
   // owner 2026-12-08: no courier left blank in a zone just because it skips one sample PIN — ask the zone's backups
-  // for the courier + weight pairs it quotes in another zone but has no price for in this one
+  // for the courier + weight pairs it quotes in another zone but has no price for in this one (all zones together)
   const gaps = (zone: string) => {
     const have = new Set<string>(), want = new Set<string>();
     for (const r of rows.values()) for (const [z, bySlab] of Object.entries(r.cells)) for (const g of Object.keys(bySlab)) (z === zone ? have : want).add(`${carrierKey(r.carrierCode)}|${g}`);
     return new Set([...want].filter((k) => !have.has(k)));
   };
-  for (const z of zones) {
-    for (const pin of (z.pins ?? []).slice(1)) {
-      const need = gaps(z.zone);
-      if (!need.size) break;
-      put(z.zone, await Promise.all(slabs.map((g) => ask(pin, g))), need);
-    }
+  for (let round = 1; round <= 3 && Date.now() - started < LOAD_BUDGET_MS; round++) {
+    const asks = zones.map((z) => ({ z, pin: z.pins?.[round], need: gaps(z.zone) })).filter((x) => x.pin && x.need.size);
+    if (!asks.length) break;
+    const results = await Promise.all(asks.map((x) => askAll(x.pin!)));
+    asks.forEach((x, i) => put(x.z.zone, results[i], x.need));
   }
   if (!rows.size) return { error: `No courier quoted from PIN ${origin} right now. Check the PIN, or try again in a few minutes.` };
   const m = orgId ? await zoneMix(orgId, origin) : { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
