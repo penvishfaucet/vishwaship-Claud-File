@@ -55,7 +55,10 @@ export function RouteTransition() {
     };
     const onClick = (e: MouseEvent) => { if (isInternalNav(e)) start(); };
     const onPop = () => start();
-    document.addEventListener("click", onClick); // bubble phase: runs after a link's own onClick may have cancelled it
+    // capture phase: Next's <Link> calls preventDefault() in its own onClick (it navigates client-side), so a bubble
+    // listener would see every Link click as cancelled. Links that open something in place (a drawer, a modal) instead
+    // of navigating carry data-no-transition.
+    document.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPop);
     (window as unknown as { __vsFinish?: (animate: boolean) => void }).__vsFinish = finish;
     function finish(animate: boolean) {
@@ -71,7 +74,7 @@ export function RouteTransition() {
         if (animate) enterAnimation();
       }, wait);
     }
-    return () => { document.removeEventListener("click", onClick); window.removeEventListener("popstate", onPop); clear(); };
+    return () => { document.removeEventListener("click", onClick, true);window.removeEventListener("popstate", onPop); clear(); };
   }, []);
 
   // new page committed → finish

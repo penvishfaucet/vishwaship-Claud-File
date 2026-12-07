@@ -23,7 +23,7 @@ export function HeaderNav({ store, base, links, keep = "" }: { store: string; ba
         <button className="sf-ic" aria-label="Search products" aria-expanded={search} onClick={() => setSearch(!search)}><Search size={20} aria-hidden /></button>
         <a className="sf-ic sf-hide-sm" href={`${base}/track/${keep}`} aria-label="Track order" title="Track order"><Truck size={20} aria-hidden /></a>
         <a className="sf-ic sf-hide-sm" href={`${base}/account/${keep}`} aria-label="My account" title="My account"><User size={20} aria-hidden /></a>
-        <a className="sf-cart" href={`${base}/cart/${keep}`} aria-label={`Cart, ${n} item${n === 1 ? "" : "s"}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); window.dispatchEvent(new CustomEvent("sf-cart-open", { detail: { store, browse: true } })); }}>
+        <a className="sf-cart" data-no-transition href={`${base}/cart/${keep}`} aria-label={`Cart, ${n} item${n === 1 ? "" : "s"}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); window.dispatchEvent(new CustomEvent("sf-cart-open", { detail: { store, browse: true } })); }}>
           <ShoppingBag size={20} aria-hidden />{n > 0 && <span className="n">{n}</span>}
         </a>
         <button className="sf-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? <X size={22} /> : <Menu size={22} />}</button>
