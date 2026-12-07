@@ -9,6 +9,7 @@ export const STUDIO_PDFS = {
   flat: { title: "Flat Rate Chart - All India", file: "Flat-Rate-Chart", label: "Flat rate (all India)" },
   net: { title: "Forward + RTO Net Rate Chart", file: "Forward-RTO-Net-Rate", label: "Forward + RTO net rate" },
   rto: { title: "RTO Charges", file: "RTO-Charges", label: "RTO charges" },
+  cost: { title: "Vishwaship Cost Sheet - INTERNAL", file: "Cost-Sheet-INTERNAL", label: "Admin cost sheet (no margin)" },
 } as const;
 export type StudioPdfKind = keyof typeof STUDIO_PDFS;
 export const isStudioPdf = (k: string): k is StudioPdfKind => k in STUDIO_PDFS;
@@ -18,16 +19,23 @@ const pct = (bps: number) => `${(bps / 100).toLocaleString("en-IN", { maximumFra
 const cod = (r: CourierRow) => (r.codFee != null ? `Rs.${rupees(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}` : "-");
 const group = (r: CourierRow) => ({ name: r.carrierName, logo: logoFor(r.carrierName) });
 
+/** Courier aggregator / account behind a cost, for the internal cost sheet. */
+const SOURCE: Record<string, string> = { shipmozo: "Shipmozo", velocity: "Velocity", shypfy: "Shypfy", delhivery: "Delhivery direct", delhivery_b2b: "Delhivery B2B", shiprocket: "Shiprocket", shipora: "Shipora X" };
+const source = (adapter: string) => SOURCE[adapter] ?? SOURCE[adapter.split(/[:_]/)[0]] ?? adapter;
+const exGst = (paise: number, gstBps: number) => Math.round((paise * 10_000) / (10_000 + gstBps));
+
 /** One row per courier, its lowest price per zone and weight for this chart's figure. */
 function zoneSection(c: StudioChart, title: string, note: string, accent: ChartSection["accent"], metric: Exclude<CheapMetric, "flat">, withCod: boolean): ChartSection {
-  const value = (x: CourierRow["cells"][string][number]) => (metric === "rto" ? x.rto : metric === "net" ? x.net : x.fwd);
+  // the cost sheet shows the courier's cost before GST (as on the courier rate cards) and which account gives it
+  const internal = metric === "fwdCost" || metric === "rtoCost";
+  const value = (x: CourierRow["cells"][string][number]) => (metric === "rto" ? x.rto : metric === "net" ? x.net : metric === "fwdCost" ? exGst(x.fwdCost, c.snap.gstBps) : metric === "rtoCost" ? exGst(x.rtoCost, c.snap.gstBps) : x.fwd);
   return {
-    title, note, accent, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges" : undefined,
+    title, note, accent, exact: internal, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges" : undefined,
     columns: c.snap.zones.map((z) => ({ head: `Zone ${z.zone}`, sub: z.label })),
     rows: cheapestByCourier(c.rows, metric).flatMap((r) => c.snap.slabs.map((g, i) => ({
       ...(i === 0 ? { group: group(r) } : {}),
       label: kg(g),
-      cells: c.snap.zones.map((z) => { const x = r.cells[z.zone]?.[g]; return { v: x ? value(x) : null }; }),
+      cells: c.snap.zones.map((z) => { const x = r.cells[z.zone]?.[g]; return { v: x ? value(x) : null, ...(x && internal ? { sub: source(x.adapter) } : {}) }; }),
       ...(i === 0 && withCod ? { tail: cod(r) } : {}),
     }))),
   };
@@ -66,6 +74,20 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
       "Within city, within state, metro, rest of India and North-East / J&K all pay the same price for the same courier and weight.",
       "A lane on which the courier's own cost is above the flat price (rare, e.g. remote areas) is charged at that lane's actual cost, never more.",
       "COD charges are before GST and are added to COD orders. RTO is charged separately when a delivery fails.", surcharges, live];
+  } else if (kind === "cost") {
+    facts.length = 0;
+    facts.push(`Pickup PIN ${snap.origin}`, mode, "Courier cost - NO margin", "Before GST", `Live rates of ${date}`);
+    sections = [
+      zoneSection(c, `${mode} · Our forward cost (cheapest account)`, "INTERNAL - do not share with clients", "navy", "fwdCost", false),
+      zoneSection(c, `${mode} · Our RTO cost (cheapest account)`, "What the courier charges us on a return", "orange", "rtoCost", false),
+    ];
+    notes = [
+      "INTERNAL: Vishwaship's own cost - the lowest live courier rate across every connected account (Shipmozo, Velocity, Shypfy, Delhivery direct ...), before GST, with no margin. Do not share with clients.",
+      "Under each figure: the account that gives that lowest cost. Compare with the account's own rate card to check the rates the system books at.",
+      "The cost includes the courier's fuel surcharge and other per-parcel charges in the live quote; GST (18%) is added on top. COD charges are not included.",
+      "Client prices = this cost x (1 + that account's margin) + GST. Velocity and Shypfy B2B first add their 10% safety uplift. The client chart shows each courier's lowest client price, which can come from a different account when margins differ.",
+      surcharges,
+    ];
   } else {
     facts.push("Returns included - no RTO bills");
     sections = [zoneSection(c, `${mode} · Forward + RTO net rate`, "One price per parcel - returns included", "purple", "net", true)];
@@ -76,7 +98,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
       "Why it helps you: one known price per parcel, a smaller margin on returns than the normal RTO price, and no surprise return bills.",
       "COD charges are before GST and are added to COD orders; they are never charged on a return.", surcharges, live];
   }
-  notes = [lowest, ...notes];
-  const model: ChartModel = { title: STUDIO_PDFS[kind].title, preparedFor, facts, zones, sections, notes, generatedAt: new Date(), showcase: true };
+  if (kind !== "cost") notes = [lowest, ...notes];
+  const model: ChartModel = { title: STUDIO_PDFS[kind].title, preparedFor: kind === "cost" ? "Vishwaship admin (internal)" : preparedFor, facts, zones, sections, notes, generatedAt: new Date(), showcase: kind !== "cost" };
   return renderRateChartPdf(model);
 }

@@ -126,11 +126,12 @@ export interface StudioChart { snap: StudioSnapshot; table: MarginTable; cover: 
 
 /** Price the whole snapshot at a margin table — the booking engine, cell by cell. */
 /** Which price a client chart shows: forward, Forward + RTO net, RTO, or the all-India flat rate. */
-export type CheapMetric = "fwd" | "net" | "rto" | "flat";
+/** fwdCost / rtoCost: Vishwaship's own cost (no margin) — the admin cost sheet. */
+export type CheapMetric = "fwd" | "net" | "rto" | "flat" | "fwdCost" | "rtoCost";
 /** One courier (Delhivery, Xpressbees, Amazon Shipping …) with its lowest price per zone and weight across all its services. */
 export interface CourierRow {
   carrierName: string; services: string[]; marginPct: { min: number; max: number };
-  cells: Record<string, Record<number, StudioCell & { service: string }>>;
+  cells: Record<string, Record<number, StudioCell & { service: string; adapter: string }>>;
   flat: Record<number, { flat: number; average: number; floor: number; service: string }>;
   codFee: number | null; codPct: number | null;
 }
@@ -144,14 +145,14 @@ export interface CourierRow {
 export function cheapestByCourier(rows: StudioRow[], metric: CheapMetric): CourierRow[] {
   const groups = new Map<string, StudioRow[]>();
   for (const r of rows) { const k = carrierKey(r.carrierCode); groups.set(k, [...(groups.get(k) ?? []), r]); }
-  const pick = (c: StudioCell) => (metric === "rto" ? c.rto : metric === "net" ? c.net : c.fwd);
+  const pick = (c: StudioCell) => (metric === "rto" ? c.rto : metric === "net" ? c.net : metric === "fwdCost" ? c.fwdCost : metric === "rtoCost" ? c.rtoCost : c.fwd);
   return [...groups.values()].map((rs) => {
     const cells: CourierRow["cells"] = {};
     const flat: CourierRow["flat"] = {};
     for (const r of rs) {
       for (const [zone, bySlab] of Object.entries(r.cells)) for (const [g, c] of Object.entries(bySlab)) {
         const cur = cells[zone]?.[Number(g)];
-        if (!cur || pick(c) < pick(cur)) (cells[zone] ??= {})[Number(g)] = { ...c, service: r.serviceName };
+        if (!cur || pick(c) < pick(cur)) (cells[zone] ??= {})[Number(g)] = { ...c, service: r.serviceName, adapter: r.adapter };
       }
       for (const [g, f] of Object.entries(r.flat)) { const cur = flat[Number(g)]; if (!cur || f.flat < cur.flat) flat[Number(g)] = { ...f, service: r.serviceName }; }
     }

@@ -54,7 +54,7 @@ function Preview({ chart, kind }: { chart: StudioChart; kind: StudioPdfKind }) {
   const { snap } = chart;
   const flat = kind === "flat";
   // same rows as the PDF: one per courier, its lowest price per zone and weight
-  const rows = cheapestByCourier(chart.rows, kind === "rates" ? "fwd" : kind);
+  const rows = cheapestByCourier(chart.rows, kind === "rates" || kind === "cost" ? "fwd" : kind);
   return (
     <div className="tbl-wrap"><table className="tbl">
       <thead><tr><th>Courier</th><th>Margin</th><th>Weight</th>{flat ? <th>All India</th> : snap.zones.map((z) => <th key={z.zone} title={`${z.label} · PIN ${z.pin}`}>Zone {z.zone}<div className="tiny" style={{ fontWeight: 400 }}>{z.label}</div></th>)}{kind !== "rto" && <th>COD</th>}</tr></thead>
@@ -168,6 +168,10 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
               {VIEWS.map((v) => (v.b2b || p.mode === "B2C")
                 ? <a key={v.key} className="btn btn-orange" href={pdfHref(v.key)} download>{STUDIO_PDFS[v.key].label} PDF</a>
                 : null)}
+            </div>
+            <div className="row wrap mt12" style={{ gap: 8, alignItems: "center" }}>
+              <a className="btn btn-navy" href={pdfHref("cost")} download>{STUDIO_PDFS.cost.label} PDF</a>
+              <span className="tiny muted">INTERNAL — our own cheapest courier cost per courier, zone and weight, before GST and with no margin, and which account gives it. Not for clients. The four client PDFs above are this cost + the margins below (change them with Margin change).</span>
             </div>
             {p.mode === "B2B" && <p className="tiny muted mt8">Flat rate and Forward + RTO are B2C plans (bookings apply them to B2C parcels only).</p>}
           </section>
