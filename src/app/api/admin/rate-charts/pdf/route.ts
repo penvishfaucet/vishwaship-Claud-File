@@ -4,6 +4,7 @@ import { apiError } from "@/server/http";
 import { parseStudioParams, studioChart } from "@/server/rate-studio";
 import { STUDIO_PDFS, isStudioPdf, studioPdf } from "@/server/rate-studio-pdf";
 import { pdfName } from "@/lib/pdf-name";
+import { readCityZones } from "@/server/zone-check";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
   const chart = await studioChart(p.mode, p.origin, p.orgId, p.adjBps, p.cover);
   if (!chart) return apiError(409, "conflict", "Load live rates for this pickup PIN on the Rate Charts page first");
   if (chart.check.belowCost > 0) return apiError(409, "conflict", "Some prices would be below courier cost — not issued");
-  const pdf = await studioPdf(chart, kind, p.preparedFor);
+  const pdf = await studioPdf(chart, kind, p.preparedFor, await readCityZones(p.mode, p.origin));
   await audit({ actorUserId: s.userId, actorKind: "staff", orgId: p.orgId, action: "pricing.rate_studio_pdf", details: { kind, mode: p.mode, origin: p.origin, adjBps: p.adjBps, cover: kind === "net" ? p.cover : undefined } });
   return new Response(new Uint8Array(pdf), { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${pdfName(STUDIO_PDFS[kind].file, p.preparedFor)}"`, "cache-control": "no-store" } });
 }

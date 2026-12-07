@@ -1,6 +1,7 @@
 import "server-only";
 import { type ChartModel, type ChartSection, renderRateChartPdf, rupees } from "@/server/rate-chart-pdf";
 import { logoFor } from "@/server/rate-chart-pdf-models";
+import { type CityZone, cityZoneLines } from "@/server/zone-check";
 import { type CheapMetric, type CourierRow, type StudioChart, cheapestByCourier } from "@/server/rate-studio";
 
 /** The four client PDFs of Admin → Rate Charts. */
@@ -43,7 +44,7 @@ function zoneSection(c: StudioChart, title: string, note: string, accent: ChartS
   };
 }
 
-export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor: string): Promise<Uint8Array> {
+export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor: string, cities: CityZone[] | null = null): Promise<Uint8Array> {
   const { snap, cover } = c;
   const mode = snap.mode;
   const date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
@@ -63,7 +64,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
     ];
     notes = [weightNote, "COD charges / COD%: before GST, the fixed amount or that percentage of the COD value, whichever is higher - e.g. Rs.29.50 | 1.5% on a Rs.3,000 COD order = Rs.45. Not charged again on RTO.",
       "RTO (return to origin) is charged only when a delivery fails and the parcel comes back: the return freight shown in the RTO table. The final RTO charge follows the courier's return invoice for the charged weight. Prefer no RTO bills? Ask for the Forward + RTO net rate.",
-      "Zones: A within city, B within state / nearby region (e.g. Delhi to Gurugram or Noida; couriers also put some nearby cities across a state line here, e.g. Haridwar to Delhi), C metro to metro, D rest of India, E North-East & J&K. '-' means the courier does not serve that zone or weight from this pickup PIN.", surcharges, live];
+      "Zones: A within city, B within state / nearby region (couriers count nearby states here too, e.g. Haridwar to Delhi, Chandigarh or Punjab), C metro to metro, D rest of India, E North-East, J&K & special areas. The city list below shows which zone each big city falls in from this pickup PIN.", surcharges, live];
   } else if (kind === "rto") {
     sections = [zoneSection(c, `${mode} · RTO (return) charges`, "When a delivery fails and the parcel returns to you", "orange", "rto", false)];
     notes = [weightNote, "RTO is charged only when a parcel comes back to you. It is the return freight; the COD charge is not charged on a return.",
@@ -106,6 +107,8 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
       "COD charges are before GST and are added to COD orders; they are never charged on a return.", surcharges, live];
   }
   if (kind !== "cost") notes = [lowest, ...notes];
+  // owner 2026-12-08: which zone each big city is in from this pickup, as the couriers charge it
+  if (cities?.length && kind !== "flat" && kind !== "cost") notes.push(`Which zone is your city? From pickup PIN ${snap.origin}, as the couriers charge it:`, ...cityZoneLines(cities), "Any other PIN: check it in Zone Search on your Vishwaship account.");
   const model: ChartModel = { title: STUDIO_PDFS[kind].title, preparedFor: kind === "cost" ? "Vishwaship admin (internal)" : preparedFor, facts, zones, sections, notes, generatedAt: new Date(), showcase: kind !== "cost" };
   return renderRateChartPdf(model);
 }

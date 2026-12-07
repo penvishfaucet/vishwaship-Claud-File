@@ -66,7 +66,7 @@ export function zoneMatrix(origin: string): Array<{ state: string; city: string;
 }
 
 /** Big cities per state / UT for the zone matrix (head-office PINs). */
-const MATRIX_CITIES: Array<[string, string, string]> = [
+export const MATRIX_CITIES: Array<[string, string, string]> = [
   ["Delhi", "New Delhi", "110001"], ["Haryana", "Gurugram", "122001"], ["Haryana", "Faridabad", "121001"], ["Haryana", "Panipat", "132103"],
   ["Uttar Pradesh", "Noida", "201301"], ["Uttar Pradesh", "Lucknow", "226001"], ["Uttar Pradesh", "Kanpur", "208001"], ["Uttar Pradesh", "Varanasi", "221001"],
   ["Uttarakhand", "Dehradun", "248001"], ["Uttarakhand", "Haridwar", "249401"], ["Punjab", "Ludhiana", "141001"], ["Punjab", "Amritsar", "143001"],

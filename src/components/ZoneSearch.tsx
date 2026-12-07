@@ -1,6 +1,6 @@
 import { formatINR } from "@/lib/money";
 import { type Zone, ZONE_LABELS, zoneMatrix } from "@/lib/rate-chart";
-import type { ZoneCheck } from "@/server/zone-check";
+import type { CityZone, ZoneCheck } from "@/server/zone-check";
 
 const ZONES: Zone[] = ["A", "B", "C", "D", "E"];
 
@@ -9,11 +9,13 @@ const ZONES: Zone[] = ["A", "B", "C", "D", "E"];
  * Delivery PIN), the zone of that lane per courier with this account's booking price, and every state's big cities with
  * their zone from the pickup.
  */
-export function ZoneSearch({ mode, origin, dest, result, hidden = {}, children }: {
+export function ZoneSearch({ mode, origin, dest, result, cities = null, matrixHref, hidden = {}, children }: {
   mode: "B2C" | "B2B"; origin: string; dest: string; result: ZoneCheck | { error: string } | null;
+  /** The couriers' own zone per city (saved for 12 h); null = the usual rule, with a link to check live. */
+  cities?: CityZone[] | null; matrixHref?: string;
   hidden?: Record<string, string>; children?: React.ReactNode;
 }) {
-  const matrix = zoneMatrix(origin);
+  const matrix = cities ?? zoneMatrix(origin);
   const ok = result && !("error" in result) ? result : null;
   const zoneName = (z: Zone) => `Zone ${z} — ${ZONE_LABELS[z]}`;
   const place = (p: { pin: string; city?: string; state?: string }) => [p.city, p.state].filter(Boolean).join(", ") || p.pin;
@@ -62,7 +64,8 @@ export function ZoneSearch({ mode, origin, dest, result, hidden = {}, children }
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Zone Matrix — from pickup PIN {origin}</h2>
           <p className="tiny muted" style={{ marginTop: -4 }}>
             Zone A: within city · B: within state / nearby region (e.g. Delhi ↔ Gurugram, Noida) · C: metro to metro · D: rest of India · E: North East, J&amp;K, Andaman.
-            Couriers may zone a few lanes differently — use Zone Search above for an exact answer.
+            {cities ? <>Worked out from the couriers&apos; live rates from this pickup (each city&apos;s rate matched with each zone&apos;s rate).</>
+              : <>This list follows the usual rule; couriers often put nearby states in Zone B too. {matrixHref && <a className="link-navy" href={matrixHref}>Check every city with live courier rates (takes about 30 seconds)</a>}</>}
           </p>
           <div className="row wrap" style={{ gap: 12, alignItems: "start" }}>
             {ZONES.map((z) => {
