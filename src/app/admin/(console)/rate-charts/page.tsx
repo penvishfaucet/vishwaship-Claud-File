@@ -5,7 +5,7 @@ import { requireStaff } from "@/server/auth/session";
 import { formatINR } from "@/lib/money";
 import {
   activateStudioRates, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
-  studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
+  cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
 } from "@/server/rate-studio";
 import { STUDIO_PDFS, type StudioPdfKind } from "@/server/rate-studio-pdf";
 import { rtoCoverPool } from "@/server/rto/charges";
@@ -53,21 +53,23 @@ function cellValue(kind: StudioPdfKind, c: StudioCell) { return kind === "rto" ?
 function Preview({ chart, kind }: { chart: StudioChart; kind: StudioPdfKind }) {
   const { snap } = chart;
   const flat = kind === "flat";
+  // same rows as the PDF: one per courier, its lowest price per zone and weight
+  const rows = cheapestByCourier(chart.rows, kind === "rates" ? "fwd" : kind);
   return (
     <div className="tbl-wrap"><table className="tbl">
       <thead><tr><th>Courier</th><th>Margin</th><th>Weight</th>{flat ? <th>All India</th> : snap.zones.map((z) => <th key={z.zone} title={`${z.label} · PIN ${z.pin}`}>Zone {z.zone}<div className="tiny" style={{ fontWeight: 400 }}>{z.label}</div></th>)}{kind !== "rto" && <th>COD</th>}</tr></thead>
-      <tbody>{chart.rows.flatMap((r) => snap.slabs.map((g, i) => (
-        <tr key={`${r.carrierName}|${r.serviceName}|${g}`}>
-          {i === 0 && <td rowSpan={snap.slabs.length} className="small b">{r.carrierName}{r.serviceName !== r.carrierName && <div className="tiny muted">{r.serviceName}</div>}</td>}
-          {i === 0 && <td rowSpan={snap.slabs.length} className="small">{r.marginPct}%</td>}
+      <tbody>{rows.flatMap((r) => snap.slabs.map((g, i) => (
+        <tr key={`${r.carrierName}|${g}`}>
+          {i === 0 && <td rowSpan={snap.slabs.length} className="small b">{r.carrierName}<div className="tiny muted">{r.services.length} service{r.services.length > 1 ? "s" : ""} · lowest shown</div></td>}
+          {i === 0 && <td rowSpan={snap.slabs.length} className="small">{r.marginPct.min === r.marginPct.max ? `${r.marginPct.min}%` : `${r.marginPct.min}–${r.marginPct.max}%`}</td>}
           <td className="small">{g / 1000} kg</td>
           {flat
-            ? <td className="small b" title={r.flat[g] ? `Average price ${rs(r.flat[g].average)} · average cost + 5% ${rs(r.flat[g].floor)}` : ""}>{r.flat[g] ? rs(r.flat[g].flat) : "—"}{r.flat[g] && <div className="tiny muted">avg cost + 5%: {rs(r.flat[g].floor)}</div>}</td>
+            ? <td className="small b" title={r.flat[g] ? `Average price ${rs(r.flat[g].average)} · average cost + 5% ${rs(r.flat[g].floor)}` : ""}>{r.flat[g] ? rs(r.flat[g].flat) : "—"}{r.flat[g] && <div className="tiny muted">{r.flat[g].service} · avg cost + 5%: {rs(r.flat[g].floor)}</div>}</td>
             : snap.zones.map((z) => {
               const c = r.cells[z.zone]?.[g];
               if (!c) return <td key={z.zone} className="small muted">—</td>;
               const cost = kind === "rto" ? c.rtoCost : c.fwdCost;
-              return <td key={z.zone} className="small"><b>{rs(cellValue(kind, c))}</b><div className="tiny muted">cost {rs(cost)}</div></td>;
+              return <td key={z.zone} className="small"><b>{rs(cellValue(kind, c))}</b><div className="tiny muted" title={c.service}>cost {rs(cost)}</div></td>;
             })}
           {kind !== "rto" && i === 0 && <td rowSpan={snap.slabs.length} className="small">{r.codFee != null ? `${formatINR(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}` : "—"}</td>}
         </tr>
