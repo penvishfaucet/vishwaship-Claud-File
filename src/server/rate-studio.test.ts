@@ -246,3 +246,18 @@ describe("loading live rates", () => {
     for (const r of snap.rows) for (const z of snap.zones) expect(Object.keys(r.cells[z.zone] ?? {}).length, `${r.serviceName} zone ${z.zone}`).toBeGreaterThan(0);
   }, 60_000);
 });
+
+describe("zone search", () => {
+  it("shows the booking price of the lane and the zone each courier charges it at (owner 2026-12-08)", async () => {
+    await db.insert(schema.providerAccounts).values({ id: "pa_demo_load", adapter: "demo", category: "shipping", label: "Demo", mode: "test", status: "enabled", configPublic: {} }).onConflictDoNothing();
+    const { zoneCheck } = await import("./zone-check");
+    const r = await zoneCheck("B2C", "110034", "400001", ORG);
+    if ("error" in r) throw new Error(r.error);
+    expect(r.ruleZone).toBe("C");
+    expect(r.rows.length).toBeGreaterThan(0);
+    const book = await Q.getQuotes({ mode: "B2C", originPincode: "110034", destinationPincode: "400001", paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: [{ count: 1, lengthMm: 100, breadthMm: 100, heightMm: 100, actualWeightGrams: 500 }] }, ORG, { persist: false });
+    expect(r.rows[0].pricePaise).toBe(Math.min(...book.offers.map((o) => o.total)));
+    expect(r.rows.some((x) => x.zone === "C")).toBe(true);
+    expect("error" in (await zoneCheck("B2C", "11003", "400001", null))).toBe(true);
+  }, 60_000);
+});

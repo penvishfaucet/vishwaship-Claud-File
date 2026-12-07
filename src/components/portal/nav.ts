@@ -57,6 +57,7 @@ export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
   { id: "tools", group: "Tools", icon: Wrench, items: [
     { id: "tools.rates", href: "/portal/rates/", label: "Rate Calculator", icon: Calculator },
     { id: "tools.price_list", href: "/portal/tools/price-list/", label: "Rate Chart", icon: ListOrdered },
+    { id: "tools.zones", href: "/portal/tools/zones/", label: "Zone Search", icon: MapPin },
     ...(PLANS_ON ? [{ id: "tools.plan", href: "/portal/plan/", label: "My Plan", icon: Award } as NavLink] : []),
     { id: "tools.activity", href: "/portal/tools/activity/", label: "Activity logs", icon: Activity },
     { id: "tools.couriers", href: "/portal/tools/couriers/", label: "Manage Courier", icon: Truck },

@@ -111,3 +111,18 @@ describe("Flat plan at booking", () => {
     expect(flatSlab([500, 1000, 2000, 5000, 10000], 12000)).toBeNull();
   });
 });
+
+describe("zone matrix (owner 2026-12-08)", () => {
+  it("puts Delhi's neighbours in zone B and every state in a zone", async () => {
+    const { zoneMatrix } = await import("./rate-chart");
+    expect(zoneOf("110034", "122001")).toBe("B"); // Delhi → Gurugram
+    expect(zoneOf("201301", "110001")).toBe("B"); // Noida → Delhi
+    const m = zoneMatrix("110034");
+    expect(m.find((x) => x.city === "Gurugram")?.zone).toBe("B");
+    expect(m.find((x) => x.city === "Mumbai")?.zone).toBe("C");
+    expect(m.find((x) => x.city === "Jaipur")?.zone).toBe("D");
+    expect(m.find((x) => x.city === "Guwahati")?.zone).toBe("E");
+    expect(m.find((x) => x.city === "New Delhi")?.zone).toBe("A");
+    expect(zoneMatrix("12")).toEqual([]);
+  });
+});

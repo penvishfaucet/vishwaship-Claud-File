@@ -18,7 +18,7 @@ import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargi
  * activated on the client (they are saved as the client's own margins, the same lookup).
  */
 
-const SNAP_VERSION = 2; // 2: backup sample PINs per zone (every courier shows every zone it serves)
+const SNAP_VERSION = 3; // 3: zone B label "within state / region"; 2: backup sample PINs per zone (every courier shows every zone it serves)
 const SNAP_TTL_MS = 12 * 3600_000;
 /** Backup-PIN rounds start only within this time, so loading the live rates stays inside the page's 120 s limit. */
 const LOAD_BUDGET_MS = 60_000;
@@ -62,7 +62,7 @@ export async function readSnapshot(mode: ChartMode, origin: string, orgId: strin
 export async function loadSnapshot(mode: ChartMode, origin: string, orgId: string | null): Promise<StudioSnapshot | { error: string }> {
   if (!/^[1-9]\d{5}$/.test(origin)) return { error: "Enter a 6-digit pickup PIN code." };
   const zones = (await getSetting("price_list_zones_v2", DEFAULT_ZONES)).value
-    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin); return { zone: z.zone, label: z.label, pin: pins[0] ?? "", pins }; }); // every zone A-E stays a column (owner 2026-12-08); no sample PIN = "-"
+    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin); return { zone: z.zone, label: z.zone === "B" && z.label === "Within state" ? "Within state / region" : z.label, pin: pins[0] ?? "", pins }; }); // every zone A-E stays a column (owner 2026-12-08); no sample PIN = "-"
   const slabs = SLABS[mode];
   const gst = (await getSetting<number>("gst_bps", 1800)).value;
   const pkg = (g: number) => mode === "B2C"
