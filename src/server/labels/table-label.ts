@@ -234,25 +234,39 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
 
   // ---- F: shipping address | product (document: the handover instruction)
   const leftW = W * 0.66;
-  rect(x0, y - fH, leftW, fH); rect(x0 + leftW, y - fH, W - leftW, fH);
   const t = d.to;
-  cell(x0, y, leftW, fH, [
-    { t: "Shipping address :", font: f.b, size: fs },
-    { t: t.name ?? "", font: f.b, size: fs },
-    { t: [t.line1, t.line2].filter(Boolean).join(", "), size: fs },
-    { t: `${[t.city, t.state].filter(Boolean).join(", ")}, IN`, size: fs },
-    { t: `PIN ${t.pincode ?? ""}`, font: f.b, size: big },
-    ...(t.mobile ? [{ t: `Phone: ${t.mobile}`, size: fs }] : []),
-  ]);
+  // a second address line that only repeats the first (as some stores send it) is printed once
+  const norm = (x?: string) => (x ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const line2 = t.line2 && !norm(t.line1).includes(norm(t.line2)) ? t.line2 : "";
+  const addr = (sc: number) => [
+    { t: "Shipping address :", font: f.b, size: Math.max(MIN_FONT, fs * sc) },
+    { t: t.name ?? "", font: f.b, size: Math.max(MIN_FONT, fs * sc) },
+    { t: [t.line1, line2].filter(Boolean).join(", "), size: Math.max(MIN_FONT, fs * sc) },
+    { t: `${[t.city, t.state].filter(Boolean).join(", ")}, IN`, size: Math.max(MIN_FONT, fs * sc) },
+    { t: `PIN ${t.pincode ?? ""}`, font: f.b, size: Math.max(MIN_FONT + 1, big * sc) },
+    ...(t.mobile ? [{ t: `Phone: ${t.mobile}`, size: Math.max(MIN_FONT, fs * sc) }] : []),
+  ];
+  // a long address (or the courier's extra barcodes above it) never stops the label: the row first grows into the
+  // label's spare height (the footnote is dropped if it must), then the text gets smaller, down to the smallest size
+  const fMax = Math.max(fH, y - box.y - mm(ROWS.g));
+  let fRow = fH, done = false;
+  for (const h of [fH, fMax]) {
+    for (const sc of [1, 0.9, 0.8, 0.7, 0.6]) {
+      if (cell(x0, y, leftW, h, addr(sc), false)) { fRow = h; done = true; break; }
+    }
+    if (done) break;
+  }
+  if (!done) { fRow = fMax; cell(x0, y, leftW, fRow, addr(0)); } // too long even at the smallest size: reported, never clipped
+  rect(x0, y - fRow, leftW, fRow); rect(x0 + leftW, y - fRow, W - leftW, fRow);
   if (d.kind === "document") {
-    cell(x0 + leftW, y, W - leftW, fH, [{ t: "DOCUMENT", font: f.b, size: fs, center: true }, { t: B2B_HANDOVER.document, font: f.b, size: small, center: true }], false)
-      || cell(x0 + leftW, y, W - leftW, fH, [{ t: "DOCUMENT", font: f.b, size: fs, center: true }, { t: "Staple with the invoice", font: f.b, size: small, center: true }], false);
+    cell(x0 + leftW, y, W - leftW, fRow, [{ t: "DOCUMENT", font: f.b, size: fs, center: true }, { t: B2B_HANDOVER.document, font: f.b, size: small, center: true }], false)
+      || cell(x0 + leftW, y, W - leftW, fRow, [{ t: "DOCUMENT", font: f.b, size: fs, center: true }, { t: "Staple with the invoice", font: f.b, size: small, center: true }], false);
   } else {
     const paste = d.mode === "B2B" ? [{ t: B2B_HANDOVER.labelShort(d.carton, d.cartons), font: f.b, size: small, center: true }] : [];
     const prod = [...paste, { t: d.products || "-", size: small, center: true }, { t: `Inv ${d.invoiceNumber || "-"}`, size: small, center: true }, { t: rupees(d.invoicePaise), size: small, center: true }];
-    if (!cell(x0 + leftW, y, W - leftW, fH, prod, false)) cell(x0 + leftW, y, W - leftW, fH, [...paste, { t: d.products.split(",")[0] || "-", size: small, center: true }], false);
+    if (!cell(x0 + leftW, y, W - leftW, fRow, prod, false)) cell(x0 + leftW, y, W - leftW, fRow, [...paste, { t: d.products.split(",")[0] || "-", size: small, center: true }], false);
   }
-  y -= fH;
+  y -= fRow;
 
   // ---- G: return address (the shipper)
   const gH = mm(ROWS.g);
