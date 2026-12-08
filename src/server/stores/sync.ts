@@ -6,6 +6,7 @@ import { OrderInput, createOrder } from "@/server/orders/create";
 import { decryptJson } from "@/server/security/crypto";
 import { newId } from "@/server/util/ids";
 import { type StoreCreds, amazon, cscart, flipkart, shopify, woo } from "./clients";
+import { shopifyCredsFor } from "./shopify-app";
 import { type DefaultPackage, type MapResult, mapAmazonOrder, mapCsCartOrder, mapFlipkartShipment, mapShopifyOrder, mapWooOrder } from "./mapping";
 
 /**
@@ -24,7 +25,7 @@ export async function syncStore(connectionId: string, actor: { userId?: string; 
   let mapped: MapResult[];
   try {
     mapped = c.platform === "shopify"
-      ? (await shopify.openOrders(c.storeUrl, creds)).map((o) => mapShopifyOrder(o, c.warehouseId!, def))
+      ? (await shopify.openOrders(c.storeUrl, await shopifyCredsFor(c))).map((o) => mapShopifyOrder(o, c.warehouseId!, def))
       : c.platform === "amazon"
         ? (await amazon.openOrders(creds)).map((x) => x.items.length || x.order.EasyShipShipmentStatus
           ? mapAmazonOrder(x.order, x.items, c.warehouseId!, def)
@@ -78,7 +79,7 @@ export async function pushTrackingForOrder(orderId: string) {
   if (row.c.platform === "flipkart") return "skipped: mark dispatched in Flipkart Seller Hub";
   const creds = decryptJson<StoreCreds>(row.c.credentialsEnc);
   const t = { number: row.s.awb, company: row.s.carrierName, url: `${process.env.APP_URL ?? "https://vishwaship.com"}/track/?awb=${encodeURIComponent(row.s.awb)}` };
-  return row.c.platform === "shopify" ? shopify.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t)
+  return row.c.platform === "shopify" ? shopify.pushTracking(row.c.storeUrl, await shopifyCredsFor(row.c), row.o.externalOrderId, t)
     : row.c.platform === "amazon" ? amazon.pushTracking(creds, row.o.externalOrderId, t)
     : row.c.platform === "cscart" ? cscart.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t)
     : woo.pushTracking(row.c.storeUrl, creds, row.o.externalOrderId, t);

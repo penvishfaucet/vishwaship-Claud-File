@@ -15,6 +15,8 @@ export type StoreCreds = {
   token?: string; key?: string; secret?: string;
   /** Amazon: LWA refresh token (Atzr|…). clientId/secret only for a seller's own private app; otherwise the platform app from env. */
   refreshToken?: string; clientId?: string; clientSecret?: string; sellerId?: string;
+  /** Shopify one-click (Vishwaship's own app): token is the hourly access token, refreshToken rotates. See shopify-app.ts. */
+  oauth?: boolean; scope?: string; tokenExpiresAt?: number; refreshExpiresAt?: number;
 };
 
 export function normalizeStoreUrl(platform: string, raw: string): string {

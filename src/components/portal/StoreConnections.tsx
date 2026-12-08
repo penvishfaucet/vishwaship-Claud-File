@@ -36,7 +36,7 @@ const chipStyle = (on: boolean, bad = false): React.CSSProperties => ({
   background: bad ? "#C62828" : on ? "#1E7B3A" : "#F5A623",
 });
 
-export function StoreConnections({ conns, logs, warehouses, amazonOneClick = false, notice }: { conns: Conn[]; logs: Log[]; warehouses: Array<{ id: string; label: string }>; amazonOneClick?: boolean; notice?: { ok?: string; err?: string } }) {
+export function StoreConnections({ conns, logs, warehouses, amazonOneClick = false, shopifyOneClick = false, notice }: { conns: Conn[]; logs: Log[]; warehouses: Array<{ id: string; label: string }>; amazonOneClick?: boolean; shopifyOneClick?: boolean; notice?: { ok?: string; err?: string } }) {
   const router = useRouter();
   const panelRef = useRef<HTMLDivElement>(null);
   const [pick, setPick] = useState<ChannelKey | null>(null);
@@ -45,6 +45,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
   const [f, setF] = useState({ storeUrl: "", token: "", key: "", secret: "", sellerId: "", clientId: "", clientSecret: "", refreshToken: "", warehouseId: warehouses[0]?.id ?? "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [shopifyLegacy, setShopifyLegacy] = useState(false);
+  const [shopifyManual, setShopifyManual] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(notice ?? null);
   const active = conns.filter((c) => c.status !== "disconnected");
 
@@ -190,7 +191,39 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
 
       {/* ---------- Setup panel for the chosen channel ---------- */}
       <div ref={panelRef} style={{ scrollMarginTop: 80 }}>
-        {(pick === "shopify" || pick === "woocommerce" || pick === "cscart") && (() => {
+        {pick === "shopify" && shopifyOneClick && !shopifyManual && (
+          <section className="card mt12" style={{ padding: 0, overflow: "hidden" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+              <div style={{ padding: 22, borderRight: "1px solid var(--line, #e3e8f2)" }}>
+                <ChannelLogo k="shopify" />
+                <h2 className="b" style={{ fontSize: 16, margin: "14px 0 4px" }}>Shopify one-click integration</h2>
+                <p className="small" style={{ color: "#E8590C", margin: "0 0 8px" }}>Follow these steps to connect Shopify:</p>
+                <ol className="small" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
+                  <li>Enter your store address and click <b>One Click Integration</b>.</li>
+                  <li>Shopify opens. If you are not logged in, log in to your Shopify account first.</li>
+                  <li>On the <b>Install app</b> page, check the access asked for and click <b>Install</b>.</li>
+                  <li>You come back here with Shopify connected. New orders appear in Orders → New on their own.</li>
+                </ol>
+                <p className="tiny muted mt8">हिंदी: स्टोर का पता डालें → One Click Integration दबाएँ → Shopify में Install दबाएँ। बस, आपका स्टोर Vishwaship से जुड़ गया।</p>
+              </div>
+              <form style={{ padding: 22 }} method="get" action="/api/portal/stores/shopify/authorize">
+                <h3 className="b" style={{ fontSize: 15, marginTop: 0 }}>General information</h3>
+                <div className="field"><label htmlFor="sh1-shop">Shopify store address</label><input id="sh1-shop" name="shop" className="input" required value={f.storeUrl} onChange={(e) => setF({ ...f, storeUrl: e.target.value })} placeholder="yourstore.myshopify.com" autoComplete="off" /><span className="tiny muted">Shopify admin → Settings → Domains shows the address ending in .myshopify.com</span></div>
+                <div className="field mt8"><label htmlFor="sh1-wh">Ship imported orders from</label>
+                  <select id="sh1-wh" name="warehouseId" className="select" required value={f.warehouseId} onChange={(e) => setF({ ...f, warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select></div>
+                {warehouses.length === 0 && <p className="small err mt8">Add a pickup address first (Settings → Pickup addresses).</p>}
+                {msgView}
+                <div className="row wrap mt12" style={{ gap: 8 }}>
+                  <button className="btn btn-orange" disabled={warehouses.length === 0}>One Click Integration ↗</button>
+                  <button type="button" className="btn btn-outline" onClick={() => setPick(null)}>Cancel</button>
+                </div>
+                <button type="button" className="tiny link-navy mt12" style={{ display: "block", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyManual(true)}>Connect with my own Shopify app (Client ID and secret) instead</button>
+              </form>
+            </div>
+          </section>
+        )}
+
+        {(pick === "woocommerce" || pick === "cscart" || (pick === "shopify" && (!shopifyOneClick || shopifyManual))) && (() => {
           const h = HELP[pick];
           return (
             <form className="card mt12" style={{ padding: 18 }} onSubmit={connect}>
@@ -208,6 +241,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
                 </>}
               </div>
               {pick === "shopify" && <button type="button" className="tiny link-navy mt8" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyLegacy(!shopifyLegacy)}>{shopifyLegacy ? "I have a Client ID and Client secret (app made in Dev Dashboard)" : "I have an older app with an Admin API access token (shpat_…)"}</button>}
+              {pick === "shopify" && shopifyOneClick && <button type="button" className="tiny link-navy mt8" style={{ display: "block", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyManual(false)}>← Back to One Click Integration</button>}
               {submitRow}
             </form>
           );
