@@ -8,6 +8,8 @@ import { LIVE_ORIGIN, LIVE_ROUTES, isLiveRefreshing, readLivePriceList, startLiv
 import { getFranchiseRateSettings, saveFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { createRateLink, deleteRateLink, getRateLink, linkMargin, listRateLinks, updateRateLink, validLinkMargin } from "@/server/franchise-rates/links";
 import { audit } from "@/server/audit";
+import { createCustomerRateLink, customerLinkPath, deleteCustomerRateLink, listCustomerRateLinks } from "@/server/customer-rate-links";
+import { clientOrigin, clientRateState, studioCustomers } from "@/server/rate-studio";
 
 export const metadata = { title: "Franchise Rate List — Admin" };
 
@@ -103,7 +105,36 @@ async function removeLink(fd: FormData) {
   redirect("/admin/franchise-rate-list/#links");
 }
 
-export default async function FranchiseRateListAdmin({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string; refreshing?: string; made?: string }> }) {
+/** Customised rate list link for one customer account (owner 2026-12-08): its activated rates on a hidden page. */
+async function addCustomerLink(fd: FormData) {
+  "use server";
+  const s = await requireStaff("pricing.write");
+  const orgId = String(fd.get("org") ?? "");
+  const customers = await studioCustomers();
+  const org = customers.find((c) => c.id === orgId);
+  if (!org) redirect("/admin/franchise-rate-list/?err=org#custom");
+  const brand = String(fd.get("brand") ?? "").trim() || org.name;
+  if (brand.length < 2 || brand.length > 80) redirect("/admin/franchise-rate-list/?err=brand#custom");
+  const link = await createCustomerRateLink(org.id, brand, s.userId);
+  await audit({ actorUserId: s.userId, actorKind: "staff", orgId: org.id, action: "customer_rate_link.created", targetType: "setting", targetId: link.id, details: { brand } });
+  // get the page ready: the account's Rate Chart (B2C + B2B) and the zone of every big city from its pickup
+  const { warmPriceList } = await import("@/server/customer-rate-view");
+  warmPriceList(org.id, "B2C"); warmPriceList(org.id, "B2B");
+  const origin = await clientOrigin(org.id);
+  if (origin) void (await import("@/server/zone-check")).cityZones("B2C", origin).catch(() => undefined);
+  redirect(`/admin/franchise-rate-list/?cmade=${link.id}#custom`);
+}
+
+async function removeCustomerLink(fd: FormData) {
+  "use server";
+  const s = await requireStaff("pricing.write");
+  const id = String(fd.get("id"));
+  await deleteCustomerRateLink(id);
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "customer_rate_link.deleted", targetType: "setting", targetId: id });
+  redirect("/admin/franchise-rate-list/#custom");
+}
+
+export default async function FranchiseRateListAdmin({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string; refreshing?: string; made?: string; cmade?: string }> }) {
   const sp = await searchParams;
   const st = await requireStaff("pricing.read");
   const canWrite = can(st.role, "pricing.write");
@@ -112,6 +143,14 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
   const liveCount = live ? Object.values(live.cells).flat().filter(Boolean).length : 0;
   const running = isLiveRefreshing();
   const links = await listRateLinks();
+  const [customers, cLinks] = await Promise.all([studioCustomers(), listCustomerRateLinks()]);
+  const custName = new Map(customers.map((c) => [c.id, c.name]));
+  const cPlan = new Map(await Promise.all(cLinks.map(async (l) => {
+    const st = await clientRateState(l.orgId);
+    const own = Object.keys(st.ownMargins).length;
+    const plan = st.cover ? "Forward + RTO net rate" : st.flat ? "Flat rate" : "Zone-wise";
+    return [l.id, `${plan} · ${st.studio && typeof st.studio.adjBps === "number" ? `default ${st.studio.adjBps >= 0 ? "+" : "−"} ${Math.abs(st.studio.adjBps / 100)} pts` : own ? "own margins" : "default rates"}`] as const;
+  })));
   return (
     <>
       <div className="page-h"><h1>Franchise Rate List</h1></div>
@@ -128,6 +167,47 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
           <a className="btn btn-sm btn-outline" href="/franchise-rate-list/" target="_blank" rel="noreferrer">Open page</a>
           <a className="btn btn-sm btn-outline" href="/api/franchise-rate-list/pdf/" download>Download PDF</a>
         </div>
+      </section>
+
+      <section className="card mt16" style={{ padding: 18 }} id="custom">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customised rate list links (customers)</h2>
+        <p className="small muted" style={{ marginTop: 0, maxWidth: 820 }}>
+          A hidden page for one customer account: “Customised rates for &lt;brand&gt;”, the rates activated on their account (zone-wise, Flat or
+          Forward + RTO — exactly their booking prices), a rate calculator and zone search at their prices, and all the features. It is not linked
+          anywhere on the website and hidden from Google — only the person you send it to can open it. To change their rates, open the customer in
+          Rate Charts, set the % and activate: this page shows the new rates.
+        </p>
+        {canWrite && (
+          <form action={addCustomerLink} className="row wrap" style={{ gap: 10, alignItems: "end" }}>
+            <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="cr-org">Customer account</label>
+              <select id="cr-org" name="org" className="select" required defaultValue="">
+                <option value="" disabled>— Choose the customer —</option>
+                {customers.filter((c) => c.status === "active").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select></div>
+            <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="cr-brand">Name on the page (brand)</label><input id="cr-brand" name="brand" className="input" maxLength={80} placeholder="Blank = the customer's business name" /></div>
+            <button className="btn btn-orange btn-sm">Create link</button>
+          </form>
+        )}
+        {sp.err === "org" && <p className="small err mt8" role="alert">Choose the customer account.</p>}
+        {sp.err === "brand" && <p className="small err mt8" role="alert">Enter the brand name (2 to 80 characters).</p>}
+        {sp.cmade && <p className="small t-credit mt8" role="status">Link created — copy it below and send it. Their rates load in about a minute the first time.</p>}
+        {cLinks.length === 0 ? <p className="small muted mt12">No customised links yet.</p> : (
+          <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th>Name on page</th><th>Customer</th><th>Rates on the page</th><th>Link</th><th>Created</th><th /></tr></thead>
+            <tbody>{cLinks.map((l) => (
+              <tr key={l.id} style={sp.cmade === l.id ? { background: "var(--orange-50, #fff7ed)" } : undefined}>
+                <td className="b small">{l.brand}</td>
+                <td className="small">{custName.get(l.orgId) ?? l.orgId}</td>
+                <td className="small">{cPlan.get(l.id)}</td>
+                <td style={{ minWidth: 320 }}><CopyLink path={customerLinkPath(l.id)} /></td>
+                <td className="tiny muted">{new Date(l.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</td>
+                <td><div className="row" style={{ gap: 6 }}>
+                  <a className="btn btn-sm btn-outline" href={customerLinkPath(l.id)} target="_blank" rel="noreferrer">Open</a>
+                  <a className="btn btn-sm btn-outline" href={`/admin/rate-charts/?org=${l.orgId}#activate`} title="Set this customer's % and activate their rates">Change rates</a>
+                  {canWrite && <form action={removeCustomerLink}><input type="hidden" name="id" value={l.id} /><button className="btn btn-sm btn-outline" title="Delete this link — it stops working">Delete</button></form>}
+                </div></td>
+              </tr>
+            ))}</tbody></table></div>
+        )}
       </section>
 
       <section className="card mt16" style={{ padding: 18 }} id="links">

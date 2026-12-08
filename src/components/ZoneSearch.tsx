@@ -9,10 +9,10 @@ const ZONES: Zone[] = ["A", "B", "C", "D", "E"];
  * Delivery PIN), the zone of that lane per courier with this account's booking price, and every state's big cities with
  * their zone from the pickup.
  */
-export function ZoneSearch({ mode, origin, dest, result, cities = null, matrixHref, hidden = {}, children }: {
+export function ZoneSearch({ mode, origin, dest, result, cities = null, matrixHref, action, hidden = {}, children }: {
   mode: "B2C" | "B2B"; origin: string; dest: string; result: ZoneCheck | { error: string } | null;
   /** The couriers' own zone per city (saved for 12 h); null = the usual rule, with a link to check live. */
-  cities?: CityZone[] | null; matrixHref?: string;
+  cities?: CityZone[] | null; matrixHref?: string; /** form target, e.g. "#zones" to come back to the section */ action?: string;
   hidden?: Record<string, string>; children?: React.ReactNode;
 }) {
   const matrix = cities ?? zoneMatrix(origin);
@@ -23,7 +23,7 @@ export function ZoneSearch({ mode, origin, dest, result, cities = null, matrixHr
     <>
       <section className="card mb16" style={{ padding: 18 }}>
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Zone Search</h2>
-        <form className="row wrap" style={{ gap: 12, alignItems: "end" }}>
+        <form action={action} className="row wrap" style={{ gap: 12, alignItems: "end" }}>
           {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           {children}
           <div className="field"><label htmlFor="zmode">Type</label><select id="zmode" name="mode" className="select" defaultValue={mode}><option value="B2C">B2C (parcels)</option><option value="B2B">B2B (cargo)</option></select></div>
