@@ -144,7 +144,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
                         <button className="btn btn-sm btn-outline" onClick={() => disconnect(c.id)}>Disconnect</button>
                       </div>
                       <div className="grid4 mt12" style={{ gap: 10, alignItems: "end" }}>
-                        <div className="field"><label htmlFor={`w-${c.id}`}>Pickup address</label><select id={`w-${c.id}`} className="select" defaultValue={c.warehouseId ?? ""} onChange={(e) => patch(c.id, { warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select></div>
+                        <div className="field"><label htmlFor={`w-${c.id}`}>Pickup address</label><select id={`w-${c.id}`} className="select" defaultValue={c.warehouseId ?? ""} onChange={(e) => { if (e.target.value) patch(c.id, { warehouseId: e.target.value }); }}>{!c.warehouseId && <option value="">Select pickup address…</option>}{warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select></div>
                         <label className="check small"><input type="checkbox" defaultChecked={c.autoSync} onChange={(e) => patch(c.id, { autoSync: e.target.checked })} /> Auto-sync every 15 min</label>
                         {c.platform === "flipkart"
                           ? <span className="tiny muted">After booking, mark dispatched in Flipkart Seller Hub with the courier and AWB.</span>
