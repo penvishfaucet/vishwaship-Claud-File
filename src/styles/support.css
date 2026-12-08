@@ -200,6 +200,27 @@
 .pb-desc { font-size: 12.5px; color: #4a5a78; overflow-wrap: anywhere; }
 .pb-more { margin: 0; padding: 0 12px 12px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12.5px; }
 .pb-more dt { color: #4a5a78; } .pb-more dd { margin: 0; overflow-wrap: anywhere; }
+/* Passbook cards (owner 2026-12-08): the same card on desktop and phones, as in the mobile app */
+.pbc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.pbc { background: #fff; border: 1px solid #E3E8F0; border-radius: 22px; padding: 18px 20px 14px; display: grid; gap: 10px; min-width: 0; color: #111827; font-size: 14.5px; box-shadow: 0 1px 2px rgba(5, 28, 70, .04); }
+.pbc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.pbc-top { align-items: baseline; }
+.pbc-k { min-width: 0; overflow-wrap: anywhere; font-size: 15.5px; }
+.pbc-link { color: #2563EB; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+a.pbc-link:hover { text-decoration: underline; }
+.pbc-amt { white-space: nowrap; flex: 0 0 auto; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pbc-amt.debit { color: #E0673B; } .pbc-amt.credit { color: #3FA796; } .pbc-amt.none { color: #6B7280; }
+.pbc-awb { justify-content: flex-start; }
+.pbc-copy { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 0; background: #EEF1F5; color: #111827; cursor: pointer; flex: 0 0 auto; }
+.pbc-copy:hover { background: #E2E7EE; }
+.pbc-line { overflow-wrap: anywhere; }
+.pbc-ref { font-variant-numeric: tabular-nums; }
+.pbc-foot { flex-wrap: wrap; font-size: 14px; }
+.pbc-bal { font-weight: 500; white-space: nowrap; margin-left: auto; }
+.pbc-more { border-top: 1px dashed #E3E8F0; padding-top: 6px; font-size: 12.5px; }
+.pbc-more > summary { cursor: pointer; color: #4a5a78; font-weight: 600; width: fit-content; }
+.pbc-more .pb-desc { margin: 6px 0 0; }
+@media (max-width: 480px) { .pbc { padding: 16px 16px 12px; border-radius: 18px; font-size: 14px; } .pbc-k { font-size: 14.5px; } .pbc-amt { font-size: 15px; } }
 .pb-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 12px; }
 .pb-filter .field { min-width: 0; flex: 1 1 140px; }
 @media (max-width: 720px) {
