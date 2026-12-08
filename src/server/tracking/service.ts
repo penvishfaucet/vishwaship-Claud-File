@@ -65,7 +65,8 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
     inserted += r.length;
     if (r.length && e.destinationAmendment) await amendDestination(sh.orderId, shipmentId, e.destinationAmendment, source, at);
   }
-  const latest = [...valid].sort((a, b) => time(b) - time(a))[0];
+  // several lines at the same moment (a scan plus the courier's own current status): the most advanced one counts
+  const latest = [...valid].sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0];
   const latestAt = latest ? new Date(latest.occurredAt) : null;
   const newer = !!latestAt && (!sh.lastEventAt || latestAt >= sh.lastEventAt);
   let status = sh.status;
