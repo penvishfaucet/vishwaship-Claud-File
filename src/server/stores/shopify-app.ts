@@ -124,7 +124,7 @@ const WEBHOOK_TOPICS = ["orders/create", "app/uninstalled"];
 
 /** Subscribe the store to our webhook so new orders arrive within seconds instead of at the next 15-minute sync. */
 export async function shopifyRegisterWebhooks(base: string, creds: StoreCreds, appUrl: string) {
-  const address = `${appUrl.replace(/\/+$/, "")}/api/webhooks/shopify`;
+  const address = `${appUrl.replace(/\/+$/, "")}/api/webhooks/shopify/`; // trailing slash: the site redirects slash-less paths and Shopify does not follow redirects
   const failed: string[] = [];
   for (const topic of WEBHOOK_TOPICS) {
     const r = await safeFetch(`${base}/admin/api/${SHOPIFY_API_VERSION}/webhooks.json`, {
