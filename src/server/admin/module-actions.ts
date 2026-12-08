@@ -148,15 +148,7 @@ export async function fillDefaultCodTemplate(fd: FormData) {
 }
 
 /** A file from /public (template photos): from disk, else from the live site. */
-async function readPublicFile(path: string): Promise<Uint8Array | undefined> {
-  const { readFile } = await import("node:fs/promises");
-  const { join } = await import("node:path");
-  try { return new Uint8Array(await readFile(join(process.cwd(), "public", path))); } catch { /* standalone build: read it over HTTP */ }
-  const base = (process.env.APP_URL ?? "https://vishwaship.com").replace(/\/$/, "");
-  const { safeFetch } = await import("@/server/security/safe-fetch");
-  const res = await safeFetch(`${base}${path}`, { timeoutMs: 20_000, allowedHosts: [new URL(base).hostname] }).catch(() => null);
-  return res?.ok ? new Uint8Array(await res.arrayBuffer()) : undefined;
-}
+const readPublicFile = async (path: string) => (await import("@/server/whatsapp/media")).readPublicFile(path);
 
 /** Meta Cloud API: create the COD / NDR template on Meta, or read its approval status (APPROVED → mapping becomes Approved). */
 export async function metaCodTemplate(fd: FormData) {

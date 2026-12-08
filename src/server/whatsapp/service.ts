@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { eventIncluded } from "@/server/features";
@@ -219,8 +219,11 @@ export async function sendEvent(a: {
   const acct = own ? null : (await whatsappAccount())!;
   const ctx = own ? own.ctx : await providerContext(acct!);
   const adapter = own ? own.adapter : acct!.adapter;
+  // photo header: sent by Meta media ID (uploaded once); the link only if the upload is not possible
+  const photo = adapter === "meta_whatsapp" && !own && tpl?.headerImage ? tpl.headerImage : null;
+  const photoId = photo ? await (await import("./media")).headerMediaId(ctx, photo).catch(() => null) : null;
   const r = adapter === "meta_whatsapp"
-    ? await metaSendTemplate(ctx, { toE164, templateName, language: tpl?.language ?? "en", body: tpl?.body ?? "", params, headerImageUrl: !own && tpl?.headerImage ? `${appUrl()}${tpl.headerImage}` : undefined })
+    ? await metaSendTemplate(ctx, { toE164, templateName, language: tpl?.language ?? "en", body: tpl?.body ?? "", params, headerImageId: photoId ?? undefined, headerImageUrl: photo && !photoId ? `${appUrl()}${photo}` : undefined })
     : adapter === "aisensy"
       ? await aisensySendTemplate(ctx, { toE164, campaignName: templateName, event: a.event, body: own ? "" : tpl?.body ?? "", params })
       : await watiSendTemplate(ctx, { toE164, templateName, broadcastName: `${a.event}_${orderNumber}`.slice(0, 60), params });
@@ -557,11 +560,38 @@ async function afterDeliveryFailed(m: typeof schema.whatsappMessages.$inferSelec
     const db = await getDb();
     await db.update(schema.whatsappMessages).set({ creditsCharged: 0 }).where(eq(schema.whatsappMessages.id, m.id));
   }
+  const code = Number(reason.match(/\(#(\d+)\)/)?.[1] ?? 0);
+  const db = await getDb();
+  // the photo Meta could not use: upload it again on the next send
+  if (code === 131053) await db.delete(schema.pricingSettings).where(like(schema.pricingSettings.key, "wa_media:%"));
+  const transient = AUTO_RETRY_CODES.includes(code);
+  // how many times this order's / case's message already failed (the first send + automatic retries)
+  const failedSoFar = async (event: string, keyPrefix: string) => (await db.select({ id: schema.whatsappMessages.id }).from(schema.whatsappMessages)
+    .where(and(eq(schema.whatsappMessages.event, event), eq(schema.whatsappMessages.status, "failed"), like(schema.whatsappMessages.dedupeKey, `${keyPrefix}%`)))).length;
+
   // only the live message of an order / case (a resend retires the older key and has its own message)
-  if (m.event === "cod_confirmation" && m.orderId && m.dedupeKey === `wa:cod:${m.orderId}`) await codSendFailed(m.orderId, reason);
+  if (m.event === "cod_confirmation" && m.orderId && m.dedupeKey === `wa:cod:${m.orderId}`) {
+    await codSendFailed(m.orderId, reason);
+    if (transient && (await failedSoFar("cod_confirmation", `wa:cod:${m.orderId}`)) <= AUTO_RETRIES) {
+      const [c] = await db.select().from(schema.codConfirmations).where(eq(schema.codConfirmations.orderId, m.orderId));
+      if (c?.status === "send_failed") await resendCodConfirmation(c.id, c.orgId);
+    }
+  }
   const ndr = m.event === "ndr_confirmation" ? m.dedupeKey.match(/^wa:ndr:([^:]+)$/)?.[1] : undefined;
-  if (ndr) await noteNdrWhatsapp(ndr, "failed", reason);
+  if (ndr) {
+    await noteNdrWhatsapp(ndr, "failed", reason);
+    if (transient && (await failedSoFar("ndr_confirmation", `wa:ndr:${ndr}`)) <= AUTO_RETRIES) {
+      const n = Date.now().toString(36);
+      await db.update(schema.whatsappMessages).set({ dedupeKey: `${m.dedupeKey}:retired:${n}`, updatedAt: new Date() }).where(eq(schema.whatsappMessages.id, m.id));
+      await enqueue("ndr.whatsapp", { caseId: ndr }, { dedupeKey: `ndr.whatsapp:${ndr}:retry:${n}` });
+    }
+  }
 }
+
+/** Meta failures that a second try can fix (photo fetch, temporary Meta errors): sent again automatically. */
+const AUTO_RETRY_CODES = [131053, 131000, 131016, 130472, 1, 2];
+/** At most this many automatic resends per COD order / NDR case. */
+const AUTO_RETRIES = 2;
 
 /** NDR case a reply belongs to, from the replied-to message (only exact context matches — never by phone). */
 async function matchNdrCase(contextId: string): Promise<string | null> {

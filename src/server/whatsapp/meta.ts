@@ -11,13 +11,15 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 /** Variables used in an approved template body, in order (named: {{buyer_name}}; numbered {{1}} are not supported). */
 export const templateVars = (body: string) => [...new Set([...body.matchAll(/\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi)].map((m) => m[1]))];
 
-export async function metaSendTemplate(ctx: ProviderContext, a: { toE164: string; templateName: string; language: string; body: string; params: Record<string, string>; headerImageUrl?: string }): Promise<WatiSendResult> {
+export async function metaSendTemplate(ctx: ProviderContext, a: { toE164: string; templateName: string; language: string; body: string; params: Record<string, string>; headerImageUrl?: string; headerImageId?: string }): Promise<WatiSendResult> {
   const phoneId = String(ctx.secrets.phoneNumberId ?? ""), token = String(ctx.secrets.accessToken ?? "");
   if (!phoneId || !token) return { ok: false, error: "Meta WhatsApp phone number ID / token not configured", retryable: false };
   const names = templateVars(a.body);
   const components: Array<Record<string, unknown>> = names.length ? [{ type: "body", parameters: names.map((n) => ({ type: "text", parameter_name: n, text: a.params[n] ?? "" })) }] : [];
   // templates created with a photo header need the photo again on every send
-  if (a.headerImageUrl) components.unshift({ type: "header", parameters: [{ type: "image", image: { link: a.headerImageUrl } }] });
+  // an uploaded media ID first: Meta then never has to fetch the photo from our host (#131053 when that is slow)
+  if (a.headerImageId) components.unshift({ type: "header", parameters: [{ type: "image", image: { id: a.headerImageId } }] });
+  else if (a.headerImageUrl) components.unshift({ type: "header", parameters: [{ type: "image", image: { link: a.headerImageUrl } }] });
   let r: Response;
   try {
     r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
@@ -237,4 +239,19 @@ export async function metaUploadHandle(ctx: ProviderContext, bytes: Uint8Array, 
     const j = (await r.json().catch(() => ({}))) as { h?: string; error?: { message?: string } };
     return j.h ? { ok: true, handle: j.h } : { ok: false, message: `Photo upload: ${j.error?.message ?? `HTTP ${r.status}`}` };
   } catch (e) { return { ok: false, message: `Photo upload: ${(e as Error).message}` }; }
+}
+
+/** Upload a photo to the sending number (POST /<phone-number-id>/media); the ID can be used in sends for 30 days. */
+export async function metaUploadMedia(ctx: ProviderContext, bytes: Uint8Array, fileName: string, mime = "image/jpeg"): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  const phoneId = String(ctx.secrets.phoneNumberId ?? ""), token = String(ctx.secrets.accessToken ?? "");
+  if (!phoneId || !token) return { ok: false, message: "Meta WhatsApp phone number ID / token not configured" };
+  const fd = new FormData();
+  fd.append("messaging_product", "whatsapp");
+  fd.append("type", mime);
+  fd.append("file", new Blob([bytes as BlobPart], { type: mime }), fileName);
+  try {
+    const r = await ctx.fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/media`, { method: "POST", timeoutMs: 30_000, headers: { authorization: `Bearer ${token}` }, body: fd });
+    const j = (await r.json().catch(() => ({}))) as { id?: string; error?: { message?: string; code?: number } };
+    return j.id ? { ok: true, id: String(j.id) } : { ok: false, message: `Meta media upload: ${j.error?.message ?? `HTTP ${r.status}`}` };
+  } catch (e) { return { ok: false, message: `Meta media upload: ${(e as Error).message}` }; }
 }
