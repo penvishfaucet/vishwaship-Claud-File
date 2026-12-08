@@ -1,19 +1,16 @@
 /**
- * Admin only: open a shipment in the courier partner's own panel (Shipmozo, Velocity, Delhivery One …).
- * Each courier account keeps a link in Admin → Courier Integrations → account → "Partner panel link"; {awb},
- * {order} (the partner's order / reference id) and {lr} are filled in. Without a saved link the partner's
- * known panel home opens. Never sent to the Customer Portal (provider names stay hidden from customers).
+ * Admin only: the courier partner (aggregator or direct account) an order was booked through, as staff call it,
+ * e.g. "Shipmozo B2B", "Delhivery B2B", "Velocity B2C", "India Post". Never sent to the Customer Portal.
  */
-export const PANEL_HOME: Record<string, string> = {
-  delhivery_b2b: "https://one.delhivery.com/",
-  delhivery_b2c: "https://one.delhivery.com/",
-  shypfy: "https://app.shypfy.com/",
-  shiprocket: "https://app.shiprocket.in/seller/orders/new",
+export const PARTNER_LABEL: Record<string, string> = {
+  shipmozo: "Shipmozo", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
+  shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", indiapost: "India Post", ekart: "Ekart", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo",
 };
 
-export function panelLink(template: string | null | undefined, adapter: string, v: { awb?: string | null; order?: string | null; lr?: string | null }): string | null {
-  const t = (template ?? "").trim() || PANEL_HOME[adapter] || "";
-  if (!/^https:\/\//i.test(t)) return null;
-  const enc = (x?: string | null) => encodeURIComponent(x ?? "");
-  return t.replace(/\{awb\}/gi, enc(v.awb)).replace(/\{order\}/gi, enc(v.order)).replace(/\{lr\}/gi, enc(v.lr ?? v.awb));
+/** Partners that book both B2C and B2B under one name: say which. */
+const BOTH = ["shipmozo", "shiporax", "shiprocket", "velocity", "shypfy"];
+
+export function partnerLabel(adapter: string, service: string | null | undefined): string {
+  const base = PARTNER_LABEL[adapter] ?? adapter;
+  return BOTH.includes(adapter) && (service === "B2C" || service === "B2B") ? `${base} ${service}` : base;
 }
