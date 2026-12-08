@@ -13,6 +13,8 @@ import { guessPincode } from "./pincodes";
 export type Zone = "A" | "B" | "C" | "D" | "E";
 
 const METRO = new Set(["110", "400", "560", "600", "700", "500", "411", "380"]);
+/** A metro pickup PIN: only these have a "metro to metro" zone C (owner 2026-12-08: hidden for other pickups). */
+export const isMetroPin = (pin: string) => METRO.has(pin.slice(0, 3));
 const isNeJk = (pin: string) => /^(78|79|18|19)/.test(pin) || pin.startsWith("744");
 
 /** Zone of a lane, the way Indian courier rate cards define it. */
@@ -103,6 +105,7 @@ export function zoneSamplePins(origin: string, zone: Zone, configured?: string):
   const otherCity = (p: string) => p.slice(0, 3) !== pfx;
   const otherState = (p: string) => otherCity(p) && (!st || guessPincode(p).state !== st);
   if (zone === "A") return [origin];
+  if (zone === "C" && !isMetroPin(origin)) return []; // no metro-to-metro lane from a non-metro pickup
   const cfg = configured && /^[1-9]\d{5}$/.test(configured) ? [configured] : [];
   const list = zone === "B" ? [...cfg, ...(st ? STATE_PINS[st] ?? [] : []), ...(st ? REGION_PINS[st] ?? [] : [])].filter(otherCity)
     : [...cfg, ...(zone === "C" ? METRO_PINS : zone === "D" ? ROI_PINS : NEJK_PINS)].filter(otherState);
