@@ -894,6 +894,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       {r.weight && <div className="oc-wd"><WeightMark r={r} /></div>}
       <div className="oc-mid">
         <div className="oc-svc">{s ? (s.serviceName && s.serviceName !== s.carrierName ? `${s.carrierName} ${s.serviceName}` : s.carrierName) : "Courier not assigned"}</div>
+        {s && <PartnerBtn s={s} />}
         {s && (
           <div className="oc-awb">AWB:{" "}
             {s.awb ? <><button type="button" className="oc-link" onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></> : <span className="muted">Pending</span>}
