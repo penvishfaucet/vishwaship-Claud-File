@@ -4,7 +4,7 @@
  * All money is in paise (integers) so frontend and backend round identically.
  */
 
-export const EWAY_THRESHOLD_PAISE = 50_000_00; // ₹50,000 — the field opens only ABOVE this
+export const EWAY_THRESHOLD_PAISE = 50_000_00; // ₹50,000 — from this value up every courier needs an E-Way Bill
 export const MULTIBOX_MAX_CM = 306;
 export const SINGLE_MAX_CM = 500;
 
@@ -33,8 +33,13 @@ export function invoiceTotals(lines: InvoiceLine[], shippingPaise = 0) {
   return { rows, products, shipping, grandTotal: products + shipping };
 }
 
-/** E-Way Bill field: enabled only when the final invoice value is above ₹50,000. */
-export const ewayEnabled = (grandTotalPaise: number) => grandTotalPaise > EWAY_THRESHOLD_PAISE;
+/**
+ * E-Way Bill: needed when the invoice value is ₹50,000 or more (owner 2026-12-08: couriers refuse such shipments
+ * without one, B2C and B2B alike). Booking is blocked without a valid 12-digit number.
+ */
+export const ewayEnabled = (grandTotalPaise: number) => grandTotalPaise >= EWAY_THRESHOLD_PAISE;
+export const ewayRequired = ewayEnabled;
+export const validEway = (v: string | null | undefined) => /^\d{12}$/.test(v ?? "");
 
 /** Rupees text → paise (accepts "1,234.50"); NaN-safe. */
 export function toPaise(v: string | number | undefined | null) {

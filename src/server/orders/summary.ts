@@ -98,6 +98,10 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
       courier: shipment ? { name: shipment.carrierName, service: shipment.serviceName, awb: shipment.awb, lr: shipment.lrNumber, status: shipment.status } : null,
       orderValue: order.declaredValuePaise, paymentType: order.paymentType, codAmount: order.codAmountPaise, mode: order.mode,
       packageType: meta.packageType ?? (order.mode === "B2B" ? "B2B (multi-box)" : boxes > 1 ? "Multi-box" : "Single box"),
+      docs: {
+        eway: (order.meta as { docs?: { eway?: { name: string } } } | null)?.docs?.eway ? `/api/portal/orders/${order.id}/documents/?kind=eway` : null,
+        invoice: (order.meta as { docs?: { invoice?: { name: string } } } | null)?.docs?.invoice ? `/api/portal/orders/${order.id}/documents/?kind=invoice` : null,
+      },
       ewayBill: order.ewayBill, invoiceNumber: order.invoiceNumber, referenceId: meta.referenceId ?? order.externalOrderId ?? null,
     },
     warehouse: pickup ? { label: pickup.label ?? "Pickup", address: addr(pickup) } : null,

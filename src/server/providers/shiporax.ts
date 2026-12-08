@@ -204,6 +204,7 @@ export const shiporaAdapter: ShippingAdapter = {
       payment_mode: "prepaid", cod_amount: 0, product_name: product, product_sku: req.vishwashipOrderId,
       quantity: req.products.reduce((t, x) => t + x.qty, 0) || 1, product_value: req.declaredValue / 100, total_amount: req.declaredValue / 100,
       warehouse_id: req.pickup.providerWarehouseRef, pickup_pincode: req.pickup.pincode, channel_order_id: req.orderNumber,
+      ...(req.invoiceNumber ? { invoice_number: req.invoiceNumber } : {}), ...(req.ewayBill ? { ewaybill_no: req.ewayBill } : {}),
     };
     if (!orderId) {
       const imp = await call(ctx, "/api/orders/webhook/import", { method: "POST", timeoutMs: 25_000, body: JSON.stringify(fields) });

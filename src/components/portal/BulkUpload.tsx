@@ -34,7 +34,7 @@ export function BulkUpload({ warehouses }: { warehouses: Array<{ id: string; lab
           <div className="field"><label htmlFor="bf">File (CSV or XLSX, up to 1,000 rows)</label><input id="bf" ref={fileRef} type="file" accept=".csv,.xlsx" className="input" onChange={() => { setPreview(null); setResult(null); }} /></div>
           <button className="btn btn-orange" onClick={() => send("preview")} disabled={busy}><Upload size={16} /> {busy && !preview ? "Checking…" : "Upload & preview"}</button>
         </div>
-        <p className="tiny muted mt8">One row per order. Rows are checked exactly like manual orders: PIN code, mobile, COD amount, package dimensions, e-way bill for B2B ≥ ₹50,000, and duplicate order IDs (in the file and in your account). Nothing is created until you confirm.</p>
+        <p className="tiny muted mt8">One row per order. Rows are checked exactly like manual orders: PIN code, mobile, COD amount, package dimensions, e-way bill for invoice value ₹50,000 or more, and duplicate order IDs (in the file and in your account). Nothing is created until you confirm.</p>
         {err && <p className="err small" role="alert">{err}</p>}
       </section>
 
