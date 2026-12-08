@@ -121,6 +121,10 @@ export const auditLog = pgTable("audit_log", {
   targetType: text("target_type"),
   targetId: text("target_id"),
   details: jsonb("details"),
+  /** Internal portal (migration 0083): state before / after the change, and the reason given for an override. */
+  before: jsonb("before"),
+  after: jsonb("after"),
+  reason: text("reason"),
   createdAt: created(),
 }, (t) => [index("audit_org_created").on(t.orgId, t.createdAt)]);
 
@@ -2490,3 +2494,6 @@ export const staffPresence = pgTable("staff_presence", {
   activeMinutes: integer("active_minutes").notNull().default(0),
   lastPath: text("last_path"),
 }, (t) => [primaryKey({ name: "staff_presence_pk", columns: [t.userId, t.day] })]);
+
+// ---------- Internal Management Portal (migrations 0083+) ----------
+export * from "./schema-team";

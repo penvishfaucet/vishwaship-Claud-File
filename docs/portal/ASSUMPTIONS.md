@@ -1,0 +1,94 @@
+# Assumptions and questions
+
+Reversible choices I made so work can continue. Tell me if any is wrong and I will change it. Questions that need your decision are at the end.
+
+## Assumptions (Phase 0)
+
+| # | Assumption | Why | Easy to change? |
+| --- | --- | --- | --- |
+| A1 | The internal portal lives at `/team`, separate from `/admin` (operations console), `/portal` (clients) and `/franchise` | The prompt asks for its own navigation, dashboard and permission boundary | Yes, a folder rename |
+| A2 | Employees sign in with the existing staff login. New employees get no legacy staff role, so they cannot open `/admin` unless the Super Admin also gives them one | Reuses auth, and avoids changing the `staff_role` database enum | Yes |
+| A3 | Candidates are a new kind of user (`candidate`) with their own area `/candidate` and sign in with a one-time code by email or WhatsApp, no password | Simple on a phone; reuses the existing one-time-code table | Yes |
+| A4 | On joining, the candidate's verified email and mobile become the employee's staff login. The candidate account stays as a read-only record and is linked to the employee, so there is one employee and no duplicate staff user | The prompt says "links the candidate account (no duplicate user)" | Yes |
+| A5 | Permissions move to database tables for the portal only. The six existing `/admin` roles and their hard-coded matrix are left exactly as they are. The existing `owner` role is treated as Super Admin | "Extend, never break" | Yes |
+| A6 | Portal messages default to **mock** delivery everywhere, including production, until a Super Admin switches `team_delivery_mode` to live | The repository can hold live Resend and WhatsApp keys; the prompt forbids real sends | Yes, one setting |
+| A7 | The whole portal is behind an `internal_portal` switch that is off by default | The live site deploys on every push to `main` | Yes |
+| A8 | New tables go in `src/server/db/schema-team.ts`, re-exported from the existing schema file. Migrations stay hand-written and idempotent, numbered from 0083, each with a documented down script that is never run automatically | Matches the convention used since migration 0045 | Yes |
+| A9 | No new tooling: no ESLint, no Playwright. Phase gates are type-check and the Vitest suite. "End-to-end" tests are Vitest flows through the service layer and route handlers; browser checks are done by hand and reported | The repository has neither tool, and the ground rules say not to add frameworks | Yes, if you want either added |
+| A10 | Portal screens are in plain English, with every string in `src/lib/team/strings.ts` so Hindi can be added later. Existing Hinglish labels in the Sales screens are not changed | There is no i18n library in the repository | Yes |
+| A11 | The e-signature provider is undecided. Phase 1 ships a provider interface and a clearly labelled mock | No e-sign integration exists | Yes |
+| A12 | Payroll and payouts are prepared, approved and recorded in the system, and paid outside it. The system never moves money | "Nothing is paid or released without recorded approval"; no payout integration exists | Needs a decision before any change |
+| A13 | Employee attendance uses explicit check-in and check-out. The existing Team Live presence data is shown beside it as supporting information only | Presence measures screen activity, not attendance | Yes |
+| A14 | For Sales, the new calls and follow-ups screen reads and writes the existing CRM call log, so there is one call history | Avoids duplicating a working feature | Yes |
+| A15 | Dates are shown as DD MMM YYYY in Asia/Kolkata and money in INR, stored as paise | Matches the prompt and the existing schema | — |
+| A16 | Phase 0 documents sit on the current branch, `fix/wa-delivery-failure-reason`, as you chose. They are new files only and are not committed | Your choice in this session; Git also could not run (see below) | Yes |
+
+## Things I could not do
+
+- **Git does not run on this machine in this session.** Every command fails with `BUG (fork bomb)` because the Git for Windows install is missing its core program. I could not check for uncommitted changes, commit, or create a branch. Phase 1 needs Git working, because the ground rules require a feature branch per phase. Reinstalling Git for Windows should fix it.
+- I did not open `.env.local` or `.env.production`, because they hold secrets. Configuration facts come from `.env.example` and the docs.
+- I did not start the app or touch any database in this phase.
+
+## Baseline of existing checks (before any portal code)
+
+Run on 08 Dec 2026 on the untouched checkout (branch `fix/wa-delivery-failure-reason`), before any portal code.
+
+| Check | Result |
+| --- | --- |
+| Type-check (`tsc --noEmit`) | Passed, no errors |
+| Tests (`vitest run`) | **Failed.** 144 test files: 130 passed, 14 failed. 996 tests: 947 passed, 22 failed, 27 skipped. The run took 15.5 minutes |
+| Lint | Not run. The repository has no linter |
+
+Files with failures: `weight/weight`, `weight/shipmozo-panel`, `weight/inbound`, `carriers/carriers`, `gst/gst` (5), `store/dispatch` (2), `store/pnl` (4), `orders/orders-view`, `orders/create-form` (2), `orders/admin-view`, `ndr/ndr`, `crm/leads` (2). Two more files, `plans` (19 tests) and `mobile/mobile` (8 tests), had every test skipped, which is how Vitest reports a failed setup step.
+
+15 of the 22 failures are "Test timed out in 5000ms". The other 7 are failed assertions in `gst`, `store/dispatch`, `store/pnl` and `crm/leads`; these may follow from an earlier timed-out step in the same file, or may be real. I have not confirmed either. The likely cause of the timeouts is this PC being slow while many in-memory databases apply the 82 migrations at once. Re-running the 14 files one at a time would settle it; I have not done that.
+
+Consequence for later phases: "the existing test suite passes" is not true today. Each phase report will compare against this list, so new failures can be told from old ones.
+
+## Decisions by the owner (08 Dec 2026)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| Q1 | MFA | Option (a): everyday sign-in is unchanged. A second step is required only before sensitive actions: viewing salary, KYC or bank details, changing permissions, approving offers, releasing payroll |
+| Q2 | Reaching production | Portal code stays on its own branch and is not merged to `main` without the owner's approval. Phase 1 is built on a new branch, `portal/phase-1` |
+| Q3 | Approval limits | Every offer and every payroll release needs the owner's approval. An offer above the salary band also needs a written reason. No lower limit for managers was given, so none is set |
+| Q4 | Employee documents and retention | Mandatory documents: PAN, Aadhaar (only the last four digits visible), bank proof, photo, address proof, highest education certificate, relieving letter where applicable. Data of rejected or withdrawn candidates is kept for 180 days. Both remain editable settings |
+| Q5 | Existing staff | Option (a): create employee records and department memberships for current staff automatically. Mapping: `sales` → Sales, `finance` → Finance, `owner` → Super Admin. Staff with `operations`, `support` or `readonly` get an employee record with no department; the owner assigns one later |
+
+## Questions for you (Phase 0)
+
+These are hard to undo, or involve money, legal wording or company policy.
+
+1. **MFA.** On 24 Nov 2026 you switched off the authenticator-app step for all staff. This prompt asks for MFA for privileged roles. Which do you want?
+   - (a) Recommended: no change to everyday sign-in, but a second step (authenticator app or one-time code) before sensitive actions only: viewing salary, KYC or bank details, changing permissions, approving offers, releasing payroll.
+   - (b) Authenticator app required at sign-in for Super Admin, HR Manager and Finance Manager.
+   - (c) Keep MFA off.
+
+2. **Reaching production.** Pushing to `main` redeploys the live site and runs database migrations automatically. I propose that portal phases stay on their own branches, behind the off-by-default `internal_portal` switch, and that nothing is merged to `main` until you say so for each phase. Is that right? And for Phase 1, should I create a new branch `portal/phase-1` (as the ground rules say), or keep working on the branch that is checked out?
+
+3. **Approval and money limits.** My defaults: every offer needs your approval as Super Admin, whatever the salary; an offer above the vacancy's salary band is flagged "out of band" and also needs a written reason; every payroll release needs your approval (threshold ₹0). Do you want any amount below which an HR Manager or Finance Manager can approve alone?
+
+4. **Employee documents and retention.** Which pre-joining documents are mandatory? My default list: PAN, Aadhaar (stored with only the last four digits visible), bank proof (cancelled cheque or passbook page), photo, address proof, highest education certificate, last employer's relieving letter where applicable. How long should the documents and data of rejected or withdrawn candidates be kept before deletion? My default is 180 days. This is a legal and policy matter, so I will not guess the final wording.
+
+5. **Existing staff.** You already have staff users with the six `/admin` roles, including the sales team. Should Phase 1 create employee records and department memberships for them automatically (for example, every `sales` user becomes Sales department staff), or should existing staff stay as they are until you add each one yourself? Automatic mapping changes what people can see, so I will not do it without your approval.
+
+## Assumptions (Phase 1)
+
+Each of these is reversible. Tell me if any should be different.
+
+| # | Assumption | Why | How to change it |
+| --- | --- | --- | --- |
+| P1-1 | The salary band of an opening is visible to anyone who may edit hiring requests (department managers, HR). The salary inside an offer is a protected field | A manager who raises a request has to state the band | Move the band behind the salary grant |
+| P1-2 | The second step before sensitive actions is a one-time code by email, valid for 15 minutes in that session. The authenticator-app path exists in code but nobody has it set up | You switched the authenticator app off on 24 Nov 2026 | Staff can enrol an authenticator app later; the code already prefers it |
+| P1-3 | When the second step is asked for, the person confirms and then repeats the action they were doing | Simpler and safer than replaying a form | Replay the action automatically |
+| P1-4 | HR Staff work only on applications assigned to them and cannot reject a candidate. HR Manager and the department's manager can | "A named human must approve rejections" | Edit the matrix in Admin → Permissions |
+| P1-5 | Finance Manager and Finance Staff cannot raise hiring requests unless they are also a department's manager | Hiring requests belong to the department manager | Give the Finance Manager role `requisition.edit` |
+| P1-6 | Nobody can approve their own request, including the Super Admin. A second Super Admin (or a delegate) must approve it | Section "Humans decide" | Not recommended to change |
+| P1-7 | Data of rejected or withdrawn candidates is marked with a "delete after" date (180 days). Deletion itself is done by hand for now; no automatic deletion job runs | Automatic deletion is hard to undo | Add the job in a later phase after you confirm the wording of the notice |
+| P1-8 | A default interview scorecard (role skills, communication, ownership, team fit; 1 to 5) is created the first time an interview is scheduled | No scorecard was specified | Edit in Templates |
+| P1-9 | Only 7 of the 16 automation rules are switched on (the hiring ones). The 9 for later phases exist but are off and do nothing | Their screens do not exist yet | Switch on in the phase that builds them |
+| P1-10 | Offer letters are signed through a mock e-sign provider. The signature record is marked "simulated" and the letter says so | No e-sign provider is contracted | See the production list in the Phase 1 report |
+| P1-11 | Portal WhatsApp messages are simulated even in live mode, because the templates are not approved with Meta | Sending unapproved templates fails | Register the templates, then connect the provider |
+| P1-12 | The first Super Admin is the existing `owner` staff user (Q5 mapping). In the local demo it is inserted directly | Someone must hold the first role | Admin → People |
+| P1-13 | A new employee gets the "Department Staff" role in the opening's department and nothing else | Least access | Admin → People |
+| P1-14 | A candidate's email and mobile number are shown only to people who may edit applications (HR and Super Admin). Interviewers and department managers see "Kept with HR" | They do not write to candidates; least access | Show contact to department managers too |
