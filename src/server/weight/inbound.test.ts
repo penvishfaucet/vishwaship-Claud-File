@@ -12,8 +12,15 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 vi.mock("@/server/integrations/services", () => ({ activeService: async () => ({ apiKey: "re_test_key_123", inboundSecret: SECRET }) }));
 let mail: Record<string, unknown> = {};
+const sent: Array<Record<string, unknown>> = [];
+let sendFails = false;
 vi.mock("@/server/security/safe-fetch", () => ({
-  safeFetch: async (url: string) => {
+  safeFetch: async (url: string, init?: { body?: string }) => {
+    if (url === "https://api.resend.com/emails") {
+      if (sendFails) return new Response(JSON.stringify({ message: "down" }), { status: 500 });
+      sent.push(JSON.parse(init?.body ?? "{}"));
+      return new Response(JSON.stringify({ id: "re_out_1" }), { status: 200 });
+    }
     if (!url.startsWith("https://api.resend.com/emails/receiving/")) throw new Error(`unexpected ${url}`);
     return new Response(JSON.stringify(mail), { status: 200, headers: { "content-type": "application/json" } });
   },
@@ -86,8 +93,24 @@ describe("courier mail → discrepancy", () => {
     expect((await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).length).toBe(1);
   });
 
-  it("mail to other addresses (support@) is not read or logged", async () => {
-    expect((await im.handleReceivedWebhook(JSON.stringify({ type: "email.received", data: { email_id: "em_3", to: ["support@vishwaship.com"], from: "a@b.com" } }))).message).toBe("Not for the courier inbox");
+  it("mail to unknown addresses is not read or logged", async () => {
+    expect((await im.handleReceivedWebhook(JSON.stringify({ type: "email.received", data: { email_id: "em_3", to: ["random@vishwaship.com"], from: "a@b.com" } }))).message).toBe("Not for the courier inbox");
+    expect(await im.recentCourierMails()).toHaveLength(1);
+  });
+
+  it("mail to support@ is sent on to the owner's inbox once, with Reply-To the writer; a failed send is retried", async () => {
+    mail = { from: "Shopify App Review <app-review@shopify.example>", subject: "Your app submission", text: "Please fix <one> thing", html: null };
+    const body = JSON.stringify({ type: "email.received", data: { email_id: "em_s1", to: ["support@vishwaship.com"], from: "app-review@shopify.example", subject: "Your app submission" } });
+    sendFails = true;
+    expect((await im.handleReceivedWebhook(body)).ok).toBe(false);
+    sendFails = false;
+    expect((await im.handleReceivedWebhook(body)).message).toBe("Forwarded");
+    expect((await im.handleReceivedWebhook(body)).message).toBe("Duplicate");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: [im.supportForwardTo()], reply_to: "app-review@shopify.example", subject: "[support@vishwaship.com] Your app submission" });
+    expect(String(sent[0].html)).toContain("Please fix &lt;one&gt; thing");
+    // a mail from the owner's own inbox to support@ is not bounced back to them
+    expect((await im.handleReceivedWebhook(JSON.stringify({ type: "email.received", data: { email_id: "em_s2", to: ["support@vishwaship.com"], from: im.supportForwardTo() } }))).message).toBe("Not for the courier inbox");
     expect(await im.recentCourierMails()).toHaveLength(1);
   });
 
