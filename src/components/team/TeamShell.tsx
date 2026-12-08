@@ -1,0 +1,49 @@
+import Link from "next/link";
+import { roleLabel } from "@/lib/team/permissions";
+import { T } from "@/lib/team/strings";
+import { can, type TeamContext } from "@/server/team/authz";
+import { previewAction } from "@/server/team/actions";
+import { staffLogout } from "@/server/auth/actions";
+import { NavLinks, type NavGroup } from "./NavLinks";
+
+/** Role-aware navigation: a person only sees pages they can open. The server still checks every page. */
+export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: TeamContext; mock: boolean; pendingApprovals: number; children: React.ReactNode }) {
+  const n = T.nav;
+  const hiring = [
+    can(ctx, "hiring", "view") && { href: "/team/", label: n.overview },
+    can(ctx, "requisition", "view") && { href: "/team/openings/", label: n.openings },
+    can(ctx, "application", "view") && { href: "/team/candidates/", label: n.candidates },
+    can(ctx, "interview", "view") && { href: "/team/interviews/", label: n.interviews },
+    can(ctx, "offer", "view") && { href: "/team/offers/", label: n.offers },
+    can(ctx, "kyc", "view") && { href: "/team/onboarding/", label: n.onboarding },
+    can(ctx, "template", "view") && { href: "/team/templates/", label: n.templates },
+    can(ctx, "report", "view") && { href: "/team/reports/", label: n.reports },
+    can(ctx, "approval", "view") && { href: "/team/approvals/", label: n.approvals, count: pendingApprovals },
+  ].filter(Boolean) as NavGroup["items"];
+  const admin = [
+    can(ctx, "permission", "view") && { href: "/team/admin/people/", label: n.people },
+    can(ctx, "permission", "view") && { href: "/team/admin/permissions/", label: n.permissions },
+    can(ctx, "department", "view") && { href: "/team/admin/departments/", label: n.departments },
+    can(ctx, "automation", "view") && { href: "/team/admin/automation/", label: n.automation },
+    can(ctx, "audit", "view") && { href: "/team/admin/audit/", label: n.audit },
+    can(ctx, "permission", "edit") && { href: "/team/admin/settings/", label: n.settings },
+  ].filter(Boolean) as NavGroup["items"];
+  const groups: NavGroup[] = [...(hiring.length ? [{ title: n.hiring, items: hiring }] : []), ...(admin.length ? [{ title: n.admin, items: admin }] : [])];
+  return (
+    <div className="tm">
+      <a className="tm-skip" href="#tm-main">Skip to content</a>
+      <header className="tm-top">
+        <Link className="tm-brand" href="/team/">{T.portalName}</Link>
+        <div className="tm-who"><div>{ctx.name}</div><div style={{ opacity: 0.8 }}>{ctx.roles.map((r) => roleLabel(r.key)).join(", ")}</div></div>
+        {ctx.legacyRole ? <Link href="/admin/" className="tm-small">{n.adminConsole}</Link> : null}
+        <form action={staffLogout}><button type="submit">{n.signOut}</button></form>
+      </header>
+      {ctx.preview ? <div className="tm-banner preview" role="status">You are previewing the portal as <b>{roleLabel(ctx.preview.role)}</b>. This view is read-only.<form action={previewAction}><input type="hidden" name="role" value="" /><button className="tm-btn sm alt" type="submit">Leave preview</button></form></div> : null}
+      {mock ? <div className="tm-banner sim" role="status">{T.simulatedBanner}</div> : null}
+      <div className="tm-wrap">
+        {groups.length ? <nav className="tm-nav" aria-label="Team portal"><NavLinks groups={groups} menuLabel={n.menu} /></nav> : <div />}
+        <main className="tm-main" id="tm-main">{children}</main>
+      </div>
+    </div>
+  );
+}
