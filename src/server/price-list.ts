@@ -61,6 +61,14 @@ export async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ 
   return { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
 }
 
+/** The account's saved Rate Chart without rebuilding it (customised rate page), or null; stale = older than 12 h. */
+export async function cachedPriceList(orgId: string, mode: ChartMode): Promise<{ list: PriceList; stale: boolean } | null> {
+  const cache = (await orgSetting<Cache>(orgId, "price_list_cache")) ?? {};
+  const list = cache[mode];
+  if (!list || list.v !== LIST_VERSION || !Array.isArray(list.rows)) return null;
+  return { list, stale: Date.now() - new Date(list.generatedAt).getTime() > 12 * 3600_000 };
+}
+
 /** previewPlan: the same chart at another plan's prices (Bronze / Silver / Gold), for comparing plans. */
 export async function priceList(orgId: string, refresh = false, mode: ChartMode = "B2C", previewPlan?: PlanKey): Promise<PriceList | { error: string }> {
   const cache = (await orgSetting<Cache & { generatedAt?: string }>(orgId, "price_list_cache")) ?? {};

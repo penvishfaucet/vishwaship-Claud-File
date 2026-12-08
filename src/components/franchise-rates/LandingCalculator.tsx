@@ -27,7 +27,7 @@ const STORE = "vs-check-rates";
  * Check Shipping Rates: pickup PIN, delivery PIN, weight and payment (Prepaid / COD / FOD) → every courier partner's
  * price, the courier's own COD / FOD charges included. ≤15 kg B2C, above B2B; FOD only above 15 kg.
  */
-export function LandingCalculator({ link, logos, signUpHref }: { link?: string; logos: Record<string, string>; signUpHref: string }) {
+export function LandingCalculator({ link, custom, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; logos: Record<string, string>; signUpHref: string }) {
   const [origin, setOrigin] = useState("");
   const [dest, setDest] = useState("");
   const [weight, setWeight] = useState("");
@@ -71,7 +71,7 @@ export function LandingCalculator({ link, logos, signUpHref }: { link?: string; 
     try { sessionStorage.setItem(STORE, JSON.stringify({ origin, dest, weight, pay, cod })); } catch { /* ignore */ }
     const a: Asked = { kg, pay, cod: pay === "cod" ? codRs : 0 };
     try {
-      const r = await fetch(`/api/franchise-rate-list/check/${link ? `?link=${encodeURIComponent(link)}` : ""}`, {
+      const r = await fetch(`/api/franchise-rate-list/check/${custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ origin, dest, weightKg: kg, pay, ...(pay === "cod" ? { codAmount: codRs } : {}) }),
       });

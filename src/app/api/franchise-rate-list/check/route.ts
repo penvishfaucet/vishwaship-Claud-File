@@ -3,6 +3,7 @@ import { z } from "zod";
 import { apiError } from "@/server/http";
 import { MSG, pinView, publicRates } from "@/server/quotes/public-rates";
 import { getRateLink } from "@/server/franchise-rates/links";
+import { getCustomerRateLink } from "@/server/customer-rate-links";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
 import { FOD_RULE_TEXT, fodAllowed } from "@/lib/payment";
 import { DEFAULT_INVOICE_RUPEES, defaultBox, modeForKg } from "@/lib/landing-rates";
@@ -39,11 +40,14 @@ export async function POST(req: Request) {
   const cod = pay === "cod" ? p.data.codAmount ?? 0 : 0;
   const mode = modeForKg(weightKg);
   try {
-    const link = await getRateLink(new URL(req.url).searchParams.get("link"));
-    const r = await publicRates(
-      { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages: [defaultBox(weightKg)] },
-      { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null },
-    );
+    const qs = new URL(req.url).searchParams;
+    // a customised rate list link (owner 2026-12-08): that customer account's own prices — the same as its booking
+    const custom = await getCustomerRateLink(qs.get("custom"));
+    const link = custom ? null : await getRateLink(qs.get("link"));
+    const input = { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages: [defaultBox(weightKg)] };
+    const r = custom
+      ? await publicRates(input, { orgId: custom.orgId, modes: [mode] })
+      : await publicRates(input, { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     const offers = r.offers.map((o) => ({
