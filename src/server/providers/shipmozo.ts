@@ -87,11 +87,11 @@ export function mapShipmozoStatus(raw: string): NormalizedStatus {
   if (/undeliver|not delivered|delivery fail|failed delivery|\bndr\b|attempt(ed)? fail|refused|consignee not available/.test(s)) return "ndr";
   if (/out for delivery|\bofd\b/.test(s)) return "out_for_delivery";
   if (/delivered/.test(s)) return "delivered";
-  if (/not picked|pickup (pending|scheduled|generated|requested|queued|cancel)|pending pickup|awaiting pickup|ready to (ship|pickup)|pickup exception/.test(s)) return "pickup_pending";
+  if (/not picked|pickup (pending|scheduled|generated|requested|queued|cancel)|pickup (has been )?registered|pending pickup|awaiting pickup|ready to (ship|pickup)|pickup exception/.test(s)) return "pickup_pending";
   // courier scan codes too, e.g. Movin "PICKEDUP_FROM_MERCHANT", "INSCANNED_DESTINATION_BRANCH", "OUTSCANNED_ORIGIN_BRANCH"
   if (/picked ?up|pickup (done|complete|successful)|shipment picked/.test(s)) return "picked_up";
   if (/reached (at )?destination|at destination|destination (hub|branch|cent(er|re))|arrived at delivery|reached delivery/.test(s)) return "at_delivery_center";
-  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|hub|arrived|(in|out) ?scanned|interim|origin branch/.test(s)) return "in_transit";
+  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|hub|arrived|(in|out) ?scanned|interim|origin branch|received at/.test(s)) return "in_transit";
   if (/manifest|booked|awb (assigned|generated)|new|order (placed|created)|courier assigned|label generated/.test(s)) return "booked";
   return "booked";
 }
