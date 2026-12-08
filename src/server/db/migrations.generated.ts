@@ -1298,5 +1298,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798480000000,
   "hash": "e061722889d7fa22bf284afb2a4ed1f343cc0faabd1714bc2221f6073574609a"
+ },
+ {
+  "tag": "0081_shipmozo_scan_times",
+  "sql": [
+   "-- Shipmozo track-order times are UTC, but were stored as IST (5 h 30 min early), so scans looked older than our own\n-- \"pickup scheduled\" line and the shipment status stopped moving. Shift the stored Shipmozo scans to the real time,\n-- give the courier scan codes their real status (PICKEDUP_* = picked up, IN/OUTSCANNED_* = in transit / at the\n-- destination branch), and keep the dedupe key in the form the app writes (shipment:status:raw:ISO time).\n-- Keys go through a unique temporary value first so no step can trip the unique index and stop the release.\nUPDATE \"shipment_events\" e SET\n  \"occurred_at\" = n.at,\n  \"status\" = n.st,\n  \"dedupe_key\" = 'smz-fix:' || e.\"id\"\nFROM (\n  SELECT x.\"id\", x.\"occurred_at\" + interval '5 hours 30 minutes' AS at,\n    CASE\n      WHEN x.\"status\" <> 'booked' THEN x.\"status\"\n      WHEN x.\"raw_status\" ~* 'picked[ _-]?up' THEN 'picked_up'\n      WHEN x.\"raw_status\" ~* 'destination[ _-]?(hub|branch|cent(er|re))' THEN 'at_delivery_center'\n      WHEN x.\"raw_status\" ~* '(in|out)[ _-]?scanned|interim|origin[ _-]?branch' THEN 'in_transit'\n      ELSE x.\"status\"\n    END AS st\n  FROM \"shipment_events\" x JOIN \"shipments\" s ON s.\"id\" = x.\"shipment_id\"\n  WHERE s.\"provider\" = 'shipmozo' AND x.\"source\" = 'poll'\n) n\nWHERE e.\"id\" = n.\"id\";\n",
+   "\nUPDATE \"shipment_events\" e SET\n  \"dedupe_key\" = e.\"shipment_id\" || ':' || e.\"status\" || ':' || coalesce(e.\"raw_status\", 'undefined') || ':' || to_char(e.\"occurred_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\nWHERE e.\"dedupe_key\" LIKE 'smz-fix:%'\n  AND NOT EXISTS (\n    SELECT 1 FROM \"shipment_events\" o\n    WHERE o.\"dedupe_key\" = e.\"shipment_id\" || ':' || e.\"status\" || ':' || coalesce(e.\"raw_status\", 'undefined') || ':' || to_char(e.\"occurred_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n  );\n",
+   "\nUPDATE \"shipments\" s SET\n  \"last_event_at\" = (SELECT max(e.\"occurred_at\") FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\"),\n  \"delivered_at\" = CASE WHEN s.\"delivered_at\" IS NULL THEN NULL ELSE s.\"delivered_at\" + interval '5 hours 30 minutes' END,\n  \"last_sync_at\" = NULL\nWHERE s.\"provider\" = 'shipmozo' AND EXISTS (SELECT 1 FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\" AND e.\"source\" = 'poll');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798490000000,
+  "hash": "82a2367efc9e46818be77ba51f2592a2b17d61a13899b6ee7e6ccd35cf12ecb2"
  }
 ];

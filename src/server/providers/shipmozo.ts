@@ -88,9 +88,10 @@ export function mapShipmozoStatus(raw: string): NormalizedStatus {
   if (/out for delivery|\bofd\b/.test(s)) return "out_for_delivery";
   if (/delivered/.test(s)) return "delivered";
   if (/not picked|pickup (pending|scheduled|generated|requested|queued|cancel)|pending pickup|awaiting pickup|ready to (ship|pickup)|pickup exception/.test(s)) return "pickup_pending";
-  if (/picked up|pickup (done|complete|successful)|shipment picked/.test(s)) return "picked_up";
-  if (/reached (at )?destination|at destination|destination hub|arrived at delivery|reached delivery/.test(s)) return "at_delivery_center";
-  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|hub|arrived/.test(s)) return "in_transit";
+  // courier scan codes too, e.g. Movin "PICKEDUP_FROM_MERCHANT", "INSCANNED_DESTINATION_BRANCH", "OUTSCANNED_ORIGIN_BRANCH"
+  if (/picked ?up|pickup (done|complete|successful)|shipment picked/.test(s)) return "picked_up";
+  if (/reached (at )?destination|at destination|destination (hub|branch|cent(er|re))|arrived at delivery|reached delivery/.test(s)) return "at_delivery_center";
+  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|hub|arrived|(in|out) ?scanned|interim|origin branch/.test(s)) return "in_transit";
   if (/manifest|booked|awb (assigned|generated)|new|order (placed|created)|courier assigned|label generated/.test(s)) return "booked";
   return "booked";
 }
@@ -181,7 +182,9 @@ export function parseTrack(env: Envelope, awb: string) {
   const at = (x: Record<string, unknown>) => {
     const t = firstString(x, ["date_time", "status_time", "scan_time", "datetime", "time", "date", "updated_at", "created_at"]);
     if (!t) return null;
-    const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(t) ? t : `${t.replace(" ", "T")}+05:30`; // Shipmozo times are IST
+    // Shipmozo track-order times carry no zone but are UTC: "Manifest uploaded" came back 5 h 30 min before the
+    // booking itself (2026-12-08), so reading them as IST put every scan behind our own pickup line and froze the status.
+    const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(t) ? t : `${t.replace(" ", "T")}Z`;
     const ms = new Date(iso).getTime();
     return Number.isNaN(ms) ? null : new Date(ms).toISOString();
   };
