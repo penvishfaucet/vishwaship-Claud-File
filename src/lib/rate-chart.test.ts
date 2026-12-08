@@ -19,6 +19,7 @@ describe("zones", () => {
     for (const origin of ["110034", "249408", "400001", "302001", "781001", "160017"]) {
       for (const z of ["A", "B", "C", "D", "E"] as const) {
         const pins = zoneSamplePins(origin, z, z === "C" ? "400001" : z === "D" ? "302001" : z === "E" ? "781001" : undefined);
+        if (z === "C" && !["110", "400"].includes(origin.slice(0, 3))) { expect(pins, `${origin} zone C`).toEqual([]); continue; } // non-metro pickup: no zone C
         expect(pins.length, `${origin} zone ${z}`).toBeGreaterThan(0);
         if (z !== "A" && z !== "B") for (const p of pins) expect(p.slice(0, 3)).not.toBe(origin.slice(0, 3));
       }
@@ -124,5 +125,12 @@ describe("zone matrix (owner 2026-12-08)", () => {
     expect(m.find((x) => x.city === "Guwahati")?.zone).toBe("E");
     expect(m.find((x) => x.city === "New Delhi")?.zone).toBe("A");
     expect(zoneMatrix("12")).toEqual([]);
+  });
+});
+
+describe("zone C only from a metro pickup (owner 2026-12-08)", () => {
+  it("has no metro-to-metro sample from Haridwar, but has one from Delhi", () => {
+    expect(zoneSamplePins("249402", "C")).toEqual([]);
+    expect(zoneSamplePins("110034", "C").length).toBeGreaterThan(0);
   });
 });

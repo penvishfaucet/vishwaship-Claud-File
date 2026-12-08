@@ -7,7 +7,7 @@ import { getQuotes, getSetting, loadMarkupRows } from "@/server/quotes/service";
 import { ALL_ELIGIBLE_COMPONENT_RULES, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, type ProviderQuote, pickMarkup, priceQuote, withBaseUplift } from "@/server/pricing/engine";
 import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-list";
 import { saveClientMargins } from "@/server/pricing/rules";
-import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, zoneSamplePins } from "@/lib/rate-chart";
+import { DEFAULT_ZONE_MIX, type Zone, flatRate, isMetroPin, rtoOf, zoneSamplePins } from "@/lib/rate-chart";
 import { carrierKey } from "@/lib/carrier-key";
 import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, suggestCoverBps } from "@/lib/rate-studio";
 
@@ -18,7 +18,7 @@ import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargi
  * activated on the client (they are saved as the client's own margins, the same lookup).
  */
 
-const SNAP_VERSION = 3; // 3: zone B label "within state / region"; 2: backup sample PINs per zone (every courier shows every zone it serves)
+const SNAP_VERSION = 4; // 4: no zone C from a non-metro pickup; 3: zone B label "within state / region"; 2: backup sample PINs per zone (every courier shows every zone it serves)
 const SNAP_TTL_MS = 12 * 3600_000;
 /** Backup-PIN rounds start only within this time, so loading the live rates stays inside the page's 120 s limit. */
 const LOAD_BUDGET_MS = 60_000;
@@ -61,8 +61,10 @@ export async function readSnapshot(mode: ChartMode, origin: string, orgId: strin
  */
 export async function loadSnapshot(mode: ChartMode, origin: string, orgId: string | null): Promise<StudioSnapshot | { error: string }> {
   if (!/^[1-9]\d{5}$/.test(origin)) return { error: "Enter a 6-digit pickup PIN code." };
+  // every zone A-E is a column (owner 2026-12-08), except zone C (metro to metro) from a non-metro pickup: no lane is in it
   const zones = (await getSetting("price_list_zones_v2", DEFAULT_ZONES)).value
-    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin); return { zone: z.zone, label: z.zone === "B" && z.label === "Within state" ? "Within state / region" : z.label, pin: pins[0] ?? "", pins }; }); // every zone A-E stays a column (owner 2026-12-08); no sample PIN = "-"
+    .filter((z) => z.zone !== "C" || isMetroPin(origin))
+    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin); return { zone: z.zone, label: z.zone === "B" && z.label === "Within state" ? "Within state / region" : z.label, pin: pins[0] ?? "", pins }; }); // no sample PIN = "-"
   const slabs = SLABS[mode];
   const gst = (await getSetting<number>("gst_bps", 1800)).value;
   const pkg = (g: number) => mode === "B2C"
@@ -116,7 +118,9 @@ export async function loadSnapshot(mode: ChartMode, origin: string, orgId: strin
     asks.forEach((x, i) => put(x.z.zone, results[i], x.need));
   }
   if (!rows.size) return { error: `No courier quoted from PIN ${origin} right now. Check the PIN, or try again in a few minutes.` };
-  const m = orgId ? await zoneMix(orgId, origin) : { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
+  const m0 = orgId ? await zoneMix(orgId, origin) : { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
+  // no zone C from a non-metro pickup: its share of the mix goes to D (rest of India), where those metros are
+  const m = isMetroPin(origin) ? m0 : { ...m0, mix: { ...m0.mix, C: 0, D: (m0.mix.D ?? 0) + (m0.mix.C ?? 0) } };
   const snap: StudioSnapshot = {
     v: SNAP_VERSION, mode, origin, orgId, fetchedAt: new Date().toISOString(), gstBps: gst, zones, slabs, mix: m.mix, mixFromOrders: m.fromOrders,
     rows: [...rows.values()].sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
