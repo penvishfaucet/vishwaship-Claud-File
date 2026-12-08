@@ -6,7 +6,7 @@ import { formatINR } from "@/lib/money";
 import { rupees } from "@/server/rate-chart-pdf";
 import { cityZones } from "@/server/zone-check";
 import {
-  accountMatch, activateStudioRates, suggestedCover, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
+  accountMatch, accountsOffDefault, activateStudioRates, resetToDefaultRates, suggestedCover, clientRateState, clientRtoRate, defaultMarginTable, loadSnapshot, parseStudioParams, readSnapshot,
   cheapestByCourier, studioChart, studioCustomers, studioQuery, type StudioCell, type StudioChart, type StudioParams,
 } from "@/server/rate-studio";
 import { STUDIO_PDFS, type StudioPdfKind } from "@/server/rate-studio-pdf";
@@ -37,6 +37,14 @@ async function loadRates(fd: FormData) {
   // the courier zone of every big city from this pickup (for the PDF's "Which zone is your city?"), alongside
   const [r] = await Promise.all([loadSnapshot(p.mode, p.origin, p.orgId), cityZones(p.mode, p.origin).catch(() => [])]);
   redirect(`/admin/rate-charts/?${studioQuery(p, "error" in r ? { err: r.error } : { loaded: "1" })}`);
+}
+
+async function resetAccount(fd: FormData) {
+  "use server";
+  const st = await requireStaff("pricing.write");
+  const orgId = String(fd.get("orgId") ?? "");
+  if (orgId) await resetToDefaultRates(orgId, st.userId);
+  redirect(`/admin/rate-charts/?reset=1#accounts`);
 }
 
 async function activate(fd: FormData) {
@@ -92,6 +100,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
   const chart = snap ? await studioChart(p.mode, p.origin, p.orgId, p.adjBps, p.cover) : null;
   const client = p.orgId ? await Promise.all([clientRateState(p.orgId), clientRtoRate(p.orgId), rtoCoverPool(p.orgId)]) : null;
   const matchState = p.orgId ? await accountMatch(p.orgId, p.adjBps) : null;
+  const offDefault = await accountsOffDefault();
   const sug = await suggestedCover(p.orgId);
   const q = (extra: Partial<Record<keyof StudioParams | "view", string>> & Record<string, string> = {}) => `/admin/rate-charts/?${studioQuery(p, { view, ...extra })}`;
   const adjLink = (d: number) => q({ adj: String(Math.round((p.adjBps / 100 + d) * 100) / 100) });
@@ -267,6 +276,27 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
           ) : <p className="small muted">You need pricing write access to activate rates.</p>}
         </section>
       )}
+      <section className="card mb16" style={{ padding: 18 }} id="accounts">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Accounts not on the default rates</h2>
+        <p className="small muted" style={{ marginTop: -4 }}>Every other account books and sees exactly the default chart&apos;s prices (the general PDF, the website and its own Rate Calculator). These have their own prices.</p>
+        {sp.reset && <p className="small t-credit" role="status">Reset done: that account is on the default rates now.</p>}
+        {offDefault.length === 0 ? <p className="small"><b>All accounts are on the default rates.</b></p> : (
+          <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>Account</th><th>How it differs</th><th>Set by</th><th></th></tr></thead>
+            <tbody>{offDefault.map((a) => (
+              <tr key={a.orgId}>
+                <td className="small b">{a.name}</td>
+                <td className="small">{[Object.keys(a.own).length ? `own margins: ${Object.entries(a.own).map(([k, v]) => `${k === "*" ? "all" : k} ${pctTxt(v)}`).join(", ")}` : "", a.flat ? "Flat plan on" : "", a.cover ? "Forward + RTO plan on" : ""].filter(Boolean).join(" · ")}</td>
+                <td className="small">{a.activated ? <>Rate Charts: default {a.activated.adjBps >= 0 ? "+" : "−"} {Math.abs(a.activated.adjBps / 100)} points<div className="tiny muted">{new Date(a.activated.at).toLocaleDateString("en-IN")}</div></> : <span className="err">Older setting (not from Rate Charts)</span>}</td>
+                <td className="small"><div className="row" style={{ gap: 6 }}>
+                  <Link className="btn btn-sm btn-outline" href={`/admin/rate-charts/?org=${a.orgId}`}>Open</Link>
+                  {canWrite && <form action={resetAccount}><input type="hidden" name="orgId" value={a.orgId} /><button className="btn btn-sm btn-orange">Reset to default</button></form>}
+                </div></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </section>
     </>
   );
 }
