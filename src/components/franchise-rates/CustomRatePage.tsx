@@ -9,7 +9,7 @@ import { accountHref } from "@/lib/site-content";
 import { formatINR } from "@/lib/money";
 import { ZONE_LABELS, type Zone } from "@/lib/rate-chart";
 import type { CustomerRateLink } from "@/server/customer-rate-links";
-import { type ModeRates, type RatePlan, customRateView } from "@/server/customer-rate-view";
+import { type ModeRates, type RatePlan, linkPricing, linkRateView } from "@/server/customer-rate-view";
 import { getSiteContent } from "@/server/site/content";
 import { ipFromHeaders, rateLimit } from "@/server/security/rate-limit";
 import { readCityZones, zoneCheck } from "@/server/zone-check";
@@ -68,12 +68,15 @@ function RateTable({ m, pick, title, note, tone, allIndia, withCod }: {
  * prices as its booking and Rate Calculator), the calculator, Zone Search + Zone Matrix, and the features tour.
  */
 export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp: { mode?: string; origin?: string; dest?: string } }) {
-  const [c, view] = await Promise.all([getSiteContent(), customRateView(link.orgId)]);
+  const [c, view] = await Promise.all([getSiteContent(), linkRateView(link)]);
   const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
   const waNumber = c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
   const login = accountHref(c.links.customerLogin, "/login/");
+  const signUp = accountHref(c.links.signUp, "/signup/");
   const b2c = view.b2c;
-  const origin = b2c?.origin ?? "";
+  const origin = b2c?.origin ?? link.origin ?? "";
+  const prospect = !link.orgId; // a link with no account yet (owner 2026-12-08)
+  const startHref = prospect ? signUp : login;
 
   // Zone Search at this account's prices (rate-limited per visitor)
   const zMode = sp.mode === "B2B" ? "B2B" : "B2C";
@@ -82,7 +85,7 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
   let zResult = null;
   if (zOrigin && zDest) {
     const rl = await rateLimit(`czone:${ipFromHeaders(await headers())}`, 10, 60);
-    zResult = rl.ok ? await zoneCheck(zMode, zOrigin, zDest, link.orgId) : { error: "Too many searches. Please wait a minute and try again." };
+    zResult = rl.ok ? await zoneCheck(zMode, zOrigin, zDest, link.orgId ?? null, undefined, prospect ? await linkPricing(link) : undefined) : { error: "Too many searches. Please wait a minute and try again." };
   }
   const cities = /^[1-9]\d{5}$/.test(zOrigin) ? await readCityZones(zMode, zOrigin) : null;
 
@@ -98,10 +101,10 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
             <span className="lp-eyebrow fr-up">Customised rates for this brand</span>
             <h1 className="lp-h1 fr-up" style={{ ["--i" as string]: 1 }}>Customised rates for<br /><span>{link.brand}.</span></h1>
             <p className="lp-lead fr-up" style={{ ["--i" as string]: 2 }}>
-              Your own shipping rates on Vishwaship — the exact prices your account books at. Check any route below, see your zone for every PIN code, and start shipping.
+              {prospect ? "Your own shipping rates on Vishwaship, made for you." : "Your own shipping rates on Vishwaship — the exact prices your account books at."} Check any route below, see your zone for every PIN code, and start shipping.
             </p>
             <div className="cr-plans fr-up" style={{ ["--i" as string]: 3 }}>
-              {plans.map((p) => <span key={p} className={`cr-plan ${view.plan === p ? "on" : ""}`}>{view.plan === p ? "Your plan: " : ""}{PLAN_NAME[p]}</span>)}
+              {plans.map((p) => <span key={p} className={`cr-plan ${view.plan === p ? "on" : ""}`}>{view.plan === p ? (prospect ? "Your rates: " : "Your plan: ") : ""}{PLAN_NAME[p]}</span>)}
             </div>
             <ul className="lp-trust fr-up" style={{ ["--i" as string]: 4 }}>
               {TRUST.map(({ icon: Icon, label }) => <li key={label}><Icon size={15} aria-hidden="true" /> {label}</li>)}
@@ -116,7 +119,7 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
             <ul className="cr-note" style={{ paddingLeft: 18, margin: 0 }}>
               <li><b>{PLAN_NAME[view.plan]}</b> {view.plan === "net" ? "— returns included, no RTO bills." : view.plan === "flat" ? "— one price for every zone in India." : "— a price for every zone, A to E."}</li>
               {origin && <li>Pickup PIN <b>{origin}</b> (your main warehouse).</li>}
-              <li>Prices include GST and match your account at booking.</li>
+              <li>{prospect ? "Prices include GST. Sign up and book at these rates." : "Prices include GST and match your account at booking."}</li>
               <li>Zone search and zone matrix for any PIN code.</li>
             </ul>
             <div className="cr-actions">
@@ -160,7 +163,7 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
             <div className="lp-card cr-calc">
               <div className="lp-card-h"><b>Rate calculator</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
               {c.features.calculator
-                ? <LandingCalculator custom={link.id} logos={logos} signUpHref={login} />
+                ? <LandingCalculator custom={link.id} defaultOrigin={origin} logos={logos} signUpHref={startHref} />
                 : <p role="status" style={{ padding: 12 }}>{c.features.unavailableText}</p>}
             </div>
           </div>
@@ -189,11 +192,11 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
         <div className="vs-cta fr-cta lp-final" data-reveal>
           <div style={{ position: "relative", zIndex: 1 }}>
             <span className="w-eyebrow">Ready to ship, {link.brand}?</span>
-            <h2>Your rates are live on your account.</h2>
-            <p>Log in to book at these prices, or talk to our team on WhatsApp — we reply 24x7.</p>
+            <h2>{prospect ? "Sign up and ship at these rates." : "Your rates are live on your account."}</h2>
+            <p>{prospect ? "Create your free account in minutes, or talk to our team on WhatsApp — we reply 24x7." : "Log in to book at these prices, or talk to our team on WhatsApp — we reply 24x7."}</p>
           </div>
           <div className="lp-signup-btns" style={{ position: "relative", zIndex: 1 }}>
-            <a className="lp-btn pri" href={login}><LogIn size={17} aria-hidden="true" /> Login to book</a>
+            <a className="lp-btn pri" href={startHref}><LogIn size={17} aria-hidden="true" /> {prospect ? "Sign up free" : "Login to book"}</a>
             <a className="lp-btn ghost" href="#calculator">Check rates again</a>
           </div>
         </div>

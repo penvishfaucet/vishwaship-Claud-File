@@ -1,8 +1,9 @@
 import "server-only";
-import { type RtoCoverConfig, netRate } from "@/lib/rate-studio";
+import { type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, validCover } from "@/lib/rate-studio";
 import { type ChartMode, type PriceList, cachedPriceList, priceList } from "@/server/price-list";
-import { clientRateState } from "@/server/rate-studio";
-import { rtoCoverFor } from "@/server/quotes/service";
+import { type StudioChart, cheapestByCourier, clientRateState, defaultMarginTable, loadSnapshot, priceSnapshot, readSnapshot } from "@/server/rate-studio";
+import { type LinkPricing, rtoCoverFor } from "@/server/quotes/service";
+import type { CustomerRateLink } from "@/server/customer-rate-links";
 
 export type RatePlan = "zone" | "flat" | "net";
 export interface CourierRates {
@@ -15,7 +16,8 @@ export interface CourierRates {
   cod: string | null;
 }
 export interface ModeRates { mode: ChartMode; origin: string; zones: Array<{ zone: string; label: string }>; slabs: number[]; rows: CourierRates[]; updatedAt: string }
-export interface CustomRateView { plan: RatePlan; cover: RtoCoverConfig | null; ownPrices: boolean; b2c: ModeRates | null; b2b: ModeRates | null; loading: boolean }
+export interface CustomRateView { plan: RatePlan; cover: RtoCoverConfig | null; ownPrices: boolean; b2c: ModeRates | null; b2b: ModeRates | null; loading: boolean;
+  /** a link with no account: its margin change on the default rates (bps) */ adjBps?: number }
 
 const building = new Set<string>();
 /** Rebuild the account's Rate Chart in the background (one at a time per account and mode). */
@@ -69,4 +71,62 @@ export async function customRateView(orgId: string): Promise<CustomRateView> {
     b2b: b2b ? byCourier(b2b.list, null) : null,
     loading: !b2c,
   };
+}
+
+// ---- Links with no account (owner 2026-12-08): default rates ± points, at the plan the owner chose ----
+
+const snapping = new Set<string>();
+/** Fetch the courier costs for this pickup PIN in the background (the Rate Charts live-rate snapshot, about a minute). */
+export function warmSnapshot(mode: ChartMode, origin: string) {
+  const k = `${mode}:${origin}`;
+  if (snapping.has(k)) return;
+  snapping.add(k);
+  void loadSnapshot(mode, origin, null).then((r) => { if ("error" in r) console.error("[custom-rates]", r.error); })
+    .catch((e) => console.error("[custom-rates]", (e as Error).message)).finally(() => snapping.delete(k));
+}
+
+const linkCover = (l: CustomerRateLink): RtoCoverConfig | null => (l.plan === "net" ? validCover({ coverBps: l.coverBps ?? DEFAULT_RTO_COVER.coverBps, marginBps: DEFAULT_RTO_COVER.marginBps }) : null);
+
+/** The link's prices from the saved snapshot (exactly the Admin Rate Charts / PDF math), or null while it is fetched. */
+export async function linkChart(l: CustomerRateLink, mode: ChartMode): Promise<StudioChart | null> {
+  if (!l.origin) return null;
+  const snap = await readSnapshot(mode, l.origin, null);
+  if (!snap) { warmSnapshot(mode, l.origin); return null; }
+  return priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER);
+}
+
+/** Lowest price per courier, as on the Rate Studio PDFs (cheapestByCourier). */
+function chartRates(c: StudioChart, withNet: boolean): ModeRates {
+  const fwd = cheapestByCourier(c.rows, "fwd"), rto = cheapestByCourier(c.rows, "rto"), net = withNet ? cheapestByCourier(c.rows, "net") : [];
+  const grid = (row: (typeof fwd)[number] | undefined, k: "fwd" | "rto" | "net") => {
+    const out: Record<string, Record<number, number>> = {};
+    for (const [z, bySlab] of Object.entries(row?.cells ?? {})) for (const [g, cell] of Object.entries(bySlab)) (out[z] ??= {})[Number(g)] = cell[k];
+    return out;
+  };
+  const z0 = c.snap.zones[0]?.zone, s0 = c.snap.slabs[0];
+  const rows: CourierRates[] = fwd.filter((r) => Object.keys(r.cells).length).map((r) => ({
+    carrierName: r.carrierName,
+    fwd: grid(r, "fwd"), rto: grid(rto.find((x) => x.carrierName === r.carrierName), "rto"), net: grid(net.find((x) => x.carrierName === r.carrierName), "net"),
+    flat: Object.fromEntries(Object.entries(r.flat).map(([g, f]) => [Number(g), f.flat])),
+    cod: r.codFee != null ? `Rs.${rs(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}` : null,
+  })).sort((a, b) => (a.fwd[z0]?.[s0] ?? 1e12) - (b.fwd[z0]?.[s0] ?? 1e12) || a.carrierName.localeCompare(b.carrierName));
+  return { mode: c.snap.mode, origin: c.snap.origin, zones: c.snap.zones.map((z) => ({ zone: z.zone, label: z.label })), slabs: c.snap.slabs, rows, updatedAt: c.snap.fetchedAt };
+}
+
+/** The page's rates for a link: an account's activated rates, or (no account) the default rates ± the link's points. */
+export async function linkRateView(l: CustomerRateLink): Promise<CustomRateView> {
+  if (l.orgId) return customRateView(l.orgId);
+  const plan: RatePlan = l.plan ?? "zone";
+  const [b2c, b2b] = await Promise.all([linkChart(l, "B2C"), linkChart(l, "B2B")]);
+  return { plan, cover: linkCover(l), ownPrices: false, adjBps: l.adjBps ?? 0, b2c: b2c ? chartRates(b2c, plan === "net") : null, b2b: b2b ? chartRates(b2b, false) : null, loading: !b2c };
+}
+
+/** Calculator and zone search for a link with no account: the same margin table, Flat list or RTO cover as its page. */
+export async function linkPricing(l: CustomerRateLink): Promise<LinkPricing> {
+  const table = adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0);
+  if (l.plan === "flat") {
+    const c = await linkChart(l, "B2C");
+    return { table, flat: c ? { slabs: c.snap.slabs, rows: c.rows } : null };
+  }
+  return { table, cover: linkCover(l) };
 }

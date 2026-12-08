@@ -1,5 +1,5 @@
 import "server-only";
-import { getQuotes, getSetting } from "@/server/quotes/service";
+import { type LinkPricing, getQuotes, getSetting } from "@/server/quotes/service";
 import { carrierKey } from "@/lib/carrier-key";
 import { MATRIX_CITIES, type Zone, ZONE_LABELS, zoneOf, zoneSamplePins } from "@/lib/rate-chart";
 import { getDb, schema } from "@/server/db/client";
@@ -36,7 +36,7 @@ const PIN = /^[1-9]\d{5}$/;
  * compared with each zone's sample-city cost (the same cities as the Rate Chart), per courier. Prices shown are this
  * account's own booking prices (orgId null = the website's default prices), so they equal the calculator and the PDF.
  */
-export async function zoneCheck(mode: "B2C" | "B2B", origin: string, dest: string, orgId: string | null, grams = mode === "B2C" ? 500 : 20_000): Promise<ZoneCheck | { error: string }> {
+export async function zoneCheck(mode: "B2C" | "B2B", origin: string, dest: string, orgId: string | null, grams = mode === "B2C" ? 500 : 20_000, linkPricing?: LinkPricing): Promise<ZoneCheck | { error: string }> {
   if (!PIN.test(origin)) return { error: "Enter a 6-digit pickup PIN code." };
   if (!PIN.test(dest)) return { error: "Enter a 6-digit delivery PIN code." };
   const pkg = mode === "B2C"
@@ -47,7 +47,7 @@ export async function zoneCheck(mode: "B2C" | "B2B", origin: string, dest: strin
   // the first two sample cities per zone (a courier that skips the first is matched on the second)
   const samples = ZONES.flatMap((z) => zoneSamplePins(origin, z).slice(0, z === "A" ? 1 : 2).map((pin) => ({ zone: z, pin })));
   const [sell, laneCost, ...zoneCosts] = await Promise.all([
-    getQuotes(req(dest), orgId, { persist: false }).then((r) => r.offers).catch(() => []),
+    getQuotes(req(dest), orgId, { persist: false, ...(linkPricing ? { linkPricing } : {}) }).then((r) => r.offers).catch(() => []),
     cost(dest),
     ...samples.map((s) => cost(s.pin)),
   ]);

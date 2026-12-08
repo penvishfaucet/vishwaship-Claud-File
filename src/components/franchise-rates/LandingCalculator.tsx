@@ -27,8 +27,8 @@ const STORE = "vs-check-rates";
  * Check Shipping Rates: pickup PIN, delivery PIN, weight and payment (Prepaid / COD / FOD) → every courier partner's
  * price, the courier's own COD / FOD charges included. ≤15 kg B2C, above B2B; FOD only above 15 kg.
  */
-export function LandingCalculator({ link, custom, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; logos: Record<string, string>; signUpHref: string }) {
-  const [origin, setOrigin] = useState("");
+export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; /** pickup PIN filled in at the start */ defaultOrigin?: string; logos: Record<string, string>; signUpHref: string }) {
+  const [origin, setOrigin] = useState(defaultOrigin ?? "");
   const [dest, setDest] = useState("");
   const [weight, setWeight] = useState("");
   const [pay, setPay] = useState<Pay>("prepaid");
