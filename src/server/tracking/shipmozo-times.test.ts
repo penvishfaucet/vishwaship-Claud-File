@@ -95,4 +95,18 @@ describe("Shipmozo scan times and codes", () => {
     expect(r.inserted).toBe(0);
     expect(r.status).toBe("in_transit");
   });
+  it("any courier: a scan whose clock runs behind our own booking lines still moves the status and location", async () => {
+    await ship("s3");
+    await bookingLines("s3"); // our lines up to 14:55 UTC
+    const r = await ingestEvents("s3", [{ status: "picked_up", rawStatus: "Picked up", location: "Mundka", occurredAt: "2026-12-07T14:00:00.000Z" }], "poll");
+    expect(r.status).toBe("picked_up");
+    const r2 = await ingestEvents("s3", [{ status: "in_transit", rawStatus: "Bagged", location: "Delhi Hub", occurredAt: "2026-12-07T14:30:00.000Z" }], "webhook");
+    expect(r2.status).toBe("in_transit");
+    let [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));
+    expect(s.lastLocation).toBe("Delhi Hub");
+    // an older courier line arriving late never rolls the status or location back
+    await ingestEvents("s3", [{ status: "picked_up", rawStatus: "Picked up", location: "Mundka", occurredAt: "2026-12-07T14:00:00.000Z" }], "poll");
+    [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));
+    expect([s.status, s.lastLocation]).toEqual(["in_transit", "Delhi Hub"]);
+  });
 });
