@@ -11,9 +11,16 @@ const db = drizzle(client, { schema });
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 vi.mock("@/server/jobs/runner", () => ({ enqueue: async () => null }));
+// a courier whose tracking reply each test sets (current status + scan lines)
+let trackReply: unknown = null;
+vi.mock("@/server/providers/registry", () => ({
+  adapterFor: () => ({ key: "fake", implemented: ["track"], track: async () => trackReply }),
+  providerContext: async () => ({}),
+}));
+vi.mock("@/server/carriers/verification", () => ({ noteCapability: async () => null }));
 
 const { parseTrack, mapShipmozoStatus } = await import("@/server/providers/shipmozo");
-const { ingestEvents } = await import("./service");
+const { ingestEvents, refreshFromCarrier, isProgress } = await import("./service");
 
 async function ship(id: string) {
   await db.insert(schema.orders).values({ id: `o_${id}`, orgId: "orgA", orderNumber: `N${id}`, mode: "B2C", paymentType: "prepaid", declaredValuePaise: 1000, consignee: { name: "x" }, status: "booked" });
@@ -108,5 +115,29 @@ describe("Shipmozo scan times and codes", () => {
     await ingestEvents("s3", [{ status: "picked_up", rawStatus: "Picked up", location: "Mundka", occurredAt: "2026-12-07T14:00:00.000Z" }], "poll");
     [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));
     expect([s.status, s.lastLocation]).toEqual(["in_transit", "Delhi Hub"]);
+  });
+  it("the courier's own current status wins when its scan lines stop short; never backwards", async () => {
+    await ship("s4");
+    await db.update(schema.shipments).set({ status: "booked" }).where(eq(schema.shipments.id, "s4"));
+    trackReply = { ok: true, value: { awb: "AWBs4", carrierName: "Blue Dart", status: "pickup_pending", events: [
+      { status: "booked", rawStatus: "SOME NEW SCAN TEXT", occurredAt: "2026-12-07T18:11:00.000Z" },
+      { status: "pickup_pending", rawStatus: "Pickup Pending", occurredAt: "2026-12-07T18:10:00.000Z" },
+    ] } };
+    expect((await refreshFromCarrier("s4")).ok).toBe(true);
+    let [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s4"));
+    expect(s.status).toBe("pickup_pending");
+    trackReply = { ok: true, value: { awb: "AWBs4", carrierName: "Blue Dart", status: "booked", events: [] } };
+    await refreshFromCarrier("s4");
+    [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s4"));
+    expect(s.status).toBe("pickup_pending");
+  });
+
+  it("back at the delivery hub after an attempt matches the courier", () => {
+    expect(isProgress("out_for_delivery", "at_delivery_center")).toBe(true);
+    expect(isProgress("ndr", "at_delivery_center")).toBe(true);
+    expect(isProgress("delivered", "at_delivery_center")).toBe(false);
+    expect(isProgress("in_transit", "picked_up")).toBe(false);
+    expect(mapShipmozoStatus("PICKUP HAS BEEN REGISTERED")).toBe("pickup_pending");
+    expect(mapShipmozoStatus("Received at LKO/BTSLucknow")).toBe("in_transit");
   });
 });

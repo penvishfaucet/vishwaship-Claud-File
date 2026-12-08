@@ -22,6 +22,7 @@ export function isProgress(current: string, next: string) {
   if (["delivered", "rto_delivered", "cancelled", "lost"].includes(current)) return false;
   if (next === "out_for_delivery" && current === "ndr") return true; // re-attempt
   if (next === "ndr" && current === "out_for_delivery") return true;
+  if (next === "at_delivery_center" && (current === "out_for_delivery" || current === "ndr")) return true; // back at the hub after an attempt
   return (RANK[next] ?? 0) >= (RANK[current] ?? 0);
 }
 
@@ -153,6 +154,19 @@ export async function refreshFromCarrier(shipmentId: string) {
   try { r = await ad.track(await providerContext(acct), sh.awb); } catch (e) { return syncFailed(shipmentId, (e as Error).message); }
   if (!r.ok) return syncFailed(shipmentId, r.error.message);
   const res = await ingestEvents(shipmentId, r.value.events, "poll", r.value.etaDate);
+  // the courier's own current status is the truth: when its scan lines did not carry the shipment that far (a scan text we
+  // do not know, a clock behind ours), take the status itself. Still forward only — never back to "booked".
+  const said = r.value.status;
+  if (said && said !== "booked" && res.status && said !== res.status && isProgress(res.status, said)) {
+    const at = new Date();
+    await db.update(schema.shipments).set({
+      status: said,
+      ...(["picked_up", "in_transit", "at_delivery_center"].includes(said) ? { pickupStatus: "picked_up" } : {}),
+      ...(said === "delivered" || said === "rto_delivered" ? { deliveredAt: at } : {}),
+    }).where(eq(schema.shipments.id, shipmentId));
+    await onStatusChange(sh.orgId, sh.orderId, shipmentId, said);
+    res.status = said;
+  }
   await markSynced(shipmentId);
   if (r.value.chargedWeightGrams && r.value.chargedWeightGrams !== sh.carrierWeightGrams) {
     try { const { raiseWeightDiscrepancy } = await import("@/server/weight/service"); await raiseWeightDiscrepancy({ shipmentId, carrierGrams: r.value.chargedWeightGrams, source: "api" }); }
