@@ -27,7 +27,7 @@ export const DEFAULT_ZONES = [
 ];
 export const SLABS: Record<ChartMode, number[]> = { B2C: [500, 1000, 2000, 5000, 10000], B2B: [20000, 50000, 100000, 200000] };
 /** Bumped when the cached list's shape or pricing basis changes, so older caches are rebuilt. 4: per-provider default margins (2026-12-03). 5: Flat = average + safety margin, not the costliest zone (2026-12-07). */
-const LIST_VERSION = 6; // 6: same zone sample cities as Admin → Rate Charts (backups, Delhi region, no zone C from a non-metro pickup), 2026-12-08
+const LIST_VERSION = 7; // 7: NCR = zone A; 6: same zone sample cities as Admin → Rate Charts (backups, Delhi region, no zone C from a non-metro pickup), 2026-12-08
 
 /** One weight × zone: client price and Vishwaship cost, forward and RTO, in paise incl. GST. */
 export interface Cell { fwd: number; fwdCost: number; rto: number; rtoCost: number }

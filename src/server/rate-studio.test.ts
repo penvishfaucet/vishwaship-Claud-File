@@ -240,7 +240,7 @@ describe("loading live rates", () => {
     const snap = await S.loadSnapshot("B2C", "110034", null);
     if ("error" in snap) throw new Error(snap.error);
     expect(snap.zones.map((z) => z.zone)).toEqual(["A", "B", "C", "D", "E"]);
-    expect(snap.zones.find((z) => z.zone === "B")?.pin).toBe("122001"); // Delhi: its region, never a missing column
+    expect(snap.zones.find((z) => z.zone === "B")?.pin).toBe("132103"); // Delhi: the region around NCR, never a missing column
     for (const z of snap.zones) expect(z.pins?.length).toBeGreaterThan(0);
     expect(snap.rows.length).toBeGreaterThan(0);
     for (const r of snap.rows) for (const z of snap.zones) expect(Object.keys(r.cells[z.zone] ?? {}).length, `${r.serviceName} zone ${z.zone}`).toBeGreaterThan(0);

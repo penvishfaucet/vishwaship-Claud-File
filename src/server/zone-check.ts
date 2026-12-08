@@ -79,7 +79,7 @@ export { ZONE_LABELS };
 export interface CityZone { state: string; city: string; pin: string; zone: Zone; byCouriers: boolean }
 interface CityZonesCache { at: string; mode: "B2C" | "B2B"; origin: string; cities: CityZone[] }
 const CITY_TTL_MS = 12 * 3600_000;
-const cityKey = (mode: string, origin: string) => `city_zones_v1:${mode}:${origin}`;
+const cityKey = (mode: string, origin: string) => `city_zones_v2:${mode}:${origin}`;
 
 /** The saved courier zone of every matrix city from this pickup (12 h), or null. */
 export async function readCityZones(mode: "B2C" | "B2B", origin: string): Promise<CityZone[] | null> {

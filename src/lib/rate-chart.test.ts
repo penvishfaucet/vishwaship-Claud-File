@@ -25,7 +25,7 @@ describe("zones", () => {
       }
       expect(zoneSamplePins(origin, "C").length + zoneSamplePins(origin, "D").length).toBeGreaterThan(2); // backups exist
     }
-    expect(withinStatePin("110034")).toBe("122001"); // Delhi: its region (Gurgaon) — zone B no longer missing
+    expect(withinStatePin("110034")).toBe("132103"); // Delhi: the region around NCR (Panipat) — NCR itself is zone A
     expect(zoneSamplePins("302001", "D")[0]).not.toBe("302001"); // a Jaipur pickup never samples Jaipur as rest of India
     expect(zoneSamplePins("781001", "E")[0]).toBe("180001"); // Guwahati pickup: NE / J&K sample outside Assam
   });
@@ -116,10 +116,12 @@ describe("Flat plan at booking", () => {
 describe("zone matrix (owner 2026-12-08)", () => {
   it("puts Delhi's neighbours in zone B and every state in a zone", async () => {
     const { zoneMatrix } = await import("./rate-chart");
-    expect(zoneOf("110034", "122001")).toBe("B"); // Delhi → Gurugram
-    expect(zoneOf("201301", "110001")).toBe("B"); // Noida → Delhi
+    expect(zoneOf("110034", "122001")).toBe("A"); // Delhi → Gurugram: one NCR city for couriers
+    expect(zoneOf("121003", "201301")).toBe("A"); // Faridabad → Noida
+    expect(zoneOf("110034", "250001")).toBe("B"); // Delhi → Meerut: the region
+    expect(zoneSamplePins("121003", "B").every((p) => !["110", "121", "122", "201"].includes(p.slice(0, 3)))).toBe(true);
     const m = zoneMatrix("110034");
-    expect(m.find((x) => x.city === "Gurugram")?.zone).toBe("B");
+    expect(m.find((x) => x.city === "Gurugram")?.zone).toBe("A");
     expect(m.find((x) => x.city === "Mumbai")?.zone).toBe("C");
     expect(m.find((x) => x.city === "Jaipur")?.zone).toBe("D");
     expect(m.find((x) => x.city === "Guwahati")?.zone).toBe("E");

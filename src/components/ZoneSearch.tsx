@@ -63,7 +63,7 @@ export function ZoneSearch({ mode, origin, dest, result, cities = null, matrixHr
         <section className="card mb16" style={{ padding: 18 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Zone Matrix — from pickup PIN {origin}</h2>
           <p className="tiny muted" style={{ marginTop: -4 }}>
-            Zone A: within city · B: within state / nearby region (e.g. Delhi ↔ Gurugram, Noida) · C: metro to metro · D: rest of India · E: North East, J&amp;K, Andaman.
+            Zone A: within city (all of Delhi NCR is one city) · B: within state / nearby region (e.g. Delhi → Meerut, Panipat, Chandigarh) · C: metro to metro · D: rest of India · E: North East, J&amp;K, Andaman.
             {cities ? <>Worked out from the couriers&apos; live rates from this pickup (each city&apos;s rate matched with each zone&apos;s rate).</>
               : <>This list follows the usual rule; couriers often put nearby states in Zone B too. {matrixHref && <a className="link-navy" href={matrixHref}>Check every city with live courier rates (takes about 30 seconds)</a>}</>}
           </p>

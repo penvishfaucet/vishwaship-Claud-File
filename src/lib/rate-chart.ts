@@ -15,12 +15,19 @@ export type Zone = "A" | "B" | "C" | "D" | "E";
 const METRO = new Set(["110", "400", "560", "600", "700", "500", "411", "380"]);
 /** A metro pickup PIN: only these have a "metro to metro" zone C (owner 2026-12-08: hidden for other pickups). */
 export const isMetroPin = (pin: string) => METRO.has(pin.slice(0, 3));
+/**
+ * Delhi NCR (Delhi, Faridabad, Gurugram, Noida / Ghaziabad): couriers price it as one city (owner 2026-12-08: from
+ * Faridabad, Gurugram cost the same as Faridabad itself), so a lane inside NCR is zone A and zone B is the region around it.
+ */
+const NCR = new Set(["110", "121", "122", "201"]);
+export const isNcrPin = (pin: string) => NCR.has(pin.slice(0, 3));
 const isNeJk = (pin: string) => /^(78|79|18|19)/.test(pin) || pin.startsWith("744");
 
 /** Zone of a lane, the way Indian courier rate cards define it. */
 export function zoneOf(origin: string, dest: string): Zone {
   if (isNeJk(dest)) return "E";
   if (origin.slice(0, 3) === dest.slice(0, 3)) return "A";
+  if (isNcrPin(origin) && isNcrPin(dest)) return "A";
   const so = guessPincode(origin).state, sd = guessPincode(dest).state;
   if (so && so === sd) return "B";
   if (isRegional(origin, dest)) return "B";
@@ -43,11 +50,13 @@ const STATE_PINS: Record<string, string[]> = {
  * One-city states and UTs have no "other city" in the state: their within-state / regional lane is the
  * neighbouring city that courier rate cards put in the same zone (Delhi → Gurgaon / Noida / Faridabad).
  */
-const REGION_PINS: Record<string, string[]> = { "Delhi": ["122001", "201301", "121001"], "Chandigarh": ["160062", "134109"] };
+const REGION_PINS: Record<string, string[]> = { "Delhi": NCR_REGION_PINS(), "Chandigarh": ["160062", "134109"] };
+/** Zone B samples for an NCR pickup: the region around NCR (Panipat, Meerut, Karnal, Chandigarh), never NCR itself. */
+function NCR_REGION_PINS() { return ["132103", "250001", "132001", "160017"]; }
 
 /** Neighbouring cities courier rate cards zone together (Delhi ↔ Gurgaon / Noida / Faridabad), either way round. */
 function isRegional(a: string, b: string): boolean {
-  const near = (x: string, y: string) => { const st = guessPincode(x).state; return !!st && (REGION_PINS[st] ?? []).some((p) => p.slice(0, 3) === y.slice(0, 3)); };
+  const near = (x: string, y: string) => { const st = isNcrPin(x) ? "Delhi" : guessPincode(x).state; return !!st && (REGION_PINS[st] ?? []).some((p) => p.slice(0, 3) === y.slice(0, 3)); };
   return near(a, b) || near(b, a);
 }
 
@@ -107,7 +116,8 @@ export function zoneSamplePins(origin: string, zone: Zone, configured?: string):
   if (zone === "A") return [origin];
   if (zone === "C" && !isMetroPin(origin)) return []; // no metro-to-metro lane from a non-metro pickup
   const cfg = configured && /^[1-9]\d{5}$/.test(configured) ? [configured] : [];
-  const list = zone === "B" ? [...cfg, ...(st ? STATE_PINS[st] ?? [] : []), ...(st ? REGION_PINS[st] ?? [] : [])].filter(otherCity)
+  const list = zone === "B" && isNcrPin(origin) ? [...cfg, ...NCR_REGION_PINS(), ...(st ? STATE_PINS[st] ?? [] : [])].filter((p) => !isNcrPin(p))
+    : zone === "B" ? [...cfg, ...(st ? STATE_PINS[st] ?? [] : []), ...(st ? REGION_PINS[st] ?? [] : [])].filter(otherCity)
     : [...cfg, ...(zone === "C" ? METRO_PINS : zone === "D" ? ROI_PINS : NEJK_PINS)].filter(otherState);
   return [...new Set(list)].slice(0, 4);
 }
