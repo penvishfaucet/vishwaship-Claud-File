@@ -184,7 +184,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     const a = accts.find((x) => x.id === s.providerAccountId);
     if (!a) return null;
     const cfg = (a.cfg ?? {}) as Record<string, unknown>;
-    return { label: String(cfg.brandName || a.label), accountId: a.id, url: panelLink(typeof cfg.panelUrl === "string" ? cfg.panelUrl : null, a.adapter, { awb: s.awb, order: s.providerOrderRef, lr: s.lrNumber }) };
+    return { label: a.label, accountId: a.id, url: panelLink(typeof cfg.panelUrl === "string" ? cfg.panelUrl : null, a.adapter, { awb: s.awb, order: s.providerOrderRef, lr: s.lrNumber }) };
   };
   // WhatsApp COD confirmation access + switch, per account on the page (one account in the Customer Portal)
   const orgIds = [...new Set(base.map((r) => r.o.orgId))];
