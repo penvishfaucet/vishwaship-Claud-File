@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { panelLink } from "./partner-panel";
+import { partnerLabel } from "./partner-panel";
 
-describe("partner panel link", () => {
-  it("fills the saved link, falls back to the panel home, refuses anything but https", () => {
-    expect(panelLink("https://panel.example.com/orders?q={awb}&o={order}", "shipmozo", { awb: "D903 05", order: "61041AP" })).toBe("https://panel.example.com/orders?q=D903%2005&o=61041AP");
-    expect(panelLink(null, "delhivery_b2b", { awb: "323464393" })).toBe("https://one.delhivery.com/");
-    expect(panelLink("", "shipmozo", { awb: "x" })).toBeNull();
-    expect(panelLink("javascript:alert(1)", "shipmozo", { awb: "x" })).toBeNull();
+describe("partner label", () => {
+  it("names the partner and, where one name books both, the service", () => {
+    expect(partnerLabel("shipmozo", "B2B")).toBe("Shipmozo B2B");
+    expect(partnerLabel("shipmozo", "B2C")).toBe("Shipmozo B2C");
+    expect(partnerLabel("delhivery_b2b", "B2B")).toBe("Delhivery B2B");
+    expect(partnerLabel("shiporax", "B2C")).toBe("Shipora X B2C");
+    expect(partnerLabel("indiapost", "B2C")).toBe("India Post");
   });
 });

@@ -175,16 +175,18 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     orderIds.length ? db.select({ orderId: schema.orderTagLinks.orderId, id: schema.orderTags.id, name: schema.orderTags.name, color: schema.orderTags.color }).from(schema.orderTagLinks)
       .innerJoin(schema.orderTags, eq(schema.orderTags.id, schema.orderTagLinks.tagId)).where(and(own(schema.orderTags.orgId), inArray(schema.orderTagLinks.orderId, orderIds))) : none<{ orderId: string; id: string; name: string; color: string }>(),
   ]);
-  // Admin only: which courier account each order went through, and a link to it in the partner's own panel
+  // Admin only: which courier partner each order was booked through (e.g. Shipmozo B2B, Delhivery B2B, Velocity B2C)
   const acctIds = orgId ? [] : [...new Set(base.flatMap((r) => (r.s ? [r.s.providerAccountId] : [])))];
-  const accts = acctIds.length ? await db.select({ id: schema.providerAccounts.id, label: schema.providerAccounts.label, adapter: schema.providerAccounts.adapter, cfg: schema.providerAccounts.configPublic })
+  const accts = acctIds.length ? await db.select({ id: schema.providerAccounts.id, adapter: schema.providerAccounts.adapter, cfg: schema.providerAccounts.configPublic })
     .from(schema.providerAccounts).where(inArray(schema.providerAccounts.id, acctIds)) : [];
-  const { panelLink } = await import("@/lib/partner-panel");
-  const partnerOf = (s: typeof S.$inferSelect) => {
+  const { partnerLabel } = await import("@/lib/partner-panel");
+  const { partnerCodeFor } = await import("@/server/carriers/specs");
+  const partnerOf = (s: typeof S.$inferSelect, mode: string) => {
     const a = accts.find((x) => x.id === s.providerAccountId);
-    if (!a) return null;
-    const cfg = (a.cfg ?? {}) as Record<string, unknown>;
-    return { label: a.label, accountId: a.id, url: panelLink(typeof cfg.panelUrl === "string" ? cfg.panelUrl : null, a.adapter, { awb: s.awb, order: s.providerOrderRef, lr: s.lrNumber }) };
+    const adapter = a?.adapter ?? s.provider;
+    const cfg = (a?.cfg ?? {}) as Record<string, unknown>;
+    const service = typeof cfg.service === "string" ? cfg.service : adapter === "delhivery_b2b" ? "B2B" : mode;
+    return { label: partnerLabel(adapter, service), code: a ? partnerCodeFor(adapter, cfg) : null };
   };
   // WhatsApp COD confirmation access + switch, per account on the page (one account in the Customer Portal)
   const orgIds = [...new Set(base.map((r) => r.o.orgId))];
@@ -249,7 +251,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
         lastSyncAt: s.lastSyncAt?.toISOString() ?? null, lastSyncError: s.lastSyncError, syncFailures: s.syncFailures,
         etaDate: s.etaDate?.toISOString() ?? null, deliveredAt: s.deliveredAt?.toISOString() ?? null,
         labelFormats: labelFormatsFor(s.provider),
-        partner: orgId ? null : partnerOf(s), // never in the Customer Portal
+        partner: orgId ? null : partnerOf(s, o.mode), // never in the Customer Portal
         cancellable: s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && o.status !== "cancelled",
       } : null,
       cancellableOrder: !s && ["draft", "ready", "cod_hold", "booking_failed"].includes(o.status),

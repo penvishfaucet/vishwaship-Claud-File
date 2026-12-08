@@ -568,15 +568,12 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
   );
 }
 
-/** Admin only: the courier account this order went through; opens the order in the partner's own panel (AWB copied too). */
+/** Admin only: the courier partner this order was booked through (e.g. Shipmozo B2B · VISM002B2B). */
 function PartnerBtn({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
   const admin = useContext(AdminMode);
   const p = s.partner;
   if (!admin || !p) return null;
-  const copy = () => { if (s.awb) navigator.clipboard?.writeText(s.awb).catch(() => null); };
-  return p.url
-    ? <a className="ov-partner" href={p.url} target="_blank" rel="noopener noreferrer" onClick={copy} title={`Open in ${p.label}'s panel (AWB copied)`}>{p.label} ↗</a>
-    : <Link className="ov-partner muted" href={`/admin/carriers/${p.accountId}/`} title="Add this partner's panel link">{p.label} · add panel link</Link>;
+  return <span className="ov-partner" title="Courier partner this order was booked through (Admin only)">{p.label}{p.code ? <span className="ov-partner-code">{p.code}</span> : null}</span>;
 }
 
 /** Courier hub codes like "Noida_Gateway_UP" read as "Noida Gateway UP". */

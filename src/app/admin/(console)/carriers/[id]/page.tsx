@@ -11,7 +11,6 @@ import { SETUP_LABEL, capRecords, isVerified, missingRequired, setupState } from
 import { getDb, schema } from "@/server/db/client";
 import { pickMarkup } from "@/server/pricing/engine";
 import { adapterFor } from "@/server/providers/registry";
-import { PANEL_HOME } from "@/lib/partner-panel";
 import { loadMarkupRows } from "@/server/quotes/service";
 
 const EP = "/api/admin/carriers/accounts";
@@ -162,11 +161,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
             <dt>Base URL</dt><dd className="mono tiny">{baseUrl[a.mode] ?? spec?.defaultBaseUrl?.[a.mode as "test" | "live"] ?? "—"}<br /><span className="muted">Approved hosts: {spec?.hosts[a.mode as "test" | "live"].join(", ") || "none yet"}</span></dd>
             <dt>Webhooks</dt><dd className="small">{spec?.webhooks ?? "—"}{adapterFor(a)?.parseTrackingWebhook && <><br /><span className="mono tiny" style={{ wordBreak: "break-all" }}>{(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "")}/api/webhooks/tracking/{a.id}/?token=&lt;your webhook token&gt;</span></>}</dd>
             <dt>Documents</dt><dd className="small">{spec?.docs ?? "—"}</dd>
-            <dt>Partner panel link</dt><dd className="small"><span className="mono tiny" style={{ wordBreak: "break-all" }}>{String(cfg.panelUrl ?? "") || (PANEL_HOME[a.adapter] ? `${PANEL_HOME[a.adapter]} (default)` : "not set")}</span><br /><span className="tiny muted">Admin → All Orders shows this account on every order; clicking it opens this link with the order filled in.</span></dd>
           </dl>
-          {write && <AdminOpForm endpoint="/api/admin/carriers/panel-link" op="panel_link" submit="Save panel link" extra={{ id: a.id }} fields={[
-            { name: "panelUrl", label: "Partner panel order link — open one order in the partner's panel, copy its address and put {awb} where the AWB is (or {order} for their order id)", value: String(cfg.panelUrl ?? ""), placeholder: "https://…/orders?search={awb}", wide: true },
-          ]} />}
           {write && <AdminOpForm endpoint={EP} op="config" submit="Save settings" extra={{ id: a.id }} fields={[
             { name: "brandName", label: "Name", value: brand }, { name: "logoCode", label: "Logo code", value: String(cfg.logoCode ?? "") },
             { name: "partnerCode", label: "Courier partner code (shown on customer rates)", value: String(cfg.partnerCode ?? ""), placeholder: partnerCodeFor(a.adapter, { ...cfg, partnerCode: "" }) ?? "e.g. VISW001B2C" },
