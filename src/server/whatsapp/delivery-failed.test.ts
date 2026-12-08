@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
 
 // Real SQL on in-memory PGlite: Meta accepts a message, then reports it failed (status webhook with errors[]).
@@ -12,7 +12,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 
 const { handleMetaWebhook } = await import("./service");
-const { parseMetaWebhook, metaFailureText } = await import("./meta");
+const { parseMetaWebhook, metaFailureText, metaSendTemplate } = await import("./meta");
+const { headerMediaId } = await import("./media");
 
 const ORG = "org_wafail";
 const msg = async (id: string) => (await db.select().from(schema.whatsappMessages).where(eq(schema.whatsappMessages.id, id)))[0];
@@ -50,6 +51,7 @@ describe("Meta delivery failure", () => {
   it("keeps the reason, gives the credit back and moves the COD confirmation to Send failed with an alert", async () => {
     await sentCod(1);
     await db.update(schema.creditBalances).set({ credits: 9 }).where(eq(schema.creditBalances.orgId, ORG));
+    // 131026 (number not on WhatsApp) is not retried automatically
     const r = await handleMetaWebhook(failedHook("wamid.f1", [{ code: 131026, title: "Message undeliverable" }]));
     expect(r.result).toBe("ok:status:failed");
     const m = await msg("m1");
@@ -70,5 +72,49 @@ describe("Meta delivery failure", () => {
     await handleMetaWebhook(failedHook("wamid.f2", [{ code: 131049, title: "Not delivered" }]));
     expect((await msg("m2")).status).toBe("failed");
     expect((await conf("c2")).status).toBe("pending");
+  });
+
+  it("sends the COD message again automatically after a photo fetch error (#131053), at most twice", async () => {
+    await sentCod(3);
+    const hook = (w: string) => failedHook(w, [{ code: 131053, title: "Media upload error", error_data: { details: "Your server hosting media content did not respond back in time." } }]);
+    await handleMetaWebhook(hook("wamid.f3"));
+    // re-armed and queued again; the failed message is kept under a retired key
+    expect((await conf("c3")).status).toBe("pending");
+    const jobs1 = await db.select().from(schema.jobs).where(like(schema.jobs.dedupeKey, "cod.send:o3:resend:%"));
+    expect(jobs1).toHaveLength(1);
+    // second failure → one more automatic resend
+    await db.insert(schema.whatsappMessages).values({ id: "m3b", orgId: ORG, orderId: "o3", event: "cod_confirmation", recipientMasked: "x", dedupeKey: "wa:cod:o3", status: "sent", providerMessageId: "wamid.f3b" });
+    await db.update(schema.codConfirmations).set({ sentAt: new Date() }).where(eq(schema.codConfirmations.id, "c3"));
+    await new Promise((r) => setTimeout(r, 5));
+    await handleMetaWebhook(hook("wamid.f3b"));
+    expect((await conf("c3")).status).toBe("pending");
+    // third failure → stays Send failed for the seller to act on
+    await db.insert(schema.whatsappMessages).values({ id: "m3c", orgId: ORG, orderId: "o3", event: "cod_confirmation", recipientMasked: "x", dedupeKey: "wa:cod:o3", status: "sent", providerMessageId: "wamid.f3c" });
+    await db.update(schema.codConfirmations).set({ sentAt: new Date() }).where(eq(schema.codConfirmations.id, "c3"));
+    await handleMetaWebhook(hook("wamid.f3c"));
+    expect((await conf("c3")).status).toBe("send_failed");
+  });
+});
+
+describe("header photo by Meta media ID", () => {
+  it("uploads the photo once per number, reuses the ID and sends it instead of a link", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const ctx = { secrets: { phoneNumberId: "1444995378706060", accessToken: "EAAtoken" }, fetch: async (url: string, init: RequestInit) => {
+      calls.push({ url, body: init.body });
+      return new Response(JSON.stringify(url.endsWith("/media") ? { id: "media_123" } : { messages: [{ id: "wamid.ok" }] }), { status: 200 });
+    } } as never;
+    const t0 = Date.parse("2026-12-08T10:00:00Z");
+    expect(await headerMediaId(ctx, "/wa/cod_confirmation.jpg", t0)).toBe("media_123");
+    expect(await headerMediaId(ctx, "/wa/cod_confirmation.jpg", t0 + 86_400_000)).toBe("media_123");
+    expect(calls.filter((c) => c.url.endsWith("/media"))).toHaveLength(1);
+    expect(calls[0].url).toBe("https://graph.facebook.com/v21.0/1444995378706060/media");
+    expect((calls[0].body as FormData).get("messaging_product")).toBe("whatsapp");
+    // older than 25 days → uploaded again
+    await headerMediaId(ctx, "/wa/cod_confirmation.jpg", t0 + 26 * 86_400_000);
+    expect(calls.filter((c) => c.url.endsWith("/media"))).toHaveLength(2);
+
+    await metaSendTemplate(ctx, { toE164: "+919876543210", templateName: "vs_cod_confirm_v2_en", language: "en", body: "Hi {{buyer_name}}", params: { buyer_name: "Asha" }, headerImageId: "media_123", headerImageUrl: "https://x/wa.jpg" });
+    const sent = JSON.parse(String(calls.at(-1)!.body));
+    expect(sent.template.components[0]).toEqual({ type: "header", parameters: [{ type: "image", image: { id: "media_123" } }] });
   });
 });
