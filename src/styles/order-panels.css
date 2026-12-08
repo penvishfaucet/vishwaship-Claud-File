@@ -1,0 +1,60 @@
+/* Create Order → "Order Details" / "Invoice Details" panels (owner 2026-12-08). Scoped under .op-* */
+.op-panel{--op-bar:var(--navy,#0b2c6a);--op-accent:var(--orange,#f0712c);background:var(--card,#fff);border:1px solid var(--line,#e3e6ec);border-radius:12px;overflow:hidden}
+.op-head{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;background:var(--op-bar);color:#fff;border:0;cursor:pointer;text-align:left;font:inherit}
+.op-head:focus-visible{outline:3px solid #ffb27a;outline-offset:-3px}
+.op-ico{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;background:#fff;color:var(--op-bar)}
+.op-title{flex:1;font-weight:700;font-size:15px}
+.op-chev{transition:transform .18s}
+.op-chev.on{transform:rotate(180deg)}
+.op-body{padding:16px;container-type:inline-size}
+.op-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 18px}
+.op-grid .field label{font-size:12.5px;font-weight:600}
+.op-sub{font-size:15px;font-weight:600;margin:20px 0 14px}
+
+/* input with an add-on (₹ prefix, shuffle button) */
+.op-join{display:flex;align-items:stretch;border:1px solid var(--line,#d6dae2);border-radius:10px;overflow:hidden;background:#fff}
+.op-join:focus-within{border-color:var(--op-bar,#0b2c6a);box-shadow:0 0 0 3px rgba(11,44,106,.15)}
+.op-join .input{border:0;border-radius:0;box-shadow:none;flex:1;min-width:0}
+.op-addon{display:inline-grid;place-items:center;min-width:44px;padding:0 10px;background:#eef1f5;color:#475467;border:0;font:inherit;cursor:pointer}
+.op-addon.pre{cursor:default;border-right:1px solid var(--line,#d6dae2)}
+button.op-addon{border-left:1px solid var(--line,#d6dae2)}
+button.op-addon:hover{background:#e2e7ee}
+
+/* one product card */
+.op-prod{position:relative;border:1px dashed #8aa0b8;border-radius:12px;padding:26px 18px 18px;margin-top:18px}
+.op-num{position:absolute;top:-15px;left:50%;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;background:var(--op-bar,#0b2c6a);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+.op-del{position:absolute;top:6px;right:8px;border:0;background:none;color:#b42318;cursor:pointer;padding:4px;border-radius:6px}
+.op-del:hover{background:#fee4e2}
+
+/* quantity stepper */
+.op-qty{display:flex;align-items:stretch;border:1px solid var(--line,#d6dae2);border-radius:10px;overflow:hidden;height:42px}
+.op-qty button{width:48px;border:0;background:#eef1f5;color:#344054;cursor:pointer;display:grid;place-items:center}
+.op-qty button:hover:not(:disabled){background:#e2e7ee}
+.op-qty button:disabled{opacity:.45;cursor:not-allowed}
+.op-qty input{flex:1;min-width:0;border:0;text-align:center;font:inherit;font-weight:600;color:var(--op-bar,#0b2c6a)}
+.op-qty input:focus{outline:none}
+.op-qty:focus-within{border-color:var(--op-bar,#0b2c6a)}
+
+.op-add-row{display:flex;justify-content:center;margin-top:-16px;position:relative}
+.op-add{width:34px;height:34px;border-radius:50%;border:0;background:var(--op-accent,#f0712c);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 4px var(--card,#fff)}
+.op-add:hover{filter:brightness(1.1)}
+.op-total{display:flex;justify-content:flex-end;gap:48px;margin-top:18px;font-size:15px}
+.op-total span{font-weight:700}
+
+/* file pickers */
+.op-file{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px dashed #8aa0b8;border-radius:10px;cursor:pointer;color:#475467;font-size:13px;font-weight:500!important;overflow:hidden}
+.op-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.op-file:hover{border-color:var(--op-accent,#f0712c);color:var(--op-accent,#f0712c)}
+.op-file:has(+ input:focus-visible){outline:2px solid var(--op-bar,#0b2c6a);outline-offset:2px}
+
+/* E-Way Bill box: rendered only from ₹50,000 */
+.op-eway{margin-top:16px;border:1px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:14px;animation:op-in .2s ease-out}
+.op-eway-note{margin:0 0 10px;color:#b45309}
+@keyframes op-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+@container (max-width:720px){.op-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.op-grid > *{grid-column:auto!important}}
+@media (max-width:560px){
+  .op-grid{grid-template-columns:minmax(0,1fr)}
+  .op-grid > *{grid-column:auto!important}
+  .op-total{gap:16px}
+}

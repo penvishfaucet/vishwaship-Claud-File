@@ -2,7 +2,7 @@
 import { ShipmentDocs } from "@/components/portal/ManifestActions";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, MapPin, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, FileText, MapPin, Minus, Package, Plus, RefreshCw, Shuffle, Trash2, Upload, X } from "lucide-react";
 import { AddressForm, type SavedWarehouse } from "@/components/portal/AddressForm";
 import { formatINR } from "@/lib/money";
 import { DIM_UNITS, convertDim, toCm, type DimUnit } from "@/lib/dims";
@@ -37,7 +37,7 @@ const STEPS = ["Addresses", "Packages", "Courier & Payment"] as const;
 
 /** A saved draft / unbooked order loaded back into the form (Orders → Drafts → Edit draft). */
 export type DraftOrder = {
-  id: string; orderNumber: string; warehouseId: string; mode: "B2C" | "B2B"; payment: "prepaid" | "cod" | "fod"; cod: string; declared: string; invoice: string; eway: string;
+  id: string; orderNumber: string; warehouseId: string; mode: "B2C" | "B2B"; payment: "prepaid" | "cod" | "fod"; cod: string; declared: string; invoice: string; eway: string; orderDate?: string; referenceId?: string;
   consignee: { name: string; mobile: string; email: string; line1: string; line2: string; pincode: string; city: string; state: string };
   products: Prod[]; pkgs: Pkg[];
 };
@@ -67,6 +67,9 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [pickupDate, setPickupDate] = useState(new Date(Date.now() + 86400_000).toISOString().slice(0, 10));
   const [c, setC] = useState(dr ? dr.consignee : { name: "", mobile: "", email: "", line1: "", line2: "", pincode: props.initial.destination ?? "", city: "", state: "" });
   const [orderNumber, setOrderNumber] = useState(dr?.orderNumber ?? "");
+  const todayIst = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const [orderDate, setOrderDate] = useState(dr?.orderDate || todayIst);
+  const [referenceId, setReferenceId] = useState(dr?.referenceId ?? "");
   const initPay = dr?.payment ?? props.initial.payment ?? "prepaid";
   const initCod = dr?.cod ?? props.initial.codAmount ?? "";
   const [freight, setFreight] = useState<"prepaid" | "fod">(initPay === "fod" ? "fod" : "prepaid");
@@ -81,6 +84,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   // E-Way Bill copy + invoice copy (owner 2026-12-08): uploaded to the order right after it is saved
   const [docFiles, setDocFiles] = useState<{ eway: File | null; invoice: File | null }>({ eway: null, invoice: null });
   const [docsSent, setDocsSent] = useState<{ eway?: string; invoice?: string }>({});
+  const [panels, setPanels] = useState({ order: true, invoice: true });
   const [products, setProducts] = useState<Prod[]>(dr?.products.length ? dr.products : [{ name: "", qty: "1", price: "", hsn: "" }]);
   const [pkgs, setPkgs] = useState<Pkg[]>(dr?.pkgs.length ? dr.pkgs : props.initial.packages?.length ? props.initial.packages : [defBox && !props.initial.weightKg ? { ...defBox.pkg } : { count: "1", l: "20", b: "15", h: "10", w: props.initial.weightKg ?? "0.5" }]);
 
@@ -117,7 +121,19 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const chargeKg = Math.max(weights.actual, weights.vol);
   const fodOk = fodAllowed(chargeKg);
   useEffect(() => { if (!fodOk && freight === "fod") { setFreight("prepaid"); setFodNote(`FOD is ${FOD_RULE_TEXT.toLowerCase()}, so freight is set to Prepaid.`); } }, [fodOk, freight]);
-  const declaredValue = Number(declared) || products.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
+  const grandTotal = products.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
+  const declaredValue = Number(declared) || grandTotal;
+  // E-Way Bill number + copy are shown only while the invoice value is ₹50,000 or more (owner 2026-12-08)
+  const ewayNeed = ewayRequired(Math.round(declaredValue * 100));
+  const setProd = (i: number, patch: Partial<Prod>) => setProducts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  /** typing a saved product's "name (SKU)" from the search list fills its HSN, price and box */
+  const setProductName = (i: number, name: string) => {
+    const sp = lib.products.find((x) => `${x.name} (${x.sku})` === name);
+    if (!sp) { setProd(i, { name }); return; }
+    setProd(i, { name, price: String(sp.price), hsn: sp.hsn });
+    if (sp.weightKg > 0 && pkgs.length === 1 && sp.l > 0) setPkgs([inUnit({ count: "1", l: String(sp.l), b: String(sp.b), h: String(sp.h), w: String(sp.weightKg) })]);
+  };
+  const newOrderId = () => `VS${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
   // every bookable price: each courier on Bronze / Silver / Gold (owner 2026-12-03) — the customer picks one
   const variants = (o: OfferView): OfferView[] => o.plans ? (Object.values(o.plans).filter(Boolean) as OfferView[]) : [o];
   const chosen = offers?.flatMap(variants).find((o) => o.quoteId === selected) ?? null;
@@ -224,12 +240,14 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       if (!c.city || !c.state) return pinState === "loading" ? "Finding city and state for this PIN — one moment." : "Enter City / District and State.";
     }
     if (i === 1) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) return "Choose the order date.";
+      if (orderDate > todayIst) return "Order date cannot be in the future.";
       if (products.some((p) => !p.name.trim() || !(Number(p.qty) > 0))) return "Each product needs a name and quantity.";
       if (pkgs.some((p) => !(Number(p.count) > 0 && Number(p.l) > 0 && Number(p.b) > 0 && Number(p.h) > 0 && Number(p.w) > 0))) return "Each box needs length, breadth, height and weight.";
       if (!(declaredValue > 0)) return "Enter the declared (invoice) value.";
       if (codOn && !(Number(cod) > 0)) return "Enter the COD amount to collect.";
       if (freight === "fod" && !fodOk) return `FOD is ${FOD_RULE_TEXT.toLowerCase()}.`;
-      if (ewayRequired(Math.round(declaredValue * 100)) && !validEway(eway)) return "E-Way Bill needed: invoice value is ₹50,000 or more — enter the 12-digit E-Way Bill number. Couriers do not ship without it.";
+      if (ewayNeed && !validEway(eway)) return "E-Way Bill needed: invoice value is ₹50,000 or more — enter the 12-digit E-Way Bill number. Couriers do not ship without it.";
     }
     return null;
   }
@@ -286,7 +304,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   async function uploadDocs(id: string) {
     for (const kind of ["eway", "invoice"] as const) {
       const f = docFiles[kind];
-      if (!f) continue;
+      if (!f || (kind === "eway" && !ewayNeed)) continue;
       const fd = new FormData(); fd.set("kind", kind); fd.set("file", f);
       const r = await fetch(`/api/portal/orders/${id}/documents`, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
@@ -306,7 +324,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       products: (as === "draft" && !named.length ? [{ name: "Item", qty: "1", price: "", hsn: "" }] : as === "draft" ? named : products)
         .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined })),
       packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
-      invoiceNumber: invoice || undefined, ewayBill: eway || undefined, tagIds, saveBuyer,
+      orderDate, referenceId: referenceId.trim(), invoiceNumber: invoice || undefined, ewayBill: ewayNeed ? eway || undefined : undefined, tagIds, saveBuyer,
     };
     const r = await fetch(orderId ? `/api/portal/orders/${orderId}` : "/api/portal/orders", { method: orderId ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json();
@@ -525,64 +543,104 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
           )}
           {step === 1 && (
             <>
-              <section className="card" style={{ padding: 18 }}>
-                <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Order &amp; payment</h2>
-                <div className="grid2" style={{ gap: 12 }}>
-                  <div className="field"><label htmlFor="on">Order ID (optional)</label><input id="on" className="input" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} placeholder="Auto-generated if empty" /></div>
-                  {lib.tags.length > 0 && <fieldset style={{ border: 0, padding: 0, margin: 0, gridColumn: "1 / -1" }}><legend className="small b">Tags</legend><div className="row wrap" style={{ gap: 6 }}>{lib.tags.map((t) => { const on = tagIds.includes(t.id); return <button key={t.id} type="button" className="chip" aria-pressed={on} onClick={() => setTagIds(on ? tagIds.filter((x) => x !== t.id) : [...tagIds, t.id])} style={{ background: on ? t.color : "transparent", color: on ? "#fff" : t.color, border: `1px solid ${t.color}`, cursor: "pointer" }}>{t.name}</button>; })}</div></fieldset>}
-                  <div className="field"><label htmlFor="dv">Declared / invoice value (₹)</label><input id="dv" className="input" type="number" min="1" value={declared} onChange={(e) => setDeclared(e.target.value)} placeholder={declaredValue ? String(declaredValue) : ""} /></div>
-                  <div className="cod-box" style={{ gridColumn: "1 / -1" }}>
-                    <label className="cod-toggle">
-                      <input type="checkbox" role="switch" aria-label="Cash on Delivery" aria-checked={codOn} checked={codOn} onChange={(e) => setCodOn(e.target.checked)} />
-                      <span className="cod-toggle-track" aria-hidden><span className="cod-toggle-knob" /></span>
-                      <span>{codOn ? "Cash on Delivery is ON" : "Click to choose 'Cash on Delivery'"}</span>
-                    </label>
-                    {codOn && (
-                      <div className="field" style={{ marginTop: 8 }}>
-                        <label htmlFor="ca">COD amount to collect (₹) <span aria-hidden className="t-debit">*</span></label>
-                        <input id="ca" className="input" type="number" min="1" inputMode="decimal" value={cod} onChange={(e) => setCod(e.target.value)} placeholder="e.g. 2500" style={{ maxWidth: 220 }} />
-                        <span className="tiny muted">The receiver pays exactly this amount to the courier, and it is remitted to you. The courier&apos;s COD fee, if any, is shown with the courier rates in the next step — it is not taken from this amount.</span>
-                        {freight === "fod" && <span className="tiny" style={{ color: "#0057B8" }}>FOD + COD is delivered by Delhivery B2B only.</span>}
+              {/* Order Details (owner 2026-12-08): order ID + tags + products, kept apart from the invoice */}
+              <section className="op-panel">
+                <button type="button" className="op-head" aria-expanded={panels.order} aria-controls="op-order" onClick={() => setPanels((x) => ({ ...x, order: !x.order }))}>
+                  <span className="op-ico" aria-hidden><Package size={16} /></span><span className="op-title">Order Details</span><ChevronDown size={18} className={`op-chev${panels.order ? " on" : ""}`} aria-hidden />
+                </button>
+                {panels.order && (
+                  <div id="op-order" className="op-body">
+                    <div className="op-grid">
+                      <div className="field"><label htmlFor="on">Order ID</label>
+                        <div className="op-join">
+                          <input id="on" className="input" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} placeholder="Auto-generated if empty" />
+                          <button type="button" className="op-addon" title="Generate an Order ID" aria-label="Generate an Order ID" onClick={() => setOrderNumber(newOrderId())}><Shuffle size={16} /></button>
+                        </div></div>
+                      <div className="field"><label htmlFor="od">Order Date <span aria-hidden className="t-debit">*</span></label>
+                        <div className="op-join"><span className="op-addon pre" aria-hidden><CalendarDays size={16} /></span><input id="od" className="input" type="date" max={todayIst} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} /></div></div>
+                      <div className="field"><label htmlFor="rid">Reference ID</label><input id="rid" className="input" maxLength={60} placeholder="Reference ID" value={referenceId} onChange={(e) => setReferenceId(e.target.value)} /></div>
+                      {lib.tags.length > 0 && <fieldset style={{ border: 0, padding: 0, margin: 0, gridColumn: "1 / -1" }}><legend className="small b">Tags</legend><div className="row wrap" style={{ gap: 6 }}>{lib.tags.map((t) => { const on = tagIds.includes(t.id); return <button key={t.id} type="button" className="chip" aria-pressed={on} onClick={() => setTagIds(on ? tagIds.filter((x) => x !== t.id) : [...tagIds, t.id])} style={{ background: on ? t.color : "transparent", color: on ? "#fff" : t.color, border: `1px solid ${t.color}`, cursor: "pointer" }}>{t.name}</button>; })}</div></fieldset>}
+                    </div>
+
+                    <h3 className="op-sub">Product Details</h3>
+                    {lib.products.length > 0 && <datalist id="op-saved-products">{lib.products.map((p) => <option key={p.id} value={`${p.name} (${p.sku})`} />)}</datalist>}
+                    {products.map((p, i) => (
+                      <div key={i} className="op-prod">
+                        <span className="op-num" aria-hidden>{i + 1}</span>
+                        {products.length > 1 && <button type="button" className="op-del" aria-label={`Remove product ${i + 1}`} onClick={() => setProducts(products.filter((_, j) => j !== i))}><Trash2 size={15} /></button>}
+                        <div className="op-grid">
+                          <div className="field"><label htmlFor={`pn${i}`}>Product Name <span aria-hidden className="t-debit">*</span></label>
+                            <input id={`pn${i}`} className="input" placeholder={lib.products.length ? "Enter name or search" : "Enter product name"} list={lib.products.length ? "op-saved-products" : undefined} value={p.name} onChange={(e) => setProductName(i, e.target.value)} /></div>
+                          <div className="field"><label htmlFor={`ph${i}`}>HSN</label><input id={`ph${i}`} className="input" placeholder="HSN" value={p.hsn} onChange={(e) => setProd(i, { hsn: e.target.value })} /></div>
+                          <div className="field"><label htmlFor={`pq${i}`}>Quantity <span aria-hidden className="t-debit">*</span></label>
+                            <div className="op-qty">
+                              <button type="button" aria-label="Decrease quantity" disabled={(Number(p.qty) || 0) <= 1} onClick={() => setProd(i, { qty: String(Math.max(1, (Number(p.qty) || 1) - 1)) })}><Minus size={16} /></button>
+                              <input id={`pq${i}`} inputMode="numeric" value={p.qty} onChange={(e) => setProd(i, { qty: e.target.value.replace(/\D/g, "").slice(0, 5) })} onBlur={() => { if (!(Number(p.qty) > 0)) setProd(i, { qty: "1" }); }} />
+                              <button type="button" aria-label="Increase quantity" onClick={() => setProd(i, { qty: String(Math.min(10_000, (Number(p.qty) || 0) + 1)) })}><Plus size={16} /></button>
+                            </div></div>
+                          <div className="field"><label htmlFor={`pp${i}`}>Unit Price</label>
+                            <div className="op-join"><span className="op-addon pre" aria-hidden>₹</span><input id={`pp${i}`} className="input" type="number" min="0" placeholder="Unit Price" value={p.price} onChange={(e) => setProd(i, { price: e.target.value })} /></div></div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="op-add-row"><button type="button" className="op-add" aria-label="Add another product" title="Add another product" onClick={() => setProducts([...products, { name: "", qty: "1", price: "", hsn: "" }])}><Plus size={18} /></button></div>
+                    <div className="op-total"><span>Grand Total:</span><b>{formatINR(Math.round(grandTotal * 100))}</b></div>
+                  </div>
+                )}
+              </section>
+
+              {/* Invoice Details: invoice no. / value / copy; E-Way Bill fields appear only from ₹50,000 */}
+              <section className="op-panel">
+                <button type="button" className="op-head" aria-expanded={panels.invoice} aria-controls="op-invoice" onClick={() => setPanels((x) => ({ ...x, invoice: !x.invoice }))}>
+                  <span className="op-ico" aria-hidden><FileText size={16} /></span><span className="op-title">Invoice Details</span><ChevronDown size={18} className={`op-chev${panels.invoice ? " on" : ""}`} aria-hidden />
+                </button>
+                {panels.invoice && (
+                  <div id="op-invoice" className="op-body">
+                    <div className="op-grid">
+                      <div className="field"><label htmlFor="inv">Invoice Number</label><input id="inv" className="input" placeholder="Enter Invoice Number" value={invoice} onChange={(e) => setInvoice(e.target.value)} /></div>
+                      <div className="field"><label htmlFor="dv">Invoice Value <span aria-hidden className="t-debit">*</span></label>
+                        <div className="op-join"><span className="op-addon pre" aria-hidden>₹</span><input id="dv" className="input" type="number" min="1" value={declared} onChange={(e) => setDeclared(e.target.value)} placeholder={grandTotal ? String(grandTotal) : "Invoice Value"} /></div>
+                        <span className="tiny muted">{declared ? "Typed value is used." : "Left empty = Grand Total of the products."}</span></div>
+                      <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="invf">Upload Invoice</label>
+                        <label className="op-file" htmlFor="invf"><Upload size={15} aria-hidden /><span>{docFiles.invoice?.name ?? docsSent.invoice ?? "Choose PDF / photo (max 5 MB)"}</span></label>
+                        <input id="invf" className="sr-only" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, invoice: e.target.files?.[0] ?? null }))} />
+                        {docsSent.invoice && <span className="tiny t-credit">Uploaded ✓</span>}</div>
+                    </div>
+                    {ewayNeed && (
+                      <div className="op-eway" role="region" aria-label="E-Way Bill" aria-live="polite">
+                        <p className="small b op-eway-note">Invoice value is ₹50,000 or more — a GST E-Way Bill is required. Couriers do not pick up the shipment without it.</p>
+                        <div className="op-grid">
+                          <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="ew">E-Way Bill Number <span aria-hidden className="t-debit">*</span></label>
+                            <input id="ew" className="input" inputMode="numeric" maxLength={12} placeholder="12-digit E-Way Bill number" value={eway} onChange={(e) => setEway(e.target.value.replace(/\D/g, ""))} aria-required="true" />
+                            {eway && !validEway(eway) && <span className="tiny t-debit">E-Way Bill number has 12 digits.</span>}</div>
+                          <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="ewf">Upload E-Way Bill</label>
+                            <label className="op-file" htmlFor="ewf"><Upload size={15} aria-hidden /><span>{docFiles.eway?.name ?? docsSent.eway ?? "PDF / photo from ewaybillgst.gov.in (max 5 MB)"}</span></label>
+                            <input id="ewf" className="sr-only" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, eway: e.target.files?.[0] ?? null }))} />
+                            {docsSent.eway && <span className="tiny t-credit">Uploaded ✓</span>}</div>
+                        </div>
                       </div>
                     )}
                   </div>
-                  <div className="field"><label htmlFor="inv">Invoice number</label><input id="inv" className="input" value={invoice} onChange={(e) => setInvoice(e.target.value)} /></div>
-                  <div className="field"><label htmlFor="invf">Invoice copy (optional)</label><input id="invf" className="input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, invoice: e.target.files?.[0] ?? null }))} />
-                    <span className="tiny muted">{docsSent.invoice ? `Uploaded: ${docsSent.invoice}` : "PDF or photo, up to 5 MB."}</span></div>
-                  {(() => {
-                    const need = ewayRequired(Math.round(declaredValue * 100));
-                    return (
-                      <div style={{ gridColumn: "1 / -1", ...(need ? { border: "1px solid #F59E0B", background: "#FFFBEB", borderRadius: 10, padding: 12 } : {}) }}>
-                        {need && <p className="small b" style={{ margin: "0 0 8px", color: "#B45309" }}>Invoice value is ₹50,000 or more — a GST E-Way Bill is required. Couriers do not pick up the shipment without it.</p>}
-                        <div className="grid2" style={{ gap: 12 }}>
-                          <div className="field"><label htmlFor="ew">E-Way Bill number{need ? <> <span aria-hidden className="t-debit">*</span></> : " (optional)"}</label><input id="ew" className="input" inputMode="numeric" maxLength={12} placeholder="12 digits" value={eway} onChange={(e) => setEway(e.target.value.replace(/\D/g, ""))} aria-required={need} />
-                            {eway && !validEway(eway) && <span className="tiny t-debit">E-Way Bill number has 12 digits.</span>}</div>
-                          <div className="field"><label htmlFor="ewf">E-Way Bill copy{need ? "" : " (optional)"}</label><input id="ewf" className="input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, eway: e.target.files?.[0] ?? null }))} />
-                            <span className="tiny muted">{docsSent.eway ? `Uploaded: ${docsSent.eway}` : "PDF or photo from ewaybillgst.gov.in, up to 5 MB."}</span></div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
+                )}
               </section>
+
               <section className="card" style={{ padding: 18 }}>
-                <div className="row between wrap" style={{ gap: 6 }}><h2 className="b" style={{ fontSize: 15, margin: 0 }}>Products</h2><span className="row wrap" style={{ gap: 6 }}>
-                  {lib.products.length > 0 && <><label className="sr-only" htmlFor="savedProd">Saved product</label><select id="savedProd" className="select" style={{ maxWidth: 220 }} value="" onChange={(e) => {
-                    const p = lib.products.find((x) => x.id === e.target.value); if (!p) return;
-                    const row = { name: `${p.name} (${p.sku})`, qty: "1", price: String(p.price), hsn: p.hsn };
-                    setProducts(products.length === 1 && !products[0].name ? [row] : [...products, row]);
-                    if (p.weightKg > 0 && pkgs.length === 1 && p.l > 0) setPkgs([inUnit({ count: "1", l: String(p.l), b: String(p.b), h: String(p.h), w: String(p.weightKg) })]);
-                  }}><option value="">Add saved product…</option>{lib.products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></>}
-                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setProducts([...products, { name: "", qty: "1", price: "", hsn: "" }])}><Plus size={14} /> Add product</button></span></div>
-                {products.map((p, i) => (
-                  <div key={i} className="grid4 mt12" style={{ gap: 8, alignItems: "end" }}>
-                    <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor={`pn${i}`}>Name</label><input id={`pn${i}`} className="input" value={p.name} onChange={(e) => setProducts(products.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></div>
-                    <div className="field"><label htmlFor={`pq${i}`}>Qty</label><input id={`pq${i}`} className="input" type="number" min="1" value={p.qty} onChange={(e) => setProducts(products.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></div>
-                    <div className="field"><label htmlFor={`pp${i}`}>Unit price ₹</label><input id={`pp${i}`} className="input" type="number" min="0" value={p.price} onChange={(e) => setProducts(products.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} /></div>
-                    <div className="field"><label htmlFor={`ph${i}`}>HSN</label><input id={`ph${i}`} className="input" value={p.hsn} onChange={(e) => setProducts(products.map((x, j) => j === i ? { ...x, hsn: e.target.value } : x))} /></div>
-                    {products.length > 1 && <button type="button" className="icon-btn" aria-label={`Remove product ${i + 1}`} onClick={() => setProducts(products.filter((_, j) => j !== i))}><Trash2 size={16} /></button>}
-                  </div>
-                ))}
+                <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Payment</h2>
+                <div className="cod-box">
+                  <label className="cod-toggle">
+                    <input type="checkbox" role="switch" aria-label="Cash on Delivery" aria-checked={codOn} checked={codOn} onChange={(e) => setCodOn(e.target.checked)} />
+                    <span className="cod-toggle-track" aria-hidden><span className="cod-toggle-knob" /></span>
+                    <span>{codOn ? "Cash on Delivery is ON" : "Click to choose 'Cash on Delivery'"}</span>
+                  </label>
+                  {codOn && (
+                    <div className="field" style={{ marginTop: 8 }}>
+                      <label htmlFor="ca">COD amount to collect (₹) <span aria-hidden className="t-debit">*</span></label>
+                      <input id="ca" className="input" type="number" min="1" inputMode="decimal" value={cod} onChange={(e) => setCod(e.target.value)} placeholder="e.g. 2500" style={{ maxWidth: 220 }} />
+                      <span className="tiny muted">The receiver pays exactly this amount to the courier, and it is remitted to you. The courier&apos;s COD fee, if any, is shown with the courier rates in the next step — it is not taken from this amount.</span>
+                      {freight === "fod" && <span className="tiny" style={{ color: "#0057B8" }}>FOD + COD is delivered by Delhivery B2B only.</span>}
+                    </div>
+                  )}
+                </div>
               </section>
               <section className="card" style={{ padding: 18 }}>
                 <div className="row between wrap" style={{ gap: 8 }}>

@@ -35,6 +35,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
       draft = {
         id: o.id, orderNumber: o.orderNumber, warehouseId: o.warehouseId ?? "", mode: o.mode === "B2B" ? "B2B" : "B2C", payment: (["prepaid", "cod", "fod"].includes(o.paymentType) ? o.paymentType : "prepaid") as DraftOrder["payment"],
         cod: rs(o.codAmountPaise), declared: rs(o.declaredValuePaise), invoice: o.invoiceNumber ?? "", eway: o.ewayBill ?? "",
+        orderDate: (o.meta as { orderDate?: string } | null)?.orderDate ?? new Date(o.createdAt.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10), referenceId: (o.meta as { referenceId?: string } | null)?.referenceId ?? "",
         consignee: { name: cn.name ?? "", mobile: cn.mobile ?? "", email: cn.email ?? "", line1: cn.line1 ?? "", line2: cn.line2 ?? "", pincode: cn.pincode ?? "", city: cn.city ?? "", state: cn.state ?? "" },
         products: (o.products as Array<{ name: string; qty: number; unitPrice: number; hsn?: string }>).map((x) => ({ name: x.name === "Item" && o.status === "draft" ? "" : x.name, qty: String(x.qty), price: rs(x.unitPrice), hsn: x.hsn ?? "" })),
         pkgs: pk.map((x) => ({ count: String(x.count), l: String(x.lengthMm / 10), b: String(x.breadthMm / 10), h: String(x.heightMm / 10), w: String(x.actualWeightGrams / 1000) })),
