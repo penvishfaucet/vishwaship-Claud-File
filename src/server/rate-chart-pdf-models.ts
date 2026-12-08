@@ -2,6 +2,7 @@ import "server-only";
 import { CARRIER_LOGOS, type LabelLogo } from "@/server/labels/logos.generated";
 import { type ChartModel, type ChartSection, renderRateChartPdf, rupees } from "@/server/rate-chart-pdf";
 import { type ChartMode, type Cell, type PriceList, priceList } from "@/server/price-list";
+import { cityZoneLines, cityZones, readCityZones } from "@/server/zone-check";
 import { DEFAULT_FRANCHISE_MARGIN_BPS, FRANCHISE_ZONES, cardWithMargin } from "@/lib/franchise-rates";
 import { LIVE_ORIGIN, LIVE_WEIGHTS, getLivePriceList } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
@@ -57,6 +58,10 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string, p
   if (!lists.length) return { error: "No courier is serviceable for the sample routes right now — try again later." };
   const first = lists[0];
   const mix = first.zones.map((z) => `${z.zone} ${first.zoneMix[z.zone as keyof typeof first.zoneMix] ?? 0}%`).join(", ");
+  // which zone each big city is in from this pickup, as the couriers charge it (owner 2026-12-08); worked out once per
+  // pickup PIN and saved 12 h — when not ready yet it is started now and the next download has it
+  const cities = await readCityZones("B2C", first.origin);
+  if (!cities) void cityZones("B2C", first.origin).catch((e) => console.error("[rate-chart] city zones", (e as Error).message));
   const model: ChartModel = {
     title: "Shipping Rate Chart", preparedFor, generatedAt: new Date(),
     facts: [`Pickup PIN ${first.origin}`, lists.map((l) => l.mode).join(" + "), `GST ${first.gstPct}% included`, first.personalized ? "Personalised rates" : first.planLabel ? `${first.planLabel} plan` : "Standard rates", `Valid from ${new Date(first.generatedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}`],
@@ -69,6 +74,8 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string, p
       `Flat rate: one price for all of India, worked out from where your orders go (${mix}${first.mixFromOrders ? ", from your last 90 days" : ", typical mix"}) A lane on which the courier's own cost is above the flat price is charged at that lane's actual cost, never more.`,
       "Surcharges such as ODA (out-of-delivery-area), docket or appointment delivery are added at booking when they apply. '-' means the courier does not serve that zone or weight from your pickup PIN.",
       "These are your live account prices on the date above; booking always uses the latest price, shown before you pay.",
+      "Zones: A within city, B within state / nearby region (couriers count nearby states here too), C metro to metro (only from a metro pickup), D rest of India, E North-East, J&K & special areas.",
+      ...(cities?.length ? [`Which zone is your city? From pickup PIN ${first.origin}, as the couriers charge it:`, ...cityZoneLines(cities), "Any other PIN: check it in Zone Search on your Vishwaship account."] : ["Which zone is a PIN in? Check it in Zone Search on your Vishwaship account."]),
     ],
   };
   return renderRateChartPdf(model);

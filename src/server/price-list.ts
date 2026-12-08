@@ -6,7 +6,7 @@ import { hasClientMarkup, pickMarkup } from "@/server/pricing/engine";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { planPricing } from "@/server/plans";
 import { PLAN_LABEL, type PlanKey } from "@/lib/plans";
-import { DEFAULT_ZONE_MIX, type Zone, flatRate, rtoOf, withinStatePin, zoneMixFrom } from "@/lib/rate-chart";
+import { DEFAULT_ZONE_MIX, type Zone, flatRate, isMetroPin, rtoOf, zoneMixFrom, zoneSamplePins } from "@/lib/rate-chart";
 
 /**
  * Shipment Price List (Rate Chart): the account's own selling rates — same engine as booking (the client's margin,
@@ -27,7 +27,7 @@ export const DEFAULT_ZONES = [
 ];
 export const SLABS: Record<ChartMode, number[]> = { B2C: [500, 1000, 2000, 5000, 10000], B2B: [20000, 50000, 100000, 200000] };
 /** Bumped when the cached list's shape or pricing basis changes, so older caches are rebuilt. 4: per-provider default margins (2026-12-03). 5: Flat = average + safety margin, not the costliest zone (2026-12-07). */
-const LIST_VERSION = 5;
+const LIST_VERSION = 6; // 6: same zone sample cities as Admin → Rate Charts (backups, Delhi region, no zone C from a non-metro pickup), 2026-12-08
 
 /** One weight × zone: client price and Vishwaship cost, forward and RTO, in paise incl. GST. */
 export interface Cell { fwd: number; fwdCost: number; rto: number; rtoCost: number }
@@ -76,9 +76,11 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
   const [anyWh] = wh ? [wh] : await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, orgId), eq(schema.warehouses.active, true)));
   if (!anyWh) return { error: "Add a pickup warehouse first — rates depend on where you ship from." };
   const origin = anyWh.pincode;
+  // the same sample cities as Admin → Rate Charts (owner 2026-12-08), so this chart equals the admin PDF for this account
   const zones = (await getSetting("price_list_zones_v2", DEFAULT_ZONES)).value
-    .map((z) => ({ ...z, dest: z.pin === "state" ? withinStatePin(origin) : z.pin || origin }))
-    .filter((z): z is typeof z & { dest: string } => !!z.dest);
+    .filter((z) => z.zone !== "C" || isMetroPin(origin))
+    .map((z) => { const pins = zoneSamplePins(origin, z.zone as Zone, z.pin === "state" ? undefined : z.pin || undefined); return { ...z, label: z.zone === "B" && z.label === "Within state" ? "Within state / region" : z.label, dest: pins[0] ?? "", pins }; })
+    .filter((z) => !!z.dest);
   const slabs = SLABS[mode];
   const gst = await getSetting<number>("gst_bps", 1800);
   // B2C: a small parcel; B2B: a carton whose volume stays under its weight (so the slab weight is charged)
@@ -93,8 +95,9 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
     return r;
   };
 
+  const askZone = (dest: string) => Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, plan: previewPlan })));
   for (const z of zones) {
-    const results = await Promise.all(slabs.map((g) => getQuotes({ mode, originPincode: origin, destinationPincode: z.dest, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, plan: previewPlan })));
+    const results = await askZone(z.dest);
     results.forEach(({ offers }, i) => {
       for (const o of offers) {
         const r = rowFor(o);
@@ -121,7 +124,28 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
     }
   }
 
-  const { mix, fromOrders } = await zoneMix(orgId, origin);
+  // a service that skips a zone's first sample city is asked that zone's next ones (only for its missing weights)
+  for (let round = 1; round <= 2; round++) {
+    const asks = zones.flatMap((z) => {
+      const need = new Set<string>();
+      for (const [k, r] of rows) for (const g of slabs) if (!r.zones[z.zone]?.[g] && Object.values(r.zones).some((c) => c[g])) need.add(`${k}|${g}`);
+      return z.pins[round] && need.size ? [{ z, pin: z.pins[round], need }] : [];
+    });
+    if (!asks.length) break;
+    const res = await Promise.all(asks.map((a) => askZone(a.pin)));
+    asks.forEach((a, j) => res[j].forEach(({ offers }, i) => {
+      for (const o of offers) {
+        const k = `${o.carrierCode}|${o.serviceName}`;
+        if (!a.need.has(`${k}|${slabs[i]}`)) continue;
+        const rto = rtoOf(o.lines, o.gstBps);
+        (rowFor(o).zones[a.z.zone] ??= {})[slabs[i]] = { fwd: o.total, fwdCost: Math.round((o.costPreTax * (10_000 + o.gstBps)) / 10_000), rto: rto.sell, rtoCost: rto.cost };
+      }
+    }));
+  }
+
+  const m0 = await zoneMix(orgId, origin);
+  const fromOrders = m0.fromOrders;
+  const mix = isMetroPin(origin) ? m0.mix : { ...m0.mix, C: 0, D: (m0.mix.D ?? 0) + (m0.mix.C ?? 0) };
   for (const r of rows.values()) {
     for (const g of slabs) {
       const cells = Object.entries(r.zones).flatMap(([zone, c]) => (c[g] ? [{ zone: zone as Zone, sell: c[g].fwd, cost: c[g].fwdCost }] : []));
