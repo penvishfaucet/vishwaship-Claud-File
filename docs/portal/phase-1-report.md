@@ -8,7 +8,7 @@ Date: 09 Dec 2026. Status: built, waiting for your review. Phase 2 has not been 
 - The whole path was run from start to finish through the real code with synthetic people, and 20 new acceptance tests pass.
 - Nothing was sent to anyone. Email, WhatsApp and e-sign are simulated and labelled "Simulated".
 - Nothing was pushed, deployed or run against a non-local database. Your own local database (`.data/pglite`) was not touched either.
-- **Not done: Git.** Git is still broken on this computer, so the branch `portal/phase-1` does not exist and nothing is committed. All Phase 1 work sits as uncommitted files in the working folder. See "Known gaps".
+- **Git:** the work is committed on the local branch `portal/phase-1` (first commit `1f86198`, based on `fix/wa-delivery-failure-reason` at `88f638b`). It has not been pushed or merged. See "Where the code is".
 - **Browser check: done in part** (09 Dec 2026, on the demo database). All 16 staff pages, two detail pages and the candidate apply flow were opened as Super Admin and as a new synthetic candidate. Six problems were found and fixed. The four limited roles were then checked too. The candidate offer page was not opened in the browser. See "Browser check" below.
 
 ## What was built
@@ -200,7 +200,8 @@ Thirteen new ones, P1-1 to P1-13, in [ASSUMPTIONS.md](ASSUMPTIONS.md). The three
 
 | Gap | Effect | Suggested fix |
 | --- | --- | --- |
-| Git is broken on this computer (`BUG (fork bomb)`). The reinstall was blocked by two open Git Bash windows | No branch `portal/phase-1`, no commits. Work is uncommitted on top of `fix/wa-delivery-failure-reason` | Close all Git Bash windows, reinstall Git for Windows, then I create the branch and commit. Nothing will be pushed |
+| Git for Windows is still half-installed on this computer; commits were made through a workaround | Plain `git` commands fail for you in a terminal | Reinstall Git for Windows when no program is using it |
+| `portal/phase-1` is based on `fix/wa-delivery-failure-reason`, which is not in `main` yet | Merging the portal would also bring that fix | Merge the fix first, or rebase the portal branch on `main` |
 | Screens not checked in the browser for limited roles, nor the offer page | A layout or wording problem there could exist that tests cannot see | Check them in the next review round |
 | The local site is very slow in development mode (10 to 60 seconds per page on first open) | Only affects this computer, not production | None needed |
 | No browser end-to-end test | The "one e2e per major flow" bar is met by a service-level test and the demo script, not by a browser test | Decide whether to add Playwright (a new tool) |
@@ -234,8 +235,14 @@ Nothing here has been done. Deploying this code changes nothing for anyone until
 - **Code:** the portal is in new folders (`src/app/team`, `src/app/apply`, `src/app/candidate`, `src/server/team`, `src/lib/team`, `src/components/team`, `src/styles/team.css`). Revert the four edited files listed above and remove these folders.
 - **Database:** run [0083_team_hiring.down.sql](../../migrations/rollback/0083_team_hiring.down.sql), then [0082_team_foundation.down.sql](../../migrations/rollback/0082_team_foundation.down.sql). This deletes all portal data. Take a backup first. I ran both scripts on a throwaway copy of the migrated local database on 09 Dec 2026: all 43 portal tables were removed (178 tables back to 135), the three added `audit_log` columns were dropped, and no portal table was left. They have not been run against a database holding real data.
 
+## Where the code is
+
+- Branch `portal/phase-1`, local only. Checked out in its own folder, `C:\Users\j\Projects\vs-portal-phase-1`, so the main folder (which holds other unfinished work) was not switched.
+- The commit contains only portal work: 80 new files and 10 edited ones. Other uncommitted changes in the main folder were left out, including one unrelated change inside `src/server/jobs/handlers.ts`.
+- On that branch alone: type-check passed and the 23 portal tests passed (09 Dec 2026).
+- The same files are still present, uncommitted, in the main folder `vishwaship-platform`. They are copies of what is committed.
+
 ## Waiting for you
 
 1. Review this report and the demo walkthrough.
-2. Close the open Git Bash windows so Git can be reinstalled.
 3. Say whether to start Phase 2. I will not start it on my own.
