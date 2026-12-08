@@ -44,8 +44,9 @@ export async function GET(req: Request) {
   const id = existing?.id ?? newId("store");
   const warehouseId = saved.warehouseId ?? existing?.warehouseId ?? null;
   const values = { credentialsEnc: encryptJson(creds), credentialsHint: "One-click app", status: "connected", lastError: null, warehouseId };
-  if (existing) await db.update(schema.storeConnections).set(values).where(eq(schema.storeConnections.id, id));
-  // one-click means hands-free: new connections start with auto-sync on (the merchant can switch it off in the table)
+  // one-click means hands-free: auto-sync is on after every install — also a re-install, because removing the app
+  // switched it off (bug 2026-12-09: a re-connected store stayed "In-Active"). The merchant can switch it off in the table.
+  if (existing) await db.update(schema.storeConnections).set({ ...values, autoSync: true }).where(eq(schema.storeConnections.id, id));
   else await db.insert(schema.storeConnections).values({ id, orgId: s.orgId, platform: "shopify", storeUrl: base, autoSync: true, ...values });
   await audit({ actorUserId: s.userId, actorKind: "customer", orgId: s.orgId, action: "store.connect", targetType: "store_connection", targetId: id, details: { platform: "shopify", via: "oauth", host: shop } });
   // Best effort: live order webhooks and a first import. A failure here never undoes the connection (the 15-minute sync still runs).
