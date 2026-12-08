@@ -32,6 +32,7 @@ const rs = (p: number) => (p % 100 === 0 ? String(p / 100) : (p / 100).toFixed(2
 /** Lowest price per courier (all its services) for every zone and weight, as on the Admin Rate Chart PDF. */
 function byCourier(pl: PriceList, cover: RtoCoverConfig | null): ModeRates {
   const map = new Map<string, CourierRates>();
+  const codAt = new Map<string, number>();
   for (const r of pl.rows) {
     let c = map.get(r.carrierName);
     if (!c) { c = { carrierName: r.carrierName, fwd: {}, rto: {}, net: {}, flat: {}, cod: null }; map.set(r.carrierName, c); }
@@ -42,7 +43,10 @@ function byCourier(pl: PriceList, cover: RtoCoverConfig | null): ModeRates {
       if (cover) (c.net[z] ??= {})[slab] = min(c.net[z][slab], netRate(cell.fwd, cell.rtoCost, cover));
     }
     for (const [g, f] of Object.entries(r.flat)) c.flat[Number(g)] = min(c.flat[Number(g)], f.flat);
-    if (r.codFee != null && !c.cod) c.cod = `Rs.${rs(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}`;
+    // COD charge of the courier's cheapest service (the one its lowest price is booked on), as on the Admin PDF
+    const head = r.zones[pl.zones[0]?.zone]?.[pl.slabs[0]]?.fwd;
+    if (r.codFee != null && head != null && head < (codAt.get(r.carrierName) ?? Infinity)) { codAt.set(r.carrierName, head); c.cod = `Rs.${rs(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}`; }
+    else if (r.codFee != null && !c.cod) c.cod = `Rs.${rs(r.codFee)}${r.codPct != null ? ` or ${r.codPct}%` : ""}`;
   }
   const rows = [...map.values()].filter((c) => Object.keys(c.fwd).length)
     .sort((a, b) => (a.fwd[pl.zones[0]?.zone]?.[pl.slabs[0]] ?? 1e12) - (b.fwd[pl.zones[0]?.zone]?.[pl.slabs[0]] ?? 1e12) || a.carrierName.localeCompare(b.carrierName));
