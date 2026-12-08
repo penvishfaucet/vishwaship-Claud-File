@@ -551,6 +551,7 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
   return (
     <div>
       <div className="row" style={{ gap: 6 }}>{logo && <img src={logo} alt="" width={22} height={22} style={{ objectFit: "contain" }} />}<span>{s.carrierName} {s.serviceName && s.serviceName !== s.carrierName ? <span className="muted">· {s.serviceName}</span> : null}</span></div>
+      <PartnerBtn s={s} />
       <div className="ov-awb">AWB: {s.awb
         ? <><button type="button" className="ov-amt" style={{ textDecoration: "none" }} onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></>
         : <span className="ov-badge orange">AWB Pending</span>}</div>
@@ -565,6 +566,17 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
       )}
     </div>
   );
+}
+
+/** Admin only: the courier account this order went through; opens the order in the partner's own panel (AWB copied too). */
+function PartnerBtn({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
+  const admin = useContext(AdminMode);
+  const p = s.partner;
+  if (!admin || !p) return null;
+  const copy = () => { if (s.awb) navigator.clipboard?.writeText(s.awb).catch(() => null); };
+  return p.url
+    ? <a className="ov-partner" href={p.url} target="_blank" rel="noopener noreferrer" onClick={copy} title={`Open in ${p.label}'s panel (AWB copied)`}>{p.label} ↗</a>
+    : <Link className="ov-partner muted" href={`/admin/carriers/${p.accountId}/`} title="Add this partner's panel link">{p.label} · add panel link</Link>;
 }
 
 /** Courier hub codes like "Noida_Gateway_UP" read as "Noida Gateway UP". */
@@ -773,6 +785,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       </div>
       {s?.lr && <div className="ov-awb small"><span className="muted">LR</span> <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
       {s && <div className="r small"><span>{s.carrierName}</span><b>{statusLabel(s.status)}</b></div>}
+      {s && <PartnerBtn s={s} />}
       <div className="grid2">
         <div><span>Recipient</span>{r.consignee.name}</div>
         <div><span>{r.payment === "cod" ? "COD value" : "Payment"}</span>{r.payment === "cod" ? inr(r.codPaise) : r.payment === "fod" ? `FOD · ${inr(r.receiverFreightPaise)}${r.codPaise > 0 ? ` + COD ${inr(r.codPaise)}` : ""}` : "Prepaid"}</div>
