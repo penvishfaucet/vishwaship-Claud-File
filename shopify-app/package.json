@@ -1,0 +1,7 @@
+{
+  "name": "vishwaship-shopify-app",
+  "private": true,
+  "dependencies": {
+    "@shopify/cli": "^5.2.3"
+  }
+}

@@ -1,0 +1,27 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "11f6e50642aa08f7129739dc584e7663"
+name = "Vishwaship"
+application_url = "https://vishwaship.com/api/portal/stores/shopify/authorize"
+embedded = false
+
+[webhooks]
+api_version = "2026-10"
+
+  # Shopify's mandatory privacy webhooks (the same endpoint also receives orders/create and app/uninstalled,
+  # which are registered per store at install time)
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://vishwaship.com/api/webhooks/shopify/"
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = "read_orders,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
+optional_scopes = [ ]
+use_legacy_install_flow = false
+
+[auth]
+redirect_urls = [
+  "https://vishwaship.com/api/portal/stores/shopify/callback",
+  "https://vishwaship.in/api/portal/stores/shopify/callback"
+]
