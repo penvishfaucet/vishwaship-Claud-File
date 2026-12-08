@@ -18,7 +18,7 @@ import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargi
  * activated on the client (they are saved as the client's own margins, the same lookup).
  */
 
-const SNAP_VERSION = 4; // 4: no zone C from a non-metro pickup; 3: zone B label "within state / region"; 2: backup sample PINs per zone (every courier shows every zone it serves)
+const SNAP_VERSION = 5; // 5: NCR is one city (zone A), zone B = the region around it; 4: no zone C from a non-metro pickup; 3: zone B label "within state / region"; 2: backup sample PINs per zone (every courier shows every zone it serves)
 const SNAP_TTL_MS = 12 * 3600_000;
 /** Backup-PIN rounds start only within this time, so loading the live rates stays inside the page's 120 s limit. */
 const LOAD_BUDGET_MS = 60_000;

@@ -64,7 +64,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
     ];
     notes = [weightNote, "COD charges / COD%: before GST, the fixed amount or that percentage of the COD value, whichever is higher - e.g. Rs.29.50 | 1.5% on a Rs.3,000 COD order = Rs.45. Not charged again on RTO.",
       "RTO (return to origin) is charged only when a delivery fails and the parcel comes back: the return freight shown in the RTO table. The final RTO charge follows the courier's return invoice for the charged weight. Prefer no RTO bills? Ask for the Forward + RTO net rate.",
-      "Zones: A within city, B within state / nearby region (couriers count nearby states here too, e.g. Haridwar to Delhi, Chandigarh or Punjab), C metro to metro, D rest of India, E North-East, J&K & special areas. The city list below shows which zone each big city falls in from this pickup PIN.", surcharges, live];
+      "Zones: A within city (all of Delhi NCR - Delhi, Gurugram, Noida, Faridabad - counts as one city), B within state / nearby region (couriers count nearby states here too, e.g. Haridwar to Delhi, Chandigarh or Punjab), C metro to metro, D rest of India, E North-East, J&K & special areas. The city list below shows which zone each big city falls in from this pickup PIN.", surcharges, live];
   } else if (kind === "rto") {
     sections = [zoneSection(c, `${mode} · RTO (return) charges`, "When a delivery fails and the parcel returns to you", "orange", "rto", false)];
     notes = [weightNote, "RTO is charged only when a parcel comes back to you. It is the return freight; the COD charge is not charged on a return.",

@@ -74,7 +74,7 @@ export async function customerRateChartPdf(orgId: string, preparedFor: string, p
       `Flat rate: one price for all of India, worked out from where your orders go (${mix}${first.mixFromOrders ? ", from your last 90 days" : ", typical mix"}) A lane on which the courier's own cost is above the flat price is charged at that lane's actual cost, never more.`,
       "Surcharges such as ODA (out-of-delivery-area), docket or appointment delivery are added at booking when they apply. '-' means the courier does not serve that zone or weight from your pickup PIN.",
       "These are your live account prices on the date above; booking always uses the latest price, shown before you pay.",
-      "Zones: A within city, B within state / nearby region (couriers count nearby states here too), C metro to metro (only from a metro pickup), D rest of India, E North-East, J&K & special areas.",
+      "Zones: A within city (all of Delhi NCR counts as one city), B within state / nearby region (couriers count nearby states here too), C metro to metro (only from a metro pickup), D rest of India, E North-East, J&K & special areas.",
       ...(cities?.length ? [`Which zone is your city? From pickup PIN ${first.origin}, as the couriers charge it:`, ...cityZoneLines(cities), "Any other PIN: check it in Zone Search on your Vishwaship account."] : ["Which zone is a PIN in? Check it in Zone Search on your Vishwaship account."]),
     ],
   };
