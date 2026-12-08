@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { decryptJson, encryptJson, hmacSha256Hex, safeEqual } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
-import { SHOPIFY_API_VERSION, type StoreCreds, shopify } from "./clients";
+import { type StoreCreds, shopify } from "./clients";
 
 /**
  * Vishwaship's own Shopify app ("One Click Integration").
@@ -119,20 +119,17 @@ export async function shopifyCredsFor(conn: { id: string; storeUrl: string; cred
   return p;
 }
 
-/** Topics Vishwaship listens to. Privacy (GDPR) topics are set on the app itself in the Dev Dashboard, not per store. */
-const WEBHOOK_TOPICS = ["orders/create", "app/uninstalled"];
+/** Topics Vishwaship listens to. Privacy (GDPR) topics are set on the app itself (shopify.app.toml), not per store. */
+const WEBHOOK_TOPICS = ["ORDERS_CREATE", "APP_UNINSTALLED"];
 
 /** Subscribe the store to our webhook so new orders arrive within seconds instead of at the next 15-minute sync. */
 export async function shopifyRegisterWebhooks(base: string, creds: StoreCreds, appUrl: string) {
-  const address = `${appUrl.replace(/\/+$/, "")}/api/webhooks/shopify/`; // trailing slash: the site redirects slash-less paths and Shopify does not follow redirects
+  // trailing slash: the site redirects slash-less paths and Shopify does not follow redirects
+  const address = `${appUrl.replace(/\/+$/, "")}/api/webhooks/shopify/`;
   const failed: string[] = [];
   for (const topic of WEBHOOK_TOPICS) {
-    const r = await safeFetch(`${base}/admin/api/${SHOPIFY_API_VERSION}/webhooks.json`, {
-      method: "POST", timeoutMs: 20_000, headers: shopify.headers(creds),
-      body: JSON.stringify({ webhook: { topic, address, format: "json" } }),
-    }).catch(() => null);
-    // 422 = this address is already subscribed to the topic (reconnect) → fine
-    if (!r || (!r.ok && r.status !== 422)) failed.push(topic);
+    const ok = await shopify.viaApp.subscribe(base, creds, topic, address).catch(() => false);
+    if (!ok) failed.push(topic);
   }
   return failed;
 }

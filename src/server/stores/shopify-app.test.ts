@@ -43,3 +43,24 @@ describe("Shopify one-click: granted scopes", () => {
     expect(missingScopes("read_orders", wanted)).toEqual(["read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"]);
   });
 });
+
+describe("Shopify one-click: GraphQL order → order input", () => {
+  it("maps a COD order read through GraphQL the same way as a REST order", async () => {
+    const { shopifyOrderFromGql } = await import("./clients");
+    const { mapShopifyOrder } = await import("./mapping");
+    const m = mapShopifyOrder(shopifyOrderFromGql({
+      legacyResourceId: "5550001", name: "#1001", phone: null, cancelledAt: null, displayFinancialStatus: "PENDING", displayFulfillmentStatus: "UNFULFILLED",
+      paymentGatewayNames: ["Cash on Delivery (COD)"], currentTotalPriceSet: { shopMoney: { amount: "998.00", currencyCode: "INR" } },
+      shippingAddress: { name: "Test Buyer", firstName: "Test", lastName: "Buyer", address1: "1 Synthetic Lane", address2: null, city: "Pune", province: "Maharashtra", zip: "411001", phone: "+91 98765 43210", countryCodeV2: "IN" },
+      lineItems: { nodes: [{ title: "Sample mug", quantity: 2, sku: "MUG-1", requiresShipping: true, originalUnitPriceSet: { shopMoney: { amount: "499.00" } }, weight: { value: 0.4, unit: "KILOGRAMS" } }] },
+    }), "wh1", { lengthCm: 20, breadthCm: 15, heightCm: 10, weightKg: 0.5 });
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.externalId).toBe("5550001");
+    expect(m.input.paymentType).toBe("cod");
+    expect(m.input.codAmountRupees).toBe(998);
+    expect(m.input.consignee.mobile).toBe("9876543210");
+    expect(m.input.products[0]).toMatchObject({ qty: 2, unitPriceRupees: 499 });
+    expect(m.input.packages[0].weightKg).toBeCloseTo(0.8);
+  });
+});
