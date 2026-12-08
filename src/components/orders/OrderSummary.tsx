@@ -53,8 +53,8 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
               <Field label="Shipment Details">{d.courier ? <><div>Courier: {d.courier.name}{d.courier.service ? ` · ${d.courier.service}` : ""}</div><div>{d.mode === "B2B" ? "LR / AWB" : "AWB"}: {d.courier.awb ? (awbHref ? <a className="link" href={awbHref}>{d.courier.awb}</a> : <span className="mono">{d.courier.awb}</span>) : "pending"}</div><div>Status: <StatusChip status={d.courier.status} /></div></> : <span className="muted">Not booked yet</span>}</Field>
               <Field label="Order Value & Mode"><b>{formatINR(d.orderValue)}</b><div><span className={`chip ${d.paymentType === "cod" ? "c-cod" : d.paymentType === "fod" ? "c-pending" : "c-active"}`}>{paymentLabel(d.paymentType, d.codAmount)}</span></div>{d.codAmount > 0 && <div className="tiny muted">COD to collect: {formatINR(d.codAmount)}</div>}</Field>
               <Field label="Package Type">{d.packageType}{d.boxes ? <div className="tiny muted">{d.boxes} box{d.boxes === 1 ? "" : "es"}</div> : null}</Field>
-              <Field label="GST e-way bill number">{d.ewayBill || "—"}</Field>
-              <Field label="Invoice number">{d.invoiceNumber || "—"}</Field>
+              <Field label="GST e-way bill number">{d.ewayBill || "—"}{d.docs.eway ? <div><a className="link" href={d.docs.eway} target="_blank" rel="noopener">View E-Way Bill copy</a></div> : d.ewayBill ? <div className="tiny muted">Copy not uploaded</div> : null}</Field>
+              <Field label="Invoice number">{d.invoiceNumber || "—"}{d.docs.invoice ? <div><a className="link" href={d.docs.invoice} target="_blank" rel="noopener">View invoice copy</a></div> : null}</Field>
               <Field label="Reference ID"><span className="mono">{d.referenceId || "—"}</span></Field>
             </dl>
           </section>

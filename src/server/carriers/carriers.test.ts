@@ -270,6 +270,21 @@ describe("booking through Shipmozo", () => {
     await db.update(schema.orgs).set({ kycStatus: "approved" }).where(eq(schema.orgs.id, ORG));
     expect(await debits("ord_kyc")).toBe(0);
   });
+  it("₹50,000 or more without a 12-digit E-Way Bill is never booked — nothing sent, nothing charged (owner 2026-12-08)", async () => {
+    const quoteId = await newOrder("ord_ewb");
+    await db.update(schema.orders).set({ declaredValuePaise: 50_000_00 }).where(eq(schema.orders.id, "ord_ewb"));
+    const before = calls.length;
+    for (const ewayBill of [null, "12345"]) {
+      await db.update(schema.orders).set({ ewayBill }).where(eq(schema.orders.id, "ord_ewb"));
+      expect(await bookOrder({ orgId: ORG, orderId: "ord_ewb", quoteId, actorUserId: "usr_c" })).toMatchObject({ ok: false, code: "unsupported", message: expect.stringMatching(/E-Way Bill/) });
+    }
+    expect(calls.length).toBe(before);
+    expect(await debits("ord_ewb")).toBe(0);
+    await db.update(schema.orders).set({ ewayBill: "123456789012" }).where(eq(schema.orders.id, "ord_ewb"));
+    const r = await bookOrder({ orgId: ORG, orderId: "ord_ewb", quoteId, actorUserId: "usr_c" });
+    expect(r.ok ? "" : r.message).not.toMatch(/E-Way Bill/);
+    await db.update(schema.orders).set({ status: "cancelled" }).where(eq(schema.orders.id, "ord_ewb"));
+  });
   it("books the exact service behind the quote: push-order → assign-courier (courier_id) → AWB, one charge", async () => {
     const quoteId = await newOrder("ord_1");
     const r = await bookOrder({ orgId: ORG, orderId: "ord_1", quoteId, actorUserId: "usr_c" });

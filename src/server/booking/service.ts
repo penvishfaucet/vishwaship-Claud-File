@@ -1,3 +1,4 @@
+import { ewayRequired, validEway } from "@/lib/order-form";
 import { modeAllowed, paymentConfig } from "@/server/payment-modes";
 import { isNszError, isServiceabilityError, nszMessage, rejectedPin, rememberNsz, rememberUnserviceable, serviceabilityMessage } from "@/server/carriers/nsz";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
@@ -72,6 +73,10 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   if (sellsBelowCost(quote.priced as { costPreTax?: number; sellingSubtotal?: number })) {
     await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.below_cost_blocked", targetType: "quote", targetId: quote.id, details: { priced: quote.priced } });
     return { ok: false, code: "unsupported", message: "This rate could not be confirmed. Refresh rates and choose again." };
+  }
+  // Owner 2026-12-08: every courier refuses a shipment of ₹50,000 or more without a GST E-Way Bill — never book without one.
+  if (ewayRequired(order.declaredValuePaise) && !validEway(order.ewayBill)) {
+    return { ok: false, code: "unsupported", message: "E-Way Bill needed: this shipment's invoice value is ₹50,000 or more. Edit the order, enter the 12-digit E-Way Bill number (and upload the E-Way Bill copy), then book." };
   }
   const entered = order.consignee as BookRequest["consignee"];
   // couriers require a receiver email; it is optional for our customers → the client's own account email is sent instead

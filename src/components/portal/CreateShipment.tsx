@@ -14,6 +14,7 @@ import { PlanPriceChart, planCondition } from "@/components/public/PlanPriceChar
 import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
+import { ewayRequired, validEway } from "@/lib/order-form";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
@@ -77,6 +78,9 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [declared, setDeclared] = useState(dr?.declared ?? "");
   const [invoice, setInvoice] = useState(dr?.invoice ?? "");
   const [eway, setEway] = useState(dr?.eway ?? "");
+  // E-Way Bill copy + invoice copy (owner 2026-12-08): uploaded to the order right after it is saved
+  const [docFiles, setDocFiles] = useState<{ eway: File | null; invoice: File | null }>({ eway: null, invoice: null });
+  const [docsSent, setDocsSent] = useState<{ eway?: string; invoice?: string }>({});
   const [products, setProducts] = useState<Prod[]>(dr?.products.length ? dr.products : [{ name: "", qty: "1", price: "", hsn: "" }]);
   const [pkgs, setPkgs] = useState<Pkg[]>(dr?.pkgs.length ? dr.pkgs : props.initial.packages?.length ? props.initial.packages : [defBox && !props.initial.weightKg ? { ...defBox.pkg } : { count: "1", l: "20", b: "15", h: "10", w: props.initial.weightKg ?? "0.5" }]);
 
@@ -225,7 +229,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       if (!(declaredValue > 0)) return "Enter the declared (invoice) value.";
       if (codOn && !(Number(cod) > 0)) return "Enter the COD amount to collect.";
       if (freight === "fod" && !fodOk) return `FOD is ${FOD_RULE_TEXT.toLowerCase()}.`;
-      if (mode === "B2B" && declaredValue >= 50000 && !/^\d{12}$/.test(eway)) return "E-way bill (12 digits) is required for ₹50,000 or more.";
+      if (ewayRequired(Math.round(declaredValue * 100)) && !validEway(eway)) return "E-Way Bill needed: invoice value is ₹50,000 or more — enter the 12-digit E-Way Bill number. Couriers do not ship without it.";
     }
     return null;
   }
@@ -278,6 +282,20 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Attach the chosen E-Way Bill / invoice copies to the saved order (once each). */
+  async function uploadDocs(id: string) {
+    for (const kind of ["eway", "invoice"] as const) {
+      const f = docFiles[kind];
+      if (!f) continue;
+      const fd = new FormData(); fd.set("kind", kind); fd.set("file", f);
+      const r = await fetch(`/api/portal/orders/${id}/documents`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error?.message ?? `Could not upload the ${kind === "eway" ? "E-Way Bill" : "invoice"} copy`);
+      setDocFiles((x) => ({ ...x, [kind]: null }));
+      setDocsSent((x) => ({ ...x, [kind]: f.name }));
+    }
+  }
+
   /** Create or update the order. "draft" → Drafts tab; "ready" → New tab, waiting for a courier. */
   async function saveOrder(as: "draft" | "ready"): Promise<{ orderId: string; codHold: boolean }> {
     const named = products.filter((p) => p.name.trim());
@@ -294,6 +312,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     const j = await r.json();
     if (!r.ok) throw new Error(j.error?.issues?.[0]?.message ?? j.error?.message ?? "Could not save the order");
     setOrderId(j.orderId);
+    await uploadDocs(j.orderId as string);
     return { orderId: j.orderId as string, codHold: !!j.codHold };
   }
 
@@ -528,7 +547,22 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                     )}
                   </div>
                   <div className="field"><label htmlFor="inv">Invoice number</label><input id="inv" className="input" value={invoice} onChange={(e) => setInvoice(e.target.value)} /></div>
-                  {mode === "B2B" && <div className="field"><label htmlFor="ew">E-way bill</label><input id="ew" className="input" inputMode="numeric" maxLength={12} value={eway} onChange={(e) => setEway(e.target.value.replace(/\D/g, ""))} /></div>}
+                  <div className="field"><label htmlFor="invf">Invoice copy (optional)</label><input id="invf" className="input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, invoice: e.target.files?.[0] ?? null }))} />
+                    <span className="tiny muted">{docsSent.invoice ? `Uploaded: ${docsSent.invoice}` : "PDF or photo, up to 5 MB."}</span></div>
+                  {(() => {
+                    const need = ewayRequired(Math.round(declaredValue * 100));
+                    return (
+                      <div style={{ gridColumn: "1 / -1", ...(need ? { border: "1px solid #F59E0B", background: "#FFFBEB", borderRadius: 10, padding: 12 } : {}) }}>
+                        {need && <p className="small b" style={{ margin: "0 0 8px", color: "#B45309" }}>Invoice value is ₹50,000 or more — a GST E-Way Bill is required. Couriers do not pick up the shipment without it.</p>}
+                        <div className="grid2" style={{ gap: 12 }}>
+                          <div className="field"><label htmlFor="ew">E-Way Bill number{need ? <> <span aria-hidden className="t-debit">*</span></> : " (optional)"}</label><input id="ew" className="input" inputMode="numeric" maxLength={12} placeholder="12 digits" value={eway} onChange={(e) => setEway(e.target.value.replace(/\D/g, ""))} aria-required={need} />
+                            {eway && !validEway(eway) && <span className="tiny t-debit">E-Way Bill number has 12 digits.</span>}</div>
+                          <div className="field"><label htmlFor="ewf">E-Way Bill copy{need ? "" : " (optional)"}</label><input id="ewf" className="input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setDocFiles((x) => ({ ...x, eway: e.target.files?.[0] ?? null }))} />
+                            <span className="tiny muted">{docsSent.eway ? `Uploaded: ${docsSent.eway}` : "PDF or photo from ewaybillgst.gov.in, up to 5 MB."}</span></div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </section>
               <section className="card" style={{ padding: 18 }}>

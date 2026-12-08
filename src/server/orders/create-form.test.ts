@@ -35,9 +35,9 @@ describe("invoice maths (same on the form and the server)", () => {
     expect(t.rows.map((r) => r.total)).toEqual([106_200, 25_000]); // (1000-100) + 18% = 1062
     expect(t.grandTotal).toBe(136_200);
   });
-  it("E-Way Bill opens only above ₹50,000", () => {
-    expect(ewayEnabled(50_000_00)).toBe(false);
-    expect(ewayEnabled(50_000_01)).toBe(true);
+  it("E-Way Bill opens from ₹50,000", () => {
+    expect(ewayEnabled(49_999_99)).toBe(false);
+    expect(ewayEnabled(50_000_00)).toBe(true);
   });
   it("box groups add up the actual weight; more than one box limits each side to 306 cm", () => {
     expect(totalWeightKg([{ count: 2, weightKg: 12.5, lengthCm: 1, breadthCm: 1, heightCm: 1 }, { count: 3, weightKg: 4, lengthCm: 1, breadthCm: 1, heightCm: 1 }])).toBe(37);
@@ -64,9 +64,9 @@ describe("Create Order submission", () => {
     if (a.ok && !b.ok) expect(b.duplicateOf).toBe(a.orderId);
     expect((await db.select().from(schema.orders).where(eq(schema.orders.orderNumber, "CFDUP1"))).length).toBe(1);
   });
-  it("₹50,000 drops a typed E-Way Bill; ₹50,000.01 keeps it", async () => {
-    const at = await createOrderFromForm(ORG, base({ orderNumber: "CFEW1", products: [{ name: "TV", qty: 1, unitPriceRupees: 50000 }], ewayBill: "123456789012" }));
-    const above = await createOrderFromForm(ORG, base({ orderNumber: "CFEW2", products: [{ name: "TV", qty: 1, unitPriceRupees: 50000.01 }], ewayBill: "123456789012" }));
+  it("₹49,999.99 drops a typed E-Way Bill; ₹50,000 keeps it", async () => {
+    const at = await createOrderFromForm(ORG, base({ orderNumber: "CFEW1", products: [{ name: "TV", qty: 1, unitPriceRupees: 49999.99 }], ewayBill: "123456789012" }));
+    const above = await createOrderFromForm(ORG, base({ orderNumber: "CFEW2", products: [{ name: "TV", qty: 1, unitPriceRupees: 50000 }], ewayBill: "123456789012" }));
     if (!at.ok || !above.ok) throw new Error("not created");
     const [o1] = await db.select().from(schema.orders).where(eq(schema.orders.id, at.orderId));
     const [o2] = await db.select().from(schema.orders).where(eq(schema.orders.id, above.orderId));

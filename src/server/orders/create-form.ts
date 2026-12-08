@@ -25,10 +25,10 @@ export async function createOrderFromForm(orgId: string, raw: unknown):
   const v = p.data;
   const t = formTotals(v);
   const pkg = PACKAGE_TYPES.find((x) => x.key === v.packageType)!;
-  // E-Way Bill: only above ₹50,000; at or below the threshold any typed number is dropped.
+  // E-Way Bill: from ₹50,000; below the threshold any typed number is dropped.
   const eway = t.eway ? v.ewayBill : "";
   if (t.eway && eway && !/^\d{12}$/.test(eway)) return { ok: false, status: 422, message: "Please correct the highlighted fields", issues: [{ path: "ewayBill", message: "E-Way Bill number must be 12 digits" }] };
-  if (t.eway && pkg.mode === "B2B" && !eway) return { ok: false, status: 422, message: "Please correct the highlighted fields", issues: [{ path: "ewayBill", message: "E-Way Bill number is required above ₹50,000 for heavy shipments" }] };
+  if (t.eway && !eway) return { ok: false, status: 422, message: "Please correct the highlighted fields", issues: [{ path: "ewayBill", message: "E-Way Bill number is required for invoice value ₹50,000 or more" }] };
 
   const r = await createOrder(orgId, {
     orderNumber: v.orderNumber, mode: pkg.mode, direction: "forward", paymentType: v.paymentType,
