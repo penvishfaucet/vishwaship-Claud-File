@@ -181,7 +181,18 @@ export type ServiceStatus = {
   category?: string; message?: string; count: number;
 };
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> } } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+/** Flat (all-India) price per courier service and weight slab: a client's Rate Chart, or a link's Rate Studio chart. */
+type FlatList = { slabs: number[]; rows: Array<{ carrierCode: string; serviceName: string; flat: Record<number, { flat: number }> }> };
+export interface LinkPricing { table: Record<string, number>; flat?: FlatList | null; cover?: import("@/lib/rate-studio").RtoCoverConfig | null }
+
+/** The markup booking would use with this margin table as a client's own margins (Rate Studio), safety uplift on top. */
+export function tableMarkup(table: Record<string, number>, adapter: string, mode: "B2C" | "B2B") {
+  const rows: MarkupRow[] = Object.entries(table).map(([provider, bps]) => ({ id: `table:${provider}`, provider, orgId: TABLE_ORG, bps, version: 1, effectiveFrom: new Date(0) }));
+  return withBaseUplift(adapter, pickMarkup(rows, adapter, mode, TABLE_ORG), mode);
+}
+const TABLE_ORG = "__margin_table__";
+
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
@@ -192,15 +203,17 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const nonKyc = opts.plan ? null : await nonKycRule(orgId);
   // Bronze / Silver / Gold: the customer's plan margins (a client's own % still comes first)
   const plansMod = await import("@/server/plans");
-  const fixedMargin = opts.markupBps != null || !!opts.adapterMarginBps;
+  const lp = opts.linkPricing;
+  const fixedMargin = opts.markupBps != null || !!opts.adapterMarginBps || !!lp;
   const plan = fixedMargin ? null : await plansMod.planPricing(orgId, opts.plan);
   // every plan's price for each service: the website calculator, and accounts on the plans (not Standard / own % / Flat)
   const planCfg = await plansMod.plansConfig();
   const withPlans = !!opts.withPlans && PLANS_ON && !fixedMargin && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
-  const flat = orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const b2cForward = req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod";
+  const flat: FlatList | null = lp ? (b2cForward ? lp.flat ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   // Forward + RTO plan (Admin → Rate Charts → activate): B2C forward bookings carry the RTO cover premium
-  const cover = orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
+  const cover = lp ? (b2cForward ? lp.cover ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
   const now = new Date();
 
   const results = await Promise.all(accounts.map(async (acct) => {
@@ -242,7 +255,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
     // Velocity (owner 2026-12-04): its rate + 10% first, then the margin on top — folded into one markup
     const am = opts.adapterMarginBps;
-    const markup = am ? { bps: am.byAdapter[acct.adapter] ?? am.default, source: "global" as const, ruleId: "landing_margin", ruleVersion: 0 } : withBaseUplift(acct.adapter, opts.markupBps != null
+    const markup = lp ? tableMarkup(lp.table, acct.adapter, req.mode) : am ? { bps: am.byAdapter[acct.adapter] ?? am.default, source: "global" as const, ruleId: "landing_margin", ruleVersion: 0 } : withBaseUplift(acct.adapter, opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
       : nonKyc ?? pickMarkup(markupRows, acct.adapter, req.mode, opts.plan ? null : orgId, now, plan), req.mode); // a preview shows the plan itself
     const partnerCode = partnerCodeFor(acct.adapter, acct.configPublic as Record<string, unknown>);

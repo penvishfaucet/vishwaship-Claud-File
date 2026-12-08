@@ -4,6 +4,7 @@ import { apiError } from "@/server/http";
 import { MSG, pinView, publicRates } from "@/server/quotes/public-rates";
 import { getRateLink } from "@/server/franchise-rates/links";
 import { getCustomerRateLink } from "@/server/customer-rate-links";
+import { linkPricing } from "@/server/customer-rate-view";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
 import { FOD_RULE_TEXT, fodAllowed } from "@/lib/payment";
 import { DEFAULT_INVOICE_RUPEES, defaultBox, modeForKg } from "@/lib/landing-rates";
@@ -45,8 +46,11 @@ export async function POST(req: Request) {
     const custom = await getCustomerRateLink(qs.get("custom"));
     const link = custom ? null : await getRateLink(qs.get("link"));
     const input = { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages: [defaultBox(weightKg)] };
-    const r = custom
+    // a link with no account (owner 2026-12-08): the default rates ± its points at its plan — the same as its page and PDF
+    const r = custom?.orgId
       ? await publicRates(input, { orgId: custom.orgId, modes: [mode] })
+      : custom
+      ? await publicRates(input, { franchise: true, modes: [mode], linkPricing: await linkPricing(custom) })
       : await publicRates(input, { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });

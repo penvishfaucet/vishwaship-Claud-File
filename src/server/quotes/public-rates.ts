@@ -108,7 +108,8 @@ export function emptyRouteMessage(statuses: Array<Pick<ServiceStatus, "status" |
  */
 export interface RatesOptions { orgId?: string | null; franchise?: boolean; markupBps?: number | null; includeRestricted?: boolean;
   /** Only these shipment types (ads landing page: one, by weight). */ modes?: Array<"B2C" | "B2B">;
-  /** Exact margin per adapter on the courier rate (ads landing page). */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> } }
+  /** Exact margin per adapter on the courier rate (ads landing page). */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> };
+  /** Customised rate link for a prospect: its margin table and plan (getQuotes linkPricing). */ linkPricing?: import("@/server/quotes/service").LinkPricing }
 
 export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const [o, d] = await Promise.all([lookupPincode(v.originPincode), lookupPincode(v.destinationPincode)]);
@@ -123,7 +124,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
   const franchise = !!ro.franchise;
   const runs = await Promise.all(modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), ro.orgId ?? null,
-    franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted, adapterMarginBps: ro.adapterMarginBps } : { withPlans: true })));
+    franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted, adapterMarginBps: ro.adapterMarginBps, linkPricing: ro.linkPricing } : { withPlans: true })));
 
   const db = await getDb();
   const accounts = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.category, "shipping"));
