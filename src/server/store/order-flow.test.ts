@@ -57,22 +57,21 @@ describe("dispatch promise", () => {
 });
 
 describe("buyer messages", { timeout: 30_000 }, () => {
-  it("accept → one 'order confirmed' email + WhatsApp with the dispatch date and expected delivery", async () => {
+  it("accept → one 'order confirmed' email with the dispatch date (the WhatsApp side is the shipment journey)", async () => {
     const id = await place("acc");
     await ops.acceptOrders(A, "u1", [id]);
     const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `store.notify:accepted:${id}`));
     expect(jobs).toHaveLength(1);
     const r = await notify.notifyBuyer(id, "accepted");
-    expect(r).toEqual({ email: "sent", whatsapp: "sent" });
+    expect(r).toEqual({ email: "sent", whatsapp: "skipped (sent as the shipment journey messages)" });
     const m = mails.find((x) => x.event === "store_order_accepted")!;
     expect(m.to).toBe("meera@example.test");
     expect(m.vars).toMatchObject({ customer_name: "Meera Shah", store_name: "Penvish Bath", order_total: "₹600" });
     expect(m.vars.dispatch_by).toMatch(/\d{2} [A-Z][a-z]{2}/);
     expect(m.vars.payment_line).toMatch(/ready to pay on delivery/);
-    const [wa] = await db.select().from(schema.whatsappMessages).where(eq(schema.whatsappMessages.dedupeKey, `wa:store:accepted:${id}`));
-    expect(wa).toMatchObject({ event: "store_order_accepted", status: "sent", recipientMasked: "+91••••••0077" });
+    expect(await db.select().from(schema.whatsappMessages).where(eq(schema.whatsappMessages.dedupeKey, `wa:store:accepted:${id}`))).toHaveLength(0);
     // a repeat (job retry) sends nothing new
-    expect(await notify.notifyBuyer(id, "accepted")).toEqual({ email: "duplicate", whatsapp: "duplicate" });
+    expect((await notify.notifyBuyer(id, "accepted")).email).toBe("duplicate");
     expect((await ops.orderTimeline(A, id)).map((e) => e.kind)).toContain("buyer_accepted_notified");
   });
 

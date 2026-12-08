@@ -20,4 +20,4 @@ export const WA_IMAGES: Partial<Record<string, string>> = {
 };
 
 /** Template names of the photo + emoji versions (Meta names cannot be reused once created, so they get _v2). */
-export const waTemplateName = (prefix: string, language: string) => `${prefix}_v2_${language === "hi" ? "hi" : "en"}`;
+export const waTemplateName = (prefix: string, language: string, version = 2) => `${prefix}_v${version}_${language === "hi" ? "hi" : "en"}`;

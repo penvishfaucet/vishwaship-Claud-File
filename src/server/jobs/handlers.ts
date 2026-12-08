@@ -150,6 +150,22 @@ registerHandler("ndr.whatsapp", async (p, attempt): Promise<JobResult> => {
 });
 
 
+/** wa.order_placed — the buyer's "order placed" message (a shipping order, or an Online Store order paid online). */
+registerHandler("wa.order_placed", async (p, attempt): Promise<JobResult> => {
+  const { orderId, storeOrderId } = p as { orderId?: string; storeOrderId?: string };
+  const wa = await import("@/server/whatsapp/service");
+  const r = storeOrderId ? await wa.sendStoreOrderPlaced(storeOrderId) : await wa.sendOrderPlaced(orderId!);
+  if (r.retryable) {
+    if (attempt < 5) return { retryInSec: 30 * 2 ** attempt, error: r.reason };
+    if (r.messageId) {
+      const db = await getDb();
+      const [m] = await db.select({ key: schema.whatsappMessages.dedupeKey }).from(schema.whatsappMessages).where(eq(schema.whatsappMessages.id, r.messageId));
+      if (m) await giveUp(m.key, r.reason ?? "Gave up after retries");
+    }
+  }
+  return { done: true };
+});
+
 /** whatsapp.event — buyer-journey message for one shipment (order placed … delivered, review request). */
 registerHandler("whatsapp.event", async (p, attempt): Promise<JobResult> => {
   const { event, shipmentId } = p as { event: JourneyEvent; shipmentId: string };

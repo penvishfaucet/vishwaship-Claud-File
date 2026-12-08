@@ -221,7 +221,8 @@ export async function packAndBook(orgId: string, userId: string, ids: string[], 
         const { applyDecision } = await import("@/server/whatsapp/service");
         await applyDecision({ confirmationId: c.id, decision: "confirm", source: "customer", actorUserId: userId });
       }
-      await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, sid), eq(schema.orders.status, "cod_hold")));
+      const rel = await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, sid), eq(schema.orders.status, "cod_hold"))).returning({ id: schema.orders.id });
+      if (rel.length && !c) await (await import("@/server/whatsapp/service")).queueOrderPlaced(sid, "released").catch(() => null);
       await logOrderEvent(db, o, "cod_hold_released", codConfirmOn ? "Shipped without the buyer's COD confirmation (seller's decision)" : "COD confirmation is switched off: hold released", userId);
     }
     let pick = await pickCourier(orgId, sid, opts.courier ?? "rules");

@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { requireStaff } from "@/server/auth/session";
 import { CONTENT_KEYS, type ContentKey } from "@/server/content";
@@ -92,7 +92,7 @@ export async function saveTemplateMapping(fd: FormData) {
   const language = ["en", "hi"].includes(str(fd, "language")) ? str(fd, "language") : "en";
   const body = String(fd.get("body") ?? "").slice(0, 1024);
   const db = await getDb();
-  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
+  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event))).orderBy(desc(schema.notificationTemplates.updatedAt)).limit(1);
   if (row) await db.update(schema.notificationTemplates).set({ providerTemplateName, approvalState, language, body, updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row.id));
   else await db.insert(schema.notificationTemplates).values({ id: newId("tpl"), channel: "whatsapp", event, providerTemplateName, approvalState, language, body });
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "whatsapp.template_mapping", targetType: "template", targetId: event, details: { providerTemplateName, approvalState, language } });
@@ -137,11 +137,14 @@ export async function fillDefaultCodTemplate(fd: FormData) {
   const rm = await readyMade(event);
   const language = str(fd, "language") === "hi" ? "hi" : "en";
   const { waTemplateName } = await import("@/lib/wa-images");
-  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || waTemplateName(rm.prefix, language)).slice(0, 60);
+  const { WA_TEMPLATE_VERSION } = await import("@/lib/journey-templates");
+  const name = (str(fd, "templateName").replace(/[^a-z0-9_]/gi, "").toLowerCase() || waTemplateName(rm.prefix, language, WA_TEMPLATE_VERSION[event] ?? 2)).slice(0, 60);
   const db = await getDb();
-  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
+  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event))).orderBy(desc(schema.notificationTemplates.updatedAt)).limit(1);
   const v = { providerTemplateName: name, language, body: rm.text[language], approvalState: "draft", headerImage: null, updatedAt: new Date() };
-  if (row) await db.update(schema.notificationTemplates).set(v).where(eq(schema.notificationTemplates.id, row.id));
+  // a new version next to an approved one: keep the approved one sending until Meta approves the new one
+  const keepOld = row && row.approvalState === "approved" && row.providerTemplateName !== name;
+  if (row && !keepOld) await db.update(schema.notificationTemplates).set(v).where(eq(schema.notificationTemplates.id, row.id));
   else await db.insert(schema.notificationTemplates).values({ id: newId("tpl"), channel: "whatsapp", event, ...v });
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "whatsapp.template_default", targetType: "template", targetId: event, details: { language, name } });
   redirect(`/admin/whatsapp/?ok=${encodeURIComponent(`Ready-made ${rm.label} template filled in (draft)`)}`);
@@ -161,7 +164,7 @@ export async function metaCodTemplate(fd: FormData) {
   const acct = await whatsappAccount();
   if (!acct || acct.adapter !== "meta_whatsapp") redirect("/admin/whatsapp/?err=Turn+on+Meta+WhatsApp+Cloud+API+first");
   const db = await getDb();
-  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event)));
+  const [row] = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event))).orderBy(desc(schema.notificationTemplates.updatedAt)).limit(1);
   if (!row?.providerTemplateName || !row.body) redirect(`/admin/whatsapp/?err=${encodeURIComponent(`Fill in the ${rm.label} template first`)}`);
   const ctx = await providerContext(acct!);
   const check = str(fd, "op") === "check";
@@ -177,6 +180,7 @@ export async function metaCodTemplate(fd: FormData) {
   const { stateFromMeta } = await import("@/server/whatsapp/template-sync");
   const approvalState = (st && stateFromMeta(st)) || (r.ok ? "submitted" : row!.approvalState);
   await db.update(schema.notificationTemplates).set({ approvalState, ...(!check && r.ok ? { headerImage: imagePath ?? null } : {}), updatedAt: new Date() }).where(eq(schema.notificationTemplates.id, row!.id));
+  if (approvalState === "approved") await (await import("@/server/whatsapp/template-sync")).retireSuperseded(row!);
   await audit({ actorUserId: s.userId, actorKind: "staff", action: check ? "whatsapp.template_status" : "whatsapp.template_submit", targetType: "template", targetId: event, details: { ok: r.ok, status: st ?? null } });
   redirect(`/admin/whatsapp/?${r.ok ? "ok" : "err"}=${encodeURIComponent(sub.ok ? r.message : `${r.message} · ${sub.message}`)}`);
 }

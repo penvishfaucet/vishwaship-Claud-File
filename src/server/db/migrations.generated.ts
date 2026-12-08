@@ -1309,5 +1309,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798490000000,
   "hash": "82a2367efc9e46818be77ba51f2592a2b17d61a13899b6ee7e6ccd35cf12ecb2"
+ },
+ {
+  "tag": "0082_wa_journey_on",
+  "sql": [
+   "-- Buyer WhatsApp updates on for every account (owner 2026-12-08: order placed, picked up, out for delivery and\n-- delivered go to every buyer, Online Store and manual bookings alike). Accounts that had them switched off, and\n-- WhatsApp master switches that were off, are switched on once; an account can still switch them off again.\nUPDATE \"notification_settings\" SET \"enabled\" = true, \"updated_at\" = now()\nWHERE \"channel\" = 'whatsapp' AND \"event\" IN ('*', 'order_placed', 'picked_up', 'out_for_delivery', 'delivered') AND \"enabled\" = false;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798500000000,
+  "hash": "83867738c0a267e501c190d6575b799d6fb584b8e6914f31f553517444fb89fa"
  }
 ];

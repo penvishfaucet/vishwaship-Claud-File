@@ -79,13 +79,14 @@ export async function notifyBuyer(storeOrderId: string, kind: StoreNotice) {
     const r = await sendEmail({ event: `store_order_${kind}`, to: b.email, toKind: "recipient", orgId: o.orgId, dedupeKey: `store_${kind}:${o.id}`, vars });
     email = r.status === "sent" || r.status === "duplicate" ? r.status : `${r.status}${r.error ? ` (${r.error})` : ""}`;
   }
-  // WhatsApp to the buyer's mobile
+  // WhatsApp to the buyer's mobile — only the cancellation: order placed / picked up / out for delivery / delivered
+  // go through the shipment journey, the same as manual bookings (owner 2026-12-08)
   const { sendEvent } = await import("@/server/whatsapp/service");
-  const wa = await sendEvent({
+  const wa = kind !== "cancelled" ? { status: "skipped" as const, reason: "sent as the shipment journey messages" } : await sendEvent({
     event: `store_order_${kind}`, orgId: o.orgId, orderId: o.shippingOrderId ?? null, shipmentId, dedupeKey: `wa:store:${kind}:${o.id}`,
     recipient: { name: b.name, mobile: b.mobile ?? "", orderNumber: o.number }, params: { ...vars, merchant_name: storeName },
   });
-  const whatsapp = wa.status === "sent" || wa.status === "duplicate" ? wa.status : `${wa.status}${wa.reason ? ` (${wa.reason})` : ""}`;
+  const whatsapp = wa.status === "sent" || wa.status === "duplicate" ? wa.status : `${wa.status}${"reason" in wa && wa.reason ? ` (${wa.reason})` : ""}`;
   const label = kind === "accepted" ? "Order confirmed" : kind === "cancelled" ? "Cancellation" : "Dispatch";
   await logOrderEvent(db, o, `buyer_${kind}_notified`, `${label} message to the buyer: email ${email}; WhatsApp ${whatsapp}`);
   return { email, whatsapp };

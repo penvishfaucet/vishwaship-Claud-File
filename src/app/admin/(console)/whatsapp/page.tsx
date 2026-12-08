@@ -37,7 +37,8 @@ export default async function WhatsappOps({ searchParams }: { searchParams: Prom
   const isAisensy = acct?.adapter === "aisensy";
   const cfg = await codSettings();
   const appUrl = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const templates = await db.select().from(schema.notificationTemplates).where(eq(schema.notificationTemplates.channel, "whatsapp"));
+  // newest first: a new version waiting for Meta shows over the approved one it will replace
+  const templates = await db.select().from(schema.notificationTemplates).where(eq(schema.notificationTemplates.channel, "whatsapp")).orderBy(desc(schema.notificationTemplates.updatedAt));
   const msgs = await db.select({ m: schema.whatsappMessages, org: schema.orgs.businessName }).from(schema.whatsappMessages).innerJoin(schema.orgs, eq(schema.orgs.id, schema.whatsappMessages.orgId))
     .where(sp.status ? eq(schema.whatsappMessages.status, sp.status) : undefined).orderBy(desc(schema.whatsappMessages.createdAt)).limit(50);
   const counts = await db.select({ status: schema.whatsappMessages.status, n: sql<number>`count(*)::int` }).from(schema.whatsappMessages).groupBy(schema.whatsappMessages.status);

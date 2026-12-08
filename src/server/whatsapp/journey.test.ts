@@ -56,12 +56,12 @@ describe("buyer journey WhatsApp", () => {
     expect((await sendShipmentEvent("in_transit", sid)).status).toBe("duplicate"); // once per shipment
   });
 
-  it("never sends an out-of-date step, and Online Store orders skip what the store already sends", async () => {
-    await on("picked_up"); await on("order_placed");
+  it("never sends an out-of-date step, and Online Store orders skip only the store's own cancellation", async () => {
+    await on("picked_up"); await on("order_placed"); await on("cancelled");
     const { sid } = await shipment("delivered");
     expect((await sendShipmentEvent("picked_up", sid)).reason).toBe("Shipment moved on");
-    const store = await shipment("booked", "online_store");
-    expect((await sendShipmentEvent("order_placed", store.sid)).reason).toMatch(/Online Store already/);
+    const store = await shipment("cancelled", "online_store");
+    expect((await sendShipmentEvent("cancelled", store.sid)).reason).toMatch(/Online Store already/);
   });
 
   it("review request: Google link when set, nothing without one", async () => {

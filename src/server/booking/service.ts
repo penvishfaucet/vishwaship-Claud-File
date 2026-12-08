@@ -219,7 +219,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   }
   await db.insert(schema.shipmentEvents).values({ id: newId("ev"), shipmentId, dedupeKey: `booked:${shipmentId}`, status: "booked", rawStatus: "BOOKED", occurredAt: new Date(), source: "manual" });
   // buyer WhatsApp: order placed (and pickup scheduled when the courier already took the pickup) — each only when switched on
-  { const wa = await import("@/server/whatsapp/service"); await wa.queueShipmentEvent("order_placed", shipmentId, order.orgId).catch(() => null); if (b.pickupRef || b.pickupScheduled) await wa.queueShipmentEvent("pickup_pending", shipmentId, order.orgId).catch(() => null); }
+  { const wa = await import("@/server/whatsapp/service"); await wa.queueOrderPlacedAfterBooking(order.id).catch(() => null); if (b.pickupRef || b.pickupScheduled) await wa.queueShipmentEvent("pickup_pending", shipmentId, order.orgId).catch(() => null); }
   if (b.pickupRef || b.pickupScheduled) await db.insert(schema.shipmentEvents).values({ id: newId("ev"), shipmentId, dedupeKey: `pickup_req:${shipmentId}`, status: "pickup_pending", rawStatus: b.pickupRef ? `Pickup scheduled (ref ${b.pickupRef})` : "Pickup scheduled automatically by the courier", occurredAt: new Date(), source: "manual" });
   // Couriers that need a pickup request (PR) get one automatically right after booking.
   if (!b.pickupRef && !b.pickupScheduled && adapter.implemented.includes("pickup") && acct.adapter !== "demo") {

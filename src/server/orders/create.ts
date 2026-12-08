@@ -64,6 +64,8 @@ export async function createOrder(orgId: string, input: z.infer<typeof OrderInpu
     await db.insert(schema.packages).values({ id: newId("pkg"), orderId: id, count: p.count, lengthMm: Math.round(p.lengthCm * 10), breadthMm: Math.round(p.breadthCm * 10), heightMm: Math.round(p.heightCm * 10), actualWeightGrams: Math.round(p.weightKg * 1000) });
   }
   if (codHold) await startCodHold(orgId, id);
+  // buyer WhatsApp "order placed" (prepaid / no COD confirmation: now; COD: after the buyer confirms)
+  else if (input.saveAs !== "draft" && input.direction === "forward") await (await import("@/server/whatsapp/service")).queueOrderPlaced(id, "created").catch(() => null);
   return { ok: true as const, orderId: id, orderNumber, codHold, origin: wh.pincode };
 }
 
@@ -114,5 +116,6 @@ export async function updateOrder(orgId: string, orderId: string, input: z.infer
     await db.insert(schema.packages).values({ id: newId("pkg"), orderId: o.id, count: p.count, lengthMm: Math.round(p.lengthCm * 10), breadthMm: Math.round(p.breadthCm * 10), heightMm: Math.round(p.heightCm * 10), actualWeightGrams: Math.round(p.weightKg * 1000) });
   }
   if (codHold) await startCodHold(orgId, o.id);
+  else if (input.saveAs !== "draft" && input.direction === "forward") await (await import("@/server/whatsapp/service")).queueOrderPlaced(o.id, "saved").catch(() => null);
   return { ok: true as const, orderId: o.id, orderNumber, codHold, origin: wh.pincode };
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
@@ -11,13 +12,13 @@ import { ensurePublicRef, refreshFromCarrier } from "@/server/tracking/service";
 import { newId } from "@/server/util/ids";
 import { enqueue } from "@/server/jobs/runner";
 import { decisionFromReply, parseWatiWebhook, watiSendTemplate } from "./wati";
-import { type InboundWa, metaSendTemplate, parseMetaWebhook } from "./meta";
+import { type InboundWa, metaSendTemplate, parseMetaWebhook, templateVars } from "./meta";
 import { aisensySendTemplate, parseAisensyWebhook } from "./aisensy";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { roughDelivery } from "@/lib/cod-template";
 import { ndrDecisionFromReply } from "@/lib/ndr-template";
 import { isStopReply } from "@/lib/cart-template";
-import { JOURNEY_EVENTS, JOURNEY_LABEL, type JourneyEvent, STORE_SKIPS } from "@/lib/journey-templates";
+import { DEFAULT_ON_WA, JOURNEY_EVENTS, JOURNEY_LABEL, type JourneyEvent, ORDER_PLACED_AFTER_COD_MS, paymentLine, STORE_SKIPS } from "@/lib/journey-templates";
 import { orgSetting } from "@/server/couriers";
 import { orgInFreeTrial } from "@/server/free-trial";
 
@@ -125,6 +126,21 @@ async function refundCredits(orgId: string, msgId: string, n: number) {
   });
 }
 
+/** The approved template for a message: the client's language first, else any approved one (newest first). */
+export async function chooseTemplate(event: string, language: string) {
+  const db = await getDb();
+  const approved = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, event), eq(schema.notificationTemplates.approvalState, "approved"))).orderBy(desc(schema.notificationTemplates.updatedAt));
+  return approved.find((t) => t.language === language) ?? approved[0];
+}
+
+/** Signed link to an order's tracking page (/o/…): works before the courier booking and follows the shipment after. */
+export function orderTrackingLink(orderId: string) {
+  return `${appUrl()}/o/${orderId}.${orderLinkSig(orderId)}/`;
+}
+export function orderLinkSig(orderId: string) {
+  return createHmac("sha256", process.env.APP_ENCRYPTION_KEY || "vishwaship-dev").update(`order-link:${orderId}`).digest("base64url").slice(0, 16);
+}
+
 export type SendOutcome = { status: "sent" | "skipped" | "failed" | "duplicate"; reason?: string; retryable?: boolean; messageId?: string };
 
 /**
@@ -138,6 +154,8 @@ export async function sendEvent(a: {
   recipient?: { name: string; mobile: string; orderNumber: string };
   /** Extra template values (store updates). */
   params?: Record<string, string>;
+  /** Payment for the "payment_line" / "order_total" values when there is no shipping order yet (Online Store). */
+  payment?: { cod: boolean; amountPaise: number };
 }): Promise<SendOutcome> {
   const db = await getDb();
   const [order] = a.orderId ? await db.select().from(schema.orders).where(and(eq(schema.orders.id, a.orderId), eq(schema.orders.orgId, a.orgId))) : [];
@@ -163,7 +181,7 @@ export async function sendEvent(a: {
   const [toggle] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, a.event)));
   // buyer-journey messages are opt-in per event (Notifications → WhatsApp), like Out for Delivery
   const journey = (JOURNEY_EVENTS as readonly string[]).includes(a.event) || a.event === "cart_recovery" || a.event === "store_promo";
-  const onByDefault = storeEvent || a.event === "cod_confirmation" || a.event === "ndr_confirmation";
+  const onByDefault = storeEvent || a.event === "cod_confirmation" || a.event === "ndr_confirmation" || (DEFAULT_ON_WA as readonly string[]).includes(a.event);
   if (onByDefault ? toggle && !toggle.enabled : !toggle?.enabled) return finish("skipped", { error: "Turned off by the customer" });
   if (a.event === "out_for_delivery" || storeEvent || journey) {
     const [master] = await db.select().from(schema.notificationSettings).where(and(eq(schema.notificationSettings.orgId, a.orgId), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "*")));
@@ -178,8 +196,7 @@ export async function sendEvent(a: {
   if (mode === "unconfigured") return finish("failed", { error: "WhatsApp provider not configured" });
   // the client's chosen language first (when an approved template exists in it), else any approved one
   const msgCfg = ORG_SETTING_SCHEMAS.cod_message.parse((await orgSetting(a.orgId, "cod_message")) ?? {});
-  const approved = await db.select().from(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, a.event), eq(schema.notificationTemplates.approvalState, "approved"))).orderBy(desc(schema.notificationTemplates.updatedAt));
-  const tpl = approved.find((t) => t.language === msgCfg.language) ?? approved[0];
+  const tpl = await chooseTemplate(a.event, msgCfg.language);
   if (!own && mode === "live" && !tpl?.providerTemplateName) return finish("failed", { error: "No approved WhatsApp template mapped for this event" });
   const templateName = own ? own.templateName : tpl?.providerTemplateName ?? `demo_${a.event}`;
 
@@ -213,6 +230,15 @@ export async function sendEvent(a: {
     params.awb = ship.awb ?? "";
     params.tracking_link = `${appUrl()}/t/${await ensurePublicRef(ship.id)}`;
   }
+  // order placed / out for delivery: the amount and how it is paid (COD: keep ₹X ready, cash or UPI)
+  const pay = a.payment ?? (order ? { cod: order.codAmountPaise > 0, amountPaise: order.codAmountPaise > 0 ? order.codAmountPaise : order.declaredValuePaise } : null);
+  if (pay) {
+    const amount = `₹${(pay.amountPaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+    params.order_total ??= amount;
+    params.payment_line ??= paymentLine({ cod: pay.cod, amount, language: tpl?.language ?? msgCfg.language, when: a.event === "out_for_delivery" ? "ofd" : "placed" });
+  }
+  // no courier yet: the order's own tracking page (it moves to the courier tracking once booked)
+  if (!params.tracking_link && order) params.tracking_link = orderTrackingLink(order.id);
 
   if (mode === "demo") return finish("sent", { templateName, providerMessageId: `demo_${msg.id}`, isDemo: true });
 
@@ -339,6 +365,8 @@ export async function applyDecision(a: { confirmationId: string; decision: "conf
   if (a.decision === "confirm") {
     await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, c.orderId), eq(schema.orders.status, "cod_hold")));
     if (byBuyer) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: c.orgId, kind: "cod", title: "Buyer confirmed a COD order — it is ready to ship.", href: `/portal/orders/${c.orderId}/` });
+    // the buyer's "order placed" message, 10 minutes after the COD order is confirmed (owner 2026-12-08)
+    await queueOrderPlaced(c.orderId, "cod_confirmed", ORDER_PLACED_AFTER_COD_MS);
     return { ok: true, status, message: byBuyer ? "Confirmed — order released for shipping" : "Confirmed by you — order released for shipping" };
   }
   const cancellation = await startCancellation(c.id, "Buyer cancelled via WhatsApp COD confirmation");
@@ -355,6 +383,7 @@ export async function releaseConfirmedHold(confirmationId: string, orgId: string
   if (!c || c.status !== "confirmed") return { ok: false, message: "This COD order is not confirmed" };
   const [o] = await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, c.orderId), eq(schema.orders.status, "cod_hold"))).returning({ id: schema.orders.id });
   if (!o) return { ok: false, message: "This order is not on COD hold" };
+  await queueOrderPlaced(c.orderId, "released");
   await audit({ actorUserId, actorKind: "customer", orgId, action: "cod.hold_released", targetType: "order", targetId: c.orderId, details: { reason: "already confirmed" } });
   return { ok: true, status: "confirmed", message: "Already confirmed — order released for shipping" };
 }
@@ -467,6 +496,7 @@ export async function sweepNoResponse() {
     if (cfg.noReply === "release") {
       await db.update(schema.orders).set({ status: "ready" }).where(and(eq(schema.orders.id, c.orderId), eq(schema.orders.status, "cod_hold")));
       await alert(c.orgId, c.orderId, "Buyer did not reply to the COD confirmation — the order stays active and is ready to ship.");
+      await queueOrderPlaced(c.orderId, "released");
     } else if (cfg.noReply === "cancel") {
       await startCancellation(c.id, "No buyer response before the timeout");
     } else {
@@ -694,6 +724,8 @@ export async function sendShipmentEvent(event: JourneyEvent, shipmentId: string)
   if (!ship) return { status: "skipped", reason: "Shipment not found" };
   const [order] = await db.select({ source: schema.orders.source }).from(schema.orders).where(eq(schema.orders.id, ship.orderId));
   if (order?.source === "online_store" && STORE_SKIPS.includes(event)) return { status: "skipped", reason: "The Online Store already sends this update" };
+  // one "order placed" per order (not per shipment): see sendOrderPlaced
+  if (event === "order_placed") return sendOrderPlaced(ship.orderId);
   const stillTrue: Record<JourneyEvent, boolean> = {
     order_placed: ship.bookingStatus === "confirmed" && ship.status !== "cancelled",
     pickup_pending: ["booked", "pickup_pending"].includes(ship.status) && ship.bookingStatus === "confirmed",
@@ -711,6 +743,63 @@ export async function sendShipmentEvent(event: JourneyEvent, shipmentId: string)
     params.review_link = link;
   }
   return sendEvent({ event, orgId: ship.orgId, orderId: ship.orderId, shipmentId, dedupeKey: `wa:${event}:${shipmentId}`, params });
+}
+
+/**
+ * "Order placed" (owner 2026-12-08): once per order, with the order ID, amount, payment line and tracking link.
+ * Prepaid orders get it as soon as they are placed; COD orders 10 minutes after the buyer confirms the COD order.
+ * Manual bookings and the Online Store share it. While the approved template still needs the courier and AWB (the older
+ * version), it waits for the courier booking and goes then.
+ */
+export const orderPlacedKey = (orgId: string, orderNumber: string) => `wa:order_placed:${orgId}:${orderNumber.replace(/-S$/, "")}`;
+
+export async function sendOrderPlaced(orderId: string): Promise<SendOutcome> {
+  const db = await getDb();
+  const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId));
+  if (!o || o.direction !== "forward" || ["draft", "cod_hold", "cancelled"].includes(o.status)) return { status: "skipped", reason: "Order not placed yet" };
+  const [ship] = await db.select().from(schema.shipments).where(and(eq(schema.shipments.orderId, o.id), eq(schema.shipments.bookingStatus, "confirmed"), sql`${schema.shipments.status} <> 'cancelled'`))
+    .orderBy(desc(schema.shipments.createdAt)).limit(1);
+  if (!ship && (await needsCourier(o.orgId))) return { status: "skipped", reason: "Waits for the courier booking (the approved template shows the AWB)" };
+  return sendEvent({ event: "order_placed", orgId: o.orgId, orderId: o.id, shipmentId: ship?.id ?? null, dedupeKey: orderPlacedKey(o.orgId, o.orderNumber) });
+}
+
+/** Online Store order paid online: "order placed" at once, before any shipping order exists (link: the store's order page). */
+export async function sendStoreOrderPlaced(storeOrderId: string): Promise<SendOutcome> {
+  const db = await getDb();
+  const [so] = await db.select().from(schema.storeOrders).where(eq(schema.storeOrders.id, storeOrderId));
+  if (!so || so.status !== "placed") return { status: "skipped", reason: "Store order not placed" };
+  if (await needsCourier(so.orgId)) return { status: "skipped", reason: "Waits for the courier booking (the approved template shows the AWB)" };
+  const [st] = await db.select({ slug: schema.stores.slug, name: schema.stores.name }).from(schema.stores).where(eq(schema.stores.id, so.storeId));
+  const b = so.buyer as { name: string; mobile?: string };
+  return sendEvent({
+    event: "order_placed", orgId: so.orgId, orderId: so.shippingOrderId ?? null, dedupeKey: orderPlacedKey(so.orgId, so.number),
+    recipient: { name: b.name, mobile: b.mobile ?? "", orderNumber: so.number },
+    payment: { cod: so.paymentMethod === "cod", amountPaise: so.totalPaise },
+    params: { merchant_name: st?.name ?? "our store", tracking_link: `${appUrl()}/s/${st?.slug ?? ""}/order/${encodeURIComponent(so.number)}/?t=${encodeURIComponent(so.buyerToken)}` },
+  });
+}
+
+/** The approved "order placed" template still asks for the courier / AWB (the older version): send only after booking. */
+async function needsCourier(orgId: string) {
+  const msgCfg = ORG_SETTING_SCHEMAS.cod_message.parse((await orgSetting(orgId, "cod_message")) ?? {});
+  const t = await chooseTemplate("order_placed", msgCfg.language);
+  return !!t && templateVars(t.body).some((v) => v === "carrier" || v === "awb");
+}
+
+/**
+ * After the courier booking: "order placed" goes now if it has not gone yet — but a COD order confirmed less than
+ * 10 minutes ago still waits out the 10 minutes.
+ */
+export async function queueOrderPlacedAfterBooking(orderId: string) {
+  const db = await getDb();
+  const [c] = await db.select({ status: schema.codConfirmations.status, decidedAt: schema.codConfirmations.decidedAt }).from(schema.codConfirmations).where(eq(schema.codConfirmations.orderId, orderId));
+  const wait = c?.status === "confirmed" && c.decidedAt ? Math.max(0, c.decidedAt.getTime() + ORDER_PLACED_AFTER_COD_MS - Date.now()) : 0;
+  await queueOrderPlaced(orderId, "booked", wait);
+}
+
+/** Queue "order placed" for a shipping order (trigger: created | booked | cod_confirmed | released). */
+export async function queueOrderPlaced(orderId: string, trigger: string, delayMs = 0) {
+  await enqueue("wa.order_placed", { orderId }, { dedupeKey: `wa.order_placed:${orderId}:${trigger}`, runAt: new Date(Date.now() + delayMs) });
 }
 
 /** Queue a journey message (the review request waits the client's chosen number of days after delivery). */

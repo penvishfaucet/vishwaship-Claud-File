@@ -12,6 +12,7 @@ import { ReviewSettings } from "@/components/portal/ReviewSettings";
 import { CartRecoverySettings } from "@/components/portal/CartRecoverySettings";
 import { PromoSettings } from "@/components/portal/PromoSettings";
 import { MARKETING_CREDITS } from "@/server/whatsapp/service";
+import { DEFAULT_ON_WA } from "@/lib/journey-templates";
 
 const LABEL: Record<string, string> = { email: "Email", sms: "SMS", whatsapp: "WhatsApp", webhook: "Webhook" };
 /** The buyer's journey, in order: what the WhatsApp tab offers. */
@@ -35,7 +36,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
     : [...NOTIFY_EVENTS];
   const events = list.map((e) => {
     const r = pick(e.key);
-    return { key: e.key, label: e.label, enabled: r?.enabled ?? false, updatedAt: r?.updatedAt?.toISOString() ?? null };
+    // WhatsApp order placed / picked up / out for delivery / delivered are on unless the account switched them off
+    const byDefault = tab === "whatsapp" && (DEFAULT_ON_WA as readonly string[]).includes(e.key);
+    return { key: e.key, label: e.label, enabled: r?.enabled ?? byDefault, updatedAt: r?.updatedAt?.toISOString() ?? null };
   });
   const review = tab === "whatsapp" ? ORG_SETTING_SCHEMAS.review_settings.parse((await orgSetting(ctx.org.id, "review_settings")) ?? {}) : null;
   const cartCfg = hasStore ? ORG_SETTING_SCHEMAS.cart_recovery.parse((await orgSetting(ctx.org.id, "cart_recovery")) ?? {}) : null;
@@ -73,7 +76,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           </div>
         </section>
       )}
-      <NotificationTab channel={tab} master={master?.enabled ?? false} events={events} webhookUrl={endpoint?.url ?? ""} />
+      <NotificationTab channel={tab} master={master?.enabled ?? tab === "whatsapp"} events={events} webhookUrl={endpoint?.url ?? ""} />
       {review && <ReviewSettings initial={review} hasStore={hasStore} />}
       {cartCfg && <CartRecoverySettings initial={cartCfg} credits={MARKETING_CREDITS} />}
       {promoCfg && <PromoSettings initial={promoCfg} credits={MARKETING_CREDITS} />}

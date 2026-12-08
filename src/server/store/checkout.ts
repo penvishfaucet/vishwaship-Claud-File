@@ -333,6 +333,12 @@ export async function confirmGatewayReturn(slug: string, orderId: string, token:
 async function afterPlaced(storeOrderId: string) {
   try { const { autoAccept } = await import("./ops"); await autoAccept(storeOrderId); }
   catch (e) { console.error("[store] auto-accept", storeOrderId, (e as Error).message); }
+  // paid online: the buyer's "order placed" WhatsApp at once (COD orders get it after the COD confirmation)
+  try {
+    const db = await getDb();
+    const [o] = await db.select({ m: schema.storeOrders.paymentMethod, s: schema.storeOrders.status }).from(schema.storeOrders).where(eq(schema.storeOrders.id, storeOrderId));
+    if (o && o.s === "placed" && o.m !== "cod") await (await import("@/server/jobs/runner")).enqueue("wa.order_placed", { storeOrderId }, { dedupeKey: `wa.order_placed:store:${storeOrderId}` });
+  } catch (e) { console.error("[store] order placed message", storeOrderId, (e as Error).message); }
 }
 
 /** A payment that arrived after the order was given up: send it back to the buyer. */

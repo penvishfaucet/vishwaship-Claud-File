@@ -20,7 +20,7 @@ describe("buyer journey templates", () => {
 describe("Out for Delivery template", () => {
   it("fixed text at both ends, only variables the server fills, each with a sample", async () => {
     const { OFD_TEMPLATE } = await import("./journey-templates");
-    const filled = new Set(["buyer_name", "order_id", "merchant_name", "carrier", "awb", "tracking_link"]);
+    const filled = new Set(["buyer_name", "order_id", "merchant_name", "carrier", "awb", "tracking_link", "payment_line"]);
     for (const body of Object.values(OFD_TEMPLATE)) {
       expect(body.trim().startsWith("{{")).toBe(false);
       expect(body.trim().endsWith("}}")).toBe(false);

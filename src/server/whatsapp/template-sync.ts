@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /**
@@ -23,8 +23,20 @@ export async function applyTemplateStatus(name: string, status: string | undefin
   if (!name || !state) return 0;
   const db = await getDb();
   const r = await db.update(schema.notificationTemplates).set({ approvalState: state, updatedAt: new Date() })
-    .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.providerTemplateName, name))).returning({ id: schema.notificationTemplates.id });
+    .where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.providerTemplateName, name))).returning();
+  if (state === "approved") for (const t of r) await retireSuperseded(t);
   return r.length;
+}
+
+/**
+ * A new version of a message is approved: drop the older approved mappings of the same message and language (they were kept
+ * only so the old version could send while Meta reviewed the new one).
+ */
+export async function retireSuperseded(t: { id: string; event: string; language: string; providerTemplateName: string | null }) {
+  const db = await getDb();
+  await db.delete(schema.notificationTemplates).where(and(eq(schema.notificationTemplates.channel, "whatsapp"), eq(schema.notificationTemplates.event, t.event),
+    eq(schema.notificationTemplates.language, t.language), eq(schema.notificationTemplates.approvalState, "approved"), ne(schema.notificationTemplates.id, t.id),
+    ...(t.providerTemplateName ? [ne(schema.notificationTemplates.providerTemplateName, t.providerTemplateName)] : [])));
 }
 
 /** Webhook body from Meta: pick out template review results (field message_template_status_update). */
