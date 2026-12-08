@@ -1,15 +1,19 @@
 import Link from "next/link";
 import { formatINR } from "@/lib/money";
 import type { PassbookItem } from "@/server/passbook";
+import { PassbookCopy } from "./PassbookCopy";
 
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
-/** "+₹1,000.00" / "−₹245.00"; a recharge that did not credit shows the plain amount (no sign). */
-const signed = (i: PassbookItem) => `${i.direction === "credit" ? "+" : i.direction === "debit" ? "−" : ""}${formatINR(i.amountPaise)}`;
 const dirLabel = (i: PassbookItem) => (i.direction === "credit" ? "Credit" : i.direction === "debit" ? "Debit" : "Not credited");
 
+/** "-261.96 (₹)" / "+236 (₹)": the passbook card amount (owner 2026-12-08, same as the mobile app). */
+const cardAmt = (i: PassbookItem) => `${i.direction === "credit" ? "+" : i.direction === "debit" ? "-" : ""}${(i.amountPaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })} (₹)`;
+const bal = (p: number) => `₹ ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })}`;
+
 /**
- * Wallet passbook. Desktop: a table. Phones: one card per transaction — type, signed amount and Credit / Debit on the
- * first line (never hidden or scrolled), then date, status and description; references in an expandable section.
+ * Wallet passbook (owner 2026-12-08): one card per transaction, the same on desktop and phones —
+ * Order ID (or the entry's name) with the signed amount, AWB with a copy button, narration, transaction ID, date and
+ * the balance after it. Why the wallet moved and how the amount is made up open under "Details".
  * `links` decide where Order / recharge links go (Customer Portal or Admin).
  */
 export function PassbookView({ items, balance, links }: { items: PassbookItem[]; balance?: { availablePaise: number; postedPaise: number; reservedPaise: number }; links: { order: (id: string, orderNumber: string) => string; recharge: (id: string) => string } }) {
@@ -23,45 +27,36 @@ export function PassbookView({ items, balance, links }: { items: PassbookItem[];
         </div>
       )}
       {!items.length ? <div className="card empty"><p className="muted">No wallet transactions for these filters.</p></div> : (
-        <>
-          <div className="card p0 tbl-wrap pb-table">
-            <table className="tbl">
-              <thead><tr><th>Date &amp; time</th><th>Transaction</th><th>Status</th><th>Reference</th><th style={{ textAlign: "right" }}>Amount</th><th style={{ textAlign: "right" }}>Balance after</th></tr></thead>
-              <tbody>{items.map((i) => (
-                <tr key={i.id}>
-                  <td className="small nowrap">{when(i.at)}</td>
-                  <td className="small pb-tx"><b>{i.title}</b><div className="tiny muted">{i.description}</div><Why i={i} /></td>
-                  <td><span className={`chip ${i.statusChip}`}>{i.status}</span></td>
-                  <td className="tiny"><Refs i={i} links={links} /></td>
-                  <td className={`small b nowrap pb-amt ${i.direction}`} style={{ textAlign: "right" }}>{signed(i)}<div className="tiny">{dirLabel(i)}</div></td>
-                  <td className="small nowrap" style={{ textAlign: "right" }}>{i.balanceAfterPaise != null ? formatINR(i.balanceAfterPaise) : "—"}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-          <ul className="pb-cards" aria-label="Wallet transactions">
-            {items.map((i) => (
-              <li key={i.id} className={`pb-card ${i.direction}`}>
-                <details>
-                  <summary>
-                    <span className="pb-l1"><b className="pb-title">{i.title}</b><b className={`pb-amt ${i.direction}`}>{signed(i)}</b></span>
-                    <span className="pb-l2"><span className={`pb-dir ${i.direction}`}>{dirLabel(i)}</span><span className={`chip ${i.statusChip}`}>{i.status}</span><time>{when(i.at)}</time></span>
-                    <span className="pb-desc">{i.description}</span>
-                    <Why i={i} />
-                  </summary>
-                  <dl className="pb-more">
-                    {i.balanceAfterPaise != null && <><dt>Balance after</dt><dd>{formatINR(i.balanceAfterPaise)}</dd></>}
-                    {i.reference && <><dt>Payment reference</dt><dd className="mono">{i.reference}</dd></>}
-                    {i.orderNumber && <><dt>Order ID</dt><dd>{i.orderId ? <Link className="link-navy" href={links.order(i.orderId, i.orderNumber ?? "")}>{i.orderNumber}</Link> : i.orderNumber}</dd></>}
-                    {i.awb && <><dt>AWB</dt><dd className="mono">{i.awb}</dd></>}
-                    {i.rechargeId && <><dt>Recharge</dt><dd><Link className="link-navy" href={links.recharge(i.rechargeId)}>View recharge</Link></dd></>}
-                    {!i.reference && !i.orderNumber && !i.awb && !i.rechargeId && i.balanceAfterPaise == null && <><dt>Details</dt><dd>No further details recorded</dd></>}
-                  </dl>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="pbc-list" aria-label="Wallet transactions">
+          {items.map((i) => (
+            <li key={i.id} className="pbc">
+              <div className="pbc-row pbc-top">
+                <span className="pbc-k">{i.orderNumber
+                  ? <>Order ID: {i.orderId ? <Link className="pbc-link" href={links.order(i.orderId, i.orderNumber)}>{i.orderNumber}</Link> : <b className="pbc-link">{i.orderNumber}</b>}</>
+                  : <b>{i.title}</b>}</span>
+                <b className={`pbc-amt ${i.direction}`} title={dirLabel(i)}>{cardAmt(i)}</b>
+              </div>
+              {i.awb && (
+                <div className="pbc-row pbc-awb">
+                  <span className="pbc-k">AWB: <span className="pbc-link">{i.awb}</span></span>
+                  <PassbookCopy value={i.awb} label="AWB" />
+                </div>
+              )}
+              <div className="pbc-line">Narration: {i.title}{i.direction === "none" || /fail|pend|revers|hold/i.test(i.status) ? <span className={`chip ${i.statusChip}`} style={{ marginLeft: 8 }}>{i.status}</span> : null}</div>
+              <div className="pbc-line">Transaction ID: <span className="pbc-ref">{i.reference ?? "--"}</span></div>
+              <div className="pbc-row pbc-foot">
+                <span>Date: {when(i.at)}</span>
+                <span className="pbc-bal">Balance: {i.balanceAfterPaise != null ? bal(i.balanceAfterPaise) : "--"}</span>
+              </div>
+              <details className="pbc-more">
+                <summary>Details</summary>
+                <p className="pb-desc">{i.description}</p>
+                <Why i={i} />
+                {i.rechargeId && <p className="small" style={{ margin: "6px 0 0" }}><Link className="link-navy" href={links.recharge(i.rechargeId)}>View recharge</Link></p>}
+              </details>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -79,14 +74,4 @@ function Why({ i }: { i: PassbookItem }) {
       )}
     </div>
   );
-}
-
-function Refs({ i, links }: { i: PassbookItem; links: { order: (id: string, orderNumber: string) => string; recharge: (id: string) => string } }) {
-  const parts = [
-    i.orderNumber && (i.orderId ? <Link key="o" className="link-navy" href={links.order(i.orderId, i.orderNumber ?? "")}>{i.orderNumber}</Link> : <span key="o">{i.orderNumber}</span>),
-    i.awb && <span key="a" className="mono">AWB {i.awb}</span>,
-    i.reference && <span key="r" className="mono">{i.reference}</span>,
-    i.rechargeId && <Link key="rc" className="link-navy" href={links.recharge(i.rechargeId)}>Recharge</Link>,
-  ].filter(Boolean);
-  return parts.length ? <span className="pb-refs">{parts}</span> : <span className="muted">—</span>;
 }
