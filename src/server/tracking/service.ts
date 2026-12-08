@@ -53,6 +53,11 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   const [prev] = await db.select({ status: schema.shipmentEvents.status, raw: schema.shipmentEvents.rawStatus, location: schema.shipmentEvents.location })
     .from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, shipmentId)).orderBy(sql`${schema.shipmentEvents.occurredAt} desc`).limit(1);
   let last = prev ? { status: prev.status, raw: prev.raw ?? "", location: prev.location ?? null } : null;
+  // newest line the courier itself sent before this update: our own lines ("Pickup scheduled", "Pickup requested",
+  // written at booking time) must never hide a later courier scan whose clock runs behind ours (Shipmozo 2026-12-08)
+  const [carrierPrev] = source === "manual" ? [] : await db.select({ at: sql<Date | string | null>`max(${schema.shipmentEvents.occurredAt})` })
+    .from(schema.shipmentEvents).where(and(eq(schema.shipmentEvents.shipmentId, shipmentId), sql`${schema.shipmentEvents.source} <> 'manual'`));
+  const carrierLastAt = carrierPrev?.at ? new Date(carrierPrev.at) : null;
   for (const e of [...valid].sort((a, b) => time(a) - time(b))) {
     const at = new Date(e.occurredAt);
     const same = last && last.status === e.status && last.raw === (e.rawStatus ?? "") && (last.location ?? null) === (e.location ?? null);
@@ -69,11 +74,13 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   const latest = [...valid].sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0];
   const latestAt = latest ? new Date(latest.occurredAt) : null;
   const newer = !!latestAt && (!sh.lastEventAt || latestAt >= sh.lastEventAt);
+  // a courier update counts when it is at least as new as the courier's previous one, whatever our own lines say
+  const current = !!latestAt && (source === "manual" ? newer : !carrierLastAt || latestAt >= carrierLastAt);
   let status = sh.status;
   const patch: Partial<typeof schema.shipments.$inferInsert> = {};
   if (etaDate && !Number.isNaN(new Date(etaDate).getTime())) patch.etaDate = new Date(etaDate);
-  if (latest && newer) {
-    patch.lastEventAt = latestAt!;
+  if (latest && current) {
+    if (newer) patch.lastEventAt = latestAt!;
     if (latest.location) patch.lastLocation = latest.location.slice(0, 200);
     if (isProgress(sh.status, latest.status)) {
       status = latest.status;
