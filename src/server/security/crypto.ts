@@ -75,3 +75,18 @@ export async function verifyPassword(pw: string, stored: string | null | undefin
   const dk = await scrypt(pw.normalize("NFKC"), Buffer.from(salt, "base64url"), 32, { N: +N, r: +r, p: +p, maxmem: SCRYPT.maxmem });
   return timingSafeEqual(dk, Buffer.from(hash, "base64url"));
 }
+
+/** AES-256-GCM for large binary data (database backups): "VSB1" + iv(12) + tag(16) + ciphertext. */
+export function encryptBytes(plain: Buffer): Buffer {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key(), iv);
+  const ct = Buffer.concat([c.update(plain), c.final()]);
+  return Buffer.concat([Buffer.from("VSB1"), iv, c.getAuthTag(), ct]);
+}
+
+export function decryptBytes(blob: Buffer): Buffer {
+  if (blob.subarray(0, 4).toString() !== "VSB1") throw new Error("Not a Vishwaship encrypted file");
+  const d = createDecipheriv("aes-256-gcm", key(), blob.subarray(4, 16));
+  d.setAuthTag(blob.subarray(16, 32));
+  return Buffer.concat([d.update(blob.subarray(32)), d.final()]);
+}

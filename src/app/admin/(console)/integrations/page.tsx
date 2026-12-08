@@ -6,6 +6,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { StorageTest } from "@/components/admin/StorageTest";
 import { storageDriver } from "@/server/storage";
+import { BackupStatus } from "@/components/admin/BackupStatus";
 import { getDb, schema } from "@/server/db/client";
 import { PROVIDER_CATALOG, getAdapter, providerContext } from "@/server/providers/registry";
 import { encryptJson, maskSecret } from "@/server/security/crypto";
@@ -73,6 +74,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
     <>
       <div className="page-h"><h1>Integrations</h1></div>
       <StorageTest driver={storageDriver()} bucket={process.env.S3_BUCKET ?? null} canTest={write} />
+      <BackupStatus canRun={write} />
       {cat === "shipping" && <p className="note small">Courier accounts (Shipmozo, Delhivery Direct, Shipora X, Ekart, TCI, Blue Dart) are set up, verified and activated in <Link className="link-navy" href="/admin/carriers/">Settings → Courier Integrations</Link>.</p>}
       {(cat === "messaging" || cat === "email") && <p className="note small">Email (Resend), Google sign-in and WhatsApp (WATI or Meta) keys are now set up in <Link className="link-navy" href="/admin/services/">Settings → API Keys &amp; Services</Link>, with step-by-step instructions, Test connection and ON/OFF.</p>}
       <nav className="tabs">{CATS.map(([k, l]) => <Link key={k} href={`/admin/integrations/?cat=${k}`} className={cat === k ? "on" : ""}>{l}</Link>)}</nav>

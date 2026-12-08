@@ -1,5 +1,5 @@
 import "server-only";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, join, normalize } from "node:path";
@@ -53,13 +53,13 @@ function safePath(key: string) {
 }
 
 /** PUT a buffer with an explicit Content-Length (some S3-compatible stores, e.g. Backblaze B2, require it). */
-function sendWithLength(url: string, headers: Headers, body: Buffer): Promise<{ ok: boolean; status: number }> {
+function sendWithLength(url: string, headers: Headers, body: Buffer, timeoutMs = 30_000): Promise<{ ok: boolean; status: number }> {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const h: Record<string, string> = {};
     headers.forEach((v, k) => { h[k] = v; });
     h["content-length"] = String(body.length);
-    const req = (u.protocol === "http:" ? httpRequest : httpsRequest)(u, { method: "PUT", headers: h, timeout: 30_000 }, (res) => {
+    const req = (u.protocol === "http:" ? httpRequest : httpsRequest)(u, { method: "PUT", headers: h, timeout: timeoutMs }, (res) => {
       res.resume();
       res.on("end", () => resolve({ ok: (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300, status: res.statusCode ?? 0 }));
     });
@@ -132,3 +132,51 @@ export function sniffUpload(buf: Buffer): { mime: string; ext: string } | null {
 }
 
 export const newKey = (prefix: string, ext: string) => `${prefix}/${randomToken(12).replace(/[^a-z0-9]/gi, "x")}.${ext}`;
+
+// ---- raw objects (database backups): the caller encrypts; bytes are stored as they are ----
+/** Store bytes as they are (already encrypted by the caller). Large uploads get a long timeout. */
+export async function putBlob(key: string, data: Buffer, timeoutMs = 10 * 60_000) {
+  const b = await s3();
+  if (b) {
+    const signed = await b.client.sign(objectUrl(b.c, safeKey(key)), { method: "PUT", body: data, headers: { "content-type": "application/octet-stream" } });
+    const res = await sendWithLength(signed.url, signed.headers, data, timeoutMs);
+    if (!res.ok) throw new Error(`File storage rejected the upload (HTTP ${res.status}). Check the S3_* settings.`);
+    return;
+  }
+  const p = safePath(key);
+  await mkdir(dirname(p), { recursive: true });
+  await writeFile(p, data);
+}
+
+/** Size in bytes, or null when the object does not exist. */
+export async function blobSize(key: string): Promise<number | null> {
+  const b = await s3();
+  if (b) {
+    const res = await b.client.fetch(objectUrl(b.c, safeKey(key)), { method: "HEAD" });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`File storage error (HTTP ${res.status})`);
+    return Number(res.headers.get("content-length") ?? 0);
+  }
+  try { return (await stat(safePath(key))).size; } catch { return null; }
+}
+
+export async function getBlob(key: string): Promise<Buffer> {
+  const b = await s3();
+  if (b) {
+    const res = await b.client.fetch(objectUrl(b.c, safeKey(key)), { method: "GET" });
+    if (!res.ok) throw new Error(res.status === 404 ? "No such file in storage" : `File storage error (HTTP ${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+  return readFile(safePath(key));
+}
+
+/** Delete an object; a missing object is not an error. */
+export async function deleteBlob(key: string) {
+  const b = await s3();
+  if (b) {
+    const res = await b.client.fetch(objectUrl(b.c, safeKey(key)), { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw new Error(`File storage error (HTTP ${res.status})`);
+    return;
+  }
+  await rm(safePath(key), { force: true });
+}

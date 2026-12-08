@@ -344,10 +344,27 @@ export async function scheduleSweeps() {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
     if (ist.getUTCHours() >= 9 && ist.getUTCHours() < 14) await enqueue("tickets.digest", {}, { dedupeKey: `tickets.digest:${ist.toISOString().slice(0, 10)}` });
   } catch (e) { console.error("[tickets digest]", (e as Error).message); }
+  // Database backup: one encrypted copy a night (from 2 AM IST) to the private bucket; the day's key makes it once a day
+  try {
+    const { istDay } = await import("@/server/backup/db-backup");
+    if (new Date(Date.now() + 5.5 * 3600_000).getUTCHours() >= 2) await enqueue("db.backup", {}, { dedupeKey: `db.backup:${istDay()}` });
+  } catch (e) { console.error("[db backup]", (e as Error).message); }
   // Android push for new in-app alerts (claims each alert once; no-op sends until FCM is configured)
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
 }
+
+/**
+ * db.backup — tonight's encrypted database copy. A backup longer than the job timeout keeps running in the background;
+ * the retry then finds it "busy" and, later, already in storage.
+ */
+registerHandler("db.backup", async (): Promise<JobResult> => {
+  const { runDailyBackup } = await import("@/server/backup/db-backup");
+  const r = await runDailyBackup();
+  if (r.status === "busy") return { retryInSec: 300, error: "Backup still running" };
+  if (r.status === "made") await audit({ actorKind: "system", action: "db.backup", details: { day: r.day, ...r.info, ms: r.ms } });
+  return { done: true };
+});
 
 /** ticket.notify — one ticket email (customer: received / reply / resolved; team: new ticket or message). */
 registerHandler("ticket.notify", async (p): Promise<JobResult> => {
