@@ -274,3 +274,15 @@ describe("city zones", () => {
     expect(Z.cityZoneLines(cities)[0]).toMatch(/^Zone A/);
   }, 90_000);
 });
+
+describe("accounts off the default rates (owner 2026-12-08)", () => {
+  it("lists an account with its own margin and puts it back on the defaults", async () => {
+    await db.insert(schema.orgs).values({ id: "org_off", name: "Off", businessName: "Off Default", kycStatus: "approved" }).onConflictDoNothing();
+    const { saveClientMargins } = await import("@/server/pricing/rules");
+    await saveClientMargins("org_off", [{ key: "*", bps: 0 }], "u_admin");
+    expect((await S.accountsOffDefault()).find((a) => a.orgId === "org_off")?.activated).toBeNull();
+    await S.resetToDefaultRates("org_off", "u_admin");
+    expect((await S.accountsOffDefault()).some((a) => a.orgId === "org_off")).toBe(false);
+    expect((await S.accountMatch("org_off", 0)).match).toBe(true);
+  });
+});

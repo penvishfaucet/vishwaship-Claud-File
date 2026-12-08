@@ -344,6 +344,35 @@ export async function accountMatch(orgId: string, adjBps: number): Promise<{ mat
   return { match: differ.length === 0, differ };
 }
 
+/**
+ * Accounts whose prices are not the default chart's (owner 2026-12-08: the default PDF = every account's booking and
+ * calculator, unless rates were activated for that account): own margins that differ from today's defaults, Flat plan
+ * or Forward + RTO plan. `activated` = set from Rate Charts on purpose; otherwise an older leftover.
+ */
+export async function accountsOffDefault(): Promise<Array<{ orgId: string; name: string; differ: string[]; own: Record<string, number>; flat: boolean; cover: boolean; activated: { adjBps: number; at: string } | null }>> {
+  const out = [];
+  for (const c of await studioCustomers()) {
+    const [st, m] = await Promise.all([clientRateState(c.id), accountMatch(c.id, 0)]);
+    if (m.match && !st.flat && !st.cover) continue;
+    out.push({ orgId: c.id, name: c.name, differ: m.differ, own: st.ownMargins, flat: st.flat, cover: !!st.cover, activated: st.studio?.adjBps != null ? { adjBps: st.studio.adjBps, at: st.studio.at } : null });
+  }
+  return out;
+}
+
+/** Put an account back on the default prices: own margins cleared, Flat and Forward + RTO plans off. */
+export async function resetToDefaultRates(orgId: string, actorUserId: string) {
+  const db = await getDb();
+  const active = await db.select({ provider: schema.markupRules.provider }).from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt)));
+  const changed = await saveClientMargins(orgId, [...new Set(active.map((r) => r.provider))].map((key) => ({ key, bps: null })), actorUserId);
+  const at = new Date().toISOString();
+  await saveOrgSetting(orgId, "flat_plan", { enabled: false, at }, actorUserId);
+  await saveOrgSetting(orgId, "rto_cover", { enabled: false, at }, actorUserId);
+  await saveOrgSetting(orgId, "rate_studio", { clearedAt: at, by: actorUserId }, actorUserId);
+  await saveOrgSetting(orgId, "price_list_cache", {});
+  await audit({ actorUserId, actorKind: "staff", orgId, action: "pricing.reset_to_default", details: { cleared: changed } });
+  return changed;
+}
+
 /** Customers for the studio's "prepare for" list (active first, by name). */
 export async function studioCustomers() {
   const db = await getDb();
