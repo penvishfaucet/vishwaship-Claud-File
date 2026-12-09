@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
-import { PDFDocument, PDFName, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, rgb } from "pdf-lib";
 import * as schema from "@/server/db/schema";
 
 const client = new PGlite();
@@ -525,6 +525,30 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(labelsOnPage([{ codes: [c("22784714402661"), c("61041AP392196925018")], matrix: null }])).toHaveLength(1);
     expect(labelsOnPage([{ codes: [c("22784714402661")], matrix: null }, { codes: [c("61041AP392196925018")], matrix: null }])).toHaveLength(1);
     expect(labelsOnPage([{ codes: [c("25449515998716")], matrix: null }, { codes: [], matrix: null }, { codes: [c("25449515998720")], matrix: null }])).toHaveLength(2);
+  });
+
+  it("Velocity: barcodes drawn as ICC-based images in its PDF are read, so its shipments get the Vishwaship labels (AWB as the main barcode)", async () => {
+    const sid = await ship({ mode: "B2C", provider: "velocity", awb: "38539513011374" });
+    const velocityPdf = async () => {
+      const d = await PDFDocument.create(); const pg = d.addPage([298, 420]);
+      const im = await d.embedPng(Buffer.from((await courierPng([["38539513011374", 20], ["ord_mxg107zmp37vat3ax2", 80]], { w: 700, h: 140 })).split(",")[1], "base64"));
+      pg.drawImage(im, { x: 9, y: 200, width: 280, height: 56 });
+      const re = await PDFDocument.load(await d.save());
+      const icc = re.context.register(re.context.flateStream(new Uint8Array(8), { N: 3 }));
+      for (const [, o] of re.context.enumerateIndirectObjects()) if (o instanceof PDFRawStream && String(o.dict.get(PDFName.of("Subtype"))) === "/Image" && String(o.dict.get(PDFName.of("ColorSpace"))) === "/DeviceRGB") o.dict.set(PDFName.of("ColorSpace"), re.context.obj([PDFName.of("ICCBased"), icc]));
+      return re.save();
+    };
+    for (const f of ["full_4x6", "thermal_4x6", "full_a4_4up"] as const) {
+      carrierReply = [async () => ({ ok: true, value: { pdf: await velocityPdf(), formatsAvailable: [] } })];
+      const r = await renderLabels(ORG, [sid], f);
+      expect(r.skipped).toEqual([]);
+      expect(r.notices.join()).not.toMatch(/courier's own label/);
+      expect(r.labels).toBe(1);
+      const [p] = await pdfPages(r.pdf!);
+      expect(p.text).toMatch(f === "thermal_4x6" ? /AWB: 38539513011374/ : /AWB# 38539513011374/);
+      if (f !== "thermal_4x6") expect(p.text).toContain("Ship to:");
+      expect(decodeBarcodes(p)).toEqual(expect.arrayContaining(["38539513011374", "ord_mxg107zmp37vat3ax2"]));
+    }
   });
 
   it("a barcode that cannot be read is never guessed: that shipment gets the courier's own label, with a notice", async () => {
