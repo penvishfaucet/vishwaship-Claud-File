@@ -243,7 +243,14 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const boxes = Math.max(1, pkgs.reduce((t, x) => t + x.count, 0));
       // Delhivery B2B: one label per carton, then "MPS: Documents" (the shipment document with its own waybill)
       const docIndex = isLR && scans.length >= 2 && scans.length === boxes + 1 ? scans.length - 1 : -1;
-      const cartons = docIndex >= 0 ? scans.length - 1 : scans.length;
+      // One courier label for several boxes under one AWB / docket (TCI Express and other LTL bookings): the courier
+      // scans that same number on every box, so every box gets its own label — "Box 1/7 … 7/7" — with exactly the
+      // barcodes read from the courier's label. (Owner 2026-12-09: a 7-box order printed a single label.)
+      const perBox = !isLR && scans.length === 1 && boxes > 1;
+      const labelScans = perBox ? Array.from({ length: boxes }, () => scans[0]) : scans;
+      const cartons = docIndex >= 0 ? scans.length - 1 : labelScans.length;
+      // never silently fewer labels than boxes: say so when the courier's file does not cover every box
+      if (boxes > 1 && cartons !== boxes) notices.add(`${o.orderNumber}: the courier's label file has ${cartons} label(s) for ${boxes} boxes. Please contact Vishwaship support before handover.`);
       // the label's main barcode: the shipment's own AWB / LRN when the courier printed it, else the widest one
       const main = (x: PageScan) => x.codes.find((c) => c.text === s.awb || (!!s.lrNumber && c.text === s.lrNumber))?.text ?? [...x.codes].sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0].text;
       const meta = (o.meta ?? {}) as { grandTotalPaise?: number };
@@ -252,10 +259,10 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const logo = carrierLogoFor(s.carrierName);
       const bookedOn = s.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
       if (isLR) notices.add(B2B_HANDOVER.notice);
-      scans.forEach((scan, i) => {
+      labelScans.forEach((scan, i) => {
         const code = main(scan);
         const l: BrandedLabel = {
-          demo: false, carrier: s.carrierName, carrierLogo: logo, mode: isLR ? "B2B" : "B2C", service: s.serviceName,
+          demo: false, carrier: s.carrierName, carrierLogo: logo, mode: isLR ? "B2B" : o.mode, service: s.serviceName,
           payment: paymentLabel(o.paymentType, o.codAmountPaise).toUpperCase(),
           idLabel: isLR ? "LRN" : "AWB", parentId: isLR ? (s.lrNumber ?? s.awb!) : s.awb!, carton: i === docIndex ? 0 : i + 1, cartons,
           cartonId: code, extraCodes: scan.codes.map((c) => c.text).filter((t) => t !== code),
