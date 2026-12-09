@@ -52,7 +52,7 @@ Pick the smallest step that solves the problem.
 
 | Step | What it does | Data lost |
 |---|---|---|
-| A. Set `internal_portal` to `{"on":false}` | Portal pages and its background work stop at once | None |
+| A. Admin console → Services → Team portal switch → off (sets `internal_portal` to `{"on":false}`) | Portal pages and its background work stop at once | None |
 | B. Set `team_delivery_mode` to `{"mode":"mock"}` | Portal stops sending real email | None |
 | C. Revert the merge commit on `main` and push | Old code runs again. The new tables stay and are simply unused | None |
 | D. Run a rollback SQL file by hand | Drops what that migration added | Everything entered in those tables |

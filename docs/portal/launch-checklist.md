@@ -38,7 +38,7 @@ Each of these is clearly labelled "Simulated" on screen. This is the exact work 
 3. Keep these server values exactly as they are: `APP_ENCRYPTION_KEY` (salaries, backups and file links depend on it; if it changes, stored salaries cannot be read), `APP_URL`, `DATABASE_URL`, and the storage values (`S3_*`). No new secret is needed for the portal.
 4. Check `/api/public/version/` shows the new build time (about 5 minutes after the push).
 5. Check the background job runner is running (`/api/public/jobs-health`). Without it, reminders, escalations, daily tasks and the nightly backup do not run.
-6. Turn the portal on: setting `internal_portal` = `{"on":true}`. Until this moment nobody can open `/team/`.
+6. Turn the portal on: Admin console → Services → **Team portal switch** (`/admin/settings/team-portal/`, owner only). It sets `internal_portal` = `{"on":true}`. Until this moment nobody can open `/team/`.
 7. Sign in at `/admin/login/`, open `/team/`. Under Admin → People press **Add existing staff**, then give each person their role, department and manager.
 8. Make a second Super Admin, or set a stand-in. You cannot approve your own request.
 9. Make sure Finance has two people (one prepares payroll, the other checks) and each department has a manager.
@@ -56,4 +56,4 @@ Each of these is clearly labelled "Simulated" on screen. This is the exact work 
 
 ## 5. Switching off again
 
-Fastest: set `internal_portal` to `{"on":false}`. Every `/team/`, `/apply/` and `/candidate/` page stops at once and nothing else on the site changes. Data stays. See the runbook for the full rollback.
+Fastest: Admin console → Services → Team portal switch → "Turn the team portal off". Every `/team/`, `/apply/` and `/candidate/` page stops at once and nothing else on the site changes. Data stays. See the runbook for the full rollback.

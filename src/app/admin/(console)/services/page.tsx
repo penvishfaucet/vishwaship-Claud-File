@@ -30,6 +30,7 @@ export default async function ServicesPage() {
           <li><Link className="link" href="/admin/payments/">Payment Settings</Link> — Razorpay and Cashfree keys for wallet recharge.</li>
           <li><Link className="link" href="/admin/carriers/">Courier Integrations</Link> — Shipmozo, Delhivery, Shipora X and other courier accounts.</li>
           <li><Link className="link" href="/admin/settings/email/">Email &amp; Sign-in</Link> — sender emails, OTP rules, email templates and logs.</li>
+          <li><Link className="link" href="/admin/settings/team-portal/">Team portal switch</Link> — turn the internal team portal on or off (owner only).</li>
           <li><Link className="link" href="/admin/whatsapp/">WhatsApp Ops</Link> — template mapping, COD confirmation rules and message log.</li>
         </ul>
         <p className="tiny muted">A completely new provider (for example a different SMS company) needs a one-time connection in the code before its keys can be used here.</p>
