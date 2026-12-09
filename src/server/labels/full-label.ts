@@ -7,7 +7,7 @@ import { type SellerMark, type TableLabel, ansi, drawSellerMark, rupees, wrap } 
 
 /**
  * "Full details" Vishwaship label: everything about the shipment on one label —
- * logos (the customer's own logo when set, Vishwaship, the courier) · AWB + barcode · Ship to | payment, invoice value,
+ * logos (the customer's own logo when set — Vishwaship then moves to a "Shipping Partner:" line at the very bottom —, else Vishwaship; the courier on the right) · AWB + barcode · Ship to | payment, invoice value,
  * date · Seller | order barcode · product table (qty, price, total) · pickup / return address.
  * Same data and barcodes as the normal label (the courier's own barcodes are carried exactly); only the layout differs.
  * Sizes: one A4 slot (4 per sheet) and thermal 4 × 6 in. Unlike the normal label, this one prints the COD amount to
@@ -103,17 +103,14 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
 
   let y = top;
 
-  // ---- header: [customer logo] · Vishwaship | courier
+  // ---- header: the customer's own logo (else Vishwaship) | courier
   const hH = mm(ROWS.head);
   rect(x0, y, W, hH);
-  const cX = x0 + W * (logos.seller ? 0.68 : 0.56), cW = x0 + W - cX;
+  const cX = x0 + W * 0.56, cW = x0 + W - cX;
   page.drawLine({ start: { x: cX, y: y - pad }, end: { x: cX, y: y - hH + pad }, thickness: 1, color: black });
   if (logos.seller) {
-    // the customer's own logo / brand name leads; Vishwaship sits smaller beside it
-    const sW = W * 0.42;
-    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - hH + pad, w: sW - 2 * pad, h: hH - 2 * pad }, "center");
-    if (logos.vs) image(logos.vs, x0 + sW, y - hH * 0.14, cX - x0 - sW, hH * 0.72);
-    else centre("vishwaship.com", x0 + sW, cX - x0 - sW - pad, y - hH / 2 - small * 0.35, small, f.b);
+    // the customer's own logo / brand name takes the whole left side; Vishwaship moves to the bottom line (owner 2026-12-09)
+    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - hH + pad, w: cX - x0 - 2 * pad, h: hH - 2 * pad }, "center");
   } else if (logos.vs) image(logos.vs, x0, y, cX - x0, hH);
   else centre("vishwaship.com", x0, cX - x0, y - hH / 2 - big * 0.35, big, f.b);
   if (logos.carrier) image(logos.carrier, cX, y, cW, hH);
@@ -153,7 +150,9 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const shownItems = items.length > 3 ? items.slice(0, 2) : items;
   const tableRows = items.length ? shownItems.length + (items.length > shownItems.length ? 1 : 0) : 1;
   const lH = mm(ROWS.seller), tH = mm(ROWS.th) + mm(ROWS.tr) * tableRows, uH = mm(ROWS.pickup);
-  const sH = Math.min(mm(46), Math.max(mm(20), y - bottom - lH - tH - uH));
+  // with the customer's logo on top, the last line of the label is "Shipping Partner: [Vishwaship logo]"
+  const pH = logos.seller ? mm(7) : 0;
+  const sH = Math.min(mm(46), Math.max(mm(20), y - bottom - lH - tH - uH - pH));
 
   // ---- Ship to | payment, invoice value / date, weight
   const leftW = W * 0.62, rightW = W - leftW;
@@ -251,12 +250,23 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   if (!block(x0, y - pk, W, uH - pk, pickupLines(true), false)) block(x0, y - pk, W, uH - pk, pickupLines(false), true);
   y -= uH;
 
-  // ---- footnote: B2B handover + terms, only what fits
+  // ---- very bottom: who the parcel was shipped through
+  if (pH) {
+    const label = "Shipping Partner:", ts = Math.min(fs, pH * 0.5), tw = f.b.widthOfTextAtSize(label, ts), gap = mm(1.5);
+    const lh = pH * 0.78, lw = logos.vs ? (lh * logos.vs.width) / logos.vs.height : f.b.widthOfTextAtSize("vishwaship.com", ts);
+    const sx = x0 + (W - tw - gap - lw) / 2;
+    page.drawLine({ start: { x: x0, y: bottom + pH }, end: { x: x0 + W, y: bottom + pH }, thickness: 0.5, color: grey });
+    page.drawText(label, { x: sx, y: bottom + (pH - ts) / 2 + ts * 0.15, size: ts, font: f.b, color: black });
+    if (logos.vs) page.drawImage(logos.vs, { x: sx + tw + gap, y: bottom + (pH - lh) / 2, width: lw, height: lh });
+    else page.drawText("vishwaship.com", { x: sx + tw + gap, y: bottom + (pH - ts) / 2 + ts * 0.15, size: ts, font: f.b, color: black });
+  }
+
+  // ---- footnote: B2B handover + terms, only what fits (between the table and the bottom line)
   const notes = d.mode === "B2B" ? [B2B_HANDOVER.labelShort(d.carton, d.cartons)] : [];
   for (const variant of [[...notes, LABEL_TERMS.full].join(" | "), [...notes, LABEL_TERMS.short].join(" | "), notes.join("")]) {
     if (!variant) continue;
     const ls = wrap(variant, f.r, MIN_FONT, W);
-    if (ls.length * MIN_FONT * LH + 1 > y - bottom) continue;
+    if (ls.length * MIN_FONT * LH + 2 > y - bottom - pH) continue;
     let ty = y - 1;
     for (const l of ls) { ty -= MIN_FONT * LH; page.drawText(l, { x: x0, y: ty + MIN_FONT * 0.22, size: MIN_FONT, font: f.r, color: grey }); }
     break;
