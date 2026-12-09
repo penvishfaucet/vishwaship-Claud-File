@@ -8,7 +8,7 @@ Date: 09 Dec 2026. Status: built, waiting for your review. Phase 2 has not been 
 - The whole path was run from start to finish through the real code with synthetic people, and 20 new acceptance tests pass.
 - Nothing was sent to anyone. Email, WhatsApp and e-sign are simulated and labelled "Simulated".
 - Nothing was pushed, deployed or run against a non-local database. Your own local database (`.data/pglite`) was not touched either.
-- **Git:** the work is committed on the local branch `portal/phase-1` (first commit `1f86198`, based on `fix/wa-delivery-failure-reason` at `88f638b`). It has not been pushed or merged. See "Where the code is".
+- **Git:** the work is committed on the local branch `portal/phase-1` (first commit `1f86198`, based on `fix/wa-delivery-failure-reason` at `88f638b`). It was pushed to the remote as the branch `portal/phase-1` on 09 Dec 2026 with your go-ahead; it is not merged to `main` and nothing was deployed. See "Where the code is".
 - **Browser check: done in part** (09 Dec 2026, on the demo database). All 16 staff pages, two detail pages and the candidate apply flow were opened as Super Admin and as a new synthetic candidate. Six problems were found and fixed. The four limited roles were then checked too. The candidate offer page was not opened in the browser. See "Browser check" below.
 
 ## What was built
@@ -17,9 +17,9 @@ Date: 09 Dec 2026. Status: built, waiting for your review. Phase 2 has not been 
 
 | What | File |
 | --- | --- |
-| Roles, permissions, departments, audit, notifications, files, events, automation, approvals | [0082_team_foundation.sql](../../migrations/0082_team_foundation.sql) |
-| Hiring requests, openings, candidates, applications, interviews, offers, signatures, joining documents, employees | [0083_team_hiring.sql](../../migrations/0083_team_hiring.sql) |
-| Rollback scripts | [0083 down](../../migrations/rollback/0082_team_foundation.down.sql), [0084 down](../../migrations/rollback/0083_team_hiring.down.sql) |
+| Roles, permissions, departments, audit, notifications, files, events, automation, approvals | [0083_team_foundation.sql](../../migrations/0083_team_foundation.sql) |
+| Hiring requests, openings, candidates, applications, interviews, offers, signatures, joining documents, employees | [0084_team_hiring.sql](../../migrations/0084_team_hiring.sql) |
+| Rollback scripts | [0083 down](../../migrations/rollback/0083_team_foundation.down.sql), [0084 down](../../migrations/rollback/0084_team_hiring.down.sql) |
 | Table definitions | [schema-team.ts](../../src/server/db/schema-team.ts) |
 
 No existing table lost a column or a row. The only change to an existing table is three new optional columns on `audit_log` (before, after, reason). Candidates are ordinary rows in `users` with kind `candidate`.
@@ -233,11 +233,11 @@ Nothing here has been done. Deploying this code changes nothing for anyone until
 
 - **Fastest:** set `internal_portal` to off. Every `/team/`, `/apply/` and `/candidate/` page stops, the background job does nothing, and the rest of the site is unaffected.
 - **Code:** the portal is in new folders (`src/app/team`, `src/app/apply`, `src/app/candidate`, `src/server/team`, `src/lib/team`, `src/components/team`, `src/styles/team.css`). Revert the four edited files listed above and remove these folders.
-- **Database:** run [0083_team_hiring.down.sql](../../migrations/rollback/0083_team_hiring.down.sql), then [0082_team_foundation.down.sql](../../migrations/rollback/0082_team_foundation.down.sql). This deletes all portal data. Take a backup first. I ran both scripts on a throwaway copy of the migrated local database on 09 Dec 2026: all 43 portal tables were removed (178 tables back to 135), the three added `audit_log` columns were dropped, and no portal table was left. They have not been run against a database holding real data.
+- **Database:** run [0084_team_hiring.down.sql](../../migrations/rollback/0084_team_hiring.down.sql), then [0083_team_foundation.down.sql](../../migrations/rollback/0083_team_foundation.down.sql). This deletes all portal data. Take a backup first. I ran both scripts on a throwaway copy of the migrated local database on 09 Dec 2026: all 43 portal tables were removed (178 tables back to 135), the three added `audit_log` columns were dropped, and no portal table was left. They have not been run against a database holding real data.
 
 ## Where the code is
 
-- Branch `portal/phase-1`, local only. Checked out in its own folder, `C:\Users\j\Projects\vs-portal-phase-1`, so the main folder (which holds other unfinished work) was not switched.
+- Branch `portal/phase-1` (pushed on 09 Dec 2026, not merged). Checked out in its own folder, `C:\Users\j\Projects\vs-portal-phase-1`, so the main folder (which holds other unfinished work) was not switched.
 - The commit contains only portal work: 80 new files and 10 edited ones. Other uncommitted changes in the main folder were left out, including one unrelated change inside `src/server/jobs/handlers.ts`.
 - On that branch alone: type-check passed and the 23 portal tests passed (09 Dec 2026).
 - The same files are still present, uncommitted, in the main folder `vishwaship-platform`. They are copies of what is committed.

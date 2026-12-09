@@ -7,6 +7,8 @@ export const T = {
   simulatedBanner: "Practice mode: emails, WhatsApp messages and e-signatures are simulated. Nothing is sent to real people.",
   simulated: "Simulated",
   nav: {
+    work: "My work", myDay: "My Day", tasks: "Tasks", calls: "Calls", attendance: "Attendance", leave: "Leave", announcements: "Announcements", me: "My profile",
+    team: "My team", manager: "Team's day", staffing: "Add Staff", requests: "Employee requests", payslips: "Payslips",
     hiring: "Hiring", overview: "Hiring overview", openings: "Openings", candidates: "Candidates", interviews: "Interviews", offers: "Offers", onboarding: "KYC & Onboarding",
     templates: "Templates", reports: "Reports", approvals: "Approvals", admin: "Admin", people: "People & roles", permissions: "Permissions", departments: "Departments",
     automation: "Automation health", audit: "Audit log", settings: "Hiring settings", menu: "Menu", adminConsole: "Back to admin console", signOut: "Sign out",

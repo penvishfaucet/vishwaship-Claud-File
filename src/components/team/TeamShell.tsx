@@ -9,8 +9,25 @@ import { NavLinks, type NavGroup } from "./NavLinks";
 /** Role-aware navigation: a person only sees pages they can open. The server still checks every page. */
 export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: TeamContext; mock: boolean; pendingApprovals: number; children: React.ReactNode }) {
   const n = T.nav;
+  const wider = (resource: string) => ctx.grants.some((g) => g.resource === resource && g.action === "view" && g.scope === "company");
+  const work = [
+    { href: "/team/", label: n.myDay },
+    can(ctx, "task", "view") && { href: "/team/tasks/", label: n.tasks },
+    can(ctx, "call", "view") && { href: "/team/calls/", label: n.calls },
+    can(ctx, "attendance", "view") && { href: "/team/attendance/", label: n.attendance },
+    can(ctx, "leave", "view") && { href: "/team/leave/", label: n.leave },
+    can(ctx, "announcement", "view") && { href: "/team/announcements/", label: n.announcements },
+    { href: "/team/me/", label: n.me },
+    can(ctx, "approval", "view") && { href: "/team/approvals/", label: n.approvals, count: pendingApprovals },
+  ].filter(Boolean) as NavGroup["items"];
+  const team = [
+    can(ctx, "team", "view") && { href: "/team/manager/", label: n.manager },
+    can(ctx, "staffing", "view") && { href: "/team/staffing/", label: n.staffing },
+    wider("request") && { href: "/team/requests/", label: n.requests },
+    can(ctx, "payslip", "create") && { href: "/team/payslips/", label: n.payslips },
+  ].filter(Boolean) as NavGroup["items"];
   const hiring = [
-    can(ctx, "hiring", "view") && { href: "/team/", label: n.overview },
+    can(ctx, "hiring", "view") && { href: "/team/hiring/", label: n.overview },
     can(ctx, "requisition", "view") && { href: "/team/openings/", label: n.openings },
     can(ctx, "application", "view") && { href: "/team/candidates/", label: n.candidates },
     can(ctx, "interview", "view") && { href: "/team/interviews/", label: n.interviews },
@@ -18,7 +35,6 @@ export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: Team
     can(ctx, "kyc", "view") && { href: "/team/onboarding/", label: n.onboarding },
     can(ctx, "template", "view") && { href: "/team/templates/", label: n.templates },
     can(ctx, "report", "view") && { href: "/team/reports/", label: n.reports },
-    can(ctx, "approval", "view") && { href: "/team/approvals/", label: n.approvals, count: pendingApprovals },
   ].filter(Boolean) as NavGroup["items"];
   const admin = [
     can(ctx, "permission", "view") && { href: "/team/admin/people/", label: n.people },
@@ -28,7 +44,7 @@ export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: Team
     can(ctx, "audit", "view") && { href: "/team/admin/audit/", label: n.audit },
     can(ctx, "permission", "edit") && { href: "/team/admin/settings/", label: n.settings },
   ].filter(Boolean) as NavGroup["items"];
-  const groups: NavGroup[] = [...(hiring.length ? [{ title: n.hiring, items: hiring }] : []), ...(admin.length ? [{ title: n.admin, items: admin }] : [])];
+  const groups: NavGroup[] = [{ title: n.work, items: work }, ...(team.length ? [{ title: n.team, items: team }] : []), ...(hiring.length ? [{ title: n.hiring, items: hiring }] : []), ...(admin.length ? [{ title: n.admin, items: admin }] : [])];
   return (
     <div className="tm">
       <a className="tm-skip" href="#tm-main">Skip to content</a>

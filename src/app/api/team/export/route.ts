@@ -5,6 +5,7 @@ import { listApplications } from "@/server/team/hiring/applications";
 import { upcomingInterviews } from "@/server/team/hiring/interviews";
 import { listOpenings } from "@/server/team/hiring/requisitions";
 import { apiTeam } from "@/server/team/session";
+import { payrollInputs } from "@/server/team/work/attendance";
 
 export const dynamic = "force-dynamic";
 const cell = (v: unknown) => { const s = v == null ? "" : String(v); const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
@@ -17,7 +18,7 @@ const day = (d: Date | null | undefined) => (d ? new Date(+d + 5.5 * 3600_000).t
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const kind = sp.get("kind") ?? "";
-  const ctx = await apiTeam(kind === "candidates" ? "application" : "report", "export");
+  const ctx = await apiTeam(kind === "candidates" ? "application" : kind === "payroll-inputs" ? "attendance" : "report", "export");
   if (!ctx) return NextResponse.json({ error: "You do not have permission to export this." }, { status: 403 });
   let head: string[] = [], rows: unknown[][] = [];
   if (kind === "candidates") {
@@ -32,6 +33,12 @@ export async function GET(req: Request) {
     const list = await upcomingInterviews(ctx);
     head = ["Candidate", "Opening", "Round", "Starts (India time)", "Mode", "Panel", "Scorecards done"];
     rows = list.map((r) => [r.cand.name, r.vac.title, r.i.round, new Date(+r.i.startsAt + 5.5 * 3600_000).toISOString().slice(0, 16).replace("T", " "), r.i.mode, r.panel.map((p) => p.name).join("; "), `${r.scorecardsDone}/${r.scorecardsTotal}`]);
+  } else if (kind === "payroll-inputs") {
+    // attendance and APPROVED leave for one month: what Finance needs for payroll. No salary figures.
+    const month = /^\d{4}-\d{2}$/.test(sp.get("month") ?? "") ? sp.get("month")! : day(new Date()).slice(0, 7);
+    const list = await payrollInputs(ctx, month);
+    head = ["Month", "Employee code", "Name", "Department", "Working days", "Present", "Half days", "Paid leave", "Unpaid leave", "Not recorded or absent", "Payable days"];
+    rows = list.map((r) => [month, r.employeeCode, r.name, r.department, r.workingDays, r.present, r.halfDays, r.paidLeave, r.unpaidLeave, r.notRecorded, r.payableDays]);
   } else return NextResponse.json({ error: "Unknown export." }, { status: 400 });
   await teamAudit({ actorUserId: ctx.userId, actorKind: "staff", action: "report.export", targetType: "export", targetId: kind, details: { rows: rows.length } });
   const csv = "\uFEFF" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");

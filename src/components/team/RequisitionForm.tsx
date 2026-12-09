@@ -1,3 +1,4 @@
+import { ChoiceButton } from "@/components/team/ChoiceButton";
 import { Field } from "@/components/team/ui";
 import { reqSaveAction } from "@/server/team/actions";
 import { EMPLOYMENT_LABEL, EMPLOYMENT_TYPES } from "@/server/team/hiring/requisitions";
@@ -31,8 +32,8 @@ export function RequisitionForm({ r, departments, managers, showBand }: { r?: Re
         </> : null}
       </div>
       <div className="tm-row">
-        <button className="tm-btn" type="submit" name="then" value="submit">Save and send for approval</button>
-        <button className="tm-btn alt" type="submit" name="then" value="draft">Save draft</button>
+        <ChoiceButton className="tm-btn" name="then" value="submit">Save and send for approval</ChoiceButton>
+        <ChoiceButton className="tm-btn alt" name="then" value="draft">Save draft</ChoiceButton>
       </div>
     </form>
   );

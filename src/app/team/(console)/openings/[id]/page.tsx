@@ -1,3 +1,4 @@
+import { ChoiceButton } from "@/components/team/ChoiceButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RequisitionForm } from "@/components/team/RequisitionForm";
@@ -64,9 +65,9 @@ export default async function Opening({ params, searchParams }: { params: Promis
               <Field label="Application link (share this)" hint={v.status === "open" ? "Open: candidates can apply." : "Not accepting applications right now."}><input type="text" readOnly value={link} /></Field>
               <p><Link href={`/team/candidates/?vacancyId=${v.id}`}>See candidates for this opening</Link></p>
               {can(ctx, "requisition", "share", facts) ? <div className="tm-row">
-                {v.status === "open" ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><button className="tm-btn alt sm" name="event" value="pause">Pause applications</button></form> : null}
-                {v.status === "paused" ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><button className="tm-btn alt sm" name="event" value="resume">Resume applications</button></form> : null}
-                {["open", "paused"].includes(v.status) ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><button className="tm-btn danger sm" name="event" value="close">Close vacancy</button></form> : null}
+                {v.status === "open" ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><ChoiceButton className="tm-btn alt sm" name="event" value="pause">Pause applications</ChoiceButton></form> : null}
+                {v.status === "paused" ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><ChoiceButton className="tm-btn alt sm" name="event" value="resume">Resume applications</ChoiceButton></form> : null}
+                {["open", "paused"].includes(v.status) ? <form action={vacChangeAction}><Back value={back} /><input type="hidden" name="id" value={v.id} /><ChoiceButton className="tm-btn danger sm" name="event" value="close">Close vacancy</ChoiceButton></form> : null}
               </div> : null}
             </> : null}
             {canEdit && !v && !["closed", "rejected"].includes(r.status) ? <details className="tm-more" style={{ marginTop: 10 }}><summary>Close this request</summary><form action={reqCloseAction}><Back value={back} /><input type="hidden" name="id" value={r.id} /><Field label={T.reasonLabel}><input type="text" name="reason" required /></Field><button className="tm-btn danger" type="submit">Close request</button></form></details> : null}

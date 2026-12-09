@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import {
-  type Action, DEFAULT_ROLE_PERMISSIONS, LEGACY_ROLE_MAP, type ProtectedField, type Resource, ROLE_KEYS, type RoleKey, type Scope, scopeRank,
+  type Action, DEFAULT_ROLE_PERMISSIONS, LEGACY_ROLE_MAP, PHASE2_RESOURCES, type ProtectedField, type Resource, ROLE_KEYS, type RoleKey, type Scope, scopeRank,
 } from "@/lib/team/permissions";
 
 /**
@@ -94,16 +94,21 @@ export async function ensurePermissionDefaults(force = false): Promise<void> {
   if (defaultsReady && !force) return defaultsReady;
   defaultsReady = (async () => {
     const db = await getDb();
-    const [marker] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "team_permission_defaults"));
-    if (marker && !force) return;
     const roles = await db.select().from(schema.teamRoles);
-    for (const key of ROLE_KEYS) {
-      const role = roles.find((r) => r.key === key);
-      if (!role) continue;
-      const rows = DEFAULT_ROLE_PERMISSIONS[key].map(([resource, action, scope]) => ({ id: newId("trp"), roleId: role.id, resource, action, scope }));
-      for (let i = 0; i < rows.length; i += 50) await db.insert(schema.teamRolePermissions).values(rows.slice(i, i + 50)).onConflictDoNothing();
+    // Each seed runs once, guarded by its own marker. "v2" adds only the Phase 2 (daily work) permissions, so an
+    // install that already had the Phase 1 defaults gets the new ones without touching anything the Super Admin changed.
+    const seeds: Array<{ marker: string; only: readonly string[] | null }> = [{ marker: "team_permission_defaults", only: null }, { marker: "team_permission_defaults_v2", only: PHASE2_RESOURCES }];
+    for (const seed of seeds) {
+      const [marker] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, seed.marker));
+      if (marker && !force) continue;
+      for (const key of ROLE_KEYS) {
+        const role = roles.find((r) => r.key === key);
+        if (!role) continue;
+        const rows = DEFAULT_ROLE_PERMISSIONS[key].filter(([resource]) => !seed.only || seed.only.includes(resource)).map(([resource, action, scope]) => ({ id: newId("trp"), roleId: role.id, resource, action, scope }));
+        for (let i = 0; i < rows.length; i += 50) await db.insert(schema.teamRolePermissions).values(rows.slice(i, i + 50)).onConflictDoNothing();
+      }
+      await db.insert(schema.pricingSettings).values({ key: seed.marker, value: { seededAt: new Date().toISOString() } }).onConflictDoNothing();
     }
-    await db.insert(schema.pricingSettings).values({ key: "team_permission_defaults", value: { seededAt: new Date().toISOString() } }).onConflictDoNothing();
   })().catch((e) => { defaultsReady = null; throw e; });
   return defaultsReady;
 }

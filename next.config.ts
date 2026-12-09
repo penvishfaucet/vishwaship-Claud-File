@@ -16,6 +16,8 @@ const config: NextConfig = {
   typescript: { tsconfigPath: "tsconfig.build.json" },
   // local only: lets a second dev server run side by side (e.g. NEXT_DIST_DIR=.data/next-alt)
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // local only: a Git worktree that shares node_modules through a link needs the common parent folder as Turbopack's root
+  ...(process.env.NEXT_TURBOPACK_ROOT ? { turbopack: { root: process.env.NEXT_TURBOPACK_ROOT } } : {}),
   poweredByHeader: false, // do not advertise the framework
   trailingSlash: true, // keeps existing public paths (/book/, /login/, /track/ …)
   serverExternalPackages: ["@electric-sql/pglite", "pg", "nodemailer", "imapflow", "mailparser"],

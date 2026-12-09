@@ -92,3 +92,29 @@ Each of these is reversible. Tell me if any should be different.
 | P1-12 | The first Super Admin is the existing `owner` staff user (Q5 mapping). In the local demo it is inserted directly | Someone must hold the first role | Admin → People |
 | P1-13 | A new employee gets the "Department Staff" role in the opening's department and nothing else | Least access | Admin → People |
 | P1-14 | A candidate's email and mobile number are shown only to people who may edit applications (HR and Super Admin). Interviewers and department managers see "Kept with HR" | They do not write to candidates; least access | Show contact to department managers too |
+
+## Assumptions (Phase 2)
+
+Each of these is reversible. No questions were needed for this phase; tell me if any should be different.
+
+| # | Assumption | Why | How to change it |
+| --- | --- | --- | --- |
+| P2-1 | Working days are Monday to Saturday. There is no holiday calendar yet, so a public holiday counts as a working day | No calendar was given | Add a holiday list (small change) |
+| P2-2 | Each person gets 12 casual and 12 sick leave days a year, plus unpaid leave. No pro-rating for people who join mid-year and no carry-forward | Simple, common starting point | Change the numbers in the leave types table; pro-rating is a later change |
+| P2-3 | A manager may approve leave of up to 5 working days for their own team. Longer leave, leave that starts in the past (at most 7 days back), leave that exceeds the balance, and leave of a person with no manager go to the HR Manager | "Manager approval within delegation, HR exceptions" | Two numbers in `src/server/team/work/leave.ts` |
+| P2-4 | Check-out less than 4 hours after check-in counts as a half day. A person who has not checked in by 11 AM on a working day shows under attendance exceptions for the manager; it is not a penalty | Needed some rule | Numbers in `attendance.ts` |
+| P2-5 | Only HR can correct attendance, never their own, and a note is required. Managers can see their team's attendance but not change it | Attendance feeds pay | Edit the matrix in Admin → Permissions |
+| P2-6 | Attendance, leave and requests are kept against the staff login, not the employee record, so that you and older staff without an employee record can use them too | Q5: existing staff | None needed |
+| P2-7 | Calls keep a contact's name only, never a phone number, and do not write into the existing CRM leads | No copies of customer data; existing CRM must keep working exactly as before | Link calls to CRM leads in a later phase |
+| P2-8 | Prospect calls can only be given to Sales department members; candidate calls only to HR. Each person sees only calls assigned to them; a manager sees their own department's | Phase 2 scope | Permission matrix |
+| P2-9 | "No answer" and "call back" create the next follow-up by themselves on the next working day at the same time. Other outcomes create one only if a date is given | Phase 2 scope | `calls.ts` |
+| P2-10 | Automatic assignment picks, among the department's staff who are not on approved leave that day, the person with the fewest open tasks, then the one who was given work longest ago. The manager is not in the pool | "Round-robin by availability and workload" | `pickAssignee` in `tasks.ts` |
+| P2-11 | An overdue task is escalated to its owner and the manager once a day for up to 3 days. A task cannot be marked done while its checklist has open items | Avoid repeated nagging | Rule settings in Admin → Automation |
+| P2-12 | Managers get a digest at 9 AM and an end-of-day summary at 7 PM on working days, through the same staff message system as Phase 1 | Phase 2 scope | Rule settings |
+| P2-13 | Through Add Staff a manager can ask only for the "Department Staff" or "Interviewer" role. A transfer needs HR to accept it and then the Super Admin to approve it; nothing changes before that | "Any permission change needs a named human" | `REQUESTABLE_ROLES` in `staffing.ts` |
+| P2-14 | A new hire through Add Staff enters recruitment as an ordinary candidate on an already approved opening. Every hiring gate (interview, offer approval, signature, documents) still applies | "HR handling activation gates" | None recommended |
+| P2-15 | Payslips are files that Finance uploads. To upload or open another person's payslip, Finance needs the salary grant and the second sign-in step, and each opening is recorded. Calculating pay is Phase 5 | Payroll is Phase 5 | Replaced in Phase 5 |
+| P2-16 | Policies a candidate accepted before joining are carried over; the new employee is asked only for the ones still missing | Do not ask twice | None needed |
+| P2-17 | One role has one scope per permission. "Own record" access (my task, my call, my leave) is checked separately from department access | Keeps the matrix simple | None needed |
+| P2-18 | Phase 2 is built on the current live code (`main`) plus the Phase 1 commits, on branch `portal/phase-2`. The two Phase 1 migrations were renumbered 0083 and 0084 because `main` had gained new migrations; Phase 2 is 0085 | `main` moved while Phase 1 waited | The Phase 1 branch is kept unchanged for reference |
+| P2-19 | The old portal home (hiring overview) moved to Hiring → Overview; the portal home is now My Day for everyone | "My Day home for every employee" | Navigation in `TeamShell.tsx` |

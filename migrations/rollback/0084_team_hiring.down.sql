@@ -1,4 +1,4 @@
--- Rollback for 0083_team_hiring.sql. NEVER run automatically. Run by hand, on a database backup first, only after
+-- Rollback for 0084_team_hiring.sql. NEVER run automatically. Run by hand, on a database backup first, only after
 -- rolling back any later migration (0084 before 0083). All portal data in these tables is lost.
 BEGIN;
 DROP TABLE IF EXISTS "team_counters" CASCADE;

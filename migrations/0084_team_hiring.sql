@@ -1,6 +1,6 @@
 -- Internal Management Portal, Phase 1 hiring (docs/portal/01-plan.md, section 2.3).
 -- Separate records and statuses for requisition, vacancy, application, interview, offer, signature, KYC and employment.
--- Additive only. Rollback: migrations/rollback/0083_team_hiring.down.sql (documented, never run automatically).
+-- Additive only. Rollback: migrations/rollback/0084_team_hiring.down.sql (documented, never run automatically).
 
 CREATE TABLE IF NOT EXISTS "requisitions" (
 	"id" text PRIMARY KEY NOT NULL,

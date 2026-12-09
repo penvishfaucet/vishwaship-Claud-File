@@ -1,6 +1,6 @@
 -- Internal Management Portal, Phase 1 foundation (docs/portal/01-plan.md, sections 2.1 and 2.2).
 -- Additive only: new tables, three nullable columns on audit_log, and append-only triggers.
--- Rollback: migrations/rollback/0082_team_foundation.down.sql (documented, never run automatically).
+-- Rollback: migrations/rollback/0083_team_foundation.down.sql (documented, never run automatically).
 
 CREATE TABLE IF NOT EXISTS "departments" (
 	"id" text PRIMARY KEY NOT NULL,

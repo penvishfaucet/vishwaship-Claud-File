@@ -72,11 +72,28 @@ Run on 2026-12-08. All people, contacts and documents are synthetic. Delivery mo
 - **Kiran (candidate)** accepted the code of conduct and confidentiality policy (draft wording, pending legal review).
 - **Charu (HR Manager)** confirmed joining. Employee VS-0009 was created once, with Sales department access and Esha as manager.
 - **Charu (HR Manager)** pressed the button a second time by mistake: nothing was created twice (still VS-0009).
-- **System** ran the automation round: 0 rule run(s), 0 failed. The first-week checklist was created for the new employee.
+- **System** ran the automation round: 0 rule run(s), 0 failed. The first-week checklist is created by the joining rule as soon as the employee is activated.
 
 ## 8. A second offer left waiting for approval (Neha, Marketing)
 
 - **Charu (HR Manager)** sent Neha's offer for approval. It is above the pay band, so a written reason was required. It is waiting in Approvals.
+
+## 9. Daily work (Phase 2)
+
+- **[SIMULATED]** **Esha (Sales Manager)** gave Jai a task with a three-step checklist, due today. Jai was told (message simulated).
+- **Jai (Sales Staff)** ticked the first step. The task moved to “in progress” by itself.
+- **Esha (Sales Manager)** has one task for Jai that was due yesterday, so the overdue escalation has something to show.
+- **Esha (Sales Manager)** created a task for “the next free person”. The portal gave it to whoever in Sales is available with the least open work.
+- **Esha (Sales Manager)** set a repeating task for every working day. The portal creates it each morning for each Sales staff member; people on approved leave are skipped.
+- **Jai (Sales Staff)** checked in for the day.
+- **Esha (Sales Manager)** approved Jai's one-day leave. It went into attendance and reduced the balance by itself.
+- **Indu (Interviewer, Sales)** asked for a long leave. It is longer than a manager may approve, so it is waiting for HR in Approvals.
+- **Jai (Sales Staff)** logged “no answer” on a prospect call. The next follow-up call was created by itself for the next working day.
+- **Charu (HR Manager) and Esha (Sales Manager)** posted announcements: one for everyone, one for the Sales team only.
+- **Jai (Sales Staff)** asked HR for a letter from My profile. It is waiting under Employee requests.
+- **Esha (Sales Manager)** raised an Add Staff request to transfer Hari to Sales. Nothing changes yet: it is with HR, and then needs Super Admin approval.
+- **[SIMULATED]** **Gita (Finance Manager)** added a placeholder payslip for Jai after the second sign-in step. Only Jai and authorised Finance staff can open it.
+- **System** ran the automation rounds: 2 rule run(s), 0 failed. Kiran's onboarding (first-week task, welcome call, the manager's orientation task) was created at activation; overdue tasks were escalated; managers get a digest on working mornings and evenings.
 
 ## Where things stand
 

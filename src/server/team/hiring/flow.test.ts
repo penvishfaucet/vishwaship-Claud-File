@@ -188,15 +188,17 @@ describe("interviews", () => {
     await A.applicationAction(hrm, S.a1!, "shortlist");
     const start = days(3);
     S.int = await I.scheduleInterview(hrm, S.a1!, { title: "Round 1", mode: "video", startsAt: ist(start), durationMinutes: 45, meetingLink: "https://meet.example.test/x", location: "", panel: [U.interviewer, U.salesMgr], reason: "" });
-    expect((await runDueRules(new Date(+start - 30 * 3600_000))).runs).toBe(0); // more than 24 hours before: nothing yet
+    // count only the interview-reminder rule: other rules (for example the Phase 2 manager digest) may also run at these times
+    const reminders = async (at: Date) => { const n = async () => (await db.select().from(schema.automationRuns).where(eq(schema.automationRuns.ruleId, "rule_interview_reminder"))).length; const before = await n(); await runDueRules(at); return (await n()) - before; };
+    expect(await reminders(new Date(+start - 30 * 3600_000))).toBe(0); // more than 24 hours before: nothing yet
     const newStart = days(5);
     await I.rescheduleInterview(hrm, S.int, { startsAt: ist(newStart), reason: "Panel member unavailable" });
     const [i] = await db.select().from(schema.interviews).where(eq(schema.interviews.id, S.int));
     expect(i.status).toBe("rescheduled"); expect(i.rescheduleCount).toBe(1);
-    expect((await runDueRules(new Date(+start - 3600_000))).runs).toBe(0); // the old time no longer triggers a reminder
+    expect(await reminders(new Date(+start - 3600_000))).toBe(0); // the old time no longer triggers a reminder
     const at = new Date(+i.startsAt - 3600_000);
-    expect((await runDueRules(at)).runs).toBe(1); // the new time does
-    expect((await runDueRules(at)).runs).toBe(0); // and only once
+    expect(await reminders(at)).toBe(1); // the new time does
+    expect(await reminders(at)).toBe(0); // and only once
     const rem = (await db.select().from(schema.teamNotifications).where(eq(schema.teamNotifications.templateKey, "interview_reminder")));
     expect(rem.some((r) => r.channel === "email" && r.recipientAddress === "cand1@example.test")).toBe(true);
 
@@ -334,6 +336,16 @@ describe("documents and joining", () => {
     expect((await db.select().from(schema.teamUserRoles).where(eq(schema.teamUserRoles.userId, emps[0].userId!))).length).toBe(1);
     await automationTick();
     expect((await db.select().from(schema.onboardingChecklists).where(eq(schema.onboardingChecklists.employeeId, emps[0].id))).length).toBe(1);
+    // Phase 2, end of the full chain: the new person's first assigned task and first call exist, and the manager has the orientation task
+    const firstTasks = await db.select().from(schema.tasks).where(eq(schema.tasks.ownerUserId, emps[0].userId!));
+    expect(firstTasks.map((t) => t.title)).toContain("Your first week at Vishwaship");
+    expect(firstTasks.some((t) => /policies/.test(t.title))).toBe(false); // policies accepted before joining are carried over
+    expect((await db.select().from(schema.employeePolicyAcks).where(eq(schema.employeePolicyAcks.employeeId, emps[0].id))).length).toBe(J.REQUIRED_POLICIES.length);
+    const firstCalls = await db.select().from(schema.calls).where(eq(schema.calls.assigneeUserId, emps[0].userId!));
+    expect(firstCalls.length).toBe(1); expect(firstCalls[0].subject).toMatch(/Welcome call/);
+    expect((await db.select().from(schema.tasks).where(eq(schema.tasks.dedupeKey, `onb:${emps[0].id}:orientation`))).length).toBe(1);
+    await automationTick(); // a second round creates nothing twice
+    expect((await db.select().from(schema.tasks).where(eq(schema.tasks.ownerUserId, emps[0].userId!))).length).toBe(firstTasks.length);
     const [v] = await db.select().from(schema.vacancies).where(eq(schema.vacancies.id, S.sales!.vacancyId));
     expect(v.filled).toBe(1); expect(v.status).toBe("filled");
     const newHire = await loadTeamContext({ userId: emps[0].userId!, sessionId: "s-new", name: "x", email: null, role: null });
@@ -366,10 +378,11 @@ describe("manager replacement", () => {
 });
 
 describe("automation engine", () => {
-  it("has all 16 default rules, later-phase ones off, and shows failures for retry", async () => {
+  it("has all 19 default rules, later-phase ones off, and shows failures for retry", async () => {
+    await automationTick(); // onboarding (Phase 2) creates tasks, which are events of their own
     const h = await automationHealth();
-    expect(h.rules.length).toBe(16);
-    expect(h.rules.filter((r) => r.enabled).length).toBe(7);
+    expect(h.rules.length).toBe(19); // 16 from Phase 1 + onboarding, leave notice, transfer notice
+    expect(h.rules.filter((r) => r.enabled).length).toBe(13); // 7 hiring rules + 6 daily-work rules
     expect(h.rules.filter((r) => r.actionType === "later_phase").every((r) => !r.enabled)).toBe(true);
     expect(h.pendingEvents).toBe(0);
   });

@@ -1,5 +1,5 @@
 /**
- * Internal Management Portal tables (migrations 0083 foundation, 0084 hiring). Re-exported from ./schema.
+ * Internal Management Portal tables (migrations 0083 foundation, 0084 hiring, 0085 daily work). Re-exported from ./schema.
  * Foreign keys live in the SQL migrations; they are not repeated here so this file never imports ./schema
  * (which would be a circular import). Money = bigint paise. Salary figures are stored encrypted (…_enc).
  */
@@ -569,3 +569,225 @@ export const teamCounters = pgTable("team_counters", {
   key: text("key").primaryKey(),
   value: integer("value").notNull().default(0),
 });
+
+// ---------- daily work (Phase 2, migration 0085) ----------
+export const taskTemplates = pgTable("task_templates", {
+  id: id(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  departmentId: text("department_id"),
+  roleKey: text("role_key"),
+  recurrence: text("recurrence").notNull(), // daily | weekly | monthly
+  weekday: integer("weekday"), // 1 = Monday … 7 = Sunday (weekly)
+  monthDay: integer("month_day"), // 1 … 28 (monthly)
+  dueHour: integer("due_hour").notNull().default(18), // India time
+  priority: text("priority").notNull().default("normal"),
+  checklist: jsonb("checklist").notNull().default([]), // string[]
+  assignMode: text("assign_mode").notNull().default("each"), // each | round_robin
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+});
+
+export const tasks = pgTable("tasks", {
+  id: id(),
+  number: text("number").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  departmentId: text("department_id"),
+  ownerUserId: text("owner_user_id"),
+  createdBy: text("created_by"),
+  priority: text("priority").notNull().default("normal"), // low | normal | high | urgent
+  status: text("status").notNull().default("open"), // open | in_progress | blocked | done | cancelled
+  dueAt: ts("due_at"),
+  slaDueAt: ts("sla_due_at"),
+  source: text("source").notNull().default("manual"), // manual | template | onboarding | staffing | rule
+  templateId: text("template_id"),
+  periodKey: text("period_key"),
+  relatedType: text("related_type"),
+  relatedId: text("related_id"),
+  dedupeKey: text("dedupe_key"),
+  escalatedAt: ts("escalated_at"),
+  escalationCount: integer("escalation_count").notNull().default(0),
+  completedAt: ts("completed_at"),
+  completedBy: text("completed_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [index("tasks_owner_status_idx").on(t.ownerUserId, t.status), index("tasks_department_status_idx").on(t.departmentId, t.status)]);
+
+export const taskChecklistItems = pgTable("task_checklist_items", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  label: text("label").notNull(),
+  position: integer("position").notNull().default(0),
+  done: boolean("done").notNull().default(false),
+  doneBy: text("done_by"),
+  doneAt: ts("done_at"),
+}, (t) => [index("task_checklist_task_idx").on(t.taskId)]);
+
+export const taskComments = pgTable("task_comments", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  authorUserId: text("author_user_id"),
+  kind: text("kind").notNull().default("comment"), // comment | handover | system
+  body: text("body").notNull(),
+  createdAt: created(),
+}, (t) => [index("task_comments_task_idx").on(t.taskId)]);
+
+export const taskAttachments = pgTable("task_attachments", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  fileId: text("file_id").notNull(),
+  fileName: text("file_name").notNull(),
+  uploadedBy: text("uploaded_by"),
+  createdAt: created(),
+});
+
+export const calls = pgTable("calls", {
+  id: id(),
+  kind: text("kind").notNull().default("general"), // prospect | candidate | general
+  subject: text("subject").notNull(),
+  contactName: text("contact_name").notNull().default(""),
+  assigneeUserId: text("assignee_user_id").notNull(),
+  departmentId: text("department_id"),
+  scheduledAt: ts("scheduled_at").notNull(),
+  status: text("status").notNull().default("scheduled"), // scheduled | done | missed | cancelled
+  outcome: text("outcome"),
+  notes: text("notes"),
+  relatedType: text("related_type"), // crm_lead | application | employee
+  relatedId: text("related_id"),
+  parentCallId: text("parent_call_id"),
+  dedupeKey: text("dedupe_key"),
+  createdBy: text("created_by"),
+  completedAt: ts("completed_at"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [index("calls_assignee_idx").on(t.assigneeUserId, t.status, t.scheduledAt)]);
+
+export const attendanceDays = pgTable("attendance_days", {
+  id: id(),
+  employeeId: text("employee_id"), // null for existing staff who were not hired through the portal
+  userId: text("user_id").notNull(),
+  day: text("day").notNull(), // YYYY-MM-DD, India time
+  checkInAt: ts("check_in_at"),
+  checkOutAt: ts("check_out_at"),
+  status: text("status").notNull().default("present"), // present | half_day | absent | leave
+  source: text("source").notNull().default("self"), // self | hr | leave
+  note: text("note"),
+  correctedBy: text("corrected_by"),
+  correctedAt: ts("corrected_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("attendance_days_user_day_unique").on(t.userId, t.day), index("attendance_days_day_idx").on(t.day)]);
+
+export const leaveTypes = pgTable("leave_types", {
+  key: text("key").primaryKey(),
+  name: text("name").notNull(),
+  annualDays: integer("annual_days").notNull().default(0),
+  paid: boolean("paid").notNull().default(true),
+  active: boolean("active").notNull().default(true),
+});
+
+export const leaveBalances = pgTable("leave_balances", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  leaveType: text("leave_type").notNull(),
+  year: integer("year").notNull(),
+  entitledHalfDays: integer("entitled_half_days").notNull().default(0),
+  usedHalfDays: integer("used_half_days").notNull().default(0),
+}, (t) => [uniqueIndex("leave_balances_unique").on(t.userId, t.leaveType, t.year)]);
+
+export const leaveRequests = pgTable("leave_requests", {
+  id: id(),
+  employeeId: text("employee_id"),
+  userId: text("user_id").notNull(),
+  leaveType: text("leave_type").notNull(),
+  fromDay: text("from_day").notNull(),
+  toDay: text("to_day").notNull(),
+  halfDay: boolean("half_day").notNull().default(false),
+  halfDays: integer("half_days").notNull(), // working days x 2
+  reason: text("reason").notNull().default(""),
+  status: text("status").notNull().default("pending"), // pending | approved | rejected | cancelled
+  isException: boolean("is_exception").notNull().default(false),
+  exceptionReason: text("exception_reason"),
+  decidedBy: text("decided_by"),
+  decidedAt: ts("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: created(),
+}, (t) => [index("leave_requests_user_idx").on(t.userId, t.status)]);
+
+export const announcements = pgTable("announcements", {
+  id: id(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  departmentId: text("department_id"), // null = everyone
+  publishedAt: ts("published_at").notNull().default(sql`now()`),
+  expiresAt: ts("expires_at"),
+  createdBy: text("created_by"),
+  withdrawnAt: ts("withdrawn_at"),
+});
+
+export const employeeRequests = pgTable("employee_requests", {
+  id: id(),
+  employeeId: text("employee_id"),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull(), // letter | correction | equipment | other
+  subject: text("subject").notNull(),
+  details: text("details").notNull().default(""),
+  status: text("status").notNull().default("open"), // open | in_progress | done | declined
+  handlerUserId: text("handler_user_id"),
+  response: text("response"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+});
+
+export const employeePolicyAcks = pgTable("employee_policy_acks", {
+  id: id(),
+  employeeId: text("employee_id").notNull(),
+  templateKey: text("template_key").notNull(),
+  templateVersion: integer("template_version").notNull(),
+  acceptedAt: ts("accepted_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("employee_policy_acks_unique").on(t.employeeId, t.templateKey, t.templateVersion)]);
+
+export const payslips = pgTable("payslips", {
+  id: id(),
+  employeeId: text("employee_id").notNull(),
+  period: text("period").notNull(), // YYYY-MM
+  fileId: text("file_id").notNull(),
+  uploadedBy: text("uploaded_by"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("payslips_employee_period_unique").on(t.employeeId, t.period)]);
+
+export const staffingRequests = pgTable("staffing_requests", {
+  id: id(),
+  number: text("number").notNull().unique(),
+  kind: text("kind").notNull(), // new_hire | transfer
+  departmentId: text("department_id").notNull(),
+  vacancyId: text("vacancy_id"),
+  employeeId: text("employee_id"),
+  applicationId: text("application_id"),
+  personName: text("person_name").notNull().default(""),
+  personContact: text("person_contact"),
+  roleTitle: text("role_title").notNull(),
+  reportingManagerId: text("reporting_manager_id"),
+  location: text("location").notNull().default(""),
+  requestedRoleKey: text("requested_role_key").notNull().default("department_staff"),
+  requestedAccessNote: text("requested_access_note").notNull().default(""),
+  reason: text("reason").notNull().default(""),
+  status: text("status").notNull().default("submitted"), // submitted | hr_accepted | approved | completed | rejected | cancelled
+  requestedBy: text("requested_by").notNull(),
+  hrUserId: text("hr_user_id"),
+  hrNote: text("hr_note"),
+  version: integer("version").notNull().default(1),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+});
+
+export const teamDigests = pgTable("team_digests", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull(), // morning | evening
+  day: text("day").notNull(),
+  summary: jsonb("summary").notNull().default({}),
+  createdAt: created(),
+}, (t) => [uniqueIndex("team_digests_unique").on(t.userId, t.kind, t.day)]);

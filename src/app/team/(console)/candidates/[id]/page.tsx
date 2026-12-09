@@ -1,3 +1,4 @@
+import { ChoiceButton } from "@/components/team/ChoiceButton";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Back, Field, Flash, Head, Next, Sim, Status, Tabs, dDate, dDateTime, dINR, dLocalInput } from "@/components/team/ui";
@@ -84,10 +85,10 @@ export default async function Candidate({ params, searchParams }: { params: Prom
             <section className="tm-card"><h2>Actions</h2>
               {ctx.preview ? <p className="tm-muted">Preview mode is read-only.</p> : null}
               {may("application", "edit") ? <div className="tm-row" style={{ marginBottom: 10 }}>
-                {st === "received" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><button className="tm-btn" name="event" value="start_screening">Start screening</button></form> : null}
-                {["received", "screening"].includes(st) ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><button className="tm-btn" name="event" value="shortlist">Shortlist</button></form> : null}
-                {st === "on_hold" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><button className="tm-btn" name="event" value="resume">Resume</button></form> : null}
-                {st === "info_requested" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><button className="tm-btn alt" name="event" value="info_received">Mark information received</button></form> : null}
+                {st === "received" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><ChoiceButton className="tm-btn" name="event" value="start_screening">Start screening</ChoiceButton></form> : null}
+                {["received", "screening"].includes(st) ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><ChoiceButton className="tm-btn" name="event" value="shortlist">Shortlist</ChoiceButton></form> : null}
+                {st === "on_hold" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><ChoiceButton className="tm-btn" name="event" value="resume">Resume</ChoiceButton></form> : null}
+                {st === "info_requested" ? <form action={A.appActionAction}>{hid("id", app.id)}<Back value={back} /><ChoiceButton className="tm-btn alt" name="event" value="info_received">Mark information received</ChoiceButton></form> : null}
                 {["shortlisted", "screening", "interviewing"].includes(st) && interviews && may("interview", "create") ? <Link className="tm-btn" href={`${base}?tab=interviews#schedule`}>Schedule interview</Link> : null}
                 {st === "selected" && offers && !latestOffer ? <Link className="tm-btn" href={`${base}?tab=offer`}>Draft the offer</Link> : null}
               </div> : null}
@@ -137,8 +138,8 @@ export default async function Candidate({ params, searchParams }: { params: Prom
                   </form></details>) : null}
               {live && may("interview", "edit") ? <>
                 <div className="tm-row">
-                  <form action={A.intOutcomeAction}>{hid("id", i.id)}<Back value={back} /><button className="tm-btn alt sm" name="event" value="complete">Mark completed</button></form>
-                  <form action={A.intOutcomeAction}>{hid("id", i.id)}<Back value={back} /><button className="tm-btn alt sm" name="event" value="no_show">Candidate did not attend</button></form>
+                  <form action={A.intOutcomeAction}>{hid("id", i.id)}<Back value={back} /><ChoiceButton className="tm-btn alt sm" name="event" value="complete">Mark completed</ChoiceButton></form>
+                  <form action={A.intOutcomeAction}>{hid("id", i.id)}<Back value={back} /><ChoiceButton className="tm-btn alt sm" name="event" value="no_show">Candidate did not attend</ChoiceButton></form>
                 </div>
                 <details className="tm-more" style={{ marginTop: 10 }}><summary>Move to another time</summary><form action={A.intRescheduleAction}>{hid("id", i.id)}<Back value={back} />
                   <div className="tm-grid"><Field label="New date and time (India time)"><input type="datetime-local" name="startsAt" defaultValue={dLocalInput(i.startsAt)} required /></Field><Field label="Minutes"><input type="number" name="durationMinutes" defaultValue={Math.round((+i.endsAt - +i.startsAt) / 60000)} min={10} max={480} /></Field></div>
@@ -165,7 +166,7 @@ export default async function Candidate({ params, searchParams }: { params: Prom
         {may("decision", "create") && st === "interviewing" ? (
           <section className="tm-card"><h2>Final HR decision</h2><p className="tm-small tm-muted">A named person decides. Needs at least one completed interview. To decline, use “Decline this candidate” on the Overview tab.</p>
             <form action={A.decisionAction}>{hid("id", app.id)}<Back value={back} /><Field label="Summary of the decision"><textarea name="summary" required minLength={10} maxLength={2000} /></Field>
-              <div className="tm-row"><button className="tm-btn" name="decision" value="recommend">Select this candidate</button><button className="tm-btn alt" name="decision" value="hold">Put on hold</button></div></form></section>) : null}
+              <div className="tm-row"><ChoiceButton className="tm-btn" name="decision" value="recommend">Select this candidate</ChoiceButton><ChoiceButton className="tm-btn alt" name="decision" value="hold">Put on hold</ChoiceButton></div></form></section>) : null}
       </>);
   }
 
@@ -218,7 +219,7 @@ export default async function Candidate({ params, searchParams }: { params: Prom
               {["Basic", "House rent allowance", "Special allowance", ""].map((l, i) => <div className="tm-grid" key={i}><Field label={`Pay line ${i + 1}`}><input type="text" name="payLabel" defaultValue={l} maxLength={60} /></Field><Field label="Rupees per month"><input type="text" name="payMonthly" inputMode="numeric" /></Field></div>)}
               <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}><legend style={{ fontWeight: 600, fontSize: 13 }}>Perks (approved list only)</legend>{perks.map((p) => <label className="tm-check" key={p.key}><input type="checkbox" name="perks" value={p.key} defaultChecked={(o?.perks as string[] | undefined)?.includes(p.key)} /><span><b>{p.name}</b> <span className="tm-muted">{p.description}</span></span></label>)}</fieldset>
               <Field label="Reason, if the pay is outside the band" hint="Needed only when the yearly total is below or above the pay band. The founder sees it when approving."><input type="text" name="outOfBandReason" defaultValue={o?.outOfBandReason ?? ""} maxLength={500} /></Field>
-              <div className="tm-row"><button className="tm-btn" name="then" value="submit">Save and send for approval</button><button className="tm-btn alt" name="then" value="draft">Save draft</button></div>
+              <div className="tm-row"><ChoiceButton className="tm-btn" name="then" value="submit">Save and send for approval</ChoiceButton><ChoiceButton className="tm-btn alt" name="then" value="draft">Save draft</ChoiceButton></div>
             </form></details>) : st === "selected" && !canSeeField(ctx, "salary") ? <p className="tm-card tm-muted">Drafting an offer needs the salary permission. Ask the Super Admin.</p> : null}
         {offers!.length > 1 ? <section className="tm-card"><h2>Earlier versions</h2><ul className="tm-time">{offers!.slice(1).map((x) => <li key={x.id}>Version {x.version} <Status value={x.status} /><div className="tm-small tm-muted">{dDateTime(x.createdAt)}</div></li>)}</ul></section> : null}
       </>);
@@ -241,10 +242,10 @@ export default async function Candidate({ params, searchParams }: { params: Prom
                     <td data-l="Check">
                       {s.fileId && kyc!.canOpenFiles ? <form action={A.kycOpenAction}>{hid("id", s.id)}<Back value={back} /><button className="tm-btn alt sm" type="submit">Open file</button></form> : s.fileId ? <span className="tm-small tm-muted">You cannot open KYC files.</span> : null}
                       {s.status === "submitted" && kyc!.canOpenFiles && may("kyc", "approve") ? <>
-                        <form action={A.kycReviewAction} style={{ marginTop: 6 }}>{hid("id", s.id)}<Back value={back} /><button className="tm-btn sm" name="event" value="verify">Verify</button></form>
+                        <form action={A.kycReviewAction} style={{ marginTop: 6 }}>{hid("id", s.id)}<Back value={back} /><ChoiceButton className="tm-btn sm" name="event" value="verify">Verify</ChoiceButton></form>
                         <details className="tm-more" style={{ marginTop: 6 }}><summary>Ask for a correction / reject</summary><form action={A.kycReviewAction}>{hid("id", s.id)}<Back value={back} /><Field label="Reason the candidate will read"><input type="text" name="reason" required /></Field>
-                          <div className="tm-row"><button className="tm-btn alt sm" name="event" value="needs_correction">Ask to upload again</button><button className="tm-btn danger sm" name="event" value="reject">Reject</button></div></form></details></> : null}
-                      {s.status === "rejected" && kyc!.canOpenFiles && may("kyc", "approve") ? <form action={A.kycReviewAction}>{hid("id", s.id)}{hid("reason", "Reopened for a new upload")}<Back value={back} /><button className="tm-btn alt sm" name="event" value="reopen">Allow a new upload</button></form> : null}
+                          <div className="tm-row"><ChoiceButton className="tm-btn alt sm" name="event" value="needs_correction">Ask to upload again</ChoiceButton><ChoiceButton className="tm-btn danger sm" name="event" value="reject">Reject</ChoiceButton></div></form></details></> : null}
+                      {s.status === "rejected" && kyc!.canOpenFiles && may("kyc", "approve") ? <form action={A.kycReviewAction}>{hid("id", s.id)}{hid("reason", "Reopened for a new upload")}<Back value={back} /><ChoiceButton className="tm-btn alt sm" name="event" value="reopen">Allow a new upload</ChoiceButton></form> : null}
                     </td>
                   </tr>))}
               </tbody></table>)}
@@ -265,7 +266,7 @@ export default async function Candidate({ params, searchParams }: { params: Prom
                 <p className="tm-small tm-muted">{ready.ready ? "Safe to press once: pressing it again never creates a second employee." : "The button unlocks when every item above is done."}</p></form> : null}
               {may("employee", "edit") && ready.offer && emp?.emp.status !== "no_show" ? <details className="tm-more" style={{ marginTop: 10 }}><summary>Joining date moved, or the person did not join</summary><form action={A.joinExceptionAction}>{hid("id", app.id)}<Back value={back} />
                 <Field label="New joining date (if moved)"><input type="date" name="newDate" /></Field><Field label={T.reasonLabel}><input type="text" name="reason" required /></Field>
-                <div className="tm-row"><button className="tm-btn alt" name="event" value="defer">Move joining date</button><button className="tm-btn danger" name="event" value="no_show">Did not join</button></div></form></details> : null}
+                <div className="tm-row"><ChoiceButton className="tm-btn alt" name="event" value="defer">Move joining date</ChoiceButton><ChoiceButton className="tm-btn danger" name="event" value="no_show">Did not join</ChoiceButton></div></form></details> : null}
             </>}
           </section>
         </div>

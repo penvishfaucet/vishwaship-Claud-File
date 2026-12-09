@@ -1,3 +1,4 @@
+import { ChoiceButton } from "@/components/team/ChoiceButton";
 import { notFound } from "next/navigation";
 import { PublicShell } from "@/components/team/PublicShell";
 import { Field, Flash, Sim, Status, dDate, dINR } from "@/components/team/ui";
@@ -37,8 +38,8 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
       </section>
       {o.status === "sent" ? (
         <section className="tm-card"><h2>Your response</h2>
-          <form action={offerRespondAction}><input type="hidden" name="token" value={token} /><label className="tm-check"><input type="checkbox" name="agree" />I have read the offer and want to accept it.</label><button className="tm-btn" name="response" value="accept">Accept the offer</button></form>
-          <details className="tm-more" style={{ marginTop: 10 }}><summary>Decline the offer</summary><form action={offerRespondAction}><input type="hidden" name="token" value={token} /><Field label="Reason (optional)"><input type="text" name="reason" maxLength={500} /></Field><button className="tm-btn danger" name="response" value="decline">Decline</button></form></details>
+          <form action={offerRespondAction}><input type="hidden" name="token" value={token} /><label className="tm-check"><input type="checkbox" name="agree" />I have read the offer and want to accept it.</label><ChoiceButton className="tm-btn" name="response" value="accept">Accept the offer</ChoiceButton></form>
+          <details className="tm-more" style={{ marginTop: 10 }}><summary>Decline the offer</summary><form action={offerRespondAction}><input type="hidden" name="token" value={token} /><Field label="Reason (optional)"><input type="text" name="reason" maxLength={500} /></Field><ChoiceButton className="tm-btn danger" name="response" value="decline">Decline</ChoiceButton></form></details>
         </section>) : null}
       {o.status === "accepted" && sig && sig.status !== "signed" ? (
         <section className="tm-card"><h2>Sign the offer</h2>

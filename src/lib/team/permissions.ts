@@ -29,7 +29,19 @@ export const RESOURCES = [
   { key: "department", label: "Departments and managers" },
   { key: "automation", label: "Automation rules and health" },
   { key: "audit", label: "Audit log" },
+  // daily work (Phase 2)
+  { key: "task", label: "Tasks and task templates" },
+  { key: "call", label: "Calls and follow-ups" },
+  { key: "attendance", label: "Attendance" },
+  { key: "leave", label: "Leave" },
+  { key: "announcement", label: "Announcements" },
+  { key: "request", label: "Employee requests" },
+  { key: "payslip", label: "Payslips" },
+  { key: "staffing", label: "Add Staff requests" },
+  { key: "team", label: "Manager view (team workload)" },
 ] as const;
+/** Resources added in Phase 2: seeded once more for installs that already had the Phase 1 defaults. */
+export const PHASE2_RESOURCES: readonly string[] = ["task", "call", "attendance", "leave", "announcement", "request", "payslip", "staffing", "team"];
 export type Resource = (typeof RESOURCES)[number]["key"];
 
 export const ROLE_KEYS = ["super_admin", "hr_manager", "department_manager", "hr_staff", "interviewer", "finance_manager", "finance_staff", "department_staff"] as const;
@@ -48,11 +60,23 @@ export const STEP_UP_ACTIONS = ["view_salary", "view_kyc_documents", "view_bank_
 export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 
 type P = [Resource, Action, Scope];
+/** What every team member can do for themselves: own tasks and calls, own attendance, leave, requests and payslips. */
+const EVERYONE: P[] = [
+  ["task", "view", "assigned"], ["task", "create", "assigned"], ["task", "edit", "assigned"],
+  ["call", "view", "assigned"], ["call", "create", "assigned"], ["call", "edit", "assigned"],
+  ["attendance", "view", "self"], ["attendance", "create", "self"],
+  ["leave", "view", "self"], ["leave", "create", "self"],
+  ["announcement", "view", "company"],
+  ["request", "view", "self"], ["request", "create", "self"],
+  ["payslip", "view", "self"],
+];
+/** Later entries win, so a role can widen one of the "everyone" permissions (one scope per role, resource and action). */
+const withEveryone = (extra: P[]): P[] => { const m = new Map<string, P>(); for (const p of [...EVERYONE, ...extra]) m.set(`${p[0]}:${p[1]}`, p); return [...m.values()]; };
 const all = (resources: readonly Resource[], actions: readonly Action[], scope: Scope): P[] => resources.flatMap((r) => actions.map((a) => [r, a, scope] as P));
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
   super_admin: all(RESOURCES.map((r) => r.key), ACTIONS, "company"),
-  hr_manager: [
+  hr_manager: withEveryone([
     ["hiring", "view", "company"],
     ...all(["requisition"], ["view", "create", "edit", "share"], "company"),
     ...all(["application"], ["view", "create", "edit", "assign", "reject", "export", "send"], "company"),
@@ -66,8 +90,16 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ...all(["template"], ["view", "edit"], "company"),
     ...all(["report"], ["view", "export"], "company"),
     ["approval", "view", "self"],
-  ],
-  department_manager: [
+    ...all(["task", "call"], ["view", "create", "edit", "assign"], "department"),
+    ...all(["attendance"], ["view", "edit", "export"], "company"),
+    ...all(["leave"], ["view", "approve", "export"], "company"),
+    ["leave", "create", "self"],
+    ["announcement", "create", "company"],
+    ...all(["request"], ["view", "edit"], "company"),
+    ...all(["staffing"], ["view", "create", "edit"], "company"),
+    ["team", "view", "company"],
+  ]),
+  department_manager: withEveryone([
     ["hiring", "view", "department"],
     ...all(["requisition"], ["view", "create", "edit"], "department"),
     ["application", "view", "department"],
@@ -80,8 +112,14 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ["employee", "view", "department"],
     ["report", "view", "department"],
     ["approval", "view", "self"],
-  ],
-  hr_staff: [
+    ...all(["task", "call"], ["view", "create", "edit", "assign"], "department"),
+    ["attendance", "view", "department"],
+    ["leave", "view", "department"], ["leave", "approve", "department"],
+    ["announcement", "create", "department"],
+    ...all(["staffing"], ["view", "create"], "department"),
+    ["team", "view", "department"],
+  ]),
+  hr_staff: withEveryone([
     ["hiring", "view", "company"],
     ["requisition", "view", "company"],
     ...all(["application"], ["view", "create"], "company"),
@@ -94,21 +132,27 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ["kyc", "send", "company"],
     ["employee", "view", "company"],
     ["template", "view", "company"],
-  ],
-  interviewer: [
+    ["attendance", "view", "company"],
+    ["leave", "view", "company"],
+    ["request", "view", "company"], ["request", "edit", "company"],
+    ["staffing", "view", "company"],
+  ]),
+  interviewer: withEveryone([
     ["application", "view", "assigned"],
     ["interview", "view", "assigned"],
     ["scorecard", "view", "self"],
     ["scorecard", "create", "assigned"],
-  ],
-  finance_manager: [
+  ]),
+  finance_manager: withEveryone([
     ["offer", "view", "company"],
     ["employee", "view", "company"],
     ["report", "view", "company"],
     ["approval", "view", "self"],
-  ],
-  finance_staff: [["employee", "view", "company"]],
-  department_staff: [["employee", "view", "self"]],
+    ...all(["attendance", "leave"], ["view", "export"], "company"),
+    ...all(["payslip"], ["view", "create"], "company"),
+  ]),
+  finance_staff: withEveryone([["employee", "view", "company"], ...all(["attendance", "leave"], ["view", "export"], "company")]),
+  department_staff: withEveryone([["employee", "view", "self"]]),
 };
 
 /** Legacy /admin role → portal role and department (owner decision 08 Dec 2026). */

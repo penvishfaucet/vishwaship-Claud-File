@@ -6,7 +6,9 @@ import { TransitionError } from "@/lib/team/transitions";
 import { ApprovalError, decideApproval } from "./approvals";
 import { teamAudit } from "./audit";
 import { authorize, Forbidden, StepUpRequired, type TeamContext } from "./authz";
-import { retryRun, setRule } from "./automation";
+import { kickAutomation, retryRun, setRule } from "./automation";
+import "./work/leave"; // registers what a leave approval does
+import "./work/staffing"; // registers what a transfer approval does
 import { issueFileLink } from "./files";
 import { addCandidateByHr, addNote, applicationAction, assignApplication, getApplication } from "./hiring/applications";
 import { HiringError } from "./hiring/core";
@@ -145,7 +147,7 @@ export async function joinExceptionAction(fd: FormData) { return run(fd, "Update
 export async function approvalDecideAction(fd: FormData) {
   const decision = str(fd, "decision") as "approved" | "changes_requested" | "rejected";
   const done = { approved: "Approved.", changes_requested: "Sent back for changes.", rejected: "Rejected." }[decision] ?? "Updated.";
-  return run(fd, done, (ctx) => decideApproval(ctx, str(fd, "id"), decision, str(fd, "reason") || null).then(() => undefined), "/team/approvals/");
+  return run(fd, done, (ctx) => decideApproval(ctx, str(fd, "id"), decision, str(fd, "reason") || null).then(() => kickAutomation()), "/team/approvals/");
 }
 
 // ---------- second step ----------

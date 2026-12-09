@@ -42,6 +42,7 @@ export async function ensureDefaultRules(force = false): Promise<void> {
   if (rulesReady && !force) return rulesReady;
   rulesReady = (async () => {
     await import("./hiring/rules"); // registers the default rules and their actions (once)
+    await import("./work/rules"); // daily-work rules (Phase 2)
     const db = await getDb();
     for (const d of ruleDefs) {
       await db.insert(schema.automationRules).values({
