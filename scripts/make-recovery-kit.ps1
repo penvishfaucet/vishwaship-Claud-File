@@ -55,7 +55,14 @@ try {
   $head = & $git rev-parse --short HEAD
 } finally { Pop-Location }
 
-# 4. The guide itself
+# 4. Claude's project notes (they live only on this laptop)
+$memDir = Join-Path $env:USERPROFILE ('.claude\projects\' + ($root -replace '[:\\/]', '-') + '\memory')
+if (Test-Path $memDir) {
+  Copy-Item $memDir (Join-Path $kit 'claude-memory') -Recurse -Force
+  $report += 'OK       Claude project notes (claude-memory)'
+} else { $report += "MISSING  Claude project notes  ($memDir)" }
+
+# 5. The guide itself
 Copy-IfPresent (Join-Path $root 'docs\DISASTER-RECOVERY.md') $kit 'Recovery guide'
 
 $lines = @(

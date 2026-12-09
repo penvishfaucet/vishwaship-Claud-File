@@ -2,6 +2,40 @@
 
 जाँच की तारीख: 9 दिसंबर 2026. इस फ़ाइल में कोई password या key नहीं है — सिर्फ़ यह कि कौन-सी चीज़ कहाँ है और कैसे वापस मिलेगी।
 
+## 0. सबसे छोटा रास्ता — नया लैपटॉप, और पास में सिर्फ़ 3 login (GitHub, Hostinger, Claude)
+
+इन तीन से वेबसाइट पर पूरा काम दोबारा शुरू हो जाता है। साइट इस बीच चलती रहती है।
+
+**साथ में यह भी चाहिए:** वह ईमेल और फ़ोन जिन पर GitHub / Hostinger नए लैपटॉप से login करते समय verification code भेजते हैं। ईमेल का access न हो तो तीनों password होते हुए भी login अटक सकता है।
+
+### Steps
+1. नए लैपटॉप पर install करें: **Claude desktop app** (claude.ai/download), **Git** (git-scm.com), **Node.js 20 या नया** (nodejs.org). तीनों में सिर्फ़ Next-Next दबाना है।
+2. Claude app खोलें, अपने Claude account से sign in करें, **Code** tab में जाएँ।
+3. Claude को यह संदेश भेजें (ज्यों का त्यों):
+   > GitHub repo `penvishfaucet/vishwaship-Claud-File` को `Projects\vishwaship-platform` फ़ोल्डर में clone करो, फिर `docs/DISASTER-RECOVERY.md` पढ़कर नए लैपटॉप का पूरा setup कर दो और local demo चलाकर दिखाओ।
+4. GitHub की sign-in खिड़की अपने-आप खुलेगी — उसमें **आप खुद** `penvishfaucet` का password डालें। Password कभी Claude की चैट में न लिखें।
+5. Claude बाकी काम खुद करेगा: `npm install`, local demo, और आगे के बदलाव। Site पर बदलाव भेजना पहले जैसा है: `main` पर push → Hostinger लगभग 5 मिनट में deploy करता है।
+6. **Admin panel** (`vishwaship.in/admin`): पुराना password और फ़ोन का authenticator चल रहा हो तो सीधे login करें। न चले तो Hostinger panel → Environment variables → `OWNER_RESET_CODE` = कोई नया text (8+ अक्षर) → Save and redeploy → Runtime logs में `setup-password` link खोलें → काम होने पर variable हटा दें।
+7. Hostinger panel → Environment variables से `APP_ENCRYPTION_KEY` देखकर password manager में save कर लें (अब यही उसकी अकेली कॉपी है)।
+
+### Claude को आपसे क्या चाहिए
+कोई password या key नहीं। सिर्फ़: (क) ऊपर वाला संदेश, (ख) GitHub की खिड़की में आपका खुद का sign-in, (ग) फ़ोल्डर की अनुमति वाले बटन पर "Allow".
+
+### सिर्फ़ 3 login से क्या वापस आता है, क्या नहीं
+
+| चीज़ | वापस आएगी? | कैसे |
+| --- | --- | --- |
+| चलती साइट, डोमेन, ईमेल | हाँ (कभी गई ही नहीं) | Hostinger |
+| पूरा कोड, सारी branches | हाँ — जो push हो चुका था | GitHub |
+| ग्राहक, ऑर्डर, wallet का डेटा | हाँ (कभी गया ही नहीं) | Neon; `DATABASE_URL` Hostinger के variables में है |
+| Server की सारी settings और `APP_ENCRYPTION_KEY` | हाँ | Hostinger panel → Environment variables |
+| Admin panel का access | हाँ | step 6 |
+| Courier / Razorpay / WhatsApp की keys | हाँ | Database में encrypt होकर रखी हैं; कुछ दोबारा नहीं डालना |
+| जो काम push नहीं हुआ था | **नहीं** | सिर्फ़ रिकवरी किट (pen drive) से |
+| Android app की upload key | **नहीं** | किट से; वरना Play Console → App integrity → "Request upload key reset" (Google को कुछ दिन लगते हैं) |
+| Claude के इस प्रोजेक्ट वाले नोट्स और पुरानी बातचीत | **नहीं** — वे लैपटॉप पर रहती हैं | नोट्स किट के `claude-memory/` से; वरना Claude `docs/` की फ़ाइलें पढ़कर काम समझ लेगा |
+| Neon, storage, Razorpay, Meta आदि के panel का login | अलग से | हर एक पर "Forgot password" — इसलिए ईमेल का access सबसे ज़रूरी है |
+
 ## 1. सीधा जवाब
 
 **लैपटॉप जाने से वेबसाइट बंद नहीं होगी।** https://vishwaship.in इस लैपटॉप पर नहीं चलती। वह Hostinger पर चलती है, कोड GitHub से लेती है और डेटा Neon में रखती है। लैपटॉप सिर्फ़ वह जगह है जहाँ से बदलाव किए जाते हैं।
@@ -74,6 +108,7 @@ powershell -ExecutionPolicy Bypass -File scripts/make-recovery-kit.ps1 -Dest "E:
 - `secrets/` — `.env.production`, Android upload key + उसके password, staging SSH key
 - `code/vishwaship-all-branches.bundle` — सारी branches और commits (जो GitHub पर नहीं गए, वे भी)
 - `code/uncommitted-changes.patch` और `code/new-files/` — जो काम अभी commit नहीं हुआ
+- `claude-memory/` — Claude के इस प्रोजेक्ट वाले नोट्स। नए लैपटॉप पर Claude से कहें: "किट का claude-memory फ़ोल्डर अपनी memory में वापस रखो"
 - यह गाइड
 
 किट में secrets हैं: इसे ईमेल, WhatsApp या GitHub पर कभी न डालें।
