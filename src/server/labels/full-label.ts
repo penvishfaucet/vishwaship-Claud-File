@@ -10,7 +10,8 @@ import { type SellerMark, type TableLabel, ansi, drawSellerMark, rupees, wrap } 
  * logos (the customer's own logo when set, Vishwaship, the courier) · AWB + barcode · Ship to | payment, invoice value,
  * date · Seller | order barcode · product table (qty, price, total) · pickup / return address.
  * Same data and barcodes as the normal label (the courier's own barcodes are carried exactly); only the layout differs.
- * Sizes: one A4 slot (4 per sheet) and thermal 4 × 6 in. Like the normal label, the COD amount is never printed.
+ * Sizes: one A4 slot (4 per sheet) and thermal 4 × 6 in. Unlike the normal label, this one prints the COD amount to
+ * collect (owner 2026-12-09); the normal label still never does.
  */
 export type FullExtras = {
   /** Order lines with money in paise; empty = the product summary line is printed instead. */
@@ -19,6 +20,8 @@ export type FullExtras = {
   sellerAddress: string; sellerPhone: string;
   /** Who hands the parcel over at the pickup address (warehouse name / contact). */
   pickupName: string;
+  /** Cash the courier collects from the receiver (COD, FOD + COD); 0 = nothing to collect. */
+  codPaise: number;
 };
 
 const MIN_FONT = 5, MIN_MODULE_MM = 0.19;
@@ -171,8 +174,9 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   block(x0 + leftW, y, rightW, payH, () => [
     ...(d.demo ? [{ t: "DEMO - NOT FOR HANDOVER", font: f.b, size: small }] : []),
     { t: d.payment, font: f.b, size: fs * 1.45 },
-    { t: "Invoice Value:", size: small },
-    { t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 },
+    ...(d.full.codPaise > 0 ? [{ t: "Collect on delivery:", size: small }, { t: rupees(d.full.codPaise), font: f.b, size: fs * 1.45 }] : []),
+    { t: `Invoice Value: ${d.full.codPaise > 0 ? rupees(d.invoicePaise) : ""}`.trim(), size: small },
+    ...(d.full.codPaise > 0 ? [] : [{ t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 }]),
   ], true);
   block(x0 + leftW, y - payH, rightW, sH - payH, () => [
     { t: `Date: ${d.date}`, size: fs },
