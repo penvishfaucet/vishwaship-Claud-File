@@ -1,6 +1,6 @@
 # Phase 3 report: Easy daily work for clients
 
-Date: 09 Dec 2026. Branch: `portal/phase-3` (local; built on Phase 2 plus the current live code). Status: built, checked and committed locally. **Not pushed, not merged, not deployed. Stopped here for your review. Phase 4 has not been started.**
+Date: 09 Dec 2026. Branch: `portal/phase-3` (local; built on Phase 2 plus the current live code). Status: built, checked, committed, and pushed as its own branch (not `main`) on 09 Dec 2026 with the owner's go-ahead. **Not merged, not deployed. Stopped here for your review. Phase 4 has not been started.**
 
 ## Summary
 
