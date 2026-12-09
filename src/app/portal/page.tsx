@@ -32,6 +32,10 @@ import { redirect } from "next/navigation";
 import { onboardingState, STEP_TEXT } from "@/server/onboarding";
 import { DASH_ICONS, IcoCoin, IcoWallet } from "@/components/portal/DashIcons";
 import { Bell, Wallet } from "lucide-react";
+import { clientChecklist, clientDailyWorkOn, clientToday } from "@/server/portal/daily";
+import { TodayStrip } from "@/components/portal/daily/TodayStrip";
+import { FirstRunChecklist } from "@/components/portal/daily/FirstRunChecklist";
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 
 const CARDS: Array<{ key: BucketKey; icon: typeof Boxes; tone: string }> = [
   { key: "new", icon: PackagePlus, tone: "blue" },
@@ -112,8 +116,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <Link className="btn btn-orange" href="/portal/notifications/cod/?status=action">Review orders</Link>
     </div>
   ) : null;
+  // Phase 3 (behind the client_daily_work switch): today's numbers with one-tap actions, and the first-run checklist.
+  // A failure here must never break the dashboard, so it is caught and the page shows as before.
+  const daily = (await clientDailyWorkOn()) ? await Promise.all([clientToday(ctx.org.id), clientChecklist(ctx.org.id)]).then(([today, checklist]) => ({ today, checklist })).catch((e) => { console.error("[client daily]", (e as Error).message); return null; }) : null;
+  const dailyBlock = daily ? (
+    <>
+      {!daily.checklist.complete && !daily.checklist.dismissed && <FirstRunChecklist c={daily.checklist} />}
+      <TodayStrip t={daily.today} />
+      <HelpTip screen="home" />
+    </>
+  ) : null;
   return (
     <>
+      {dailyBlock}
       {/* phone: search, then wallet + notification credits */}
       {(sp.password === "changed" || sp.google === "linked") && <p className="note small mb12" role="status">{sp.password === "changed" ? "Your password has been changed. Other devices were signed out." : "Your Google account is now linked — next time you can use Continue with Google."}</p>}
       <div className="dash-m">

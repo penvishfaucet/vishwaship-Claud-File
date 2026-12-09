@@ -77,6 +77,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [fodNote, setFodNote] = useState<string | null>(null);
   const payment = paymentTypeOf(freight, codOn);
   const [notices, setNotices] = useState<string[]>([]);
+  // Phase 3: the offer suggested by the client's own rule (Settings → Daily work). Null when the feature is off.
+  const [reco, setReco] = useState<{ quoteId: string; reason: string } | null>(null);
   const [cod, setCod] = useState(initCod);
   const [declared, setDeclared] = useState(dr?.declared ?? "");
   const [invoice, setInvoice] = useState(dr?.invoice ?? "");
@@ -278,11 +280,14 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       const pays = (o: OfferView) => o.payer?.sender ?? o.total;
       const list = [...(j.offers as OfferView[])].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || pays(a) - pays(b));
       setOffers(list); setNotices(j.notices ?? []); setPlanInfo(j.plans ?? null);
+      const suggested = j.recommended ? list.find((o) => o.quoteId === j.recommended.quoteId && !o.pending) : undefined;
+      setReco(suggested ? { quoteId: suggested.quoteId, reason: String(j.recommended.reason ?? "") } : null);
       // Coming from the public Rate Calculator: preselect the same service so any price change is visible.
       const same = props.initial.calc ? list.find((o) => o.carrierCode === props.initial.calc!.carrierCode && o.serviceName === props.initial.calc!.serviceName) : undefined;
       const first = list.find((o) => !o.pending);
       const okPlan = (p?: PlanKey) => (p && j.plans && !planCondition(j.plans[p]).blocked ? p : null);
       if (same) setSelected(same.plans?.[props.initial.calc!.plan as PlanKey] && okPlan(props.initial.calc!.plan) ? same.plans[props.initial.calc!.plan!]!.quoteId : same.quoteId);
+      else if (suggested) setSelected(suggested.quoteId);
       else if (first) setSelected(first.quoteId);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
@@ -744,7 +749,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                       <span className="rate-main">
                         <span className="rate-top">
                           {logo ? <img className="rate-logo" src={logo} alt="" /> : null}
-                          <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small></span>
+                          <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small>{reco?.quoteId === o.quoteId && <span className="chip c-active" title={reco.reason} style={{ marginLeft: 6 }}>Recommended</span>}</span>
                           <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>

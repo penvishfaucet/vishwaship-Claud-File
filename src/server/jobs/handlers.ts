@@ -241,7 +241,11 @@ export async function scheduleSweeps() {
   // jobs left running by a restart / redeploy go back in the queue
   try { const { requeueStuckJobs } = await import("./runner"); await requeueStuckJobs(); } catch (e) { console.error("[jobs requeue]", (e as Error).message); }
   const minute = Math.floor(Date.now() / 60_000);
+  // Internal portal: automation rules (committed events, deadlines, schedules) once a minute
+  try { await enqueue("team.automation", {}, { dedupeKey: `team.automation:${minute}` }); } catch (e) { console.error("[team.automation]", (e as Error).message); }
   try { await enqueue("webhook.retry", {}, { dedupeKey: `webhook.retry:${minute}` }); } catch (e) { console.error("[webhook.retry]", (e as Error).message); }
+  // Phase 3: client reminders inside the portal (low wallet, NDR deadline), every 30 minutes. Never charges anything.
+  try { await enqueue("client.reminders", {}, { dedupeKey: `client.reminders:${Math.floor(minute / 30)}` }); } catch (e) { console.error("[client.reminders]", (e as Error).message); }
   const db = await getDb();
   const slot = Math.floor(minute / 15);
   try {
@@ -588,3 +592,22 @@ registerHandler("cod.delhivery_mail_sync", async (): Promise<JobResult> => {
 /** cod.shipmozo_sync — Shipmozo COD remittances read from the Shipmozo panel (cod/shipmozo-cod.ts). */
 // retired 2026-12-05 (owner): courier COD received is recorded only from files staff upload; a job queued earlier does nothing
 registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: true }));
+
+// ---------- Internal Management Portal ----------
+/** team.automation — one round of the automation engine. team.notify — retry of one portal notification. */
+registerHandler("client.reminders", async (): Promise<JobResult> => {
+  await (await import("@/server/portal/daily")).runClientReminders();
+  return { done: true };
+});
+
+registerHandler("team.automation", async (): Promise<JobResult> => {
+  // nothing runs in production until the owner switches the portal on
+  if (!(await (await import("@/server/team/session")).portalSwitchOn())) return { done: true };
+  const { automationTick } = await import("@/server/team/automation");
+  await automationTick();
+  return { done: true };
+});
+registerHandler("team.notify", async (p): Promise<JobResult> => {
+  const { deliverNotification } = await import("@/server/team/notifications");
+  return deliverNotification(String(p.id));
+});

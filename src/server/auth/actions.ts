@@ -173,7 +173,8 @@ export async function staffLogin(_: FormState, fd: FormData): Promise<FormState>
   }
   await createSession(u.id, "staff", m);
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.staff_login" });
-  redirect(u.mustResetPassword ? "/admin/setup-password/" : "/admin/");
+  // Internal portal employees have no /admin role (staff_role is null): they land on the team portal instead.
+  redirect(u.mustResetPassword ? "/admin/setup-password/" : u.staffRole ? "/admin/" : "/team/");
 }
 
 export async function staffLogout() {

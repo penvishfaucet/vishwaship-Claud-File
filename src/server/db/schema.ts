@@ -121,6 +121,10 @@ export const auditLog = pgTable("audit_log", {
   targetType: text("target_type"),
   targetId: text("target_id"),
   details: jsonb("details"),
+  /** Internal portal (migration 0083): state before / after the change, and the reason given for an override. */
+  before: jsonb("before"),
+  after: jsonb("after"),
+  reason: text("reason"),
   createdAt: created(),
 }, (t) => [index("audit_org_created").on(t.orgId, t.createdAt)]);
 
@@ -680,6 +684,12 @@ export const tickets = pgTable("tickets", {
   staffReadAt: timestamp("staff_read_at", { withTimezone: true }),
   /** Support Chat: the quick reply the customer picked (delay, weight, ndr, cod, pickup, other). */
   chatTopic: text("chat_topic"),
+  /** Phase 3 (0086): which team handles it, how urgent, when the first reply is due and when it was given. All optional. */
+  team: text("team"),
+  priority: text("priority"),
+  slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
+  firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
+  assignedTo: text("assigned_to"),
   createdAt: created(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status), index("tickets_category_updated").on(t.category, t.updatedAt)]);
@@ -2172,6 +2182,21 @@ export const crmLeads = pgTable("crm_leads", {
   /** First WhatsApp to this lead (CRM button or Cloud API). */
   firstMessagedAt: ts("first_messaged_at"),
   orgId: text("org_id"), // the customer account once they sign up
+  /** Phase 4 (migration 0087): campaign attribution, logistics discovery, lost reason, Marketing → Sales handoff. All optional. */
+  campaignId: text("campaign_id"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  sourceKey: text("source_key"),
+  segment: text("segment"), // b2b | b2c | both
+  lanes: text("lanes"),
+  monthlyShipments: integer("monthly_shipments"),
+  avgWeightGrams: integer("avg_weight_grams"),
+  codNeed: text("cod_need"), // none | some | mostly
+  lostReason: text("lost_reason"),
+  qualifiedAt: ts("qualified_at"),
+  qualifiedBy: text("qualified_by"),
+  handedOffAt: ts("handed_off_at"),
   createdBy: text("created_by"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
@@ -2490,3 +2515,9 @@ export const staffPresence = pgTable("staff_presence", {
   activeMinutes: integer("active_minutes").notNull().default(0),
   lastPath: text("last_path"),
 }, (t) => [primaryKey({ name: "staff_presence_pk", columns: [t.userId, t.day] })]);
+
+// ---------- Internal Management Portal (migrations 0083+) ----------
+export * from "./schema-team";
+export * from "./schema-client";
+export * from "./schema-dept";
+export * from "./schema-owner";

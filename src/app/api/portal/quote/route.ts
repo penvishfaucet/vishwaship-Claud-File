@@ -21,7 +21,19 @@ export async function POST(req: Request) {
   const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : { withPlans: true });
   const { planBook, planInfo } = await import("@/server/plans");
   const book = await planBook(s.orgId);
+  // Phase 3: which offer to suggest, by the client's own rule (cheapest unless they chose otherwise). Prices are unchanged.
+  let recommended: { quoteId: string; rule: string; reason: string } | null = null;
+  try {
+    const { clientDailyWorkOn, dailyWorkSettings, carrierDeliveryRates } = await import("@/server/portal/daily");
+    if (offers.length && (await clientDailyWorkOn())) {
+      const { recommendOffer } = await import("@/lib/client-daily");
+      const rule = (await dailyWorkSettings(s.orgId)).recommend;
+      const pick = recommendOffer(offers, rule, rule === "best_delivery" ? await carrierDeliveryRates(s.orgId) : []);
+      if (pick) recommended = { quoteId: pick.offer.quoteId, rule, reason: pick.reason };
+    }
+  } catch (e) { console.error("[quote recommend]", (e as Error).message); }
   return NextResponse.json({
+    recommended,
     plans: book.offered ? await planInfo(s.orgId, book) : null,
     defaultPlan: book.offered ? book.defaultPlan : null,
     offers: offers.map(presentOffer),

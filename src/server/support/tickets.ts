@@ -5,6 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newKey, putPrivate } from "@/server/storage";
 import { newId } from "@/server/util/ids";
 import { queueTicketNotice } from "./notify";
+import { routeTicket } from "@/lib/client-daily";
 import {
   CATEGORY_KEYS, COMMENT_MAX, FILE_LIMITS, type FileKind, MESSAGE_MAX, type TicketAttachment, categoryLabel, categoryNeedsRef,
 } from "@/lib/support";
@@ -141,12 +142,14 @@ export async function createTicket(a: { orgId: string; userId: string; category:
   if (refText && !ref) throw new TicketError(400, `We could not find “${refText}” in your orders. Check the Order ID or AWB number.`);
 
   const id = newId("tkt");
+  const route = routeTicket(a.category, new Date());
   const attachments = a.file && a.file.size > 0 ? [await storeTicketFile(id, a.file)] : [];
   const base = await nextNumber();
   for (let i = 0; i < 5; i++) {
     try {
       await db.insert(schema.tickets).values({
         id, orgId: a.orgId, number: `VT${10001 + base + i}`, category: a.category, subject: comment.slice(0, 80), status: "open", idemKey: idem,
+        team: route.team, priority: route.priority, slaDueAt: route.slaDueAt, // Phase 3: sent to the right team with a reply-by time
         shipmentId: ref?.shipmentId ?? null, awb: ref?.awb ?? null, orderId: ref?.orderId ?? null, orderNumber: ref?.orderNumber ?? null,
       });
       break;
@@ -193,7 +196,10 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
   }
   // customer reply re-opens a resolved ticket; staff sets the status explicitly
   const status = a.authorKind === "staff" ? (a.status ?? (t.status === "closed" || t.status === "resolved" ? t.status : "open")) : t.status === "resolved" ? "open" : t.status;
-  await db.update(schema.tickets).set({ status, updatedAt: new Date() }).where(eq(schema.tickets.id, t.id));
+  // Phase 3: the first reply by a person on our team is recorded once, so the reply-by time can be checked.
+  // Automatic messages (the "we received your ticket" note, the chat bot) are posted as "system:…" and do not count.
+  const firstReply = a.authorKind === "staff" && !a.userId.startsWith("system:") && msgId && !t.firstResponseAt ? { firstResponseAt: new Date() } : {};
+  await db.update(schema.tickets).set({ status, updatedAt: new Date(), ...firstReply }).where(eq(schema.tickets.id, t.id));
   if (a.authorKind === "customer" && msgId) {
     await queueAgent(t.id, msgId);
     await queueTicketNotice({ kind: "team", ticketId: t.id, messageId: msgId, first: a.first ?? false });

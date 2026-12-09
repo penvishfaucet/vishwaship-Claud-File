@@ -1,3 +1,4 @@
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
@@ -37,6 +38,7 @@ export default async function NdrPage({ searchParams }: { searchParams: Promise<
   const [waOn, waCredits, waMode] = await Promise.all([ndrWhatsappOn(ctx.org.id), creditCost("ndr_confirmation"), whatsappMode()]);
   return (
     <>
+      <HelpTip screen="ndr" />
       <nav className="bill-tabs" aria-label="Queue">
         {([["ndr", "NDR"], ["ndr_delivered", "NDR Delivered"], ["rto", "RTO"], ["rto_delivered", "RTO Delivered"]] as const).map(([v, label]) => (
           <Link key={v} href={`/portal/ndr/?tab=${v}`} className={view === v ? "on" : ""} aria-current={view === v ? "page" : undefined}>{label}{view.startsWith(v.slice(0, 3)) && <span className="tiny muted"> {v.endsWith("_delivered") ? tabCount.delivered : tabCount.all}</span>}</Link>
