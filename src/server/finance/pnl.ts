@@ -21,7 +21,8 @@ import { creditPrice } from "@/server/notifications/credits";
  *     - AI NDR calls on the shipment: credits used × credit price
  *   Cost to Vishwaship (incl. GST)
  *     - courier: the courier bill's AWB lines (forward, COD, fuel … less courier credit notes) when billed, else the
- *       courier-confirmed charge, else the quoted cost, + GST
+ *       courier-confirmed charge, else the quoted cost, + GST. FoD (courier collects its freight from the receiver):
+ *       exactly the receiver's freight, which is also inside "charged" — so the profit is the margin only
  *     - weight discrepancy: the courier bill's weight lines, else the extra the courier stated (its latest revision,
  *       even one not yet debited from the client), + GST
  *     - RTO: the courier bill's RTO lines
@@ -100,7 +101,8 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
   const res = await db.execute(sql`
     with s as (
       select id, org_id, order_id, awb, carrier_name, service_name, created_at, freight_payer = 'receiver' as fod,
-        sell_paise + case when freight_payer = 'receiver' then receiver_freight_paise else 0 end as sell, cost_paise, carrier_charge_paise
+        sell_paise + case when freight_payer = 'receiver' then receiver_freight_paise else 0 end as sell, cost_paise, carrier_charge_paise,
+        receiver_freight_paise as recv, (select q.priced->'payer'->>'basis' from quotes q where q.id = shipments.quote_id) as fod_basis
       from shipments where booking_status = 'confirmed' and status <> 'cancelled' ${sw} ${org} ${one}
       order by created_at desc ${lim}),
     bl as (
@@ -165,15 +167,22 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     // cost: pre-GST amount + the GST paid on it (the courier bill's GST where billed, else the standard rate)
     const at = (paise: number) => Math.round((paise * gstBps) / 10_000);
     const fwdBilled = n(x.fwd_lines) > 0, wtBilled = n(x.wt_lines) > 0;
-    const courierPre = fwdBilled ? n(x.fwd) : n(x.carrier_charge_paise ?? x.cost_paise), courierGst = fwdBilled ? n(x.fwd_gst) : at(courierPre);
+    // FoD where the courier collects its own freight from the receiver (owner 2026-12-09, LR 323687389 showed a profit
+    // of ₹3,521.70 instead of the ₹285 margin): that freight is counted in "charged", so the same amount is the courier
+    // cost — it goes from the receiver straight to the courier. Whatever the courier re-weighs, the profit stays the margin.
+    const recv = n(x.recv);
+    const fodPass = (x.fod === true || String(x.fod) === "true") && !fwdBilled && recv > 0 && String(x.fod_basis ?? "") !== "vishwaship_rate";
+    const courierPre = fwdBilled ? n(x.fwd) : fodPass ? pre(recv) : n(x.carrier_charge_paise ?? x.cost_paise);
+    const courierGst = fwdBilled ? n(x.fwd_gst) : fodPass ? recv - courierPre : at(courierPre);
     const weightPre = wtBilled ? n(x.wt) : n(x.wd_extra), weightGst = wtBilled ? n(x.wt_gst) : at(weightPre);
     const rtoPre = n(x.rto), rtoGst = n(x.rto_gst);
     const messages = n(x.wa_msgs), aiSeconds = n(x.ai_secs);
     const msgPre = messages * costs.whatsappMsgPaise, aiPre = Math.round((aiSeconds * costs.aiCallMinutePaise) / 60);
     const coCourier = courierPre + courierGst, coWeight = weightPre + weightGst, coRto = rtoPre + rtoGst, coMessages = msgPre + at(msgPre), coAiCalls = aiPre + at(aiPre);
     const cost = coCourier + coWeight + coRto + coMessages + coAiCalls;
-    const gstInFod = at(n(x.wd_fod_extra));
-    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre) + gstInFod;
+    // FoD weight charge: its GST is claimed (owner 2026-12-02). With fodPass it is already inside the courier GST above.
+    const gstInFod = fodPass ? Math.min(at(n(x.wd_fod_extra)), courierGst) : at(n(x.wd_fod_extra));
+    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre) + (fodPass ? 0 : gstInFod);
     return {
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,

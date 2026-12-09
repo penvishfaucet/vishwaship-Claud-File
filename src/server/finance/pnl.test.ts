@@ -179,3 +179,19 @@ describe("courier revision not yet charged to the client (VSMWW48ZOX)", () => {
     expect(after.profit).toBe(7_079); // 1 paisa: GST is taken out of each charge separately
   });
 });
+
+describe("FoD: the receiver's freight goes straight to the courier", () => {
+  it("LR 323687389 (re-weighed 126 → 224 kg, receiver pays ₹6,761.38): the profit is the margin only, not the receiver's extra freight", async () => {
+    await db.insert(schema.orgs).values({ id: "fd", name: "FoD Heavy", businessName: "FoD Heavy" });
+    await db.insert(schema.wallets).values({ id: "wfd", orgId: "fd", postedPaise: 0 });
+    // sender's wallet paid the margin ₹336.34; booked courier cost ₹2,850.37; Delhivery now collects ₹6,761.38 from the receiver
+    await ship("fd", 1, 33_634, 285_037, { freightPayer: "receiver", receiverFreightPaise: 676_138 });
+    await db.insert(schema.weightDisputes).values({ id: "wdfd", orgId: "fd", shipmentId: "s_fd_1", declaredGrams: 126_000, carrierGrams: 224_000, revisedChargeableGrams: 224_000, chargePaise: 0, deadlineAt: new Date(), status: "accepted", courierExtraPaise: 287_963, calc: { fod: true } });
+    const [r] = (await pnlShipments(null, "fd")).rows;
+    expect(r.charged).toBe(33_634 + 676_138);
+    expect(r.coCourier).toBe(676_138); // the receiver's freight is the courier's, not ours
+    expect(r.coWeight).toBe(0);
+    expect(Math.abs(r.profit - 28_503)).toBeLessThanOrEqual(2); // ₹336.34 ÷ 1.18 = the pre-GST margin (was ₹3,521.70)
+    expect(Math.abs(r.gstNet - (33_634 - 28_503))).toBeLessThanOrEqual(2); // GST payable only on the margin
+  });
+});
