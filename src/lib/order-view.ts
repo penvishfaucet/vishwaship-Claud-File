@@ -132,8 +132,8 @@ export const COD_FILTERS: Array<{ key: string; label: string }> = [
  *  - mm: physical page size (exact PDF page dimensions)
  *  - slots: A4 sheets hold several labels in a grid (cols × rows), placed in order; unused slots stay blank
  */
-export type PrintFormat = "a4_1up" | "a4_fit" | "a4_doc" | "a4_2up" | "a4_4up" | "thermal_4x6" | "thermal_3x4" | "thermal_4x4" | "thermal_2x4" | "thermal_38x100" | "thermal_38x200" | "original";
-export const PRINT_FORMATS: Array<{ key: PrintFormat; name: string; group: "a4" | "thermal" | "carrier"; w?: string; h?: string; mm?: [number, number]; slots?: [number, number] }> = [
+export type PrintFormat = "a4_1up" | "a4_fit" | "a4_doc" | "a4_2up" | "a4_4up" | "thermal_4x6" | "thermal_3x4" | "thermal_4x4" | "thermal_2x4" | "thermal_38x100" | "thermal_38x200" | "full_a4_4up" | "full_4x6" | "original";
+export const PRINT_FORMATS: Array<{ key: PrintFormat; name: string; group: "a4" | "thermal" | "carrier"; w?: string; h?: string; mm?: [number, number]; slots?: [number, number]; full?: boolean }> = [
   // a4_fit (default): one shipment's labels (+ B2B document) on one sheet, 2 × 2 grid, up to 4 per sheet
   { key: "a4_fit", name: "A4 · all labels of a shipment on one page", group: "a4", w: "210mm", h: "297mm", mm: [210, 297] },
   // a4_1up: one label per sheet, half-page size at the top
@@ -148,8 +148,14 @@ export const PRINT_FORMATS: Array<{ key: PrintFormat; name: string; group: "a4" 
   { key: "thermal_2x4", name: "Thermal 2 × 4 inches", group: "thermal", w: "2in", h: "4in", mm: [50.8, 101.6] },
   { key: "thermal_38x100", name: "Thermal 38 × 100 mm", group: "thermal", w: "38mm", h: "100mm", mm: [38, 100] },
   { key: "thermal_38x200", name: "Thermal 38 × 200 mm", group: "thermal", w: "38mm", h: "200mm", mm: [38, 200] },
+  // Full details label: seller, product table (qty / price / total), order barcode, pickup / return address
+  { key: "full_a4_4up", name: "Full details · A4 (up to 4 labels per page)", group: "a4", w: "210mm", h: "297mm", mm: [210, 297], slots: [2, 2], full: true },
+  { key: "full_4x6", name: "Full details · Thermal 4 × 6 inches", group: "thermal", w: "4in", h: "6in", mm: [101.6, 152.4], full: true },
   { key: "original", name: "Carrier label (courier's original)", group: "carrier" },
 ];
+/** The "Full details" label layouts (same shipment data and barcodes, more of it printed). */
+export const FULL_LABEL_FORMATS: PrintFormat[] = ["full_a4_4up", "full_4x6"];
+export const isFullLabel = (f: string | null | undefined) => FULL_LABEL_FORMATS.includes(f as PrintFormat);
 /** Terms printed at the foot of the Vishwaship label: full text where there is room, the short line on small rolls. */
 export const LABEL_TERMS = {
   full: "Terms & Conditions: Shipped under Vishwaship and courier partner terms (vishwaship.in/terms). Contents, invoice value and GSTIN are declared by the shipper, who is responsible for them. Receiver: do not accept the parcel if its seal or packing is broken or tampered - note it on the delivery record. If undelivered, the parcel returns to the pickup address above. Prohibited and dangerous goods are not carried.",

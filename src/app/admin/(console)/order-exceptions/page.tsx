@@ -69,7 +69,7 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
         <p className="small muted">Used for Download Label when the customer has not chosen one of these sizes in Settings → Label. Customers can always pick another size per download.</p>
         <form action={saveLabelDefault} className="row wrap" style={{ gap: 8 }}>
           <label className="sr-only" htmlFor="lf">Default label size</label>
-          <select id="lf" name="format" className="select" defaultValue={labelDefault} style={{ maxWidth: 260 }} disabled={!canWrite}>{PRINT_FORMATS.filter((p) => ["a4_4up", "thermal_4x6", "original"].includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
+          <select id="lf" name="format" className="select" defaultValue={labelDefault} style={{ maxWidth: 260 }} disabled={!canWrite}>{PRINT_FORMATS.filter((p) => ["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6", "original"].includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
           {canWrite && <button className="btn btn-navy btn-sm">Save</button>}
         </form>
         <p className="tiny muted mt8">Tab names and the COD line text are edited in <Link className="link-navy" href="/admin/content/?group=pages">Portal Text</Link> (keys “Orders – …”). WhatsApp COD rules are in <Link className="link-navy" href="/admin/notifications/">Notifications</Link>; feature access per plan in <Link className="link-navy" href="/admin/plans/">Plans &amp; Features</Link>.</p>

@@ -30,10 +30,10 @@ const REF_W = 96;
 const ROWS = { a: 11, b: 21, c: 19, d: 7, e: 11, g: 13 };
 const F_MIN = 22, FOOT = 9;
 
-const ansi = (s: unknown) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/[^\x20-\x7E\xA0-\xFF]/g, "?").trim();
-const rupees = (p: number) => `Rs. ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const ansi = (s: unknown) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/[^\x20-\x7E\xA0-\xFF]/g, "?").trim();
+export const rupees = (p: number) => `Rs. ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-function wrap(s: string, font: PDFFont, size: number, max: number): string[] {
+export function wrap(s: string, font: PDFFont, size: number, max: number): string[] {
   const out: string[] = []; let line = "";
   for (const word of ansi(s).split(/\s+/).filter(Boolean)) {
     const t = line ? `${line} ${word}` : word;

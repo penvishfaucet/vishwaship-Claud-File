@@ -16,7 +16,7 @@ type CourierOpt = { key: string; carrierName: string; serviceName: string; order
 type Options = { considered: number; cheapestTotal: number; options: CourierOpt[]; skipped: string[] };
 
 const rs = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const FORMATS = [{ key: "a4_4up", label: "A4 · 4 per page" }, { key: "thermal_4x6", label: "Thermal 4 × 6" }];
+const FORMATS = [{ key: "a4_4up", label: "A4 · 4 per page" }, { key: "thermal_4x6", label: "Thermal 4 × 6" }, { key: "full_a4_4up", label: "Full details · A4 (4 per page)" }, { key: "full_4x6", label: "Full details · Thermal 4 × 6" }];
 const FILES_KEY = "vs-store-files";
 
 /** Process Orders list with the step's actions: Print labels → Mark packed → Handover (+ manifest), for selected rows or one row. */

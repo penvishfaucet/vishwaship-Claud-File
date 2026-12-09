@@ -1,4 +1,4 @@
-import { type PrintFormat, PRINT_FORMATS } from "@/lib/order-view";
+import { type PrintFormat, PRINT_FORMATS, isFullLabel } from "@/lib/order-view";
 import type { LabelFormat } from "@/server/providers/types";
 
 /**
@@ -13,7 +13,7 @@ import type { LabelFormat } from "@/server/providers/types";
 type Source = { kind: "branded" } | { kind: "carrier"; carrierFormat: LabelFormat } | { kind: "matched"; carrierFormat: LabelFormat } | { kind: "unavailable"; reason: string };
 
 /** The two label sizes (plus the courier's own label). Older saved choices map to the nearest one. */
-export const LABEL_SIZES: PrintFormat[] = ["a4_4up", "thermal_4x6"];
+export const LABEL_SIZES: PrintFormat[] = ["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"];
 /** A customer's label size: never the courier's original label (not offered to customers) — that maps to A4. */
 export function customerLabelFormat(f: string | null | undefined): PrintFormat {
   const n = normalizeLabelFormat(f);
@@ -21,6 +21,7 @@ export function customerLabelFormat(f: string | null | undefined): PrintFormat {
 }
 export function normalizeLabelFormat(f: string | null | undefined): PrintFormat {
   if (f === "original") return "original";
+  if (isFullLabel(f)) return f as PrintFormat; // the Full details label keeps its own two sizes
   return PRINT_FORMATS.find((p) => p.key === f)?.group === "thermal" ? "thermal_4x6" : "a4_4up";
 }
 

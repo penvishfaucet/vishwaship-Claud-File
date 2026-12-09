@@ -5,7 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { code128Bars } from "@/lib/code128";
-import { LABEL_TERMS, type PrintFormat, PRINT_FORMATS } from "@/lib/order-view";
+import { LABEL_TERMS, type PrintFormat, PRINT_FORMATS, isFullLabel } from "@/lib/order-view";
 import type { LabelFormat } from "@/server/providers/types";
 import { CARRIER_POLICY, labelSource } from "./formats";
 import { coverBranding } from "./cover";
@@ -21,6 +21,7 @@ import { paymentLabel } from "@/lib/payment";
 import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
 import { LABEL_BRAND_SCALE } from "@/lib/org-settings";
+import { type FullExtras, drawFullLabel } from "./full-label";
 export { B2B_HANDOVER };
 
 const PT = 72 / 25.4;
@@ -53,6 +54,8 @@ export interface BrandedLabel {
   extraCodes?: string[];
   /** The courier's 2D code, redrawn exactly (dark-pixel runs of its image). */
   matrix?: PageScan["matrix"];
+  /** Set for the "Full details" label: order lines with prices, the seller's address / phone, the pickup contact. */
+  full?: FullExtras;
 }
 
 
@@ -104,8 +107,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   for (const id of shipmentIds) if (!rows.some((r) => r.s.id === id)) skipped.push({ shipmentId: id, orderNumber: id, reason: "Not found", retryable: false });
   const branded: BrandedLabel[] = [];
   // the shipper's own business name + GSTIN: Invoice settings first, then the account profile
-  const invoice = new Map<string, { businessName?: string; gstin?: string }>();
-  for (const oid of new Set(rows.map((r) => r.org.id))) invoice.set(oid, (await orgSetting<{ businessName?: string; gstin?: string }>(oid, "invoice_settings")) ?? {});
+  const invoice = new Map<string, { businessName?: string; gstin?: string; address?: string; phone?: string }>();
+  for (const oid of new Set(rows.map((r) => r.org.id))) invoice.set(oid, (await orgSetting<{ businessName?: string; gstin?: string; address?: string; phone?: string }>(oid, "invoice_settings")) ?? {});
   const inv = (oid: string) => invoice.get(oid) ?? {};
   // the shipper's own logo (Label setting): the main mark on its labels, Vishwaship's logo small at the side
   const sellerLogos = new Map<string, SellerMark | null>();
@@ -113,6 +116,22 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
     const ls = (await orgSetting<LabelBrandSetting>(oid, "label_settings")) ?? {};
     sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo));
   }
+  // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
+  const wantFull = isFullLabel(format);
+  const fullOf = (o: { products: unknown }, oid: string, pickup: Addr | null): { full?: FullExtras } => {
+    if (!wantFull) return {};
+    type P = { name?: string; qty?: number; unitPrice?: number; discount?: number; lineTotal?: number };
+    const items = ((o.products ?? []) as P[]).filter((p) => p?.name).map((p) => {
+      const qty = Number(p.qty) || 1, pricePaise = Number(p.unitPrice) || 0;
+      return { name: String(p.name), qty, pricePaise, totalPaise: Number(p.lineTotal ?? qty * pricePaise - (Number(p.discount) || 0)) || 0 };
+    });
+    return { full: {
+      items,
+      sellerAddress: inv(oid).address || (pickup ? [pickup.line1, pickup.line2, pickup.city, pickup.state, pickup.pincode].filter(Boolean).join(", ") : ""),
+      sellerPhone: inv(oid).phone || pickup?.mobile || "",
+      pickupName: pickup?.label || pickup?.contactName || "",
+    } };
+  };
   const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));
   const brandedOf = new Map<BrandedLabel, string>(); // label → shipment id (for errors)
   const invoices = new Map<string, InvoiceBlock>(); // shipment id → invoice (A4 · label + invoice)
@@ -186,6 +205,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
           date: bookedOn, masterId: isB2B && cartons > 1 && pieceIds[0] ? pieceIds[0] : null,
+          ...fullOf(o, org.id, pickup),
         };
         branded.push(l); brandedOf.set(l, s.id);
       }
@@ -234,7 +254,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
           date: bookedOn, masterId: isLR && scans.length > 1 ? main(scans[0]) : null, // as the courier prints it (also on its document label)
-          ...(i === docIndex ? { kind: "document" as const, ewayBill: o.ewayBill ?? null } : {}),
+          ...(i === docIndex ? { kind: "document" as const, ewayBill: o.ewayBill ?? null } : fullOf(o, org.id, pickup)),
         };
         branded.push(l); brandedOf.set(l, s.id);
       });
@@ -304,7 +324,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const probe = await PDFDocument.create();
       const pf = { r: await probe.embedFont(StandardFonts.Helvetica), b: await probe.embedFont(StandardFonts.HelveticaBold) };
       const page = probe.addPage([it.box.w, it.box.h]);
-      const err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h });
+      const err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h }, thermal);
       if (err) {
         failed.add(sid);
         const row = rows.find((r) => r.s.id === sid)!;
@@ -331,7 +351,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         // light cut guide around each label on A4 sheets
         if (fmt.group === "a4") page.drawRectangle({ x: it.box.x, y: it.box.y, width: it.box.w, height: it.box.h, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5, borderDashArray: [3, 3] });
         const seller = sellerLogos.get(orgOfShipment.get(brandedOf.get(it.l)!) ?? "") ?? null;
-        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null, seller }, it.l, it.box);
+        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null, seller }, it.l, it.box, thermal);
       }
       const invPage = invoicePages.find((x) => x.page === n && !failed.has(x.sid));
       if (invPage) {
@@ -377,12 +397,12 @@ export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fal
  * One sample label (made-up order) at the size it prints, for the Label Setting preview: shows how the customer's
  * logo and the small Vishwaship mark sit on the label before they save. Nothing is booked or read.
  */
-export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", brand: LabelBrandSetting): Promise<Uint8Array> {
+export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full_a4_4up" | "full_4x6", brand: LabelBrandSetting): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Sample label");
   doc.setCreator("Vishwaship");
   const fonts = { r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold) };
-  const thermal = format === "thermal_4x6";
+  const thermal = format === "thermal_4x6" || format === "full_4x6";
   const vsLogo = await doc.embedPng(Buffer.from(thermal ? VISHWASHIP_LOGO.mono : VISHWASHIP_LOGO.color, "base64"));
   const carrierLogo = carrierLogoFor("Delhivery");
   const carrier = carrierLogo ? await doc.embedPng(Buffer.from(thermal ? carrierLogo.mono : carrierLogo.color, "base64")) : null;
@@ -396,8 +416,9 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6", brand:
     shipper: { company: "Your Business Name", gstin: null, pickup: { line1: "Your pickup address", city: "Haridwar", state: "Uttarakhand", pincode: "249401" } },
     orderNumber: "SAMPLE-1001", invoiceNumber: "INV-1001", invoicePaise: 149900, products: "Sample product x2", weightKg: 0.5,
     date: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), masterId: null,
+    ...(isFullLabel(format) ? { full: { items: [{ name: "Sample product", qty: 2, pricePaise: 74950, totalPaise: 149900 }], sellerAddress: "Your business address, Haridwar, Uttarakhand 249401", sellerPhone: "98XXXXXX01", pickupName: "Your warehouse" } } : {}),
   };
-  drawBranded(page, fonts, { vs: vsLogo, carrier, seller }, sample, box);
+  drawBranded(page, fonts, { vs: vsLogo, carrier, seller }, sample, box, thermal);
   return doc.save();
 }
 
@@ -589,7 +610,9 @@ type Box = { x: number; y: number; w: number; h: number };
  * (narrow rolls turned landscape, A4 2-up) use two columns. Returns an error instead of clipping when the mandatory
  * text or a readable barcode does not fit.
  */
-export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: BrandedLabel, box: Box): string | null {
+export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: BrandedLabel, box: Box, mono = false): string | null {
+  // Full details layout (A4 slot and 4 x 6 in); the B2B shipment document keeps its own layout
+  if (d.full && d.kind !== "document" && tableFits(box)) return drawFullLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null, full: d.full }, box, mono);
   if (tableFits(box)) return drawTableLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null }, box);
   const wMm = box.w / PT, hMm = box.h / PT;
   // two columns when the label is wide or short (narrow rolls turned landscape, 4 × 4 in, A4 2-up)

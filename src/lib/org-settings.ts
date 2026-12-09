@@ -21,13 +21,15 @@ export const INVOICE_TEMPLATES = [
 export const LABEL_FORMATS = [
   { key: "a4_4up", name: "A4 · 4 labels per page", w: "210mm", h: "297mm" },
   { key: "thermal_4x6", name: "Thermal 4 × 6 in", w: "4in", h: "6in" },
+  { key: "full_a4_4up", name: "Full details · A4 (up to 4 per page)", w: "210mm", h: "297mm" },
+  { key: "full_4x6", name: "Full details · Thermal 4 × 6 in", w: "4in", h: "6in" },
 ] as const;
 
 export const ORG_SETTING_SCHEMAS = {
   courier_prefs: z.object({ disabled: z.array(code).max(60).default([]), priority: z.array(code).max(60).default([]) }),
   label_settings: z.object({
     // older saves (other A4 layouts, other thermal rolls, the courier's own label) map to the two sizes there are now
-    format: z.preprocess((x) => (typeof x === "string" && x.startsWith("thermal") ? "thermal_4x6" : typeof x === "string" ? "a4_4up" : x), z.enum(LABEL_FORMATS.map((f) => f.key) as [string, ...string[]])).default("a4_4up"),
+    format: z.preprocess((x) => (x === "full_a4_4up" || x === "full_4x6" ? x : typeof x === "string" && x.startsWith("thermal") ? "thermal_4x6" : typeof x === "string" ? "a4_4up" : x), z.enum(LABEL_FORMATS.map((f) => f.key) as [string, ...string[]])).default("a4_4up"),
     showSellerAddress: z.boolean().default(true), showProducts: z.boolean().default(true), showCodAmount: z.boolean().default(true),
     showOrderValue: z.boolean().default(false), showSellerPhone: z.boolean().default(true), showLogo: z.boolean().default(false),
     /** The customer's own logo: the main mark on the Vishwaship label (Vishwaship's logo moves, small, to the side). */

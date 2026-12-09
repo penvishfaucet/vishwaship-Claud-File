@@ -536,13 +536,77 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(r.notices.join()).toMatch(/courier's own label is included/);
   });
 
-  it("only two sizes are offered (A4 · 4 per page, thermal 4 × 6) plus the courier's own label; older choices map to them", async () => {
+  it("the normal and Full details labels each come in two sizes (A4 · 4 per page, thermal 4 × 6), plus the courier's own label; older choices map to them", async () => {
     const { labelFormatsFor, normalizeLabelFormat } = await import("./formats");
-    expect(labelFormatsFor("delhivery_b2b").map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6", "original"]);
-    expect(labelFormatsFor("demo").map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6"]);
+    expect(labelFormatsFor("delhivery_b2b").map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6", "original"]);
+    expect(labelFormatsFor("demo").map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"]);
+    expect(labelFormatsFor("delhivery_b2c", { customer: true }).map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"]);
+    expect(["full_a4_4up", "full_4x6"].map(normalizeLabelFormat)).toEqual(["full_a4_4up", "full_4x6"]);
     expect(["a4_fit", "a4_2up", "a4_doc"].map(normalizeLabelFormat)).toEqual(["a4_4up", "a4_4up", "a4_4up"]);
     expect(["thermal_3x4", "thermal_38x100"].map(normalizeLabelFormat)).toEqual(["thermal_4x6", "thermal_4x6"]);
     expect(normalizeLabelFormat("original")).toBe("original");
+  });
+});
+
+describe("Full details label", { timeout: 30_000 }, () => {
+  const save = async (name: string, pdf: Uint8Array) => { if (process.env.LABEL_OUT) (await import("node:fs")).writeFileSync(`${process.env.LABEL_OUT}/${name}.pdf`, pdf); };
+
+  it("thermal 4 × 6: one page per label with seller, product table, pickup address and scannable AWB + order barcodes", async () => {
+    const sid = await ship({ mode: "B2C", provider: "bluedart", pay: "cod" });
+    const r = await renderLabels(ORG, [sid], "full_4x6");
+    if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+    await save("full_4x6", r.pdf);
+    const [p] = await pdfPages(r.pdf);
+    expect(p.w).toBeCloseTo(101.6 * PT, 1); expect(p.h).toBeCloseTo(152.4 * PT, 1);
+    for (const t of ["Ship to:", "SHREE BALAJI TRADERS PVT LTD", "PIN - 110024", "MOB: 9123456780", "Seller: PENVISH BATH FITTINGS LLP", "Product Name", "Steel Almirah", "Office Chair", "Pickup / Return Address:", "MAIN GODOWN", "Invoice Value:", "COD"]) expect(p.text).toContain(t);
+    expect(p.text).toContain("25,000.00"); // unit price
+    expect(p.text).not.toContain("1,234.56"); // the COD amount is never printed
+    const codes = decodeBarcodes(p);
+    expect(codes).toContain((await db.select().from(schema.shipments).where(eq(schema.shipments.id, sid)))[0].awb);
+    expect(codes).toContain(`VS-L${sid.slice(1)}`);
+  });
+
+  it("A4: up to 4 labels on one sheet, a single label alone on its sheet", async () => {
+    const ids = [];
+    for (let i = 0; i < 5; i++) ids.push(await ship({ mode: "B2C", provider: "bluedart" }));
+    const r = await renderLabels(ORG, ids, "full_a4_4up");
+    if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+    await save("full_a4_4up", r.pdf);
+    const pages = await pdfPages(r.pdf);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].w).toBeCloseTo(210 * PT, 1);
+    const slot = (p: typeof pages[number]) => p.items.filter((i) => /^Ship to:/.test(i.str)).map((i) => [i.transform[4] < p.w / 2 ? "L" : "R", i.transform[5] > p.h / 2 ? "T" : "B"].join(""));
+    expect(slot(pages[0])).toEqual(["LT", "RT", "LB", "RB"]);
+    expect(slot(pages[1])).toEqual(["LT"]);
+    // printer-safe margin: nothing within 5 mm of the sheet edge
+    for (const p of pages) for (const it of p.items) { expect(it.transform[4]).toBeGreaterThan(5 * PT); expect(it.transform[5]).toBeGreaterThan(5 * PT); }
+    expect(decodeBarcodes(pages[1]).filter((c) => /^2200/.test(c))).toHaveLength(1);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("a very long address still prints (smaller), and the customer's own logo / brand name leads the header", async () => {
+    await db.insert(schema.orgSettings).values({ orgId: OTHER, key: "label_settings", value: { showLogo: true, brandMode: "text", brandText: "Manmaya Handcraft", logoSize: "l" } });
+    const sid = await ship({ org: OTHER, mode: "B2C", provider: "bluedart", address: LONG_ADDR });
+    for (const f of ["full_4x6", "full_a4_4up"] as const) {
+      const r = await renderLabels(OTHER, [sid], f);
+      if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+      await save(`${f}_brand`, r.pdf);
+      const [p] = await pdfPages(r.pdf);
+      expect(p.text).toMatch(/MANMAYA\s+HANDCRAFT/);
+      expect(p.text).toContain("Gate Number Seven");
+    }
+  });
+
+  it("the B2B shipment document keeps its own layout; carton labels use the Full details layout", async () => {
+    const sid = await ship({ pieces: ["22007777000001", "22007777000002"], boxes: 2 });
+    const r = await renderLabels(ORG, [sid], "full_4x6");
+    if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+    await save("full_4x6_b2b", r.pdf);
+    const pages = await pdfPages(r.pdf);
+    expect(pages).toHaveLength(3);
+    expect(pages[0].text).toContain("Box 1 of 2");
+    expect(decodeBarcodes(pages[1])).toContain("22007777000002");
+    expect(pages[2].text).toMatch(/DOCUMENT/);
   });
 });
 

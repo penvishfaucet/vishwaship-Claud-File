@@ -55,7 +55,7 @@ import java.io.File
 /** Thermal and A4 formats the server renders (src/lib/org-settings.ts LABEL_FORMATS). */
 val LABEL_FORMATS = listOf(
     "thermal_4x6" to "4×6 in", "thermal_3x4" to "3×4 in", "thermal_4x4" to "4×4 in", "thermal_2x4" to "2×4 in",
-    "thermal_38x100" to "38×100 mm", "a4_2up" to "A4 2-up", "a4_4up" to "A4 4-up", "original" to "Courier label",
+    "thermal_38x100" to "38×100 mm", "a4_2up" to "A4 2-up", "a4_4up" to "A4 4-up", "full_4x6" to "Full details 4×6", "full_a4_4up" to "Full details A4", "original" to "Courier label",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
