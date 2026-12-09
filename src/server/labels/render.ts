@@ -12,7 +12,7 @@ import { coverBranding } from "./cover";
 import { BRAND_REPLACEMENT, replaceBrandText } from "./brand-text";
 import { decodePng, findBrandInImage } from "./image-brand";
 import { type PageScan, mergeScans, scanLabelImage } from "./barcode-read";
-import { PDFName, PDFRawStream, PDFRef, type PDFDict, decodePDFRawStream } from "pdf-lib";
+import { PDFArray, PDFName, PDFRawStream, PDFRef, type PDFDict, decodePDFRawStream } from "pdf-lib";
 import { CARRIER_LOGOS, type LabelLogo, VISHWASHIP_LOGO } from "./logos.generated";
 import { noteCapability } from "@/server/carriers/verification";
 import { labelStrings } from "./strings";
@@ -237,7 +237,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       // Delhivery B2B: one label per carton, then "MPS: Documents" (the shipment document with its own waybill)
       const docIndex = isLR && scans.length >= 2 && scans.length === boxes + 1 ? scans.length - 1 : -1;
       const cartons = docIndex >= 0 ? scans.length - 1 : scans.length;
-      const main = (x: PageScan) => [...x.codes].sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0].text;
+      // the label's main barcode: the shipment's own AWB / LRN when the courier printed it, else the widest one
+      const main = (x: PageScan) => x.codes.find((c) => c.text === s.awb || (!!s.lrNumber && c.text === s.lrNumber))?.text ?? [...x.codes].sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0].text;
       const meta = (o.meta ?? {}) as { grandTotalPaise?: number };
       const products = ((o.products ?? []) as Product[]).filter((x) => x?.name);
       const pickup = (o.pickupSnapshot as Addr | null) ?? (w ? { label: w.label, contactName: w.contactName, line1: w.line1, line2: w.line2 ?? undefined, city: w.city, state: w.state, pincode: w.pincode, mobile: w.mobile } : null);
@@ -556,7 +557,14 @@ async function pdfPageImages(doc: PDFDocument, index: number): Promise<Array<{ w
     const d = st.dict;
     const w = (look(d.get(PDFName.of("Width"))) as { asNumber(): number }).asNumber(), h = (look(d.get(PDFName.of("Height"))) as { asNumber(): number }).asNumber();
     const bpc = (look(d.get(PDFName.of("BitsPerComponent"))) as { asNumber(): number } | undefined)?.asNumber();
-    const cs = String(look(d.get(PDFName.of("ColorSpace"))) ?? "");
+    // DeviceRGB / DeviceGray, or an ICC profile with 3 / 1 components (Velocity draws its barcodes as ICC-based images)
+    const csRaw = look(d.get(PDFName.of("ColorSpace")));
+    let cs = String(csRaw ?? "");
+    if (csRaw instanceof PDFArray && String(csRaw.get(0)) === "/ICCBased") {
+      const icc = look(csRaw.get(1));
+      const comps = icc instanceof PDFRawStream ? (look(icc.dict.get(PDFName.of("N"))) as { asNumber(): number } | undefined)?.asNumber() : undefined;
+      cs = comps === 3 ? "/DeviceRGB" : comps === 1 ? "/DeviceGray" : cs;
+    }
     const filter = String(look(d.get(PDFName.of("Filter"))) ?? "");
     if (filter === "/DCTDecode") {
       // a JPEG (Shipmozo draws Delhivery's barcodes as JPEG images): decoded to plain pixels

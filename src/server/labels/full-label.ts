@@ -143,7 +143,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   for (const extra of extras) {
     const h = mm(ROWS.extra), textH = small * LH;
     rect(x0, y, W, h);
-    if (!bars(extra, x0 + W * 0.15, y - h + pad + textH, W * 0.7, h - 2 * pad - textH, 0.3)) err ??= `The barcode for ${extra} is too long to print readably`;
+    if (!bars(extra, x0 + W * 0.05, y - h + pad + textH, W * 0.9, h - 2 * pad - textH, 0.3)) err ??= `The barcode for ${extra} is too long to print readably`;
     centre(extra, x0, W, y - h + pad + small * 0.2, small, f.r);
     y -= h;
   }
