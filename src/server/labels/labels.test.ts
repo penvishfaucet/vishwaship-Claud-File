@@ -560,7 +560,9 @@ describe("Full details label", { timeout: 30_000 }, () => {
     expect(p.w).toBeCloseTo(101.6 * PT, 1); expect(p.h).toBeCloseTo(152.4 * PT, 1);
     for (const t of ["Ship to:", "SHREE BALAJI TRADERS PVT LTD", "PIN - 110024", "MOB: 9123456780", "Seller: PENVISH BATH FITTINGS LLP", "Product Name", "Steel Almirah", "Office Chair", "Pickup / Return Address:", "MAIN GODOWN", "Invoice Value:", "COD"]) expect(p.text).toContain(t);
     expect(p.text).toContain("25,000.00"); // unit price
-    expect(p.text).not.toContain("1,234.56"); // the COD amount is never printed
+    expect(p.text).toContain("Collect on delivery:"); expect(p.text).toContain("Rs. 1,234.56"); // this label prints the COD amount
+    const [normal] = await pdfPages((await renderLabels(ORG, [sid], "thermal_4x6")).pdf!);
+    expect(normal.text).not.toContain("1,234.56"); // the normal label still never does
     const codes = decodeBarcodes(p);
     expect(codes).toContain((await db.select().from(schema.shipments).where(eq(schema.shipments.id, sid)))[0].awb);
     expect(codes).toContain(`VS-L${sid.slice(1)}`);
@@ -578,6 +580,7 @@ describe("Full details label", { timeout: 30_000 }, () => {
     const slot = (p: typeof pages[number]) => p.items.filter((i) => /^Ship to:/.test(i.str)).map((i) => [i.transform[4] < p.w / 2 ? "L" : "R", i.transform[5] > p.h / 2 ? "T" : "B"].join(""));
     expect(slot(pages[0])).toEqual(["LT", "RT", "LB", "RB"]);
     expect(slot(pages[1])).toEqual(["LT"]);
+    expect(pages[0].text).not.toContain("Collect on delivery"); // prepaid: nothing to collect
     // printer-safe margin: nothing within 5 mm of the sheet edge
     for (const p of pages) for (const it of p.items) { expect(it.transform[4]).toBeGreaterThan(5 * PT); expect(it.transform[5]).toBeGreaterThan(5 * PT); }
     expect(decodeBarcodes(pages[1]).filter((c) => /^2200/.test(c))).toHaveLength(1);

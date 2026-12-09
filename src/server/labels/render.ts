@@ -17,7 +17,7 @@ import { CARRIER_LOGOS, type LabelLogo, VISHWASHIP_LOGO } from "./logos.generate
 import { noteCapability } from "@/server/carriers/verification";
 import { labelStrings } from "./strings";
 import { orgSetting } from "@/server/couriers";
-import { paymentLabel } from "@/lib/payment";
+import { collectsCod, paymentLabel } from "@/lib/payment";
 import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
 import { LABEL_BRAND_SCALE } from "@/lib/org-settings";
@@ -118,7 +118,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   }
   // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
   const wantFull = isFullLabel(format);
-  const fullOf = (o: { products: unknown }, oid: string, pickup: Addr | null): { full?: FullExtras } => {
+  const fullOf = (o: { products: unknown; paymentType: string; codAmountPaise: number | null }, oid: string, pickup: Addr | null): { full?: FullExtras } => {
     if (!wantFull) return {};
     type P = { name?: string; qty?: number; unitPrice?: number; discount?: number; lineTotal?: number };
     const items = ((o.products ?? []) as P[]).filter((p) => p?.name).map((p) => {
@@ -130,6 +130,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       sellerAddress: inv(oid).address || (pickup ? [pickup.line1, pickup.line2, pickup.city, pickup.state, pickup.pincode].filter(Boolean).join(", ") : ""),
       sellerPhone: inv(oid).phone || pickup?.mobile || "",
       pickupName: pickup?.label || pickup?.contactName || "",
+      // only this label prints the amount to collect (owner 2026-12-09); the normal label never does
+      codPaise: collectsCod(o.paymentType, o.codAmountPaise) ? Number(o.codAmountPaise) || 0 : 0,
     } };
   };
   const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));
@@ -416,7 +418,7 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
     shipper: { company: "Your Business Name", gstin: null, pickup: { line1: "Your pickup address", city: "Haridwar", state: "Uttarakhand", pincode: "249401" } },
     orderNumber: "SAMPLE-1001", invoiceNumber: "INV-1001", invoicePaise: 149900, products: "Sample product x2", weightKg: 0.5,
     date: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), masterId: null,
-    ...(isFullLabel(format) ? { full: { items: [{ name: "Sample product", qty: 2, pricePaise: 74950, totalPaise: 149900 }], sellerAddress: "Your business address, Haridwar, Uttarakhand 249401", sellerPhone: "98XXXXXX01", pickupName: "Your warehouse" } } : {}),
+    ...(isFullLabel(format) ? { full: { items: [{ name: "Sample product", qty: 2, pricePaise: 74950, totalPaise: 149900 }], sellerAddress: "Your business address, Haridwar, Uttarakhand 249401", sellerPhone: "98XXXXXX01", pickupName: "Your warehouse", codPaise: 0 } } : {}),
   };
   drawBranded(page, fonts, { vs: vsLogo, carrier, seller }, sample, box, thermal);
   return doc.save();
