@@ -551,6 +551,47 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     }
   });
 
+  it("7 boxes under one AWB (TCI Express LTL through Shipmozo), one courier label: 7 Vishwaship labels, Box 1/7 … 7/7, each with that AWB", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "410000487046", boxes: 7 });
+    await db.update(schema.shipments).set({ lrNumber: null, carrierName: "TCI Express", serviceName: "TCI Express LTL" }).where(eq(schema.shipments.id, sid));
+    for (const [f, sheets] of [["thermal_4x6", 7], ["full_4x6", 7], ["a4_4up", 2], ["full_a4_4up", 2]] as const) {
+      carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([["410000487046", 150]], { w: 812, h: 1218 })], formatsAvailable: [] } })];
+      const r = await renderLabels(ORG, [sid], f);
+      expect(r.skipped).toEqual([]);
+      expect(r.labels).toBe(7);
+      expect(r.notices.join()).not.toMatch(/label file has/);
+      const pages = await pdfPages(r.pdf!);
+      expect(pages).toHaveLength(sheets);
+      const all = pages.map((p) => p.text).join(" ");
+      for (let i = 1; i <= 7; i++) expect(all).toMatch(new RegExp(`Box ?:? ${i}(/| of )7`));
+      expect(all).not.toMatch(/SHIPMENT DOCUMENT/); // this courier makes no separate document label
+      if (sheets === 7) for (const p of pages) expect(decodeBarcodes(p)).toContain("410000487046");
+    }
+  });
+
+  it("7 boxes, courier barcode unreadable: still 7 Vishwaship labels from the booking, each with the AWB", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "410000487099", boxes: 7 });
+    await db.update(schema.shipments).set({ lrNumber: null }).where(eq(schema.shipments.id, sid));
+    for (const f of ["thermal_4x6", "full_4x6"] as const) {
+      carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([])], formatsAvailable: [] } })];
+      const r = await renderLabels(ORG, [sid], f);
+      expect(r.skipped).toEqual([]);
+      expect(r.labels).toBe(7);
+      const pages = await pdfPages(r.pdf!);
+      expect(pages).toHaveLength(7);
+      for (const p of pages) expect(decodeBarcodes(p)).toContain("410000487099");
+    }
+  });
+
+  it("the courier's file covers fewer boxes than booked (3 labels for 5 boxes): the 3 are printed as they are and a notice says so", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "410000487055", boxes: 5 });
+    await db.update(schema.shipments).set({ lrNumber: null }).where(eq(schema.shipments.id, sid));
+    carrierReply = [async () => ({ ok: true, value: { images: await Promise.all(["410000487055", "410000487056", "410000487057"].map((c) => courierPng([[c, 150]]))), formatsAvailable: [] } })];
+    const r = await renderLabels(ORG, [sid], "thermal_4x6");
+    expect(r.labels).toBe(3);
+    expect(r.notices.join()).toMatch(/3 label\(s\) for 5 boxes/);
+  });
+
   it("single-AWB booking whose courier barcode cannot be read: the Vishwaship label is drawn from the booking (its own AWB), never the courier's label", async () => {
     const sid = await ship({ mode: "B2C", provider: "velocity", awb: "38539513011399" });
     for (const f of ["thermal_4x6", "a4_4up", "full_4x6", "full_a4_4up"] as const) {
