@@ -107,6 +107,7 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
             <div className="os-card-h"><h2>Total Transactions</h2></div>
             <div className="os-txn-total">{formatINR(s.transactions.total)}</div>
             <dl className="os-txn-lines">{s.transactions.lines.map((l, i) => <div key={i}><dt>{l.label}{l.note && <small>{l.note}</small>}</dt><dd>{l.display ?? formatINR(l.amount)}</dd></div>)}</dl>
+            {s.transactions.split.length > 0 && <dl className="os-txn-lines" style={{ borderTop: "1px dashed #d5dbe6", paddingTop: 10 }}>{s.transactions.split.map((l, i) => <div key={i}><dt><b>{l.label}</b>{l.note && <small>{l.note}</small>}</dt><dd>{formatINR(l.amount)}</dd></div>)}</dl>}
             {!s.transactions.lines.length && <p className="small muted">Charged once the order is booked.</p>}
           </section>
           <SummaryTabs activity={steps(s.activity)} tracking={steps(s.tracking)} />

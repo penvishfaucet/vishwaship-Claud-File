@@ -49,6 +49,12 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
   // Owner 2026-12-02: every summary shows the breakup — base freight, COD charge, GST (FOD charge on its own line).
   const priced = quote?.priced as { lines?: Array<{ code?: string; label: string; sellPreTax: number }>; gst?: number; total?: number } | undefined;
   const lines: SummaryLine[] = [];
+  // FoD: the receiver pays the freight to the courier at delivery. shipment.receiverFreightPaise is kept equal to the
+  // courier's actual figure (weight/service.ts), so the difference from the booking amount is shown as its own line and
+  // the total always equals what the courier collects + what the wallet paid (owner 2026-12-09).
+  const fodShip = shipment?.freightPayer === "receiver";
+  const fodCalc = disputes.map((d) => d.calc as { fod?: boolean; receiverBeforePaise?: number } | null).find((c) => c?.fod && c.receiverBeforePaise != null);
+  const bookedReceiver = (quote?.priced as { payer?: { receiver?: number } } | undefined)?.payer?.receiver ?? fodCalc?.receiverBeforePaise ?? shipment?.receiverFreightPaise ?? 0;
   if (shipment) {
     const pl = (priced?.lines ?? []).filter((l) => l.sellPreTax);
     const isCod = (l: { code?: string }) => l.code === "cod_fee";
@@ -62,17 +68,26 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
       else if (codOrder) lines.push({ label: "COD charge", amount: 0, display: "incl. in freight", note: "COD is included in the base freight on this order" });
       for (const l of pl.filter(isFod)) lines.push({ label: l.label, amount: l.sellPreTax });
       if (priced?.gst) lines.push({ label: "GST (18%)", amount: priced.gst });
-    } else lines.push({ label: "Shipping charges (incl. GST)", amount: shipment.sellPaise });
+    } else lines.push({ label: "Shipping charges (incl. GST)", amount: shipment.sellPaise + (fodShip ? bookedReceiver : 0) });
   }
   const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
   for (const d of disputes) {
-    const fod = !!(d.calc as { fod?: boolean } | null)?.fod;
     if (d.status === "waived") continue;
     if (d.chargedAt) lines.push({ label: "Weight discrepancy (incl. GST)", amount: d.chargePaise, note: `booked ${kg(d.declaredGrams)} → courier ${kg(d.carrierGrams)}` });
-    else if (fod) lines.push({ label: "Weight discrepancy — FoD, receiver pays", amount: 0, note: `booked ${kg(d.declaredGrams)} → courier ${kg(d.carrierGrams)}` });
+  }
+  if (shipment && fodShip) {
+    const wd = disputes.filter((d) => d.status !== "waived" && !d.chargedAt && (d.calc as { fod?: boolean } | null)?.fod).at(-1);
+    const diff = shipment.receiverFreightPaise - bookedReceiver;
+    if (wd) lines.push({ label: "Weight discrepancy — FoD, receiver pays (incl. GST)", amount: diff, note: `booked ${kg(wd.declaredGrams)} → courier ${kg(wd.carrierGrams)} · not debited from your wallet` });
+    else if (diff) lines.push({ label: "Courier freight revised — FoD, receiver pays (incl. GST)", amount: diff, note: "not debited from your wallet" });
   }
   if (rto && rto.chargedPaise > 0) lines.push({ label: "RTO charges (incl. GST)", amount: rto.chargedPaise });
   const charged = lines.reduce((t, l) => t + l.amount, 0);
+  // who pays the total (FoD only): the receiver at delivery, the rest from the client's wallet
+  const split: SummaryLine[] = shipment && fodShip ? [
+    { label: "Receiver pays the courier at delivery", amount: shipment.receiverFreightPaise, note: `FoD freight incl. GST${order.codAmountPaise > 0 ? " · the COD amount is collected in addition" : ""}` },
+    { label: "Paid from your wallet", amount: charged - shipment.receiverFreightPaise },
+  ] : [];
 
   // activity log (Vishwaship side) and tracking (courier scans)
   const activity: SummaryStep[] = [{ label: "Order created", at: order.createdAt }];
@@ -110,7 +125,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     billing: meta.billing && !meta.billingSame ? ({ name: meta.billing.name, mobile: meta.billing.mobile, email: meta.billing.email, address: addr(meta.billing) } satisfies Addr) : null,
     products, subTotal, shippingCharges, grandTotal,
     other: { createdAt: order.createdAt, rovType: meta.rovType ?? null, reseller: org?.businessName ?? null, gstin: order.buyerGstin ?? org?.gstin ?? null, freightPayer: shipment?.freightPayer ?? null, receiverFreight: shipment?.receiverFreightPaise ?? 0 },
-    transactions: { lines, total: charged },
+    transactions: { lines, total: charged, split },
     activity, tracking,
   };
 }

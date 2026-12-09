@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, ne } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { freightBreakup } from "@/server/providers/delhivery-b2b";
 import { providerContext } from "@/server/providers/registry";
-import { raiseWeightDiscrepancy, reviseWeightDiscrepancy } from "./service";
+import { raiseWeightDiscrepancy, reviseWeightDiscrepancy, syncFodReceiverFreight } from "./service";
 
 /**
  * Delhivery B2B revised freight, read automatically (owner 2026-12-02: LR 323298570 was re-weighed 259 → 454.72 kg
@@ -16,12 +16,13 @@ import { raiseWeightDiscrepancy, reviseWeightDiscrepancy } from "./service";
  * debited only the difference (top-up), once per revision — through reviseWeightDiscrepancy (weight/service.ts), the
  * same path every other courier report uses. Delhivery B2B top-ups were already automatic for older shipments
  * (owner 2026-12-02), so they keep `autoForPast`.
+ * FoD shipments: the freight the receiver pays is kept equal to Delhivery's actual total (syncFodReceiverFreight).
  */
-export type ReconcileResult = { checked: number; raised: number; toppedUp: number; lower: number; errors: string[] };
+export type ReconcileResult = { checked: number; raised: number; toppedUp: number; lower: number; /** FoD shipments whose receiver freight was set to Delhivery's actual figure */ fodSynced: number; errors: string[] };
 
 export async function reconcileDelhiveryB2b(now = new Date(), days = 60): Promise<ReconcileResult> {
   const db = await getDb();
-  const out: ReconcileResult = { checked: 0, raised: 0, toppedUp: 0, lower: 0, errors: [] };
+  const out: ReconcileResult = { checked: 0, raised: 0, toppedUp: 0, lower: 0, fodSynced: 0, errors: [] };
   const accts = await db.select().from(schema.providerAccounts).where(and(eq(schema.providerAccounts.adapter, "delhivery_b2b"), eq(schema.providerAccounts.status, "enabled")));
   for (const acct of accts) {
     const ships = await db.select().from(schema.shipments).where(and(eq(schema.shipments.providerAccountId, acct.id), eq(schema.shipments.bookingStatus, "confirmed"),
@@ -39,13 +40,19 @@ export async function reconcileDelhiveryB2b(now = new Date(), days = 60): Promis
       const extra = f.preTaxPaise - base;
       const d = disputes.find((x) => x.shipmentId === s.id);
       try {
-        if (extra <= 100) { if (extra < -100) out.lower++; continue; } // within ₹1, or Delhivery charged less
-        if (!d) {
-          if (!(f.chargedGrams > s.chargeableWeightGrams)) continue; // dearer but not heavier: not a weight discrepancy
-          const res = await raiseWeightDiscrepancy({ shipmentId: s.id, carrierGrams: f.chargedGrams, courierExtraPaise: extra, source: "api",
-            evidence: [{ kind: "courier", label: `Delhivery revised charged weight: ${(f.chargedGrams / 1000).toFixed(2)} kg` }] });
-          if (res.status === "created") out.raised++;
-        } else if ((await reviseWeightDiscrepancy(d, s, { grams: f.chargedGrams, courierExtraPaise: extra }, "delhivery_freight", { autoForPast: true })).action === "debit") out.toppedUp++;
+        if (extra < -100) out.lower++; // Delhivery charged less
+        else if (extra > 100) { // more than ₹1 above the booked cost
+          if (!d) {
+            if (f.chargedGrams > s.chargeableWeightGrams) { // dearer but not heavier is not a weight discrepancy
+              const res = await raiseWeightDiscrepancy({ shipmentId: s.id, carrierGrams: f.chargedGrams, courierExtraPaise: extra, source: "api",
+                evidence: [{ kind: "courier", label: `Delhivery revised charged weight: ${(f.chargedGrams / 1000).toFixed(2)} kg` }] });
+              if (res.status === "created") out.raised++;
+            }
+          } else if ((await reviseWeightDiscrepancy(d, s, { grams: f.chargedGrams, courierExtraPaise: extra }, "delhivery_freight", { autoForPast: true })).action === "debit") out.toppedUp++;
+        }
+        // FoD: the receiver pays Delhivery's own figure — keep ours identical to it, whatever happened above
+        const total = f.totalPaise >= f.preTaxPaise ? f.totalPaise : f.gstPaise > 0 ? f.preTaxPaise + f.gstPaise : 0;
+        if (s.freightPayer === "receiver" && (await syncFodReceiverFreight(s.id, total, f.chargedGrams, "delhivery_freight")).changed) out.fodSynced++;
       } catch (e) { out.errors.push(`${f.lrn}: ${(e as Error).message}`); }
     }
   }
