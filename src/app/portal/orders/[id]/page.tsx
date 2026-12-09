@@ -55,7 +55,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         trackHref={trackHref}
         awbHref={trackHref}
         left={<>
-          {shipment?.awb && shipment.status !== "cancelled" && <section className="card" style={{ padding: 14 }} aria-label="Label and manifest"><ShipmentDocs shipmentId={shipment.id} awb={shipment.awb} formats={labelFormatsFor(shipment.provider)} /></section>}
+          {shipment?.awb && shipment.status !== "cancelled" && <section className="card" style={{ padding: 14 }} aria-label="Label and manifest"><ShipmentDocs shipmentId={shipment.id} awb={shipment.awb} formats={labelFormatsFor(shipment.provider, { customer: true })} /></section>}
           <section className="card" style={{ padding: 14 }}><span className="small b" style={{ marginRight: 8 }}>Tags</span><OrderTagsEditor orderId={order.id} all={tagList} initial={(await tagsForOrders([order.id])).get(order.id)?.map((t) => t.id) ?? []} /></section>
           {shipment && (
             <div>

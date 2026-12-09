@@ -9,7 +9,9 @@ import { normalizeLabelFormat } from "./formats";
 export async function labelResponse(orgId: string | null, url: URL, opts: { customerSafe: boolean }) {
   const asked = url.searchParams.get("format");
   // two sizes now (A4 · 4 per sheet, thermal 4 × 6) plus the courier's own label; older choices map to the nearest
-  const format: PrintFormat | null = asked && PRINT_FORMATS.some((p) => p.key === asked) ? normalizeLabelFormat(asked) : null;
+  let format: PrintFormat | null = asked && PRINT_FORMATS.some((p) => p.key === asked) ? normalizeLabelFormat(asked) : null;
+  // customers are never given the courier's original label (owner 2026-12-09): an old link or saved choice gets the A4 label
+  if (format === "original" && opts.customerSafe) format = "a4_4up";
   if (!format) return NextResponse.json({ error: { code: "validation_error", message: "Choose a label format" } }, { status: 422 });
   const ids = [...new Set((url.searchParams.get("ids") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{4,64}$/.test(x)))];
   if (!ids.length) return NextResponse.json({ error: { code: "validation_error", message: "Select at least one shipment" } }, { status: 422 });
@@ -20,7 +22,7 @@ export async function labelResponse(orgId: string | null, url: URL, opts: { cust
     console.error("label download failed", ids.join(","), format, e);
     return NextResponse.json({ error: { code: "label_error", message: "Could not prepare the labels just now — please try again. If it keeps failing, contact Vishwaship support." }, skipped: [], notices: [], retryable: true }, { status: 500 });
   }
-  const clean = (s: string) => (opts.customerSafe ? hideProviders(s) : s);
+  const clean = (s: string) => (opts.customerSafe ? hideProviders(s).replace(/ — download the Carrier label, or retry later/i, " — please retry later") : s);
   const skipped = r.skipped.map((x) => ({ ...x, reason: clean(x.reason) }));
   const notices = r.notices.map(clean);
   if (!r.pdf) {
