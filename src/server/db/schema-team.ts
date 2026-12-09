@@ -296,6 +296,7 @@ export const candidates = pgTable("candidates", {
   emailVerifiedAt: ts("email_verified_at"),
   mobileVerifiedAt: ts("mobile_verified_at"),
   city: text("city"),
+  removedAt: ts("removed_at"),
   createdAt: created(),
 });
 

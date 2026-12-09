@@ -13,7 +13,7 @@ import { teamAudit } from "../audit";
 import { kickAutomation } from "../automation";
 import { emitEvent, type Tx } from "../events";
 import { FileError, saveTeamFile } from "../files";
-import { deliveryMode } from "../settings";
+import { codeOnScreen, deliveryMode } from "../settings";
 import { HiringError, move, nextCounter, tellCandidate, timeline } from "./core";
 
 // ------------------------------------------------------------------ candidate verification
@@ -39,7 +39,7 @@ export async function requestCandidateCode(rawTarget: string, ip: string): Promi
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const db = await getDb();
   await db.insert(schema.otpChallenges).values({ id: newId("otp"), target, purpose: CODE_PURPOSE, codeHash: sha256(`${CODE_PURPOSE}:${target}:${code}`), expiresAt: new Date(Date.now() + 10 * 60_000) });
-  if ((await deliveryMode()) === "mock") return { ok: true, target, simulatedCode: code };
+  if (await codeOnScreen()) return { ok: true, target, simulatedCode: code };
   if (!isEmail(target)) return { ok: false, message: "Please use your email address to verify. Mobile verification is not available yet." };
   const { deliver } = await import("@/server/email/transport");
   const { senders } = await import("@/server/email/service");

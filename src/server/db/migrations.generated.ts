@@ -1545,5 +1545,21 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798550000000,
   "hash": "69b475ea28444e9dd02dff37da5da7fc6ec71fc99db081fdf556fe84370b2072"
+ },
+ {
+  "tag": "0088_team_owner",
+  "sql": [
+   "-- Phase 5, owner dashboard, hardening and launch readiness (docs/portal/01-plan.md, section 2.7).\n-- Additive only: 2 new tables, 3 new indexes and 1 nullable column on candidates. No existing column or row changes.\n-- Rollback: migrations/rollback/0088_team_owner.down.sql (documented, never run automatically).\n\n-- one row per download from the team portal: who, what, with which filters, how many rows\nCREATE TABLE IF NOT EXISTS \"export_log\" (\n\t\"id\" text PRIMARY KEY,\n\t\"user_id\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"filters\" jsonb NOT NULL DEFAULT '{}'::jsonb,\n\t\"row_count\" integer NOT NULL DEFAULT 0,\n\t\"truncated\" boolean NOT NULL DEFAULT false,\n\t\"outcome\" text NOT NULL DEFAULT 'downloaded',\n\t\"created_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"export_log_user_idx\" ON \"export_log\" (\"user_id\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"export_log_created_idx\" ON \"export_log\" (\"created_at\");\n",
+   "\n-- one row each time the owner removes personal data that is past its keeping period (what kind, how much, why)\nCREATE TABLE IF NOT EXISTS \"retention_runs\" (\n\t\"id\" text PRIMARY KEY,\n\t\"kind\" text NOT NULL,\n\t\"cutoff_day\" text NOT NULL,\n\t\"counts\" jsonb NOT NULL DEFAULT '{}'::jsonb,\n\t\"reason\" text NOT NULL,\n\t\"run_by\" text NOT NULL,\n\t\"created_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\n-- large-list pass: the candidate list is sorted by last change, expense lists by status\nCREATE INDEX IF NOT EXISTS \"applications_status_updated_idx\" ON \"applications\" (\"status\", \"updated_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"expense_claims_status_idx\" ON \"expense_claims\" (\"status\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"employees_status_idx\" ON \"employees\" (\"status\");\n",
+   "\n-- set when the owner removes a declined or withdrawn candidate's personal data after the keeping period\nALTER TABLE \"candidates\" ADD COLUMN IF NOT EXISTS \"removed_at\" timestamp with time zone;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798560000000,
+  "hash": "56e67fef09b038a5074475a9f5e8a27f2acf45a8784e3567758a771357307056"
  }
 ];

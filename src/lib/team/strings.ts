@@ -9,7 +9,7 @@ export const T = {
   nav: {
     work: "My work", myDay: "My Day", tasks: "Tasks", calls: "Calls", attendance: "Attendance", leave: "Leave", announcements: "Announcements", me: "My profile",
     team: "My team", manager: "Team's day", staffing: "Add Staff", requests: "Employee requests", payslips: "Payslips", expenses: "My expenses",
-    departmentsWork: "Departments", hr: "HR", marketing: "Marketing", sales: "Sales", finance: "Finance", flows: "Handoffs",
+    departmentsWork: "Departments", hr: "HR", marketing: "Marketing", sales: "Sales", finance: "Finance", flows: "Handoffs", owner: "Owner dashboard", data: "Data and downloads",
     hiring: "Hiring", overview: "Hiring overview", openings: "Openings", candidates: "Candidates", interviews: "Interviews", offers: "Offers", onboarding: "KYC & Onboarding",
     templates: "Templates", reports: "Reports", approvals: "Approvals", admin: "Admin", people: "People & roles", permissions: "Permissions", departments: "Departments",
     automation: "Automation health", audit: "Audit log", settings: "Hiring settings", menu: "Menu", adminConsole: "Back to admin console", signOut: "Sign out",

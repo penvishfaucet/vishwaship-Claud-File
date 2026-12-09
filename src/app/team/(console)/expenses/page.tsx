@@ -1,6 +1,6 @@
 import { Back, Field, Flash, Head, Next, Status, dDate, dINR } from "@/components/team/ui";
 import { can } from "@/server/team/authz";
-import { expenseSubmitAction } from "@/server/team/dept-actions";
+import { expenseFileOpenAction, expenseSubmitAction } from "@/server/team/dept-actions";
 import { EXPENSE_CATEGORIES, EXPENSE_STATUS, myExpenses } from "@/server/team/dept/finance";
 import { requireTeam } from "@/server/team/session";
 import { istAt, istDay } from "@/server/team/work/core";
@@ -27,7 +27,7 @@ export default async function MyExpenses({ searchParams }: { searchParams: Promi
       <section className="tm-card" aria-labelledby="h-mine"><h2 id="h-mine">My claims</h2>
         {rows.length ? <ul className="tm-time">{rows.map((c) => { const st = EXPENSE_STATUS[c.status] ?? { label: c.status, next: "" }; return (
           <li key={c.id}><b>{dINR(c.amountPaise)}</b> — {EXPENSE_CATEGORIES.find((x) => x.key === c.category)?.label ?? c.category}, {dDate(istAt(c.day))} <Status value={tone(c.status)} label={st.label} />
-            <div className="tm-small tm-muted">{c.note}{c.decisionNote ? ` · Note: ${c.decisionNote}` : ""}{c.paymentRef ? ` · Reference ${c.paymentRef}` : ""}</div>
+            <div className="tm-small tm-muted">{c.note}{c.decisionNote ? ` · Note: ${c.decisionNote}` : ""}{c.paymentRef ? ` · Reference ${c.paymentRef}` : ""}{c.fileId ? <> · <form action={expenseFileOpenAction} style={{ display: "inline" }}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="back" value="/team/expenses/" /><button className="tm-link" type="submit">Open the bill</button></form></> : null}</div>
             {["pending", "approved", "changes_requested"].includes(c.status) ? <Next next={st.next} owner={c.status === "approved" ? "Finance" : c.status === "pending" ? "Your manager or Finance" : "You"} /> : null}</li>); })}</ul> : <p className="tm-muted">You have not claimed any expense yet.</p>}
       </section>
     </>

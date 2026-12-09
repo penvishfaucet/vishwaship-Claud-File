@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/BrandLogo";
 import "@/styles/team.css";
 import { T } from "@/lib/team/strings";
 
@@ -6,7 +7,7 @@ export function PublicShell({ children, mock, right }: { children: React.ReactNo
   return (
     <div className="tm">
       <a className="tm-skip" href="#tm-main">Skip to content</a>
-      <header className="tm-top"><span className="tm-brand">Vishwaship Careers</span><div className="tm-who">{right}</div></header>
+      <header className="tm-top"><span className="tm-brand" aria-label="Vishwaship Careers"><BrandLogo height={30} onDark /><span className="tm-brand-label">Careers</span></span><div className="tm-who">{right}</div></header>
       {mock ? <div className="tm-banner sim" role="status">{T.simulatedBanner}</div> : null}
       <main className="tm-pub" id="tm-main">{children}</main>
     </div>

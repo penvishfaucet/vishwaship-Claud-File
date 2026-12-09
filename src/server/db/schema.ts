@@ -2520,3 +2520,4 @@ export const staffPresence = pgTable("staff_presence", {
 export * from "./schema-team";
 export * from "./schema-client";
 export * from "./schema-dept";
+export * from "./schema-owner";

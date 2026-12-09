@@ -8,7 +8,7 @@ import { onApprovalDecided, requestApproval } from "../approvals";
 import { teamAudit } from "../audit";
 import { authorize, can, type TeamContext } from "../authz";
 import { emitEvent, type Tx } from "../events";
-import { FileError, saveTeamFile } from "../files";
+import { FileError, issueFileLink, saveTeamFile } from "../files";
 import { appUrl, fmtINR, superAdminIds, tellStaff } from "../hiring/core";
 import { deliveryMode } from "../settings";
 import { insertCall } from "../work/calls";
@@ -285,8 +285,8 @@ export async function listCampaigns(ctx: TeamContext, f: { status?: string } = {
   const rows = await db.select().from(schema.campaigns).orderBy(desc(schema.campaigns.startDay)).limit(200);
   const spend = await db.select({ c: schema.campaignSpend.campaignId, n: sql<string>`sum(${schema.campaignSpend.amountPaise})::text` }).from(schema.campaignSpend).groupBy(schema.campaignSpend.campaignId);
   const leads = await db.select({ c: schema.crmLeads.campaignId, n: sql<number>`count(*)::int`, q: sql<number>`count(${schema.crmLeads.qualifiedAt})::int`, w: sql<number>`count(*) filter (where ${schema.crmLeads.status} = 'signed_up')::int` }).from(schema.crmLeads).where(sql`${schema.crmLeads.campaignId} is not null`).groupBy(schema.crmLeads.campaignId);
-  const creatives = await db.select().from(schema.campaignCreatives).orderBy(desc(schema.campaignCreatives.createdAt));
-  const budgets = await db.select().from(schema.campaignBudgetRequests).orderBy(desc(schema.campaignBudgetRequests.createdAt));
+  const creatives = await db.select().from(schema.campaignCreatives).orderBy(desc(schema.campaignCreatives.createdAt)).limit(1000);
+  const budgets = await db.select().from(schema.campaignBudgetRequests).orderBy(desc(schema.campaignBudgetRequests.createdAt)).limit(1000);
   return rows.filter((c) => !f.status || f.status === "all" || c.status === f.status).map((c) => {
     const spentPaise = Number(spend.find((s) => s.c === c.id)?.n ?? 0), l = leads.find((x) => x.c === c.id);
     return { ...c, spentPaise, leads: l?.n ?? 0, qualified: l?.q ?? 0, won: l?.w ?? 0, cplPaise: l?.n ? Math.round(spentPaise / l.n) : null, cpqlPaise: l?.q ? Math.round(spentPaise / l.q) : null, link: trackingLink(c),
@@ -306,4 +306,14 @@ export async function marketingKpis(ctx: TeamContext, days = 30, now = new Date(
   const unknown = bySource.find((r) => r.key === "unknown")?.n ?? 0;
   return { days, spentPaise, leads, qualified, cplPaise: leads ? Math.round(spentPaise / leads) : null, cpqlPaise: qualified ? Math.round(spentPaise / qualified) : null, unknown, unknownShare: leads ? Math.round((unknown / leads) * 100) : 0,
     sources: bySource.map((r) => ({ key: r.key, label: labels.get(r.key) ?? r.key, leads: r.n, qualified: r.q, won: r.w })).sort((a, b) => b.leads - a.leads) };
+}
+
+/** Open an uploaded creative: Marketing, or the person who decides on it. Recorded. */
+export async function creativeFileLink(ctx: TeamContext, id: string): Promise<string> {
+  const db = await getDb();
+  const [x] = await db.select().from(schema.campaignCreatives).where(eq(schema.campaignCreatives.id, id));
+  if (!x) throw new WorkError("Creative not found.", "not_found");
+  if (!ctx.isSuperAdmin) authorize(ctx, "campaign", "view", MKT);
+  if (!x.fileId) throw new WorkError("No file was uploaded for this creative.");
+  return issueFileLink({ fileId: x.fileId, viewerId: ctx.userId, viewerKind: "staff", purpose: "campaign creative" });
 }

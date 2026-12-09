@@ -173,3 +173,16 @@ Each of these is reversible. No questions were needed for this phase; tell me if
 | P4-28 | Phase 4 is built on Phase 3 plus the current live code (`main` merged in), on branch `portal/phase-4` | Later phases build on earlier ones | None needed |
 | P4-29 | A salary for existing staff (or a change of salary) is proposed by an HR person who holds the salary grant and takes effect only when the owner approves it with a second confirmation. Nobody can propose or approve their own. The amount is stored encrypted and is not in the approval row or the audit log | Compensation needs a named human approval (your Q3); found in the browser check that payroll had nothing to prepare for existing staff | `proposeSalary` in `src/server/team/dept/hr.ts`; table `salary_changes` |
 | P4-30 | A quote below the standard margin cannot be marked as sent, and its button is hidden, until its rate exception is approved | Protect profit | `sendQuote` in `src/server/team/dept/sales.ts` |
+
+## Phase 5 — owner dashboard, hardening and launch readiness
+
+| # | Decision taken | Easy to change? |
+|---|---|---|
+| P5-1 | The Owner dashboard and "Data and downloads" are for the Super Admin only by default. A manager given the dashboard sees only parts and rows they could already see | Yes, Admin → Permissions |
+| P5-2 | A person may make 20 downloads a day, with at most 5,000 rows in a file | Yes, Admin → Data and downloads |
+| P5-3 | Old candidate data is removed only when a Super Admin presses the button, with a reason and the second step; at most 200 people at a time; never automatically | Yes |
+| P5-4 | Removal blanks who the person was and deletes files and notes, but keeps the fact and result of the application so hiring numbers stay correct | Not after it is used |
+| P5-5 | On the live site a confirmation code is always emailed and never shown on screen, even in practice mode | Should not be changed |
+| P5-6 | Only a Super Admin can switch messages between practice and live, and live can be switched on only on the live site | Yes |
+| P5-7 | Long lists stop at a fixed number (500 people, 1,000 creatives or budgets, 60 payslips) | Yes |
+| P5-8 | The top bar shows the existing Vishwaship logo with "Team" or "Careers" beside it | Yes |

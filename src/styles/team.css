@@ -86,3 +86,13 @@ a.tm-tile:hover{border-color:var(--tm-orange)}
 }
 @media (min-width:861px){.tm-nav details>summary{display:none}}
 @media (prefers-reduced-motion:reduce){.tm *{transition:none!important;animation:none!important}}
+
+/* a form button that reads as a link (opening a file is a recorded action, so it is a button) */
+.tm-link{background:none;border:0;padding:0;font:inherit;color:var(--tm-navy,#0b2a4a);text-decoration:underline;cursor:pointer;min-height:24px}
+.tm-link:hover,.tm-link:focus-visible{color:var(--tm-btn)}
+
+/* the Vishwaship logo in the top bar, with the portal name beside it */
+.tm-top .tm-brand{display:flex;align-items:center;gap:10px;flex:none}
+.tm-top .tm-brand img{display:block}
+.tm-brand-label{font-weight:600;font-size:14px;letter-spacing:.02em;border-left:1px solid #6f82ad;padding-left:10px;line-height:1.2}
+@media (max-width:480px){.tm-top .tm-brand img{height:24px!important}}

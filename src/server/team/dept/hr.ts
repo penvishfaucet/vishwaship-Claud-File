@@ -18,6 +18,8 @@ import { DEP, deptSettings } from "./core";
  * Salary, KYC and bank details are never read here.
  */
 export type EmployeeRow = typeof schema.employees.$inferSelect;
+/** No list on a screen returns more rows than this; search narrows it. */
+export const LIST_MAX = 500;
 const empFacts = (e: Pick<EmployeeRow, "departmentId" | "userId" | "managerUserId">) => ({ departmentId: e.departmentId, selfUserId: e.userId, managerUserId: e.managerUserId });
 
 /** Everyone the person may see: the whole company for HR, their department for a manager, only themselves otherwise. */
@@ -25,7 +27,7 @@ export async function directory(ctx: TeamContext, f: { q?: string; status?: stri
   authorize(ctx, "employee", "view");
   const sc = listScope(ctx, "employee");
   const db = await getDb();
-  const rows = await db.select({ e: schema.employees, name: schema.users.name, email: schema.users.email }).from(schema.employees).leftJoin(schema.users, eq(schema.users.id, schema.employees.userId)).orderBy(schema.employees.employeeCode);
+  const rows = await db.select({ e: schema.employees, name: schema.users.name, email: schema.users.email }).from(schema.employees).leftJoin(schema.users, eq(schema.users.id, schema.employees.userId)).orderBy(schema.employees.employeeCode).limit(LIST_MAX);
   const deps = await db.select().from(schema.departments);
   const names = new Map((await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.kind, "staff"))).map((u) => [u.id, u.name]));
   const q = (f.q ?? "").trim().toLowerCase();
@@ -79,7 +81,7 @@ export async function listProbation(ctx: TeamContext, f: { status?: string } = {
   authorize(ctx, "probation", "view");
   const sc = listScope(ctx, "probation");
   const db = await getDb();
-  const rows = await db.select({ r: schema.probationReviews, e: schema.employees, name: schema.users.name }).from(schema.probationReviews).innerJoin(schema.employees, eq(schema.employees.id, schema.probationReviews.employeeId)).leftJoin(schema.users, eq(schema.users.id, schema.employees.userId)).orderBy(schema.probationReviews.dueDay);
+  const rows = await db.select({ r: schema.probationReviews, e: schema.employees, name: schema.users.name }).from(schema.probationReviews).innerJoin(schema.employees, eq(schema.employees.id, schema.probationReviews.employeeId)).leftJoin(schema.users, eq(schema.users.id, schema.employees.userId)).orderBy(schema.probationReviews.dueDay).limit(LIST_MAX);
   return rows.filter(({ e }) => sc.all || (e.departmentId && sc.departmentIds.includes(e.departmentId)))
     .filter(({ r }) => !f.status || f.status === "all" || r.status === f.status)
     .map(({ r, e, name }) => ({ ...r, name: name ?? e.employeeCode, code: e.employeeCode, departmentId: e.departmentId, employeeUserId: e.userId, canDecide: r.status === "due" && e.userId !== ctx.userId && can(ctx, "probation", "edit", empFacts(e)) }));

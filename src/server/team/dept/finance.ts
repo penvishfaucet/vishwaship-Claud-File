@@ -7,7 +7,7 @@ import { onApprovalDecided, requestApproval } from "../approvals";
 import { teamAudit } from "../audit";
 import { authorize, can, canSeeField, listScope, logSensitiveView, requireStepUp, type TeamContext } from "../authz";
 import { emitEvent, type Tx } from "../events";
-import { FileError, saveTeamFile } from "../files";
+import { FileError, issueFileLink, saveTeamFile } from "../files";
 import { fmtDate, fmtINR, superAdminIds, tellStaff } from "../hiring/core";
 import { renderLetterPdf } from "../hiring/offer-pdf";
 import { COMPANY_NAME } from "../notifications";
@@ -401,4 +401,15 @@ export async function payrollTotalFor(ctx: TeamContext, runId: string): Promise<
   if (!r?.t) return null;
   await logSensitiveView(ctx, "salary", "payroll_run", runId);
   return decryptJson<{ netPaise: number }>(r.t).netPaise;
+}
+
+/** Open the bill attached to an expense claim: the person who claimed it, or someone who may see or approve claims of that department. Recorded. */
+export async function expenseFileLink(ctx: TeamContext, id: string): Promise<string> {
+  const db = await getDb();
+  const [c] = await db.select().from(schema.expenseClaims).where(eq(schema.expenseClaims.id, id));
+  if (!c) throw new WorkError("Claim not found.", "not_found");
+  const facts = { departmentId: c.departmentId, selfUserId: c.userId };
+  if (c.userId !== ctx.userId && !can(ctx, "expense", "approve", facts) && !can(ctx, "expense", "edit", { departmentId: DEP.finance })) authorize(ctx, "expense", "view", { departmentId: c.departmentId });
+  if (!c.fileId) throw new WorkError("No bill was attached to this claim.");
+  return issueFileLink({ fileId: c.fileId, viewerId: ctx.userId, viewerKind: "staff", purpose: "expense bill" });
 }

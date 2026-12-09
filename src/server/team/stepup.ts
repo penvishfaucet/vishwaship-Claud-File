@@ -9,7 +9,7 @@ import { verifyTotp } from "@/server/auth/totp";
 import { newId } from "@/server/util/ids";
 import { recordStepUp, type TeamContext } from "./authz";
 import { teamAudit } from "./audit";
-import { deliveryMode } from "./settings";
+import { codeOnScreen } from "./settings";
 
 /**
  * The second sign-in step, asked only before sensitive actions (owner decision Q1): viewing salary / KYC / bank
@@ -32,7 +32,7 @@ export async function sendStepUpCode(ctx: TeamContext): Promise<{ ok: true; simu
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const db = await getDb();
   await db.insert(schema.otpChallenges).values({ id: newId("otp"), target: ctx.email, purpose: PURPOSE, codeHash: sha256(`${PURPOSE}:${ctx.email}:${code}`), expiresAt: new Date(Date.now() + 10 * 60_000) });
-  if ((await deliveryMode()) === "mock") return { ok: true, simulatedCode: code };
+  if (await codeOnScreen()) return { ok: true, simulatedCode: code };
   const { deliver } = await import("@/server/email/transport");
   const { senders } = await import("@/server/email/service");
   const from = (await senders()).find((s) => s.isDefault);

@@ -22,3 +22,10 @@ export const deliveryMode = async (): Promise<"mock" | "live"> => ((await teamSe
 export interface HiringSettings { offerValidDays: number; candidateRetentionDays: number; approvalDueHours: number; offerLinkDays: number }
 export const HIRING_DEFAULTS: HiringSettings = { offerValidDays: 7, candidateRetentionDays: 180, approvalDueHours: 48, offerLinkDays: 7 };
 export const hiringSettings = async (): Promise<HiringSettings> => ({ ...HIRING_DEFAULTS, ...(await teamSetting<Partial<HiringSettings>>("team_hiring", {})) });
+
+/**
+ * Sign-in and confirmation codes are shown on screen (labelled "Simulated") only in practice mode AND only outside
+ * production. On the live site a code is always emailed to the person who asked for it and never shown, whatever the
+ * delivery mode: otherwise the second step would protect nothing.
+ */
+export const codeOnScreen = async (): Promise<boolean> => process.env.NODE_ENV !== "production" && (await deliveryMode()) === "mock";

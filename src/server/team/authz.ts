@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import {
-  type Action, DEFAULT_ROLE_PERMISSIONS, LEGACY_ROLE_MAP, PHASE2_RESOURCES, PHASE4_RESOURCES, type ProtectedField, type Resource, ROLE_KEYS, type RoleKey, type Scope, scopeRank,
+  type Action, DEFAULT_ROLE_PERMISSIONS, LEGACY_ROLE_MAP, PHASE2_RESOURCES, PHASE4_RESOURCES, PHASE5_RESOURCES, type ProtectedField, type Resource, ROLE_KEYS, type RoleKey, type Scope, scopeRank,
 } from "@/lib/team/permissions";
 
 /**
@@ -97,7 +97,7 @@ export async function ensurePermissionDefaults(force = false): Promise<void> {
     const roles = await db.select().from(schema.teamRoles);
     // Each seed runs once, guarded by its own marker. "v2" adds only the Phase 2 (daily work) permissions, so an
     // install that already had the Phase 1 defaults gets the new ones without touching anything the Super Admin changed.
-    const seeds: Array<{ marker: string; only: readonly string[] | null }> = [{ marker: "team_permission_defaults", only: null }, { marker: "team_permission_defaults_v2", only: PHASE2_RESOURCES }, { marker: "team_permission_defaults_v3", only: PHASE4_RESOURCES }];
+    const seeds: Array<{ marker: string; only: readonly string[] | null }> = [{ marker: "team_permission_defaults", only: null }, { marker: "team_permission_defaults_v2", only: PHASE2_RESOURCES }, { marker: "team_permission_defaults_v3", only: PHASE4_RESOURCES }, { marker: "team_permission_defaults_v4", only: PHASE5_RESOURCES }];
     for (const seed of seeds) {
       const [marker] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, seed.marker));
       if (marker && !force) continue;

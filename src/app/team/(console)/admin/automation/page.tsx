@@ -1,5 +1,6 @@
 import { Back, Flash, Head, Sim, Status, dDateTime } from "@/components/team/ui";
 import { notifyRetryAction, ruleSetAction, runRetryAction } from "@/server/team/actions";
+import { deliveryModeAction } from "@/server/team/owner-actions";
 import { can } from "@/server/team/authz";
 import { automationHealth } from "@/server/team/automation";
 import { notificationHealth } from "@/server/team/notifications";
@@ -23,7 +24,12 @@ export default async function Automation({ searchParams }: { searchParams: Promi
         <div className="tm-tile"><b>{h.pendingEvents}</b><span>Events waiting</span><small>Normally 0; picked up within a minute</small></div>
         <div className="tm-tile"><b>{n.counts.failed ?? 0}</b><span>Messages that failed</span><small>{(n.counts.sent ?? 0) + (n.counts.delivered ?? 0)} sent · {n.counts.simulated ?? 0} simulated</small></div>
       </div>
-      <p className="tm-card">Message delivery: <b>{mode === "mock" ? "Practice mode" : "Live"}</b> {mode === "mock" ? <Sim /> : null} <span className="tm-small tm-muted">{mode === "mock" ? "Nothing reaches real people. Going live needs the production settings listed in the Phase 1 report." : "Emails are sent for real."}</span></p>
+      <p className="tm-card">Message delivery: <b>{mode === "mock" ? "Practice mode" : "Live"}</b> {mode === "mock" ? <Sim /> : null} <span className="tm-small tm-muted">{mode === "mock" ? "Nothing reaches real people. Before going live, go through docs/portal/launch-checklist.md." : "Emails are sent for real. WhatsApp from the portal stays simulated until its templates are approved."}</span></p>
+      {ctx.isSuperAdmin ? <details className="tm-card"><summary><b>{mode === "mock" ? "Switch to live messages" : "Go back to practice mode"}</b></summary>
+        <form action={deliveryModeAction}><Back value="/team/admin/automation/" /><input type="hidden" name="mode" value={mode === "mock" ? "live" : "mock"} />
+          <p>{mode === "mock" ? "After this, emails from the portal (to candidates and to staff) are really sent. It can be switched on only on the live site." : "After this, portal messages are stored and labelled Simulated. Nothing leaves."}</p>
+          <div className="tm-field"><label>Reason<input type="text" name="reason" required maxLength={300} placeholder="For example: launch checklist completed" /></label><small>Kept in the audit log. You will be asked to confirm it is you.</small></div>
+          <button className="tm-btn auto" type="submit">{mode === "mock" ? "Switch to live" : "Switch to practice mode"}</button></form></details> : null}
       <h2>Rules</h2>
       {h.rules.map((r) => { const cfg = Object.entries(r.triggerConfig as Record<string, unknown>).filter(([k]) => k in TIMING_LABEL); const later = r.actionType === "later_phase"; return (
         <section className="tm-card" key={r.id}>

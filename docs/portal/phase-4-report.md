@@ -1,6 +1,6 @@
 # Phase 4 report: Department workspaces
 
-Date: 09 Dec 2026. Branch: `portal/phase-4` (local; built on Phase 3 plus the current live code). Status: built, checked and committed locally. **Not pushed, not merged, not deployed. Stopped here for your review. Phase 5 has not been started.**
+Date: 09 Dec 2026. Branch: `portal/phase-4` (local; built on Phase 3 plus the current live code). Status: built, checked, committed and pushed as its own branch on 09 Dec 2026. **Not merged, not deployed.**
 
 ## Summary
 

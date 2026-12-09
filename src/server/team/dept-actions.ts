@@ -1,9 +1,9 @@
 "use server";
 import { run, str } from "./action-helpers";
 import { kickAutomation } from "./automation";
-import { addPayable, adjustPayrollLine, checkPayroll, confirmPayrollInputs, markExpensePaid, markPayablePaid, markPayrollPaid, preparePayroll, returnPayrollInputs, submitExpense, submitPayroll } from "./dept/finance";
+import { addPayable, adjustPayrollLine, checkPayroll, confirmPayrollInputs, markExpensePaid, markPayablePaid, expenseFileLink, markPayrollPaid, preparePayroll, returnPayrollInputs, submitExpense, submitPayroll } from "./dept/finance";
 import { assignTraining, completeExit, decideProbation, ensureProbationReviews, proposeSalary, requestExit } from "./dept/hr";
-import { addLead, createCampaign, handoffLead, recordSpend, requestBudget, sendLeadBack, setCampaignStatus, simulateIntake, submitCreative } from "./dept/marketing";
+import { addLead, creativeFileLink, createCampaign, handoffLead, recordSpend, requestBudget, sendLeadBack, setCampaignStatus, simulateIntake, submitCreative } from "./dept/marketing";
 import { acceptLead, closeQuote, createQuote, handoffWon, markLost, requestRateException, saveDiscovery, scheduleLeadCall, sendQuote } from "./dept/sales";
 import { authorize } from "./authz";
 
@@ -30,6 +30,9 @@ export async function payrollInputsConfirmAction(fd: FormData) {
 }
 
 export async function salaryProposeAction(fd: FormData) { return run(fd, "Sent to the owner for approval. Nothing changes until it is approved.", async (ctx) => { await proposeSalary(ctx, { employeeId: str(fd, "employeeId"), annualRupees: str(fd, "annualRupees"), effectiveDay: str(fd, "effectiveDay"), reason: text(fd, "reason") }); }); }
+
+export async function expenseFileOpenAction(fd: FormData) { return run(fd, "", (ctx) => expenseFileLink(ctx, str(fd, "id"))); }
+export async function creativeFileOpenAction(fd: FormData) { return run(fd, "", (ctx) => creativeFileLink(ctx, str(fd, "id"))); }
 
 // ---------- Marketing ----------
 export async function campaignCreateAction(fd: FormData) {

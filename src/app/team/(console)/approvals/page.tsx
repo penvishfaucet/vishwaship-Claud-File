@@ -5,6 +5,7 @@ import { roleLabel } from "@/lib/team/permissions";
 import { T } from "@/lib/team/strings";
 import { approvalDecideAction } from "@/server/team/actions";
 import { approvalQueue } from "@/server/team/approvals";
+import { creativeFileOpenAction, expenseFileOpenAction } from "@/server/team/dept-actions";
 import { payrollTotalFor } from "@/server/team/dept/finance";
 import { salaryProposalFor } from "@/server/team/dept/hr";
 import { requireTeam } from "@/server/team/session";
@@ -37,6 +38,8 @@ export default async function Approvals({ searchParams }: { searchParams: Promis
           <div className="tm-head" style={{ marginBottom: 6 }}><h2>{a.title}</h2><div className="tm-row"><Status value="ok" label={KIND[a.kind] ?? a.kind} /><Status value={a.status} /></div></div>
           <dl className="tm-dl"><dt>Asked by</dt><dd>{name(a.requestedBy)} on {dDateTime(a.createdAt)}</dd><dt>Decides</dt><dd>{a.ownerUserId ? name(a.ownerUserId) : roleLabel(a.ownerRole)}</dd><dt>Due</dt><dd>{dDateTime(a.dueAt)}{a.status === "pending" && a.dueAt && a.dueAt < new Date() ? <> <Status value="rejected" label="Overdue" /></> : null}</dd>
             {a.recordType === "salary_change" && a.status === "pending" ? <><dt>Yearly salary</dt><dd>{payTotals.get(a.id) == null ? "Hidden. You do not have access to salary amounts." : <><b>{dINR(payTotals.get(a.id))}</b> a year ({dINR(Math.round((payTotals.get(a.id) ?? 0) / 12))} a month)</>}</dd></> : null}
+            {a.recordType === "expense_claim" ? <><dt>Bill</dt><dd><form action={expenseFileOpenAction} style={{ display: "inline" }}><input type="hidden" name="id" value={a.recordId} /><input type="hidden" name="back" value="/team/approvals/" /><button className="tm-link" type="submit">Open the bill</button></form></dd></> : null}
+            {a.recordType === "campaign_creative" ? <><dt>File</dt><dd><form action={creativeFileOpenAction} style={{ display: "inline" }}><input type="hidden" name="id" value={a.recordId} /><input type="hidden" name="back" value="/team/approvals/" /><button className="tm-link" type="submit">Open the file, if one was uploaded</button></form></dd></> : null}
             {a.recordType === "payroll_run" ? <><dt>Total to pay</dt><dd>{payTotals.get(a.id) == null ? "Hidden. You do not have access to salary amounts." : <b>{dINR(payTotals.get(a.id))}</b>}</dd></> : a.amountPaise != null ? <><dt>Amount</dt><dd><b>{dINR(a.amountPaise)}</b></dd></> : null}
             {a.summary ? <><dt>Details</dt><dd style={{ whiteSpace: "pre-wrap" }}>{a.summary}</dd></> : null}
             {a.status !== "pending" ? <><dt>Decision</dt><dd>{name(a.decidedBy)} · {dDateTime(a.decidedAt)}{a.reason ? ` · ${a.reason}` : ""}</dd></> : null}</dl>

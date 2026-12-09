@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Back, Field, Flash, Head, Next, Sim, Status, Tabs, dDate, dINR } from "@/components/team/ui";
 import { can } from "@/server/team/authz";
-import { budgetRequestAction, campaignCreateAction, campaignStatusAction, creativeSubmitAction, leadAddAction, leadHandoffAction, leadSimulateAction, spendRecordAction } from "@/server/team/dept-actions";
+import { budgetRequestAction, campaignCreateAction, campaignStatusAction, creativeFileOpenAction, creativeSubmitAction, leadAddAction, leadHandoffAction, leadSimulateAction, spendRecordAction } from "@/server/team/dept-actions";
 import { DEP, deptPeople, deptSettings } from "@/server/team/dept/core";
 import { CAMPAIGN_STATUSES, CHANNELS, intakeQueue, listCampaigns, marketingKpis } from "@/server/team/dept/marketing";
 import { requireTeam } from "@/server/team/session";
@@ -44,7 +44,7 @@ export default async function MarketingWorkspace({ searchParams }: { searchParam
         <Field label="Tracking link" hint="Use this link in the ad or message. Leads that come through it are counted for this campaign by themselves."><input type="text" readOnly value={one.link} /></Field>
       </section>
       <section className="tm-card" aria-labelledby="h-cr"><h2 id="h-cr">Creatives</h2>
-        {one.creatives.length ? <ul className="tm-time">{one.creatives.map((x) => <li key={x.id}><b>{x.title}</b>{x.version > 1 ? ` (version ${x.version})` : ""} <Status value={x.status} label={AP[x.status] ?? x.status} />{x.link ? <> · <a href={x.link} target="_blank" rel="noreferrer noopener">Open</a></> : null}{x.decisionNote ? <div className="tm-small tm-muted">Note: {x.decisionNote}</div> : null}
+        {one.creatives.length ? <ul className="tm-time">{one.creatives.map((x) => <li key={x.id}><b>{x.title}</b>{x.version > 1 ? ` (version ${x.version})` : ""} <Status value={x.status} label={AP[x.status] ?? x.status} />{x.link ? <> · <a href={x.link} target="_blank" rel="noreferrer noopener">Open</a></> : null}{x.fileId ? <> · <form action={creativeFileOpenAction} style={{ display: "inline" }}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value="/team/marketing/" /><button className="tm-link" type="submit">Open the file</button></form></> : null}{x.decisionNote ? <div className="tm-small tm-muted">Note: {x.decisionNote}</div> : null}
           {x.status === "pending" ? <Next next="The Marketing manager approves it in Approvals" owner="Marketing manager" /> : null}</li>)}</ul> : <p className="tm-muted">No creatives yet. A campaign needs one approved creative before it can go live.</p>}
         {mayCreate ? <form action={creativeSubmitAction}><input type="hidden" name="campaignId" value={one.id} /><Back value={back} />
           <div className="tm-row"><Field label="Creative name"><input type="text" name="title" required maxLength={160} /></Field><Field label="Link (https://…)"><input type="url" name="link" placeholder="https://" /></Field><Field label="Or upload (PDF, JPG, PNG)"><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" /></Field></div>

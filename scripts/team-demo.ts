@@ -31,6 +31,7 @@ import { checkIn, correctAttendance } from "@/server/team/work/attendance";
 import { completeCall, scheduleCall } from "@/server/team/work/calls";
 import { addDays, istDay, nextWorkingDay, workingDaysBetween } from "@/server/team/work/core";
 import { proposeSalary } from "@/server/team/dept/hr";
+import { runExport } from "@/server/team/owner/exports";
 import { requestLeave } from "@/server/team/work/leave";
 import { createRequest, publishAnnouncement, uploadPayslip } from "@/server/team/work/selfservice";
 import { createStaffingRequest } from "@/server/team/work/staffing";
@@ -267,6 +268,15 @@ async function main() {
   await confirmPayrollInputs(hrm4, lastMonth4);
   step("Charu (HR Manager)", `confirmed attendance for ${lastMonth4} and sent it to Finance. Hari can now prepare payroll; Gita checks it; a Super Admin releases it. Nothing is paid by the portal.`);
   await automationTick();
+
+  say("\n## 11. Owner dashboard, downloads and keeping periods (Phase 5)\n");
+  // make the declined candidate look 200 days old, so the Data page shows one person due for removal
+  const old5 = new Date(Date.now() - 200 * 86400_000);
+  const aged5 = await db.update(schema.applications).set({ updatedAt: old5 }).where(eq(schema.applications.status, "rejected")).returning({ id: schema.applications.id });
+  step("System", `aged ${aged5.length} declined application to 200 days, so it shows as due for removal under Admin → Data and downloads. Nothing is removed until the Super Admin presses the button.`, true);
+  const dl5 = await runExport(await ctxOf(U.salesMgr), "leads", { view: "open" });
+  step("Esha (Sales Manager)", `downloaded her open leads (${dl5.ok ? dl5.rows : 0} rows). The download is in the download log and the audit log.`);
+  step("Asha (Super Admin)", "can open the Owner dashboard: approvals waiting, pipeline, payments and COD, campaign spend, hiring, attendance, and whether backups and automation are running.");
 
   say("\n## Where things stand\n");
   say("| Person | Department | Stage |\n| --- | --- | --- |\n| Kiran Synthetic | Sales | Joined (employee active) |\n| Lata Synthetic | Sales | Interview scheduled |\n| Manoj Synthetic | Sales | Declined |\n| Neha Synthetic | Marketing | Offer waiting for founder approval (outside pay band) |\n| Omkar Synthetic | Finance | Shortlisted |\n| Pooja Synthetic | HR | Information requested |");

@@ -51,11 +51,16 @@ export const RESOURCES = [
   { key: "payable", label: "Finance: bills to pay" },
   { key: "finance_report", label: "Finance: money and margin reports (read-only shipping data)" },
   { key: "flow", label: "Cross-department handoffs" },
+  // owner and launch (Phase 5)
+  { key: "owner_dashboard", label: "Owner dashboard (each part still follows the person's own access)" },
+  { key: "data", label: "Backups, keeping periods and the download log" },
 ] as const;
 /** Resources added in Phase 2: seeded once more for installs that already had the Phase 1 defaults. */
 export const PHASE2_RESOURCES: readonly string[] = ["task", "call", "attendance", "leave", "announcement", "request", "payslip", "staffing", "team"];
 /** Resources added in Phase 4, seeded once for installs that already had the earlier defaults. */
 export const PHASE4_RESOURCES: readonly string[] = ["probation", "exit", "campaign", "lead", "quote", "rate_exception", "payroll", "expense", "payable", "finance_report", "flow"];
+/** Resources added in Phase 5. Only the Super Admin gets them by default. */
+export const PHASE5_RESOURCES: readonly string[] = ["owner_dashboard", "data"];
 export type Resource = (typeof RESOURCES)[number]["key"];
 
 export const ROLE_KEYS = ["super_admin", "hr_manager", "department_manager", "hr_staff", "interviewer", "finance_manager", "finance_staff", "department_staff"] as const;

@@ -107,6 +107,12 @@ Run on 2026-12-09. All people, contacts and documents are synthetic. Delivery mo
 - **[SIMULATED]** **Charu (HR Manager)** recorded synthetic attendance for 2026-11: Jai for the whole month, Esha for 20 days. Hari has none, so his pay for the month works out to zero until HR corrects it.
 - **Charu (HR Manager)** confirmed attendance for 2026-11 and sent it to Finance. Hari can now prepare payroll; Gita checks it; a Super Admin releases it. Nothing is paid by the portal.
 
+## 11. Owner dashboard, downloads and keeping periods (Phase 5)
+
+- **[SIMULATED]** **System** aged 1 declined application to 200 days, so it shows as due for removal under Admin → Data and downloads. Nothing is removed until the Super Admin presses the button.
+- **Esha (Sales Manager)** downloaded her open leads (1 rows). The download is in the download log and the audit log.
+- **Asha (Super Admin)** can open the Owner dashboard: approvals waiting, pipeline, payments and COD, campaign spend, hiring, attendance, and whether backups and automation are running.
+
 ## Where things stand
 
 | Person | Department | Stage |

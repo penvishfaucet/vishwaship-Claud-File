@@ -92,7 +92,7 @@ export async function myPayslips(userId: string) {
   const db = await getDb();
   const [emp] = await db.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, userId));
   if (!emp) return [];
-  return db.select().from(schema.payslips).where(eq(schema.payslips.employeeId, emp.id)).orderBy(desc(schema.payslips.period));
+  return db.select().from(schema.payslips).where(eq(schema.payslips.employeeId, emp.id)).orderBy(desc(schema.payslips.period)).limit(60);
 }
 
 export async function recentPayslips(ctx: TeamContext) {

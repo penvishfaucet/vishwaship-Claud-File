@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ChoiceButton } from "@/components/team/ChoiceButton";
 import { Back, Field, Flash, Head, Next, Status, Tabs, dDate, dINR } from "@/components/team/ui";
 import { can } from "@/server/team/authz";
-import { expensePaidAction, payableAddAction, payablePaidAction, payrollAdjustAction, payrollCheckAction, payrollInputsReturnAction, payrollPaidAction, payrollPrepareAction, payrollSubmitAction } from "@/server/team/dept-actions";
+import { expenseFileOpenAction, expensePaidAction, payableAddAction, payablePaidAction, payrollAdjustAction, payrollCheckAction, payrollInputsReturnAction, payrollPaidAction, payrollPrepareAction, payrollSubmitAction } from "@/server/team/dept-actions";
 import { deptSettings } from "@/server/team/dept/core";
 import { allExpenses, EXPENSE_CATEGORIES, EXPENSE_STATUS, financeOverview, getPayroll, listPayables, listPayroll, PAYABLE_CATEGORIES, RUN_STATUS } from "@/server/team/dept/finance";
 import { requireTeam } from "@/server/team/session";
@@ -88,7 +88,7 @@ export default async function FinanceWorkspace({ searchParams }: { searchParams:
         return (<section className="tm-card" aria-labelledby="h-ex"><h2 id="h-ex">Expense claims</h2>
           <p className="tm-small tm-muted">People claim under <Link href="/team/expenses/">My expenses</Link>. Their manager approves; above {dINR(s.expenseOwnerAbovePaise)} the owner does. Only an approved claim can be paid.</p>
           {rows.length ? <ul className="tm-time">{rows.map((c) => <li key={c.id}><b>{c.name}</b> — {dINR(c.amountPaise)} · {EXPENSE_CATEGORIES.find((x) => x.key === c.category)?.label ?? c.category} · {dDate(istAt(c.day))} <Status value={tone(c.status)} label={EXPENSE_STATUS[c.status]?.label ?? c.status} />
-            <div className="tm-small tm-muted">{c.note}{c.paymentRef ? ` · Paid, reference ${c.paymentRef}` : ""}</div>
+            <div className="tm-small tm-muted">{c.note}{c.paymentRef ? ` · Paid, reference ${c.paymentRef}` : ""}{c.fileId ? <> · <form action={expenseFileOpenAction} style={{ display: "inline" }}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="back" value="/team/finance/?tab=expenses" /><button className="tm-link" type="submit">Open the bill</button></form></> : " · No bill attached"}</div>
             {c.canPay ? <form action={expensePaidAction} className="tm-row"><input type="hidden" name="id" value={c.id} /><Back value="/team/finance/?tab=expenses" /><Field label="Payment reference"><input type="text" name="ref" required maxLength={120} /></Field><button className="tm-btn sm" type="submit">Record as paid</button></form> : null}</li>)}</ul> : <p className="tm-muted">No expense claims.</p>}
         </section>);
       })() : null}

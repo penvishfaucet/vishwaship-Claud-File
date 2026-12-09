@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/BrandLogo";
 import Link from "next/link";
 import { roleLabel } from "@/lib/team/permissions";
 import { T } from "@/lib/team/strings";
@@ -12,6 +13,7 @@ export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: Team
   const n = T.nav;
   const wider = (resource: string) => ctx.grants.some((g) => g.resource === resource && g.action === "view" && g.scope === "company");
   const work = [
+    can(ctx, "owner_dashboard", "view") && { href: "/team/owner/", label: n.owner },
     { href: "/team/", label: n.myDay },
     can(ctx, "task", "view") && { href: "/team/tasks/", label: n.tasks },
     can(ctx, "call", "view") && { href: "/team/calls/", label: n.calls },
@@ -52,13 +54,14 @@ export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: Team
     can(ctx, "automation", "view") && { href: "/team/admin/automation/", label: n.automation },
     can(ctx, "audit", "view") && { href: "/team/admin/audit/", label: n.audit },
     can(ctx, "permission", "edit") && { href: "/team/admin/settings/", label: n.settings },
+    can(ctx, "data", "view") && { href: "/team/admin/data/", label: n.data },
   ].filter(Boolean) as NavGroup["items"];
   const groups: NavGroup[] = [{ title: n.work, items: work }, ...(team.length ? [{ title: n.team, items: team }] : []), ...(depts.length ? [{ title: n.departmentsWork, items: depts }] : []), ...(hiring.length ? [{ title: n.hiring, items: hiring }] : []), ...(admin.length ? [{ title: n.admin, items: admin }] : [])];
   return (
     <div className="tm">
       <a className="tm-skip" href="#tm-main">Skip to content</a>
       <header className="tm-top">
-        <Link className="tm-brand" href="/team/">{T.portalName}</Link>
+        <Link className="tm-brand" href="/team/" aria-label={T.portalName}><BrandLogo height={30} onDark /><span className="tm-brand-label">Team</span></Link>
         <div className="tm-who"><div>{ctx.name}</div><div style={{ opacity: 0.8 }}>{ctx.roles.map((r) => roleLabel(r.key)).join(", ")}</div></div>
         {ctx.legacyRole ? <Link href="/admin/" className="tm-small">{n.adminConsole}</Link> : null}
         <form action={staffLogout}><button type="submit">{n.signOut}</button></form>
