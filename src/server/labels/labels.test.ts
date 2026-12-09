@@ -551,8 +551,23 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     }
   });
 
-  it("a barcode that cannot be read is never guessed: that shipment gets the courier's own label, with a notice", async () => {
-    const sid = await ship({ mode: "B2C", provider: "delhivery_b2c" });
+  it("single-AWB booking whose courier barcode cannot be read: the Vishwaship label is drawn from the booking (its own AWB), never the courier's label", async () => {
+    const sid = await ship({ mode: "B2C", provider: "velocity", awb: "38539513011399" });
+    for (const f of ["thermal_4x6", "a4_4up", "full_4x6", "full_a4_4up"] as const) {
+      carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([])], formatsAvailable: [] } })];
+      const r = await renderLabels(ORG, [sid], f);
+      expect(r.skipped).toEqual([]);
+      expect(r.labels).toBe(1);
+      expect(r.notices.join()).not.toMatch(/courier's own label/);
+      const pages = await pdfPages(r.pdf!);
+      expect(pages).toHaveLength(1);
+      expect(pages[0].text).toMatch(/AWB[:#] 38539513011399/);
+      expect(decodeBarcodes(pages[0])).toContain("38539513011399"); // the AWB the courier assigned: nothing to mismatch
+    }
+  });
+
+  it("an LR booking (carton waybills) whose barcodes cannot be read is never guessed: it gets the courier's own label, with a notice", async () => {
+    const sid = await ship({ mode: "B2B", provider: "delhivery_b2b" });
     carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([])], formatsAvailable: [] } })];
     const r = await renderLabels(ORG, [sid], "thermal_4x6");
     expect(r.labels).toBe(0);
