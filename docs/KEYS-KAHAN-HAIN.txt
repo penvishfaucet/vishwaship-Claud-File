@@ -1,0 +1,134 @@
+VISHWASHIP — कौन-सी KEY कहाँ रखी है
+====================================
+बनाया: 9 दिसंबर 2026
+इस फ़ाइल में कोई असली key या password नहीं लिखा है। सिर्फ़ यह लिखा है कि हर चीज़ कहाँ मिलेगी।
+
+"किट" का मतलब: Google Drive → Vishwaship-Recovery → vishwaship-recovery-kit_<तारीख> फ़ोल्डर (सबसे नई तारीख वाला)।
+
+
+पहले यह समझ लें
+----------------
+1. वेबसाइट चलाने के लिए जो keys चाहिए, वे सब पहले से Hostinger के अंदर भरी हुई हैं।
+   लैपटॉप बदलने पर आपको कोई key दोबारा कहीं डालनी नहीं पड़ती। साइट चलती रहती है।
+2. नए लैपटॉप पर रोज़ का काम (बदलाव करना, site पर भेजना) करने के लिए सिर्फ़ GitHub का login चाहिए।
+3. नीचे की keys की ज़रूरत सिर्फ़ तब पड़ती है जब hosting बदलनी हो, Hostinger का account चला जाए,
+   या Android app का नया version डालना हो।
+4. Claude को कभी कोई password या key चैट में नहीं देनी है। Claude को सिर्फ़ यह फ़ोल्डर दिखाना है;
+   वह फ़ाइलें खुद सही जगह रख देगा।
+
+
+आपके 5 login (ये आपको याद / लिखे होने चाहिए)
+---------------------------------------------
+  1. Google account  — इसी में यह Drive फ़ोल्डर है। यह गया तो यह फ़ोल्डर भी गया।
+  2. Claude          — claude.ai
+  3. GitHub          — github.com (account: penvishfaucet) — सारा कोड
+  4. Hostinger       — hpanel.hostinger.com — वेबसाइट, डोमेन, ईमेल, server की सारी keys
+  5. Neon            — console.neon.tech — database (ग्राहक, ऑर्डर, wallet)
+
+  साथ में: वह ईमेल और फ़ोन जिन पर ये कंपनियाँ login का code भेजती हैं।
+
+
+KEY 1 — APP_ENCRYPTION_KEY  (सबसे ज़रूरी; दोबारा नहीं बन सकती)
+--------------------------------------------------------------
+  क्या है     : इसी से courier / Razorpay / WhatsApp की keys और KYC फ़ाइलें ताले में रखी जाती हैं।
+  असली जगह    : Hostinger hPanel → vishwaship.in की website → Environment variables → APP_ENCRYPTION_KEY
+  दूसरी कॉपी  : किट → secrets → .env.production  (इस फ़ाइल को Notepad में खोलें;
+                "APP_ENCRYPTION_KEY=" वाली लाइन के बाद जो लिखा है, वही key है)
+  कब चाहिए    : सिर्फ़ तब, जब site को किसी नई hosting पर लगाना हो।
+  खो जाए तो   : दोनों जगह से गई तो पुरानी KYC फ़ाइलें नहीं खुलेंगी और सारी provider keys
+                Admin → Integrations में दोबारा डालनी पड़ेंगी।
+  एक बार जाँचें: Hostinger में लिखी key और किट की key एक ही हैं या नहीं (Claude Hostinger नहीं देख सकता,
+                इसलिए यह जाँच अभी बाकी है)। अलग हों तो Hostinger वाली सही है — उसे किट की फ़ाइल में लिख दें।
+
+
+KEY 2 — DATABASE_URL  (database का पता और password)
+---------------------------------------------------
+  असली जगह    : Hostinger hPanel → Environment variables → DATABASE_URL
+  दोबारा मिलेगी: Neon console → अपना project → "Connect" बटन → Connection string
+                ("Pooled connection" चुनें; आख़िर से "&channel_binding=require" हटा दें)
+  किट में है? : नहीं। ज़रूरत नहीं, क्योंकि Neon login से हमेशा दोबारा मिल जाती है।
+  कब चाहिए    : सिर्फ़ नई hosting पर site लगाते समय।
+
+
+KEY 3 — S3_... (KYC और upload फ़ाइलों का storage, Backblaze B2)
+---------------------------------------------------------------
+  नाम         : S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION
+  असली जगह    : Hostinger hPanel → Environment variables
+  दोबारा मिलेगी: Backblaze panel → Application Keys → नई key बनाएँ (पुरानी secret दोबारा नहीं दिखती,
+                नई बनाकर Hostinger में बदलनी होती है)
+  किट में है? : नहीं।
+  ध्यान दें   : Backblaze का login आपकी 5 की सूची में नहीं है। उसका password "Forgot password" से
+                ईमेल पर आ जाएगा — पर अभी एक बार login करके देख लें।
+
+
+KEY 4 — Android app की upload key
+---------------------------------
+  जगह         : किट → secrets → android → upload.jks  (key)
+                किट → secrets → android → upload-keystore.properties  (उसके password)
+  और कहीं?    : नहीं। सिर्फ़ लैपटॉप (C:\Users\j\.vishwaship\) और इस किट में है।
+  कब चाहिए    : Play Store पर app का नया version डालते समय।
+  नए लैपटॉप पर: दोनों फ़ाइलें C:\Users\<आपका-नाम>\.vishwaship\ में रखनी हैं (Claude रख देगा)।
+  खो जाए तो   : Play Console → App integrity → "Request upload key reset" (Google को कुछ दिन लगते हैं)।
+
+
+KEY 5 — Staging server की SSH key
+---------------------------------
+  जगह         : किट → secrets → ssh → vishwaship_staging और vishwaship_staging.pub
+  कब चाहिए    : सिर्फ़ staging (test) server पर जाने के लिए। Live site के लिए नहीं।
+  खो जाए तो   : नई बन जाती है; कोई नुकसान नहीं।
+
+
+KEY 6 — Courier, Razorpay, WhatsApp, ईमेल की keys
+-------------------------------------------------
+  जगह         : Database (Neon) के अंदर, KEY 1 से ताले में बंद। किसी फ़ाइल में नहीं हैं।
+  देख सकते हैं?: नहीं, सिर्फ़ बदल सकते हैं: vishwaship.in/admin → Integrations → (provider) → Manage
+  लैपटॉप बदलने पर: कुछ नहीं करना। जब तक database और KEY 1 हैं, ये चलती रहेंगी।
+  नई चाहिए तो : हर कंपनी के अपने panel से (Shipmozo, Delhivery, Razorpay, Meta/WhatsApp …)।
+                पूरी सूची: प्रोजेक्ट की फ़ाइल docs/PROVIDER-CREDENTIALS.md
+
+
+KEY 7 — Admin panel का login (vishwaship.in/admin)
+--------------------------------------------------
+  क्या चाहिए  : आपका admin password + फ़ोन के authenticator app का 6 अंकों का code
+  भूल गए / फ़ोन बदल गया तो:
+     Hostinger hPanel → Environment variables → नया variable जोड़ें
+     नाम OWNER_RESET_CODE, मान = कोई भी नया text (8 या ज़्यादा अक्षर) → Save and redeploy
+     → Runtime logs में "setup-password" खोजें → सबसे नया link खोलें → नया password बनाएँ
+     → काम होने पर OWNER_RESET_CODE हटा दें।
+
+
+KEY 8 — Hostinger में रखे बाकी variables
+----------------------------------------
+  APP_URL, OWNER_EMAIL, OWNER_NAME, NODE_ENV, SHOPIFY_API_VERSION … : ये secret नहीं हैं।
+     सही मान प्रोजेक्ट की फ़ाइल docs/HOSTING-HOSTINGER.md में लिखे हैं।
+  SHOPIFY_APP_CLIENT_ID / SHOPIFY_APP_CLIENT_SECRET (अगर भरे हैं) : Shopify Dev Dashboard → app → Settings
+  GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (अगर भरे हैं)           : Google Cloud Console → Credentials
+  RESEND_API_KEY (अगर भरा है)                                     : resend.com → API Keys
+
+  सलाह: Hostinger के Environment variables वाले पन्ने की पूरी सूची एक बार password manager में
+  उतार लें। तब Hostinger का account चला जाए तो भी site कहीं और लग सकती है।
+
+
+एक नज़र में
+-----------
+  चीज़                          कहाँ से मिलेगी
+  ---------------------------   ------------------------------------------
+  कोड                           GitHub
+  ग्राहक / ऑर्डर का डेटा        Neon
+  चलती site, डोमेन, ईमेल        Hostinger
+  APP_ENCRYPTION_KEY            Hostinger  +  किट (secrets\.env.production)
+  DATABASE_URL                  Hostinger  +  Neon console
+  Storage (S3) keys             Hostinger  +  Backblaze panel से नई
+  Android upload key            सिर्फ़ किट (secrets\android)
+  Staging SSH key               सिर्फ़ किट (secrets\ssh)
+  Courier / payment keys        Database के अंदर (Admin → Integrations)
+  अधूरा काम, Claude के नोट्स    सिर्फ़ किट (code, claude-memory)
+
+
+नए लैपटॉप पर Claude को क्या कहना है
+-----------------------------------
+  GitHub repo penvishfaucet/vishwaship-Claud-File को Projects\vishwaship-platform फ़ोल्डर में clone करो।
+  मेरी Google Drive के "Vishwaship-Recovery" फ़ोल्डर में सबसे नई vishwaship-recovery-kit है।
+  उसमें DISASTER-RECOVERY.md पढ़कर नए लैपटॉप का पूरा setup कर दो।
+
+सावधानी: यह Drive फ़ोल्डर किसी के साथ share न करें। Google account पर 2-step verification चालू रखें।
