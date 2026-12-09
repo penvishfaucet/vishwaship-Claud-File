@@ -610,7 +610,7 @@ function WeightMark({ r }: { r: OrderRow }) {
   const href = admin ? `/admin/disputes/?id=${encodeURIComponent(w.id)}` : `/portal/tools/weight-discrepancy/?id=${encodeURIComponent(w.id)}`;
   const by = new Date(w.deadline).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
   const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
-  const amount = w.receiverPays ? "receiver pays (FoD)" : `${inr(w.chargePaise)}${w.debited ? " debited" : ""} · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}`;
+  const amount = w.receiverPays ? `receiver pays ${inr(r.receiverFreightPaise)} (FoD) · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}` : `${inr(w.chargePaise)}${w.debited ? " debited" : ""} · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}`;
   const [title, sub, tone] =
     w.status === "disputed" ? ["Weight dispute", `Under review · ${amount}`, "amber"]
     : w.canDispute ? ["Weight discrepancy", admin ? `${amount} · client can dispute till ${by}` : `${amount} · dispute by ${by}`, "red live"]
