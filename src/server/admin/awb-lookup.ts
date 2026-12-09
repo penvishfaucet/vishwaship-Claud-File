@@ -5,7 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 /** The booking partner (aggregator / direct account) as staff call it. Customers never see this. */
 export const PARTNER_NAME: Record<string, string> = {
   shipmozo: "Shipmozo", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
-  shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", ekart: "Ekart", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo network",
+  shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", indiapost: "India Post", ekart: "Ekart", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo network",
 };
 
 export function partnerName(provider: string, mode: string | null | undefined) {

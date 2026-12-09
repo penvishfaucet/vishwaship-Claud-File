@@ -7,6 +7,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
+import { BOOKING_FAILED_ACTION } from "@/server/booking/failure";
 import { InsufficientBalanceError, release, reserve, settle } from "@/server/ledger/wallet";
 import { withLedger } from "@/server/ledger/db-store";
 import { adapterFor, providerContext } from "@/server/providers/registry";
@@ -189,8 +190,12 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
       if (nsz && side === "d" && CARRIER_SPECS[acct.adapter]?.route !== "aggregator") await rememberNsz(acct.adapter, pin).catch(() => {});
       await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: nsz ? "booking.nsz" : "booking.not_serviceable", targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, side, pin, message: res.error.message } });
       const name = priced.carrierName || quote.serviceName || "This courier";
-      return { ok: false, code: "not_serviceable", message: nsz && side === "d" ? nszMessage(name, pin) : serviceabilityMessage(name, side, pin) };
+      const message = nsz && side === "d" ? nszMessage(name, pin) : serviceabilityMessage(name, side, pin);
+      await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: BOOKING_FAILED_ACTION, targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, reason: message, message: res.error.message } });
+      return { ok: false, code: "not_serviceable", message };
     }
+    // Every other refusal is kept too, so "Booking Failed" can always say why (it was only in the toast before).
+    await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: BOOKING_FAILED_ACTION, targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, category: res.error.category, reason: `${priced.carrierName || quote.serviceName}: ${hideProviders(res.error.message)}`.slice(0, 500), message: res.error.message } });
     return { ok: false, code: res.error.category === "unsupported" ? "unsupported" : "provider_failed", message: res.error.message };
   }
 

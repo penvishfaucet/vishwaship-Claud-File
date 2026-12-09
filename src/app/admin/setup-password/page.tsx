@@ -27,7 +27,9 @@ async function setPassword(fd: FormData) {
   await revokeAllSessions(userId!);
   await audit({ actorUserId: userId, actorKind: "staff", action: "auth.password_set" });
   await createSession(userId!, "staff", {});
-  redirect("/admin/");
+  // Internal portal employees have no /admin role: they go to the team portal.
+  const [me] = await db.select({ staffRole: schema.users.staffRole }).from(schema.users).where(eq(schema.users.id, userId!));
+  redirect(me?.staffRole ? "/admin/" : "/team/");
 }
 
 export default async function SetupPassword({ searchParams }: { searchParams: Promise<{ token?: string; err?: string }> }) {

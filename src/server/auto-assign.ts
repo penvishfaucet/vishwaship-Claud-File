@@ -88,8 +88,12 @@ export async function pickCourier(orgId: string, orderId: string, choice: Courie
   const r = await offersForOrder(orgId, orderId);
   if (!r.ok) return r;
   if (!r.offers.length) return { ok: false as const, message: "No courier is serviceable for this order" };
+  // Automatic picks skip couriers that refused this PIN at an earlier booking (shown with a warning when choosing by
+  // hand), unless nothing else serves it.
+  const clean = r.offers.filter((o) => !o.warning);
+  const autoOffers = clean.length ? clean : r.offers;
   if (choice === "cheapest") {
-    const o = [...r.offers].sort((a, b) => a.total - b.total)[0];
+    const o = [...autoOffers].sort((a, b) => a.total - b.total)[0];
     return { ok: true as const, offer: o, ruleId: null, reason: `Cheapest serviceable courier → ${o.carrierName}` };
   }
   if (choice !== "rules") {
@@ -100,7 +104,7 @@ export async function pickCourier(orgId: string, orderId: string, choice: Courie
   const db = await getDb();
   const rules = await db.select().from(schema.assignRules).where(eq(schema.assignRules.orgId, orgId)).orderBy(asc(schema.assignRules.priority));
   const prefs = await courierPrefs(orgId);
-  const pick = choose(r.offers, rules, prefs.priority, r.facts);
+  const pick = choose(autoOffers, rules, prefs.priority, r.facts);
   if (!pick) return { ok: false as const, message: "No courier is serviceable for this order" };
   return { ok: true as const, ...pick };
 }

@@ -20,6 +20,8 @@ export interface OfferView {
   expiresAt: string;
   /** Surcharge not confirmed by the carrier (e.g. ODA): shown, not bookable. */
   pending?: string | null;
+  /** This courier refused this PIN at an earlier booking: shown with this warning (may fail again). */
+  warning?: string | null;
   provider?: string;
   paymentMode?: "prepaid" | "cod" | "fod";
   /** sender = charged to the seller's wallet; receiver = collected from the receiver at delivery (FOD) */

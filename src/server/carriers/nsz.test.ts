@@ -56,7 +56,14 @@ describe("serviceability refusals at booking, per courier", () => {
     expect(isServiceabilityError("Destination Center is NSZ")).toBe(true);
     expect(isServiceabilityError("Courier does not deliver to this pincode")).toBe(true);
     expect(isServiceabilityError("Pincode not serviceable")).toBe(true);
+    expect(isServiceabilityError("Destination pincode is out of service area")).toBe(true);
+    expect(isServiceabilityError("No courier partner available for pincode 795134")).toBe(true);
+    expect(isServiceabilityError("Delivery not available at 795134")).toBe(true);
+    expect(isServiceabilityError("Pincode is not covered")).toBe(true);
+    expect(isServiceabilityError("Courier does not serve this pincode")).toBe(true);
     expect(isServiceabilityError("Insufficient balance in courier partner wallet")).toBe(false);
+    expect(isServiceabilityError("Invoice number is not available")).toBe(false);
+    expect(isServiceabilityError("Label not available yet")).toBe(false);
     expect(isServiceabilityError("Special characters are not allowed in address line one")).toBe(false);
   });
 

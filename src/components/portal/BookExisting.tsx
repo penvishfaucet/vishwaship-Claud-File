@@ -9,7 +9,7 @@ import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type
 import { carrierKey } from "@/lib/carrier-key";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 
-type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
+type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; warning?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
 export function BookExisting({ orderId, held, sellerConfirmId = null, storeName, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; sellerConfirmId?: string | null; storeName?: string; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
   const router = useRouter();
@@ -39,7 +39,7 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
     // cheapest first, unavailable last (owner 2026-11-30)
-    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || a.total - b.total);
+    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; warning?: string | null }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || Number(!!a.warning) - Number(!!b.warning) || a.total - b.total);
     setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel(list.find((o) => !o.pending)?.quoteId ?? null);
   }
   async function runAuto() {
@@ -91,7 +91,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
               <label style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
                 <input type="radio" name="q" checked={!!mine} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
                 {carrierLogo(o.carrierCode) && <img className="clogo-sm" src={carrierLogo(o.carrierCode)!} alt="" />}
-                <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={best === carrierKey(o.carrierCode)} scores={o.scores} />}{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}</span>
+                <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={best === carrierKey(o.carrierCode)} scores={o.scores} />}{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}{o.warning && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>⚠ {o.warning}</span>}</span>
                 <b>{formatINR(shown.total)}{shown.plan && o.plans ? <span className="tiny muted" style={{ display: "block", fontWeight: 400 }}>{PLAN_LABEL[shown.plan]} plan</span> : null}</b>
               </label>
               {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSel} />}

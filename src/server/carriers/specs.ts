@@ -164,6 +164,39 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       B2B: "Multi-box cargo, Prepaid only. Rates from the courier-wise contract card (Delhivery / Xpressbees / Movin). With courier selection off, one rate at the dearest courier.",
     },
   },
+  indiapost: {
+    adapter: "indiapost", name: "India Post", logo: "india-post", route: "direct", services: ["B2C"], build: "implemented",
+    // UAT host from the India Post integration document. The production host comes with the production credentials
+    // (after UAT sign-off and IP whitelisting) and is added here only then.
+    hosts: { test: ["test.cept.gov.in"], live: [] },
+    defaultBaseUrl: { test: "https://test.cept.gov.in/beextcustomer" },
+    fields: [
+      { key: "username", label: "API username", secret: true, help: "Issued by India Post (CEPT) at onboarding — sandbox first, production after UAT sign-off" },
+      { key: "password", label: "API password", secret: true },
+      { key: "customerId", label: "Bulk customer id (10 digits)", placeholder: "3000064781" },
+      { key: "contractSpeedPost", label: "Contract id — Speed Post (8 digits)", placeholder: "41585456" },
+      { key: "contractBusinessParcel", label: "Contract id — Business Parcel", placeholder: "41367422" },
+      { key: "contract24Doc", label: "Contract id — 24 hr Speed Post document (optional)", placeholder: "41469430" },
+      { key: "contract48Doc", label: "Contract id — 48 hr Speed Post document (optional)", placeholder: "41471113" },
+      { key: "contract24Parcel", label: "Contract id — 24 hr Speed Post parcel (optional)", placeholder: "41918281" },
+      { key: "barcodeFrom", label: "Barcode (AWB) series — first", placeholder: "ET21433001", help: "Two letters + 8 digits, as India Post assigned (the check digit and IN are added)" },
+      { key: "barcodeTo", label: "Barcode (AWB) series — last", placeholder: "ET21434000" },
+      { key: "dropoffOfficeId", label: "Drop-off post office id (optional, 8 digits)", help: "Blank = the delivery post office of each pickup PIN (India Post pincode search)" },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Give India Post the webhook URL shown on this page; they also whitelist a static IP" },
+    ],
+    sandbox: true,
+    webhooks: "India Post pushes tracking events to a webhook URL you give them (URL shown on this page, with your webhook token); they need a static IP to be whitelisted. Payload { article_number, event_code, event_description, event_date, event_time, event_office_name, … }. Tracking is also polled every 30 minutes (bulk tracking API).",
+    docs: "India Post – External Integrations – Approach Document (updated 30.07.2026, from the owner 2026-12-08): access/login token (15 min), pincode-search, Speed Post / Business Parcel / 24 & 48 hr tariffs, process-articles booking, label/create/domestic, tracking/bulk, webhook payload.",
+    missing: {
+      general: "UAT (sandbox) first: India Post issues sandbox credentials, you test token, tariff, booking and tracking, both sides sign off, then production credentials + the production API address are issued (your server's IP must be whitelisted).",
+      quote: "Tariff APIs per product (Speed Post, Business Parcel; 24 / 48 hr products when switched on). Rates exclude GST — Vishwaship adds 18% once. Verify one Rate check against the India Post tariff for the same inputs.",
+      book: "process-articles with one article per order, drop-off at the booking post office. The barcode comes from your assigned series (S10 check digit). Prepaid only (COD only on the 24 hr parcel product).",
+      label: "The document's label API needs the full booking data; Vishwaship prints its own label with the India Post barcode.",
+      pickup: "Drop-off only for now (pickup booking needs India Post's pickup slots for your contract).",
+      cancel: "No cancellation API in the document — an article not handed over at the post office is not booked.",
+    },
+    serviceNotes: { B2C: "One article per order, up to 35 kg (Speed Post document products up to 500 g). Speed Post below 500 g: L 1–42, W 1–29, H 1–2 cm." },
+  },
   ekart: {
     adapter: "ekart", name: "Ekart", route: "direct", services: ["B2C"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -242,6 +275,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shiprocket:B2C": "VISR001B2C",
   "velocity:B2C": "VIVL001B2C",
   "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
+  "indiapost:B2C": "VIIP001B2C",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

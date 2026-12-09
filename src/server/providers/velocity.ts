@@ -1,6 +1,7 @@
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
+import { singleBoxB2cTakesB2b } from "./shipmozo-rules";
 import {
   type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result, type ShippingAdapter,
   type TrackingEvent, unsupported, weightFields,
@@ -128,7 +129,7 @@ export function mapVelocityStatus(raw: string): NormalizedStatus {
 }
 
 /** One courier from /rates → priced quote. GST basis from config.gstTreatment (default exclusive: GST is added on top). */
-export function parseVelocityRate(row: Record<string, unknown>, ctx: { cod: boolean; gstTreatment: string; actualGrams: number; applicableGrams: number }): { quote: ProviderQuote; carrierId: string } | { error: string } {
+export function parseVelocityRate(row: Record<string, unknown>, ctx: { cod: boolean; gstTreatment: string; actualGrams: number; applicableGrams: number; mode?: "B2C" | "B2B" }): { quote: ProviderQuote; carrierId: string } | { error: string } {
   const carrierId = firstString(row, ["carrier_id", "id"]);
   const name = firstString(row, ["carrier_name", "name"]) ?? "";
   if (!carrierId) return { error: `${name || "A courier"} has no carrier_id` };
@@ -156,7 +157,7 @@ export function parseVelocityRate(row: Record<string, unknown>, ctx: { cod: bool
   return {
     carrierId,
     quote: {
-      provider: "velocity", carrierCode: carrier.code.replace(/^sm-/, "vl-"), carrierName: carrier.name, serviceName: name || carrier.name, mode: "B2C",
+      provider: "velocity", carrierCode: carrier.code.replace(/^sm-/, "vl-"), carrierName: carrier.name, serviceName: name || carrier.name, mode: ctx.mode ?? "B2C",
       etaDays: etaDays && etaDays < 60 ? etaDays : undefined, components, taxInclusive: ctx.gstTreatment === "inclusive", taxRateBps: 1800,
       chargeableWeightGrams: Math.max(ctx.applicableGrams > 0 ? Math.round(ctx.applicableGrams) : 0, ctx.actualGrams),
       providerQuoteRef: `velocity:${carrierId}`,
@@ -302,7 +303,9 @@ export const velocityAdapter: ShippingAdapter = {
   },
 
   async quote(ctx, req) {
-    if (req.mode !== "B2C" || req.paymentType === "fod") return { ok: true, value: [] };
+    if (req.paymentType === "fod") return { ok: true, value: [] };
+    // a B2B order only as one box, booked as a B2C shipment (owner 2026-12-08)
+    if (req.mode === "B2B" && !singleBoxB2cTakesB2b(req, ctx.config)) return { ok: true, value: [] };
     if (req.direction === "reverse") return { ok: true, value: [] }; // reverse pickups are not booked through Velocity yet
     if (req.packages.reduce((t, p) => t + p.count, 0) !== 1) return { ok: true, value: [] }; // one parcel per order
     const r = await call(ctx, "/rates", velocityRateBody(req));
@@ -316,7 +319,7 @@ export const velocityAdapter: ShippingAdapter = {
     const seen = new Set<string>();
     for (const row of rows) {
       if (row && row.status != null && /inactive|disabled|unservic|false/i.test(String(row.status))) continue;
-      const p = parseVelocityRate(row, { cod: req.paymentType === "cod", gstTreatment: String(ctx.config.gstTreatment ?? "exclusive"), actualGrams: req.packages[0].actualWeightGrams, applicableGrams: applicableGrams > 0 ? applicableGrams : 0 });
+      const p = parseVelocityRate(row, { cod: req.paymentType === "cod", gstTreatment: String(ctx.config.gstTreatment ?? "exclusive"), actualGrams: req.packages[0].actualWeightGrams, applicableGrams: applicableGrams > 0 ? applicableGrams : 0, mode: req.mode });
       if ("error" in p) { skipped.push(p.error); continue; }
       if ((allow.size && !allow.has(p.carrierId)) || seen.has(p.carrierId)) continue;
       seen.add(p.carrierId);

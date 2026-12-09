@@ -1,6 +1,7 @@
 import type { ProviderQuote } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
+import { singleBoxB2cTakesB2b } from "./shipmozo-rules";
 import { type NormalizedStatus, type ProviderContext, type PushedUpdate, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
 /**
@@ -138,7 +139,9 @@ export const shiporaAdapter: ShippingAdapter = {
 
   async quote(ctx, req) {
     const service = ctx.config.service === "B2B" ? "B2B" : "B2C";
-    if (req.mode !== service || req.paymentType === "fod") return { ok: true, value: [] };
+    // a B2C account also prices a one-box B2B order, booked as a B2C shipment (owner 2026-12-08)
+    const b2bOnB2c = service === "B2C" && req.mode === "B2B" && singleBoxB2cTakesB2b(req, ctx.config);
+    if ((req.mode !== service && !b2bOnB2c) || req.paymentType === "fod") return { ok: true, value: [] };
     if (req.packages.reduce((t, p) => t + p.count, 0) !== 1) return { ok: false, error: { category: "unsupported", message: "Courier partner quotes single-package shipments", retryable: false } };
     const p = req.packages[0];
     const actualGrams = p.actualWeightGrams;
@@ -155,7 +158,7 @@ export const shiporaAdapter: ShippingAdapter = {
     const quotes: ProviderQuote[] = []; const skipped: string[] = [];
     for (const row of rows) {
       if (req.paymentType === "cod" && row.supportsCod === false) continue;
-      const q = parseShiporaRate(row, { mode: service, gstTreatment: String(ctx.config.gstTreatment ?? ""), actualGrams });
+      const q = parseShiporaRate(row, { mode: req.mode, gstTreatment: String(ctx.config.gstTreatment ?? ""), actualGrams });
       if ("error" in q) { skipped.push(q.error); continue; }
       if (allow.size && !allow.has(q.providerQuoteRef!.split(":")[1])) continue;
       quotes.push(q);

@@ -42,6 +42,8 @@ export interface ProviderQuote {
   pending?: string;
   /** The courier's scores for this delivery PIN, only as the courier partner's rate reply states them (0–5, higher = better). */
   scores?: CourierScores;
+  /** Shown with the rate, not hidden (owner 2026-12-08): e.g. the courier's own pincode check says it may not deliver there. */
+  warning?: string;
 }
 
 /** Courier scores out of 5 from a courier partner's serviceability reply; a missing field is left out, never guessed. */
@@ -270,6 +272,7 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "shypfy:B2C", label: "Shypfy B2C", adapter: "shypfy", mode: "B2C" },
   { key: "shypfy:B2B", label: "Shypfy B2B", adapter: "shypfy", mode: "B2B" },
   { key: "shiprocket", label: "Shiprocket", adapter: "shiprocket", mode: "B2C" },
+  { key: "indiapost", label: "India Post", adapter: "indiapost", mode: "B2C" },
 ];
 
 /**

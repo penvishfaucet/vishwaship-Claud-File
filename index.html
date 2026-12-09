@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vishwaship Dashboard Video</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: punchy brand ad, energetic but clean
+   IDEA: a vertical phone reel playing the vishwaship dashboard demo
+   PICTURE: the 9:16 stage itself, presenter photo bookending a live UI walkthrough
+   COLOUR and TYPE: brand orange #ff6a13 + navy #13204a + white, Baloo 2 for Devanagari
+   LAYOUT: centred reel, controls and scene list beneath */
+:root{color-scheme:light dark;--o:#ff6a13;--o2:#ff8a3d;--n:#13204a;--n2:#1d2d63;--w:#fff;--bg:light-dark(#eef0f6,#0b1230);--ink:light-dark(#13204a,#e9ecf6);--mut:light-dark(#5a6488,#9aa3c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Baloo 2",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1100px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,14px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;margin:0 0 8px;text-wrap:balance}
+.side p{margin:0 0 14px;color:var(--mut)}
+.ctrl{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+button{font:600 16px "Baloo 2",sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:0;cursor:pointer;background:var(--o);color:#fff}
+button.ghost{background:transparent;color:var(--ink);border:2px solid var(--mut)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.track{flex:1 1 140px;height:8px;border-radius:9px;background:light-dark(#d5d9e6,#25305a);overflow:hidden;cursor:pointer}
+.track i{display:block;height:100%;width:0;background:var(--o)}
+.time{font-variant-numeric:tabular-nums;color:var(--mut);white-space:nowrap}
+ol{padding-left:20px;margin:0 0 16px}ol li{margin-bottom:6px}ol b{color:var(--o)}
+.note{font-size:14px;color:var(--mut)}
+
+/* ---------- stage ---------- */
+.stage{position:relative;width:min(400px,92vw,calc((100vh - 120px)*9/16));aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:var(--n);container-type:inline-size;box-shadow:0 20px 60px #0004;color:#fff;font-family:"Baloo 2",sans-serif}
+.stage:fullscreen{width:auto;height:100vh;border-radius:0;margin:auto}
+.scene{position:absolute;inset:0;opacity:0;transition:opacity .45s;pointer-events:none}
+.scene.on{opacity:1}
+.pop{opacity:0;transform:translateY(5cqw) scale(.95);transition:opacity .5s,transform .55s cubic-bezier(.2,.9,.25,1.2)}
+.pop.on{opacity:1;transform:none}
+.slide{opacity:0;transform:translateX(12cqw);transition:opacity .45s,transform .5s cubic-bezier(.2,.9,.25,1)}
+.slide.on{opacity:1;transform:none}
+.photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
+.scene.on .photo{animation:kb 6s ease-out forwards}
+@keyframes kb{from{transform:scale(1.15)}to{transform:scale(1)}}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,#13204a00 35%,#13204acc 62%,#13204a 100%)}
+.big{position:absolute;left:6cqw;right:6cqw;bottom:9cqw;font-weight:800;line-height:1.05}
+.big .l1{font-size:8cqw;display:block}
+.big .l2{font-size:11cqw;display:block;color:var(--o2)}
+.bill{position:absolute;top:8cqw;right:6cqw;width:40cqw;background:#fff;color:var(--n);border-radius:3cqw;padding:3.5cqw;box-shadow:0 2cqw 6cqw #0005}
+.bill b{font-size:4cqw;display:block}.bill i{display:block;height:1.6cqw;border-radius:2cqw;background:#dfe3ee;margin-top:2cqw}
+.bill svg{position:absolute;right:-4cqw;top:-5cqw;width:16cqw;height:16cqw}
+.stamp{position:absolute;left:3cqw;bottom:-4cqw;background:#e4002b;color:#fff;font-weight:800;font-size:3.6cqw;padding:.5cqw 2.5cqw;border-radius:2cqw;transform:rotate(-8deg)}
+
+/* dashboard */
+.dash{background:linear-gradient(180deg,#f4f6fb,#e9edf7);color:var(--n)}
+.top{display:flex;align-items:center;gap:2.5cqw;padding:5cqw 6cqw 3cqw;font-weight:800;font-size:5.4cqw}
+.logo{width:9cqw;height:9cqw;border-radius:2.4cqw;background:var(--o);display:grid;place-items:center}
+.logo svg{width:5.6cqw;height:5.6cqw}
+.top .s{color:var(--o)}
+.h{padding:0 6cqw;font-weight:800;font-size:7.4cqw;line-height:1.1;margin:2cqw 0 4cqw}
+.card{margin:0 6cqw;background:#fff;border-radius:4cqw;padding:5cqw;box-shadow:0 1.5cqw 5cqw #13204a1f}
+.f{margin-bottom:3.6cqw}
+.f label{display:block;font-size:3.4cqw;font-weight:600;color:#5a6488;margin-bottom:1cqw}
+.f .in{height:11cqw;border:.5cqw solid #d5dbea;border-radius:2.4cqw;display:flex;align-items:center;padding:0 3cqw;font-size:4.6cqw;font-weight:700;transition:border-color .3s}
+.f .in.on{border-color:var(--o)}
+.f .in span:empty::before{content:"\200b"}
+.cta{height:12.5cqw;border-radius:3cqw;background:var(--o);color:#fff;font-weight:800;font-size:5cqw;display:grid;place-items:center;position:relative;overflow:hidden;transition:transform .15s}
+.cta.on{transform:scale(.94);background:#e95a05}
+.ring{position:absolute;left:50%;top:50%;width:10cqw;height:10cqw;margin:-5cqw;border-radius:50%;background:#fff8;transform:scale(0);opacity:0}
+.ring.on{animation:rip .7s ease-out forwards}
+@keyframes rip{from{transform:scale(0);opacity:1}to{transform:scale(9);opacity:0}}
+.load{position:absolute;inset:0;background:#f4f6fbee;display:grid;place-content:center;justify-items:center;gap:3cqw;font-weight:700;font-size:4.6cqw;opacity:0;transition:opacity .3s}
+.load.on{opacity:1}
+.spin{width:14cqw;height:14cqw;border-radius:50%;border:1.6cqw solid #ffd9c2;border-top-color:var(--o);animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.cursor{position:absolute;width:9cqw;height:9cqw;opacity:0;transition:opacity .2s;filter:drop-shadow(0 .6cqw 1cqw #0006)}
+.cursor.on{opacity:1;animation:tap 1.1s ease-in-out}
+@keyframes tap{0%{transform:translate(8cqw,10cqw)}55%{transform:none}70%{transform:scale(.8)}100%{transform:none}}
+
+/* results */
+.chip{margin:0 6cqw 3cqw;display:inline-flex;align-items:center;gap:1.6cqw;background:var(--n);color:#fff;border-radius:9cqw;padding:1.2cqw 3.6cqw;font-weight:700;font-size:3.8cqw}
+.chip b{color:var(--o2)}
+.route{padding:0 6cqw;font-size:3.8cqw;font-weight:600;color:#5a6488;margin-bottom:2.4cqw}
+.list{padding:0 6cqw;display:grid;gap:2.4cqw}
+.row{background:#fff;border-radius:3.4cqw;padding:3cqw 3.6cqw;display:grid;grid-template-columns:10cqw minmax(0,1fr) auto;gap:3cqw;align-items:center;box-shadow:0 1cqw 3cqw #13204a14;border:.5cqw solid transparent;position:relative;transition:border-color .3s,box-shadow .3s,opacity .45s,transform .5s cubic-bezier(.2,.9,.25,1)}
+.row.best{border-color:var(--o)}
+.row.pick{box-shadow:0 0 0 1.2cqw #ff6a1333,0 1cqw 3cqw #13204a14}
+.av{width:10cqw;height:10cqw;border-radius:2.6cqw;display:grid;place-items:center;font-weight:800;font-size:4.4cqw;color:#fff}
+.nm{font-weight:700;font-size:4.2cqw;line-height:1.15}.nm small{display:block;font-weight:600;font-size:3.3cqw;color:#5a6488}
+.pr{font-weight:800;font-size:5.4cqw;white-space:nowrap}
+.tag{position:absolute;top:-2.6cqw;right:3cqw;background:var(--o);color:#fff;font-size:3cqw;font-weight:800;border-radius:2cqw;padding:.2cqw 2cqw}
+.more{margin:3cqw 6cqw 0;text-align:center;font-weight:800;font-size:5cqw;color:var(--n)}
+.more b{color:var(--o);font-size:7cqw}
+.book{position:absolute;left:6cqw;right:6cqw;bottom:6cqw}.cta.book.on{transform:none;background:var(--o)}
+
+/* features */
+.feat{background:radial-gradient(120cqw 90cqw at 50% 0%,#24387a,var(--n))}
+.feat .h{color:#fff;margin-top:12cqw;text-align:center}
+.feat .h em{font-style:normal;color:var(--o2)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:4cqw;padding:2cqw 6cqw}
+.fc{background:#ffffff12;border:.4cqw solid #ffffff26;border-radius:5cqw;padding:5cqw 4cqw;text-align:center}
+.ic{width:17cqw;height:17cqw;margin:0 auto 3cqw;border-radius:50%;background:var(--o);display:grid;place-items:center;box-shadow:0 0 0 2.4cqw #ff6a1333}
+.fc.on .ic{animation:pulse 1.6s .4s ease-out}
+@keyframes pulse{50%{box-shadow:0 0 0 5cqw #ff6a1300}}
+.ic svg{width:9cqw;height:9cqw}
+.fc b{display:block;font-size:5.2cqw;line-height:1.1}.fc span{display:block;line-height:1.25;margin-top:1cqw;font-size:3.6cqw;color:#c8d0ea}
+.orbit{position:absolute;left:50%;bottom:10cqw;width:60cqw;margin-left:-30cqw;text-align:center;font-weight:700;font-size:4.2cqw;color:#c8d0ea}
+
+/* cta */
+.end .shade{background:linear-gradient(180deg,#13204a00 30%,#13204ad9 58%,#13204a 100%)}
+.end .big{bottom:30cqw}
+.end .big .l2{font-size:11cqw}
+.btnx{position:absolute;left:8cqw;right:8cqw;bottom:13cqw;height:14cqw;border-radius:4cqw;background:var(--o);display:grid;place-items:center;font-weight:800;font-size:5.6cqw}
+.btnx.on{animation:glow 1.4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 2.4cqw #ff6a1355;transform:scale(1.03)}}
+.arrow{position:absolute;left:50%;bottom:2.5cqw;margin-left:-4.5cqw;width:9cqw;height:9cqw}
+.arrow.on{animation:bob .9s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(2cqw)}}
+.bar{position:absolute;left:0;right:0;top:0;height:1.2cqw;background:#ffffff22;z-index:5}.bar i{display:block;height:100%;width:0;background:var(--o)}
+.stage.rec .bar{display:none}
+@media(prefers-reduced-motion:reduce){.scene.on .photo,.btnx.on,.arrow.on,.fc.on .ic{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <div class="stage" id="stage">
+      <div class="bar"><i id="sbar"></i></div>
+
+      <!-- 1 hook -->
+      <section class="scene" data-at="0" data-off="4600">
+        <img class="photo" src="man.jpg" alt="">
+        <div class="shade"></div>
+        <div class="bill pop" data-at="700">
+          <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#e4002b"/><path d="M20 30V11m-8 8 8-8 8 8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <b>Shipping bill</b><i></i><i style="width:70%"></i><i style="width:85%"></i>
+          <div class="stamp pop" data-at="1700">Way too high!</div>
+        </div>
+        <div class="big"><span class="l1 pop" data-at="1100">On every parcel,</span><span class="l2 pop" data-at="1700">overpaying on shipping?</span></div>
+      </section>
+
+      <!-- 2 dashboard form -->
+      <section class="scene dash" data-at="4600" data-off="11400">
+        <div class="top"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></span>vishwa<span class="s">ship</span></div>
+        <div class="h pop" data-at="4900">Check rates<br>in seconds</div>
+        <div class="card pop" data-at="5200">
+          <div class="f"><label>Pickup pincode</label><div class="in" data-at="5700" data-off="7100"><span data-type="302001" data-at="5800"></span></div></div>
+          <div class="f"><label>Destination pincode</label><div class="in" data-at="7100" data-off="8400"><span data-type="400001" data-at="7200"></span></div></div>
+          <div class="f"><label>Weight</label><div class="in" data-at="8400" data-off="9200"><span data-type="0.5 kg" data-at="8500"></span></div></div>
+          <div class="cta" data-at="9600" data-off="9850">Check Rates<span class="ring" data-at="9600"></span></div>
+        </div>
+        <svg class="cursor" data-at="8900" data-off="10100" style="left:52%;bottom:15%" viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3-1.4-3-6.8H19z" fill="#fff" stroke="#13204a" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <div class="load" data-at="9900"><div class="spin"></div>Fetching rates from 100+ couriers…</div>
+      </section>
+
+      <!-- 3 results -->
+      <section class="scene dash" data-at="11400" data-off="19600">
+        <div class="top"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></span>vishwa<span class="s">ship</span></div>
+        <div class="chip pop" data-at="11600">⚡ <span>All rates in <b>1.2 sec</b></span></div>
+        <div class="route pop" data-at="11800">302001 → 400001 · 0.5 kg</div>
+        <div class="list" id="list"></div>
+        <div class="more pop" data-at="15200"><b data-count="100" data-at="15200">0</b><b>+</b> courier options, one dashboard</div>
+        <div class="cta book pop" data-at="17400">Pick the cheapest &amp; book</div>
+        <svg class="cursor" data-at="16400" data-off="17700" style="left:70%;top:41%" viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3-1.4-3-6.8H19z" fill="#fff" stroke="#13204a" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      </section>
+
+      <!-- 4 features -->
+      <section class="scene feat" data-at="19600" data-off="27600">
+        <div class="h pop" data-at="19800">And there's more,<br><em>only on Vishwaship</em></div>
+        <div class="grid" id="grid"></div>
+        <div class="orbit pop" data-at="25200">Built for manufacturers</div>
+      </section>
+
+      <!-- 5 cta -->
+      <section class="scene end" data-at="27600" data-off="99999">
+        <img class="photo" src="man.jpg" alt="">
+        <div class="shade"></div>
+        <div class="big"><span class="l1 pop" data-at="28000">Check your</span><span class="l2 pop" data-at="28500">rates today</span></div>
+        <div class="btnx pop" data-at="29300">vishwaship.com</div>
+        <svg class="arrow pop" data-at="30000" viewBox="0 0 24 24" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>
+      </section>
+    </div>
+    <div class="ctrl">
+      <button id="play">▶ Play</button>
+      <div class="track" id="track"><i id="tbar"></i></div>
+      <span class="time" id="time">0.0 / 35.0 s</span>
+    </div>
+    <div class="ctrl"><button class="ghost" id="rec">⛶ Full screen for recording</button></div>
+  </div>
+
+  <div class="side">
+    <h1>विश्वाशिप डैशबोर्ड – 35 सेकंड का मोशन वीडियो</h1>
+    <p>9:16 वर्टिकल रील, Reels, Shorts और ऐड के लिए। ऊपर ▶ दबाकर देखें।</p>
+    <ol>
+      <li><b>0–4.6s</b> हुक: आपकी फ़ोटो, बढ़ता शिपिंग बिल, "On every parcel, overpaying on shipping?"</li>
+      <li><b>4.6–11.4s</b> डैशबोर्ड: पिकअप और डेस्टिनेशन पिनकोड टाइप होते हैं, बटन दबता है, रेट्स लोड होते हैं।</li>
+      <li><b>11.4–19.6s</b> नतीजे: कूरियर कार्ड्स स्लाइड होकर आते हैं, सबसे सस्ता हाइलाइट, 0 से 100+ काउंटर।</li>
+      <li><b>19.6–27.6s</b> फ़ीचर्स: Lowest rates, COD twice a week, 24×7 live support, Your WhatsApp group (वीडियो में सारा टेक्स्ट इंग्लिश में)।</li>
+      <li><b>27.6–35s</b> कॉल टू एक्शन: आपकी फ़ोटो, vishwaship.com बटन और नीचे की तरफ़ उछलता तीर।</li>
+    </ol>
+    <p class="note">कूरियर के नाम, पिनकोड और रेट्स सिर्फ़ सैंपल हैं। असली पार्टनर्स और रेट्स डालने हों तो बताइए।</p>
+  </div>
+</div>
+<script>
+{
+const C=[["EA","Express Air","2 days","₹38","#ff6a13",1],["SS","Surface Saver","4 days","₹42","#13204a"],["MR","Metro Rapid","2 days","₹47","#2c7be5"],["SL","Swift Lite","3 days","₹51","#7a3fd1"],["PX","Prime Xpress","1 day","₹64","#0f9d8a"]];
+document.getElementById('list').innerHTML=C.map((c,i)=>`<div class="row slide${c[5]?' best':''}" data-at="${12200+i*450}"${c[5]?' id="best"':''}>${c[5]?'<span class="tag">Cheapest</span>':''}<span class="av" style="background:${c[4]}">${c[0]}</span><span class="nm">${c[1]}<small>Delivery ${c[2]}</small></span><span class="pr">${c[3]}</span></div>`).join('');
+const ic={rate:'<path d="M5 19 19 5M7 7h.01M17 17h.01" stroke-width="3"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',cod:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/>',sup:'<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19c0 2-2 2.5-5 2.5"/>',wa:'<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5"/>'};
+const F=[["rate","Lowest rates","Save on every parcel"],["cod","COD twice a week","Faster cash in hand"],["sup","24×7 live support","Instant answers, always"],["wa","Your WhatsApp group","Team right with you"]];
+document.getElementById('grid').innerHTML=F.map((f,i)=>`<div class="fc pop" data-at="${20500+i*1000}"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic[f[0]]}</svg></div><b>${f[1]}</b><span>${f[2]}</span></div>`).join('');
+const T=35000,stage=document.getElementById('stage'),best=document.getElementById('best');
+const timed=[...document.querySelectorAll('[data-at]')],types=[...document.querySelectorAll('[data-type]')],counts=[...document.querySelectorAll('[data-count]')];
+const play=document.getElementById('play'),sbar=document.getElementById('sbar'),tbar=document.getElementById('tbar'),time=document.getElementById('time');
+let t=0,t0=0,on=false;
+function render(t){
+  for(const e of timed){const a=+e.dataset.at,o=e.dataset.off?+e.dataset.off:1e9;e.classList.toggle('on',t>=a&&t<o)}
+  for(const e of types){const s=e.dataset.type,n=Math.max(0,Math.min(s.length,Math.floor((t-e.dataset.at)/120)));e.textContent=s.slice(0,n)}
+  for(const e of counts){const p=Math.max(0,Math.min(1,(t-e.dataset.at)/1300));e.textContent=Math.round((1-(1-p)**3)*e.dataset.count)}
+  best.classList.toggle('pick',t>=16900&&t<19600);
+  const w=(t/T*100)+'%';sbar.style.width=w;tbar.style.width=w;time.textContent=(t/1000).toFixed(1)+' / 35.0 s';
+}
+function tick(now){if(!on)return;t=now-t0;if(t>=T){t=T;on=false;play.textContent='↺ Replay'}render(t);if(on)requestAnimationFrame(tick)}
+function start(){if(t>=T)t=0;t0=performance.now()-t;on=true;play.textContent='❚❚ Pause';requestAnimationFrame(tick)}
+play.onclick=()=>{if(on){on=false;play.textContent='▶ Play'}else start()};
+document.getElementById('track').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();t=(e.clientX-r.left)/r.width*T;render(t);if(on)t0=performance.now()-t};
+document.getElementById('rec').onclick=async()=>{try{stage.classList.add('rec');await stage.requestFullscreen();t=0;start()}catch(err){stage.classList.remove('rec')}};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)stage.classList.remove('rec')});
+render(0);setTimeout(start,700);
+}
+</script>
+</body>
+</html>

@@ -57,6 +57,7 @@ export const EXPECTED_SERVICES = [
   { key: "velocity_b2c", adapter: "velocity", mode: "B2C", name: "Partner network B2C (3)" },
   { key: "shypfy_b2c", adapter: "shypfy", mode: "B2C", name: "Partner network B2C (4)" },
   { key: "shypfy_b2b", adapter: "shypfy", mode: "B2B", name: "Partner network B2B (2)" },
+  { key: "indiapost", adapter: "indiapost", mode: "B2C", name: "India Post" },
 ] as const;
 
 export type PublicServiceState = {
@@ -71,11 +72,12 @@ const adapterOf = (a: { adapter: string; configPublic: unknown }) => {
   return typeof proto === "string" && proto ? proto : a.adapter;
 };
 /** Adapters that serve one shipment type only (their key already names it). */
-const FIXED_MODE: Record<string, "B2C" | "B2B"> = { delhivery_b2c: "B2C", delhivery_b2b: "B2B" };
+const FIXED_MODE: Record<string, "B2C" | "B2B"> = { delhivery_b2c: "B2C", delhivery_b2b: "B2B", indiapost: "B2C" };
 export const serviceKey = (adapter: string, mode: "B2C" | "B2B") =>
   FIXED_MODE[adapter] ? adapter : adapter === "shiporax" ? `shipmozo_${mode.toLowerCase()}` : `${adapter}_${mode.toLowerCase()}`; // Shipora X is another partner-network route
 
 export function sourceName(adapter: string, mode: "B2C" | "B2B", config: Record<string, unknown> | null) {
+  if (adapter === "indiapost") return "India Post";
   if (FIXED_MODE[adapter]) return `Delhivery ${FIXED_MODE[adapter]}`;
   if (adapter === "demo") return `Sample network ${mode}`;
   const code = partnerCodeFor(adapter, config);

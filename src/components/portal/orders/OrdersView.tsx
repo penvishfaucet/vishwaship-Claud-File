@@ -50,6 +50,13 @@ const SHIP_STATUSES = ["not_booked", "booked", "pickup_pending", "picked_up", "i
 
 /** Booking badge in "Order Details" (shared with Admin: lib/order-view bookingStage). */
 const bookingBadge = (r: OrderRow) => bookingStage(r);
+/** The badge, plus why the booking failed (courier's reason) under "Booking Failed". */
+function BookingBadge({ r, b }: { r: OrderRow; b: { text: string; cls: string } }) {
+  return <>
+    <span className={`ov-badge ${b.cls}`} title={r.bookingError ?? undefined}>{b.text}</span>
+    {r.bookingError && <div className="muted" style={{ fontSize: 11, color: "#b42318", maxWidth: 220, marginTop: 2, lineHeight: 1.3 }}>{r.bookingError}</div>}
+  </>;
+}
 
 export function OrdersView(p: Props) {
   const router = useRouter();
@@ -728,7 +735,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
         <td className="ord">
           <Link className="ov-link" href={admin ? adminHref(r) : `/portal/orders/${r.id}/`}>{r.orderNumber}</Link>
           <div>Ref. ID: {r.externalOrderId ?? r.invoiceNumber ?? "--"}</div>
-          <span className={`ov-badge ${b.cls}`}>{b.text}</span>
+          <BookingBadge r={r} b={b} />
           <CodBadge r={r} open={open} />
           <WeightMark r={r} />
           <RtoRiskBadge r={r} />
@@ -773,7 +780,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
     <article className={`ov-mc${r.weight ? " has-wd" : ""}`} aria-label={`Order ${r.orderNumber}`} style={selected ? { borderColor: "var(--ov-orange)" } : undefined}>
       <div className="r">
         <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select order ${r.orderNumber}`} /><Link className="ov-link" href={`/portal/orders/${r.id}/`}>{r.orderNumber}</Link></label>
-        <span className={`ov-badge ${b.cls}`}>{b.text}</span>
+        <BookingBadge r={r} b={b} />
       </div>
       <WeightMark r={r} />
       <RtoRiskBadge r={r} />
@@ -845,7 +852,7 @@ function SimpleCard({ r, selected, onToggle, onCancel, onClone, busy }: { r: Ord
       <div className="ov-sc-top">
         <label className="ov-sc-id"><input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select order ${r.orderNumber}`} />
           <Link href={r.orderStatus === "draft" ? `/portal/orders/new/?draft=${r.id}` : `/portal/orders/${r.id}/`}>{r.orderNumber}</Link></label>
-        <span className={`ov-badge ${b.cls}`}>{b.text}</span>
+        <BookingBadge r={r} b={b} />
       </div>
       <WeightMark r={r} />
       <RtoRiskBadge r={r} />

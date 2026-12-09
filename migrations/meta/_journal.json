@@ -575,6 +575,20 @@
       "when": 1798490000000,
       "tag": "0081_shipmozo_scan_times",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0082_team_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798510000000,
+      "tag": "0083_team_hiring",
+      "breakpoints": true
     }
   ]
 }

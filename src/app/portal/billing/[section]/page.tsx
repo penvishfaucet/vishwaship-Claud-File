@@ -53,6 +53,9 @@ export default async function BillingSection({ params, searchParams }: { params:
   // Plans: after the Gold / Silver trial shipments every recharge must be at least that plan's minimum
   const planMin = showRecharge ? await (await import("@/server/plans")).accountMinRecharge(ctx.org.id) : null;
   const planMinPaise = planMin?.minPaise ?? 0;
+  // First 2 recharges: any amount online; after that ₹500 (or the plan minimum) — one rule for web and app
+  const lim = showRecharge && pay ? await (await import("@/server/payments/limits")).rechargeLimits(ctx.org.id, pay) : null;
+  const startPaise = lim?.freeLeft ? 0 : lim?.online.minPaise ?? 0;
   const meta = SECTIONS[key];
   const dated = ["passbook", "shipping-charges", "ledgers"].includes(key);
   const { from, to } = range(sp, key === "ledgers" ? 30 : 90);
@@ -80,15 +83,15 @@ export default async function BillingSection({ params, searchParams }: { params:
             <div className="v">{formatINR(ctx.walletAvailable)}</div>
             <div className="s">Posted {formatINR(ctx.walletPosted)}{ctx.walletReserved ? ` · on hold ${formatINR(ctx.walletReserved)}` : ""}</div>
           </div>
-          {planMinPaise > 0 && <p className="note small mb12" role="note">{planMin!.message}</p>}
+          {lim?.note && <p className="note small mb12" role="note">{lim.note}</p>}
           <RechargeV2
             balancePaise={ctx.walletAvailable}
             gateways={gws.map((g) => g.gateway)}
             demo={!gws.length && process.env.NODE_ENV !== "production"}
-            online={{ minPaise: Math.max(pay.onlineMinPaise, planMinPaise), maxPaise: pay.onlineMaxPaise }}
+            online={lim!.online}
             manual={pay.manual.enabled && pay.manual.upiId && pay.manual.qrKey ? { upiId: pay.manual.upiId, payeeName: pay.manual.payeeName, hasQr: !!pay.manual.qrKey, instructions: pay.manual.instructions, discountBps: pay.manual.discountBps, minPaise: Math.max(pay.manual.minPaise, planMinPaise), maxPaise: pay.manual.maxPaise, reviewMessage: pay.manual.reviewMessage } : null}
             autoFocus={!!sp.recharge || !!sp.amount}
-            initialAmount={/^\d{1,7}$/.test(sp.amount ?? "") && Number(sp.amount) * 100 >= planMinPaise ? sp.amount : planMinPaise > 0 ? String(planMinPaise / 100) : undefined}
+            initialAmount={/^\d{1,7}$/.test(sp.amount ?? "") && Number(sp.amount) * 100 >= startPaise ? sp.amount : planMinPaise > 0 && startPaise > 0 ? String(startPaise / 100) : undefined}
             next={sp.next && NEXT[sp.next] ? { href: NEXT[sp.next], label: sp.next === "plan" ? "Back to My Plan" : "Continue to pay the security deposit" } : undefined}
           />
           {await (async () => {

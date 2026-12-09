@@ -15,6 +15,8 @@ export type StoreCreds = {
   token?: string; key?: string; secret?: string;
   /** Amazon: LWA refresh token (Atzr|…). clientId/secret only for a seller's own private app; otherwise the platform app from env. */
   refreshToken?: string; clientId?: string; clientSecret?: string; sellerId?: string;
+  /** Shopify one-click (Vishwaship's own app): token is the hourly access token, refreshToken rotates. See shopify-app.ts. */
+  oauth?: boolean; scope?: string; tokenExpiresAt?: number; refreshExpiresAt?: number;
 };
 
 export function normalizeStoreUrl(platform: string, raw: string): string {
@@ -35,6 +37,83 @@ async function call(url: string, init: RequestInit & { allowedHosts?: string[] }
 
 const shopifyTokens = new Map<string, { token: string; until: number }>();
 
+// ---- Shopify GraphQL Admin API: used for one-click (Vishwaship app) connections. Shopify requires public apps to use
+// GraphQL only; merchants' own-app connections stay on the REST calls below, which they were set up and tested with.
+export const SHOPIFY_GQL_VERSION = process.env.SHOPIFY_GQL_VERSION ?? "2026-10";
+type GqlOrder = {
+  legacyResourceId: string; name: string; phone: string | null; cancelledAt: string | null;
+  displayFinancialStatus: string | null; displayFulfillmentStatus: string; paymentGatewayNames: string[];
+  currentTotalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
+  shippingAddress: { name: string | null; firstName: string | null; lastName: string | null; address1: string | null; address2: string | null; city: string | null; province: string | null; zip: string | null; phone: string | null; countryCodeV2: string | null } | null;
+  lineItems: { nodes: Array<{ title: string; quantity: number; sku: string | null; requiresShipping: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; weight: { value: number; unit: string } | null }> };
+};
+const GRAMS_PER: Record<string, number> = { GRAMS: 1, KILOGRAMS: 1000, OUNCES: 28.3495, POUNDS: 453.592 };
+/** GraphQL order → the REST order shape, so mapShopifyOrder (and its tests) serve both. */
+export function shopifyOrderFromGql(o: GqlOrder): ShopifyOrder {
+  const a = o.shippingAddress;
+  return {
+    id: o.legacyResourceId, name: o.name, currency: o.currentTotalPriceSet.shopMoney.currencyCode, total_price: o.currentTotalPriceSet.shopMoney.amount,
+    financial_status: (o.displayFinancialStatus ?? "").toLowerCase(), payment_gateway_names: o.paymentGatewayNames, cancelled_at: o.cancelledAt,
+    fulfillment_status: o.displayFulfillmentStatus === "FULFILLED" ? "fulfilled" : null, phone: o.phone,
+    shipping_address: a ? { name: a.name ?? undefined, first_name: a.firstName ?? undefined, last_name: a.lastName ?? undefined, address1: a.address1 ?? undefined, address2: a.address2 ?? undefined, city: a.city ?? undefined, province: a.province ?? undefined, zip: a.zip ?? undefined, phone: a.phone ?? undefined, country_code: a.countryCodeV2 ?? undefined } : null,
+    line_items: o.lineItems.nodes.map((l) => ({ title: l.title, quantity: l.quantity, price: l.originalUnitPriceSet.shopMoney.amount, sku: l.sku, requires_shipping: l.requiresShipping, grams: l.weight ? Math.round(l.weight.value * (GRAMS_PER[l.weight.unit] ?? 1)) : 0 })),
+  };
+}
+const GQL_ORDERS = `query OpenOrders($after: String) {
+  orders(first: 50, after: $after, sortKey: CREATED_AT, query: "status:open fulfillment_status:unfulfilled") {
+    nodes {
+      legacyResourceId name phone cancelledAt displayFinancialStatus displayFulfillmentStatus paymentGatewayNames
+      currentTotalPriceSet { shopMoney { amount currencyCode } }
+      shippingAddress { name firstName lastName address1 address2 city province zip phone countryCodeV2 }
+      lineItems(first: 50) { nodes { title quantity sku requiresShipping originalUnitPriceSet { shopMoney { amount } } weight { value unit } } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+async function shopifyGql<T>(base: string, c: StoreCreds, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const r = await call(`${base}/admin/api/${SHOPIFY_GQL_VERSION}/graphql.json`, { method: "POST", headers: { "x-shopify-access-token": c.token ?? "", accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
+  const j = (await r.json()) as { data?: T; errors?: Array<{ message?: string }> };
+  if (j.errors?.length || !j.data) throw new Error(`Shopify: ${(j.errors?.[0]?.message ?? "empty reply").slice(0, 200)}`);
+  return j.data;
+}
+const shopifyViaApp = {
+  async test(base: string, c: StoreCreds) {
+    const d = await shopifyGql<{ shop: { name: string; currencyCode: string } }>(base, c, "query { shop { name currencyCode } }");
+    return `Connected to “${d.shop.name}” (${d.shop.currencyCode})`;
+  },
+  async openOrders(base: string, c: StoreCreds) {
+    const out: ShopifyOrder[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 4; page++) { // up to 200 open orders per sync; the next sync continues (imports are deduped)
+      const d: { orders: { nodes: GqlOrder[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await shopifyGql(base, c, GQL_ORDERS, { after });
+      out.push(...d.orders.nodes.map(shopifyOrderFromGql));
+      if (!d.orders.pageInfo.hasNextPage) break;
+      after = d.orders.pageInfo.endCursor;
+    }
+    return out;
+  },
+  async pushTracking(base: string, c: StoreCreds, orderId: string, t: { number: string; company: string; url: string }) {
+    const d = await shopifyGql<{ order: { fulfillmentOrders: { nodes: Array<{ id: string; status: string }> } } | null }>(base, c,
+      "query FO($id: ID!) { order(id: $id) { fulfillmentOrders(first: 20) { nodes { id status } } } }", { id: `gid://shopify/Order/${orderId}` });
+    const fos = (d.order?.fulfillmentOrders.nodes ?? []).filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS");
+    if (!fos.length) return "No open fulfillment orders (already fulfilled?)";
+    const m = await shopifyGql<{ fulfillmentCreate: { userErrors: Array<{ message: string }> } }>(base, c,
+      "mutation Fulfil($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id } userErrors { field message } } }",
+      { fulfillment: { lineItemsByFulfillmentOrder: fos.map((f) => ({ fulfillmentOrderId: f.id })), trackingInfo: { number: t.number, company: t.company, url: t.url }, notifyCustomer: true } });
+    const err = m.fulfillmentCreate.userErrors[0];
+    if (err) throw new Error(`Shopify did not accept the tracking: ${err.message.slice(0, 200)}`);
+    return "Fulfilled with tracking";
+  },
+  /** Subscribe this store to a webhook topic (e.g. ORDERS_CREATE). "Already taken" means it is subscribed, which is fine. */
+  async subscribe(base: string, c: StoreCreds, topic: string, uri: string) {
+    const m = await shopifyGql<{ webhookSubscriptionCreate: { userErrors: Array<{ message: string }> } }>(base, c,
+      "mutation Hook($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id } userErrors { field message } } }",
+      { topic, sub: { uri } });
+    const err = m.webhookSubscriptionCreate.userErrors[0];
+    return !err || /taken|exist/i.test(err.message);
+  },
+};
+
 export const shopify = {
   headers: (c: StoreCreds) => ({ "x-shopify-access-token": c.token ?? "", accept: "application/json", "content-type": "application/json" }),
   /**
@@ -54,18 +133,22 @@ export const shopify = {
     shopifyTokens.set(k, { token: j.access_token, until: Date.now() + Math.min((j.expires_in ?? 86_400) * 1000, 86_400_000) - 300_000 });
     return shopify.headers({ token: j.access_token });
   },
+  viaApp: shopifyViaApp,
   async test(base: string, c: StoreCreds) {
+    if (c.oauth) return shopifyViaApp.test(base, c);
     const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/shop.json`, { headers: await shopify.auth(base, c) });
     const j = (await r.json()) as { shop: { name: string; currency: string } };
     return `Connected to “${j.shop.name}” (${j.shop.currency})`;
   },
   async openOrders(base: string, c: StoreCreds, sinceId?: string) {
+    if (c.oauth) return shopifyViaApp.openOrders(base, c);
     const q = new URLSearchParams({ status: "open", fulfillment_status: "unfulfilled", limit: "100", ...(sinceId ? { since_id: sinceId } : {}) });
     const r = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders.json?${q}`, { headers: await shopify.auth(base, c) });
     return ((await r.json()) as { orders: ShopifyOrder[] }).orders;
   },
   /** Create a fulfillment with tracking for all open fulfillment orders of the order. */
   async pushTracking(base: string, c: StoreCreds, orderId: string, t: { number: string; company: string; url: string }) {
+    if (c.oauth) return shopifyViaApp.pushTracking(base, c, orderId, t);
     const fo = await call(`${base}/admin/api/${SHOPIFY_API_VERSION}/orders/${encodeURIComponent(orderId)}/fulfillment_orders.json`, { headers: await shopify.auth(base, c) });
     const fos = ((await fo.json()) as { fulfillment_orders: Array<{ id: number; status: string }> }).fulfillment_orders.filter((f) => f.status === "open" || f.status === "in_progress");
     if (!fos.length) return "No open fulfillment orders (already fulfilled?)";

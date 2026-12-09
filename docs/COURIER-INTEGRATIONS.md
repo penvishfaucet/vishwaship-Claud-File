@@ -82,6 +82,16 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Label PDF (B2C `/api/v1/package/label`, B2B `/data/v2/b2b/shipment/label`), cancel `DELETE /api/v1/package/cancel` (B2B: same call tried; no B2B cancel in the doc), NDR v2 Re-Attempt (next day by default) / RTO, track `GET /api/v1/track/{id}` (open), webhook `track_updated` via `/api/webhooks/tracking/<account>?token=`.
 - Not connected yet: reverse pickups, manifest button (`shypfyManifest` helper exists), B2B appointments / invoice update / customer master, `shipment_recreated` (new tracking id) handling, COD remittance sync (no API in the docs).
 
+## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
+Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
+- **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.
+- **Credentials (Admin → Courier Integrations → India Post → Credentials, per environment):** API username + password (secret); bulk customer id (10 digits); contract id per product (Speed Post, Business Parcel, 24 hr doc, 48 hr doc, 24 hr parcel); barcode series first / last (e.g. `ET21433001` – `ET21434000`); optional fixed drop-off office id; webhook token.
+- **Auth:** `POST /v1/access/login` → bearer token (15 min), cached per account, parallel calls share one login, renewed once on a 401.
+- **Rates:** Speed Post (`/v1/speed-post/tariffs`) and Business Parcel (`/v1/business-parcel-tariff/calculate`); 24 / 48 hr products only when `config.ndd` is on (they need source / destination office ids from `pincode-search`). Pre-tax = `final_amount − total_tax`; GST 18% added once by Vishwaship. Prepaid, one article per order, ≤ 35 kg.
+- **Booking:** `POST /process-articles/{customerId}` with one article, DROPOFF at the pickup PIN's delivery post office (or the saved office id). Barcode = next number of the assigned series with the S10 check digit (`indiapost-barcodes.ts`, atomic counter `config_public.ipBarcodeNext.<mode>`). A timeout is `ambiguous` and names the barcode.
+- **Label:** Vishwaship's own label with the India Post barcode (the document's label API needs the full booking payload — not connected). **Tracking:** `POST /v1/tracking/bulk` every 30 minutes + webhook `/api/webhooks/tracking/<account>?token=…` (India Post needs the URL and a static IP). **Not available in the document:** cancel, booking lookup, NDR actions, pickup booking.
+- **Go-live steps (owner):** save sandbox credentials → Test authentication → Rate check → pilot booking with the test customer id / contracts / barcode series from the document → UAT sign-off with India Post → production credentials + address → switch to production, verify, Activate.
+
 ## Background jobs and migration
 - **Migration** `0009_courier_integrations` runs automatically at server start (embedded migrations). It adds shipment indexes, moves markup rows to the new keys, and puts any pre-existing Shipmozo account back into setup as the B2C service (it was never verified).
 - **Jobs** run inside the web server by default. If `WORKER_MODE=external` is set, run `npm run worker` as a separate always-on process. Jobs used here: `booking.reconcile` (uncertain / async bookings — asks the provider by order reference first, settles or releases the wallet hold once), `tracking.poll` (every 30 minutes, up to 500 open shipments per slot, all live providers including paused accounts).
@@ -98,6 +108,7 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 | Ekart B2C | Client ID, client secret / password, merchant code | Sandbox + production |
 | TCI Express B2B | API username, password, customer code | Sandbox + production |
 | Blue Dart B2C | Login ID, licence key, customer code, area code | Sandbox + production |
+| India Post | API username, password, bulk customer id, contract ids, barcode series, webhook token | UAT (test.cept.gov.in) + production (address issued after sign-off) |
 
 ## Status (verified 2026-11-18)
 | Provider / service | Sandbox | Live credentials | Pending — what you need to supply |

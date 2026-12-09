@@ -484,7 +484,16 @@ export async function delhiveryB2bRaw(ctx: ProviderContext, req: import("./types
 
 /** Is this delivery PIN an ODA (remote area) for Delhivery B2B? null = Delhivery did not say. Used by other B2B rate cards. */
 export async function delhiveryB2bOda(ctx: ProviderContext, pin: string, grams: number): Promise<Result<boolean | null>> {
+  const r = await delhiveryB2bPin(ctx, pin, grams);
+  return r.ok ? { ok: true, value: r.value.oda } : r;
+}
+
+/** Delhivery B2B's view of a delivery PIN: ODA flag, and whether it delivers there (false = not serviceable or NSZ, null = not stated). */
+export async function delhiveryB2bPin(ctx: ProviderContext, pin: string, grams: number): Promise<Result<{ oda: boolean | null; serviceable: boolean | null }>> {
   const r = await call(ctx, `/pincode-service/${pin}?weight=${Math.max(1, Math.round(grams))}`, { timeoutMs: 6_000 });
   if (!r.ok) return r;
-  return { ok: true, value: odaFlag(r.value.json) };
+  const j = r.value.json as Record<string, unknown> | null;
+  const explicit = (j?.serviceable ?? (j?.data as Record<string, unknown> | undefined)?.serviceable) as boolean | undefined;
+  const serviceable = explicit === false || nszFlag(j) ? false : explicit === true ? true : null;
+  return { ok: true, value: { oda: odaFlag(j), serviceable } };
 }

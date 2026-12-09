@@ -49,7 +49,13 @@ export async function isNszPin(adapter: string, pin: string, now = new Date()) {
  * Stored in pricing_settings under `unserviceable:<adapter>` as { "<carrierCode>|<o|d>|<pin>": ISO time }.
  */
 export type PinSide = "o" | "d";
-const SERVICEABILITY_RE = /serviceab|not\s+(?:deliver|servic)|pick\s*up\s+(?:is\s+)?not\s+available/i;
+// Courier wordings seen or documented for "this PIN is not served": not serviceable, does not deliver / serve, pickup not
+// available, out of (service | delivery) area, no courier (partner) available for the PIN, delivery not available at a PIN.
+const SERVICEABILITY_RE = new RegExp([
+  String.raw`serviceab`, String.raw`not\s+(?:deliver|servic|serv(?:e|ed)\b)`, String.raw`pick\s*up\s+(?:is\s+)?not\s+available`,
+  String.raw`out\s+of\s+(?:service|delivery|coverage)\s+area`, String.raw`no\s+courier(?:\s+partner)?s?\s+(?:is\s+|are\s+)?available`,
+  String.raw`delivery\s+(?:is\s+)?not\s+available`, String.raw`pin\s*code\s+(?:is\s+)?not\s+(?:covered|supported|available)`,
+].join("|"), "i");
 const ukey = (adapter: string) => `unserviceable:${adapter}`;
 const ucell = (carrierCode: string, side: PinSide, pin: string) => `${carrierCode}|${side}|${pin}`;
 
@@ -64,7 +70,7 @@ export function rejectedPin(message: string, pickupPin: string, deliveryPin: str
 
 /** Customer-facing message for a serviceability rejection (no raw courier text). */
 export const serviceabilityMessage = (carrier: string, side: PinSide, pin: string) =>
-  `${carrier} cannot ${side === "o" ? "pick up from" : "deliver to"} PIN ${pin} right now. Nothing was charged — it is removed from the rates for this PIN. Please choose another courier.`;
+  `${carrier} cannot ${side === "o" ? "pick up from" : "deliver to"} PIN ${pin} right now. Nothing was charged — it is now marked with a warning in the rates for this PIN. Please choose another courier.`;
 
 async function loadU(adapter: string): Promise<Record<string, string>> {
   const db = await getDb();

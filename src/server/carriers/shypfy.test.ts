@@ -28,7 +28,8 @@ const PINS: Record<string, { state: string; city: string; partial?: boolean }> =
 };
 vi.mock("@/server/pincode", () => ({ lookupPincode: async (pin: string) => (PINS[pin] ? { status: "found", source: "india_post", ...PINS[pin] } : { status: "not_found" }) }));
 const ODA: Record<string, boolean | null> = { "411001": false, "110001": false, "400601": false, "422001": true };
-vi.mock("@/server/providers/oda-check", () => ({ odaStatus: async (pin: string) => (pin in ODA ? ODA[pin] : null) }));
+const DLV_SERVES: Record<string, boolean | null> = { "781001": false }; // Delhivery B2B says it does not deliver there (e.g. NSZ)
+vi.mock("@/server/providers/oda-check", () => ({ odaStatus: async (pin: string) => (pin in ODA ? ODA[pin] : null), delhiveryB2bServes: async (pin: string) => DLV_SERVES[pin] ?? null }));
 
 const S = await import("@/server/providers/shypfy");
 const CARD = await import("@/server/providers/shypfy-b2b-card");
@@ -228,6 +229,14 @@ describe("Shypfy B2B rates (courier-wise contract card)", () => {
     expect(guwahati.ok && guwahati.value[0].components.find((c) => c.code === "oda")?.label).toMatch(/unavailable/);
     const delhi = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "110001" });
     expect(delhi.ok && delhi.value[0].components.find((c) => c.label === "Green tax")?.amount).toBe(7500);
+  });
+  it("Delhivery stays, with a warning, where its own pincode check says it does not deliver (owner 2026-12-08)", async () => {
+    const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierSelection: true });
+    const r = await sf.quote(ctx, { ...B2B_Q, destinationPincode: "781001" });
+    expect(r.ok && r.value.map((q) => [q.carrierCode, !!q.warning])).toEqual([["delhivery", true], ["xpressbees", false], ["movin", false]]);
+    expect(r.ok && r.value[0].warning).toMatch(/does not deliver to 781001/);
+    const pune = await sf.quote(ctx, B2B_Q); // unknown or serviceable: no warning
+    expect(pune.ok && pune.value.every((q) => !q.warning)).toBe(true);
   });
   it("no rate for islands, unknown PINs, non-prepaid, Xpressbees boxes over 100 kg", async () => {
     const { ctx } = fakeCtx(() => ({ json: {} }), { service: "B2B", courierSelection: true });

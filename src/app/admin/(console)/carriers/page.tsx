@@ -12,7 +12,7 @@ import { PartnerHistoryImport } from "@/components/admin/PartnerHistoryImport";
 import { historyStatus } from "@/server/risk/partner-history";
 
 const EP = "/api/admin/carriers/accounts";
-const LOGO: Record<string, string> = { shipmozo: "", delhivery_b2c: "delhivery", delhivery_b2b: "delhivery", ekart: "ekart", tci: "tci-express", bluedart: "blue-dart", shiporax: "", shiprocket: "", velocity: "", shypfy: "" };
+const LOGO: Record<string, string> = { shipmozo: "", delhivery_b2c: "delhivery", delhivery_b2b: "delhivery", ekart: "ekart", tci: "tci-express", bluedart: "blue-dart", shiporax: "", shiprocket: "", velocity: "", shypfy: "", indiapost: "india-post" };
 
 export default async function CourierIntegrations() {
   const st = await requireStaff("integrations.read");

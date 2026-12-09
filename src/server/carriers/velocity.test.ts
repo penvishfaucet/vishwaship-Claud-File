@@ -76,11 +76,16 @@ describe("Velocity rates", () => {
       components: [{ code: "freight", amount: 8500 }, { code: "cod_fee", amount: 2500 }, { code: "other", label: "Platform fee", amount: 500 }],
     });
   });
-  it("honours the carrier allow-list and GST basis; stays out of B2B, FOD, reverse and multi-box", async () => {
+  it("honours the carrier allow-list and GST basis; stays out of multi-box B2B, FOD, reverse and multi-box", async () => {
     const { ctx } = fakeCtx(() => ({ json: RATES }), { courierIds: ["CARXB1"], gstTreatment: "inclusive" });
     const r = await vl.quote(ctx, { ...QREQ, paymentType: "prepaid", codAmount: 0 } as never);
     expect(r.ok && r.value.map((q) => [q.providerQuoteRef, q.taxInclusive])).toEqual([["velocity:CARXB1", true]]);
-    for (const req of [{ ...QREQ, mode: "B2B" }, { ...QREQ, paymentType: "fod" }, { ...QREQ, direction: "reverse" }, { ...QREQ, packages: [{ ...QREQ.packages[0], count: 2 }] }]) {
+    // a one-box B2B order is priced too (owner 2026-12-08), as a B2B rate
+    const b2b = await vl.quote(ctx, { ...QREQ, mode: "B2B", paymentType: "prepaid", codAmount: 0 } as never);
+    expect(b2b.ok && b2b.value.map((q) => [q.providerQuoteRef, q.mode])).toEqual([["velocity:CARXB1", "B2B"]]);
+    const capped = fakeCtx(() => ({ json: RATES }), { courierIds: ["CARXB1"], gstTreatment: "inclusive", maxWeightGrams: 1 }).ctx;
+    expect(await vl.quote(capped, { ...QREQ, mode: "B2B", paymentType: "prepaid", codAmount: 0 } as never)).toEqual({ ok: true, value: [] });
+    for (const req of [{ ...QREQ, mode: "B2B", packages: [{ ...QREQ.packages[0], count: 2 }] }, { ...QREQ, paymentType: "fod" }, { ...QREQ, direction: "reverse" }, { ...QREQ, packages: [{ ...QREQ.packages[0], count: 2 }] }]) {
       const x = await vl.quote(ctx, req as never);
       expect(x.ok && x.value).toEqual([]);
     }

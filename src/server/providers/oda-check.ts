@@ -3,26 +3,38 @@ import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /**
- * ODA (remote area) status of a delivery PIN for B2B rate cards that charge ODA but have no ODA API of their own
- * (Shypfy B2B). Source: the Delhivery B2B account's pincode-serviceability reply, cached 24 h per PIN.
- * null = unknown (no Delhivery B2B account with keys, or it did not answer) — callers then charge ODA, never skip it.
+ * Delivery-PIN facts for B2B rate cards that have no pincode API of their own (Shypfy B2B), read from the Delhivery B2B
+ * account's pincode-serviceability reply and cached 24 h per PIN:
+ * - oda: is the PIN a remote area (ODA)? null = unknown — callers then charge ODA, never skip it.
+ * - delhivery: does Delhivery B2B deliver there (false when it says not serviceable or NSZ)? null = unknown.
  */
-const cache = new Map<string, { at: number; oda: boolean | null }>();
+type PinFacts = { oda: boolean | null; delhivery: boolean | null };
+const cache = new Map<string, { at: number; facts: PinFacts }>();
 const TTL = 24 * 3600_000;
+const UNKNOWN: PinFacts = { oda: null, delhivery: null };
 
-export async function odaStatus(pin: string, grams: number): Promise<boolean | null> {
+async function pinFacts(pin: string, grams: number): Promise<PinFacts> {
   const hit = cache.get(pin);
-  if (hit && Date.now() - hit.at < TTL) return hit.oda;
+  if (hit && Date.now() - hit.at < TTL) return hit.facts;
   try {
     const db = await getDb();
     const [acct] = await db.select().from(schema.providerAccounts)
       .where(and(eq(schema.providerAccounts.adapter, "delhivery_b2b"), ne(schema.providerAccounts.status, "archived"), isNotNull(schema.providerAccounts.secretsEnc))).limit(1);
-    if (!acct) return null;
+    if (!acct) return UNKNOWN;
     const { providerContext } = await import("./registry");
-    const { delhiveryB2bOda } = await import("./delhivery-b2b");
-    const r = await delhiveryB2bOda(await providerContext(acct), pin, grams);
-    if (!r.ok) return null;
-    if (r.value !== null) { cache.set(pin, { at: Date.now(), oda: r.value }); if (cache.size > 20_000) cache.clear(); }
-    return r.value;
-  } catch { return null; }
+    const { delhiveryB2bPin } = await import("./delhivery-b2b");
+    const r = await delhiveryB2bPin(await providerContext(acct), pin, grams);
+    if (!r.ok) return UNKNOWN;
+    if (r.value.oda !== null || r.value.serviceable !== null) { cache.set(pin, { at: Date.now(), facts: { oda: r.value.oda, delhivery: r.value.serviceable } }); if (cache.size > 20_000) cache.clear(); }
+    return { oda: r.value.oda, delhivery: r.value.serviceable };
+  } catch { return UNKNOWN; }
+}
+
+export async function odaStatus(pin: string, grams: number): Promise<boolean | null> {
+  return (await pinFacts(pin, grams)).oda;
+}
+
+/** Does Delhivery B2B deliver to this PIN? false only when Delhivery says so (not serviceable / NSZ); null = unknown. */
+export async function delhiveryB2bServes(pin: string, grams: number): Promise<boolean | null> {
+  return (await pinFacts(pin, grams)).delhivery;
 }

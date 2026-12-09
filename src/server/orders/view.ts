@@ -197,6 +197,10 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
   const toggles = orgIds.length ? await db.select({ orgId: schema.notificationSettings.orgId, enabled: schema.notificationSettings.enabled }).from(schema.notificationSettings)
     .where(and(inArray(schema.notificationSettings.orgId, orgIds), eq(schema.notificationSettings.channel, "whatsapp"), eq(schema.notificationSettings.event, "cod_confirmation"))) : [];
 
+  // why a booking failed (shown under "Booking Failed")
+  const { bookingFailureReasons } = await import("@/server/booking/failure");
+  const failReasons = await bookingFailureReasons(base.filter(({ o }) => o.status === "booking_failed").map(({ o }) => o.id)).catch(() => new Map<string, string>());
+
   // RTO risk (High / Medium / Low + reason) for forward orders that are still open
   const DONE = ["delivered", "rto_initiated", "rto_in_transit", "rto_delivered", "cancelled", "lost"];
   const { orderRtoRisks } = await import("@/server/risk/order-risk");
@@ -232,7 +236,8 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     return {
       id: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt.toISOString(), source: o.source, mode: o.mode, direction: o.direction,
       customer: org,
-      orderStatus: o.status, archived: !!o.archivedAt, externalOrderId: o.externalOrderId, invoiceNumber: o.invoiceNumber,
+      orderStatus: o.status, archived: !!o.archivedAt, externalOrderId: o.externalOrderId ?? ((o.meta ?? {}) as { referenceId?: string }).referenceId ?? null, invoiceNumber: o.invoiceNumber,
+      bookingError: o.status === "booking_failed" ? failReasons.get(o.id) ?? null : null,
       products: ((o.products as Array<{ name: string; sku?: string; qty: number; unitPrice?: number }>) ?? []).map((x) => ({ name: x.name, sku: x.sku ?? "", qty: x.qty })),
       boxes, isMps: o.mode === "B2C" && boxes > 1,
       packages: p.map((x) => ({ count: x.count, l: x.lengthMm / 10, b: x.breadthMm / 10, h: x.heightMm / 10, kg: x.actualWeightGrams / 1000 })),

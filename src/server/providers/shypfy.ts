@@ -3,7 +3,7 @@ import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
 import { COURIERS, type Zone, priceB2bDocket, zoneCandidates } from "./shypfy-b2b-card";
 import { lookupPincode } from "@/server/pincode";
-import { odaStatus } from "./oda-check";
+import { delhiveryB2bServes, odaStatus } from "./oda-check";
 import {
   type BookRequest, type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result,
   type ShippingAdapter, type TrackingEvent, chargeableWeight, unsupported,
@@ -263,22 +263,25 @@ async function pinZones(pin: string): Promise<{ zones: Zone[]; delhi: boolean } 
  */
 export async function quoteB2bCard(ctx: ProviderContext, req: QuoteRequest): Promise<Result<ProviderQuote[]>> {
   const grams = req.packages.reduce((t, p) => t + p.actualWeightGrams * p.count, 0);
-  const [o, d, oda] = await Promise.all([pinZones(req.originPincode), pinZones(req.destinationPincode), odaStatus(req.destinationPincode, grams).catch(() => null)]);
+  const [o, d, oda, delhiveryServes] = await Promise.all([pinZones(req.originPincode), pinZones(req.destinationPincode), odaStatus(req.destinationPincode, grams).catch(() => null), delhiveryB2bServes(req.destinationPincode, grams).catch(() => null)]);
   if ("error" in o) return fail(o.retry ? "upstream" : "validation", `Pickup PIN: ${o.error}`, o.retry);
   if ("error" in d) return fail(d.retry ? "upstream" : "validation", `Delivery PIN: ${d.error}`, d.retry);
   if (!o.zones.length || !d.zones.length) return fail("not_serviceable", `Courier partner B2B does not serve ${!o.zones.length ? req.originPincode : req.destinationPincode}`);
   const lane = { from: o.zones, to: d.zones, destDelhi: d.delhi, oda };
   // Allow-list only with courier selection on; in auto mode Shypfy may allot any card courier → price them all.
   const pick = ctx.config.courierSelection === true;
+  // The card is zone-to-zone, so it prices PINs a courier may not serve (e.g. North-East / NSZ PINs). Where Delhivery's
+  // own pincode check says it does not deliver, its rate is still shown, with a warning (owner 2026-12-08).
+  const dlvWarning = delhiveryServes === false ? `Delhivery's pincode check says it does not deliver to ${req.destinationPincode} (not serviceable or non-serviceable zone). Booking may fail — nothing is charged if it does.` : undefined;
   const priced = COURIERS.filter((c) => !pick || allowsCourier(ctx, c)).map((c) => priceB2bDocket(c, lane, req.packages, req.declaredValue ?? 0)).filter((p): p is NonNullable<typeof p> => !!p);
   if (!priced.length) return fail("not_serviceable", "No courier partner B2B courier takes this shipment (box or docket weight limit)");
   const toQuote = (p: (typeof priced)[number], carrierCode: string, carrierName: string, serviceName: string, ref: string): ProviderQuote => ({
     provider: "shypfy", carrierCode, carrierName, serviceName, mode: "B2B", components: p.components, taxInclusive: false, taxRateBps: 1800,
     chargeableWeightGrams: p.chargeableGrams, providerQuoteRef: ref,
   });
-  if (ctx.config.courierSelection === true) return { ok: true, value: priced.map((p) => toQuote(p, p.courier.carrierCode, p.courier.name, `${p.courier.name} B2B Surface`, `shypfy_b2b:${p.courier.key}`)) };
+  if (ctx.config.courierSelection === true) return { ok: true, value: priced.map((p) => ({ ...toQuote(p, p.courier.carrierCode, p.courier.name, `${p.courier.name} B2B Surface`, `shypfy_b2b:${p.courier.key}`), ...(p.courier.key === "delhivery" && dlvWarning ? { warning: dlvWarning } : {}) })) };
   const dearest = priced.reduce((a, b) => (b.prePaise > a.prePaise ? b : a));
-  return { ok: true, value: [priced.length === 1 ? toQuote(dearest, dearest.courier.carrierCode, dearest.courier.name, `${dearest.courier.name} B2B Surface`, `shypfy_b2b:${dearest.courier.key}`) : toQuote(dearest, "sf-b2b", "B2B Surface (courier chosen at booking)", "B2B Surface", "shypfy_b2b:auto")] };
+  return { ok: true, value: [priced.length === 1 ? { ...toQuote(dearest, dearest.courier.carrierCode, dearest.courier.name, `${dearest.courier.name} B2B Surface`, `shypfy_b2b:${dearest.courier.key}`), ...(dearest.courier.key === "delhivery" && dlvWarning ? { warning: dlvWarning } : {}) } : toQuote(dearest, "sf-b2b", "B2B Surface (courier chosen at booking)", "B2B Surface", "shypfy_b2b:auto")] };
 }
 
 /** The tracking reply → status, events and ETA. Times are epoch ms. */

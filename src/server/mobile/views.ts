@@ -87,6 +87,8 @@ export async function walletView(orgId: string, sp: { from?: string; to?: string
   ]);
   // plans: after the Gold / Silver trial shipments every recharge must be at least that plan's minimum
   const planMin = await (await import("@/server/plans")).accountMinRecharge(orgId);
+  // first 2 recharges: any amount online; after that ₹500 (or the plan minimum)
+  const lim = await (await import("@/server/payments/limits")).rechargeLimits(orgId, pay);
   return {
     balance: { availablePaise: wallet ? wallet.postedPaise - wallet.reservedPaise : 0, postedPaise: wallet?.postedPaise ?? 0, reservedPaise: wallet?.reservedPaise ?? 0 },
     passbook: passbook.map((p) => ({ ...p, at: p.at.toISOString() })),
@@ -97,7 +99,7 @@ export async function walletView(orgId: string, sp: { from?: string; to?: string
     /** Same list the website's Recharge dialog shows: every gateway Admin enabled with keys saved, preferred first. */
     recharge: {
       gateways: gateways.map((g) => ({ gateway: g.gateway, mode: g.acct.mode })),
-      onlineMinPaise: Math.max(pay.onlineMinPaise, planMin.minPaise), onlineMaxPaise: pay.onlineMaxPaise, planMinNote: planMin.message,
+      onlineMinPaise: lim.online.minPaise, onlineMaxPaise: lim.online.maxPaise, planMinNote: lim.note, freeRechargesLeft: lim.freeLeft,
       manual: pay.manual.enabled ? {
         upiId: pay.manual.upiId, payeeName: pay.manual.payeeName, instructions: pay.manual.instructions,
         discountBps: pay.manual.discountBps, minPaise: Math.max(pay.manual.minPaise, planMin.minPaise), maxPaise: pay.manual.maxPaise, hasQr: !!pay.manual.qrKey,

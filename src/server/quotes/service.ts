@@ -1,5 +1,5 @@
 import { modeAllowed, paymentConfig, payerSplit, type PayerSplit } from "@/server/payment-modes";
-import { shipmozoB2cTakesB2b } from "@/server/providers/shipmozo-rules";
+import { B2C_TAKES_B2B_ADAPTERS, shipmozoB2cTakesB2b, singleBoxB2cTakesB2b } from "@/server/providers/shipmozo-rules";
 import { FOD_COD_ADAPTERS } from "@/lib/payment";
 import type { PaymentMode } from "@/server/providers/types";
 import "server-only";
@@ -122,6 +122,8 @@ export interface QuoteOffer extends PricedQuote {
   plan?: import("@/lib/plans").PlanKey;
   /** The same service at every plan's price (calculator / booking screen), each with its own quote to book. */
   plans?: Partial<Record<import("@/lib/plans").PlanKey, QuoteOffer>>;
+  /** Shown, not hidden (owner 2026-12-08): this courier refused this PIN at an earlier booking, so booking may fail again. */
+  warning?: string;
 }
 
 /** Which component rules a provider uses (Admin can override per provider via pricing_settings). */
@@ -158,6 +160,8 @@ export function accountServes(a: Account, mode: "B2C" | "B2B", req?: Pick<QuoteR
   // Xpressbees, Amazon, Delhivery heavy …, as the Shipmozo panel shows them) — when that account can book it:
   // one box, or several once its multi-carton (MPS) booking is verified.
   if (a.adapter === "shipmozo" && svc === "B2C" && mode === "B2B" && req) return shipmozoB2cTakesB2b(req, cfg);
+  // Velocity / Shipora X B2C accounts: a one-box B2B order too (booked as a B2C shipment)
+  if ((B2C_TAKES_B2B_ADAPTERS as readonly string[]).includes(a.adapter) && svc === "B2C" && mode === "B2B" && req) return singleBoxB2cTakesB2b(req, cfg);
   return false;
 }
 
@@ -229,12 +233,13 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     if (!allowedMode.ok) return { offers, error: pay.fodStatus === "not_supported" && req.paymentType === "fod" ? null : `${label}: ${allowedMode.reason}`, status: st("skipped", allowedMode.reason, "payment_mode") };
     // FOD + COD: only couriers that collect cash on a FOD shipment (Delhivery B2B — Shipmozo does not)
     if (req.paymentType === "fod" && (req.codAmount ?? 0) > 0 && (!FOD_COD_ADAPTERS.includes(acct.adapter) || !pay.cod)) return { offers, error: null, status: st("skipped", "COD on FOD is not offered", "payment_mode") };
-    // a PIN this courier rejected as a non-serviceable zone (NSZ) at booking is not offered again for a while
-    if (await isNszPin(acct.adapter, req.destinationPincode).catch(() => false)) {
-      return { offers, error: `${label}: does not deliver to ${req.destinationPincode} (non-serviceable zone)`, status: st("no_service", `does not deliver to ${req.destinationPincode} (non-serviceable zone)`, "not_serviceable") };
-    }
-    // couriers of this integration that refused the pickup or delivery PIN at an earlier booking are left out
+    // Owner 2026-12-08: a courier that refused this PIN at an earlier booking (NSZ or serviceability) is still shown —
+    // every rate the courier partner returns is offered — but with a warning, and listed after the others.
+    const nszPin = await isNszPin(acct.adapter, req.destinationPincode).catch(() => false);
     const refused = await unserviceableCheck(acct.adapter, req.originPincode, req.destinationPincode).catch(() => () => false);
+    const warnFor = (carrierCode: string) => nszPin
+      ? `An earlier booking to PIN ${req.destinationPincode} was refused by this courier (non-serviceable zone). Booking may fail again — nothing is charged if it does.`
+      : refused(carrierCode) ? `An earlier booking on this route was refused by this courier (PIN not serviceable). Booking may fail again — nothing is charged if it does.` : undefined;
     let res;
     // COD / FOD: the prepaid quote for the same parcel, asked at the same time, separates the COD / FOD charge
     const needBase = req.paymentType === "cod" || req.paymentType === "fod" || (req.codAmount ?? 0) > 0;
@@ -266,7 +271,6 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const baseQuotes = base && base.ok ? base.value : [];
     for (const q0 of res.value) {
       if (!allowed(q0.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
-      if (refused(q0.carrierCode)) continue; // refused this PIN at booking (serviceability) — never offer it there again for a while
       const q = splitPaymentCharge(q0, baseQuotes.find((b) => b.carrierCode === q0.carrierCode && b.serviceName === q0.serviceName), req);
       let priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
       if (flat) {
@@ -290,7 +294,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           totalPaise: p.total, expiresAt,
         });
       };
-      const offer: QuoteOffer = { ...priced, ...(q.scores ? { scores: q.scores } : {}), quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
+      const warning = warnFor(q0.carrierCode) ?? q0.warning;
+      const offer: QuoteOffer = { ...priced, ...(q.scores ? { scores: q.scores } : {}), ...(warning ? { warning } : {}), quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
       await save(quoteId, priced, payer, markup, onPlan);
       if (withPlans) {
         // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
@@ -301,7 +306,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           const pk = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
           const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);
           const idk = orgId ? newId("qt") : `${quoteId}-${k}`;
-          offer.plans[k] = { ...pk, quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
+          offer.plans[k] = { ...pk, ...(warning ? { warning } : {}), quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
           if (orgId) await save(idk, pk, yk, mk, k);
         }
       }
@@ -312,7 +317,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
 
   // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one
   const best = new Map<string, QuoteOffer>();
-  for (const o of results.flatMap((r) => r.offers).sort((a, b) => a.total - b.total)) {
+  for (const o of results.flatMap((r) => r.offers).sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || a.total - b.total)) { // prefer the account without a warning
     const k = `${o.carrierCode}|${o.serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${o.paymentMode}`;
     if (!best.has(k)) best.set(k, o);
   }
