@@ -74,6 +74,9 @@ async function setActive(fd: FormData) {
   st.activeGateway = active;
   st.onlineMinPaise = Math.max(100, rupees(fd.get("onlineMin")) || st.onlineMinPaise);
   st.onlineMaxPaise = Math.max(st.onlineMinPaise, rupees(fd.get("onlineMax")) || st.onlineMaxPaise);
+  const free = Number(String(fd.get("freeRecharges") ?? "").trim());
+  if (String(fd.get("freeRecharges") ?? "").trim() !== "" && Number.isInteger(free) && free >= 0 && free <= 20) st.freeRecharges = free;
+  st.minAfterFreePaise = Math.max(100, rupees(fd.get("minAfterFree")) || st.minAfterFreePaise);
   await savePaymentSettings(st);
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "payments.active_gateway", targetType: "setting", targetId: "payment_settings", details: { active } });
   redirect(`/admin/payments/?ok=${encodeURIComponent(active === "none" ? "Saved." : `${active === "razorpay" ? "Razorpay" : "Cashfree"} is pre-selected for customers (when enabled).`)}`);
@@ -206,8 +209,11 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
             </select></div>
           <div className="field"><label htmlFor="onlineMin">Online minimum (₹)</label><input id="onlineMin" name="onlineMin" className="input" inputMode="numeric" defaultValue={st.onlineMinPaise / 100} disabled={!write} /></div>
           <div className="field"><label htmlFor="onlineMax">Online maximum (₹)</label><input id="onlineMax" name="onlineMax" className="input" inputMode="numeric" defaultValue={st.onlineMaxPaise / 100} disabled={!write} /></div>
+          <div className="field"><label htmlFor="freeRecharges">First recharges of any amount (count)</label><input id="freeRecharges" name="freeRecharges" className="input" inputMode="numeric" defaultValue={st.freeRecharges} disabled={!write} /></div>
+          <div className="field"><label htmlFor="minAfterFree">Minimum after those (₹)</label><input id="minAfterFree" name="minAfterFree" className="input" inputMode="numeric" defaultValue={st.minAfterFreePaise / 100} disabled={!write} /></div>
           {write && <button className="btn btn-navy btn-sm">Save</button>}
         </form>
+        <p className="tiny muted" style={{ margin: "8px 0 0" }}>An account&apos;s first {st.freeRecharges} credited recharge{st.freeRecharges === 1 ? "" : "s"} can be any amount (from ₹1) through Razorpay / Cashfree. After that every online recharge must be at least {formatINR(Math.max(st.onlineMinPaise, st.minAfterFreePaise))} (or the plan minimum, if higher).</p>
         <p className="tiny muted" style={{ margin: "8px 0 0" }}>Each gateway is shown to customers when it is <b>Enabled</b> and its keys are saved — use Enable / Disable on its card to control it. Manual UPI is independent. Orders already started on a gateway that was switched off still settle through its webhook.</p>
       </section>
 
