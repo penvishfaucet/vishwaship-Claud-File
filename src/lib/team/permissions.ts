@@ -39,9 +39,23 @@ export const RESOURCES = [
   { key: "payslip", label: "Payslips" },
   { key: "staffing", label: "Add Staff requests" },
   { key: "team", label: "Manager view (team workload)" },
+  // department workspaces (Phase 4)
+  { key: "probation", label: "HR: probation reviews" },
+  { key: "exit", label: "HR: exits and handover" },
+  { key: "campaign", label: "Marketing: campaigns, creatives, budgets, lead intake" },
+  { key: "lead", label: "Sales: leads, discovery and handoff" },
+  { key: "quote", label: "Sales: quotes" },
+  { key: "rate_exception", label: "Rate exceptions" },
+  { key: "payroll", label: "Finance: payroll" },
+  { key: "expense", label: "Expense claims" },
+  { key: "payable", label: "Finance: bills to pay" },
+  { key: "finance_report", label: "Finance: money and margin reports (read-only shipping data)" },
+  { key: "flow", label: "Cross-department handoffs" },
 ] as const;
 /** Resources added in Phase 2: seeded once more for installs that already had the Phase 1 defaults. */
 export const PHASE2_RESOURCES: readonly string[] = ["task", "call", "attendance", "leave", "announcement", "request", "payslip", "staffing", "team"];
+/** Resources added in Phase 4, seeded once for installs that already had the earlier defaults. */
+export const PHASE4_RESOURCES: readonly string[] = ["probation", "exit", "campaign", "lead", "quote", "rate_exception", "payroll", "expense", "payable", "finance_report", "flow"];
 export type Resource = (typeof RESOURCES)[number]["key"];
 
 export const ROLE_KEYS = ["super_admin", "hr_manager", "department_manager", "hr_staff", "interviewer", "finance_manager", "finance_staff", "department_staff"] as const;
@@ -69,6 +83,7 @@ const EVERYONE: P[] = [
   ["announcement", "view", "company"],
   ["request", "view", "self"], ["request", "create", "self"],
   ["payslip", "view", "self"],
+  ["expense", "view", "self"], ["expense", "create", "self"],
 ];
 /** Later entries win, so a role can widen one of the "everyone" permissions (one scope per role, resource and action). */
 const withEveryone = (extra: P[]): P[] => { const m = new Map<string, P>(); for (const p of [...EVERYONE, ...extra]) m.set(`${p[0]}:${p[1]}`, p); return [...m.values()]; };
@@ -98,6 +113,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ...all(["request"], ["view", "edit"], "company"),
     ...all(["staffing"], ["view", "create", "edit"], "company"),
     ["team", "view", "company"],
+    ...all(["probation"], ["view", "create", "edit"], "company"),
+    ...all(["exit"], ["view", "create", "edit"], "company"),
+    ["expense", "approve", "department"],
+    ["flow", "view", "company"],
   ]),
   department_manager: withEveryone([
     ["hiring", "view", "department"],
@@ -118,6 +137,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ["announcement", "create", "department"],
     ...all(["staffing"], ["view", "create"], "department"),
     ["team", "view", "department"],
+    // Phase 4: a manager holds these for their own department only (Marketing manager → campaigns, Sales manager → leads …)
+    ["probation", "view", "department"], ["probation", "edit", "department"],
+    ["exit", "view", "department"], ["exit", "create", "department"],
+    ...all(["campaign"], ["view", "create", "edit", "assign", "export"], "department"),
+    ...all(["lead"], ["view", "create", "edit", "assign", "export"], "department"),
+    ...all(["quote"], ["view", "create", "edit", "send"], "department"),
+    ["rate_exception", "view", "department"], ["rate_exception", "create", "department"],
+    ["expense", "approve", "department"],
+    ["flow", "view", "department"],
   ]),
   hr_staff: withEveryone([
     ["hiring", "view", "company"],
@@ -136,6 +164,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ["leave", "view", "company"],
     ["request", "view", "company"], ["request", "edit", "company"],
     ["staffing", "view", "company"],
+    ["probation", "view", "company"], ["exit", "view", "company"],
   ]),
   interviewer: withEveryone([
     ["application", "view", "assigned"],
@@ -150,9 +179,27 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ["approval", "view", "self"],
     ...all(["attendance", "leave"], ["view", "export"], "company"),
     ...all(["payslip"], ["view", "create"], "company"),
+    ...all(["payroll"], ["view", "create", "edit", "approve", "export"], "company"),
+    ...all(["expense"], ["view", "edit", "export"], "company"),
+    ["expense", "create", "self"],
+    ...all(["payable"], ["view", "create", "edit", "approve"], "company"),
+    ...all(["rate_exception"], ["view", "approve"], "company"),
+    ["finance_report", "view", "company"], ["finance_report", "export", "company"],
+    ["flow", "view", "company"],
   ]),
-  finance_staff: withEveryone([["employee", "view", "company"], ...all(["attendance", "leave"], ["view", "export"], "company")]),
-  department_staff: withEveryone([["employee", "view", "self"]]),
+  finance_staff: withEveryone([["employee", "view", "company"], ...all(["attendance", "leave"], ["view", "export"], "company"),
+    ...all(["payroll"], ["view", "create", "edit"], "company"),
+    ["expense", "view", "company"], ["expense", "edit", "company"], ["expense", "create", "self"],
+    ...all(["payable"], ["view", "create", "edit"], "company"),
+    ["finance_report", "view", "company"],
+  ]),
+  // Phase 4: department staff hold these for their own department (Marketing → campaigns, Sales → their own leads)
+  department_staff: withEveryone([["employee", "view", "self"],
+    ...all(["campaign"], ["view", "create", "edit"], "department"),
+    ...all(["lead"], ["view", "create", "edit"], "assigned"),
+    ...all(["quote"], ["view", "create", "edit", "send"], "assigned"),
+    ["rate_exception", "view", "assigned"], ["rate_exception", "create", "assigned"],
+  ]),
 };
 
 /** Legacy /admin role → portal role and department (owner decision 08 Dec 2026). */

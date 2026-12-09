@@ -138,9 +138,10 @@ describe("leave and attendance", () => {
   const d1 = nextMonday, d2 = C.addDays(nextMonday, 1);
   it("check-in and check-out are once a day", async () => {
     const s1 = await ctx(U.s1);
-    await ATT.checkIn(s1);
+    const start = new Date(), late = +C.istAt(today, 23, 59) - +start < 9 * 3600_000; // after 3 PM, nine hours later is tomorrow
+    await ATT.checkIn(s1, late ? C.istAt(today, 9, 30) : start);
     await expect(ATT.checkIn(s1)).rejects.toThrow(/already checked in/);
-    const out = await ATT.checkOut(s1, new Date(Date.now() + 9 * 3600_000));
+    const out = await ATT.checkOut(s1, late ? C.istAt(today, 18, 30) : new Date(+start + 9 * 3600_000));
     expect(out.halfDay).toBe(false);
     await expect(ATT.checkOut(s1)).rejects.toThrow(/already checked out/);
     await expect(ATT.correctAttendance(await ctx(U.salesMgr), { userId: U.s1, day: today, status: "absent", note: "x" })).rejects.toBeInstanceOf(Forbidden); // managers see, HR corrects

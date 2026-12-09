@@ -2182,6 +2182,21 @@ export const crmLeads = pgTable("crm_leads", {
   /** First WhatsApp to this lead (CRM button or Cloud API). */
   firstMessagedAt: ts("first_messaged_at"),
   orgId: text("org_id"), // the customer account once they sign up
+  /** Phase 4 (migration 0087): campaign attribution, logistics discovery, lost reason, Marketing → Sales handoff. All optional. */
+  campaignId: text("campaign_id"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  sourceKey: text("source_key"),
+  segment: text("segment"), // b2b | b2c | both
+  lanes: text("lanes"),
+  monthlyShipments: integer("monthly_shipments"),
+  avgWeightGrams: integer("avg_weight_grams"),
+  codNeed: text("cod_need"), // none | some | mostly
+  lostReason: text("lost_reason"),
+  qualifiedAt: ts("qualified_at"),
+  qualifiedBy: text("qualified_by"),
+  handedOffAt: ts("handed_off_at"),
   createdBy: text("created_by"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
@@ -2504,3 +2519,4 @@ export const staffPresence = pgTable("staff_presence", {
 // ---------- Internal Management Portal (migrations 0083+) ----------
 export * from "./schema-team";
 export * from "./schema-client";
+export * from "./schema-dept";

@@ -27,13 +27,17 @@ import { respondToOffer, saveOffer, sendOffer, simulateSignature, submitOffer } 
 import { publishVacancy, saveRequisition, submitRequisition } from "@/server/team/hiring/requisitions";
 import { appointManager, assignRole, grantField } from "@/server/team/org";
 import { deliveryMode } from "@/server/team/settings";
-import { checkIn } from "@/server/team/work/attendance";
+import { checkIn, correctAttendance } from "@/server/team/work/attendance";
 import { completeCall, scheduleCall } from "@/server/team/work/calls";
-import { addDays, istDay, nextWorkingDay } from "@/server/team/work/core";
+import { addDays, istDay, nextWorkingDay, workingDaysBetween } from "@/server/team/work/core";
+import { proposeSalary } from "@/server/team/dept/hr";
 import { requestLeave } from "@/server/team/work/leave";
 import { createRequest, publishAnnouncement, uploadPayslip } from "@/server/team/work/selfservice";
 import { createStaffingRequest } from "@/server/team/work/staffing";
 import { createTask, saveTaskTemplate, toggleChecklistItem } from "@/server/team/work/tasks";
+import { addPayable, confirmPayrollInputs, submitExpense } from "@/server/team/dept/finance";
+import { createCampaign, handoffLead, intakeLead, requestBudget, submitCreative } from "@/server/team/dept/marketing";
+import { createQuote, requestRateException, saveDiscovery } from "@/server/team/dept/sales";
 
 const log: string[] = [];
 const say = (s: string) => { console.log(s); log.push(s); };
@@ -224,6 +228,45 @@ async function main() {
   const tick2 = await automationTick(); const tick3 = await automationTick();
   step("System", `ran the automation rounds: ${tick2.runs + tick3.runs} rule run(s), ${tick2.failed + tick3.failed} failed. Kiran's onboarding (first-week task, welcome call, the manager's orientation task) was created at activation; overdue tasks were escalated; managers get a digest on working mornings and evenings.`);
   void finMgr;
+
+  // ---------- Phase 4: department workspaces (synthetic) ----------
+  say("\n## 10. Department workspaces (Phase 4)\n");
+  const hrm4 = await ctxOf(U.hrm), hari4 = await ctxOf(U.finStaff);
+  const camp = await createCampaign(mktMgr, { name: "Surat sellers, January", channel: "meta", startDay: today, objective: "40 leads from Surat textile sellers" });
+  await submitCreative(mktMgr, { campaignId: camp, title: "Reel: ship in two taps", link: "https://example.test/creative/reel-1" });
+  await requestBudget(mktMgr, { campaignId: camp, amountRupees: "2100", reason: "Seven days at Rs 300 a day" });
+  step("Farhan (Marketing Manager)", "planned a campaign, sent a creative for approval (his own creative goes to the Super Admin) and asked Finance for a budget. Nothing is spent and no ad platform is called.");
+  const [camp4] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, camp));
+  const l1 = await intakeLead({ name: "Synthetic Textiles", mobile: "9000012301", company: "Synthetic Textiles", city: "Surat", volume: "200-500 orders a month", utmCampaign: camp4.utmCampaign, utmSource: camp4.utmSource, utmMedium: camp4.utmMedium }, null);
+  await intakeLead({ name: "Synthetic Walk-in", mobile: "9000012302", city: "Ahmedabad", source: "not-known" }, null);
+  step("System", "took in two synthetic leads: one through the campaign tracking link, one with a source it does not recognise (kept as unknown, never guessed).", true);
+  await handoffLead(mktMgr, l1.id, { note: "Ships about 300 parcels a month, wants COD", toUserId: U.salesStaff });
+  step("Farhan (Marketing Manager)", "handed the first lead to Jai in Sales. Jai has a call to make within 2 hours.");
+  await saveDiscovery(jai, l1.id, { segment: "b2c", lanes: "Surat to Delhi, Mumbai, Bengaluru", monthlyShipments: "300", avgWeightKg: "0.5", codNeed: "mostly" });
+  const q4 = await createQuote(jai, { leadId: l1.id, title: "B2C parcels, COD", offerText: "Synthetic offer text for the demo.", markupPercent: "20" });
+  await requestRateException(jai, { leadId: l1.id, quoteId: q4.id, requestedPercent: "20", expectedMonthlyShipments: "300", reason: "Steady volume, competitor quote is lower" });
+  step("Jai (Sales Staff)", "filled in discovery, drafted a quote below the standard margin and asked for a rate exception. The quote cannot be sent until Finance decides. No price was changed.");
+  await submitExpense(jai, { day: today, category: "travel", amountRupees: "320", note: "Auto fare to a client meeting" });
+  step("Jai (Sales Staff)", "claimed a small expense. It is waiting for his manager.");
+  await addPayable(hari4, { vendor: "Synthetic Software Co", reference: "INV-DEMO-1", category: "software", amountRupees: "1800", dueDay: addDays(today, 10), note: "Monthly tool" });
+  step("Hari (Finance Staff)", "recorded a bill. It cannot be marked paid until the Finance Manager approves it.");
+  await grantField(admin, { userId: U.finStaff, field: "salary", reason: "Prepares payroll" });
+  const lastMonth4 = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+  // existing staff have no salary on record until HR enters it and the owner approves it (synthetic amounts)
+  for (const [uid, yearly] of [[U.salesStaff, "300000"], [U.salesMgr, "600000"], [U.finStaff, "360000"]] as const) {
+    const [emp4] = await db.select().from(schema.employees).where(eq(schema.employees.userId, uid));
+    const sid = await proposeSalary(hrm4, { employeeId: emp4.id, annualRupees: yearly, effectiveDay: `${lastMonth4}-01`, reason: "Synthetic demo salary, as per appointment letter" });
+    const [sap] = await db.select().from(schema.approvals).where(and(eq(schema.approvals.recordType, "salary_change"), eq(schema.approvals.recordId, sid)));
+    await confirm(admin); await decideApproval(admin, sap.id, "approved", null);
+  }
+  step("Charu (HR Manager)", "entered a salary for three existing staff; Asha (Super Admin) approved each with the second sign-in step. Until then they could not be included in payroll.", true);
+  const monthDays4 = workingDaysBetween(`${lastMonth4}-01`, addDays(`${today.slice(0, 7)}-01`, -1));
+  for (const day of monthDays4) await correctAttendance(hrm4, { userId: U.salesStaff, day, status: "present", note: "Synthetic demo attendance" });
+  for (const day of monthDays4.slice(0, 20)) await correctAttendance(hrm4, { userId: U.salesMgr, day, status: "present", note: "Synthetic demo attendance" });
+  step("Charu (HR Manager)", `recorded synthetic attendance for ${lastMonth4}: Jai for the whole month, Esha for 20 days. Hari has none, so his pay for the month works out to zero until HR corrects it.`, true);
+  await confirmPayrollInputs(hrm4, lastMonth4);
+  step("Charu (HR Manager)", `confirmed attendance for ${lastMonth4} and sent it to Finance. Hari can now prepare payroll; Gita checks it; a Super Admin releases it. Nothing is paid by the portal.`);
+  await automationTick();
 
   say("\n## Where things stand\n");
   say("| Person | Department | Stage |\n| --- | --- | --- |\n| Kiran Synthetic | Sales | Joined (employee active) |\n| Lata Synthetic | Sales | Interview scheduled |\n| Manoj Synthetic | Sales | Declined |\n| Neha Synthetic | Marketing | Offer waiting for founder approval (outside pay band) |\n| Omkar Synthetic | Finance | Shortlisted |\n| Pooja Synthetic | HR | Information requested |");

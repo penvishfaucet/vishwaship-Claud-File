@@ -1,0 +1,38 @@
+-- Rollback for 0087_team_departments.sql. Run by hand only, after taking a backup.
+-- Removes only what 0087 added. Data in these tables is lost; nothing else is touched.
+BEGIN;
+DROP TABLE IF EXISTS "dept_flows";
+DROP TABLE IF EXISTS "account_handoffs";
+DROP TABLE IF EXISTS "rate_exceptions";
+DROP TABLE IF EXISTS "sales_quotes";
+DROP TABLE IF EXISTS "payables";
+DROP TABLE IF EXISTS "salary_changes";
+DROP TABLE IF EXISTS "expense_claims";
+DROP TABLE IF EXISTS "payroll_lines";
+DROP TABLE IF EXISTS "payroll_runs";
+DROP TABLE IF EXISTS "lead_sources";
+DROP TABLE IF EXISTS "campaign_spend";
+DROP TABLE IF EXISTS "campaign_budget_requests";
+DROP TABLE IF EXISTS "campaign_creatives";
+DROP TABLE IF EXISTS "campaigns";
+DROP TABLE IF EXISTS "employee_exits";
+DROP TABLE IF EXISTS "probation_reviews";
+DROP INDEX IF EXISTS "crm_leads_campaign_idx";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "campaign_id";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "utm_source";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "utm_medium";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "utm_campaign";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "source_key";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "segment";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "lanes";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "monthly_shipments";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "avg_weight_grams";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "cod_need";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "lost_reason";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "qualified_at";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "qualified_by";
+ALTER TABLE "crm_leads" DROP COLUMN IF EXISTS "handed_off_at";
+DELETE FROM "team_role_permissions" WHERE "resource" IN ('probation','exit','campaign','lead','quote','rate_exception','payroll','expense','payable','finance_report','flow');
+DELETE FROM "automation_rules" WHERE "key" IN ('probation_review_due','flow_overdue_escalation','lead_follow_up_reminder','payroll_payslips','exit_handover_tasks','rate_exception_notice','lead_housekeeping');
+DELETE FROM "pricing_settings" WHERE "key" IN ('team_permission_defaults_v3','team_departments');
+COMMIT;

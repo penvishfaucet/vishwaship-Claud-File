@@ -378,11 +378,11 @@ describe("manager replacement", () => {
 });
 
 describe("automation engine", () => {
-  it("has all 19 default rules, later-phase ones off, and shows failures for retry", async () => {
+  it("has all 25 default rules, later-phase ones off, and shows failures for retry", async () => {
     await automationTick(); // onboarding (Phase 2) creates tasks, which are events of their own
     const h = await automationHealth();
-    expect(h.rules.length).toBe(19); // 16 from Phase 1 + onboarding, leave notice, transfer notice
-    expect(h.rules.filter((r) => r.enabled).length).toBe(13); // 7 hiring rules + 6 daily-work rules
+    expect(h.rules.length).toBe(25); // 16 from Phase 1 + 3 from Phase 2 + 6 new department rules (the 7th was a Phase 1 placeholder)
+    expect(h.rules.filter((r) => r.enabled).length).toBe(20); // 7 hiring + 6 daily-work + 7 department rules
     expect(h.rules.filter((r) => r.actionType === "later_phase").every((r) => !r.enabled)).toBe(true);
     expect(h.pendingEvents).toBe(0);
   });

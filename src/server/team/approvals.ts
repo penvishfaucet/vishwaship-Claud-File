@@ -15,7 +15,7 @@ import { HIRING_DEFAULTS } from "./settings";
  *  - a decision applies to one version of the record: the row is updated only while it is still "pending", so two
  *    people deciding at once cannot both win, and an edited record needs a fresh approval.
  */
-export type ApprovalKind = "headcount" | "compensation" | "exception" | "joining" | "leave" | "staffing";
+export type ApprovalKind = "headcount" | "compensation" | "exception" | "joining" | "leave" | "staffing" | "exit" | "creative" | "budget" | "payroll" | "expense" | "payable" | "rate_exception" | "salary";
 export type Decision = "approved" | "changes_requested" | "rejected";
 export class ApprovalError extends Error {}
 

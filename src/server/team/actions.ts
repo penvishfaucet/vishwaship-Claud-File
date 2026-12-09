@@ -9,6 +9,10 @@ import { authorize, Forbidden, StepUpRequired, type TeamContext } from "./authz"
 import { kickAutomation, retryRun, setRule } from "./automation";
 import "./work/leave"; // registers what a leave approval does
 import "./work/staffing"; // registers what a transfer approval does
+import "./dept/hr"; // exits
+import "./dept/marketing"; // creatives and campaign budgets
+import "./dept/sales"; // rate exceptions
+import "./dept/finance"; // payroll release, expenses and bills
 import { issueFileLink } from "./files";
 import { addCandidateByHr, addNote, applicationAction, assignApplication, getApplication } from "./hiring/applications";
 import { HiringError } from "./hiring/core";

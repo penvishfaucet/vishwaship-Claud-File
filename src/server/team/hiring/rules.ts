@@ -32,7 +32,6 @@ defineRules([
   { key: "low_wallet_alert", name: "Low wallet alert", description: "Tell the client when the wallet falls below their threshold. Never charges automatically. (Phase 3)", triggerType: "event", triggerConfig: { event: "later_phase", phase: 3 }, actionType: "later_phase", enabled: false },
   { key: "cod_remittance_statement", name: "COD remittance statement", description: "Wraps the existing remittance statement; starts in observe mode. (Phase 3)", triggerType: "event", triggerConfig: { event: "later_phase", phase: 3 }, actionType: "later_phase", enabled: false },
   { key: "ticket_sla_escalation", name: "Ticket SLA escalation", description: "Escalate a support ticket that passes its response time. (Phase 3)", triggerType: "deadline", triggerConfig: { source: "later_phase", phase: 3 }, actionType: "later_phase", enabled: false },
-  { key: "lead_follow_up_reminder", name: "Lead follow-up reminder", description: "Remind the salesperson when a lead's follow-up is due. (Phase 4)", triggerType: "deadline", triggerConfig: { source: "later_phase", phase: 4 }, actionType: "later_phase", enabled: false },
 ]);
 
 // ---------- event actions ----------

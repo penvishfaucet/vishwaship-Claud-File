@@ -610,6 +610,13 @@
       "when": 1798540000000,
       "tag": "0086_client_daily_work",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798550000000,
+      "tag": "0087_team_departments",
+      "breakpoints": true
     }
   ]
 }

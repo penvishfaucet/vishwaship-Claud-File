@@ -1,6 +1,6 @@
 # Team portal demo walkthrough
 
-Run on 2026-12-08. All people, contacts and documents are synthetic. Delivery mode: practice (mock).
+Run on 2026-12-09. All people, contacts and documents are synthetic. Delivery mode: practice (mock).
 
 ## 1. Setting up the organisation
 
@@ -72,7 +72,7 @@ Run on 2026-12-08. All people, contacts and documents are synthetic. Delivery mo
 - **Kiran (candidate)** accepted the code of conduct and confidentiality policy (draft wording, pending legal review).
 - **Charu (HR Manager)** confirmed joining. Employee VS-0009 was created once, with Sales department access and Esha as manager.
 - **Charu (HR Manager)** pressed the button a second time by mistake: nothing was created twice (still VS-0009).
-- **System** ran the automation round: 0 rule run(s), 0 failed. The first-week checklist is created by the joining rule as soon as the employee is activated.
+- **System** ran the automation round: 4 rule run(s), 0 failed. The first-week checklist is created by the joining rule as soon as the employee is activated.
 
 ## 8. A second offer left waiting for approval (Neha, Marketing)
 
@@ -93,7 +93,19 @@ Run on 2026-12-08. All people, contacts and documents are synthetic. Delivery mo
 - **Jai (Sales Staff)** asked HR for a letter from My profile. It is waiting under Employee requests.
 - **Esha (Sales Manager)** raised an Add Staff request to transfer Hari to Sales. Nothing changes yet: it is with HR, and then needs Super Admin approval.
 - **[SIMULATED]** **Gita (Finance Manager)** added a placeholder payslip for Jai after the second sign-in step. Only Jai and authorised Finance staff can open it.
-- **System** ran the automation rounds: 2 rule run(s), 0 failed. Kiran's onboarding (first-week task, welcome call, the manager's orientation task) was created at activation; overdue tasks were escalated; managers get a digest on working mornings and evenings.
+- **System** ran the automation rounds: 6 rule run(s), 0 failed. Kiran's onboarding (first-week task, welcome call, the manager's orientation task) was created at activation; overdue tasks were escalated; managers get a digest on working mornings and evenings.
+
+## 10. Department workspaces (Phase 4)
+
+- **Farhan (Marketing Manager)** planned a campaign, sent a creative for approval (his own creative goes to the Super Admin) and asked Finance for a budget. Nothing is spent and no ad platform is called.
+- **[SIMULATED]** **System** took in two synthetic leads: one through the campaign tracking link, one with a source it does not recognise (kept as unknown, never guessed).
+- **Farhan (Marketing Manager)** handed the first lead to Jai in Sales. Jai has a call to make within 2 hours.
+- **Jai (Sales Staff)** filled in discovery, drafted a quote below the standard margin and asked for a rate exception. The quote cannot be sent until Finance decides. No price was changed.
+- **Jai (Sales Staff)** claimed a small expense. It is waiting for his manager.
+- **Hari (Finance Staff)** recorded a bill. It cannot be marked paid until the Finance Manager approves it.
+- **[SIMULATED]** **Charu (HR Manager)** entered a salary for three existing staff; Asha (Super Admin) approved each with the second sign-in step. Until then they could not be included in payroll.
+- **[SIMULATED]** **Charu (HR Manager)** recorded synthetic attendance for 2026-11: Jai for the whole month, Esha for 20 days. Hari has none, so his pay for the month works out to zero until HR corrects it.
+- **Charu (HR Manager)** confirmed attendance for 2026-11 and sent it to Finance. Hari can now prepare payroll; Gita checks it; a Super Admin releases it. Nothing is paid by the portal.
 
 ## Where things stand
 
