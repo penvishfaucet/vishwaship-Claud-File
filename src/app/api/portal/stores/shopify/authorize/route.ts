@@ -10,7 +10,10 @@ import { newId } from "@/server/util/ids";
  * "One Click Integration" for Shopify. Two ways in:
  *  1. Portal → Integrations → Shopify → One Click Integration (?shop=…&warehouseId=…)
  *  2. From Shopify itself (App Store / install link). Shopify opens this URL — it is the app's "App URL" —
- *     with ?shop=…&hmac=…&timestamp=…; a visitor who is not logged in is sent to log in first and comes back.
+ *     with ?shop=…&hmac=…&timestamp=…. Shopify requires the app to authenticate IMMEDIATELY, before any other
+ *     screen, so a visitor who is not logged in to Vishwaship goes straight to Shopify's install screen too; the
+ *     callback then keeps the store's token (encrypted cookie) while they log in or sign up, and …/shopify/claim
+ *     attaches the store to their account.
  * Either way the merchant lands on Shopify's "Install app" screen, and Shopify returns to …/shopify/callback.
  * Needs SHOPIFY_APP_CLIENT_ID / SHOPIFY_APP_CLIENT_SECRET and `${APP_URL}/api/portal/stores/shopify/callback`
  * as an allowed redirect URL on the app.
@@ -27,14 +30,18 @@ export async function GET(req: Request) {
   const shop = shopHost(q.get("shop"));
   if (!shop) return fail("Enter your Shopify store address, e.g. yourstore.myshopify.com");
   const s = await apiCustomer();
-  if (!s) return NextResponse.redirect(`${appUrl}/login/?next=${encodeURIComponent(`/api/portal/stores/shopify/authorize?shop=${shop}`)}`);
-  if (!(await hasFeature(s.orgId, "store_channels"))) return fail("Store channels is not enabled for your account");
-  const db = await getDb();
-  const whs = await db.select({ id: schema.warehouses.id }).from(schema.warehouses).where(and(eq(schema.warehouses.orgId, s.orgId), eq(schema.warehouses.active, true)));
-  const wanted = q.get("warehouseId");
-  // Arriving from Shopify there is no pickup address chosen yet: use the account's only/first one; it can be changed after connecting.
-  const warehouseId = wanted ? whs.find((w) => w.id === wanted)?.id : whs[0]?.id;
-  if (wanted && !warehouseId) return fail("Choose a pickup address");
+  // Not logged in: only a request signed by Shopify may start the install without an account (see 2. above).
+  if (!s && !q.has("hmac")) return NextResponse.redirect(`${appUrl}/login/?next=${encodeURIComponent(`/api/portal/stores/shopify/authorize?shop=${shop}`)}`);
+  let warehouseId: string | undefined;
+  if (s) {
+    if (!(await hasFeature(s.orgId, "store_channels"))) return fail("Store channels is not enabled for your account");
+    const db = await getDb();
+    const whs = await db.select({ id: schema.warehouses.id }).from(schema.warehouses).where(and(eq(schema.warehouses.orgId, s.orgId), eq(schema.warehouses.active, true)));
+    const wanted = q.get("warehouseId");
+    // Arriving from Shopify there is no pickup address chosen yet: use the account's only/first one; it can be changed after connecting.
+    warehouseId = wanted ? whs.find((w) => w.id === wanted)?.id : whs[0]?.id;
+    if (wanted && !warehouseId) return fail("Choose a pickup address");
+  }
   const state = newId("shp", 24);
   const consent = new URL(`https://${shop}/admin/oauth/authorize`);
   consent.searchParams.set("client_id", app.clientId);
@@ -42,6 +49,6 @@ export async function GET(req: Request) {
   consent.searchParams.set("redirect_uri", `${appUrl}/api/portal/stores/shopify/callback`);
   consent.searchParams.set("state", state);
   const res = NextResponse.redirect(consent.toString());
-  res.cookies.set("vs_shp_oauth", JSON.stringify({ state, shop, orgId: s.orgId, warehouseId: warehouseId ?? null }), { httpOnly: true, secure: true, sameSite: "lax", path: "/api/portal/stores/shopify", maxAge: 900 });
+  res.cookies.set("vs_shp_oauth", JSON.stringify({ state, shop, orgId: s?.orgId ?? null, warehouseId: warehouseId ?? null }), { httpOnly: true, secure: true, sameSite: "lax", path: "/api/portal/stores/shopify", maxAge: 900 });
   return res;
 }

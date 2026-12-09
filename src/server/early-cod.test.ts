@@ -49,4 +49,11 @@ describe("Early COD only for approved accounts", () => {
     expect(on.sub?.id).toBe("ec_x");
     expect([...(await ec.earlyCodApprovedOrgs())]).toEqual(["org_old"]);
   });
+
+  it("is offered only to an approved account, and never to one with a Shopify store (even a disconnected one)", async () => {
+    expect(await ec.earlyCodOffered("org_old")).toBe(true);
+    expect(await ec.earlyCodOffered("org_never_approved")).toBe(false);
+    await db.insert(schema.storeConnections).values({ id: "sc_shp", orgId: "org_old", platform: "shopify", storeUrl: "https://x.myshopify.com", credentialsEnc: "x", status: "disconnected" });
+    expect(await ec.earlyCodOffered("org_old")).toBe(false);
+  });
 });

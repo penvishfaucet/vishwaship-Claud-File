@@ -40,7 +40,9 @@ export default async function PortalLayout({ children }: { children: React.React
     if (me && needsSignupDetails(me, ctx.org)) redirect("/welcome/");
   }
   const f = await resolveFeatures(ctx.org.id);
-  const modules = Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }]));
+  // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
+  const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
+    early_cod_offer: { enabled: await (await import("@/server/early-cod")).earlyCodOffered(ctx.org.id).catch(() => false), lockable: false } };
   const labels = Object.fromEntries(await Promise.all(Object.keys(NAV_LABEL_DEFAULTS).filter((id) => `nav.${id}` in CONTENT_KEYS).map(async (id) => [id, await t(`nav.${id}`)])));
   const tk = await db.select({ id: schema.tickets.id, number: schema.tickets.number, subject: schema.tickets.subject, status: schema.tickets.status, createdAt: schema.tickets.createdAt,
     last: sql<string | null>`(select max(${schema.ticketMessages.createdAt}) from ${schema.ticketMessages} where ${schema.ticketMessages.ticketId} = ${schema.tickets.id})` })

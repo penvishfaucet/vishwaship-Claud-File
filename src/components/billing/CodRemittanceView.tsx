@@ -13,7 +13,7 @@ const STATUS: Record<string, [string, string]> = { paid: ["Paid", "c-active"], s
  * overview (COD orders, clients, courier receipts, awaiting courier) and a client column. `base` is the page path the
  * filter form submits to; `csv` builds the Orders download link of a payout.
  */
-export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles }: { d: D; base: string; csv: (id: string) => string; pdf?: (id: string) => string; admin?: boolean; filters: { from?: string; to?: string; q?: string }; hideTiles?: boolean }) {
+export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles, early = !!admin }: { /** Early COD wording is shown (Admin, or a customer account it is offered to). */ early?: boolean; d: D; base: string; csv: (id: string) => string; pdf?: (id: string) => string; admin?: boolean; filters: { from?: string; to?: string; q?: string }; hideTiles?: boolean }) {
   const tile = (icon: React.ReactNode, cls: string, label: string, value: string, sub?: React.ReactNode) => (
     <div className="cr-tile"><span className={`cr-ic ${cls}`}>{icon}</span><div><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div></div>
   );
@@ -56,13 +56,13 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
         </form>
         {d.rows.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No payouts yet. Delivered COD is paid on the next Wednesday or Saturday once the courier has paid it.</p> : (
           <div className="tbl-wrap"><table className="tbl cr-tbl">
-            <thead><tr><th>Generated Date</th><th>Ref ID</th>{admin && <th>Client</th>}<th className="num">Generated COD</th><th className="num" title="Early COD fee + GST and Online Store fee">ECOD / Fees</th><th className="num" title="Negative wallet balance recovered from this COD">Wallet Used</th><th className="num">Net COD Amount</th><th className="num">Amount Paid</th><th>Bank Transaction ID</th><th className="num">Orders</th><th>Status</th></tr></thead>
+            <thead><tr><th>Generated Date</th><th>Ref ID</th>{admin && <th>Client</th>}<th className="num">Generated COD</th><th className="num" title={early ? "Early COD fee + GST and Online Store fee" : "Online Store fee + GST"}>{early ? "ECOD / Fees" : "Fees"}</th><th className="num" title="Negative wallet balance recovered from this COD">Wallet Used</th><th className="num">Net COD Amount</th><th className="num">Amount Paid</th><th>Bank Transaction ID</th><th className="num">Orders</th><th>Status</th></tr></thead>
             <tbody>{d.rows.map((r) => {
               const [label, chip] = STATUS[r.status] ?? [r.status, "c-draft"];
               return (
                 <tr key={r.id}>
                   <td className="small">{day(r.generatedAt)}</td>
-                  <td className="mono small">{r.ref}{r.early && <div><span className="chip c-pending">Early COD</span></div>}</td>
+                  <td className="mono small">{r.ref}{early && r.early && <div><span className="chip c-pending">Early COD</span></div>}</td>
                   {admin && <td className="small"><Link className="link-navy" href={`/admin/customers/${r.orgId}/`}>{r.client}</Link></td>}
                   <td className="num">{formatINR(r.grossPaise)}</td>
                   <td className="num" title={r.note ?? ""}>{formatINR(r.feesPaise)}</td>
@@ -77,7 +77,7 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
             })}</tbody>
           </table></div>
         )}
-        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Wednesday and Saturday — the first one after the courier pays Vishwaship, not before 7 days after delivery; Early COD on its D+N day (fee + GST). A negative wallet balance is recovered from the payout (Wallet Used).</p>
+        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Wednesday and Saturday — the first one after the courier pays Vishwaship, not before 7 days after delivery{early ? "; Early COD on its D+N day (fee + GST)" : ""}. A negative wallet balance is recovered from the payout (Wallet Used).</p>
       </section>
     </div>
   );

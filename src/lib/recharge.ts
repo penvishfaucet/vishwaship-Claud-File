@@ -21,12 +21,20 @@ export interface PaymentSettings {
   activeGateway: Gateway;
   onlineMinPaise: number;
   onlineMaxPaise: number;
+  /** An account's first N credited recharges can be any amount online (0 = off). */
+  freeRecharges: number;
+  /** Online minimum once those first recharges are used. */
+  minAfterFreePaise: number;
   manual: ManualUpiSettings;
 }
+/** Smallest online payment while an account still has any-amount recharges (gateways do not take less than ₹1). */
+export const FIRST_RECHARGE_MIN_PAISE = 1_00;
 export const PAYMENT_DEFAULTS: PaymentSettings = {
   activeGateway: "razorpay",
   onlineMinPaise: 100_00,
   onlineMaxPaise: 2_00_000_00,
+  freeRecharges: 2,
+  minAfterFreePaise: 500_00,
   manual: {
     enabled: false, upiId: "", payeeName: "", qrKey: "", qrMime: "",
     instructions: "Scan the QR code or pay to the UPI ID using any UPI app (Google Pay, PhonePe, Paytm, BHIM). Pay the exact amount shown, then submit the UTR / transaction reference and a screenshot.",
