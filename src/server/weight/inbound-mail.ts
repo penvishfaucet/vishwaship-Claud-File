@@ -66,7 +66,11 @@ async function forwardSupportMail(emailId: string, evt: { from?: string; subject
     if (!r.ok) error = r.error;
   } catch (e) { error = (e as Error).message.slice(0, 300); }
   // a failed forward is forgotten (not marked done) so the provider's retry of this webhook tries again
-  if (error) { await db.delete(schema.inboundEvents).where(eq(schema.inboundEvents.id, id)); return { ok: false, message: error }; }
+  if (error) {
+    await db.delete(schema.inboundEvents).where(eq(schema.inboundEvents.id, id));
+    await db.insert(schema.inboundEvents).values({ id: newId("ie"), provider: "support_mail_error", dedupeKey: `support_mail_error:${emailId}:${Date.now()}`, verified: true, payloadRedacted: brief, error }).onConflictDoNothing();
+    return { ok: false, message: error };
+  }
   await db.update(schema.inboundEvents).set({ processedAt: new Date(), payloadRedacted: { ...brief, status: "forwarded" } }).where(eq(schema.inboundEvents.id, id));
   return { ok: true, message: "Forwarded" };
 }
@@ -126,7 +130,7 @@ export async function processCourierMail(m: { from: string; subject: string; tex
   return { status: r.created || r.revised ? "raised" : "no_match", message: notes.slice(0, 900), created: r.created + r.revised };
 }
 
-type Received = { from?: string; subject?: string; text?: string | null; html?: string | null; attachments?: unknown; authentication?: Record<string, unknown> };
+type Received = { to?: unknown; from?: string; subject?: string; text?: string | null; html?: string | null; attachments?: unknown; authentication?: Record<string, unknown> };
 
 /** Resend "email.received" webhook body (raw, signature already checked). Dedupe on the email id. */
 export async function handleReceivedWebhook(raw: string): Promise<{ ok: boolean; message: string }> {
@@ -177,4 +181,39 @@ export async function inboundSecret() {
 export async function recentCourierMails(limit = 15) {
   const db = await getDb();
   return db.select().from(schema.inboundEvents).where(eq(schema.inboundEvents.provider, "courier_mail")).orderBy(desc(schema.inboundEvents.createdAt)).limit(limit);
+}
+
+async function resendGet(path: string): Promise<{ status: number; body: unknown }> {
+  const v = await activeService("resend");
+  const key = (v?.inboundApiKey || v?.apiKey || process.env.RESEND_API_KEY || "").trim();
+  if (!key) return { status: 0, body: "No Resend key" };
+  try {
+    const r = await safeFetch(`https://api.resend.com${path}`, { allowedHosts: ["api.resend.com"], timeoutMs: 15_000, headers: { authorization: `Bearer ${key}` } });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  } catch (e) { return { status: 0, body: (e as Error).message.slice(0, 200) }; }
+}
+
+/** Admin check: what Resend received lately, what we forwarded, and what failed (senders and subjects only, no mail text). */
+export async function supportMailStatus() {
+  const db = await getDb();
+  const events = await db.select().from(schema.inboundEvents).where(sql`${schema.inboundEvents.provider} in ('support_mail','support_mail_error')`).orderBy(desc(schema.inboundEvents.createdAt)).limit(20);
+  const [rec, dom] = await Promise.all([resendGet("/emails/receiving?limit=20"), resendGet("/domains")]);
+  const list = (rec.body as { data?: Array<Record<string, unknown>> } | null)?.data;
+  const doms = (dom.body as { data?: Array<Record<string, unknown>> } | null)?.data;
+  return {
+    forwardTo: supportForwardTo(), webhookSecretSet: !!(await inboundSecret()),
+    received: { http: rec.status, error: Array.isArray(list) ? null : JSON.stringify(rec.body).slice(0, 200),
+      mails: (list ?? []).map((m) => ({ id: m.id, at: m.created_at, from: m.from, to: m.to, subject: String(m.subject ?? "").slice(0, 120) })) },
+    domains: { http: dom.status, list: (doms ?? []).map((d) => ({ name: d.name, status: d.status, capabilities: d.capabilities ?? d.capability ?? null, region: d.region })) },
+    events: events.map((e) => ({ at: e.createdAt, kind: e.provider, done: !!e.processedAt, error: e.error, ...(e.payloadRedacted as object) })),
+  };
+}
+
+/** Admin: send one received mail on now (a mail that came before forwarding existed, or whose forward failed). */
+export async function forwardReceivedNow(emailId: string) {
+  const mail = await fetchReceived(emailId);
+  const rcpts = [mail.to].flat().filter((x): x is string => typeof x === "string").map((x) => originalSender(x));
+  const inbox = rcpts.find((x) => SUPPORT_INBOX.test(x));
+  if (!inbox) return { ok: false, message: "That mail was not written to a support address" };
+  return forwardSupportMail(emailId, { from: mail.from, subject: mail.subject }, inbox);
 }
