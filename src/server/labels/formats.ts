@@ -14,6 +14,11 @@ type Source = { kind: "branded" } | { kind: "carrier"; carrierFormat: LabelForma
 
 /** The two label sizes (plus the courier's own label). Older saved choices map to the nearest one. */
 export const LABEL_SIZES: PrintFormat[] = ["a4_4up", "thermal_4x6"];
+/** A customer's label size: never the courier's original label (not offered to customers) — that maps to A4. */
+export function customerLabelFormat(f: string | null | undefined): PrintFormat {
+  const n = normalizeLabelFormat(f);
+  return n === "original" ? "a4_4up" : n;
+}
 export function normalizeLabelFormat(f: string | null | undefined): PrintFormat {
   if (f === "original") return "original";
   return PRINT_FORMATS.find((p) => p.key === f)?.group === "thermal" ? "thermal_4x6" : "a4_4up";
@@ -54,9 +59,12 @@ export function labelSource(provider: string, f: PrintFormat): Source {
   return { kind: "unavailable", reason: provider === "shiporax" ? "Open this shipment's label from its order page" : "This courier's own label is not available through Vishwaship yet" };
 }
 
-/** Per-format availability for a shipment's menu. */
-export function labelFormatsFor(provider: string): Array<{ key: PrintFormat; name: string; ok: boolean; reason?: string }> {
-  return PRINT_FORMATS.filter((p) => (LABEL_SIZES.includes(p.key) || p.key === "original") && !(provider === "demo" && p.key === "original")).map((p) => {
+/**
+ * Per-format availability for a shipment's menu. `customer`: the customer portal and app never offer the courier's
+ * original label (owner 2026-12-09) — only the two Vishwaship sizes; Admin still has it.
+ */
+export function labelFormatsFor(provider: string, opts: { customer?: boolean } = {}): Array<{ key: PrintFormat; name: string; ok: boolean; reason?: string }> {
+  return PRINT_FORMATS.filter((p) => (LABEL_SIZES.includes(p.key) || (p.key === "original" && !opts.customer)) && !(provider === "demo" && p.key === "original")).map((p) => {
     const s = labelSource(provider, p.key);
     return { key: p.key, name: p.name, ok: s.kind !== "unavailable", reason: s.kind === "unavailable" ? s.reason : undefined };
   });

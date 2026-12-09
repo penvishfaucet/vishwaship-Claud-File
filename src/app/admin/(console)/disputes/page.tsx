@@ -25,7 +25,7 @@ async function panelAction(fd: FormData) {
   else if (op === "dlv") {
     const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
     const r = await reconcileDelhiveryB2b();
-    msg = `Delhivery B2B: ${r.checked} LR(s) checked · ${r.raised} new discrepanc${r.raised === 1 ? "y" : "ies"} · ${r.toppedUp} revised again · ${r.lower} charged lower${r.errors.length ? ` · errors: ${r.errors.slice(0, 2).join("; ")}` : ""}`;
+    msg = `Delhivery B2B: ${r.checked} LR(s) checked · ${r.raised} new discrepanc${r.raised === 1 ? "y" : "ies"} · ${r.toppedUp} revised again · ${r.lower} charged lower · ${r.fodSynced} FoD freight matched to Delhivery${r.errors.length ? ` · errors: ${r.errors.slice(0, 2).join("; ")}` : ""}`;
   }
   revalidatePath("/admin/disputes/");
   redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);

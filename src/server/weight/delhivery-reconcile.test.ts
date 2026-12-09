@@ -23,7 +23,7 @@ async function ship(id: string, lrn: string, kg: number, fod = false) {
   await db.insert(schema.quotes).values({ id: `q_${id}`, orgId: ORG, provider: "delhivery_b2b", carrierCode: "delhivery", serviceName: "B2B Surface", mode: "B2B", request: {}, priced, totalPaise: 342_402, expiresAt: new Date() });
   await db.insert(schema.orders).values({ id: `o_${id}`, orgId: ORG, orderNumber: `N${id}`, mode: "B2B", paymentType: fod ? "fod" : "prepaid", declaredValuePaise: 1000, consignee: { name: "x" }, status: "booked" });
   await db.insert(schema.shipments).values({ id, orgId: ORG, orderId: `o_${id}`, providerAccountId: "pa_dlv", provider: "delhivery_b2b", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "B2B Surface (LTL)",
-    awb: lrn, lrNumber: lrn, bookingStatus: "confirmed", status: "delivered", quoteId: `q_${id}`, sellPaise: 342_402, costPaise: 256_363, chargeableWeightGrams: kg * 1000, freightPayer: fod ? "receiver" : "sender" });
+    awb: lrn, lrNumber: lrn, bookingStatus: "confirmed", status: "delivered", quoteId: `q_${id}`, sellPaise: 342_402, costPaise: 256_363, chargeableWeightGrams: kg * 1000, freightPayer: fod ? "receiver" : "sender", receiverFreightPaise: fod ? 302_508 : 0 }); // FoD: receiver pays the courier freight + GST (256,363 × 1.18)
 }
 
 beforeAll(async () => {
@@ -50,6 +50,8 @@ describe("Delhivery B2B revised freight", () => {
     expect(await wallet()).toBe(-d1.chargePaise); // prepaid: debited at once (wallet may go negative)
     const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s3"));
     expect(d3.chargePaise).toBe(0); // FoD: receiver pays
+    const [s3] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));
+    expect(s3.receiverFreightPaise).toBe(400_000); // exactly Delhivery's total
     expect((await reconcileDelhiveryB2b()).raised).toBe(0); // once
   });
 
@@ -62,5 +64,35 @@ describe("Delhivery B2B revised freight", () => {
     expect(d2).toMatchObject({ carrierGrams: 454_720, courierExtraPaise: 434_978 - 256_363 });
     expect(await wallet()).toBe(before - (d2.chargePaise - d.chargePaise));
     expect((await reconcileDelhiveryB2b()).toppedUp).toBe(0); // same revision: never twice
+  });
+
+  it("FoD: Delhivery's later, higher freight (LR 323687389, 224 kg, ₹6,761.38) becomes the receiver's freight — no wallet charge, once", async () => {
+    const before = await wallet();
+    actual = [{ lrn: "323687389", totalPaise: 676_138, preTaxPaise: 573_000, gstPaise: 103_138, chargedGrams: 224_000 }];
+    const r = await reconcileDelhiveryB2b();
+    expect(r).toMatchObject({ raised: 0, toppedUp: 0, fodSynced: 1 });
+    const [s3] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));
+    expect(s3.receiverFreightPaise).toBe(676_138);
+    const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s3"));
+    expect(d3.chargePaise).toBe(0);
+    expect(d3.calc).toMatchObject({ fod: true, receiverBeforePaise: 302_508, receiverAfterPaise: 676_138, receiverExtraPaise: 676_138 - 302_508 });
+    expect(await wallet()).toBe(before); // FoD is never a wallet charge
+    expect((await reconcileDelhiveryB2b()).fodSynced).toBe(0); // already identical: nothing more
+    // order page: the total is what the receiver pays Delhivery + what the wallet paid, and it names both
+    const { orderSummary } = await import("@/server/orders/summary");
+    const sum = (await orderSummary("o_s3", { customerSafe: true }))!;
+    expect(sum.transactions.total).toBe(342_402 + 676_138);
+    expect(sum.transactions.lines.find((l) => /FoD, receiver pays/.test(l.label))).toMatchObject({ amount: 676_138 - 302_508 });
+    expect(sum.transactions.split.map((l) => l.amount)).toEqual([676_138, 342_402]);
+  });
+
+  it("FoD: a freight that differs without a weight discrepancy (here Delhivery charged less) is matched too", async () => {
+    await ship("s4", "323700001", 50, true);
+    actual = [{ lrn: "323700001", totalPaise: 283_200, preTaxPaise: 240_000, gstPaise: 43_200, chargedGrams: 50_000 }];
+    const r = await reconcileDelhiveryB2b();
+    expect(r).toMatchObject({ raised: 0, fodSynced: 1, lower: 1 });
+    const [s4] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s4"));
+    expect(s4.receiverFreightPaise).toBe(283_200);
+    expect(await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s4"))).toHaveLength(0);
   });
 });

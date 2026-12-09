@@ -251,6 +251,42 @@ If you believe the courier weight is wrong, raise a dispute with photos of the p
   return { status: "created", disputeId: id, chargePaise: r.walletCharge, receiverExtraPaise: r.receiverExtra, calc: r.calc };
 }
 
+/**
+ * FoD, courier-freight basis (owner 2026-12-09, LR 323687389: Delhivery showed ₹6,761.38 for 224 kg while the order
+ * page still showed the 126 kg booking amount): the receiver pays the courier exactly what the courier bills for the
+ * LR, so the courier's own figure IS the receiver's freight. Whenever the courier's actual total (incl. GST) differs
+ * from what we hold by more than ₹1 — first estimate from a tracking weight, a later revision up or down, a charge
+ * that is dearer without being heavier — the shipment (and its FoD discrepancy, if any) is set to that figure and the
+ * client is told, so they can tell their customer the right amount. Never a wallet movement. Safe to run again.
+ */
+export async function syncFodReceiverFreight(shipmentId: string, actualPaise: number, chargedGrams: number, source: string): Promise<{ changed: boolean; fromPaise?: number; toPaise?: number }> {
+  const actual = Math.round(actualPaise);
+  if (!(actual > 0)) return { changed: false };
+  const db = await getDb();
+  const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
+  if (!sh || sh.freightPayer !== "receiver") return { changed: false };
+  const [q] = await db.select({ priced: schema.quotes.priced }).from(schema.quotes).where(eq(schema.quotes.id, sh.quoteId));
+  // FoD at the Vishwaship rate: the courier collects our rate, not its own freight — handled by the discrepancy itself
+  if ((q?.priced as { payer?: { basis?: string } } | undefined)?.payer?.basis === "vishwaship_rate") return { changed: false };
+  const from = sh.receiverFreightPaise;
+  if (Math.abs(actual - from) <= 100) return { changed: false };
+  const grams = Math.round(chargedGrams) || 0;
+  await db.update(schema.shipments).set({ receiverFreightPaise: actual, ...(grams > (sh.carrierWeightGrams ?? 0) ? { carrierWeightGrams: grams } : {}) }).where(eq(schema.shipments.id, sh.id));
+  const all = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, sh.id));
+  const d = all.filter((x) => x.status !== "waived" && (x.calc as { fod?: boolean } | null)?.fod).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (d) {
+    const c = (d.calc ?? {}) as Record<string, unknown> & { receiverBeforePaise?: number };
+    const before = c.receiverBeforePaise ?? from;
+    await db.update(schema.weightDisputes).set({ ...(grams > d.carrierGrams ? { carrierGrams: grams, revisedChargeableGrams: grams } : {}),
+      calc: { ...c, receiverBeforePaise: before, receiverAfterPaise: actual, receiverExtraPaise: actual - before, courierActual: { totalPaise: actual, grams, at: new Date().toISOString(), source } } }).where(eq(schema.weightDisputes.id, d.id));
+  }
+  const ref = sh.awb ?? sh.lrNumber ?? "";
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "wallet", href: d ? `/portal/tools/weight-discrepancy/?id=${d.id}` : "/portal/orders/",
+    title: `FoD freight updated on AWB ${ref}: the receiver pays ${formatINR(actual)} to the courier at delivery (was ${formatINR(from)}). Nothing is debited from your wallet.`.slice(0, 200) });
+  await audit({ actorKind: "system", orgId: sh.orgId, action: "shipment.fod_freight_synced", targetType: "shipment", targetId: sh.id, details: { source, fromPaise: from, toPaise: actual, chargedGrams: grams, disputeId: d?.id ?? null } });
+  return { changed: true, fromPaise: from, toPaise: actual };
+}
+
 /** Undisputed discrepancies past their deadline: debit the wallet (once — ledger key wd-charge:<id>). */
 export async function chargeDueDisputes(now = new Date(), limit = 100) {
   const db = await getDb();
