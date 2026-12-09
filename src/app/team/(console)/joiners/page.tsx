@@ -21,7 +21,7 @@ export default async function Joiners({ searchParams }: { searchParams: Promise<
         <details className="tm-card" open={!rows.length}><summary><b>Send a new sign-up link</b></summary>
           <form action={signupLinkCreateAction}><Back value="/team/joiners/" />
             <Field label="Person's name"><input type="text" name="name" required maxLength={120} /></Field>
-            <Field label="Email (optional)" hint="If you enter it, the link is also emailed to them."><input type="email" name="email" maxLength={160} /></Field>
+            <Field label="Email" hint="A joining email from Vishwaship with the link goes to this address as soon as you make the link. Leave it empty only if you will send the link yourself."><input type="email" name="email" maxLength={160} /></Field>
             <Field label="Mobile number (optional)"><input type="tel" name="mobile" maxLength={10} inputMode="numeric" /></Field>
             <Field label="Role (optional)" hint="You confirm the role when you approve."><input type="text" name="jobTitle" maxLength={80} placeholder="For example: Sales Executive" /></Field>
             <Field label="Department (optional)"><select name="departmentId" defaultValue=""><option value="">Decide when approving</option>{deps.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>

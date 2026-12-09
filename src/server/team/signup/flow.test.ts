@@ -307,6 +307,30 @@ describe("sending back, declining, cancelling and expiry", () => {
   });
 });
 
+describe("joining emails on the live site", () => {
+  it("are really sent even in practice mode, and a renewed link is emailed too; other portal messages stay simulated", async () => {
+    const N = await import("@/server/team/notifications");
+    const sent: string[] = [];
+    N.setTeamProviders({ email: { send: async (m) => { sent.push(`${m.to}|${m.body}`); return { ok: true, providerId: "p1", simulated: false }; } } });
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const r = await S.createSignupLink(await ctx(U.hrm), { name: "Live Synthetic", email: "live.join@example.test" });
+      const [row] = await db.select().from(schema.teamNotifications).where(eq(schema.teamNotifications.recordId, r.id));
+      expect(row).toMatchObject({ mode: "live", status: "sent", templateKey: "staff_join_invite" });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("live.join@example.test|");
+      expect(sent[0]).toContain(r.link);
+      const fresh = await S.renewSignupLink(await ctx(U.hrm), r.id);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toContain(fresh);
+      // anything not marked as a direct message still follows practice mode
+      const [other] = await N.notify({ eventKey: "test.other:1", templateKey: "staff_join_invite", channels: ["email"], to: { name: "X", email: "other@example.test" }, vars: { portal_link: "x", due_date: "x" } });
+      const [o] = await db.select().from(schema.teamNotifications).where(eq(schema.teamNotifications.id, other));
+      expect(o.mode).toBe("mock");
+    } finally { vi.unstubAllEnvs(); N.setTeamProviders(null); }
+  });
+});
+
 describe("migration 0089", () => {
   it("the public actions are tied to the link and rate-limited, and the rollback removes only what was added", async () => {
     const src = readFileSync("src/server/team/join-actions.ts", "utf8");

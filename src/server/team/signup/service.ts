@@ -104,7 +104,7 @@ export async function createSignupLink(ctx: TeamContext, a: { name: string; emai
     return r;
   });
   const link = `${appUrl()}/join/${token}/`;
-  if (email) await notify({ eventKey: `staff_signup.invited:${id}`, templateKey: "staff_join_invite", channels: ["email"], to: { name, email }, vars: { portal_link: link, due_date: fmtDate(expiresAt) }, record: { type: "staff_signup", id } });
+  if (email) await notify({ eventKey: `staff_signup.invited:${id}`, templateKey: "staff_join_invite", channels: ["email"], direct: true, to: { name, email }, vars: { portal_link: link, due_date: fmtDate(expiresAt) }, record: { type: "staff_signup", id } });
   return { id, ref, link };
 }
 
@@ -118,7 +118,9 @@ export async function renewSignupLink(ctx: TeamContext, id: string): Promise<str
   const token = randomToken(32);
   await db.update(schema.staffSignups).set({ tokenHash: hashToken(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000), updatedAt: new Date() }).where(eq(schema.staffSignups.id, id));
   await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.link_renewed", targetType: "staff_signup", targetId: id });
-  return `${appUrl()}/join/${token}/`;
+  const link = `${appUrl()}/join/${token}/`;
+  if (r.email) await notify({ eventKey: `staff_signup.invited:${id}:${Date.now()}`, templateKey: "staff_join_invite", channels: ["email"], direct: true, to: { name: r.name, email: r.email }, vars: { portal_link: link, due_date: fmtDate(new Date(Date.now() + LINK_DAYS * 86_400_000)) }, record: { type: "staff_signup", id } });
+  return link;
 }
 
 export async function cancelSignup(ctx: TeamContext, id: string, reason: string) {
@@ -284,7 +286,7 @@ export async function submitSignup(token: string): Promise<{ ref: string }> {
   if (!u) throw new WorkError("This form has already been submitted.");
   await teamAudit({ actorUserId: null, actorKind: "candidate", action: "staff_signup.submitted", targetType: "staff_signup", targetId: r.id });
   // the person: "sent for approval"; the owner: a task-like notice with a link to the review page
-  await notify({ eventKey: `staff_signup.submitted:${r.id}:${+u.submittedAt!}`, templateKey: "staff_join_submitted", channels: ["email"], to: { name: r.name, email: r.email, mobile: r.mobile }, vars: { reference_id: r.ref, portal_link: `${appUrl()}/join/${token}/` }, record: { type: "staff_signup", id: r.id } });
+  await notify({ eventKey: `staff_signup.submitted:${r.id}:${+u.submittedAt!}`, templateKey: "staff_join_submitted", channels: ["email"], direct: true, to: { name: r.name, email: r.email, mobile: r.mobile }, vars: { reference_id: r.ref, portal_link: `${appUrl()}/join/${token}/` }, record: { type: "staff_signup", id: r.id } });
   await tellStaff([...(await superAdminIds()), r.invitedBy], `staff_signup.submitted:${r.id}:${+u.submittedAt!}`, { title: `Joining form to approve: ${r.name} (${r.ref})`, link: `/team/joiners/${r.id}/`, record: { type: "staff_signup", id: r.id } });
   return { ref: r.ref };
 }
@@ -348,7 +350,7 @@ export async function askSignupChanges(ctx: TeamContext, id: string, note: strin
   if (!r) throw new WorkError("Only a submitted form can be sent back.");
   const link = await linkFor(ctx, r);
   await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.changes_requested", targetType: "staff_signup", targetId: id, reason });
-  await notify({ eventKey: `staff_signup.changes:${id}:${+r.reviewedAt!}`, templateKey: "staff_join_changes", channels: ["email"], to: { name: r.name, email: r.email }, vars: { reference_id: r.ref, correction_reason: reason, portal_link: link }, record: { type: "staff_signup", id } });
+  await notify({ eventKey: `staff_signup.changes:${id}:${+r.reviewedAt!}`, templateKey: "staff_join_changes", channels: ["email"], direct: true, to: { name: r.name, email: r.email }, vars: { reference_id: r.ref, correction_reason: reason, portal_link: link }, record: { type: "staff_signup", id } });
   return link;
 }
 
@@ -361,7 +363,7 @@ export async function rejectSignup(ctx: TeamContext, id: string, note: string): 
   const [r] = await db.update(schema.staffSignups).set({ status: "rejected", reviewNote: reason.slice(0, 1000), reviewedBy: ctx.userId, reviewedAt: new Date(), updatedAt: new Date() }).where(and(eq(schema.staffSignups.id, id), eq(schema.staffSignups.status, "submitted"))).returning();
   if (!r) throw new WorkError("Only a submitted form can be declined.");
   await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.rejected", targetType: "staff_signup", targetId: id, reason });
-  await notify({ eventKey: `staff_signup.rejected:${id}`, templateKey: "staff_join_rejected", channels: ["email"], to: { name: r.name, email: r.email }, vars: { reference_id: r.ref, correction_reason: "" }, record: { type: "staff_signup", id } });
+  await notify({ eventKey: `staff_signup.rejected:${id}`, templateKey: "staff_join_rejected", channels: ["email"], direct: true, to: { name: r.name, email: r.email }, vars: { reference_id: r.ref, correction_reason: "" }, record: { type: "staff_signup", id } });
 }
 
 const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -424,6 +426,6 @@ export async function approveSignup(ctx: TeamContext, id: string, a: { monthlyRu
   });
   const setupLink = `${appUrl()}/admin/setup-password/?token=${setupToken}`;
   const payTable = [`Monthly salary: ₹${Math.round(monthly).toLocaleString("en-IN")} (before the deductions the law requires)`, `Working days: ${days} days in a month`, `Weekly off: ${a.weeklyOff}`, `Timing: ${clock(a.timeFrom)} to ${clock(a.timeTo)}`, ...(terms.note ? [`Note: ${terms.note}`] : [])].join("\n");
-  await notify({ eventKey: `staff_signup.approved:${id}`, templateKey: "staff_join_approved", channels: ["email"], to: { name: r.name, email: r.email, mobile: r.mobile }, vars: { employee_code: out.code, role_title: jobTitle, department: dep.name, start_date: fmtDate(startDate), pay_table: payTable, portal_link: setupLink, reference_id: r.ref }, record: { type: "staff_signup", id } });
+  await notify({ eventKey: `staff_signup.approved:${id}`, templateKey: "staff_join_approved", channels: ["email"], direct: true, to: { name: r.name, email: r.email, mobile: r.mobile }, vars: { employee_code: out.code, role_title: jobTitle, department: dep.name, start_date: fmtDate(startDate), pay_table: payTable, portal_link: setupLink, reference_id: r.ref }, record: { type: "staff_signup", id } });
   return { employeeCode: out.code, setupLink };
 }

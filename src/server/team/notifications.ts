@@ -24,6 +24,11 @@ export interface NotifyInput {
   to: Recipient;
   vars: Partial<Record<TemplateVar, string>>;
   record?: { type: string; id: string };
+  /**
+   * A message a named person sends on purpose to one named person (the staff joining emails). On the live site it is
+   * really sent even while the portal is in practice mode; everywhere else it follows the mode like any other message.
+   */
+  direct?: boolean;
 }
 
 export type ProviderResult = { ok: true; providerId: string; simulated: boolean } | { ok: false; error: string; retryable: boolean };
@@ -83,7 +88,7 @@ export const COMPANY_NAME = "Vishwaship Technology Solutions";
 /** Queue the notifications for one event. Returns the ids created now (an empty list when all were duplicates). */
 export async function notify(input: NotifyInput): Promise<string[]> {
   const db = await getDb();
-  const mode = await deliveryMode();
+  const mode = input.direct && process.env.NODE_ENV === "production" ? "live" : await deliveryMode();
   const vars = { company_name: COMPANY_NAME, candidate_name: input.to.name ?? "", recipient_name: input.to.name ?? "", ...input.vars };
   const created: string[] = [];
   for (const channel of input.channels) {

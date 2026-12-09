@@ -24,7 +24,8 @@ export default async function Join({ params, searchParams }: { params: Promise<{
   if (!(await portalSwitchOn())) notFound();
   const r = await signupByToken(token);
   if (!r) notFound();
-  const mock = (await deliveryMode()) === "mock";
+  // the joining emails are really sent on the live site, so the practice banner would mislead there
+  const mock = process.env.NODE_ENV !== "production" && (await deliveryMode()) === "mock";
 
   // closed states: only a status message, never the data
   const open = ["invited", "draft", "needs_changes"].includes(r.status);

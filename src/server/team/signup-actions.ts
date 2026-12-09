@@ -8,7 +8,7 @@ const show = (id: string, link: string, text: string) => `/team/joiners/${id}/?o
 export async function signupLinkCreateAction(fd: FormData) {
   return run(fd, "", async (ctx) => {
     const r = await createSignupLink(ctx, { name: str(fd, "name"), email: str(fd, "email"), mobile: str(fd, "mobile"), departmentId: str(fd, "departmentId"), jobTitle: str(fd, "jobTitle"), employmentType: str(fd, "employmentType") });
-    return show(r.id, r.link, `Link ${r.ref} is ready. Copy it and send it to the person.`);
+    return show(r.id, r.link, str(fd, "email") ? `Link ${r.ref} is ready and a joining email with it has gone to ${str(fd, "email")}. You can also copy it and send it on WhatsApp.` : `Link ${r.ref} is ready. No email was entered, so copy it and send it to the person.`);
   }, "/team/joiners/");
 }
 export async function signupLinkRenewAction(fd: FormData) {
