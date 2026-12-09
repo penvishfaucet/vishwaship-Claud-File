@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
 import Link from "next/link";
-import { CheckCircle2, Clock, MapPin, PackageSearch, Search, Truck } from "lucide-react";
+import { CheckCircle2, Clock, PackageSearch, Search, Truck } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
 import { rateLimit, ipFromHeaders } from "@/server/security/rate-limit";
 import { type PublicTrack, publicTrack } from "@/server/tracking/public";
@@ -68,7 +68,6 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
             <dl>
               <div><dt>AWB</dt><dd className="mono">{r.awb}</dd></div>
               {r.lr && <div><dt>LR / LRN</dt><dd className="mono">{r.lr}</dd></div>}
-              <div><dt><MapPin size={14} aria-hidden="true" /> Latest scan</dt><dd>{r.lastLocation ?? "—"}{r.lastAt ? <span>{fmt(r.lastAt)}</span> : null}</dd></div>
               {r.deliveredAt
                 ? <div><dt><CheckCircle2 size={14} aria-hidden="true" /> Delivered</dt><dd>{fmt(r.deliveredAt)}</dd></div>
                 : r.etaDate ? <div><dt><Clock size={14} aria-hidden="true" /> Estimated delivery</dt><dd>{day(r.etaDate)}</dd></div> : null}
