@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMilestones, buildScans, fmtScanTime, maskPhones, scanText } from "./tracking-timeline";
+import { buildMilestones, buildScans, fmtScanTime, latestUpdate, maskPhones, scanReason, scanText } from "./tracking-timeline";
 
 const ist = (s: string) => new Date(`${s}+05:30`).toISOString();
 
@@ -95,5 +95,34 @@ describe("OTP or POD delivery", async () => {
     expect(deliveryModeFromScans([{ status: "in_transit", rawStatus: "POD pending at hub", occurredAt: ist("2026-11-19T10:00:00") }, { status: "delivered", rawStatus: "Delivered", occurredAt: ist("2026-11-20T11:00:00") }])).toBeNull();
     expect(deliveryModeFromScans([{ status: "delivered", rawStatus: "Delivered", remark: "OTP verified", occurredAt: ist("2026-11-20T11:00:00") }, { status: "delivered", rawStatus: "POD uploaded", occurredAt: ist("2026-11-20T21:00:00") }])).toBe("otp");
     expect(deliveryModeFromScans([{ status: "delivered", rawStatus: "Delivered", occurredAt: ist("2026-11-20T11:00:00") }, { status: "delivered", rawStatus: "POD uploaded", occurredAt: ist("2026-11-20T21:00:00") }])).toBe("pod");
+  });
+});
+
+describe("latest status and reason", () => {
+  const at = (h: number) => new Date(Date.UTC(2026, 11, 9, h)).toISOString();
+  it("splits activity and location, and marks who the reason sits with", () => {
+    expect(scanReason({ status: "ndr", rawStatus: "Undelivered", remark: "Consignee refused to accept", occurredAt: at(1) })).toEqual({ by: "buyer", hold: false });
+    expect(scanReason({ status: "ndr", rawStatus: "Undelivered", remark: "COD amount not ready", occurredAt: at(1) })).toEqual({ by: "buyer", hold: false });
+    expect(scanReason({ status: "in_transit", rawStatus: "Shipment on hold as per shipper request", occurredAt: at(1) })).toEqual({ by: "seller", hold: true });
+    expect(scanReason({ status: "in_transit", rawStatus: "Held at hub - misroute", occurredAt: at(1) })).toEqual({ by: "courier", hold: true });
+    expect(scanReason({ status: "pickup_pending", rawStatus: "Not Picked", remark: "Shipment not ready", occurredAt: at(1) })).toEqual({ by: "seller", hold: false });
+    expect(scanReason({ status: "in_transit", rawStatus: "Bag Added To Trip", occurredAt: at(1) })).toBeNull();
+    expect(scanReason({ status: "in_transit", rawStatus: "SHIPMENT_ON_HOLD", occurredAt: at(1) })).toEqual({ by: "courier", hold: true });
+    expect(buildScans([{ status: "ndr", rawStatus: "CONSIGNEE_UNAVAILABLE", occurredAt: at(1) }])[0]).toMatchObject({ activity: "Consignee unavailable", reason: { by: "buyer" } });
+    expect(scanReason({ status: "delivered", rawStatus: "Delivered to consignee", occurredAt: at(1) })).toBeNull();
+    expect(scanReason({ status: "cancelled", rawStatus: "Cancelled", occurredAt: at(1) })).toBeNull();
+    const [l] = buildScans([{ status: "ndr", rawStatus: "Undelivered", remark: "Consignee refused to accept", location: "Hyderabad Centre", occurredAt: at(1) }]);
+    expect(l).toMatchObject({ activity: "Consignee refused to accept", location: "Hyderabad Centre", label: "Delivery attempted", reason: { by: "buyer" } });
+  });
+  it("keeps the reason until fresh progress, then drops it", () => {
+    const ndr = { status: "ndr", rawStatus: "Undelivered", remark: "Customer not available", location: "Pune", occurredAt: at(2) };
+    const back = { status: "in_transit", rawStatus: "Returned to branch", location: "Pune", occurredAt: at(3) };
+    const held = latestUpdate(buildScans([{ status: "out_for_delivery", rawStatus: "Out for delivery", occurredAt: at(1) }, ndr, back]))!;
+    expect(held.scan.activity).toBe("Returned to branch");
+    expect(held.reason?.activity).toBe("Customer not available");
+    const again = latestUpdate(buildScans([ndr, back, { status: "out_for_delivery", rawStatus: "Out for delivery", occurredAt: at(4) }]))!;
+    expect(again.reason).toBeNull();
+    expect(latestUpdate(buildScans([ndr, { status: "delivered", rawStatus: "Delivered", occurredAt: at(5) }]))!.reason).toBeNull();
+    expect(latestUpdate([])).toBeNull();
   });
 });

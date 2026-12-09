@@ -5,7 +5,9 @@
  */
 export type ScanInput = { status: string; rawStatus?: string | null; location?: string | null; remark?: string | null; occurredAt: Date | string };
 export type Milestone = { key: string; label: string; at: string | null; done: boolean; tone: "ok" | "warn" | "bad" };
-export type ScanLine = { at: string; when: string; text: string; status: string };
+export type ReasonBy = "seller" | "buyer" | "courier";
+/** `text` = activity + location in one line; `activity` / `location` are the same facts apart. `reason` is set when the scan says why the shipment is held or was not delivered. */
+export type ScanLine = { at: string; when: string; text: string; status: string; label?: string; activity?: string; location?: string | null; reason?: { by: ReasonBy; hold: boolean } };
 
 const IST_MS = 5.5 * 3600_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -28,16 +30,74 @@ const NICE: Record<string, string> = {
   rto_in_transit: "RTO in transit", rto_delivered: "Returned to origin", lost: "Under investigation", reverse_in_transit: "Return pickup in transit", reverse_delivered: "Return delivered",
 };
 
-/** One readable line per scan: the courier's activity text, then "at <location>" (unless the text already names it). */
-export function scanText(e: ScanInput, clean: (s: string) => string = (s) => s): string {
+/** The courier's own words for a scan (no location), e.g. "Consignee refused to accept". */
+export function scanActivity(e: ScanInput, clean: (s: string) => string = (s) => s): string {
   const remark = (e.remark ?? "").trim(), raw = (e.rawStatus ?? "").trim();
   // Delhivery stores "Scan — Instructions"; the instruction is the useful sentence. Others: remark is the longer activity.
   let activity = remark && remark.length >= 4 ? remark : raw.split(" — ").pop()!.trim() || raw;
   if (!activity) activity = NICE[e.status] ?? e.status.replace(/_/g, " ");
-  activity = clean(activity).replace(/\s+/g, " ").trim();
+  // Courier codes such as CONSIGNEE_UNAVAILABLE / DELIVERED_TO_CUSTOMER read as a sentence: "Consignee unavailable".
+  if (/^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(activity)) activity = activity.charAt(0) + activity.slice(1).toLowerCase().replace(/_/g, " ");
+  return clean(activity).replace(/\s+/g, " ").trim();
+}
+
+/** One readable line per scan: the courier's activity text, then "at <location>" (unless the text already names it). */
+export function scanText(e: ScanInput, clean: (s: string) => string = (s) => s): string {
+  const activity = scanActivity(e, clean);
   const loc = clean((e.location ?? "").trim()).replace(/\s+/g, " ");
   if (!loc || activity.toLowerCase().includes(loc.toLowerCase())) return activity;
   return `${activity} at ${loc}`;
+}
+
+const HOLD_RE = /\b(on[\s-]?hold|hold|held|detained)\b/i;
+const EXCEPTION_RE = new RegExp([
+  String.raw`\b(on[\s-]?hold|hold|held|detained)\b`, "refus", "reject", "undeliver", "not delivered", "unable to deliver", String.raw`could\s?n.?t (be )?deliver`,
+  "not attempted", "fail", "misrout", "mis-rout", "delay", "damag", "shortage", "not available", "unavailable", "not reachable", "unreachable",
+  "not contactable", "not responding", "no response", "door lock", "premises closed", "office closed", "shop closed", "reschedul", "future delivery",
+  "not ready", String.raw`address (issue|not found|incorrect|incomplete|problem)`, "incomplete address", "wrong address", "out of delivery area",
+  String.raw`\boda\b`, "entry restricted", "no entry", "not picked", "out of station", "self collect",
+].join("|"), "i");
+const SELLER_RE = /shipper|seller|client|consignor|sender|merchant|vendor/i;
+const BUYER_RE = /consignee|customer|receiver|recipient|buyer|refus|reject|not available|unavailable|reachable|contactable|not responding|no response|door|premises|closed|reschedul|future delivery|not ready|\bcod\b|cash|payment|money|address|\botp\b|out of station|self collect/i;
+const NO_REASON = new Set(["delivered", "reverse_delivered", "rto_in_transit", "rto_delivered"]);
+const BEFORE_PICKUP = new Set(["booked", "pickup_pending"]);
+
+/**
+ * Does this scan say why the shipment is stuck? Read from the courier's own words only (nothing is invented):
+ * who the reason sits with — the seller / client (hold asked by the shipper, parcel not ready for pickup), the receiver
+ * (refused, not available, payment not ready, address problem) or the courier (misroute, delay, damage…).
+ */
+export function scanReason(e: ScanInput): { by: ReasonBy; hold: boolean } | null {
+  if (NO_REASON.has(e.status)) return null;
+  const words = `${e.rawStatus ?? ""} ${e.remark ?? ""}`.replace(/_/g, " ");
+  // A failed delivery attempt always carries the courier's reason; a bare "Cancelled" / "Lost" line explains nothing.
+  const byStatus = e.status === "ndr" || ((e.status === "cancelled" || e.status === "lost") && (SELLER_RE.test(words) || BUYER_RE.test(words)));
+  if (!byStatus && !EXCEPTION_RE.test(words)) return null;
+  const hold = HOLD_RE.test(words);
+  let by: ReasonBy = "courier";
+  if (SELLER_RE.test(words)) by = "seller";
+  else if (BEFORE_PICKUP.has(e.status)) by = /not ready|cancel|closed|not available|no response|not responding|reachable/i.test(words) ? "seller" : "courier";
+  else if (BUYER_RE.test(words)) by = "buyer";
+  return { by, hold };
+}
+
+const PROGRESS = new Set(["picked_up", "out_for_delivery", "delivered", "reverse_delivered"]);
+/**
+ * The top-of-page summary: the newest scan, and the reason that still applies. The reason is the newest "why" scan
+ * with no fresh progress after it (a new out-for-delivery / delivery / pickup clears an older failed attempt).
+ * `scans` oldest first, as buildScans returns them.
+ */
+export function latestUpdate(scans: ScanLine[]): { scan: ScanLine; reason: ScanLine | null } | null {
+  if (!scans.length) return null;
+  const scan = scans[scans.length - 1];
+  let reason: ScanLine | null = null;
+  for (let i = scans.length - 1; i >= 0; i--) {
+    const x = scans[i];
+    if (x.reason) { reason = x; break; }
+    if (PROGRESS.has(x.status)) break;
+  }
+  if (reason && BEFORE_PICKUP.has(reason.status) && !BEFORE_PICKUP.has(scan.status)) reason = null;
+  return { scan, reason };
 }
 
 const firstAt = (ev: ScanInput[], pred: (s: string) => boolean) => ev.find((e) => pred(e.status));
@@ -97,7 +157,14 @@ function finish(steps: Array<{ key: string; label: string; e?: ScanInput; reache
 export function buildScans(events: ScanInput[], clean?: (s: string) => string): ScanLine[] {
   return [...events]
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
-    .map((e) => ({ at: new Date(e.occurredAt).toISOString(), when: fmtScanTime(e.occurredAt), text: scanText(e, clean), status: e.status }));
+    .map((e) => {
+      const loc = (clean ?? ((x: string) => x))((e.location ?? "").trim()).replace(/\s+/g, " ");
+      const reason = scanReason(e);
+      return {
+        at: new Date(e.occurredAt).toISOString(), when: fmtScanTime(e.occurredAt), text: scanText(e, clean), status: e.status,
+        label: NICE[e.status] ?? e.status.replace(/_/g, " "), activity: scanActivity(e, clean), location: loc || null, ...(reason ? { reason } : {}),
+      };
+    });
 }
 
 /** Public pages: also mask mobile numbers a courier may put in a scan remark (delivery executive, receiver). */

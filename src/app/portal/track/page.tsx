@@ -16,7 +16,6 @@ import { hideProviders } from "@/server/customer-safe";
 import { podView } from "@/server/tracking/pod";
 import { ShareTracking } from "@/components/portal/ShareTracking";
 
-const fmt = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export default async function PortalTrack({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
@@ -44,7 +43,6 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
       {q && found.length === 0 && <p className="mt12 muted" role="status">No shipment in your account matches “{q}”.</p>}
       {await Promise.all(found.map(async ({ s, o }) => {
         const events = await timeline(s.id);
-        const latest = events[events.length - 1];
         const ref = await ensurePublicRef(s.id);
         const shareUrl = page?.isPublished && !page.disabledByAdmin ? `${appUrl}/t/${page.slug}/${ref}` : `${appUrl}/t/${ref}`;
         return (
@@ -60,8 +58,6 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
               </div>
             </div>
             <dl className="kv-list mt12">
-              <dt>Carrier status (original)</dt><dd className="mono small">{latest?.rawStatus ? hideProviders(latest.rawStatus) : "—"}{latest?.location ? ` · ${latest.location}` : ""}</dd>
-              <dt>Last update</dt><dd>{s.lastEventAt ? fmt(s.lastEventAt) : "—"}</dd>
               <dt>Buyer tracking link</dt><dd className="small" style={{ wordBreak: "break-all" }}><a className="link" href={shareUrl} target="_blank" rel="noopener">{shareUrl}</a></dd>
             </dl>
             <ShareTracking url={shareUrl} orderNumber={o.orderNumber} business={ctx.org.businessName} buyerMobile={(o.consignee as { mobile?: string } | null)?.mobile ?? null} />
