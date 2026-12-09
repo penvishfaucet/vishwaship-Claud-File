@@ -925,6 +925,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
 const LABEL_CHOICES: Array<{ group: string; items: Array<{ key: PrintFormat; name: string }> }> = [
   { group: "A4 print", items: [{ key: "a4_4up", name: "A4 print (4 labels per sheet)" }] },
   { group: "Thermal printer", items: [{ key: "thermal_4x6", name: "4 × 6 in" }] },
+  { group: "Full details label", items: [{ key: "full_a4_4up", name: "A4 print (up to 4 labels per sheet)" }, { key: "full_4x6", name: "4 × 6 in" }] },
   { group: "Courier label", items: [{ key: "original", name: "Courier's original label" }] },
 ];
 const LABEL_KEYS = LABEL_CHOICES.flatMap((g) => g.items.map((i) => i.key));

@@ -49,7 +49,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
   const scale = SCALE[v.logoSize];
 
   /** Opens the sample label PDF in a new tab (as Download Label does): the tab opens on the click so it is not blocked. */
-  async function openPreview(format: "a4_4up" | "thermal_4x6") {
+  async function openPreview(format: "a4_4up" | "thermal_4x6" | "full_a4_4up" | "full_4x6") {
     setPreview({ busy: true, error: "" });
     const win = window.open("about:blank", "_blank");
     try {
@@ -173,6 +173,8 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
         <div className="row wrap mt8" style={{ gap: 8 }}>
           <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("thermal_4x6")}>Open preview · Thermal 4 × 6</button>
           <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("a4_4up")}>Open preview · A4</button>
+          <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("full_4x6")}>Full details · Thermal 4 × 6</button>
+          <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("full_a4_4up")}>Full details · A4</button>
         </div>
         <p className="tiny muted mt8">Opens in a new tab with a sample order{!active ? " (no logo or brand name switched on yet)" : ""}. Save to use it on your real labels.</p>
         {preview.error && <p className="small t-debit mt8" role="alert">{preview.error}</p>}

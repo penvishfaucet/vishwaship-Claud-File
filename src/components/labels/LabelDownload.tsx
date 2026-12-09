@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Download, Printer, RotateCw } from "lucide-react";
-import { type PrintFormat, PRINT_FORMATS, PRINT_HINT } from "@/lib/order-view";
+import { type PrintFormat, PRINT_FORMATS, PRINT_HINT, isFullLabel } from "@/lib/order-view";
 
 export type FormatOption = { key: PrintFormat; name: string; ok: boolean; reason?: string };
 type Skip = { shipmentId: string; orderNumber: string; reason: string; retryable: boolean };
@@ -26,7 +26,7 @@ export async function fetchLabels(api: string, ids: string[], format: PrintForma
  * Pending or temporarily unavailable labels show the reason and a Retry button; Retry uses the same booking.
  */
 export function LabelDownload({ ids, api = "/api/portal/labels", formats, defaultFormat, compact }: { ids: string[]; api?: string; formats?: FormatOption[]; defaultFormat?: PrintFormat; compact?: boolean }) {
-  const opts: FormatOption[] = formats ?? PRINT_FORMATS.filter((p) => ["a4_4up", "thermal_4x6"].includes(p.key)).map((p) => ({ key: p.key, name: p.name, ok: true }));
+  const opts: FormatOption[] = formats ?? PRINT_FORMATS.filter((p) => ["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"].includes(p.key)).map((p) => ({ key: p.key, name: p.name, ok: true }));
   const first = opts.find((o) => o.key === defaultFormat && o.ok) ?? opts.find((o) => o.ok);
   const [format, setFormat] = useState<PrintFormat>(first?.key ?? "thermal_4x6");
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,8 @@ export function LabelDownload({ ids, api = "/api/portal/labels", formats, defaul
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <label className="sr-only" htmlFor={`lf-${ids[0]}`}>Label format</label>
         <select id={`lf-${ids[0]}`} className="select" value={format} onChange={(e) => setFormat(e.target.value as PrintFormat)} style={{ maxWidth: 290 }}>
-          <optgroup label="Label size">{opts.filter((o) => o.key !== "original").map((o) => <option key={o.key} value={o.key} disabled={!o.ok}>{o.name}{!o.ok ? " (unavailable)" : ""}</option>)}</optgroup>
+          <optgroup label="Label size">{opts.filter((o) => o.key !== "original" && !isFullLabel(o.key)).map((o) => <option key={o.key} value={o.key} disabled={!o.ok}>{o.name}{!o.ok ? " (unavailable)" : ""}</option>)}</optgroup>
+          {opts.some((o) => isFullLabel(o.key)) && <optgroup label="Full details label">{opts.filter((o) => isFullLabel(o.key)).map((o) => <option key={o.key} value={o.key} disabled={!o.ok}>{o.name.replace(/^Full details · /, "")}{!o.ok ? " (unavailable)" : ""}</option>)}</optgroup>}
           {opts.some((o) => o.key === "original") && <optgroup label="Courier's own label">{opts.filter((o) => o.key === "original").map((o) => <option key={o.key} value={o.key} disabled={!o.ok}>{o.name}{!o.ok ? " (unavailable)" : ""}</option>)}</optgroup>}
         </select>
         <button type="button" className="btn btn-orange" disabled={busy || !sel?.ok} onClick={() => void go(ids)}><Download size={16} aria-hidden /> {busy ? "Preparing…" : ids.length > 1 ? `Download ${ids.length} labels` : "Download Label"}</button>

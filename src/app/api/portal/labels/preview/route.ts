@@ -5,7 +5,7 @@ import { renderSampleLabel } from "@/server/labels/render";
 import { rateLimit } from "@/server/security/rate-limit";
 
 const Body = z.object({
-  format: z.enum(["a4_4up", "thermal_4x6"]).default("thermal_4x6"),
+  format: z.enum(["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"]).default("thermal_4x6"),
   logo: z.string().max(400_000).regex(/^$|^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, "Logo must be PNG or JPG").default(""),
   brandMode: z.enum(["logo", "text"]).default("logo"),
   brandText: z.string().trim().max(40).default(""),
@@ -21,6 +21,6 @@ export async function POST(req: Request) {
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;
   const { format, ...brand } = p.data;
-  const pdf = await renderSampleLabel(format as "a4_4up" | "thermal_4x6", { ...brand, showLogo: true });
+  const pdf = await renderSampleLabel(format, { ...brand, showLogo: true });
   return new Response(Buffer.from(pdf), { headers: { "content-type": "application/pdf", "content-disposition": 'inline; filename="sample-label.pdf"', "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 }

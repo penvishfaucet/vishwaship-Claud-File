@@ -1,0 +1,261 @@
+import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
+import { rgb } from "pdf-lib";
+import { code128Bars } from "@/lib/code128";
+import { LABEL_TERMS } from "@/lib/order-view";
+import { B2B_HANDOVER, type Box, PT } from "./sheet";
+import { type SellerMark, type TableLabel, ansi, drawSellerMark, rupees, wrap } from "./table-label";
+
+/**
+ * "Full details" Vishwaship label: everything about the shipment on one label —
+ * logos (the customer's own logo when set, Vishwaship, the courier) · AWB + barcode · Ship to | payment, invoice value,
+ * date · Seller | order barcode · product table (qty, price, total) · pickup / return address.
+ * Same data and barcodes as the normal label (the courier's own barcodes are carried exactly); only the layout differs.
+ * Sizes: one A4 slot (4 per sheet) and thermal 4 × 6 in. Like the normal label, the COD amount is never printed.
+ */
+export type FullExtras = {
+  /** Order lines with money in paise; empty = the product summary line is printed instead. */
+  items: Array<{ name: string; qty: number; pricePaise: number; totalPaise: number }>;
+  /** The seller's own address / phone (Invoice settings), else the pickup address. */
+  sellerAddress: string; sellerPhone: string;
+  /** Who hands the parcel over at the pickup address (warehouse name / contact). */
+  pickupName: string;
+};
+
+const MIN_FONT = 5, MIN_MODULE_MM = 0.19;
+/** Reference design size (mm); everything scales from it. */
+const REF_W = 97, REF_H = 138;
+const ROWS = { head: 13, awb: 24, extra: 9, seller: 20, th: 5, tr: 4.6, pickup: 17 };
+
+type Part = { t: string; font?: PDFFont; size?: number; center?: boolean };
+
+export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: TableLabel & { full: FullExtras }, box: Box, mono: boolean): string | null {
+  let err: string | null = null;
+  const black = rgb(0, 0, 0), white = rgb(1, 1, 1), grey = rgb(0.35, 0.35, 0.35);
+  // heading bands: navy on A4 (colour printers), solid black on thermal rolls
+  const tone = mono ? black : rgb(0.06, 0.16, 0.35);
+  const inset = 1.5 * PT;
+  const availW = box.w - 2 * inset, availH = box.h - 2 * inset;
+  const k = Math.min(availW / PT / REF_W, availH / PT / REF_H, 1.3);
+  const W = REF_W * k * PT;
+  const x0 = box.x + inset + Math.max(0, (availW - W) / 2), top = box.y + box.h - inset, bottom = box.y + inset;
+  const mm = (v: number) => v * k * PT;
+  const fs = Math.max(MIN_FONT, 7 * k), small = Math.max(MIN_FONT, 6 * k), big = Math.max(MIN_FONT + 1, 10 * k);
+  const LH = 1.2, pad = mm(1.4), line = 0.7;
+
+  const rect = (x: number, yTop: number, w: number, h: number) => page.drawRectangle({ x, y: yTop - h, width: w, height: h, borderColor: black, borderWidth: line });
+  const fit = (s: string, font: PDFFont, size: number, w: number) => {
+    let t = ansi(s);
+    if (font.widthOfTextAtSize(t, size) <= w) return t;
+    while (t.length > 1 && font.widthOfTextAtSize(`${t}...`, size) > w) t = t.slice(0, -1);
+    return `${t}...`;
+  };
+  /** Text block in a cell, top-aligned, shrunk step by step until it fits. False (an error when mandatory) if it cannot. */
+  const block = (x: number, yTop: number, w: number, h: number, make: (sc: number) => Part[], mandatory: boolean) => {
+    for (const sc of [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52, 0.45]) {
+      const lines: Array<{ s: string; font: PDFFont; size: number; center?: boolean }> = [];
+      for (const p of make(sc)) { const size = Math.max(MIN_FONT, (p.size ?? fs) * sc); for (const s of wrap(p.t, p.font ?? f.r, size, w - 2 * pad)) lines.push({ s, font: p.font ?? f.r, size, center: p.center }); }
+      const need = lines.reduce((t, l) => t + l.size * LH, 0);
+      if (need > h - 2 * pad + 0.5) continue;
+      let y = yTop - pad;
+      for (const l of lines) {
+        y -= l.size * LH;
+        const tw = l.font.widthOfTextAtSize(l.s, l.size);
+        page.drawText(l.s, { x: l.center ? x + (w - tw) / 2 : x + pad, y: y + l.size * 0.24, size: l.size, font: l.font, color: black });
+      }
+      return true;
+    }
+    if (mandatory) err ??= "Not all mandatory details fit";
+    return false;
+  };
+  /** Filled heading band with white bold text. Returns its height. */
+  const band = (x: number, yTop: number, w: number, text: string, size = fs) => {
+    const h = size * 1.55;
+    page.drawRectangle({ x, y: yTop - h, width: w, height: h, color: tone });
+    page.drawText(fit(text, f.b, size, w - 2 * pad), { x: x + pad, y: yTop - h + size * 0.42, size, font: f.b, color: white });
+    return h;
+  };
+  /** "Label: VALUE" in the band when the whole value fits; else the label in the band and the value as the first bold line below. */
+  const titled = (x: number, yTop: number, w: number, label: string, value: string): { h: number; lead: Part[] } => {
+    const v = ansi(value), whole = `${label} ${v}`;
+    for (const size of [fs * 1.15, fs, small]) if (f.b.widthOfTextAtSize(whole, size) <= w - 2 * pad) return { h: band(x, yTop, w, whole, size), lead: [] };
+    return { h: band(x, yTop, w, label, fs), lead: v ? [{ t: v, font: f.b, size: fs * 1.05 }] : [] };
+  };
+  const image = (img: PDFImage, x: number, yTop: number, w: number, h: number) => {
+    const s = Math.min((w - 2 * pad) / img.width, (h - 2 * pad) / img.height);
+    page.drawImage(img, { x: x + (w - img.width * s) / 2, y: yTop - h + (h - img.height * s) / 2, width: img.width * s, height: img.height * s });
+  };
+  /** Code 128 centred in an area; false when its bars would be too thin to scan. */
+  const bars = (value: string, x: number, yBottom: number, w: number, h: number, maxModMm = 0.42) => {
+    const c = code128Bars(ansi(value));
+    const bw = Math.min(w, c.modules * maxModMm * PT), mod = bw / c.modules;
+    if (mod < MIN_MODULE_MM * PT || h < 3 * PT) return false;
+    const bx = x + (w - bw) / 2;
+    for (const [b0, wd] of c.bars) page.drawRectangle({ x: bx + b0 * mod, y: yBottom, width: wd * mod, height: h, color: black });
+    return true;
+  };
+  const centre = (s: string, x: number, w: number, y: number, size: number, font: PDFFont) => {
+    const t = fit(s, font, size, w);
+    page.drawText(t, { x: x + (w - font.widthOfTextAtSize(t, size)) / 2, y, size, font, color: black });
+  };
+
+  let y = top;
+
+  // ---- header: [customer logo] · Vishwaship | courier
+  const hH = mm(ROWS.head);
+  rect(x0, y, W, hH);
+  const cX = x0 + W * (logos.seller ? 0.68 : 0.56), cW = x0 + W - cX;
+  page.drawLine({ start: { x: cX, y: y - pad }, end: { x: cX, y: y - hH + pad }, thickness: 1, color: black });
+  if (logos.seller) {
+    // the customer's own logo / brand name leads; Vishwaship sits smaller beside it
+    const sW = W * 0.42;
+    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - hH + pad, w: sW - 2 * pad, h: hH - 2 * pad }, "center");
+    if (logos.vs) image(logos.vs, x0 + sW, y - hH * 0.14, cX - x0 - sW, hH * 0.72);
+    else centre("vishwaship.com", x0 + sW, cX - x0 - sW - pad, y - hH / 2 - small * 0.35, small, f.b);
+  } else if (logos.vs) image(logos.vs, x0, y, cX - x0, hH);
+  else centre("vishwaship.com", x0, cX - x0, y - hH / 2 - big * 0.35, big, f.b);
+  if (logos.carrier) image(logos.carrier, cX, y, cW, hH);
+  else centre(d.carrier.toUpperCase(), cX + pad, cW - 2 * pad, y - hH / 2 - fs * 0.35, fs * 1.2, f.b);
+  y -= hH;
+
+  // ---- AWB / LRN + barcode (the carton waybill when there is one), PIN at the bottom left
+  const aH = mm(ROWS.awb);
+  rect(x0, y, W, aH);
+  const code = d.cartonId || d.parentId;
+  centre(`${d.idLabel}# ${d.parentId}`, x0 + pad, W - 2 * pad, y - pad - big * 0.82, big, f.b);
+  const footLine = small * LH, barTop = y - pad - big * LH, barH = barTop - (y - aH + pad + footLine);
+  let barX = x0 + W * 0.1, barW = W * 0.8;
+  if (d.matrix) {
+    // the courier's 2D code, redrawn exactly, at the left of the barcode
+    const sz = barH, s = sz / Math.max(d.matrix.w, d.matrix.h), ox = x0 + pad, oy = barTop - sz;
+    for (const [rx, ry, rl] of d.matrix.runs) page.drawRectangle({ x: ox + rx * s, y: oy + sz - (ry + 1) * s, width: rl * s + s * 0.02, height: s * 1.02, color: black });
+    barX = x0 + pad + sz + mm(4); barW = x0 + W - pad - barX;
+  }
+  if (!bars(code, barX, barTop - barH, barW, barH, 0.5)) err ??= `The barcode for ${code} is too long to print readably`;
+  page.drawText(ansi(d.to.pincode ?? ""), { x: x0 + pad, y: y - aH + pad + small * 0.2, size: fs * 1.1, font: f.b, color: black });
+  if (code !== d.parentId) centre(code, barX, barW, y - aH + pad + small * 0.2, small, f.r);
+  y -= aH;
+
+  // ---- the courier's other barcodes (as on its label), each in its own row
+  const extras = (d.extraCodes ?? []).slice(0, 2);
+  for (const extra of extras) {
+    const h = mm(ROWS.extra), textH = small * LH;
+    rect(x0, y, W, h);
+    if (!bars(extra, x0 + W * 0.15, y - h + pad + textH, W * 0.7, h - 2 * pad - textH, 0.3)) err ??= `The barcode for ${extra} is too long to print readably`;
+    centre(extra, x0, W, y - h + pad + small * 0.2, small, f.r);
+    y -= h;
+  }
+
+  // ---- heights of the rows below, so the Ship-to row can take what is left
+  const items = d.full.items;
+  const shownItems = items.length > 3 ? items.slice(0, 2) : items;
+  const tableRows = items.length ? shownItems.length + (items.length > shownItems.length ? 1 : 0) : 1;
+  const lH = mm(ROWS.seller), tH = mm(ROWS.th) + mm(ROWS.tr) * tableRows, uH = mm(ROWS.pickup);
+  const sH = Math.min(mm(46), Math.max(mm(20), y - bottom - lH - tH - uH));
+
+  // ---- Ship to | payment, invoice value / date, weight
+  const leftW = W * 0.62, rightW = W - leftW;
+  rect(x0, y, leftW, sH); rect(x0 + leftW, y, rightW, sH);
+  const t = d.to;
+  const norm = (x?: string) => (x ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const line2 = t.line2 && !norm(t.line1).includes(norm(t.line2)) ? t.line2 : "";
+  const ship = titled(x0, y, leftW, "Ship to:", (t.name ?? "").toUpperCase());
+  block(x0, y - ship.h, leftW, sH - ship.h, () => [
+    ...ship.lead,
+    { t: [t.line1, line2].filter(Boolean).join(", "), size: fs * 1.3 },
+    { t: [t.city, t.state].filter(Boolean).join(", "), size: fs * 1.3 },
+    ...(t.mobile ? [{ t: `MOB: ${t.mobile}`, font: f.b, size: fs * 1.4 }] : []),
+    { t: `PIN - ${t.pincode ?? ""}`, font: f.b, size: fs * 1.6 },
+  ], true);
+  const payH = sH * 0.54;
+  page.drawLine({ start: { x: x0 + leftW, y: y - payH }, end: { x: x0 + W, y: y - payH }, thickness: line, color: black });
+  block(x0 + leftW, y, rightW, payH, () => [
+    ...(d.demo ? [{ t: "DEMO - NOT FOR HANDOVER", font: f.b, size: small }] : []),
+    { t: d.payment, font: f.b, size: fs * 1.45 },
+    { t: "Invoice Value:", size: small },
+    { t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 },
+  ], true);
+  block(x0 + leftW, y - payH, rightW, sH - payH, () => [
+    { t: `Date: ${d.date}`, size: fs },
+    { t: `Weight: ${d.weightKg.toFixed(2)} kg`, size: fs },
+    ...(d.cartons > 1 ? [{ t: `Box ${d.carton} of ${d.cartons}`, font: f.b, size: fs }] : []),
+    { t: [d.mode, d.service].filter(Boolean).join(" | "), size: small },
+  ], false) || block(x0 + leftW, y - payH, rightW, sH - payH, () => [{ t: `Date: ${d.date}`, size: fs }, ...(d.cartons > 1 ? [{ t: `Box ${d.carton} of ${d.cartons}`, font: f.b, size: fs }] : [])], false);
+  y -= sH;
+
+  // ---- Seller | order barcode
+  const selW = W * 0.6, ordW = W - selW;
+  rect(x0, y, selW, lH); rect(x0 + selW, y, ordW, lH);
+  const sel = titled(x0, y, selW, "Seller:", d.shipper.company.toUpperCase());
+  const sellerLines = (withGst: boolean) => () => [
+    ...sel.lead,
+    ...(d.full.sellerAddress ? [{ t: d.full.sellerAddress, size: small }] : []),
+    ...(d.full.sellerPhone ? [{ t: `MOBILE NO: ${d.full.sellerPhone}`, font: f.b, size: fs }] : []),
+    ...(withGst && d.shipper.gstin ? [{ t: `GSTIN: ${d.shipper.gstin}`, size: small }] : []),
+  ];
+  if (!block(x0, y - sel.h, selW, lH - sel.h, sellerLines(true), false)) block(x0, y - sel.h, selW, lH - sel.h, sellerLines(false), false);
+  // the order number as a barcode when it is short enough to scan; always as text
+  const ordLines = wrap(d.orderNumber, f.b, small, ordW - 2 * pad).slice(0, 2);
+  const invLine = d.invoiceNumber ? 1 : 0;
+  const ordTextH = (ordLines.length + invLine) * small * LH;
+  const obH = lH - 2 * pad - ordTextH - 1;
+  const drewOrd = bars(d.orderNumber, x0 + selW + pad, y - pad - obH, ordW - 2 * pad, obH, 0.3);
+  let oy = drewOrd ? y - pad - obH - 1 : y - (lH - ordTextH - small * LH) / 2;
+  if (!drewOrd) { oy -= small * LH; centre("Order ID", x0 + selW, ordW, oy + small * 0.24, small, f.r); }
+  for (const l of ordLines) { oy -= small * LH; centre(l, x0 + selW + pad, ordW - 2 * pad, oy + small * 0.24, small, f.b); }
+  if (invLine) { oy -= small * LH; centre(`Inv: ${d.invoiceNumber}`, x0 + selW + pad, ordW - 2 * pad, oy + small * 0.24, small, f.r); }
+  y -= lH;
+
+  // ---- products: name | qty | price | total
+  const thH = mm(ROWS.th), trH = mm(ROWS.tr);
+  const cols = [W * 0.6, W * 0.1, W * 0.15, W * 0.15];
+  const colX = cols.map((_, i) => x0 + cols.slice(0, i).reduce((a, b) => a + b, 0));
+  page.drawRectangle({ x: x0, y: y - thH, width: W, height: thH, color: tone });
+  const hs = Math.min(fs, thH * 0.62);
+  ["Product Name", "Qty.", "Price", "Total"].forEach((h, i) => {
+    const tw = f.b.widthOfTextAtSize(h, hs);
+    page.drawText(h, { x: i === 0 ? colX[i] + pad : colX[i] + (cols[i] - tw) / 2, y: y - thH + (thH - hs) / 2 + hs * 0.15, size: hs, font: f.b, color: white });
+  });
+  y -= thH;
+  rect(x0, y, W, trH * tableRows);
+  for (let i = 1; i < cols.length; i++) page.drawLine({ start: { x: colX[i], y }, end: { x: colX[i], y: y - trH * tableRows }, thickness: line, color: black });
+  const money = (p: number) => rupees(p).replace(/^Rs\. /, "");
+  const row = (cells: string[], bold = false) => {
+    const size = Math.min(small, trH * 0.68), ty = y - trH + (trH - size) / 2 + size * 0.15;
+    cells.forEach((c, i) => {
+      const font = bold || i === 3 ? f.b : f.r, s = fit(c, font, size, cols[i] - 2 * pad), tw = font.widthOfTextAtSize(s, size);
+      page.drawText(s, { x: i === 0 ? colX[i] + pad : i === 1 ? colX[i] + (cols[i] - tw) / 2 : colX[i] + cols[i] - pad - tw, y: ty, size, font, color: black });
+    });
+    y -= trH;
+  };
+  if (!items.length) row([d.products || "-", "", "", money(d.invoicePaise)]);
+  else {
+    for (const it of shownItems) row([it.name, String(it.qty), money(it.pricePaise), money(it.totalPaise)]);
+    const rest = items.slice(shownItems.length);
+    if (rest.length) row([`+ ${rest.length} more item${rest.length > 1 ? "s" : ""}`, String(rest.reduce((a, b) => a + b.qty, 0)), "", money(rest.reduce((a, b) => a + b.totalPaise, 0))]);
+  }
+
+  // ---- pickup / return address (an undelivered parcel returns to the pickup address)
+  rect(x0, y, W, uH);
+  const pk = band(x0, y, W, "Pickup / Return Address:", fs);
+  const p = d.shipper.pickup;
+  const pAddr = [p?.line1, p?.line2, p?.city, p?.state, p?.pincode].filter(Boolean).join(", ");
+  const pickupLines = (withName: boolean) => () => [
+    ...(withName && d.full.pickupName ? [{ t: d.full.pickupName.toUpperCase(), font: f.b, size: fs }] : []),
+    { t: pAddr || d.full.sellerAddress || "-", size: small },
+    ...(p?.mobile ? [{ t: `MOBILE: ${p.mobile}`, font: f.b, size: fs }] : []),
+  ];
+  if (!block(x0, y - pk, W, uH - pk, pickupLines(true), false)) block(x0, y - pk, W, uH - pk, pickupLines(false), true);
+  y -= uH;
+
+  // ---- footnote: B2B handover + terms, only what fits
+  const notes = d.mode === "B2B" ? [B2B_HANDOVER.labelShort(d.carton, d.cartons)] : [];
+  for (const variant of [[...notes, LABEL_TERMS.full].join(" | "), [...notes, LABEL_TERMS.short].join(" | "), notes.join("")]) {
+    if (!variant) continue;
+    const ls = wrap(variant, f.r, MIN_FONT, W);
+    if (ls.length * MIN_FONT * LH + 1 > y - bottom) continue;
+    let ty = y - 1;
+    for (const l of ls) { ty -= MIN_FONT * LH; page.drawText(l, { x: x0, y: ty + MIN_FONT * 0.22, size: MIN_FONT, font: f.r, color: grey }); }
+    break;
+  }
+  return err;
+}
