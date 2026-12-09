@@ -135,7 +135,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
               ))}
             </div>
           </fieldset>
-          <p className="tiny muted mt8">{PRINT_HINT} You can pick another format each time you download. &quot;Courier&apos;s own label&quot; is the courier&apos;s file as it is, so your logo is not on it.</p>
+          <p className="tiny muted mt8">{PRINT_HINT} You can pick another format each time you download.</p>
         </section>
 
         <div className="row" style={{ gap: 10, alignItems: "center" }}>
