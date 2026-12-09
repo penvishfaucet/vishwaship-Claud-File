@@ -603,6 +603,13 @@
       "when": 1798530000000,
       "tag": "0085_team_daily_work",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1798540000000,
+      "tag": "0086_client_daily_work",
+      "breakpoints": true
     }
   ]
 }

@@ -684,6 +684,12 @@ export const tickets = pgTable("tickets", {
   staffReadAt: timestamp("staff_read_at", { withTimezone: true }),
   /** Support Chat: the quick reply the customer picked (delay, weight, ndr, cod, pickup, other). */
   chatTopic: text("chat_topic"),
+  /** Phase 3 (0086): which team handles it, how urgent, when the first reply is due and when it was given. All optional. */
+  team: text("team"),
+  priority: text("priority"),
+  slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
+  firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
+  assignedTo: text("assigned_to"),
   createdAt: created(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status), index("tickets_category_updated").on(t.category, t.updatedAt)]);
@@ -2497,3 +2503,4 @@ export const staffPresence = pgTable("staff_presence", {
 
 // ---------- Internal Management Portal (migrations 0083+) ----------
 export * from "./schema-team";
+export * from "./schema-client";

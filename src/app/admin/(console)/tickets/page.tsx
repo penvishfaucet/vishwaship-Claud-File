@@ -1,3 +1,4 @@
+import { teamLabel } from "@/lib/client-daily";
 import { and, asc, desc, eq, ilike, inArray, notInArray, or, type SQL } from "drizzle-orm";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
@@ -74,7 +75,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
                 <li key={t.id} style={openRow?.t.id === t.id ? { background: "var(--orange-soft)" } : undefined}>
                   <a className="row between" href={qs({ open: t.id })} style={{ gap: 8 }}>
                     <span style={{ minWidth: 0 }}><b className="small">#{t.number}</b> <span className="small">{categoryLabel(t.category)}</span>
-                      <span className="tiny muted" style={{ display: "block" }}>{o.businessName}{t.orderNumber ? ` · ${t.orderNumber}` : ""}{t.awb ? ` · AWB ${t.awb}` : ""} · {when(t.updatedAt)}</span></span>
+                      <span className="tiny muted" style={{ display: "block" }}>{o.businessName}{t.orderNumber ? ` · ${t.orderNumber}` : ""}{t.awb ? ` · AWB ${t.awb}` : ""} · {when(t.updatedAt)}{t.team ? ` · ${teamLabel(t.team)}${t.priority && t.priority !== "normal" ? ` (${t.priority})` : ""}` : ""}{t.slaDueAt && !t.firstResponseAt && st !== "closed" ? (t.slaDueAt < new Date() ? " · first reply LATE" : ` · reply by ${when(t.slaDueAt)}`) : ""}</span></span>
                     <span className={`tk-st ${st}`}>{STATUS_LABEL[st]}</span>
                   </a>
                 </li>
@@ -91,6 +92,8 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
             </div>
             <div className="tk-meta" style={{ padding: 0 }}>
               <span><b>Category:</b> {categoryLabel(openRow.t.category)}</span>
+              {openRow.t.team && <span><b>Team:</b> {teamLabel(openRow.t.team)}{openRow.t.priority ? ` · ${openRow.t.priority}` : ""}</span>}
+              {openRow.t.slaDueAt && <span><b>First reply due:</b> {when(openRow.t.slaDueAt)}{openRow.t.firstResponseAt ? ` · replied ${when(openRow.t.firstResponseAt)}` : openRow.t.slaDueAt < new Date() ? " · LATE" : ""}</span>}
               {openRow.t.orderNumber && <span><b>Order ID:</b> {openRow.t.shipmentId ? <a className="id-link" href={`/admin/shipments/${openRow.t.shipmentId}/`}>{openRow.t.orderNumber}</a> : openRow.t.orderNumber}</span>}
               {openRow.t.awb && <span><b>AWB:</b> {openRow.t.shipmentId ? <a className="id-link mono" href={`/admin/shipments/${openRow.t.shipmentId}/#tracking`}>{openRow.t.awb}</a> : openRow.t.awb}</span>}
             </div>

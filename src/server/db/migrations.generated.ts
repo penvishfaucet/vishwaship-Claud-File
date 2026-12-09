@@ -1470,5 +1470,22 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798530000000,
   "hash": "857ccc9f19c03b008ec114b0a80c6d996d94b8492c290954affe60a4c69ac22e"
+ },
+ {
+  "tag": "0086_client_daily_work",
+  "sql": [
+   "-- Phase 3, easy daily work for clients (docs/portal/01-plan.md, section 2.5).\n-- Additive only: five nullable columns on tickets and two new tables. No existing column changes type or meaning.\n-- Rollback: migrations/rollback/0086_client_daily_work.down.sql (documented, never run automatically).\n\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"team\" text;\n",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"priority\" text;\n",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"sla_due_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"first_response_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"assigned_to\" text;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"tickets_team_sla\" ON \"tickets\" (\"team\", \"sla_due_at\");\n",
+   "\n-- First-run checklist of a client account, linked to the Sales handoff (who brought the client in, and their note).\nCREATE TABLE IF NOT EXISTS \"client_checklists\" (\n\t\"org_id\" text PRIMARY KEY NOT NULL,\n\t\"sales_user_id\" text,\n\t\"handoff_note\" text,\n\t\"handed_off_at\" timestamp with time zone,\n\t\"handed_off_by\" text,\n\t\"dismissed_at\" timestamp with time zone,\n\t\"completed_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\n-- One row per reminder already shown to a client (low wallet, NDR deadline): the same reminder is never sent twice.\nCREATE TABLE IF NOT EXISTS \"client_reminders\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"ref\" text DEFAULT '' NOT NULL,\n\t\"day\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"client_reminders_once\" ON \"client_reminders\" (\"org_id\", \"kind\", \"ref\", \"day\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798540000000,
+  "hash": "db680bde3a63562678b305783e64bfedf0e7d20e1b4a3095a29845242eeb0296"
  }
 ];

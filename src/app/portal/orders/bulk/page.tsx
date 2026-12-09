@@ -1,3 +1,4 @@
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { BulkUpload } from "@/components/portal/BulkUpload";
@@ -12,6 +13,7 @@ export default async function BulkPage() {
   const wh = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, ctx.org.id), eq(schema.warehouses.active, true)));
   return (
     <>
+      <HelpTip screen="bulk" />
       <div className="page-h">
         <div><Link className="small link-navy" href="/portal/orders/">← Orders</Link><h1>Bulk Upload</h1></div>
         <div className="actions">

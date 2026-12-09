@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DAILY_WORK_SCHEMA } from "./client-daily";
 
 /** Per-account settings stored in org_settings, validated identically on client and server. */
 const code = z.string().regex(/^[a-z0-9-]{2,40}$/);
@@ -25,6 +26,8 @@ export const LABEL_FORMATS = [
 ] as const;
 
 export const ORG_SETTING_SCHEMAS = {
+  /** Phase 3: courier recommendation rule, low-wallet alert level, reminders on/off. */
+  daily_work: DAILY_WORK_SCHEMA,
   courier_prefs: z.object({ disabled: z.array(code).max(60).default([]), priority: z.array(code).max(60).default([]) }),
   label_settings: z.object({
     // older saves (other A4 layouts, other thermal rolls) map to the two sizes there are now
@@ -82,4 +85,5 @@ export const ORG_SETTING_SCHEMAS = {
   }),
 } as const;
 export type OrgSettingKey = keyof typeof ORG_SETTING_SCHEMAS;
+export { DAILY_WORK_SCHEMA };
 export type OrgSettingValue<K extends OrgSettingKey> = z.output<(typeof ORG_SETTING_SCHEMAS)[K]>;

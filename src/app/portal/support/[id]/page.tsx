@@ -1,3 +1,4 @@
+import { teamLabel } from "@/lib/client-daily";
 import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
@@ -52,6 +53,8 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
         {t.orderNumber && <span><b>Order ID:</b> <OrderIdLink value={t.orderNumber} href={portalOrderHref(t.orderId)} /></span>}
         {t.awb && <span className="id-row"><b>AWB:</b> <AwbLink value={t.awb} href={portalTrackHref(t.awb)} /><CopyBtn value={t.awb} label="AWB" /></span>}
         <span><b>Category:</b> {categoryLabel(t.category)}</span>
+        {t.team && <span><b>Handled by:</b> {teamLabel(t.team)}</span>}
+        {t.slaDueAt && st !== "closed" && (t.firstResponseAt ? <span><b>First reply:</b> {full(t.firstResponseAt)}</span> : <span><b>We will reply by:</b> {full(t.slaDueAt)}{t.slaDueAt < new Date() ? " (this is taking longer than planned; we are on it)" : ""}</span>)}
       </div>
       {rc && <Link className="note row" style={{ gap: 8 }} href={`/portal/billing/recharges/${rc.id}/`}>Recharge request <b>{rc.n}</b> · {rechargeStatus(rc.status).label} — view details{rc.status === "info_required" ? " and send the requested information" : ""} →</Link>}
       <ol className="chat-thread" aria-live="polite" aria-label="Conversation">

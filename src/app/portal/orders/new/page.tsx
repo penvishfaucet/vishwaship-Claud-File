@@ -1,3 +1,4 @@
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import { CreateShipment, type DraftOrder, type Library } from "@/components/portal/CreateShipment";
@@ -56,6 +57,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   };
   return (
     <>
+      <HelpTip screen="create" />
       <div className="page-h">
         <div>
           <h1>{draft && sp.step === "courier" ? `Assign courier · ${draft.orderNumber}` : draft ? `Edit ${draft.orderNumber}` : sp.direction === "reverse" ? "Create return" : sp.quick ? "Quick add" : "Create Order"}</h1>

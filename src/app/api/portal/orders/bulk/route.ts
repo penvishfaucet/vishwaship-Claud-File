@@ -32,6 +32,8 @@ export async function GET(req: Request) {
 
 /**
  * POST multipart: file + warehouseId + mode=preview|import.
+ * Phase 3 (fix in place): instead of `file`, the screen may send `rows` — the same table as JSON, after the client
+ * corrected some cells on screen. It goes through exactly the same checks; nothing from the screen is trusted.
  * preview → row-level validation only. import → re-validates on the server and creates only valid rows
  * (never trusts a client-side preview); invalid rows are reported back and skipped.
  */
@@ -45,17 +47,27 @@ export async function POST(req: Request) {
   const file = fd.get("file");
   const warehouseId = String(fd.get("warehouseId") ?? "");
   const mode = fd.get("mode") === "import" ? "import" : "preview";
-  if (!(file instanceof File)) return apiError(422, "validation_error", "Choose a CSV or XLSX file");
-  if (file.size > 2 * 1024 * 1024) return apiError(422, "validation_error", "File is larger than 2 MB");
+  const edited = typeof fd.get("rows") === "string" ? String(fd.get("rows")) : null;
+  if (!(file instanceof File) && edited === null) return apiError(422, "validation_error", "Choose a CSV or XLSX file");
+  if (file instanceof File && file.size > 2 * 1024 * 1024) return apiError(422, "validation_error", "File is larger than 2 MB");
+  if (edited !== null && edited.length > 2 * 1024 * 1024) return apiError(422, "validation_error", "The table is larger than 2 MB");
   const db = await getDb();
   const [wh] = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.id, warehouseId), eq(schema.warehouses.orgId, s.orgId)));
   if (!wh) return apiError(422, "validation_error", "Choose a pickup address");
 
-  const buf = Buffer.from(await file.arrayBuffer());
-  const isXlsx = buf[0] === 0x50 && buf[1] === 0x4b; // PK zip signature
   let rows: string[][];
-  try { rows = isXlsx ? await parseXlsx(buf) : parseCsv(buf.toString("utf8")); }
-  catch { return apiError(422, "validation_error", "Could not read the file. Save it as CSV (UTF-8) or XLSX and try again."); }
+  if (file instanceof File) {
+    const buf = Buffer.from(await file.arrayBuffer());
+    const isXlsx = buf[0] === 0x50 && buf[1] === 0x4b; // PK zip signature
+    try { rows = isXlsx ? await parseXlsx(buf) : parseCsv(buf.toString("utf8")); }
+    catch { return apiError(422, "validation_error", "Could not read the file. Save it as CSV (UTF-8) or XLSX and try again."); }
+  } else {
+    try {
+      const parsed: unknown = JSON.parse(edited!);
+      if (!Array.isArray(parsed) || parsed.length > 1001 || !parsed.every((r) => Array.isArray(r) && r.length <= 80 && r.every((c) => typeof c === "string" && c.length <= 500))) throw new Error("shape");
+      rows = parsed as string[][];
+    } catch { return apiError(422, "validation_error", "Could not read the corrected rows. Upload the file again."); }
+  }
 
   const ids = rows.slice(1).map((r) => r[rows[0]?.findIndex((h) => h.trim().toLowerCase() === "order_id") ?? 0]?.trim()).filter(Boolean) as string[];
   const existing = ids.length ? await db.select({ n: schema.orders.orderNumber }).from(schema.orders).where(and(eq(schema.orders.orgId, s.orgId), inArray(schema.orders.orderNumber, ids))) : [];
@@ -63,7 +75,8 @@ export async function POST(req: Request) {
   if (v.headerError) return apiError(422, "validation_error", v.headerError);
 
   if (mode === "preview") {
-    return NextResponse.json({ total: v.results.length, valid: v.results.filter((r) => r.ok).length, rows: v.results.map(({ input: _i, ...r }) => r) });
+    // `table` (the cells as read) is extra, for fixing rows on screen; older clients ignore it
+    return NextResponse.json({ total: v.results.length, valid: v.results.filter((r) => r.ok).length, rows: v.results.map(({ input: _i, ...r }) => r), table: rows.map((r) => r.map((c) => String(c ?? ""))) });
   }
   let created = 0, codHeld = 0;
   const failures: Array<{ row: number; orderId: string; error: string }> = [];
@@ -72,6 +85,6 @@ export async function POST(req: Request) {
     const c = await createOrder(s.orgId, r.input, "bulk");
     if (c.ok) { created++; if (c.codHold) codHeld++; } else failures.push({ row: r.row, orderId: r.orderId, error: c.message });
   }
-  await audit({ actorUserId: s.userId, actorKind: "customer", orgId: s.orgId, action: "orders.bulk_import", details: { file: file.name, rows: v.results.length, created, skipped: v.results.length - created } });
+  await audit({ actorUserId: s.userId, actorKind: "customer", orgId: s.orgId, action: "orders.bulk_import", details: { file: file instanceof File ? file.name : "corrected on screen", rows: v.results.length, created, skipped: v.results.length - created } });
   return NextResponse.json({ created, codHeld, skipped: v.results.length - created, failures });
 }

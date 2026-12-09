@@ -1,3 +1,4 @@
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -63,6 +64,7 @@ export default async function BillingSection({ params, searchParams }: { params:
   const pbType = (PASSBOOK_TYPES.find((t) => t.key === sp.type)?.key ?? "all") as PassbookType | "all";
   return (
     <>
+      <HelpTip screen="billing" />
       <nav className="bill-tabs" aria-label={await t("nav.billing")}>
         {(Object.keys(SECTIONS) as Section[]).map((k) => { const I = TAB_ICON[k]; return <Link key={k} href={`/portal/billing/${k}/`} className={k === key ? "on" : ""} aria-current={k === key ? "page" : undefined}><I size={16} aria-hidden /> {SECTIONS[k].title}</Link>; })}
       </nav>

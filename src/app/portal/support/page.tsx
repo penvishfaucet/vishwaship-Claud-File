@@ -1,3 +1,4 @@
+import { HelpTip } from "@/components/portal/daily/HelpTip";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import { PartnerCard } from "@/components/portal/PartnerCard";
 import Link from "next/link";
@@ -36,6 +37,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="tk-page">
       <PartnerCard orgId={ctx.org.id} />
+      <HelpTip screen="support" />
       <header className="tk-top">
         <Link href="/portal/" className="tk-back" aria-label="Back to dashboard"><ChevronLeft size={24} aria-hidden /></Link>
         <h1>Tickets</h1>
