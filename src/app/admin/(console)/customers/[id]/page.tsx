@@ -3,7 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { LogIn, Wallet } from "lucide-react";
+import { KycDocPreview } from "@/components/admin/KycDocPreview";
 import { PreviewQuote } from "@/components/admin/PreviewQuote";
+import { signedLink } from "@/server/storage";
 import { loginAsCustomer } from "@/server/admin/impersonate";
 import { formatINR } from "@/lib/money";
 import { StatusChip } from "@/lib/status";
@@ -510,7 +512,7 @@ async function WalletTab({ orgId, sp, balance }: { orgId: string; sp: { from?: s
 const DOC_LABEL: Record<string, string> = { aadhaar: "Aadhaar", pan: "PAN", cancelled_cheque: "Cancelled cheque", gst_certificate: "GST certificate" };
 async function KycBilling({ orgId, org, showDocs, reasons, canApprove, approve, msg, err }: { orgId: string; org: Org; showDocs: boolean; reasons: string[]; canApprove: boolean; approve: (fd: FormData) => Promise<void>; msg?: string; err?: string }) {
   const db = await getDb();
-  const docs = await db.select({ id: schema.kycDocuments.id, docType: schema.kycDocuments.docType, status: schema.kycDocuments.status, masked: schema.kycDocuments.maskedNumber, reason: schema.kycDocuments.reviewReason, at: schema.kycDocuments.createdAt, reviewedAt: schema.kycDocuments.reviewedAt })
+  const docs = await db.select({ id: schema.kycDocuments.id, docType: schema.kycDocuments.docType, status: schema.kycDocuments.status, masked: schema.kycDocuments.maskedNumber, reason: schema.kycDocuments.reviewReason, at: schema.kycDocuments.createdAt, reviewedAt: schema.kycDocuments.reviewedAt, key: schema.kycDocuments.storageKey, mime: schema.kycDocuments.mime })
     .from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, orgId)).orderBy(desc(schema.kycDocuments.createdAt));
   const inv = (await orgSetting<{ businessName?: string; gstin?: string }>(orgId, "invoice_settings")) ?? {};
   const billing = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.orgId, orgId)).orderBy(desc(schema.billingDocuments.docDate)).limit(20);
@@ -520,9 +522,9 @@ async function KycBilling({ orgId, org, showDocs, reasons, canApprove, approve, 
         <p className="small" style={{ margin: 0 }}>Status: <span className={`chip ${KYC_CHIP[org.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[org.kycStatus] ?? org.kycStatus}</span></p>
         {reasons.length > 0 && <p className="small t-debit">Changes asked: {reasons.join(" · ")}</p>}
         {showDocs ? (
-          docs.length === 0 ? <p className="small muted">No documents uploaded.</p> : <ul className="plain-list">{docs.map((x) => <li key={x.id} className="small row between" style={{ padding: "4px 0", gap: 8 }}><span><b>{DOC_LABEL[x.docType] ?? x.docType}</b>{x.masked ? <span className="mono tiny muted"> {x.masked}</span> : null}<div className="tiny muted">Uploaded {day(x.at)}{x.reviewedAt ? ` · reviewed ${day(x.reviewedAt)}` : ""}{x.reason ? ` · ${x.reason}` : ""}</div></span><span className={`chip ${KYC_CHIP[x.status] ?? "c-pending"}`}>{x.status.replace(/_/g, " ")}</span></li>)}</ul>
+          docs.length === 0 ? <p className="small muted">No documents uploaded.</p> : <ul className="plain-list">{docs.map((x) => <li key={x.id} className="small" style={{ padding: "6px 0" }}><KycDocPreview src={signedLink(x.key, 900)} mime={x.mime} label={DOC_LABEL[x.docType] ?? x.docType} /><div className="row between" style={{ gap: 8, marginTop: 4 }}><span><b>{DOC_LABEL[x.docType] ?? x.docType}</b>{x.masked ? <span className="mono tiny muted"> {x.masked}</span> : null}<div className="tiny muted">Uploaded {day(x.at)}{x.reviewedAt ? ` · reviewed ${day(x.reviewedAt)}` : ""}{x.reason ? ` · ${x.reason}` : ""}</div></span><span className={`chip ${KYC_CHIP[x.status] ?? "c-pending"}`}>{x.status.replace(/_/g, " ")}</span></div></li>)}</ul>
         ) : <p className="small muted">{docs.length} document(s). Viewing KYC documents needs KYC-document access.</p>}
-        <p className="small" style={{ margin: "8px 0 0" }}><Link className="link" href={`/admin/kyc/?org=${orgId}`}>Open KYC review →</Link></p>
+        <p className="small" style={{ margin: "8px 0 0" }}><Link className="link" href={`/admin/kyc/?org=${orgId}`}>Review or upload KYC documents →</Link></p>
         {msg && <p className="small t-credit mt8" role="status">✓ {msg}</p>}
         {err && <p className="small err mt8" role="alert">{err}</p>}
         {canApprove && org.kycStatus !== "approved" && (

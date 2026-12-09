@@ -11,6 +11,9 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: "base-uri 'self'; object-src 'none'; frame-ancestors 'none'" },
 ];
 
+/** The same headers, but the page may be framed by this site itself (never by another site). */
+const sameOriginFrame = securityHeaders.map((h) => (h.key === "X-Frame-Options" ? { key: h.key, value: "SAMEORIGIN" } : h.key === "Content-Security-Policy" ? { key: h.key, value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" } : h));
+
 const config: NextConfig = {
   // Production build type-checks only app code; tests/tool configs need devDependencies, which hosts skip.
   typescript: { tsconfigPath: "tsconfig.build.json" },
@@ -23,9 +26,11 @@ const config: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "3mb" } },
   async headers() {
     return [
-      { source: "/:path((?!s/).*)", headers: securityHeaders },
+      { source: "/:path((?!s/|api/files).*)", headers: securityHeaders },
       // storefronts: the portal theme editor previews them in a same-origin iframe
-      { source: "/s/:path*", headers: securityHeaders.map((h) => (h.key === "X-Frame-Options" ? { key: h.key, value: "SAMEORIGIN" } : h.key === "Content-Security-Policy" ? { key: h.key, value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" } : h)) },
+      { source: "/s/:path*", headers: sameOriginFrame },
+      // private documents (KYC PDFs): Admin → KYC review shows them inside the page, in a same-origin frame
+      { source: "/api/files/:path*", headers: sameOriginFrame },
     ];
   },
   /**
