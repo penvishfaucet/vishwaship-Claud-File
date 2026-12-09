@@ -24,7 +24,8 @@ const STATUS = {
 export default async function MorePage() {
   const ctx = await portalContext();
   const f = await resolveFeatures(ctx.org.id);
-  const modules = Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }]));
+  const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
+    early_cod_offer: { enabled: await (await import("@/server/early-cod")).earlyCodOffered(ctx.org.id).catch(() => false), lockable: false } };
   const labels = Object.fromEntries(await Promise.all(Object.keys(NAV_LABEL_DEFAULTS).filter((id) => `nav.${id}` in CONTENT_KEYS).map(async (id) => [id, await t(`nav.${id}`)])));
   const db = await getDb();
   const [u] = await db.select({ mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, ctx.session.userId));

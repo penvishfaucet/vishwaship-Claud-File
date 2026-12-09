@@ -25,6 +25,19 @@ export async function earlyCodApprovedOrgs(orgIds?: string[], q?: Pick<Awaited<R
   return new Set(rows.map((r) => r.orgId).filter((x): x is string => !!x));
 }
 
+/**
+ * Whether the account is shown Early COD at all. Only accounts Vishwaship turned it on for, and never an account that
+ * has (or had) a Shopify store connected: Shopify App Store rule 1.1.16 forbids an app that offers faster payment of
+ * receivables for a fee, so merchants who use the Shopify app are not offered it anywhere in the portal.
+ */
+export async function earlyCodOffered(orgId: string): Promise<boolean> {
+  if (!(await earlyCodApprovedOrgs([orgId])).has(orgId)) return false;
+  const db = await getDb();
+  const C = schema.storeConnections;
+  const [shop] = await db.select({ id: C.id }).from(C).where(and(eq(C.orgId, orgId), eq(C.platform, "shopify"))).limit(1);
+  return !shop;
+}
+
 /** How the account stands against the rule: account age and orders dispatched in the last 3 months. */
 export async function earlyCodVolume(orgId: string, now = new Date()) {
   const db = await getDb();

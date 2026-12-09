@@ -4,7 +4,7 @@ import { z } from "zod";
 import { apiCustomer, franchiseActing, FRANCHISE_BLOCKED } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
-import { EARLY_COD_RULE, earlyCodState, notEligibleText } from "@/server/early-cod";
+import { EARLY_COD_RULE, earlyCodOffered, earlyCodState, notEligibleText } from "@/server/early-cod";
 import { createTicket } from "@/server/support/tickets";
 import { apiError, parseJson } from "@/server/http";
 import { newId } from "@/server/util/ids";
@@ -22,6 +22,7 @@ export async function POST(req: Request) {
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;
+  if (!(await earlyCodOffered(s.orgId)) && p.data.action !== "cancel") return apiError(403, "forbidden", "Early COD is not available for this account");
   const st = await earlyCodState(s.orgId);
   const db = await getDb();
   const kind = s.impersonatorId ? "staff" : "customer";

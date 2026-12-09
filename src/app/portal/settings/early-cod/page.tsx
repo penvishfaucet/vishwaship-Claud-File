@@ -2,7 +2,7 @@ import Link from "next/link";
 import { EarlyCodActions } from "@/components/portal/EarlyCodActions";
 import { formatINR } from "@/lib/money";
 import { t } from "@/server/content";
-import { EARLY_COD_RULE, earlyCodState, notEligibleText } from "@/server/early-cod";
+import { EARLY_COD_RULE, earlyCodOffered, earlyCodState, notEligibleText } from "@/server/early-cod";
 import { portalContext } from "@/server/portal/context";
 
 const d = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
@@ -10,6 +10,7 @@ const d = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata",
 export default async function EarlyCodPage() {
   const ctx = await portalContext();
   if (ctx.session.impersonatorKind === "franchise") (await import("next/navigation")).redirect("/portal/?franchise=blocked");
+  if (!(await earlyCodOffered(ctx.org.id))) (await import("next/navigation")).notFound();
   const st = await earlyCodState(ctx.org.id);
   const feePct = (st.sub?.feeBps ?? st.terms.feeBps) / 100;
   const total = st.qualifying.reduce((a, q) => ({ cod: a.cod + q.cod, fee: a.fee + q.fee, net: a.net + q.net }), { cod: 0, fee: 0, net: 0 });

@@ -246,7 +246,7 @@ async function Cod({ orgId, sp }: { orgId: string; sp: SP }) {
         </div>
       )}
       <CodTiles orgId={orgId} stage={sp.stage} range={range} />
-      <CodRemittanceView d={d} hideTiles base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders?format=xlsx`} pdf={(id) => `/api/portal/cod/payouts/${id}/orders?format=pdf`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
+      <CodRemittanceView d={d} hideTiles early={await (await import("@/server/early-cod")).earlyCodOffered(orgId)} base="/portal/billing/cod-remittance/" csv={(id) => `/api/portal/cod/payouts/${id}/orders?format=xlsx`} pdf={(id) => `/api/portal/cod/payouts/${id}/orders?format=pdf`} filters={{ from: sp.from, to: sp.to, q: sp.q }} />
       {c.rows.length > 0 && (
         <details className="card p0 mt12">
           <summary className="b small card-h" style={{ cursor: "pointer" }}>All COD orders ({c.rows.length})</summary>

@@ -78,7 +78,7 @@ export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
     { id: "settings.auto_assign", href: "/portal/settings/auto-assign/", label: "Auto-Assign Rule", icon: Zap, module: "auto_assign" },
     { id: "settings.notifications", href: "/portal/notifications/", label: "Shipping Notification", icon: Bell },
     { id: "settings.cod", href: "/portal/notifications/cod/", label: "COD Confirmation", icon: BadgeCheck },
-    { id: "settings.early_cod", href: "/portal/settings/early-cod/", label: "Early COD Subscription", icon: Timer },
+    { id: "settings.early_cod", href: "/portal/settings/early-cod/", label: "Early COD Subscription", icon: Timer, module: "early_cod_offer" as ModuleKey },
     { id: "settings.cod_bank", href: "/portal/settings/cod-bank/", label: "COD Bank Account", icon: BadgeIndianRupee },
   ] },
   { id: "warehouse", href: "/portal/addresses/", label: "Warehouse", icon: MapPin, module: "warehouses" },
@@ -117,7 +117,8 @@ export function visibleNav(mods: ModuleState, labels: Record<string, string>): A
     const label = labels[l.id] ?? l.label;
     if (!l.module) return { ...l, label };
     const m = mods[l.module];
-    if (!m || m.enabled) return { ...l, label };
+    if (!m) return (l.module as string) === "early_cod_offer" ? null : { ...l, label }; // Early COD: hidden unless the server says it is offered
+    if (m.enabled) return { ...l, label };
     return m.lockable ? { ...l, label, locked: true, href: `/portal/upgrade/?module=${l.module}` } : null;
   };
   return CUSTOMER_NAV_GROUPS.flatMap((e): Array<NavEntry & { locked?: boolean }> => {

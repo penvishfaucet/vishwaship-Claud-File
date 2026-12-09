@@ -70,7 +70,7 @@ Pack goods to survive transit. Print and paste the label exactly as downloaded f
 Claims for loss or damage are settled as per the courier partner's liability terms and limits, up to the declared value or the courier's maximum, whichever is lower, and only with proof (invoice, packing and delivery evidence). Raise a claim within 7 days of delivery (damage) or of the expected delivery date (loss). We are not liable for indirect losses, loss of profit or delays caused by the courier, weather, strikes, government action or other events outside our control.
 
 8. Cash on delivery (COD)
-COD collected by the courier is paid to your registered bank account twice a week, on Wednesday and Saturday: the next Wednesday or Saturday after delivery, once the courier has paid it to Vishwaship (Early COD subscribers: as per their plan). From each payout we deduct: the Online Store fee of 1.5% + GST on delivered COD orders of your Vishwaship online store, the Early COD fee + GST if you have Early COD, and any amount you owe us (negative wallet balance). Disputes about a COD amount must be raised within 30 days of the payout.
+COD collected by the courier is paid to your registered bank account twice a week, on Wednesday and Saturday: the next Wednesday or Saturday after delivery, once the courier has paid it to Vishwaship. From each payout we deduct: the Online Store fee of 1.5% + GST on delivered COD orders of your Vishwaship online store, and any amount you owe us (negative wallet balance). Disputes about a COD amount must be raised within 30 days of the payout.
 
 9. Cancellations and refunds
 See the Refund & Cancellation policy.
