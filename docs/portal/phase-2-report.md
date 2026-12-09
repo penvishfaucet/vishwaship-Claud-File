@@ -1,13 +1,13 @@
 # Phase 2 report: Professional daily working process
 
-Date: 09 Dec 2026. Branch: `portal/phase-2`. Status: built, checked, committed locally. **Stopped here for your review. Phase 3 has not been started.**
+Date: 09 Dec 2026. Branch: `portal/phase-2`. Status: built, checked, committed, and pushed as its own branch (not `main`). **Stopped here for your review. Phase 3 has not been started.**
 
 ## Summary
 
 - Every team member now lands on **My Day**: attendance, today's and overdue tasks, calls, approvals waiting on them, and announcements, with one tap to act.
 - Tasks, calls and follow-ups, attendance, leave, employee self-service, the manager's view, repeating tasks, escalation, daily digests and the Add Staff workflow are built and tested.
 - The full chain now runs end to end in one test: vacancy approval → application → interview → offer → signature → KYC → activation → **first assigned task and first call**.
-- Nothing was pushed, merged, deployed or run against a non-local database. No real email, WhatsApp, SMS, payment or e-sign request was sent; all data is synthetic.
+- Nothing was merged, deployed or run against a non-local database. The branch was pushed to the remote on 09 Dec 2026 with your go-ahead, as `portal/phase-2` only. No real email, WhatsApp, SMS, payment or e-sign request was sent; all data is synthetic.
 - Two defects were found in the browser check and fixed (see "Found and fixed"). One of them also affected Phase 1 screens.
 
 ## What was built
@@ -174,12 +174,11 @@ Nothing here has been done. With the `internal_portal` switch off, deploying thi
 
 ## Where the code is
 
-- Branch `portal/phase-2`, local only, not pushed. Folder: `C:\Users\j\Projects\vs-portal-phase-2`.
+- Branch `portal/phase-2`, pushed to the remote on 09 Dec 2026 (commit `708c398`), not merged. Folder: `C:\Users\j\Projects\vs-portal-phase-2`.
 - It is built on the current live code (`main` at `8e7a750`) plus the two Phase 1 commits. Because `main` had gained new migrations, the Phase 1 migrations are numbered 0083 and 0084 on this branch (P2-18). The pushed `portal/phase-1` branch is unchanged.
 - Not merged to `main` (your decision Q2).
 
 ## Waiting for you
 
 1. Review this report and section 9 of the demo walkthrough.
-2. Say whether to push `portal/phase-2` to the remote as its own branch (not `main`).
-3. Say whether to start Phase 3. I will not start it on my own.
+2. Say whether to start Phase 3. I will not start it on my own.
