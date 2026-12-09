@@ -146,7 +146,9 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
     const src = labelSource(s.provider, format);
     if (src.kind === "unavailable") { skip(src.reason); continue; }
 
-    if (src.kind === "branded") {
+    // The Vishwaship label drawn from the booking itself: the barcode is the AWB / LRN the courier assigned (and the
+    // carton waybills it sent), never a made-up number.
+    const fromBooking = async () => {
       const pkgs = await db.select().from(schema.packages).where(eq(schema.packages.orderId, o.id));
       const pieceIds = (Array.isArray(s.pieceIds) ? (s.pieceIds as unknown[]) : []).map(String).filter(Boolean);
       const cartons = Math.max(1, pkgs.reduce((t, x) => t + x.count, 0), pieceIds.length);
@@ -157,7 +159,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       // B2B cartons are scanned by their own waybill; without it a branded carton label would not match the carrier's records
       if (isB2B && cartons > 1 && s.provider !== "demo" && pieceIds.length < cartons) {
         skip(`The courier has not sent the carton barcodes for all ${cartons} cartons yet — download the Carrier label, or retry later`, true);
-        continue;
+        return;
       }
       const pol = CARRIER_POLICY[s.provider];
       if (pol?.note) notices.add(`${s.carrierName}: ${pol.note}`);
@@ -185,7 +187,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         const doc: BrandedLabel = {
           demo: s.provider === "demo", carrier: s.carrierName, carrierLogo: logo, mode: o.mode, service: s.serviceName,
           payment: paymentLabel(o.paymentType, o.codAmountPaise).toUpperCase(),
-          idLabel: "LRN", parentId: s.lrNumber ?? s.awb, carton: 0, cartons, cartonId: null,
+          idLabel: "LRN", parentId: s.lrNumber ?? s.awb!, carton: 0, cartons, cartonId: null,
           to: o.consignee as Addr,
           shipper: { company: inv(org.id).businessName || org.businessName, gstin: inv(org.id).gstin || org.gstin || null, pickup },
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
@@ -199,7 +201,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         const l: BrandedLabel = {
           demo: s.provider === "demo", carrier: s.carrierName, carrierLogo: logo, mode: o.mode, service: s.serviceName,
           payment: paymentLabel(o.paymentType, o.codAmountPaise).toUpperCase(),
-          idLabel: isB2B ? "LRN" : "AWB", parentId: s.lrNumber && isB2B ? s.lrNumber : s.awb, carton: i + 1, cartons,
+          idLabel: isB2B ? "LRN" : "AWB", parentId: s.lrNumber && isB2B ? s.lrNumber : s.awb!, carton: i + 1, cartons,
           cartonId: pieceIds[i] && pieceIds[i] !== (s.lrNumber ?? s.awb) ? pieceIds[i] : null,
           to: o.consignee as Addr,
           // the shipping customer's own company and GSTIN — never Vishwaship's
@@ -213,8 +215,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       }
       // as on the courier's sheet: the carton labels first, then the shipment document
       if (docLabel) { branded.push(docLabel); brandedOf.set(docLabel, s.id); }
-      continue;
-    }
+    };
+    if (src.kind === "branded") { await fromBooking(); continue; }
 
     if (src.kind === "matched") {
       // ---- Vishwaship label with the courier's own barcodes: read every label the courier made, one of ours per label
@@ -223,6 +225,11 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       if (!got.doc) { skip(got.error, got.retryable); continue; }
       // one or more labels per courier page (Shipmozo puts a Delhivery B2B LR's labels on one sheet); every one must read
       if (!scans.length || scans.length < got.doc.getPageCount() || scans.some((x) => !x.codes.length)) {
+        // A single-AWB booking (not an LR with carton waybills): the courier scans the AWB it assigned, which the booking
+        // holds — so the Vishwaship label is drawn from the booking, and the customer never gets the courier's own label
+        // (owner 2026-12-09). The barcode is that same AWB, so it cannot mismatch.
+        const lr = s.provider === "delhivery_b2b" || (!!s.lrNumber && s.lrNumber !== s.awb);
+        if (!lr) { await fromBooking(); continue; }
         // a barcode we cannot read is never guessed: this shipment gets the courier's own label (barcodes unchanged)
         notices.add(`${o.orderNumber}: the courier's own label is included for this shipment (its barcodes could not be read for the Vishwaship label).`);
         await coverBranding(got.doc, s.provider);
