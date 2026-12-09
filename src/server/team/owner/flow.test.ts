@@ -245,6 +245,24 @@ describe("practice mode or live messages", () => {
   });
 });
 
+describe("profit on the dashboard", () => {
+  it("is the Admin P&L figure for each month, never a separate sum", async () => {
+    const admin = await ctx(U.admin);
+    const { financeOverview } = await import("@/server/team/dept/finance");
+    const { pnlByOrg } = await import("@/server/finance/pnl");
+    const now = new Date(), o = await financeOverview(admin, now);
+    const ist = new Date(now.getTime() + 330 * 60_000), y = ist.getUTCFullYear(), mo = ist.getUTCMonth();
+    for (let i = 0; i < 3; i++) {
+      const from = new Date(Date.UTC(y, mo - i, 1) - 330 * 60_000), to = new Date(Date.UTC(y, mo - i + 1, 1) - 330 * 60_000 - 1);
+      const { total } = await pnlByOrg({ from, to });
+      const m = o.months.find((x) => x.month === new Date(Date.UTC(y, mo - i, 1)).toISOString().slice(0, 7));
+      if (!total.shipments && !total.netProfit) { expect(m).toBeUndefined(); continue; }
+      expect(m).toMatchObject({ shipments: total.shipments, sellPaise: total.charged, costPaise: total.cost, gstPaise: total.gstNet, marginPaise: total.profit, netProfitPaise: total.netProfit, marginPct: total.marginPct });
+    }
+    expect(readFileSync("src/server/team/dept/finance.ts", "utf8")).not.toMatch(/sum(${S.sellPaise})/);
+  });
+});
+
 describe("large lists stay fast and bounded", () => {
   it("returns a bounded page from thousands of rows in well under a second each", async () => {
     const admin = await ctx(U.admin), mgr = await ctx(U.salesMgr);

@@ -118,15 +118,15 @@ export default async function FinanceWorkspace({ searchParams }: { searchParams:
             <div className="tm-tile"><b>{dINR(o.expensesToPay.paise)}</b><span>Expenses to pay back</span><small>{o.expensesToPay.n} approved claims</small></div>
             <div className="tm-tile"><b>{o.openWeightDisputes}</b><span>Open weight disputes</span><small>handled in the admin console</small></div>
           </div>
-          <section className="tm-card" aria-labelledby="h-mg"><h2 id="h-mg">Margin by month</h2>
-            {o.months.length ? <table className="tm-table"><thead><tr><th>Month</th><th>Shipments</th><th>Charged to clients</th><th>Courier cost</th><th>Margin</th></tr></thead><tbody>
-              {o.months.map((m) => <tr key={m.month}><td data-l="Month">{mName(m.month)}</td><td data-l="Shipments">{m.shipments}</td><td data-l="Charged to clients">{dINR(m.sellPaise)}</td><td data-l="Courier cost">{dINR(m.costPaise)}</td><td data-l="Margin"><b>{dINR(m.marginPaise)}</b>{m.marginPct != null ? ` (${m.marginPct}%)` : ""}</td></tr>)}
+          <section className="tm-card" aria-labelledby="h-mg"><h2 id="h-mg">Profit by month</h2>
+            {o.months.length ? <table className="tm-table"><thead><tr><th>Month</th><th>Shipments</th><th>Charged to clients</th><th>All costs</th><th>GST to pay</th><th>Profit</th><th>Net profit</th></tr></thead><tbody>
+              {o.months.map((m) => <tr key={m.month}><td data-l="Month">{mName(m.month)}</td><td data-l="Shipments">{m.shipments}</td><td data-l="Charged to clients">{dINR(m.sellPaise)}</td><td data-l="All costs">{dINR(m.costPaise)}</td><td data-l="GST to pay">{dINR(m.gstPaise)}</td><td data-l="Profit"><b>{dINR(m.marginPaise)}</b>{m.marginPct != null ? ` (${m.marginPct}%)` : ""}</td><td data-l="Net profit">{dINR(m.netProfitPaise)}</td></tr>)}
             </tbody></table> : <p className="tm-muted">No confirmed shipments in the last three months.</p>}
             <h3>By courier</h3>
-            {o.byCarrier.length ? <table className="tm-table"><thead><tr><th>Month</th><th>Courier</th><th>Shipments</th><th>Margin</th></tr></thead><tbody>
-              {o.byCarrier.map((m) => <tr key={`${m.month}:${m.carrier}`}><td data-l="Month">{mName(m.month)}</td><td data-l="Courier">{m.carrier}</td><td data-l="Shipments">{m.shipments}</td><td data-l="Margin">{dINR(m.marginPaise)}{m.marginPct != null ? ` (${m.marginPct}%)` : ""}</td></tr>)}
+            {o.byCarrier.length ? <table className="tm-table"><thead><tr><th>Month</th><th>Courier</th><th>Shipments</th><th>Profit</th></tr></thead><tbody>
+              {o.byCarrier.map((m) => <tr key={`${m.month}:${m.carrier}`}><td data-l="Month">{mName(m.month)}</td><td data-l="Courier">{m.carrier}</td><td data-l="Shipments">{m.shipments}</td><td data-l="Profit">{dINR(m.marginPaise)}{m.marginPct != null ? ` (${m.marginPct}%)` : ""}</td></tr>)}
             </tbody></table> : null}
-            <p className="tm-small tm-muted">Read-only, from confirmed bookings (booked price less courier cost, before weight corrections and GST). Courier invoice checks, COD payouts and client invoices stay in the admin console, where the owner handles them.</p>
+            <p className="tm-small tm-muted">Read-only, and the same figures as Admin → Profit &amp; Loss: everything charged to clients (freight, weight corrections, RTO, messages), less every cost and the GST to pay. Net profit also counts Online Store income, discounts, credit notes, payment gateway charges and sales commission. Your own accounts are left out. Courier invoice checks, COD payouts and client invoices stay in the admin console, where the owner handles them.</p>
           </section></>);
       })() : null}
     </>

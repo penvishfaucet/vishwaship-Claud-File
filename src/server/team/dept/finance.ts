@@ -384,12 +384,30 @@ export async function financeOverview(ctx: TeamContext, now = new Date()) {
   const pay = await db.select({ status: schema.payables.status, n: sql<number>`count(*)::int`, sum: sql<string>`coalesce(sum(${schema.payables.amountPaise}), 0)::text` }).from(schema.payables).where(inArray(schema.payables.status, ["pending", "approved"])).groupBy(schema.payables.status);
   const exp = await db.select({ n: sql<number>`count(*)::int`, sum: sql<string>`coalesce(sum(${schema.expenseClaims.amountPaise}), 0)::text` }).from(schema.expenseClaims).where(eq(schema.expenseClaims.status, "approved"));
   const [disputes] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.weightDisputes).where(inArray(schema.weightDisputes.status, ["open", "disputed"]));
-  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));
-  const month = sql<string>`to_char(${S.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM')`;
-  const margin = await db.select({ month, carrier: S.carrierName, n: sql<number>`count(*)::int`, sell: sql<string>`coalesce(sum(${S.sellPaise}), 0)::text`, cost: sql<string>`coalesce(sum(${S.costPaise}), 0)::text` }).from(S)
-    .where(and(gte(S.createdAt, since), sql`${S.status} <> 'cancelled'`, eq(S.bookingStatus, "confirmed"))).groupBy(month, S.carrierName).orderBy(desc(month));
-  const rows = margin.map((m) => { const sell = Number(m.sell), cost = Number(m.cost); return { month: m.month, carrier: m.carrier, shipments: m.n, sellPaise: sell, costPaise: cost, marginPaise: sell - cost, marginPct: sell ? Math.round(((sell - cost) / sell) * 1000) / 10 : null }; });
-  const months = [...new Set(rows.map((r) => r.month))].map((mo) => { const rs = rows.filter((r) => r.month === mo); const sell = rs.reduce((t, r) => t + r.sellPaise, 0), cost = rs.reduce((t, r) => t + r.costPaise, 0); return { month: mo, shipments: rs.reduce((t, r) => t + r.shipments, 0), sellPaise: sell, costPaise: cost, marginPaise: sell - cost, marginPct: sell ? Math.round(((sell - cost) / sell) * 1000) / 10 : null }; });
+  // Profit comes from the Admin P&L (src/server/finance/pnl.ts), so this page and Admin -> Profit & Loss always agree:
+  // everything charged to clients, less every cost and the GST payable; the owner's own accounts are left out.
+  const { pnlByOrg, pnlShipments } = await import("@/server/finance/pnl");
+  const { ownAccountIds } = await import("@/server/finance/own-accounts");
+  const own = new Set(await ownAccountIds());
+  const pct = (profit: number, charged: number) => (charged > 0 ? Math.round((profit * 1000) / charged) / 10 : null);
+  const months: Array<{ month: string; shipments: number; sellPaise: number; costPaise: number; gstPaise: number; marginPaise: number; marginPct: number | null; netProfitPaise: number }> = [];
+  const rows: Array<{ month: string; carrier: string; shipments: number; sellPaise: number; costPaise: number; marginPaise: number; marginPct: number | null }> = [];
+  const ist = new Date(now.getTime() + 330 * 60_000), y = ist.getUTCFullYear(), mo = ist.getUTCMonth();
+  for (let i = 0; i < 3; i++) {
+    // one calendar month in India time
+    const from = new Date(Date.UTC(y, mo - i, 1) - 330 * 60_000), to = new Date(Date.UTC(y, mo - i + 1, 1) - 330 * 60_000 - 1);
+    const label = new Date(Date.UTC(y, mo - i, 1)).toISOString().slice(0, 7);
+    const { total } = await pnlByOrg({ from, to });
+    if (!total.shipments && !total.netProfit) continue;
+    months.push({ month: label, shipments: total.shipments, sellPaise: total.charged, costPaise: total.cost, gstPaise: total.gstNet, marginPaise: total.profit, marginPct: total.marginPct, netProfitPaise: total.netProfit });
+    const by = new Map<string, { n: number; charged: number; cost: number; profit: number }>();
+    for (const sh of (await pnlShipments({ from, to })).rows) {
+      if (own.has(sh.orgId)) continue;
+      const c = by.get(sh.carrierName) ?? { n: 0, charged: 0, cost: 0, profit: 0 };
+      c.n++; c.charged += sh.charged; c.cost += sh.cost; c.profit += sh.profit; by.set(sh.carrierName, c);
+    }
+    for (const [carrier, c] of [...by].sort((p, q) => q[1].profit - p[1].profit)) rows.push({ month: label, carrier, shipments: c.n, sellPaise: c.charged, costPaise: c.cost, marginPaise: c.profit, marginPct: pct(c.profit, c.charged) });
+  }
   return { receivables: { clients: neg?.n ?? 0, paise: Number(neg?.sum ?? 0) }, payables: { pending: pay.find((p) => p.status === "pending") ?? null, approved: pay.find((p) => p.status === "approved") ?? null }, expensesToPay: { n: exp[0]?.n ?? 0, paise: Number(exp[0]?.sum ?? 0) }, openWeightDisputes: disputes?.n ?? 0, months, byCarrier: rows };
 }
 

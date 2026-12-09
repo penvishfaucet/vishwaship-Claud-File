@@ -57,11 +57,11 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
           <Tile href="/team/finance/?tab=expenses" n={dINR(d.money.expensesToPay.paise)} label="Expenses to pay back" note={`${d.money.expensesToPay.n} approved claims`} />
           <Tile n={d.money.openWeightDisputes} label="Weight disputes open" note="Handled in Admin → Weight" />
         </div>
-        {d.money.months.length ? <table className="tm-table" style={{ marginTop: 12 }}><thead><tr><th>Month</th><th>Shipments</th><th>Booked price</th><th>Courier cost</th><th>Margin</th></tr></thead><tbody>
-          {d.money.months.map((m) => <tr key={m.month}><td data-l="Month">{m.month}</td><td data-l="Shipments">{m.shipments.toLocaleString("en-IN")}</td><td data-l="Booked price">{dINR(m.sellPaise)}</td><td data-l="Courier cost">{dINR(m.costPaise)}</td><td data-l="Margin"><b>{dINR(m.marginPaise)}</b>{m.marginPct == null ? "" : ` (${m.marginPct}%)`}</td></tr>)}
+        {d.money.months.length ? <table className="tm-table" style={{ marginTop: 12 }}><thead><tr><th>Month</th><th>Shipments</th><th>Charged to clients</th><th>All costs</th><th>GST to pay</th><th>Profit</th><th>Net profit</th></tr></thead><tbody>
+          {d.money.months.map((m) => <tr key={m.month}><td data-l="Month">{m.month}</td><td data-l="Shipments">{m.shipments.toLocaleString("en-IN")}</td><td data-l="Charged to clients">{dINR(m.sellPaise)}</td><td data-l="All costs">{dINR(m.costPaise)}</td><td data-l="GST to pay">{dINR(m.gstPaise)}</td><td data-l="Profit"><b>{dINR(m.marginPaise)}</b>{m.marginPct == null ? "" : ` (${m.marginPct}%)`}</td><td data-l="Net profit">{dINR(m.netProfitPaise)}</td></tr>)}
         </tbody></table> : <p className="tm-muted">No confirmed shipments in the last three months.</p>}
         {d.money.payroll ? <p className="tm-small">Payroll: {d.money.payroll.length ? d.money.payroll.map((p) => `${p.period} ${p.status.replace(/_/g, " ")}${p.totalPaise == null ? "" : ` (${dINR(p.totalPaise)})`}`).join(" · ") : "none prepared yet"}. <Link href="/team/finance/">Open Finance</Link></p> : null}
-        <p className="tm-small tm-muted">Read-only. Margin is booked price less courier cost, before weight corrections and GST; the Admin P&amp;L remains the accurate profit figure. COD and payments are handled in the Admin console.</p>
+        <p className="tm-small tm-muted">Read-only. Profit is the same figure as Admin → Profit &amp; Loss: charged to clients, less every cost and the GST to pay; your own accounts are left out. <Link href="/admin/pnl/">Open the full P&amp;L</Link>. COD and payments are handled in the Admin console.</p>
         {dl("payables") ? <p className="tm-small"><a href="/api/team/export/?kind=payables">Download bills (CSV)</a>{dl("expenses") ? <> · <a href="/api/team/export/?kind=expenses">Download expenses (CSV)</a></> : null}</p> : null}
       </section> : null}
 

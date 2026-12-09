@@ -92,7 +92,7 @@ export function dashboardRows(d: OwnerDashboard): Array<[string, string, string 
   if (d.money) {
     r.push(["Money", "Clients owing (count)", d.money.receivables.clients], ["Money", "Clients owing (Rs)", rs(d.money.receivables.paise)], ["Money", "Wallet payments credited, 30 days (Rs)", rs(d.money.payments.credited.paise)], ["Money", "Wallet payments to verify", d.money.payments.toVerify.n],
       ["COD", "To pay to clients (Rs)", rs(d.money.cod.due.paise)], ["COD", "Payouts past their date", d.money.cod.due.late], ["COD", "Paid to clients, 30 days (Rs)", rs(d.money.cod.paid30.paise)]);
-    for (const m of d.money.months) r.push(["Margin", `${m.month} booked price less courier cost (Rs)`, rs(m.marginPaise)]);
+    for (const m of d.money.months) r.push(["Profit", `${m.month} shipment profit, as in Admin P&L (Rs)`, rs(m.marginPaise)], ["Profit", `${m.month} net profit, as in Admin P&L (Rs)`, rs(m.netProfitPaise)]);
   }
   if (d.approvals) { r.push(["Approvals", "Waiting", d.approvals.total], ["Approvals", "Past their due time", d.approvals.late]); for (const k of d.approvals.kinds) r.push(["Approvals", k.label, k.n]); }
   if (d.handoffs) r.push(["Handoffs", "Open", d.handoffs.open], ["Handoffs", "Late", d.handoffs.late]);
