@@ -624,6 +624,13 @@
       "when": 1798560000000,
       "tag": "0088_team_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798646400000,
+      "tag": "0089_staff_signup",
+      "breakpoints": true
     }
   ]
 }

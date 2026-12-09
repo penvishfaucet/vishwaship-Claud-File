@@ -28,7 +28,7 @@ describe("every way into the team portal checks who is asking", () => {
   });
 
   it("every staff form action goes through run() or requireTeam(), and every candidate action through the candidate session", () => {
-    for (const f of ["actions.ts", "work-actions.ts", "dept-actions.ts", "owner-actions.ts"]) {
+    for (const f of ["actions.ts", "work-actions.ts", "dept-actions.ts", "owner-actions.ts", "signup-actions.ts"]) {
       const src = read(`src/server/team/${f}`);
       expect(src.startsWith('"use server"')).toBe(true);
       const fns = functions(src);

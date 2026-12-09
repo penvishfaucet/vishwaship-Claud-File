@@ -85,6 +85,27 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
     document: "DRAFT — PENDING LEGAL REVIEW\n\nCode of conduct of {{company_name}}.\n\n[Company to add the policy text here.]" },
   { key: "policy_confidentiality", kind: "policy", name: "Confidentiality and data protection (DRAFT)", status: "pending_legal_review",
     document: "DRAFT — PENDING LEGAL REVIEW\n\nConfidentiality and data protection policy of {{company_name}}.\n\n[Company to add the policy text here.]" },
+  // staff sign-up by link
+  { key: "staff_join_invite", kind: "message", name: "Staff sign-up: link sent", status: "approved",
+    subject: "Your joining form for {{company_name}}",
+    email: "Hi {{candidate_name}},\n\nWelcome. Please fill in your joining form for {{company_name}} using this link:\n{{portal_link}}\n\nKeep these ready: a photo, Aadhaar, PAN, proof of age, proof of address, your certificates, your biodata (CV) and your bank details. You will confirm your mobile number with an OTP and sign the staff agreement at the end.\n\nThe link is for you only. It works until {{due_date}}. You can stop and continue later from the same link.",
+    whatsapp: "Hi {{candidate_name}}, please fill in your joining form for {{company_name}}: {{portal_link}} (valid until {{due_date}})." },
+  { key: "staff_join_submitted", kind: "message", name: "Staff sign-up: form received", status: "approved",
+    subject: "We received your joining form — {{reference_id}}",
+    email: "Hi {{candidate_name}},\n\nThank you. Your joining form ({{reference_id}}) and your signed staff agreement have been received and sent for approval.\n\nWhat happens next: {{company_name}} will check your details and documents. You will get another email with your salary, working days and timing once it is approved, or a note if something needs to be corrected.\n\nYou can see your form here: {{portal_link}}",
+    whatsapp: "Hi {{candidate_name}}, we received your joining form ({{reference_id}}). It has been sent for approval." },
+  { key: "staff_join_changes", kind: "message", name: "Staff sign-up: correction needed", status: "approved",
+    subject: "Please correct your joining form — {{reference_id}}",
+    email: "Hi {{candidate_name}},\n\nWe checked your joining form ({{reference_id}}) and need a correction:\n\n{{correction_reason}}\n\nPlease open the same link, correct it and submit again: {{portal_link}}",
+    whatsapp: "Hi {{candidate_name}}, your joining form needs a correction: {{correction_reason}}. Open: {{portal_link}}" },
+  { key: "staff_join_approved", kind: "message", name: "Staff sign-up: approved", status: "approved",
+    subject: "Welcome to {{company_name}} — your joining is approved",
+    email: "Hi {{candidate_name}},\n\nYour joining at {{company_name}} is approved. These are your appointment terms. They are part of the staff agreement you signed.\n\nEmployee code: {{employee_code}}\nRole: {{role_title}}\nDepartment: {{department}}\nStart date: {{start_date}}\n{{pay_table}}\n\nYour staff login: set your password here (the link works for 72 hours): {{portal_link}}\nAfter that, sign in and open the team portal to check in each day.\n\nIf anything above is not what you agreed, reply to this email before your start date.",
+    whatsapp: "Hi {{candidate_name}}, your joining at {{company_name}} is approved. Employee code {{employee_code}}, start {{start_date}}. Details are in your email." },
+  { key: "staff_join_rejected", kind: "message", name: "Staff sign-up: not approved", status: "approved",
+    subject: "About your joining form — {{reference_id}}",
+    email: "Hi {{candidate_name}},\n\nThank you for filling in the joining form ({{reference_id}}). We are not able to go ahead at this time.\n\n{{correction_reason}}\n\nYour documents will not be used for anything else.",
+    whatsapp: "Hi {{candidate_name}}, we are not able to go ahead with your joining form ({{reference_id}}) at this time." },
 ];
 
 export const templateDef = (key: string) => DEFAULT_TEMPLATES.find((t) => t.key === key);

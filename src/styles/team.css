@@ -96,3 +96,10 @@ a.tm-tile:hover{border-color:var(--tm-orange)}
 .tm-top .tm-brand img{display:block}
 .tm-brand-label{font-weight:600;font-size:14px;letter-spacing:.02em;border-left:1px solid #6f82ad;padding-left:10px;line-height:1.2}
 @media (max-width:480px){.tm-top .tm-brand img{height:24px!important}}
+
+/* staff sign-up link */
+.tm-agreement{white-space:pre-wrap;border:1px solid var(--tm-line,#d6ddec);border-radius:10px;padding:14px;max-height:420px;overflow:auto;background:#fff;font-size:14px;line-height:1.55;margin:10px 0 14px}
+.tm-kv{display:flex;gap:12px;justify-content:space-between;align-items:baseline;padding:6px 0;border-bottom:1px solid #eef1f7;font-size:14px}
+.tm-kv span{color:#5a6680;flex:none;max-width:45%}
+.tm-kv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.tm-steps li a{color:inherit;text-decoration:none}

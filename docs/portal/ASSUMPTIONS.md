@@ -186,3 +186,18 @@ Each of these is reversible. No questions were needed for this phase; tell me if
 | P5-6 | Only a Super Admin can switch messages between practice and live, and live can be switched on only on the live site | Yes |
 | P5-7 | Long lists stop at a fixed number (500 people, 1,000 creatives or budgets, 60 payslips) | Yes |
 | P5-8 | The top bar shows the existing Vishwaship logo with "Team" or "Careers" beside it | Yes |
+
+## Staff sign-up by link
+
+| # | Assumption | Can be changed? |
+|---|---|---|
+| SU-1 | A sign-up link is for one person, works for 14 days, and only its fingerprint is stored. Making a new link stops the old one | Yes (days) |
+| SU-2 | The HR Manager and the Super Admin may send links. Only the Super Admin may open documents, approve, send back or decline, each after the second step | Yes, Admin → Roles |
+| SU-3 | Nothing can be filled in before the mobile number is confirmed by OTP. On the live site the OTP is an SMS through the same "Login with Mobile OTP" (Firebase) service the website uses; if that service is off, no SMS can be sent and the form cannot be started | Needs the service on |
+| SU-4 | Only the last 4 digits of Aadhaar are typed and stored. PAN, bank account and all other answers are stored encrypted; documents are private files | Should not be changed |
+| SU-5 | The staff agreement (version 1) is a careful draft, not legal advice. A labour lawyer in your state should read it once before it is used with real staff. Probation (3 months), notice (30 days; 7 in probation) and place can be changed in the setting `team_staff_agreement` | Yes |
+| SU-6 | Signing = typing the full name after the mobile OTP, with date, time, network address and a fingerprint of the exact text kept, plus a PDF copy. This is an electronic contract under the IT Act 2000, not an Aadhaar eSign | Yes, later |
+| SU-7 | Salary, working days, weekly off and timing are decided by the owner at approval and sent to the person as "Appointment Terms", which the agreement makes part of itself. The salary is stored encrypted and is not written to the audit log | No |
+| SU-8 | Approval creates the staff login (person sets their own password from a 72-hour link), the employee record, the Department Staff role, the salary on record and the bank details together | Role can be changed after |
+| SU-9 | Emails follow the practice/live switch: in practice mode they are stored and shown as simulated, nothing is sent | Yes, Admin → Automation |
+| SU-10 | A person under 18 cannot complete the form. An email or mobile already used by a staff login or another submitted form is refused | No |

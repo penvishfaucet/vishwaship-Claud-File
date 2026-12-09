@@ -54,6 +54,8 @@ export const RESOURCES = [
   // owner and launch (Phase 5)
   { key: "owner_dashboard", label: "Owner dashboard (each part still follows the person's own access)" },
   { key: "data", label: "Backups, keeping periods and the download log" },
+  // staff sign-up by link
+  { key: "staff_signup", label: "Staff sign-up links: send a link, review the form, approve the person" },
 ] as const;
 /** Resources added in Phase 2: seeded once more for installs that already had the Phase 1 defaults. */
 export const PHASE2_RESOURCES: readonly string[] = ["task", "call", "attendance", "leave", "announcement", "request", "payslip", "staffing", "team"];
@@ -61,6 +63,8 @@ export const PHASE2_RESOURCES: readonly string[] = ["task", "call", "attendance"
 export const PHASE4_RESOURCES: readonly string[] = ["probation", "exit", "campaign", "lead", "quote", "rate_exception", "payroll", "expense", "payable", "finance_report", "flow"];
 /** Resources added in Phase 5. Only the Super Admin gets them by default. */
 export const PHASE5_RESOURCES: readonly string[] = ["owner_dashboard", "data"];
+/** Staff sign-up by link. The Super Admin gets everything; the HR Manager may send links and read the forms, never approve. */
+export const SIGNUP_RESOURCES: readonly string[] = ["staff_signup"];
 export type Resource = (typeof RESOURCES)[number]["key"];
 
 export const ROLE_KEYS = ["super_admin", "hr_manager", "department_manager", "hr_staff", "interviewer", "finance_manager", "finance_staff", "department_staff"] as const;
@@ -107,6 +111,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, P[]> = {
     ...all(["offer"], ["view", "create", "edit", "send", "revoke"], "company"),
     ...all(["kyc"], ["view", "approve", "reject", "send"], "company"),
     ...all(["employee"], ["view", "create", "edit"], "company"),
+    ...all(["staff_signup"], ["view", "create", "send"], "company"),
     ...all(["template"], ["view", "edit"], "company"),
     ...all(["report"], ["view", "export"], "company"),
     ["approval", "view", "self"],

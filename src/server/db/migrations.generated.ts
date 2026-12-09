@@ -1561,5 +1561,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798560000000,
   "hash": "56e67fef09b038a5074475a9f5e8a27f2acf45a8784e3567758a771357307056"
+ },
+ {
+  "tag": "0089_staff_signup",
+  "sql": [
+   "-- Staff sign-up by link: the owner sends a link, the new person fills in their details, verifies their mobile,\n-- uploads documents, signs the agreement and submits; the owner reviews and approves.\n-- Additive only: 1 new table and 2 indexes. No existing table, column or row changes.\n-- Rollback: migrations/rollback/0089_staff_signup.down.sql (documented, never run automatically).\n\nCREATE TABLE IF NOT EXISTS \"staff_signups\" (\n\t\"id\" text PRIMARY KEY,\n\t\"ref\" text NOT NULL UNIQUE,\n\t\"token_hash\" text NOT NULL UNIQUE,\n\t\"status\" text NOT NULL DEFAULT 'invited',\n\t\"invited_by\" text NOT NULL,\n\t\"department_id\" text,\n\t\"job_title\" text NOT NULL DEFAULT '',\n\t\"employment_type\" text NOT NULL DEFAULT 'permanent',\n\t\"expires_at\" timestamp with time zone NOT NULL,\n\t\"name\" text NOT NULL DEFAULT '',\n\t\"email\" text,\n\t\"mobile\" text,\n\t\"mobile_verified_at\" timestamp with time zone,\n\t\"mobile_verify_method\" text,\n\t\"data_enc\" text,\n\t\"sections_done\" jsonb NOT NULL DEFAULT '[]'::jsonb,\n\t\"agreement_version\" integer,\n\t\"agreement_sha256\" text,\n\t\"agreement_file_id\" text,\n\t\"signed_name\" text,\n\t\"signed_at\" timestamp with time zone,\n\t\"signed_ip\" text,\n\t\"signed_ua\" text,\n\t\"submitted_at\" timestamp with time zone,\n\t\"review_note\" text,\n\t\"reviewed_by\" text,\n\t\"reviewed_at\" timestamp with time zone,\n\t\"terms_enc\" text,\n\t\"employee_id\" text,\n\t\"user_id\" text,\n\t\"created_at\" timestamp with time zone NOT NULL DEFAULT now(),\n\t\"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"staff_signups_status_idx\" ON \"staff_signups\" (\"status\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"staff_signups_mobile_idx\" ON \"staff_signups\" (\"mobile\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798646400000,
+  "hash": "1fd19f0adfdac97e3c1bed5db111a63f786990d083706ba345979550c7bc6e3d"
  }
 ];

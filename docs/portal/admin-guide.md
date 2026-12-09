@@ -42,6 +42,16 @@ Asked before: seeing salary, KYC or bank details; changing permissions; approvin
 
 Open **Approvals**. Each request says who asked, what it is, and by when. Approve, send back for changes, or reject (a note is needed for the last two).
 
+## Adding staff with a sign-up link
+
+1. Open **Staff sign-up links** and press **Send a new sign-up link**. Enter the person's name (email, role and department are optional). Copy the link and send it on WhatsApp or email. It works for 14 days.
+2. The person confirms their mobile number by OTP, fills in basic, personal, address, identity, qualification, experience and bank details, uploads photo, Aadhaar, PAN, proof of age, proof of address, certificate and biodata, then reads and signs the staff agreement and presses **Submit for approval**. They get an email saying it has gone for approval.
+3. You get a notice. Open the form, check the details, open the documents (you are asked to confirm it is you).
+4. Fill in **role, department, monthly salary, start date, working days in a month, weekly off and daily timing** and press **Approve and add as staff**. The person is added as staff and gets an email with these terms and a link to set their password.
+5. If something is wrong, use **Send back for correction** (they correct, sign again and resubmit) or **Decline**.
+
+In practice mode the emails are simulated. The staff agreement text should be read once by your lawyer before you use it with real staff.
+
 ## Owner dashboard
 
 One page: what is waiting for a decision, the sales pipeline, payments and COD, campaign spend, hiring, attendance today, and whether handoffs, automation and backups are healthy. Each box opens the screen where the work is done. Red numbers need attention.

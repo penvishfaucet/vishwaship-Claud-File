@@ -48,6 +48,7 @@ export function TeamShell({ ctx, mock, pendingApprovals, children }: { ctx: Team
     can(ctx, "report", "view") && { href: "/team/reports/", label: n.reports },
   ].filter(Boolean) as NavGroup["items"];
   const admin = [
+    can(ctx, "staff_signup", "view") && { href: "/team/joiners/", label: n.joiners },
     can(ctx, "permission", "view") && { href: "/team/admin/people/", label: n.people },
     can(ctx, "permission", "view") && { href: "/team/admin/permissions/", label: n.permissions },
     can(ctx, "department", "view") && { href: "/team/admin/departments/", label: n.departments },

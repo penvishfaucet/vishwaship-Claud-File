@@ -2521,3 +2521,4 @@ export * from "./schema-team";
 export * from "./schema-client";
 export * from "./schema-dept";
 export * from "./schema-owner";
+export * from "./schema-signup";
