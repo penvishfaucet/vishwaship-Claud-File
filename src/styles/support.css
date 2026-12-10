@@ -276,3 +276,46 @@ a.pbc-link:hover { text-decoration: underline; }
 .kyc-zoom-x { position: fixed; top: 12px; right: 12px; background: #fff; }
 .kyc-up { gap: 8px; }
 .kyc-up-preview { width: 100%; max-height: 220px; object-fit: contain; border: 1px solid #e1e7ef; border-radius: 8px; background: #f5f7fa; }
+
+/* Passbook table (owner 2026-12-10): Date · Order Details · Narration · Transaction ID · Amount · Balance, each line opens */
+.pbt { background: #fff; border: 1px solid #D7E4F3; border-radius: 14px; overflow: hidden; min-width: 0; }
+.pbt-grid { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(190px, 1.9fr) minmax(170px, 1.8fr) minmax(130px, 1.5fr) minmax(90px, .8fr) minmax(90px, .8fr) 28px; gap: 6px 14px; align-items: center; padding: 14px 16px; }
+.pbt-head { background: #EEF3FA; color: #051C46; font-weight: 700; font-size: 14px; padding-top: 12px; padding-bottom: 12px; }
+.pbt-row { border-top: 1px solid #E6EDF6; }
+.pbt-row > summary { list-style: none; cursor: pointer; font-size: 13.5px; color: #1b2740; }
+.pbt-row > summary::-webkit-details-marker { display: none; }
+.pbt-row > summary:hover, .pbt-row[open] > summary { background: #F7FAFE; }
+.pbt-row > summary:focus-visible { outline: 2px solid #2563EB; outline-offset: -2px; }
+.pbt-c { min-width: 0; overflow-wrap: anywhere; }
+.pbt-order { display: grid; gap: 4px; }
+.pbt-awb { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pbt-awb .pbc-copy { width: 24px; height: 24px; background: transparent; }
+.pbt-awb .pbc-copy svg { width: 14px; height: 14px; }
+.pbt-ref { font-variant-numeric: tabular-nums; font-size: 12.5px; color: #33415c; }
+.pbt-r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbt-amt { font-weight: 600; font-size: 14.5px; }
+.pbt-amt.debit { color: #C62828; } .pbt-amt.credit { color: #137333; } .pbt-amt.none { color: #6B7280; }
+.pbt-balv { font-weight: 500; }
+.pbt-chev { display: grid; place-items: center; color: #4a5a78; transition: transform .15s; }
+.pbt-row[open] .pbt-chev { transform: rotate(180deg); }
+.pbt-exp { padding: 4px 16px 16px; background: #F7FAFE; display: grid; gap: 10px; border-top: 1px dashed #D7E4F3; }
+.pbt-exp .pb-reason { font-size: 13px; }
+.pbt-exp .pb-bd { max-width: 420px; font-size: 13px; background: #fff; }
+.pb-net { margin: 0; font-size: 12.5px; color: #26324d; }
+.pbt-facts { margin: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.pbt-facts > div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.pbt-facts dt { color: #4a5a78; } .pbt-facts dt::after { content: ":"; } .pbt-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pbt-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; font-size: 13px; }
+.pbt-pager a, .pbt-pager b, .pbt-pager .off { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 50%; text-decoration: none; color: #051C46; }
+.pbt-pager a:hover { background: #EEF3FA; } .pbt-pager b { background: #051C46; color: #fff; } .pbt-pager .off { color: #a9b4c6; }
+.pbt-count { color: #4a5a78; margin-left: 6px; }
+@media (max-width: 860px) {
+  .pbt { border: 0; background: transparent; display: grid; gap: 10px; overflow: visible; }
+  .pbt-head { display: none; }
+  .pbt-row { border: 1px solid #D7E4F3; border-radius: 14px; background: #fff; overflow: hidden; }
+  .pbt-row > summary.pbt-grid { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 14px; }
+  .pbt-row .pbt-c { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; text-align: right; }
+  .pbt-row .pbt-c::before { content: attr(data-l); color: #4a5a78; text-align: left; flex: 0 0 auto; }
+  .pbt-row .pbt-order { display: grid; text-align: left; } .pbt-row .pbt-order::before { display: none; }
+  .pbt-chev { grid-column: 1 / -1; }
+}

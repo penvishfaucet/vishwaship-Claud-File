@@ -36,7 +36,7 @@ const d = (x: Date | null | undefined) => (x ? x.toLocaleDateString("en-IN", { t
 const dt = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const amt = (p: number | null | undefined) => (p == null ? "—" : formatINR(p));
 const R = { textAlign: "right" as const };
-type SP = { period?: string; from?: string; to?: string; recharge?: string; q?: string; type?: string; amount?: string; next?: string; stage?: string };
+type SP = { page?: string; period?: string; from?: string; to?: string; recharge?: string; q?: string; type?: string; amount?: string; next?: string; stage?: string };
 /** Continue links after a recharge: only our own pages. */
 const NEXT: Record<string, string> = { deposit: "/portal/store/managed-ads/", plan: "/portal/plan/" };
 
@@ -113,12 +113,14 @@ export default async function BillingSection({ params, searchParams }: { params:
         <form className="card mb12 pb-filter">
           <div className="field"><label htmlFor="bf">From</label><input id="bf" type="date" name="from" className="input" defaultValue={sp.from ?? from.toISOString().slice(0, 10)} /></div>
           <div className="field"><label htmlFor="bt">To</label><input id="bt" type="date" name="to" className="input" defaultValue={sp.to ?? to.toISOString().slice(0, 10)} /></div>
+          {key === "passbook" && <div className="field"><label htmlFor="bq">Order ID or AWB</label><input id="bq" type="search" name="q" className="input" defaultValue={sp.q ?? ""} placeholder="Search by order id or AWB" maxLength={60} /></div>}
           {key === "passbook" && <div className="field"><label htmlFor="btype">Transaction type</label><select id="btype" name="type" className="select" defaultValue={pbType}>{PASSBOOK_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></div>}
           <button className="btn btn-navy">Apply</button>
           <Link className="btn btn-outline" href={`/portal/billing/${key}/`}>Reset</Link>
         </form>
       )}
-      {key === "passbook" && <PassbookView items={await passbookHistory(ctx.org.id, { from, to, type: pbType })} links={{ order: (id) => `/portal/orders/${id}/`, recharge: (id) => `/portal/billing/recharges/${id}/` }} />}
+      {key === "passbook" && <PassbookView items={await passbookHistory(ctx.org.id, { from, to, type: pbType, q: sp.q })} links={{ order: (id) => `/portal/orders/${id}/`, recharge: (id) => `/portal/billing/recharges/${id}/` }}
+        pager={{ page: Number(sp.page) || 1, href: (n) => `/portal/billing/passbook/?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, type: sp.type, q: sp.q, page: String(n) }).filter(([, v]) => v) as [string, string][]).toString()}` }} />}
       {key === "ledgers" && <Ledger orgId={ctx.org.id} from={from} to={to} />}
       {key === "shipping-charges" && <Charges orgId={ctx.org.id} from={from} to={to} />}
       {key === "cod-remittance" && <Cod orgId={ctx.org.id} sp={sp} />}
