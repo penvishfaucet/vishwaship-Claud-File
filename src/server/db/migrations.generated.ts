@@ -1572,5 +1572,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798646400000,
   "hash": "1fd19f0adfdac97e3c1bed5db111a63f786990d083706ba345979550c7bc6e3d"
+ },
+ {
+  "tag": "0090_staff_signup_link_keep",
+  "sql": [
+   "-- Staff sign-up: keep the person's link (encrypted) so \"Send email again\" can resend the same link instead of\n-- replacing it. Additive only. Rollback: migrations/rollback/0090_staff_signup_link_keep.down.sql\nALTER TABLE \"staff_signups\" ADD COLUMN IF NOT EXISTS \"token_enc\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798732800000,
+  "hash": "f4bc0ebb9eb2ec0d31a11fdb1aae302b8d3db40ecb19653696648947a47aa3e5"
  }
 ];

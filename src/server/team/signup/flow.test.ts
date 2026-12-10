@@ -266,12 +266,12 @@ describe("sending back, declining, cancelling and expiry", () => {
     await expect(S.startMobileCheck(tokenOf(r.link), "9000000009", "10.0.2.1")).rejects.toThrow(/already been submitted|cannot be changed/);
   });
 
-  it("sent back: the person gets the reason and a fresh link, the old link stops, and they must sign again", async () => {
+  it("sent back: the person gets the reason with the same link (earlier emails keep working), and must sign again", async () => {
     const admin = await ctx(U.admin);
     const a = await quick(2, "9000000012");
     await expect(S.askSignupChanges(admin, a.id, "short")).rejects.toThrow(/at least 10/);
     const link = await S.askSignupChanges(admin, a.id, "The PAN photo is not readable. Please upload a clear one.");
-    expect(await S.signupByToken(a.token)).toBeNull();
+    expect(link).toContain(a.token); // same link as before
     const t2 = tokenOf(link);
     const row = (await S.signupByToken(t2))!;
     expect(row).toMatchObject({ status: "needs_changes", signedAt: null });
@@ -313,6 +313,7 @@ describe("joining emails on the live site", () => {
     const sent: string[] = [];
     N.setTeamProviders({ email: { send: async (m) => { sent.push(`${m.to}|${m.body}`); return { ok: true, providerId: "p1", simulated: false }; } } });
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64")); // synthetic test key
     try {
       const r = await S.createSignupLink(await ctx(U.hrm), { name: "Live Synthetic", email: "live.join@example.test" });
       const [row] = await db.select().from(schema.teamNotifications).where(eq(schema.teamNotifications.recordId, r.id));
@@ -331,8 +332,20 @@ describe("joining emails on the live site", () => {
       expect(out).toMatchObject({ email: "later@example.test", delivered: "sent" });
       expect(sent[2]).toContain("later@example.test|");
       expect(sent[2]).toContain(out.link);
+      // sending again sends the same link, so the earlier email still works
+      expect(out).toMatchObject({ link: noMail.link, sameLink: true });
+      expect(await S.signupByToken(tokenOf(noMail.link))).toMatchObject({ id: noMail.id });
+      const again = await S.emailSignupLink(await ctx(U.hrm), noMail.id, "later@example.test");
+      expect(again.link).toBe(noMail.link);
+      expect(sent[3]).toContain(noMail.link);
+      // a link made before links were kept is replaced once, and kept from then on
+      await db.update(schema.staffSignups).set({ tokenEnc: null }).where(eq(schema.staffSignups.id, noMail.id));
+      const replaced = await S.emailSignupLink(await ctx(U.hrm), noMail.id, "later@example.test");
+      expect(replaced).toMatchObject({ sameLink: false }); // told: only this newest link works
+      expect(replaced.link).not.toBe(noMail.link);
       expect(await S.signupByToken(tokenOf(noMail.link))).toBeNull();
-      expect((await S.signupEmails(await ctx(U.hrm), noMail.id)).map((m) => m.status)).toEqual(["sent"]);
+      expect((await S.emailSignupLink(await ctx(U.hrm), noMail.id, "later@example.test")).link).toBe(replaced.link);
+      expect((await S.signupEmails(await ctx(U.hrm), noMail.id)).map((m) => m.status)).toEqual(["sent", "sent", "sent", "sent"]);
       N.setTeamProviders({ email: { send: async () => ({ ok: false, error: "mailbox unavailable", retryable: false }) } });
       expect(await S.emailSignupLink(await ctx(U.hrm), noMail.id, "later@example.test")).toMatchObject({ delivered: "failed", error: "mailbox unavailable" });
       // anything not marked as a direct message still follows practice mode

@@ -191,7 +191,7 @@ Each of these is reversible. No questions were needed for this phase; tell me if
 
 | # | Assumption | Can be changed? |
 |---|---|---|
-| SU-1 | A sign-up link is for one person, works for 14 days, and only its fingerprint is stored. Making a new link stops the old one | Yes (days) |
+| SU-1 | A sign-up link is for one person and works for 14 days. Its fingerprint is used to check it, and an encrypted copy is kept so the same link can be shown and emailed again (earlier emails keep working). "Make a new link" replaces it and the old one stops | Yes (days) |
 | SU-2 | The HR Manager and the Super Admin may send links. Only the Super Admin may open documents, approve, send back or decline, each after the second step | Yes, Admin → Roles |
 | SU-3 | Nothing can be filled in before the mobile number is confirmed by OTP. On the live site the OTP is an SMS through the same "Login with Mobile OTP" (Firebase) service the website uses; if that service is off, no SMS can be sent and the form cannot be started | Needs the service on |
 | SU-4 | Only the last 4 digits of Aadhaar are typed and stored. PAN, bank account and all other answers are stored encrypted; documents are private files | Should not be changed |

@@ -13,6 +13,8 @@ export const staffSignups = pgTable("staff_signups", {
   id: text("id").primaryKey(),
   ref: text("ref").notNull().unique(),
   tokenHash: text("token_hash").notNull().unique(),
+  /** The current link, encrypted, so the same link can be emailed again (0090). Null for links made before. */
+  tokenEnc: text("token_enc"),
   status: text("status").notNull().default("invited"),
   invitedBy: text("invited_by").notNull(),
   departmentId: text("department_id"),

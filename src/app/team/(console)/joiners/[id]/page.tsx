@@ -5,7 +5,7 @@ import { can } from "@/server/team/authz";
 import { listDepartments, staffDirectory } from "@/server/team/org";
 import { requireTeam } from "@/server/team/session";
 import { signupApproveAction, signupCancelAction, signupChangesAction, signupDocOpenAction, signupEmailAction, signupLinkRenewAction, signupRejectAction } from "@/server/team/signup-actions";
-import { DOCS, signupDetail, signupEmails, WEEKLY_OFF } from "@/server/team/signup/service";
+import { currentLink, DOCS, signupDetail, signupEmails, WEEKLY_OFF } from "@/server/team/signup/service";
 import { SIGNUP_STATUS } from "@/lib/team/signup-status";
 
 const Row = ({ k, v }: { k: string; v?: string | null }) => (v ? <div className="tm-kv"><span>{k}</span><b>{v}</b></div> : null);
@@ -24,12 +24,15 @@ export default async function Joiner({ params, searchParams }: { params: Promise
   const a = d.address;
   const mails = await signupEmails(ctx, id);
   const MAIL: Record<string, string> = { sent: "Sent", simulated: "Practice (not sent)", queued: "Sending", failed: "Failed" };
-  const shownLink = sp.link && /^https?:\/\/[^\s"<>]+\/(join|admin\/setup-password)\//.test(sp.link) ? sp.link : null;
+  const fromUrl = sp.link && /^https?:\/\/[^\s"<>]+\/(join|admin\/setup-password)\//.test(sp.link) ? sp.link : null;
+  // an open form always shows its current link, so it can be copied again at any time
+  const kept = open && can(ctx, "staff_signup", "create") ? currentLink(r) : null;
+  const shownLink = fromUrl ?? kept;
   return (
     <>
       <Head title={r.name} sub={`${r.ref}${r.jobTitle ? ` · ${r.jobTitle}` : ""}${x.department ? ` · ${x.department}` : ""}`}><Link className="tm-btn alt auto" href="/team/joiners/">All sign-up links</Link></Head>
       <Flash sp={sp} />
-      {shownLink ? <div className="tm-card" role="status"><b>Link to send to the person</b><p className="tm-small tm-muted" style={{ margin: "4px 0" }}>Copy it now. For safety it is shown only this once; you can always make a new one.</p><input type="text" readOnly value={shownLink} aria-label="Link to copy" style={{ width: "100%" }} /></div> : null}
+      {shownLink ? <div className="tm-card" role="status"><b>Link to send to the person</b><p className="tm-small tm-muted" style={{ margin: "4px 0" }}>{fromUrl && !kept ? "Copy it now. For safety it is shown only this once; you can always make a new one." : "Copy it and send it on WhatsApp, or use “Send email” below. The person can use it until " + dDate(r.expiresAt) + "."}</p><input type="text" readOnly value={shownLink} aria-label="Link to copy" style={{ width: "100%" }} /></div> : null}
 
       <section className="tm-card"><div className="tm-head" style={{ marginBottom: 4 }}><h2 style={{ margin: 0 }}>Status</h2><Status value={st.tone} label={st.label} /></div>
         <p><b>What happens next:</b> {st.next}</p>
@@ -38,11 +41,11 @@ export default async function Joiner({ params, searchParams }: { params: Promise
         {open && x.gaps.length ? <p className="tm-small">Still missing: {x.gaps.join("; ")}.</p> : null}
         {open && can(ctx, "staff_signup", "create") ? <form action={signupEmailAction} className="tm-card" style={{ boxShadow: "none", background: "var(--tm-soft)" }}><Back value={back} /><input type="hidden" name="id" value={id} />
           <h3 style={{ marginTop: 0 }}>Send the sign-up link by email</h3>
-          <Field label="Person's email" hint="A Vishwaship joining email with a button to the form goes to this address. Each time you send it, a fresh link is made and the earlier one stops working."><input type="email" name="email" required maxLength={160} defaultValue={r.email ?? ""} autoComplete="off" /></Field>
+          <Field label="Person's email" hint="A Vishwaship joining email with a button to the form goes to this address. Sending it again sends the same link, so earlier emails keep working."><input type="email" name="email" required maxLength={160} defaultValue={r.email ?? ""} autoComplete="off" /></Field>
           <button className="tm-btn auto" type="submit">{mails.some((m) => m.subject?.startsWith("Your joining form")) ? "Send the email again" : "Send email"}</button>
         </form> : null}
         {open && can(ctx, "staff_signup", "create") ? <div className="tm-row">
-          <form action={signupLinkRenewAction}><Back value={back} /><input type="hidden" name="id" value={id} /><button className="tm-btn alt auto" type="submit">Make a new link</button></form>
+          <form action={signupLinkRenewAction}><Back value={back} /><input type="hidden" name="id" value={id} /><button className="tm-btn alt auto" type="submit" title="Use this only if the link reached the wrong person">Make a new link (the old one stops)</button></form>
           <details><summary className="tm-link">Cancel this link</summary><form action={signupCancelAction}><Back value={back} /><input type="hidden" name="id" value={id} /><Field label="Reason"><input type="text" name="reason" required minLength={5} maxLength={300} /></Field><button className="tm-btn alt auto" type="submit">Cancel the link</button></form></details>
         </div> : null}
       </section>

@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/server/db/client";
 import { issueOtp, verifyOtp } from "@/server/otp";
-import { decryptJson, encryptJson, sha256 } from "@/server/security/crypto";
+import { decrypt, decryptJson, encrypt, encryptJson, sha256 } from "@/server/security/crypto";
 import { rateLimit } from "@/server/security/rate-limit";
 import { newId, randomToken } from "@/server/util/ids";
 import { AGREEMENT_DEFAULTS, AGREEMENT_VERSION, type AgreementTerms, agreementText } from "@/lib/team/staff-agreement";
@@ -99,7 +99,7 @@ export async function createSignupLink(ctx: TeamContext, a: { name: string; emai
   const ref = await db.transaction(async (txx) => {
     const tx = txx as unknown as Tx;
     const r = `VS-JOIN-${String(await nextCounter(tx, "staff_signup")).padStart(4, "0")}`;
-    await tx.insert(schema.staffSignups).values({ id, ref: r, tokenHash: hashToken(token), invitedBy: ctx.userId, departmentId: a.departmentId || null, jobTitle: (a.jobTitle ?? "").trim().slice(0, 80), employmentType: type, expiresAt, name, email: email || null, mobile: mobile || null });
+    await tx.insert(schema.staffSignups).values({ id, ref: r, tokenHash: hashToken(token), tokenEnc: encrypt(token), invitedBy: ctx.userId, departmentId: a.departmentId || null, jobTitle: (a.jobTitle ?? "").trim().slice(0, 80), employmentType: type, expiresAt, name, email: email || null, mobile: mobile || null });
     await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.link_created", targetType: "staff_signup", targetId: id, details: { ref: r, hasEmail: !!email, hasMobile: !!mobile } }, tx);
     return r;
   });
@@ -116,7 +116,7 @@ export async function renewSignupLink(ctx: TeamContext, id: string): Promise<str
   if (!r) throw new WorkError("Not found.", "not_found");
   if (!OPEN.includes(r.status)) throw new WorkError("This form is already submitted or closed. A new link is not needed.");
   const token = randomToken(32);
-  await db.update(schema.staffSignups).set({ tokenHash: hashToken(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000), updatedAt: new Date() }).where(eq(schema.staffSignups.id, id));
+  await db.update(schema.staffSignups).set({ tokenHash: hashToken(token), tokenEnc: encrypt(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000), updatedAt: new Date() }).where(eq(schema.staffSignups.id, id));
   await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.link_renewed", targetType: "staff_signup", targetId: id });
   const link = `${appUrl()}/join/${token}/`;
   if (r.email) await notify({ eventKey: `staff_signup.invited:${id}:${Date.now()}`, templateKey: "staff_join_invite", channels: ["email"], direct: true, to: { name: r.name, email: r.email }, vars: { portal_link: link, due_date: fmtDate(new Date(Date.now() + LINK_DAYS * 86_400_000)) }, record: { type: "staff_signup", id } });
@@ -124,10 +124,10 @@ export async function renewSignupLink(ctx: TeamContext, id: string): Promise<str
 }
 
 /**
- * "Send the link by email": saves the address, makes a fresh link (the old one stops, because only a fingerprint of a
- * link is stored and it cannot be shown again) and emails it at once. Says whether the email went out.
+ * "Send the link by email": saves the address and emails the person's current link (the same one as before, so earlier
+ * emails keep working). Only an expired link, or one made before links were kept, is replaced. Says whether it went out.
  */
-export async function emailSignupLink(ctx: TeamContext, id: string, emailRaw: string): Promise<{ link: string; email: string; delivered: string; error: string | null }> {
+export async function emailSignupLink(ctx: TeamContext, id: string, emailRaw: string): Promise<{ link: string; email: string; delivered: string; error: string | null; sameLink: boolean }> {
   authorize(ctx, "staff_signup", "create");
   const email = emailRaw.trim().toLowerCase();
   if (!z.string().email().safeParse(email).success) throw new WorkError("Enter a valid email address.");
@@ -136,11 +136,18 @@ export async function emailSignupLink(ctx: TeamContext, id: string, emailRaw: st
   if (!r) throw new WorkError("Not found.", "not_found");
   if (!OPEN.includes(r.status)) throw new WorkError("This form is already submitted or closed, so the link cannot be sent again.");
   await db.update(schema.staffSignups).set({ email, updatedAt: new Date() }).where(eq(schema.staffSignups.id, id));
-  const link = await renewSignupLink(ctx, id);
+  let link: string;
+  if (currentLink(r) && r.expiresAt > new Date()) {
+    // same link as before, so every earlier email keeps working
+    link = currentLink(r)!;
+    await notify({ eventKey: `staff_signup.invited:${id}:${Date.now()}`, templateKey: "staff_join_invite", channels: ["email"], direct: true, to: { name: r.name, email }, vars: { portal_link: link, due_date: fmtDate(r.expiresAt) }, record: { type: "staff_signup", id } });
+  } else {
+    link = await renewSignupLink(ctx, id);
+  }
   const [n] = await db.select({ status: schema.teamNotifications.status, lastError: schema.teamNotifications.lastError }).from(schema.teamNotifications)
     .where(and(eq(schema.teamNotifications.recordId, id), eq(schema.teamNotifications.templateKey, "staff_join_invite"))).orderBy(desc(schema.teamNotifications.createdAt)).limit(1);
   await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.link_emailed", targetType: "staff_signup", targetId: id, details: { status: n?.status ?? "none" } });
-  return { link, email, delivered: n?.status ?? "queued", error: n?.lastError ?? null };
+  return { link, email, delivered: n?.status ?? "queued", error: n?.lastError ?? null, sameLink: link === currentLink(r) };
 }
 
 /** The emails this sign-up has sent so far, newest first, for the staff page. */
@@ -361,11 +368,22 @@ export async function signupDocLink(ctx: TeamContext, signupId: string, fileId: 
   return issueFileLink({ fileId: f.id, viewerId: ctx.userId, viewerKind: "staff", purpose: `Joining form document: ${docKind(f.kind)}` });
 }
 
+/** The person's current link, if it was kept (links made before migration 0090 were not). */
+export function currentLink(r: Pick<SignupRow, "tokenEnc">): string | null {
+  if (!r.tokenEnc) return null;
+  try { return `${appUrl()}/join/${decrypt(r.tokenEnc)}/`; } catch { return null; }
+}
+
 const linkFor = async (ctx: TeamContext, r: SignupRow) => {
-  // the person's own link is not stored (only its hash), so a message that needs it gets a fresh one
+  // the same link the person already has keeps working (earlier emails too); it just gets a fresh 14 days
+  const kept = currentLink(r);
+  if (kept) {
+    await (await getDb()).update(schema.staffSignups).set({ expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000) }).where(eq(schema.staffSignups.id, r.id));
+    return kept;
+  }
   const token = randomToken(32);
   const db = await getDb();
-  await db.update(schema.staffSignups).set({ tokenHash: hashToken(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000) }).where(eq(schema.staffSignups.id, r.id));
+  await db.update(schema.staffSignups).set({ tokenHash: hashToken(token), tokenEnc: encrypt(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000) }).where(eq(schema.staffSignups.id, r.id));
   void ctx;
   return `${appUrl()}/join/${token}/`;
 };

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { JoinMobileOtp } from "@/components/team/JoinMobileOtp";
 import { PublicShell } from "@/components/team/PublicShell";
+import { JOINING_SIGNATURE } from "@/server/team/email-layout";
 import { Field, Flash } from "@/components/team/ui";
 import { firebasePhoneConfig } from "@/server/auth/firebase-phone";
 import { joinSaveAction, joinSignAction, joinSubmitAction, joinUploadAction } from "@/server/team/join-actions";
@@ -23,7 +24,12 @@ export default async function Join({ params, searchParams }: { params: Promise<{
   const [{ token }, sp] = [await params, await searchParams];
   if (!(await portalSwitchOn())) notFound();
   const r = await signupByToken(token);
-  if (!r) notFound();
+  if (!r) {
+    const ceo = JOINING_SIGNATURE;
+    return <PublicShell mock={false}><h1>Joining form</h1><div className="tm-card" role="alert"><h2>This link does not work any more</h2>
+      <p>A newer link was probably sent to you. <b>Open the newest email from Vishwaship</b> with the subject “Your joining form…” and press <b>Fill in my joining form</b> there. Anything you already filled in is kept.</p>
+      <p>Cannot find it? Ask {ceo.name} ({ceo.title}) for a new link: <a href={`tel:+91${ceo.phone}`}>+91 {ceo.phone.slice(0, 5)} {ceo.phone.slice(5)}</a> · <a href={`https://wa.me/91${ceo.phone}`}>WhatsApp</a>.</p></div></PublicShell>;
+  }
   // the joining emails are really sent on the live site, so the practice banner would mislead there
   const mock = process.env.NODE_ENV !== "production" && (await deliveryMode()) === "mock";
 

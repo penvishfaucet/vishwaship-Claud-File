@@ -20,7 +20,7 @@ export async function signupEmailAction(fd: FormData) {
     const r = await emailSignupLink(ctx, id, str(fd, "email"));
     if (r.delivered === "failed") return `/team/joiners/${id}/?err=${encodeURIComponent(`The email to ${r.email} could not be sent (${r.error ?? "unknown error"}). Copy the new link below and send it on WhatsApp.`)}&link=${encodeURIComponent(r.link)}`;
     const how = r.delivered === "simulated" ? "was prepared (practice mode on this computer: nothing really leaves)" : r.delivered === "queued" ? "is being sent (it will be tried again for a few minutes)" : "has been sent";
-    return show(id, r.link, `The joining email with a new link ${how} to ${r.email}. The old link no longer works.`);
+    return show(id, r.link, r.sameLink ? `The joining email ${how} to ${r.email}. It has the same link as before, so earlier emails still work.` : `The joining email with a new link ${how} to ${r.email}. Only this newest link works now.`);
   }, "/team/joiners/");
 }
 export async function signupCancelAction(fd: FormData) {
