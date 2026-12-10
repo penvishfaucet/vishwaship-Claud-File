@@ -34,7 +34,11 @@ function useDraft(id: string, kind: string): [string, (v: string) => void, () =>
   return [v, set, () => set("")];
 }
 const fill = (t: string, name: string) => t.replace(/\{name\}/g, name.split(" ")[0] || "");
-const waUrl = (wa: string, text: string) => (wa ? `${wa.split("?")[0]}?text=${encodeURIComponent(text)}` : "");
+/** Same chat link, only the text changed — the lead's number (phone=…) is always kept, so WhatsApp opens their chat, never the forward list. */
+function waUrl(wa: string, text: string) {
+  if (!wa) return "";
+  try { const u = new URL(wa); if (text) u.searchParams.set("text", text); else u.searchParams.delete("text"); return u.toString().replace(/\+/g, "%20"); } catch { return wa; }
+}
 
 function Milestones({ a }: { a: Account | null }) {
   const steps = [
@@ -172,19 +176,18 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
   );
   if (kind === "wa") return (
     <Sheet title={`WhatsApp · ${c.name}`} onClose={close}>
-      <div className="s3w-list">
-        {p.messages.map((m) => (
-          <a key={m.key} className="s3w-li" href={waUrl(c.wa, fill(m.text, c.name))} target="_blank" rel="noopener noreferrer" onClick={() => send({ op: "wa_opened" }, false)}>
-            <b>{m.label}</b><span>{fill(m.text, c.name).slice(0, 120)}{m.text.length > 120 ? "…" : ""}</span>
-          </a>
-        ))}
+      <div className="s3-muted" style={{ marginBottom: 4 }}>1. Pick a message (or write your own)</div>
+      <div className="s3-chips">
+        {p.messages.map((m) => <button key={m.key} type="button" className={`s3-chip ${custom === fill(m.text, c.name) ? "on" : ""}`} onClick={() => setCustom(fill(m.text, c.name))}>{m.label}</button>)}
+        <button type="button" className="s3-chip" onClick={() => setCustom("")}>Write my own</button>
       </div>
-      <textarea className="input" rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={1000} placeholder="Custom message…" style={{ marginTop: 10 }} aria-label="Custom message" />
+      <div className="s3-muted" style={{ margin: "10px 0 4px" }}>2. Edit it if you want</div>
+      <textarea className="input" rows={7} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={1500} placeholder="Type the message…" aria-label="Message to send" />
       <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-        <a className={`s3-btn wa ${custom.trim() ? "" : "disabled"}`} aria-disabled={!custom.trim()} href={custom.trim() ? waUrl(c.wa, custom) : undefined} target="_blank" rel="noopener noreferrer" onClick={() => custom.trim() && send({ op: "wa_opened" }, false)}>Send custom</a>
+        <a className="s3-btn wa" style={{ flex: 1, textAlign: "center" }} href={waUrl(c.wa, custom.trim())} target="_blank" rel="noopener noreferrer" onClick={() => send({ op: "wa_opened" }, false)}>3. Open {c.name.split(" ")[0]}&apos;s chat</a>
         <Link className="s3-btn" href={`/admin/sales360/lead/${c.id}/#wa`}>Previous conversations</Link>
       </div>
-      <p className="s3-muted" style={{ marginTop: 8 }}>Opens WhatsApp with the message ready. Messages are edited in Sales360 → WhatsApp inbox.</p>
+      <p className="s3-muted" style={{ marginTop: 8 }}>WhatsApp opens this customer&apos;s chat with the message typed in — press send there. Your edits here do not change the saved message.</p>
       {errLine}
     </Sheet>
   );
