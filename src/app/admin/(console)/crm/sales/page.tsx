@@ -51,14 +51,14 @@ export default async function SalesTeamPage({ searchParams }: { searchParams: Pr
   const names = await staffNames([...new Set(payouts.map((p) => p.userId))]);
   const waiting = payouts.filter((p) => p.status === "requested");
   const tot = team.reduce((t, u) => ({ earned: t.earned + u.money.earned, paid: t.paid + u.money.paid, due: t.due + Math.max(u.money.balance, 0) + u.money.requested, leads: t.leads + u.leads.total, customers: t.customers + u.leads.customers }), { earned: 0, paid: 0, due: 0, leads: 0, customers: 0 });
-  const off = !settings.shareBps && !settings.bonusPaise;
+  const off = !settings.shareBps && !settings.bonusPaise && !settings.freightBps && !settings.mgrFreightBps;
   const tile = (k: string, v: string | number, sub?: string) => (
     <div className="card" style={{ padding: 12 }}><div className="tiny muted">{k}</div><div style={{ fontSize: 22, fontWeight: 700 }}>{v}</div>{sub && <div className="tiny muted">{sub}</div>}</div>
   );
   return (
     <>
       <p className="small"><Link className="link" href="/admin/crm/">← CRM Leads</Link></p>
-      <div className="page-h"><div><h1>Sales Team</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Leads go to salesmen; when a lead becomes a customer, the salesman earns a share of Vishwaship’s profit on that customer’s delivered shipments. Commission is counted as a cost in Profit &amp; Loss.</p></div>
+      <div className="page-h"><div><h1>Sales Team</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Leads go to salesmen; when a lead becomes a customer, the salesman earns a % of that customer’s freight on delivered shipments (executive 0.5%, sales manager 1% by default), never more than Vishwaship’s profit on the shipment. Commission is counted as a cost in Profit &amp; Loss.</p></div>
         <form action={runNow}><button className="btn btn-sm btn-outline" title="Runs automatically every 15 minutes">Calculate commission now</button></form>
       </div>
       {sp.ok && <p className="note small">{sp.ok === "run" ? `Commission calculated — ${sp.n ?? 0} new entr${sp.n === "1" ? "y" : "ies"}.` : OK[sp.ok] ?? "Saved."}</p>}
@@ -96,7 +96,9 @@ export default async function SalesTeamPage({ searchParams }: { searchParams: Pr
       <section className="card cu-card mb16" style={{ maxWidth: 720 }}><h2>Commission rule (default for everyone)</h2>
         <form action={saveDefaults}>
           <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>
-            <div className="field"><label htmlFor="sp">Share of profit per delivered shipment (%)</label><input id="sp" name="sharePct" className="input" inputMode="decimal" defaultValue={settings.shareBps / 100} /></div>
+            <div className="field"><label htmlFor="fp">Sales executive: % of freight per delivered shipment</label><input id="fp" name="freightPct" className="input" inputMode="decimal" defaultValue={settings.freightBps / 100} /></div>
+            <div className="field"><label htmlFor="mfp">Sales manager: % of freight per delivered shipment</label><input id="mfp" name="mgrFreightPct" className="input" inputMode="decimal" defaultValue={settings.mgrFreightBps / 100} /></div>
+            <div className="field"><label htmlFor="sp">Extra: share of profit per delivered shipment (%)</label><input id="sp" name="sharePct" className="input" inputMode="decimal" defaultValue={settings.shareBps / 100} /></div>
             <div className="field"><label htmlFor="bn">One-time bonus per new customer (₹)</label><input id="bn" name="bonusRupees" className="input" inputMode="decimal" defaultValue={settings.bonusPaise / 100} /></div>
             <div className="field"><label htmlFor="mo">Counts for how many months after sign-up</label><input id="mo" name="months" className="input" inputMode="numeric" defaultValue={settings.months} /></div>
             <div className="field"><label htmlFor="hd">Days after delivery before it counts</label><input id="hd" name="holdDays" className="input" inputMode="numeric" defaultValue={settings.holdDays} /></div>
@@ -105,7 +107,7 @@ export default async function SalesTeamPage({ searchParams }: { searchParams: Pr
           <label className="row mt8 small" style={{ gap: 8 }}><input type="checkbox" name="autoAssign" defaultChecked={settings.autoAssign} /> Give new leads (ads, WhatsApp, website) to salesmen automatically, one by one in turn</label>
           <button className="btn btn-sm mt8">Save rule</button>
         </form>
-        <p className="tiny muted mt8">Example: 10% share, a shipment where Vishwaship’s profit is ₹12 → the salesman earns ₹1.20. A shipment with no profit, a cancelled one or an RTO earns nothing, so commission can never be more than your profit. The bonus is paid once per customer, after that customer’s first delivered shipment. Franchise customers are not counted. Salesmen are staff with the “Sales” role (<Link className="link" href="/admin/staff/">Staff &amp; Roles</Link>).</p>
+        <p className="tiny muted mt8">Example: executive 0.5%, a delivered shipment with ₹400 freight and ₹40 profit → the salesman earns ₹2. Commission on one shipment is never more than its profit. A shipment with no profit, a cancelled one or an RTO earns nothing, so commission can never be more than your profit. The bonus is paid once per customer, after that customer’s first delivered shipment. Franchise customers are not counted. Salesmen are staff with the “Sales” role (<Link className="link" href="/admin/staff/">Staff &amp; Roles</Link>).</p>
       </section>
 
       <section className="card p0 mb16"><h2 className="b small card-h" style={{ margin: 0 }}>Team ({team.length})</h2>

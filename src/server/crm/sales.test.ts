@@ -38,13 +38,21 @@ describe("sales commission", () => {
     expect(sales.shareFor(1_000, 1_000)).toBe(100);
     expect(sales.shareFor(-500, 1_000)).toBe(0);
     expect(sales.shareFor(1_000, 0)).toBe(0);
+    // owner 2026-12-11: % of freight (executive 0.5%, manager 1%) + optional profit share, never more than the profit
+    expect(sales.SALES_DEFAULT).toMatchObject({ freightBps: 50, mgrFreightBps: 100 });
+    expect(sales.commissionFor(40_000, 4_000, 50, 0)).toBe(200); // ₹400 freight, ₹40 profit → ₹2
+    expect(sales.commissionFor(40_000, 4_000, 100, 0)).toBe(400); // manager 1% → ₹4
+    expect(sales.commissionFor(40_000, 100, 100, 0)).toBe(100); // capped at the ₹1 profit
+    expect(sales.commissionFor(40_000, 0, 100, 0)).toBe(0); // no profit, nothing
+    expect(sales.commissionFor(40_000, -500, 100, 0)).toBe(0); // loss, nothing
+    expect(sales.commissionFor(40_000, 4_000, 50, 1_000)).toBe(600); // + 10% of profit
     expect(sales.termsFor({ shareBps: 2_000, bonusPaise: null, months: null }, { ...sales.SALES_DEFAULT, shareBps: 1_000, bonusPaise: 5_000 })).toEqual({ shareBps: 2_000, bonusPaise: 5_000, months: 3 });
   });
 
   it("new leads go to the sales team in turn only when switched on", async () => {
     const a = await leads.createLead({ name: "No auto", mobile: "9000000101", source: "whatsapp" }, null);
     expect((await leads.getLead(a.id))!.assignedTo).toBeNull();
-    await sales.saveSalesSettings("u_owner", { sharePct: "10", bonusRupees: "50", months: "3", holdDays: "7", minPayoutRupees: "10", autoAssign: "on" });
+    await sales.saveSalesSettings("u_owner", { sharePct: "10", freightPct: "0", mgrFreightPct: "0", bonusRupees: "50", months: "3", holdDays: "7", minPayoutRupees: "10", autoAssign: "on" });
     const got: string[] = [];
     for (const m of ["9000000102", "9000000103", "9000000104"]) got.push((await leads.getLead((await leads.createLead({ name: m, mobile: m, source: "meta_form" }, null)).id))!.assignedTo!);
     expect(new Set(got.slice(0, 2))).toEqual(new Set(["u_ravi", "u_sonu"])); // one each before anyone gets a second

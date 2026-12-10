@@ -10,7 +10,10 @@ import { getSetting } from "@/server/quotes/service";
  * Sales team commission (Admin → CRM → Sales Team; salesman: CRM → My Earnings).
  *  - A CRM lead is given to a salesman (by hand, or automatically in turn). When the lead signs up, the customer
  *    account is tied to that salesman (orgs.sales_user_id) from that moment.
- *  - Commission = a share (%) of Vishwaship's profit on each DELIVERED shipment of that customer, booked within
+ *  - Commission (owner 2026-12-11) = a % of the customer's FREIGHT on each delivered shipment — sales executive 0.5%,
+ *    sales manager 1% by default — plus the optional profit share below; the total per shipment is never more than
+ *    Vishwaship's profit on it (nothing on a loss).
+ *  - (older rule, still available) a share (%) of Vishwaship's profit on each DELIVERED shipment of that customer, booked within
  *    `months` of the sign-up, plus an optional one-time bonus after the customer's first delivered shipment.
  *    Profit is the Profit & Loss figure (charged − cost − GST payable). A shipment with no profit earns nothing, so the
  *    commission can never be more than what Vishwaship made. Cancelled / RTO / undelivered shipments earn nothing.
@@ -24,6 +27,10 @@ export class SalesError extends Error {}
 export type SalesSettings = {
   /** Share of profit per delivered shipment, in basis points (1000 = 10%). */
   shareBps: number;
+  /** % of the customer's freight per delivered shipment, sales executive (50 = 0.5%). */
+  freightBps: number;
+  /** Same for a sales manager (100 = 1%). */
+  mgrFreightBps: number;
   /** One-time bonus per converted customer (after its first delivered shipment). */
   bonusPaise: number;
   /** Shipments booked within this many months of the sign-up earn commission. */
@@ -36,7 +43,7 @@ export type SalesSettings = {
   autoAssign: boolean;
 };
 export const SALES_KEY = "sales_commission";
-export const SALES_DEFAULT: SalesSettings = { shareBps: 0, bonusPaise: 0, months: 3, holdDays: 7, minPayoutPaise: 50_000, autoAssign: false };
+export const SALES_DEFAULT: SalesSettings = { shareBps: 0, freightBps: 50, mgrFreightBps: 100, bonusPaise: 0, months: 3, holdDays: 7, minPayoutPaise: 50_000, autoAssign: false };
 
 export async function salesSettings(): Promise<SalesSettings> {
   return { ...SALES_DEFAULT, ...(await getSetting<Partial<SalesSettings>>(SALES_KEY, SALES_DEFAULT)).value };
@@ -48,6 +55,12 @@ export type Terms = { shareBps: number; bonusPaise: number; months: number };
 export const termsFor = (rep: Pick<Rep, "shareBps" | "bonusPaise" | "months"> | null | undefined, s: SalesSettings): Terms => ({
   shareBps: rep?.shareBps ?? s.shareBps, bonusPaise: rep?.bonusPaise ?? s.bonusPaise, months: rep?.months ?? s.months,
 });
+/** Commission on one shipment: freight % + profit share, never more than the profit, nothing on a loss. */
+export function commissionFor(freightPaise: number, profitPaise: number, freightBps: number, shareBps: number) {
+  if (profitPaise <= 0) return 0;
+  const total = (freightPaise > 0 && freightBps > 0 ? pctOf(freightPaise, freightBps) : 0) + shareFor(profitPaise, shareBps);
+  return Math.min(total, profitPaise);
+}
 /** Commission on one shipment: a share of the profit, nothing on a loss. */
 export const shareFor = (profitPaise: number, bps: number) => (profitPaise > 0 && bps > 0 ? pctOf(profitPaise, bps) : 0);
 const addMonths = (d: Date, m: number) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + m); return x; };
@@ -61,6 +74,8 @@ const num = (v: unknown, lo: number, hi: number, what: string) => {
 export async function saveSalesSettings(actor: string, input: Record<string, unknown>) {
   const value: SalesSettings = {
     shareBps: Math.round(num(input.sharePct, 0, 50, "Profit share %") * 100),
+    freightBps: Math.round(num(input.freightPct ?? 0.5, 0, 5, "Executive % of freight") * 100),
+    mgrFreightBps: Math.round(num(input.mgrFreightPct ?? 1, 0, 5, "Manager % of freight") * 100),
     bonusPaise: Math.round(num(input.bonusRupees, 0, 10_000, "Bonus ₹") * 100),
     months: Math.round(num(input.months, 1, 60, "Months")),
     holdDays: Math.round(num(input.holdDays, 0, 60, "Hold days")),
@@ -159,7 +174,9 @@ export async function accrueSalesCommissions(now = new Date()) {
   let made = 0;
   for (const o of orgs) {
     const t = termsFor(reps.find((r) => r.userId === o.userId), s);
-    if (!t.shareBps && !t.bonusPaise) continue;
+    const rep = reps.find((r) => r.userId === o.userId);
+    const fBps = rep?.isManager ? s.mgrFreightBps : s.freightBps;
+    if (!t.shareBps && !t.bonusPaise && !fBps) continue;
     const until = addMonths(o.from!, t.months);
     const due = await db.select({ id: schema.shipments.id, createdAt: schema.shipments.createdAt, deliveredAt: schema.shipments.deliveredAt }).from(schema.shipments)
       .leftJoin(schema.salesCommissions, eq(schema.salesCommissions.shipmentId, schema.shipments.id))
@@ -170,10 +187,11 @@ export async function accrueSalesCommissions(now = new Date()) {
     const times = due.map((d) => d.createdAt.getTime());
     const { rows } = await pnlShipments({ from: new Date(Math.min(...times)), to: new Date(Math.max(...times)) }, o.id);
     const profit = new Map(rows.map((r) => [r.id, r.profit]));
+    const freight = new Map(rows.map((r) => [r.id, r.chFreight]));
     for (const d of due) {
       const basis = profit.get(d.id);
       if (basis == null) continue;
-      const ins = await db.insert(schema.salesCommissions).values({ id: newId("scm"), userId: o.userId!, orgId: o.id, shipmentId: d.id, kind: "share", basisPaise: basis, bps: t.shareBps, amountPaise: shareFor(basis, t.shareBps), earnedAt: now })
+      const ins = await db.insert(schema.salesCommissions).values({ id: newId("scm"), userId: o.userId!, orgId: o.id, shipmentId: d.id, kind: "share", basisPaise: basis, bps: fBps + t.shareBps, amountPaise: commissionFor(freight.get(d.id) ?? 0, basis, fBps, t.shareBps), earnedAt: now })
         .onConflictDoNothing().returning({ id: schema.salesCommissions.id });
       made += ins.length;
     }

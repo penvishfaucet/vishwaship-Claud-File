@@ -159,3 +159,27 @@
 .s3w-seqbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;position:sticky;top:0;background:#f7f9fc;padding:6px 0;z-index:5}
 .s3w-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:1001;box-shadow:0 6px 20px rgba(0,0,0,.15);max-width:92vw}
 .s3-btn.disabled{opacity:.45;pointer-events:none}
+/* ---- colourful lead cards (owner 2026-12-11) ---- */
+.s3w-card{border:0;border-left:5px solid #94a3b8;box-shadow:0 2px 10px rgba(20,41,74,.08),0 0 0 1px #e6ebf3;border-radius:16px;padding:14px;background:linear-gradient(180deg,#fff 0,#fff 70%,#fbfcff 100%)}
+.s3w-card.st-new{border-left-color:#3b82f6}.s3w-card.st-potential{border-left-color:#8b5cf6}.s3w-card.st-follow_up{border-left-color:#f59e0b}
+.s3w-card.st-interested{border-left-color:#06b6d4}.s3w-card.st-recharge_pending{border-left-color:#FF8733}.s3w-card.st-converted{border-left-color:#16a34a}.s3w-card.st-closed{border-left-color:#ef4444}
+.s3w-card header{align-items:center;gap:10px}
+.s3w-av{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.s3w-name{color:#14294A;font-size:16px;font-weight:800;letter-spacing:.1px}
+.s3w-sub{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px}
+.s3w-sub span{display:inline-flex;align-items:center;gap:4px}
+.s3w-sub svg{color:#0f766e}
+.s3w-tag{font-weight:600;border:0}
+.s3w-tag.biz{background:#e8f0ff;color:#1d4ed8}.s3w-tag.ch{background:#f3e8ff;color:#7e22ce}.s3w-tag.ship{background:#fff1e6;color:#c2410c}.s3w-tag.vol{background:#ecfdf5;color:#047857}
+.s3w-last{background:#f6f8fc;border-radius:10px;padding:7px 10px}
+.s3w-meta span{display:inline-flex;align-items:center;gap:4px}
+.s3w-meta svg{width:14px;height:14px}
+.s3w-next{color:#0f766e;font-weight:700}
+.s3w-acts{gap:6px;border-top:1px dashed #dfe5ee;padding-top:10px}
+.s3w-act{border-radius:12px;background:#f5f7fb;color:#14294A;transition:transform .08s,background .15s}
+.s3w-act:active:not(:disabled){transform:scale(.95)}
+.s3w-act.call{background:#e8f0ff;color:#1d4ed8}.s3w-act.wa{background:#e9fbf0;color:#128c4a}.s3w-act.fu{background:#fff7e6;color:#b45309}.s3w-act.nt{background:#f3e8ff;color:#7e22ce}
+.s3w-act.move{background:#FF8733;color:#fff}
+.s3w-act:hover:not(:disabled){filter:brightness(.97)}
+.s3w-act.move:hover:not(:disabled){background:#f07420}
+.s3w-start{background:linear-gradient(90deg,#FF8733,#ff6a3d);box-shadow:0 6px 16px rgba(255,135,51,.35);font-size:15px;border-radius:14px}

@@ -42,6 +42,7 @@ export default async function MyEarnings({ searchParams }: { searchParams: Promi
     repMoney([s.userId]), repLeads([s.userId]), repCustomers(s.userId), repLines(s.userId, 100), repPayouts(s.userId, 30),
   ]);
   const m = money.get(s.userId)!, l = leads.get(s.userId)!, t = termsFor(rep, settings);
+  const fBps = rep?.isManager ? settings.mgrFreightBps : settings.freightBps;
   const canAsk = m.balance >= settings.minPayoutPaise && m.balance > 0 && m.requested === 0;
   const tile = (k: string, v: string | number, sub?: string) => (
     <div className="card" style={{ padding: 12 }}><div className="tiny muted">{k}</div><div style={{ fontSize: 22, fontWeight: 700 }}>{v}</div>{sub && <div className="tiny muted">{sub}</div>}</div>
@@ -64,9 +65,11 @@ export default async function MyEarnings({ searchParams }: { searchParams: Promi
       </div>
 
       <section className="card cu-card mb16"><h2>Commission ka niyam</h2>
-        {t.shareBps || t.bonusPaise ? (
+        {fBps || t.shareBps || t.bonusPaise ? (
           <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-            {t.shareBps > 0 && <li>Aapke customer ke har <b>deliver hue</b> parcel par Vishwaship ke profit ka <b>{t.shareBps / 100}%</b>.</li>}
+            {fBps > 0 && <li>Aapke customer ke har <b>deliver hue</b> parcel ke freight ka <b>{fBps / 100}%</b> ({rep?.isManager ? "Sales Manager" : "Sales Executive"} rate). Example: ₹10,000 ka freight → <b>{formatINR(fBps * 100)}</b>.</li>}
+            {t.shareBps > 0 && <li>Upar se Vishwaship ke profit ka <b>{t.shareBps / 100}%</b> bhi.</li>}
+            <li>Ek parcel par commission kabhi us parcel ke profit se zyada nahi hota; loss wale parcel par nahi.</li>
             {t.bonusPaise > 0 && <li>Har naye customer par <b>{formatINR(t.bonusPaise)}</b> bonus — uska pehla parcel deliver hone ke baad.</li>}
             <li>Customer ke sign-up se <b>{t.months} mahine</b> tak ke parcel gine jate hain.</li>
             <li>Parcel deliver hone ke <b>{settings.holdDays} din</b> baad commission judta hai. Cancel / RTO / loss wale parcel par commission nahi.</li>

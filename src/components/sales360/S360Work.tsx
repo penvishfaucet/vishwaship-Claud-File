@@ -53,22 +53,38 @@ function Milestones({ a }: { a: Account | null }) {
   );
 }
 
+/** Small line icons (stroke = currentColor); WhatsApp uses its own green logo. */
+const I = {
+  call: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>,
+  wa: <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/><path fill="#fff" d="M17.3 14.4c-.3-.1-1.7-.8-1.9-.9-.3-.1-.5-.1-.6.1l-.9 1.1c-.2.2-.3.2-.6.1a7.6 7.6 0 0 1-3.8-3.3c-.3-.5.3-.5.8-1.6.1-.2 0-.4 0-.5l-.9-2.1c-.2-.5-.5-.5-.6-.5h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.4.8 3.2.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4-.1-.1-.2-.2-.5-.3z"/></svg>,
+  clock: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>,
+  note: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>,
+  move: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6"/></svg>,
+  more: <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>,
+  phone: <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>,
+  shop: <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M3 9l2-5h14l2 5M4 9v11h16V9M9 20v-6h6v6"/></svg>,
+};
+const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+const AV = ["#14294A", "#0f766e", "#7c3aed", "#c2410c", "#0369a1", "#15803d"];
+const avColor = (n: string) => AV[[...n].reduce((t, ch) => t + ch.charCodeAt(0), 0) % AV.length];
+
 function CardView({ c, open, showOwner }: { c: WCard; open: (k: SheetKind) => void; showOwner: boolean }) {
   const a = c.account;
   return (
-    <article className="s3w-card" aria-label={c.name}>
+    <article className={`s3w-card st-${c.stage}`} aria-label={c.name}>
       <header>
-        <div style={{ minWidth: 0 }}>
+        <span className="s3w-av" style={{ background: avColor(c.name) }} aria-hidden>{initials(c.name)}</span>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <b className="s3w-name">{c.name}</b>
-          <div className="s3w-sub">{c.company || "—"}{c.mobile ? ` · ${c.mobile}` : ""}</div>
+          <div className="s3w-sub">{c.company ? <span>{I.shop} {c.company}</span> : null}{c.mobile ? <span>{I.phone} {c.mobile}</span> : null}</div>
         </div>
         {c.priorityLabel && <span className={`s3-pill ${c.priorityTone}`}>{c.priorityLabel}</span>}
       </header>
       <div className="s3w-tags">
-        {c.business && <span className="s3w-tag">{c.business}</span>}
-        {c.channel && <span className="s3w-tag">{c.channel}</span>}
+        {c.business && <span className="s3w-tag biz">{c.business}</span>}
+        {c.channel && <span className="s3w-tag ch">{c.channel}</span>}
         <span className="s3w-tag ship">{c.ship}</span>
-        <span className="s3w-tag">{c.volume} orders/mo</span>
+        <span className="s3w-tag vol">📦 {c.volume} orders/mo</span>
       </div>
       {(c.stage === "interested" || c.stage === "recharge_pending") && <Milestones a={a} />}
       {(c.stage === "recharge_pending" || c.stage === "converted") && a && (
@@ -89,18 +105,18 @@ function CardView({ c, open, showOwner }: { c: WCard; open: (k: SheetKind) => vo
       )}
       <p className="s3w-last">{c.last ? <>“{c.last}” <span className="s3-muted">{c.lastAt}</span></> : <span className="s3-muted">No conversation yet</span>}</p>
       <div className="s3w-meta">
-        <span className={c.overdue ? "s3w-over" : ""}>{c.next ? `${c.overdue ? "Overdue · " : "Next: "}${c.next}` : "No follow-up set"}</span>
+        <span className={c.overdue ? "s3w-over" : c.next ? "s3w-next" : "s3-muted"}>{I.clock} {c.next ? `${c.overdue ? "Overdue · " : "Next: "}${c.next}` : "No follow-up set"}</span>
         {showOwner && <span className="s3-muted">{c.owner}</span>}
         <Link href={`/admin/sales360/lead/${c.id}/`} className="link">View details</Link>
       </div>
       {c.canWork ? (
         <div className="s3w-acts">
-          {c.tel ? <a className="s3w-act" href={c.tel} onClick={() => open("call")}>📞<span>Call</span></a> : <button className="s3w-act" disabled>📞<span>Call</span></button>}
-          <button className="s3w-act" disabled={!c.wa} onClick={() => open("wa")}>💬<span>WhatsApp</span></button>
-          <button className="s3w-act" onClick={() => open("follow")}>⏰<span>Follow-up</span></button>
-          <button className="s3w-act" onClick={() => open("note")}>📝<span>Notes</span></button>
-          <button className="s3w-act move" onClick={() => open("move")}>➜<span>Move</span></button>
-          <button className="s3w-act" onClick={() => open("more")} aria-label="More">⋯<span>More</span></button>
+          {c.tel ? <a className="s3w-act call" href={c.tel} onClick={() => open("call")}>{I.call}<span>Call</span></a> : <button className="s3w-act call" disabled>{I.call}<span>Call</span></button>}
+          <button className="s3w-act wa" disabled={!c.wa} onClick={() => open("wa")}>{I.wa}<span>WhatsApp</span></button>
+          <button className="s3w-act fu" onClick={() => open("follow")}>{I.clock}<span>Follow-up</span></button>
+          <button className="s3w-act nt" onClick={() => open("note")}>{I.note}<span>Notes</span></button>
+          <button className="s3w-act move" onClick={() => open("move")}>{I.move}<span>Move</span></button>
+          <button className="s3w-act" onClick={() => open("more")} aria-label="More">{I.more}<span>More</span></button>
         </div>
       ) : <p className="s3-muted" style={{ margin: "6px 0 0" }}>View only (another executive&apos;s lead)</p>}
     </article>
