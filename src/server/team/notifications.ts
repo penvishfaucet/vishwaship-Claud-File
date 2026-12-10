@@ -32,7 +32,7 @@ export interface NotifyInput {
 }
 
 export type ProviderResult = { ok: true; providerId: string; simulated: boolean } | { ok: false; error: string; retryable: boolean };
-export interface TeamProvider { send(m: { to: string; subject: string | null; body: string }): Promise<ProviderResult> }
+export interface TeamProvider { send(m: { to: string; subject: string | null; body: string; templateKey?: string | null }): Promise<ProviderResult> }
 
 const mask = (v: string) => (v.includes("@") ? v.replace(/^(.).*(@.*)$/, "$1***$2") : v.replace(/.(?=.{4})/g, "•"));
 const failedOnce = new Set<string>();
@@ -52,7 +52,9 @@ const liveEmail: TeamProvider = {
     const { senders } = await import("@/server/email/service");
     const list = await senders();
     const from = list.find((s) => s.isDefault) ?? list[0];
-    const r = await deliver({ from: `${from.displayName} <${from.email}>`, to: m.to, subject: m.subject ?? "Vishwaship", text: m.body, html: `<div style="font-family:sans-serif;white-space:pre-wrap">${m.body.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</div>` });
+    const { teamEmail } = await import("./email-layout");
+    const e = teamEmail(m);
+    const r = await deliver({ from: `${from.displayName} <${from.email}>`, to: m.to, subject: e.subject, text: e.text, html: e.html });
     return r.ok ? { ok: true, providerId: r.providerId, simulated: false } : r;
   },
 };
@@ -124,7 +126,7 @@ export async function deliverNotification(id: string): Promise<JobResult> {
   }
   const provider = await providerFor(n.channel as Channel, n.mode === "live" ? "live" : "mock");
   let res: ProviderResult;
-  try { res = await provider.send({ to: n.recipientAddress ?? "", subject: n.subject, body: n.body }); }
+  try { res = await provider.send({ to: n.recipientAddress ?? "", subject: n.subject, body: n.body, templateKey: n.templateKey }); }
   catch (e) { res = { ok: false, error: (e as Error).message.slice(0, 300), retryable: true }; }
   const attempts = n.attempts + 1;
   if (res.ok) {
