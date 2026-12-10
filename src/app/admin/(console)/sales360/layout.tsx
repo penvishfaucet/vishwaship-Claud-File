@@ -23,7 +23,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
     // existing modules until their Sales360 screens ship
     ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/inbox/", label: "WhatsApp inbox" }]),
     { href: "/admin/crm/earnings/", label: "Commission wallet" },
-    ...(mgr ? [{ href: "/admin/crm/sales/", label: "Commission settings" }] : []),
+    ...(can(a.role, "crm.manage") ? [{ href: "/admin/crm/sales/", label: "Commission settings" }] : []),
     ...(mgr ? [{ href: "/admin/sales360/meta/", label: "Meta ads" }] : []),
     ...(mgr ? [{ href: "/admin/sales360/automation/", label: "Automation" }] : []),
     ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/calendar/", label: "Calendar" }, { href: "/admin/sales360/quotations/", label: "Quotations" }]),
