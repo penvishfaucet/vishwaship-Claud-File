@@ -22,6 +22,7 @@ import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
 import { LABEL_BRAND_SCALE } from "@/lib/org-settings";
 import { type FullExtras, drawFullLabel } from "./full-label";
+import { COURIER_PROVIDER_LABEL_ORGS } from "./account-overrides";
 export { B2B_HANDOVER };
 
 const PT = 72 / 25.4;
@@ -118,6 +119,18 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   }
   // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
   const wantFull = isFullLabel(format);
+  // Courier-service-provider accounts (by account ID): the account's own name + its default pickup warehouse, printed
+  // as "Courier Service Provider". No default warehouse on file → the name alone; never another address in its place.
+  const providerBlock = new Map<string, NonNullable<FullExtras["provider"]>>();
+  if (wantFull) for (const r of rows) {
+    if (!COURIER_PROVIDER_LABEL_ORGS.has(r.org.id) || providerBlock.has(r.org.id)) continue;
+    const [dw] = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, r.org.id), eq(schema.warehouses.isDefault, true), eq(schema.warehouses.active, true))).orderBy(schema.warehouses.createdAt).limit(1);
+    providerBlock.set(r.org.id, {
+      name: inv(r.org.id).businessName || r.org.businessName,
+      address: dw ? [dw.line1, dw.line2, dw.city, dw.state, dw.pincode].filter(Boolean).join(", ") : "",
+      phone: dw?.mobile ?? "",
+    });
+  }
   const fullOf = (o: { products: unknown; paymentType: string; codAmountPaise: number | null }, oid: string, pickup: Addr | null): { full?: FullExtras } => {
     if (!wantFull) return {};
     type P = { name?: string; qty?: number; unitPrice?: number; discount?: number; lineTotal?: number };
@@ -132,6 +145,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       pickupName: pickup?.label || pickup?.contactName || "",
       // only this label prints the amount to collect (owner 2026-12-09); the normal label never does
       codPaise: collectsCod(o.paymentType, o.codAmountPaise) ? Number(o.codAmountPaise) || 0 : 0,
+      provider: providerBlock.get(oid) ?? null,
     } };
   };
   const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));

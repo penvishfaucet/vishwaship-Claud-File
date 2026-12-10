@@ -693,6 +693,122 @@ describe("Full details label", { timeout: 30_000 }, () => {
   });
 });
 
+describe("courier-service-provider account (AK Superfast): Seller = the shipment's pickup location, last block = Courier Service Provider", { timeout: 60_000 }, () => {
+  const AK = "org_mxf45tu9ucxd20e1yckeaqdt";
+  const save = async (name: string, pdf: Uint8Array) => { if (process.env.LABEL_OUT) (await import("node:fs")).writeFileSync(`${process.env.LABEL_OUT}/${name}.pdf`, pdf); };
+  const MAIN = { label: "AK Superfast Main Office", contactName: "Ravi", line1: "Birpara Lanka Road, Near Mahabir Mandir", city: "Alipurduar", state: "West Bengal", pincode: "735204", mobile: "7872733335" };
+  const SECOND = { label: "Sanskrit Butique Nepali School Birpara", contactName: "Anil", line1: "Birpara Hospital Para, Thana Opposite", city: "Jalpaiguri", state: "West Bengal", pincode: "735205", mobile: "8967490553" };
+  /** A B2C shipment of the AK account booked from the given pickup location. */
+  async function akShip(pickup: typeof MAIN, warehouseId: string) {
+    const sid = await ship({ org: AK, mode: "B2C", provider: "bluedart" });
+    await db.update(schema.orders).set({ pickupSnapshot: pickup, warehouseId }).where(eq(schema.orders.id, `o${sid.slice(1)}`));
+    return sid;
+  }
+  beforeAll(async () => {
+    await db.insert(schema.orgs).values({ id: AK, name: "AK", businessName: "AK Superfast Courier Service" });
+    await db.insert(schema.warehouses).values([
+      { id: "wh_ak_main", orgId: AK, ...MAIN, code: "A1", isDefault: true },
+      { id: "wh_ak_2", orgId: AK, ...SECOND, code: "A2", isDefault: false },
+    ]);
+  });
+
+  it("the override is scoped to that one account ID", async () => {
+    const { COURIER_PROVIDER_LABEL_ORGS } = await import("./account-overrides");
+    expect([...COURIER_PROVIDER_LABEL_ORGS]).toEqual([AK]);
+  });
+
+  it("booked from a secondary warehouse: Seller shows that warehouse, Courier Service Provider shows the account + its default warehouse", async () => {
+    const sid = await akShip(SECOND, "wh_ak_2");
+    for (const f of ["full_4x6", "full_a4_4up"] as const) {
+      const r = await renderLabels(AK, [sid], f);
+      if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+      await save(`ak_second_${f}`, r.pdf);
+      const [p] = await pdfPages(r.pdf);
+      const yOf = (re: RegExp) => p.items.find((i) => re.test(i.str))!.transform[5];
+      const flat = p.text.replace(/\s+/g, " "); // long lines wrap inside their block
+      expect(flat).toContain("Seller: SANSKRIT BUTIQUE NEPALI SCHOOL BIRPARA");
+      expect(flat).toContain("Birpara Hospital Para, Thana Opposite, Jalpaiguri, West Bengal, 735205");
+      expect(p.text).toContain("MOBILE NO: 8967490553");
+      expect(p.text).toContain("Courier Service Provider:");
+      expect(p.text).not.toContain("Pickup / Return Address:");
+      expect(p.text).toContain("AK SUPERFAST COURIER SERVICE");
+      expect(flat).toContain("Birpara Lanka Road, Near Mahabir Mandir, Alipurduar, West Bengal, 735204");
+      expect(p.text).toContain("MOBILE: 7872733335");
+      // each address in its own block: the secondary one above the provider heading, the default one below it
+      expect(yOf(/Birpara Hospital Para/)).toBeGreaterThan(yOf(/^Courier Service Provider:/));
+      expect(yOf(/Birpara Lanka Road/)).toBeLessThan(yOf(/^Courier Service Provider:/));
+    }
+  });
+
+  it("booked from the default warehouse: both blocks show that address — the warehouse name under Seller, the account name under Courier Service Provider", async () => {
+    const sid = await akShip(MAIN, "wh_ak_main");
+    const r = await renderLabels(AK, [sid], "full_4x6");
+    await save("ak_default_full_4x6", r.pdf!);
+    const [p] = await pdfPages(r.pdf!);
+    expect(p.text).toContain("Seller: AK SUPERFAST MAIN OFFICE");
+    expect(p.text).toContain("MOBILE NO: 7872733335");
+    expect(p.text).toContain("Courier Service Provider:");
+    expect(p.text).toContain("AK SUPERFAST COURIER SERVICE");
+    expect(p.items.filter((i) => /Birpara Lanka Road/.test(i.str))).toHaveLength(2);
+  });
+
+  it("barcodes and AWB are exactly what the same shipment prints without the override; only the two blocks differ", async () => {
+    const { COURIER_PROVIDER_LABEL_ORGS } = await import("./account-overrides");
+    const sid = await akShip(SECOND, "wh_ak_2");
+    const bars = (p: Awaited<ReturnType<typeof pdfPages>>[number]) => {
+      const out: string[] = []; const { fnArray, argsArray } = p.ops;
+      for (let i = 0; i < fnArray.length; i++) if (fnArray[i] === p.OPS.constructPath) { const mm = Array.from(argsArray[i][2] as ArrayLike<number>); if (mm.length === 4 && mm[3] - mm[1] > 10 && mm[2] - mm[0] < 6) out.push(mm.map((v) => v.toFixed(2)).join(",")); }
+      return out;
+    };
+    for (const f of ["full_4x6", "full_a4_4up"] as const) {
+      const [withIt] = await pdfPages((await renderLabels(AK, [sid], f)).pdf!);
+      COURIER_PROVIDER_LABEL_ORGS.delete(AK);
+      let without: typeof withIt;
+      try { [without] = await pdfPages((await renderLabels(AK, [sid], f)).pdf!); } finally { COURIER_PROVIDER_LABEL_ORGS.add(AK); }
+      expect(without.text).toContain("Pickup / Return Address:");
+      expect(decodeBarcodes(withIt)).toEqual(decodeBarcodes(without));
+      expect(decodeBarcodes(withIt).length).toBeGreaterThanOrEqual(2); // AWB + order number
+      expect(bars(withIt)).toEqual(bars(without)); // every bar: same size, same place
+      const awb = (p: typeof withIt) => p.items.find((i) => /^AWB# /.test(i.str))!;
+      expect(awb(withIt).str).toBe(awb(without).str);
+      expect(awb(withIt).transform).toEqual(awb(without).transform);
+      // nothing else moved: all text outside the two blocks is identical
+      const rest = (p: typeof withIt) => { const top = p.items.find((i) => /^Seller:/.test(i.str))!.transform[5]; return p.items.filter((i) => i.transform[5] > top + 2).map((i) => `${i.str}@${i.transform[4].toFixed(1)},${i.transform[5].toFixed(1)}`); };
+      expect(rest(withIt)).toEqual(rest(without));
+    }
+  });
+
+  it("another account keeps Seller + Pickup / Return Address — also in one bulk download with an AK shipment; the normal label is unchanged for AK", async () => {
+    const ak = await akShip(SECOND, "wh_ak_2");
+    const other = await ship({ mode: "B2C", provider: "bluedart" });
+    const r = await renderLabels(null, [ak, other], "full_4x6"); // Admin bulk: both accounts in one file
+    await save("ak_bulk_full_4x6", r.pdf!);
+    const pages = await pdfPages(r.pdf!);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].text).toContain("Courier Service Provider:");
+    expect(pages[1].text).toContain("Seller: PENVISH BATH FITTINGS LLP");
+    expect(pages[1].text).toContain("Pickup / Return Address:");
+    expect(pages[1].text).not.toContain("Courier Service Provider");
+    const sheet = await pdfPages((await renderLabels(null, [ak, other], "full_a4_4up")).pdf!);
+    expect(sheet).toHaveLength(1);
+    expect(sheet[0].items.filter((i) => i.str === "Courier Service Provider:")).toHaveLength(1);
+    expect(sheet[0].items.filter((i) => i.str === "Pickup / Return Address:")).toHaveLength(1);
+    for (const f of ["thermal_4x6", "a4_4up"] as const) expect((await pdfPages((await renderLabels(AK, [ak], f)).pdf!))[0].text).not.toContain("Courier Service Provider");
+  });
+
+  it("no default warehouse on file: the account name alone — never another address in its place", async () => {
+    const sid = await akShip(SECOND, "wh_ak_2");
+    await db.update(schema.warehouses).set({ isDefault: false }).where(eq(schema.warehouses.id, "wh_ak_main"));
+    try {
+      const r = await renderLabels(AK, [sid], "full_4x6");
+      expect(r.skipped).toEqual([]);
+      const [p] = await pdfPages(r.pdf!);
+      const head = p.items.find((i) => i.str === "Courier Service Provider:")!.transform[5];
+      expect(p.items.filter((i) => i.transform[5] < head - 1 && !/Shipping Partner|Terms|T&C|declared|tampered|dangerous/.test(i.str) && i.str.trim()).map((i) => i.str)).toEqual(["AK SUPERFAST COURIER SERVICE"]);
+    } finally { await db.update(schema.warehouses).set({ isDefault: true }).where(eq(schema.warehouses.id, "wh_ak_main")); }
+  });
+});
+
 describe("our account's name / logo on the courier's label becomes Vishwaship's", { timeout: 20_000 }, () => {
   it("Delhivery B2B: every PENVISH B2B (cell and return address) is covered and VISHWASHIP written there", async () => {
     const { replaceBrandText } = await import("./brand-text");

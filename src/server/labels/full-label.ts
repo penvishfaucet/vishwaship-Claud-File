@@ -22,6 +22,12 @@ export type FullExtras = {
   pickupName: string;
   /** Cash the courier collects from the receiver (COD, FOD + COD); 0 = nothing to collect. */
   codPaise: number;
+  /**
+   * Courier-service-provider accounts only (see account-overrides.ts): the account's business name and its default
+   * pickup warehouse. When set, "Seller" prints the shipment's own pickup location and the last block is headed
+   * "Courier Service Provider" with these details. Address / phone are empty when the account has no default warehouse.
+   */
+  provider?: { name: string; address: string; phone: string } | null;
 };
 
 const MIN_FONT = 5, MIN_MODULE_MM = 0.19;
@@ -188,8 +194,16 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   // ---- Seller | order barcode
   const selW = W * 0.6, ordW = W - selW;
   rect(x0, y, selW, lH); rect(x0 + selW, y, ordW, lH);
-  const sel = titled(x0, y, selW, "Seller:", d.shipper.company.toUpperCase());
-  const sellerLines = (withGst: boolean) => () => [
+  const prov = d.full.provider ?? null;
+  const p = d.shipper.pickup;
+  const pAddr = [p?.line1, p?.line2, p?.city, p?.state, p?.pincode].filter(Boolean).join(", ");
+  // provider accounts: the seller is the pickup location this shipment was booked from (its name, address, contact number)
+  const sel = titled(x0, y, selW, "Seller:", (prov ? d.full.pickupName || d.shipper.company : d.shipper.company).toUpperCase());
+  const sellerLines = (withGst: boolean) => () => prov ? [
+    ...sel.lead,
+    ...(pAddr ? [{ t: pAddr, size: small }] : []),
+    ...(p?.mobile ? [{ t: `MOBILE NO: ${p.mobile}`, font: f.b, size: fs }] : []),
+  ] : [
     ...sel.lead,
     ...(d.full.sellerAddress ? [{ t: d.full.sellerAddress, size: small }] : []),
     ...(d.full.sellerPhone ? [{ t: `MOBILE NO: ${d.full.sellerPhone}`, font: f.b, size: fs }] : []),
@@ -239,10 +253,13 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
 
   // ---- pickup / return address (an undelivered parcel returns to the pickup address)
   rect(x0, y, W, uH);
-  const pk = band(x0, y, W, "Pickup / Return Address:", fs);
-  const p = d.shipper.pickup;
-  const pAddr = [p?.line1, p?.line2, p?.city, p?.state, p?.pincode].filter(Boolean).join(", ");
-  const pickupLines = (withName: boolean) => () => [
+  const pk = band(x0, y, W, prov ? "Courier Service Provider:" : "Pickup / Return Address:", fs);
+  const pickupLines = (withName: boolean) => () => prov ? [
+    // the account itself and its default warehouse — the same on every label, whichever location the parcel left from
+    { t: prov.name.toUpperCase(), font: f.b, size: fs },
+    ...(prov.address ? [{ t: prov.address, size: small }] : []),
+    ...(withName && prov.phone ? [{ t: `MOBILE: ${prov.phone}`, font: f.b, size: fs }] : []),
+  ] : [
     ...(withName && d.full.pickupName ? [{ t: d.full.pickupName.toUpperCase(), font: f.b, size: fs }] : []),
     { t: pAddr || d.full.sellerAddress || "-", size: small },
     ...(p?.mobile ? [{ t: `MOBILE: ${p.mobile}`, font: f.b, size: fs }] : []),
