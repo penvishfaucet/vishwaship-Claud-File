@@ -1,6 +1,6 @@
 "use server";
 import { run, str } from "./action-helpers";
-import { approveSignup, askSignupChanges, cancelSignup, createSignupLink, rejectSignup, renewSignupLink, signupDocLink } from "./signup/service";
+import { approveSignup, askSignupChanges, cancelSignup, createSignupLink, emailSignupLink, rejectSignup, renewSignupLink, signupDocLink } from "./signup/service";
 
 /** Staff-side buttons of "Staff sign-up links". Each service checks the permission itself. */
 const show = (id: string, link: string, text: string) => `/team/joiners/${id}/?ok=${encodeURIComponent(text)}&link=${encodeURIComponent(link)}`;
@@ -13,6 +13,15 @@ export async function signupLinkCreateAction(fd: FormData) {
 }
 export async function signupLinkRenewAction(fd: FormData) {
   return run(fd, "", async (ctx) => show(str(fd, "id"), await renewSignupLink(ctx, str(fd, "id")), "A new link is ready. The old link no longer works."), "/team/joiners/");
+}
+export async function signupEmailAction(fd: FormData) {
+  return run(fd, "", async (ctx) => {
+    const id = str(fd, "id");
+    const r = await emailSignupLink(ctx, id, str(fd, "email"));
+    if (r.delivered === "failed") return `/team/joiners/${id}/?err=${encodeURIComponent(`The email to ${r.email} could not be sent (${r.error ?? "unknown error"}). Copy the new link below and send it on WhatsApp.`)}&link=${encodeURIComponent(r.link)}`;
+    const how = r.delivered === "simulated" ? "was prepared (practice mode on this computer: nothing really leaves)" : r.delivered === "queued" ? "is being sent (it will be tried again for a few minutes)" : "has been sent";
+    return show(id, r.link, `The joining email with a new link ${how} to ${r.email}. The old link no longer works.`);
+  }, "/team/joiners/");
 }
 export async function signupCancelAction(fd: FormData) {
   return run(fd, "Cancelled. The link no longer works.", async (ctx) => { await cancelSignup(ctx, str(fd, "id"), str(fd, "reason")); }, "/team/joiners/");

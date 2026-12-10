@@ -323,6 +323,18 @@ describe("joining emails on the live site", () => {
       const fresh = await S.renewSignupLink(await ctx(U.hrm), r.id);
       expect(sent).toHaveLength(2);
       expect(sent[1]).toContain(fresh);
+      // "Send email" on a link made without an address: saves it, makes a fresh link and reports that it went out
+      const noMail = await S.createSignupLink(await ctx(U.hrm), { name: "Later Synthetic" });
+      await expect(S.emailSignupLink(await ctx(U.s1), noMail.id, "later@example.test")).rejects.toBeInstanceOf(Forbidden);
+      await expect(S.emailSignupLink(await ctx(U.hrm), noMail.id, "not-an-email")).rejects.toThrow(/valid email/);
+      const out = await S.emailSignupLink(await ctx(U.hrm), noMail.id, " Later@Example.test ");
+      expect(out).toMatchObject({ email: "later@example.test", delivered: "sent" });
+      expect(sent[2]).toContain("later@example.test|");
+      expect(sent[2]).toContain(out.link);
+      expect(await S.signupByToken(tokenOf(noMail.link))).toBeNull();
+      expect((await S.signupEmails(await ctx(U.hrm), noMail.id)).map((m) => m.status)).toEqual(["sent"]);
+      N.setTeamProviders({ email: { send: async () => ({ ok: false, error: "mailbox unavailable", retryable: false }) } });
+      expect(await S.emailSignupLink(await ctx(U.hrm), noMail.id, "later@example.test")).toMatchObject({ delivered: "failed", error: "mailbox unavailable" });
       // anything not marked as a direct message still follows practice mode
       const [other] = await N.notify({ eventKey: "test.other:1", templateKey: "staff_join_invite", channels: ["email"], to: { name: "X", email: "other@example.test" }, vars: { portal_link: "x", due_date: "x" } });
       const [o] = await db.select().from(schema.teamNotifications).where(eq(schema.teamNotifications.id, other));

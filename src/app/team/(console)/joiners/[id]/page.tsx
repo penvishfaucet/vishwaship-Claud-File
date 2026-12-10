@@ -4,8 +4,8 @@ import { Back, Field, Flash, Head, Status, dDate, dDateTime, dINR } from "@/comp
 import { can } from "@/server/team/authz";
 import { listDepartments, staffDirectory } from "@/server/team/org";
 import { requireTeam } from "@/server/team/session";
-import { signupApproveAction, signupCancelAction, signupChangesAction, signupDocOpenAction, signupLinkRenewAction, signupRejectAction } from "@/server/team/signup-actions";
-import { DOCS, signupDetail, WEEKLY_OFF } from "@/server/team/signup/service";
+import { signupApproveAction, signupCancelAction, signupChangesAction, signupDocOpenAction, signupEmailAction, signupLinkRenewAction, signupRejectAction } from "@/server/team/signup-actions";
+import { DOCS, signupDetail, signupEmails, WEEKLY_OFF } from "@/server/team/signup/service";
 import { SIGNUP_STATUS } from "@/lib/team/signup-status";
 
 const Row = ({ k, v }: { k: string; v?: string | null }) => (v ? <div className="tm-kv"><span>{k}</span><b>{v}</b></div> : null);
@@ -22,6 +22,8 @@ export default async function Joiner({ params, searchParams }: { params: Promise
   const open = ["invited", "draft", "needs_changes"].includes(r.status);
   const [deps, staff] = r.status === "submitted" ? [await listDepartments(), await staffDirectory()] : [[], []];
   const a = d.address;
+  const mails = await signupEmails(ctx, id);
+  const MAIL: Record<string, string> = { sent: "Sent", simulated: "Practice (not sent)", queued: "Sending", failed: "Failed" };
   const shownLink = sp.link && /^https?:\/\/[^\s"<>]+\/(join|admin\/setup-password)\//.test(sp.link) ? sp.link : null;
   return (
     <>
@@ -34,10 +36,21 @@ export default async function Joiner({ params, searchParams }: { params: Promise
         {r.reviewNote ? <p className="tm-small">Note: {r.reviewNote}</p> : null}
         <p className="tm-small tm-muted">Mobile {r.mobile ? `+91 ${r.mobile}` : "not entered"} {r.mobileVerifiedAt ? `confirmed by OTP on ${dDateTime(r.mobileVerifiedAt)}` : "not confirmed yet"} · {r.submittedAt ? `submitted ${dDateTime(r.submittedAt)}` : `link valid until ${dDate(r.expiresAt)}`}{x.employeeCode ? ` · employee code ${x.employeeCode}` : ""}</p>
         {open && x.gaps.length ? <p className="tm-small">Still missing: {x.gaps.join("; ")}.</p> : null}
+        {open && can(ctx, "staff_signup", "create") ? <form action={signupEmailAction} className="tm-card" style={{ boxShadow: "none", background: "var(--tm-soft)" }}><Back value={back} /><input type="hidden" name="id" value={id} />
+          <h3 style={{ marginTop: 0 }}>Send the sign-up link by email</h3>
+          <Field label="Person's email" hint="A Vishwaship joining email with a button to the form goes to this address. Each time you send it, a fresh link is made and the earlier one stops working."><input type="email" name="email" required maxLength={160} defaultValue={r.email ?? ""} autoComplete="off" /></Field>
+          <button className="tm-btn auto" type="submit">{mails.some((m) => m.subject?.startsWith("Your joining form")) ? "Send the email again" : "Send email"}</button>
+        </form> : null}
         {open && can(ctx, "staff_signup", "create") ? <div className="tm-row">
           <form action={signupLinkRenewAction}><Back value={back} /><input type="hidden" name="id" value={id} /><button className="tm-btn alt auto" type="submit">Make a new link</button></form>
           <details><summary className="tm-link">Cancel this link</summary><form action={signupCancelAction}><Back value={back} /><input type="hidden" name="id" value={id} /><Field label="Reason"><input type="text" name="reason" required minLength={5} maxLength={300} /></Field><button className="tm-btn alt auto" type="submit">Cancel the link</button></form></details>
         </div> : null}
+      </section>
+
+      <section className="tm-card"><h2>Emails to this person</h2>
+        {mails.length ? <table className="tm-table"><thead><tr><th>Email</th><th>To</th><th>Status</th><th>When</th></tr></thead><tbody>
+          {mails.map((m) => <tr key={m.id}><td data-l="Email">{m.subject}</td><td data-l="To">{m.to}</td><td data-l="Status"><Status value={m.status === "sent" ? "approved" : m.status === "failed" ? "rejected" : "pending"} label={MAIL[m.status] ?? m.status} />{m.error ? <div className="tm-small tm-muted">{m.error}</div> : null}</td><td data-l="When">{dDateTime(m.at)}</td></tr>)}
+        </tbody></table> : <p className="tm-muted">No email sent yet.{open ? " Use “Send email” above, or copy the link and send it on WhatsApp." : ""}</p>}
       </section>
 
       {d.basic ? <section className="tm-card"><h2>Details the person entered</h2>

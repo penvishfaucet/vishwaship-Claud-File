@@ -21,13 +21,13 @@ export default async function Joiners({ searchParams }: { searchParams: Promise<
         <details className="tm-card" open={!rows.length}><summary><b>Send a new sign-up link</b></summary>
           <form action={signupLinkCreateAction}><Back value="/team/joiners/" />
             <Field label="Person's name"><input type="text" name="name" required maxLength={120} /></Field>
-            <Field label="Email" hint="A joining email from Vishwaship with the link goes to this address as soon as you make the link. Leave it empty only if you will send the link yourself."><input type="email" name="email" maxLength={160} /></Field>
+            <Field label="Person's email" hint="The joining email from Vishwaship, with a button to the form, goes here as soon as you press the button below. Leave it empty only if you will send the link yourself on WhatsApp."><input type="email" name="email" maxLength={160} /></Field>
             <Field label="Mobile number (optional)"><input type="tel" name="mobile" maxLength={10} inputMode="numeric" /></Field>
             <Field label="Role (optional)" hint="You confirm the role when you approve."><input type="text" name="jobTitle" maxLength={80} placeholder="For example: Sales Executive" /></Field>
             <Field label="Department (optional)"><select name="departmentId" defaultValue=""><option value="">Decide when approving</option>{deps.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
             <Field label="Kind of employment"><select name="employmentType" defaultValue="permanent"><option value="permanent">Permanent</option><option value="contract">Contract</option><option value="part_time">Part time</option><option value="intern">Intern</option></select></Field>
             <p className="tm-small tm-muted"><b>What happens next:</b> you get a link to copy and send (WhatsApp or email). It works for {LINK_DAYS} days and only for this person.</p>
-            <button className="tm-btn auto" type="submit">Make the link</button>
+            <button className="tm-btn auto" type="submit">Make the link and send email</button>
           </form>
         </details>) : null}
       {rows.length ? (

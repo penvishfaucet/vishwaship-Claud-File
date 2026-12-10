@@ -123,6 +123,36 @@ export async function renewSignupLink(ctx: TeamContext, id: string): Promise<str
   return link;
 }
 
+/**
+ * "Send the link by email": saves the address, makes a fresh link (the old one stops, because only a fingerprint of a
+ * link is stored and it cannot be shown again) and emails it at once. Says whether the email went out.
+ */
+export async function emailSignupLink(ctx: TeamContext, id: string, emailRaw: string): Promise<{ link: string; email: string; delivered: string; error: string | null }> {
+  authorize(ctx, "staff_signup", "create");
+  const email = emailRaw.trim().toLowerCase();
+  if (!z.string().email().safeParse(email).success) throw new WorkError("Enter a valid email address.");
+  const db = await getDb();
+  const [r] = await db.select().from(schema.staffSignups).where(eq(schema.staffSignups.id, id));
+  if (!r) throw new WorkError("Not found.", "not_found");
+  if (!OPEN.includes(r.status)) throw new WorkError("This form is already submitted or closed, so the link cannot be sent again.");
+  await db.update(schema.staffSignups).set({ email, updatedAt: new Date() }).where(eq(schema.staffSignups.id, id));
+  const link = await renewSignupLink(ctx, id);
+  const [n] = await db.select({ status: schema.teamNotifications.status, lastError: schema.teamNotifications.lastError }).from(schema.teamNotifications)
+    .where(and(eq(schema.teamNotifications.recordId, id), eq(schema.teamNotifications.templateKey, "staff_join_invite"))).orderBy(desc(schema.teamNotifications.createdAt)).limit(1);
+  await teamAudit({ actorUserId: ctx.userId, action: "staff_signup.link_emailed", targetType: "staff_signup", targetId: id, details: { status: n?.status ?? "none" } });
+  return { link, email, delivered: n?.status ?? "queued", error: n?.lastError ?? null };
+}
+
+/** The emails this sign-up has sent so far, newest first, for the staff page. */
+export async function signupEmails(ctx: TeamContext, id: string) {
+  authorize(ctx, "staff_signup", "view");
+  const db = await getDb();
+  return db.select({ id: schema.teamNotifications.id, subject: schema.teamNotifications.subject, to: schema.teamNotifications.recipientMasked, status: schema.teamNotifications.status, at: schema.teamNotifications.createdAt, error: schema.teamNotifications.lastError })
+    .from(schema.teamNotifications)
+    .where(and(eq(schema.teamNotifications.recordType, "staff_signup"), eq(schema.teamNotifications.recordId, id), eq(schema.teamNotifications.channel, "email")))
+    .orderBy(desc(schema.teamNotifications.createdAt)).limit(30);
+}
+
 export async function cancelSignup(ctx: TeamContext, id: string, reason: string) {
   authorize(ctx, "staff_signup", "create");
   if (reason.trim().length < 5) throw new WorkError("Write a short reason.");
