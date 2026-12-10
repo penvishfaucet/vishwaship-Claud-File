@@ -278,9 +278,10 @@ export function ProfileForm({ id, v, segments, cods }: { id: string; v: Record<s
 }
 
 /** Manager settings and team switches. */
-export function TeamControls({ settings, people, owner }: { settings: { assignMode: string; slaMinutes: number }; people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean }) {
+export function TeamControls({ settings, people, owner }: { settings: { assignMode: string; slaMinutes: number; slaReassign?: boolean }; people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean }) {
   const [mode, setMode] = useState(settings.assignMode);
   const [sla, setSla] = useState(String(settings.slaMinutes));
+  const [re, setRe] = useState(!!settings.slaReassign);
   const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
   const router = useRouter();
   const run = async (b: Record<string, unknown>) => { const r = await s3post(b); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); };
@@ -292,7 +293,8 @@ export function TeamControls({ settings, people, owner }: { settings: { assignMo
             <option value="manual">Nobody — manager assigns (manual)</option><option value="round_robin">Round robin (in turn)</option><option value="smart">Smart (fewest open leads)</option>
           </select></div>
         <div className="field"><label htmlFor="s3-sla">First response within (minutes)</label><input id="s3-sla" className="input" type="number" min={5} max={1440} value={sla} onChange={(e) => setSla(e.target.value)} /></div>
-        <button className="s3-btn pri" onClick={() => run({ op: "settings", assignMode: mode, slaMinutes: Number(sla) })}>Save</button>
+        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={re} onChange={(e) => setRe(e.target.checked)} disabled={mode === "manual"} /> When the first response time is missed, give the lead to the next person {mode === "manual" ? "(needs round robin or smart)" : ""}</label>
+        <button className="s3-btn pri" onClick={() => run({ op: "settings", assignMode: mode, slaMinutes: Number(sla), slaReassign: re })}>Save</button>
       </div>
       <Msg m={m} />
       <div className="s3-wrap" style={{ marginTop: 12 }}>
@@ -307,6 +309,46 @@ export function TeamControls({ settings, people, owner }: { settings: { assignMo
           ))}</tbody>
         </table>
       </div>
+    </>
+  );
+}
+
+/** Meta ads: Sync now / Retry failed (manager). */
+export function MetaActions({ on, failed }: { on: boolean; failed: number }) {
+  const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const run = async (op: string) => { setBusy(true); const r = await s3post({ op }); setBusy(false); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); };
+  return (
+    <div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button className="s3-btn pri" disabled={busy || !on} onClick={() => run("meta_sync")}>Sync now</button>
+        <button className="s3-btn" disabled={busy || !failed} onClick={() => run("meta_retry")}>Retry failed ({failed})</button>
+      </div>
+      <Msg m={m} />
+    </div>
+  );
+}
+
+/** Meta form question → CRM field (design p.17). */
+export function MappingForm({ rows, fields }: { rows: Array<{ key: string; count: number; saved: string | null; guess: string }>; fields: Opt[] }) {
+  const [v, setV] = useState<Record<string, string>>(Object.fromEntries(rows.map((r) => [r.key, r.saved ?? r.guess])));
+  const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
+  const router = useRouter();
+  if (!rows.length) return <p className="s3-muted">No Meta leads received yet. The questions of your forms show up here after the first lead arrives.</p>;
+  return (
+    <>
+      <div className="s3-wrap">
+        <table className="s3-tbl">
+          <thead><tr><th>Meta form question (key)</th><th>Seen in</th><th>CRM field</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.key}><td><code>{r.key}</code></td><td>{r.count} lead(s)</td>
+              <td><select className="select" aria-label={`CRM field for ${r.key}`} value={v[r.key]} onChange={(e) => setV({ ...v, [r.key]: e.target.value })}>{fields.map((f) => <option key={f.key} value={f.key}>{f.label}{f.key === r.guess ? " (default)" : ""}</option>)}</select></td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <button className="s3-btn pri" style={{ marginTop: 10 }} onClick={async () => { const r = await s3post({ op: "meta_mapping", mapping: v }); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); }}>Save field mapping</button>
+      <Msg m={m} />
     </>
   );
 }

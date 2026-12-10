@@ -6,6 +6,7 @@ import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
 import { S360Error, isMgr, leadFor, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
 import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
+import { platformLabel } from "@/lib/sales360-meta";
 import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor } from "@/lib/crm";
 import {
   COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, SYSTEM_STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
@@ -33,7 +34,8 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
       <div className="s3-top">
         <div>
           <h2 style={{ margin: 0 }}>Lead {leadRef(l.leadNo)}</h2>
-          <p className="s3-sub">{SOURCE_LABEL[l.source] ?? l.source}{l.campaign ? ` · ${l.campaign}` : ""}{l.adName ? ` · ${l.adName}` : ""} · received {istShort(l.createdAt)} IST</p>
+          <p className="s3-sub">{SOURCE_LABEL[l.source] ?? l.source}{l.metaPlatform ? ` (${platformLabel(l.metaPlatform)})` : ""}{l.metaFormName ? ` · form “${l.metaFormName}”` : ""}{l.campaign ? ` · ${l.campaign}` : ""}{l.metaAdsetName ? ` · ${l.metaAdsetName}` : ""}{l.adName ? ` · ${l.adName}` : ""} · received {istShort(l.createdAt)} IST</p>
+          {l.slaEscalatedAt && <p className="s3-muted" style={{ color: "#b91c1c", margin: "2px 0 0" }}>First response time was missed (escalated {istShort(l.slaEscalatedAt)})</p>}
         </div>
         {nextId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nextId}/`}>Next lead ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">My tasks</Link>}
       </div>

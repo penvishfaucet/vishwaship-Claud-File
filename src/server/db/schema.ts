@@ -2219,11 +2219,24 @@ export const crmLeads = pgTable("crm_leads", {
   /** First response due by (assignment time + SLA minutes) until the first call / message. */
   slaDueAt: ts("sla_due_at"),
   assignedAt: ts("assigned_at"),
+  /** Set once when the first response time was missed (phase 2 escalation). */
+  slaEscalatedAt: ts("sla_escalated_at"),
+  // ---- Meta Lead Ads attribution (migration 0092): exactly as Meta sent it, never guessed ----
+  metaCampaignId: text("meta_campaign_id"),
+  metaAdsetId: text("meta_adset_id"),
+  metaAdsetName: text("meta_adset_name"),
+  metaAdId: text("meta_ad_id"),
+  metaFormId: text("meta_form_id"),
+  metaFormName: text("meta_form_name"),
+  metaPlatform: text("meta_platform"),
+  metaIsOrganic: boolean("meta_is_organic"),
+  metaCreatedAt: ts("meta_created_at"),
 }, (t) => [
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
   index("crm_leads_stage").on(t.stage, t.updatedAt),
   index("crm_leads_email_norm").on(t.emailNorm),
   uniqueIndex("crm_leads_lead_no").on(t.leadNo),
+  index("crm_leads_meta_campaign").on(t.metaCampaignId),
   index("crm_leads_status").on(t.status, t.updatedAt),
   index("crm_leads_assigned").on(t.assignedTo, t.status),
   index("crm_leads_follow_up").on(t.nextFollowUpAt),
@@ -2240,6 +2253,23 @@ export const crmActivities = pgTable("crm_activities", {
   byUserId: text("by_user_id"),
   createdAt: created(),
 }, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
+
+/** Sales360 phase 2: every Meta lead ID that reached us (webhook / 5-minute poll) and what happened to it (migration 0092). */
+export const metaLeadEvents = pgTable("meta_lead_events", {
+  id: id(),
+  metaLeadId: text("meta_lead_id").notNull(),
+  via: text("via").notNull().default("webhook"), // webhook | poll | retry
+  status: text("status").notNull().default("queued"), // queued | created | merged | duplicate | failed | dead
+  leadId: text("lead_id"),
+  formId: text("form_id"),
+  /** The form's question keys as Meta sent them (for the field-mapping screen; no answers here). */
+  fieldNames: jsonb("field_names").notNull().default([]),
+  seenCount: integer("seen_count").notNull().default(1),
+  attempts: integer("attempts").notNull().default(0),
+  error: text("error"),
+  receivedAt: ts("received_at").notNull().default(sql`now()`),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("meta_lead_events_lead").on(t.metaLeadId), index("meta_lead_events_status").on(t.status, t.receivedAt)]);
 
 /** Sales360: every change of a lead's owner (manual, round robin, smart), who did it and why (migration 0091). */
 export const crmLeadAssignments = pgTable("crm_lead_assignments", {

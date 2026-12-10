@@ -111,7 +111,8 @@ registerHandler("metaleads.lead", async (p, attempt): Promise<JobResult> => {
     await deliverLead(p as { leadId: string });
     return { done: true };
   } catch (e) {
-    return attempt >= 8 ? { dead: (e as Error).message } : { retryInSec: Math.min(3600, 30 * 2 ** attempt), error: (e as Error).message };
+    if (attempt >= 8) { await (await import("@/server/marketing/meta-leads")).markLeadDead((p as { leadId: string }).leadId, (e as Error).message).catch(() => null); return { dead: (e as Error).message }; }
+    return { retryInSec: Math.min(3600, 30 * 2 ** attempt), error: (e as Error).message };
   }
 });
 
@@ -266,6 +267,8 @@ export async function scheduleSweeps() {
   if (minute % 30 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
   // CRM: email staff whose leads are waiting for a first call (at most every 2 hours each)
   if (minute % 10 === 5) { try { await (await import("@/server/crm/leads")).sweepWaitingLeads(); } catch (e) { console.error("[crm waiting]", (e as Error).message); } }
+  // Sales360: first response time missed → escalate once (timeline, manager email, optional reassignment)
+  if (minute % 5 === 2) { try { await (await import("@/server/sales360/core")).sweepSla(); } catch (e) { console.error("[sales360 sla]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
   if (minute % 360 === 41) { try { await (await import("@/server/franchise/marketing")).syncMetaAdSpend(); } catch (e) { console.error("[franchise ads]", (e as Error).message); } }

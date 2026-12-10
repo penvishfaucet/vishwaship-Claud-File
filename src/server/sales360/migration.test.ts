@@ -28,4 +28,16 @@ describe("0091 Sales360 migration", () => {
     expect((await client.query(`SELECT 1 FROM crm_leads WHERE id = 'old1'`)).rows).toHaveLength(1);
     expect((await client.query(`SELECT to_regclass('crm_lead_assignments') AS t`)).rows[0]).toEqual({ t: null });
   });
+  it("0092 rollback removes the Meta log and attribution columns only", async () => {
+    const client = new PGlite();
+    await migrate(drizzle(client, { schema }), { migrationsFolder: "./migrations" });
+    await client.exec(`INSERT INTO crm_leads (id, name, campaign, meta_campaign_id) VALUES ('m1', 'M', 'D2C', '99')`);
+    await client.exec(readFileSync("migrations/rollback/0092_sales360_meta.down.sql", "utf8"));
+    const cols = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'crm_leads'`)).rows.map((c) => c.column_name);
+    expect(cols).not.toContain("meta_campaign_id");
+    expect(cols).toContain("campaign");
+    expect(cols).toContain("stage");
+    expect((await client.query(`SELECT campaign FROM crm_leads WHERE id = 'm1'`)).rows).toEqual([{ campaign: "D2C" }]);
+    expect((await client.query(`SELECT to_regclass('meta_lead_events') AS t`)).rows[0]).toEqual({ t: null });
+  });
 });

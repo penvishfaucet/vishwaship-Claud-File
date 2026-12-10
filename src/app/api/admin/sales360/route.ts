@@ -3,6 +3,7 @@ import { z } from "zod";
 import { apiError, parseJson } from "@/server/http";
 import { apiActor } from "@/server/sales360/actor";
 import * as s360 from "@/server/sales360/core";
+import * as meta from "@/server/sales360/meta";
 import { fromIstInput } from "@/lib/crm";
 import { isQuality, presetTime } from "@/lib/sales360";
 
@@ -20,7 +21,10 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wa_opened"), id }),
   z.object({ op: z.literal("profile"), id, name: z.string().min(1).max(120), mobile: str(20), email: str(120), company: str(120), city: str(80), salesChannel: str(120), segment: str(10), codNeed: str(10), interest: str(300), volume: str(80), monthlyOrders: str(12), dailyOrders: str(12) }),
   z.object({ op: z.literal("next"), id: str(40) }),
-  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int() }),
+  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false) }),
+  z.object({ op: z.literal("meta_mapping"), mapping: z.record(z.string().max(80), z.string().max(30)) }),
+  z.object({ op: z.literal("meta_sync") }),
+  z.object({ op: z.literal("meta_retry") }),
   z.object({ op: z.literal("rep_manager"), userId: id, on: z.boolean() }),
   z.object({ op: z.literal("rep_auto"), userId: id, on: z.boolean() }),
 ]);
@@ -93,8 +97,20 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, nextId: await s360.nextLeadId(a, b.id || undefined) });
       }
       case "settings": {
-        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes });
+        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes, slaReassign: b.slaReassign });
         return NextResponse.json({ ok: true, message: "Settings saved" });
+      }
+      case "meta_mapping": {
+        const n = await meta.saveMapping(a, b.mapping);
+        return NextResponse.json({ ok: true, message: `Field mapping saved (${n} change(s) from the built-in guess). New leads use it at once.` });
+      }
+      case "meta_sync": {
+        await meta.syncNow(a);
+        return NextResponse.json({ ok: true, message: "Checking Meta for new leads now — they appear within a minute" });
+      }
+      case "meta_retry": {
+        const n = await meta.retryFailedLeads(a);
+        return NextResponse.json({ ok: true, message: n ? `${n} lead(s) sent again` : "Nothing failed" });
       }
       case "rep_manager": {
         await s360.setRepManager(a, b.userId, b.on);

@@ -24,7 +24,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
     ...(a.s360 === "finance" ? [] : [{ href: "/admin/crm/?tab=wa", label: "WhatsApp replies" }]),
     { href: "/admin/crm/earnings/", label: "Commission wallet" },
     ...(mgr ? [{ href: "/admin/crm/sales/", label: "Commission settings" }] : []),
-    { href: "", label: "Meta ads", soon: "phase 2" },
+    ...(mgr ? [{ href: "/admin/sales360/meta/", label: "Meta ads" }] : []),
     { href: "", label: "Inbox & automation", soon: "phase 3" },
     { href: "", label: "Calendar · Quotations", soon: "phase 4" },
     { href: "", label: "Targets", soon: "phase 5" },

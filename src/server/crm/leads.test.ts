@@ -45,7 +45,7 @@ describe("CRM Leads", () => {
     expect(l.lastNote).toContain("Form filled");
     expect(await crm.ingestMetaLead(metaLead("111222333444", "+919876543210"))).toEqual({ id: a.id, created: false });
     const again = await crm.ingestMetaLead(metaLead("555666777888", "9876543210"));
-    expect(again).toEqual({ id: a.id, created: false });
+    expect(again).toEqual({ id: a.id, created: false, merged: true }); // same person from another form: added to the existing lead
     expect((await db.select().from(schema.crmLeads)).length).toBe(1);
     const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, a.id));
     expect(acts.filter((x) => x.kind === "form").length).toBe(2);

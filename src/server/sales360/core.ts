@@ -46,9 +46,9 @@ export async function leadFor(a: Actor, id: string): Promise<Lead> {
 }
 
 // ---------------- settings ----------------
-export type S360Settings = { assignMode: AssignMode; slaMinutes: number };
+export type S360Settings = { assignMode: AssignMode; slaMinutes: number; /** Missed first response → give the lead to the next person (round robin / smart only). */ slaReassign?: boolean };
 export const S360_SETTINGS_KEY = "sales360_settings";
-const DEFAULT_SETTINGS: S360Settings = { assignMode: "manual", slaMinutes: 30 };
+const DEFAULT_SETTINGS: S360Settings = { assignMode: "manual", slaMinutes: 30, slaReassign: false };
 export async function s360Settings(): Promise<S360Settings & { saved: boolean }> {
   const { getSetting } = await import("@/server/quotes/service");
   const r = await getSetting<Partial<S360Settings> | null>(S360_SETTINGS_KEY, null);
@@ -58,6 +58,7 @@ export async function saveS360Settings(a: Actor, v: S360Settings) {
   needMgr(a);
   if (!["manual", "round_robin", "smart"].includes(v.assignMode)) throw new S360Error("Unknown assignment mode");
   if (!Number.isInteger(v.slaMinutes) || v.slaMinutes < 5 || v.slaMinutes > 24 * 60) throw new S360Error("First response time: 5 to 1440 minutes");
+  v = { assignMode: v.assignMode, slaMinutes: v.slaMinutes, slaReassign: !!v.slaReassign };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: S360_SETTINGS_KEY, value: v }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: v, updatedAt: new Date() } });
   await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.settings", targetType: "setting", targetId: S360_SETTINGS_KEY, details: v });
@@ -87,10 +88,10 @@ export async function namesOf(ids: Array<string | null | undefined>) {
 }
 
 /** Who gets the next lead: round robin = longest since last lead; smart = fewest open leads (then round robin). */
-export async function pickOwner(mode: AssignMode): Promise<string | null> {
+export async function pickOwner(mode: AssignMode, exclude?: string | null): Promise<string | null> {
   if (mode === "manual") return null;
   const { autoAssignPool } = await import("@/server/crm/sales");
-  const pool = await autoAssignPool();
+  const pool = (await autoAssignPool()).filter((u) => u !== exclude);
   if (!pool.length) return null;
   const db = await getDb();
   const L = schema.crmLeads;
@@ -159,6 +160,12 @@ export async function assignLead(a: Actor, leadId: string, to: string | null, op
   if (mode !== "manual" && !target) throw new S360Error("Nobody is in the automatic pool — turn on 'Gets leads automatically' for a sales executive");
   if (target && !(await salesPeople()).some((u) => u.id === target)) throw new S360Error("Pick a staff member with CRM access");
   if (target === l.assignedTo) return { changed: false, to: target };
+  await moveOwner(l, target, a.userId, mode, opts.reason);
+  return { changed: true, to: target };
+}
+
+/** Change the owner (manager action or the SLA sweep): lead row, history, timeline, audit. */
+async function moveOwner(l: Lead, target: string | null, by: string | null, mode: string, reason?: string) {
   const db = await getDb();
   const now = new Date();
   const st = await s360Settings();
@@ -168,12 +175,47 @@ export async function assignLead(a: Actor, leadId: string, to: string | null, op
     // a reassigned lead nobody has contacted gets a fresh first-response time
     slaDueAt: target && !l.firstContactAt ? new Date(now.getTime() + st.slaMinutes * 60_000) : l.slaDueAt, updatedAt: now,
   }).where(eq(schema.crmLeads.id, l.id));
-  await db.insert(schema.crmLeadAssignments).values({ id: newId("cla"), leadId: l.id, fromUserId: l.assignedTo, toUserId: target, byUserId: a.userId, mode, reason: opts.reason?.slice(0, 300) || null });
+  await db.insert(schema.crmLeadAssignments).values({ id: newId("cla"), leadId: l.id, fromUserId: l.assignedTo, toUserId: target, byUserId: by, mode, reason: reason?.slice(0, 300) || null });
   const names = await namesOf([target, l.assignedTo]);
-  await activity(l.id, "assign", target ? `Assigned to ${names.get(target) ?? "staff"}${l.assignedTo ? ` (was ${names.get(l.assignedTo) ?? "someone"})` : ""}${mode !== "manual" ? ` — ${mode.replace("_", " ")}` : ""}` : "Owner removed (unassigned)", a.userId, { to: target, from: l.assignedTo, mode });
-  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.assign", targetType: "crm_lead", targetId: l.id, details: { from: l.assignedTo, to: target, mode, reason: opts.reason ?? null } });
+  await activity(l.id, "assign", target ? `Assigned to ${names.get(target) ?? "staff"}${l.assignedTo ? ` (was ${names.get(l.assignedTo) ?? "someone"})` : ""}${mode !== "manual" ? ` — ${mode.replace("_", " ")}` : ""}${reason && !by ? ` — ${reason}` : ""}` : "Owner removed (unassigned)", by, { to: target, from: l.assignedTo, mode });
+  await audit({ actorUserId: by, actorKind: by ? "staff" : "system", action: "sales360.assign", targetType: "crm_lead", targetId: l.id, details: { from: l.assignedTo, to: target, mode, reason: reason ?? null } });
   await recompute(l.id);
-  return { changed: true, to: target };
+}
+
+/**
+ * Every 5 minutes: open leads whose first response time passed with no call / message are escalated ONCE — a
+ * timeline entry, one email to each sales manager (every 30 min at most), and, when switched on with round robin /
+ * smart, the lead moves to the next person in the pool.
+ */
+export async function sweepSla(now = new Date()) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const late = await db.select().from(L).where(and(inArray(L.stage, OPEN_STAGES), isNull(L.firstContactAt), isNotNull(L.slaDueAt), lte(L.slaDueAt, now), isNull(L.slaEscalatedAt))).limit(200);
+  if (!late.length) return { escalated: 0, reassigned: 0 };
+  const st = await s360Settings();
+  const names = await namesOf(late.map((l) => l.assignedTo));
+  let reassigned = 0;
+  for (const l of late) {
+    const claimed = await db.update(L).set({ slaEscalatedAt: now }).where(and(eq(L.id, l.id), isNull(L.slaEscalatedAt))).returning({ id: L.id });
+    if (!claimed.length) continue; // another worker took it
+    const mins = Math.round((now.getTime() - (l.assignedAt ?? l.createdAt).getTime()) / 60_000);
+    await activity(l.id, "status", `First response time missed — nobody called or messaged in ${mins} min${l.assignedTo ? ` (${names.get(l.assignedTo) ?? "owner"})` : " (no owner)"}. Escalated to the sales manager.`, null, { sla: "missed" });
+    if (st.slaReassign && st.assignMode !== "manual") {
+      const to = await pickOwner(st.assignMode, l.assignedTo);
+      if (to) { await moveOwner(l, to, null, st.assignMode, "first response time missed"); reassigned++; }
+    }
+  }
+  const people = (await salesPeople()).filter((p) => p.isManager && p.email);
+  const { sendEmail } = await import("@/server/email/service");
+  const { istShort } = await import("@/lib/crm");
+  const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+  const slot = Math.floor(now.getTime() / (30 * 60_000));
+  const lines = late.slice(0, 20).map((l) => `• #VS-${l.leadNo} ${l.name} — ${l.assignedTo ? names.get(l.assignedTo) ?? "owner" : "no owner"} — due ${l.slaDueAt ? istShort(l.slaDueAt) : ""}`);
+  for (const m of people) {
+    await sendEmail({ event: "crm_lead_alert", to: m.email!, toKind: "client", dedupeKey: `s360-sla:${m.id}:${slot}`,
+      vars: { staff_name: m.name.split(" ")[0] || "there", count: String(late.length), lead_list: `First response time missed:\n${lines.join("\n")}`, link: `${base}/admin/sales360/leads/?view=sla` } }).catch(() => null);
+  }
+  return { escalated: late.length, reassigned };
 }
 
 export async function bulkAssign(a: Actor, ids: string[], to: string | null, mode: AssignMode, reason?: string) {

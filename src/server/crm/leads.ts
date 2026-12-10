@@ -4,7 +4,8 @@ import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { newId } from "@/server/util/ids";
 import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, type QuickMessage } from "@/lib/crm";
-import { normEmail } from "@/lib/sales360";
+import { normEmail, parseMonthlyOrders } from "@/lib/sales360";
+import { META_MAPPING_SETTING, type MetaMapping, fieldFor, segmentFrom } from "@/lib/sales360-meta";
 
 /**
  * Admin → CRM Leads. Leads come from Meta Lead Ads forms (see server/marketing/meta-leads.ts) or are added by staff.
@@ -39,6 +40,10 @@ export type NewLead = {
   source?: string; campaign?: string | null; adName?: string | null; metaLeadId?: string | null;
   interest?: string | null; volume?: string | null; currentCourier?: string | null; answers?: Array<{ q: string; a: string }>;
   assignedTo?: string | null; nextFollowUpAt?: Date | null; preferredTime?: string | null; note?: string | null;
+  /** Sales360: form fields mapped in Sales360 → Meta ads → Field mapping. */
+  salesChannel?: string | null; dailyOrders?: number | null; segment?: string | null;
+  /** Meta attribution exactly as Meta sent it (migration 0092). */
+  meta?: { campaignId?: string | null; adsetId?: string | null; adsetName?: string | null; adId?: string | null; formId?: string | null; formName?: string | null; platform?: string | null; isOrganic?: boolean | null; createdAt?: Date | null };
 };
 
 /** An open lead (not signed up / lost) with this mobile, so the same person is never two leads. */
@@ -72,6 +77,9 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     metaLeadId: input.metaLeadId ?? null, interest: input.interest?.trim() || null, volume: input.volume?.trim() || null,
     currentCourier: input.currentCourier?.trim() || null, answers: input.answers ?? [], assignedTo: input.assignedTo || null,
     nextFollowUpAt: input.nextFollowUpAt ?? null, preferredTime: input.preferredTime?.trim() || null, createdBy: by,
+    salesChannel: input.salesChannel?.trim() || null, dailyOrders: input.dailyOrders ?? null, segment: input.segment ?? null,
+    metaCampaignId: input.meta?.campaignId ?? null, metaAdsetId: input.meta?.adsetId ?? null, metaAdsetName: input.meta?.adsetName ?? null, metaAdId: input.meta?.adId ?? null,
+    metaFormId: input.meta?.formId ?? null, metaFormName: input.meta?.formName ?? null, metaPlatform: input.meta?.platform ?? null, metaIsOrganic: input.meta?.isOrganic ?? null, metaCreatedAt: input.meta?.createdAt ?? null,
     lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
   }).onConflictDoNothing();
   await addActivity(id, "created", null, by, { source: input.source ?? "manual" });
@@ -85,48 +93,68 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
 type FieldData = Array<{ name: string; values?: string[] }>;
 export type MetaLead = {
   id: string; created_time?: string; field_data?: FieldData; ad_name?: string; adset_name?: string; campaign_name?: string;
-  form_id?: string; platform?: string; is_organic?: boolean;
+  form_id?: string; platform?: string; is_organic?: boolean; ad_id?: string; adset_id?: string; campaign_id?: string;
+  /** Not from Meta's lead object: the form's name, looked up once by its ID. */
+  form_name?: string;
 };
 
 const tidy = (s: string) => s.replace(/_/g, " ").trim();
 const pretty = (k: string) => k.replace(/[_?]+/g, " ").replace(/\s+/g, " ").trim();
 
-/** Form answers → lead fields. Every answer is also kept as asked. */
-export function fromMetaLead(l: MetaLead): NewLead {
-  const out: NewLead = { name: "", source: "meta_form", metaLeadId: l.id, campaign: l.campaign_name ?? (l.is_organic ? "Organic (no ad)" : null), adName: l.ad_name ?? null, answers: [] };
+/**
+ * Form answers → lead fields, by the saved field mapping (Sales360 → Meta ads), else the built-in guess by the
+ * question key. Every answer is also kept as asked. Attribution IDs are copied exactly; nothing is invented.
+ */
+export function fromMetaLead(l: MetaLead, mapping?: MetaMapping | null): NewLead {
+  const created = l.created_time ? new Date(l.created_time.replace(/([+-]\d{2})(\d{2})$/, "$1:$2")) : null;
+  const out: NewLead = {
+    name: "", source: "meta_form", metaLeadId: l.id, campaign: l.campaign_name ?? (l.is_organic ? "Organic (no ad)" : null), adName: l.ad_name ?? null, answers: [],
+    meta: { campaignId: l.campaign_id ?? null, adsetId: l.adset_id ?? null, adsetName: l.adset_name ?? null, adId: l.ad_id ?? null, formId: l.form_id ?? null, formName: l.form_name ?? null,
+      platform: l.platform ?? null, isOrganic: typeof l.is_organic === "boolean" ? l.is_organic : null, createdAt: created && !isNaN(+created) ? created : null },
+  };
+  let first = "", last = "";
   for (const f of l.field_data ?? []) {
     const val = tidy((f.values ?? []).join(", "));
     if (!val) continue;
     out.answers!.push({ q: pretty(f.name), a: val });
-    const k = f.name.toLowerCase();
-    if (k === "full_name" || k === "first_name" || k === "name") out.name = out.name ? `${out.name} ${val}` : val;
-    else if (k === "last_name") out.name = `${out.name} ${val}`.trim();
-    else if (k === "phone_number" || k === "phone" || /whatsapp|mobile/.test(k)) out.mobile = val;
-    else if (k === "email") out.email = val;
-    else if (k === "city") out.city = val;
-    else if (/company|business|firm/.test(k)) out.company = val;
-    else if (/monthly|volume|orders|kitne/.test(k)) out.volume = val;
-    else if (/sell|ship|product|bech/.test(k)) out.interest = val;
-    else if (/courier/.test(k)) out.currentCourier = val;
+    switch (fieldFor(f.name, mapping)) {
+      case "name": out.name = out.name ? `${out.name} ${val}` : val; break;
+      case "first_name": first = val; break;
+      case "last_name": last = val; break;
+      case "mobile": out.mobile = out.mobile ?? val; break;
+      case "email": out.email = out.email ?? val; break;
+      case "city": out.city = val; break;
+      case "company": out.company = val; break;
+      case "volume": out.volume = val; break;
+      case "dailyOrders": { const n = parseMonthlyOrders(val); out.dailyOrders = n; break; }
+      case "salesChannel": out.salesChannel = val; break;
+      case "segment": out.segment = segmentFrom(val); break;
+      case "interest": out.interest = out.interest ? `${out.interest}; ${val}` : val; break;
+      case "currentCourier": out.currentCourier = val; break;
+      default: break;
+    }
   }
+  if (!out.name && (first || last)) out.name = `${first} ${last}`.trim();
   if (l.platform) out.answers!.push({ q: "Platform", a: l.platform === "ig" ? "Instagram" : l.platform === "fb" ? "Facebook" : l.platform });
   if (!out.name) out.name = out.mobile ?? "Meta lead";
   return out;
 }
 
 /** Store one Meta lead (idempotent by lead ID). The same mobile again → a timeline entry on the existing lead. */
-export async function ingestMetaLead(l: MetaLead): Promise<{ id: string; created: boolean }> {
+export async function ingestMetaLead(l: MetaLead): Promise<{ id: string; created: boolean; merged?: boolean }> {
   const db = await getDb();
   const [dup] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.metaLeadId, l.id));
   if (dup) return { id: dup.id, created: false };
-  const nl = fromMetaLead(l);
+  const { getSetting } = await import("@/server/quotes/service");
+  const mapping = (await getSetting<MetaMapping | null>(META_MAPPING_SETTING, null)).value;
+  const nl = fromMetaLead(l, mapping);
   const summary = `Form filled${nl.campaign ? ` — ${nl.campaign}` : ""}: ${(nl.answers ?? []).map((a) => `${a.q}: ${a.a}`).join(" · ")}`.slice(0, 1000);
   const mobile = nl.mobile ? normMobile(nl.mobile) : null;
   const ex = mobile ? await openLeadByMobile(mobile) : null;
   if (ex) {
     await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId: ex.id, kind: "form", body: summary, meta: { metaLeadId: l.id, repeat: true }, byUserId: null });
     await db.update(schema.crmLeads).set({ lastActivityAt: new Date(), updatedAt: new Date(), lastNote: summary.slice(0, 300) }).where(eq(schema.crmLeads.id, ex.id));
-    return { id: ex.id, created: false };
+    return { id: ex.id, created: false, merged: true };
   }
   const r = await createLead(nl, null);
   await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId: r.id, kind: "form", body: summary, meta: { metaLeadId: l.id }, byUserId: null });
