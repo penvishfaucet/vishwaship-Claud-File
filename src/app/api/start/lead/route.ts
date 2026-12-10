@@ -4,6 +4,7 @@ import { apiError } from "@/server/http";
 import { addActivity, createLead } from "@/server/crm/leads";
 import { normMobile } from "@/lib/crm";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
+import { sendCapiLead } from "@/server/marketing/meta-capi";
 import { START_BUSINESS, START_CHANNEL, START_VOLUME, START_WEIGHT, startKeys, startLabel } from "@/lib/lead-start";
 
 const opt = (n: number) => z.string().trim().max(n).optional().nullable();
@@ -15,6 +16,7 @@ const Input = z.object({
   channel: z.enum(startKeys(START_CHANNEL)),
   volume: z.enum(startKeys(START_VOLUME)),
   utmSource: opt(80), utmMedium: opt(80), utmCampaign: opt(160), utmContent: opt(160), utmTerm: opt(160), fbclid: opt(300),
+  eventId: z.string().trim().regex(/^[\w-]{8,64}$/).optional().nullable(), fbp: opt(120), fbc: opt(400), pageUrl: opt(600),
 });
 
 /**
@@ -54,6 +56,16 @@ export async function POST(req: Request) {
     }, null);
     await addActivity(r.id, "form", `Filled the short form: ${business}, ${weight}, ${channel}, ${volume}`, null,
       { page: "start", repeat: r.existing, business: v.business, weight: v.weight, channel: v.channel, volume: v.volume, ad: v.utmContent ?? undefined, fbclid: v.fbclid ?? undefined });
+    // tell Meta from the server too (same event id as the browser pixel → counted once); never blocks or fails the save
+    if (v.eventId && !r.existing) {
+      const ok = (u: string | null | undefined) => { try { return !!u && new URL(u).pathname.startsWith("/start"); } catch { return false; } };
+      const url = ok(v.pageUrl) ? v.pageUrl!.split("#")[0] : `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/$/, "")}/start/`;
+      const ip = clientIp(req);
+      await Promise.race([
+        sendCapiLead({ eventId: v.eventId, mobile: v.mobile, name: v.name, url, ip: ip && ip !== "local" && !ip.includes("/") ? ip : null, ua: req.headers.get("user-agent"), fbp: v.fbp, fbc: v.fbc, fbclid: v.fbclid, custom: { content_category: v.business, shipments: v.volume } }),
+        new Promise((res) => setTimeout(res, 4000)),
+      ]);
+    }
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("[start-lead]", (e as Error).message);

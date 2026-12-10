@@ -107,7 +107,11 @@ export const SERVICES: ServiceDef[] = [
   {
     adapter: "meta_pixel", group: "Analytics", name: "Meta Pixel (Facebook / Instagram ads)",
     purpose: "Tells Meta which ad visitors sign up, so Facebook / Instagram ads find more sellers. Sends PageView on the website and CompleteRegistration when a new account is created. Loads only after a visitor accepts cookies in the cookie banner.",
-    fields: [{ key: "pixelId", label: "Pixel (Dataset) ID", secret: false, required: true, placeholder: "e.g. 1234567890123456", help: "Meta Events Manager → Data sources → your pixel → Settings → Dataset ID" }],
+    fields: [
+      { key: "pixelId", label: "Pixel (Dataset) ID", secret: false, required: true, placeholder: "e.g. 1234567890123456", help: "Meta Events Manager → Data sources → your pixel → Settings → Dataset ID" },
+      { key: "capiToken", label: "Conversions API access token (optional)", secret: true, required: false, placeholder: "EAA…", help: "Events Manager → your pixel → Settings → Conversions API → Generate access token. With it, every lead from the ad form (/start) is reported to Meta from the server, even when the visitor did not accept cookies. Blank = the Meta Lead Ads / Meta Ads token is tried." },
+      { key: "testEventCode", label: "Test event code (optional, only while testing)", secret: false, required: false, placeholder: "TEST12345", help: "Events Manager → Test events → Confirm your server's events. Remove it after testing, or the leads only show under Test events." },
+    ],
     guide: [
       "Open business.facebook.com → Events Manager → Connect data sources → Web → name it Vishwaship Pixel → Create.",
       "Copy the Dataset (Pixel) ID — a long number — and paste it below → Save → Turn ON.",

@@ -61,6 +61,9 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
     const win = window.matchMedia("(pointer: coarse)").matches ? null : window.open("about:blank", "_blank");
     setBusy(true);
     const q = new URLSearchParams(window.location.search);
+    // one id for the browser pixel event and the server event, so Meta counts the lead once
+    const eventId = `lead-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    const cookie = (k: string) => document.cookie.split("; ").find((c) => c.startsWith(`${k}=`))?.slice(k.length + 1) ?? null;
     try {
       localStorage.setItem(KEY, JSON.stringify({ name: name.trim(), mobile: m }));
       // keepalive: the save finishes even after the page leaves for WhatsApp; never keep the visitor waiting > 1.5 s
@@ -70,11 +73,12 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
           name: name.trim(), mobile: m, ...ans,
           utmSource: q.get("utm_source"), utmMedium: q.get("utm_medium"), utmCampaign: q.get("utm_campaign"),
           utmContent: q.get("utm_content"), utmTerm: q.get("utm_term"), fbclid: q.get("fbclid"),
+          eventId, fbp: cookie("_fbp"), fbc: cookie("_fbc"), pageUrl: window.location.href.slice(0, 600),
         }),
       }).catch(() => null);
       await Promise.race([save, new Promise((r) => setTimeout(r, 1500))]);
       const fbq = (window as unknown as { fbq?: (...x: unknown[]) => void }).fbq;
-      fbq?.("track", "Lead", { content_name: "Short lead form", content_category: ans.business, shipments: ans.volume });
+      fbq?.("track", "Lead", { content_name: "Short lead form", content_category: ans.business, shipments: ans.volume }, { eventID: eventId });
     } catch { /* the chat still opens; staff see the answers on WhatsApp */ }
     const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(startWhatsAppText({ name, ...ans }))}`;
     if (win && !win.closed) win.location.href = url; else window.location.href = url;
