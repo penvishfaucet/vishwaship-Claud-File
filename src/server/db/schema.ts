@@ -2256,6 +2256,58 @@ export const crmActivities = pgTable("crm_activities", {
   createdAt: created(),
 }, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
 
+/** Sales360 phase 6: Meta ad spend per campaign per day, before GST (migration 0096). */
+export const metaCampaignSpend = pgTable("meta_campaign_spend", {
+  id: id(),
+  day: text("day").notNull(), // YYYY-MM-DD as Meta reports it
+  campaignId: text("campaign_id").notNull(),
+  campaignName: text("campaign_name").notNull().default(""),
+  spendPaise: bigint("spend_paise", { mode: "number" }).notNull().default(0),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("meta_campaign_spend_day").on(t.day, t.campaignId)]);
+
+/** Sales360 phase 6: CRM events sent to Meta (Conversions API, lead ID only), once per lead per event (migration 0096). */
+export const metaCapiEvents = pgTable("meta_capi_events", {
+  id: id(),
+  leadId: text("lead_id").notNull(),
+  event: text("event").notNull(), // qualified | converted
+  status: text("status").notNull().default("sent"), // sent | failed
+  error: text("error"),
+  attempts: integer("attempts").notNull().default(1),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("meta_capi_events_lead_event").on(t.leadId, t.event)]);
+
+/** Sales360 phase 4: calls, meetings, demos and visits on the sales calendar (migration 0094). */
+export const crmEvents = pgTable("crm_events", {
+  id: id(),
+  leadId: text("lead_id"),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull().default("call"), // call | meeting | demo | visit
+  title: text("title").notNull(),
+  startsAt: ts("starts_at").notNull(),
+  endsAt: ts("ends_at"),
+  note: text("note"),
+  status: text("status").notNull().default("planned"), // planned | done | cancelled
+  remindedAt: ts("reminded_at"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [index("crm_events_user_start").on(t.userId, t.startsAt), index("crm_events_lead").on(t.leadId)]);
+
+/** Sales360 phase 5: monthly targets per person (user_id) or the team default (user_id null) (migration 0095). */
+export const salesTargets = pgTable("sales_targets", {
+  id: id(),
+  userId: text("user_id"),
+  month: text("month").notNull(), // YYYY-MM (IST)
+  callsPerDay: integer("calls_per_day").notNull().default(0),
+  qualified: integer("qualified").notNull().default(0),
+  conversions: integer("conversions").notNull().default(0),
+  rechargePaise: bigint("recharge_paise", { mode: "number" }).notNull().default(0),
+  setBy: text("set_by"),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [index("sales_targets_month").on(t.month)]);
+
 /** Sales360 phase 3: one automated WhatsApp per lead per rule (migration 0093). status: sent | failed | skipped. */
 export const crmAutomationRuns = pgTable("crm_automation_runs", {
   id: id(),

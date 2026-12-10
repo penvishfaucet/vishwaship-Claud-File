@@ -26,9 +26,10 @@ export default async function Sales360Layout({ children }: { children: React.Rea
     ...(mgr ? [{ href: "/admin/crm/sales/", label: "Commission settings" }] : []),
     ...(mgr ? [{ href: "/admin/sales360/meta/", label: "Meta ads" }] : []),
     ...(mgr ? [{ href: "/admin/sales360/automation/", label: "Automation" }] : []),
-    { href: "", label: "Calendar · Quotations", soon: "phase 4" },
-    { href: "", label: "Targets", soon: "phase 5" },
-    { href: "", label: "Reports · Retention", soon: "phase 6" },
+    ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/calendar/", label: "Calendar" }, { href: "/admin/sales360/quotations/", label: "Quotations" }]),
+    { href: "/admin/sales360/targets/", label: "Targets" },
+    ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/retention/", label: "Retention" }]),
+    { href: "/admin/sales360/reports/", label: "Reports" },
     ...(can(a.role, "audit.read") ? [{ href: "/admin/audit/", label: "Audit log" }] : []),
     ...(a.s360 === "finance" ? [] : [{ href: "/admin/crm/", label: "Old CRM (archive)" }]),
   ];

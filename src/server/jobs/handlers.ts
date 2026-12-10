@@ -271,6 +271,13 @@ export async function scheduleSweeps() {
   if (minute % 5 === 2) { try { await (await import("@/server/sales360/core")).sweepSla(); } catch (e) { console.error("[sales360 sla]", (e as Error).message); } }
   // Sales360: WhatsApp follow-up sequence and stage messages (OFF until switched on in Sales360 → Automation)
   if (minute % 5 === 3) { try { await (await import("@/server/sales360/automation")).sweepAutomation(); } catch (e) { console.error("[sales360 automation]", (e as Error).message); } }
+  // Sales360: calendar reminders 30 min ahead; expired quotations (their rate page stops working)
+  if (minute % 5 === 4) { try { await (await import("@/server/sales360/calendar")).sweepReminders(); } catch (e) { console.error("[sales360 reminders]", (e as Error).message); } }
+  // Sales360: Qualified / Converted Meta leads → Meta Conversions API (lead ID only; OFF until connected)
+  if (minute % 5 === 1) { try { await (await import("@/server/sales360/capi")).sweepCapi(); } catch (e) { console.error("[sales360 capi]", (e as Error).message); } }
+  // Sales360: Meta spend per campaign (for cost per lead), with the account spend sync
+  if (minute % 360 === 48) { try { await (await import("@/server/sales360/capi")).syncCampaignSpend(); } catch (e) { console.error("[sales360 campaign spend]", (e as Error).message); } }
+  if (minute % 60 === 17) { try { await (await import("@/server/sales360/quotes")).sweepQuotes(); } catch (e) { console.error("[sales360 quotes]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
   if (minute % 360 === 41) { try { await (await import("@/server/franchise/marketing")).syncMetaAdSpend(); } catch (e) { console.error("[franchise ads]", (e as Error).message); } }

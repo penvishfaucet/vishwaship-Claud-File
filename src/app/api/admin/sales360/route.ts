@@ -6,6 +6,10 @@ import * as s360 from "@/server/sales360/core";
 import * as meta from "@/server/sales360/meta";
 import * as inbox from "@/server/sales360/inbox";
 import * as auto from "@/server/sales360/automation";
+import * as cal from "@/server/sales360/calendar";
+import * as quotes from "@/server/sales360/quotes";
+import * as tgt from "@/server/sales360/targets";
+import * as ret from "@/server/sales360/retention";
 import { fromIstInput } from "@/lib/crm";
 import { isQuality, presetTime } from "@/lib/sales360";
 
@@ -26,6 +30,16 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false) }),
   z.object({ op: z.literal("meta_mapping"), mapping: z.record(z.string().max(80), z.string().max(30)) }),
   z.object({ op: z.literal("meta_sync") }),
+  z.object({ op: z.literal("retention_task"), orgId: id }),
+  z.object({ op: z.literal("retention_bulk"), bucket: z.enum(["new", "recharge", "inactive", "dormant"]) }),
+  z.object({ op: z.literal("event"), leadId: str(40), kind: z.string().max(20), title: str(120), at: z.string().max(20), minutes: z.coerce.number().int().optional(), userId: str(40), note: str(1000) }),
+  z.object({ op: z.literal("event_status"), id, status: z.enum(["done", "cancelled"]) }),
+  z.object({ op: z.literal("quote_create"), id, plan: z.string().max(10), origin: z.string().max(6), adjBps: z.coerce.number().int(), coverPct: z.coerce.number().optional(), note: str(1000) }),
+  z.object({ op: z.literal("quote_decide"), id, approve: z.boolean(), reason: str(300) }),
+  z.object({ op: z.literal("quote_send"), id, via: z.enum(["whatsapp_business", "shared"]) }),
+  z.object({ op: z.literal("quote_close"), id, outcome: z.enum(["accepted", "lost", "withdrawn"]), lostReason: str(40) }),
+  z.object({ op: z.literal("quote_rules"), execMaxBps: z.coerce.number(), mgrMaxBps: z.coerce.number(), floorBps: z.coerce.number(), validDays: z.coerce.number() }),
+  z.object({ op: z.literal("targets"), month: z.string().max(7), userId: str(40), clear: z.boolean().optional(), callsPerDay: z.coerce.number().optional(), qualified: z.coerce.number().optional(), conversions: z.coerce.number().optional(), rechargeRupees: z.coerce.number().optional() }),
   z.object({ op: z.literal("wa_template"), id, template: z.string().min(1).max(512), mediaUrl: str(1000) }),
   z.object({ op: z.literal("wa_text"), id, text: str(4096), mediaType: z.enum(["", "image", "video"]).optional().default(""), mediaUrl: str(1000) }),
   z.object({ op: z.literal("automation"), enabled: z.boolean(), rules: z.array(z.record(z.string(), z.unknown())).max(10),
@@ -118,6 +132,48 @@ export async function POST(req: Request) {
       case "automation": {
         const v = await auto.saveAutomation(a, { enabled: b.enabled, rules: b.rules }, b.intro);
         return NextResponse.json({ ok: true, message: v.enabled ? `Automation saved and ON (${v.rules.filter((r) => r.active).length} rule(s) active)` : "Automation saved — it is OFF, nothing is sent" });
+      }
+      case "event": {
+        const at = fromIstInput(b.at);
+        if (!at) return apiError(422, "validation_error", "Pick the date and time");
+        await cal.scheduleEvent(a, { leadId: b.leadId || null, kind: b.kind, title: b.title, startsAt: at, minutes: b.minutes, userId: b.userId || null, note: b.note });
+        return NextResponse.json({ ok: true, message: "Scheduled — a reminder email goes 30 minutes before" });
+      }
+      case "event_status": {
+        await cal.setEventStatus(a, b.id, b.status);
+        return NextResponse.json({ ok: true, message: b.status === "done" ? "Marked done" : "Cancelled" });
+      }
+      case "quote_create": {
+        const r = await quotes.createQuotation(a, b.id, { plan: b.plan, origin: b.origin, adjBps: b.adjBps, coverPct: b.coverPct, note: b.note });
+        return NextResponse.json({ ok: true, message: r.needsApproval ? `Quotation ${r.number} made — the discount is above your limit, so it waits for the owner's approval` : `Quotation ${r.number} ready — share it with the client` });
+      }
+      case "quote_decide": {
+        await quotes.decideQuotation(a, b.id, b.approve, b.reason);
+        return NextResponse.json({ ok: true, message: b.approve ? "Approved — the rate page is ready to send" : "Declined" });
+      }
+      case "quote_send": {
+        await quotes.sendQuotation(a, b.id, b.via);
+        return NextResponse.json({ ok: true, message: b.via === "whatsapp_business" ? "Sent on WhatsApp" : "Marked as sent" });
+      }
+      case "quote_close": {
+        await quotes.closeQuotation(a, b.id, b.outcome, b.lostReason);
+        return NextResponse.json({ ok: true, message: b.outcome === "accepted" ? "Accepted 🎉 — next: send the sign-up link" : b.outcome === "lost" ? "Marked rejected" : "Withdrawn — the rate page no longer opens" });
+      }
+      case "quote_rules": {
+        await quotes.saveQuoteSettings(a, b);
+        return NextResponse.json({ ok: true, message: "Discount limits saved" });
+      }
+      case "targets": {
+        await tgt.setTargets(a, b.month, b.userId || null, b.clear ? "clear" : { callsPerDay: b.callsPerDay, qualified: b.qualified, conversions: b.conversions, rechargePaise: Math.round((b.rechargeRupees ?? 0) * 100) });
+        return NextResponse.json({ ok: true, message: b.clear ? "Personal targets removed — the team default applies" : "Targets saved" });
+      }
+      case "retention_task": {
+        const r = await ret.retentionTask(a, b.orgId);
+        return NextResponse.json({ ok: true, message: r.created ? "Call added to the calendar for tomorrow 11 AM" : "Already on the calendar" });
+      }
+      case "retention_bulk": {
+        const n = await ret.retentionBulk(a, b.bucket);
+        return NextResponse.json({ ok: true, message: `${n} call(s) added to the owners' calendars for tomorrow 11 AM` });
       }
       case "meta_sync": {
         await meta.syncNow(a);

@@ -659,6 +659,27 @@
       "when": 1798992000000,
       "tag": "0093_sales360_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1799078400000,
+      "tag": "0094_sales360_calendar_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1799164800000,
+      "tag": "0095_sales360_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1799251200000,
+      "tag": "0096_sales360_reports",
+      "breakpoints": true
     }
   ]
 }

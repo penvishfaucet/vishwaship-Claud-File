@@ -100,3 +100,5 @@
 .s3-day h3{font-size:13px;margin:0 0 6px}
 .s3-ev{border-left:3px solid #3b82f6;background:var(--s3-soft);border-radius:6px;padding:6px;margin-bottom:6px;font-size:12px;display:grid;gap:3px}
 .s3-ev.late{border-left-color:#dc2626}.s3-ev.done{opacity:.6}
+.s3-prog{height:8px;border-radius:99px;background:#eef1f5;overflow:hidden;margin:4px 0}.s3-prog i{display:block;height:100%;background:var(--s3-orange)}
+.s3-steps{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}.s3-steps li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.s3-steps li>span:first-child{width:18px;height:18px;border-radius:50%;background:#eef1f5;display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex-shrink:0}.s3-steps li.done>span:first-child{background:#e3f6ea;color:#16803c}

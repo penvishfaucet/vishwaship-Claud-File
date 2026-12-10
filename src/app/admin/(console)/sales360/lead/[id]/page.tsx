@@ -2,12 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AssignBox, ProfileForm, Workspace } from "@/components/sales360/S360Client";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
+import { QuoteActions, QuoteForm, ScheduleForm } from "@/components/sales360/S360Phase4";
+import { customerLinkPath } from "@/server/customer-rate-links";
+import { windowOpen } from "@/server/crm/whatsapp";
+import { listQuotations, quoteSettings, shareText } from "@/server/sales360/quotes";
+import { milestones } from "@/server/sales360/conversion";
+import { EVENT_KINDS, PLANS, pctText, pts, quoteStatus } from "@/lib/sales360-quote";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
 import { S360Error, isMgr, leadFor, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
 import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
 import { platformLabel } from "@/lib/sales360-meta";
-import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor } from "@/lib/crm";
+import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor, waLink } from "@/lib/crm";
 import {
   COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, SYSTEM_STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
   requirementText, stageLabel, type ScoreReason, type Stage,
@@ -29,6 +35,11 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
   const lastTalk = acts.find((x) => ["call", "note", "whatsapp", "wa_in", "form"].includes(x.kind) && x.body);
   const answers = (l.answers as Array<{ q: string; a: string }>) ?? [];
   const fact = (k: string, v: React.ReactNode) => <div><dt>{k}</dt><dd>{v || "—"}</dd></div>;
+  const [qs, qset] = await Promise.all([listQuotations(a, { leadId: l.id }), quoteSettings()]);
+  const myLimit = a.s360 === "owner" ? null : a.s360 === "manager" ? qset.mgrMaxBps : qset.execMaxBps;
+  const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+  const steps = ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES].includes(l.stage) || l.orgId ? await milestones(l) : null;
+  const qrows = await Promise.all(qs.map(async (r) => ({ r, text: r.q.linkId ? await shareText(r.q, l.name) : "" })));
   return (
     <>
       <div className="s3-top">
@@ -100,6 +111,41 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
             <details className="s3-card"><summary><b>WhatsApp with a ready message</b></summary>
               <div style={{ marginTop: 10 }}><CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={/b2b|cargo/i.test(`${l.campaign ?? ""} ${l.segment ?? ""}`)} messages={msgs} firstKey={firstKey} /></div>
               <p className="s3-muted">Opens the chat in your own WhatsApp. To send from the business number and see replies, use the <Link className="link" href={`/admin/sales360/inbox/?tab=all&lead=${l.id}`}>WhatsApp inbox</Link>.</p>
+            </details>
+          )}
+          {steps && (
+            <section className="s3-card" aria-label="Conversion checklist">
+              <h2>Conversion checklist</h2>
+              <ol className="s3-steps">{steps.map((m) => (
+                <li key={m.key} className={m.done ? "done" : ""}><span aria-hidden>{m.done ? "✓" : "•"}</span><b>{m.label}</b>{m.at ? <span className="s3-muted"> · {istShort(m.at)}</span> : null}{m.detail ? <span className="s3-muted"> · {m.detail}</span> : null}</li>
+              ))}</ol>
+              <p className="s3-muted" style={{ margin: "6px 0 0" }}>Read from the customer account, KYC, wallet and shipments. Converted = first verified recharge; the first shipment is tracked separately.</p>
+            </section>
+          )}
+          {a.s360 !== "finance" && (
+            <section className="s3-card" aria-label="Quotations">
+              <h2>Quotations</h2>
+              {qrows.map(({ r, text }) => {
+                const st = quoteStatus(r.q.status === "draft" ? "ready" : r.q.status === "lost" ? "rejected" : r.q.status);
+                return (
+                  <div key={r.q.id} style={{ borderBottom: "1px solid var(--s3-line)", padding: "8px 0" }}>
+                    <div className="row wrap" style={{ gap: 6, alignItems: "center" }}><b>{r.q.number}</b><span className={`s3-pill ${st.tone}`}>{st.label}</span>
+                      <span className="s3-muted">{PLANS.find((p) => p.key === r.q.plan)?.label} · PIN {r.q.origin} · {(r.q.adjBps ?? 0) < 0 ? `${pts(-(r.q.adjBps ?? 0))} discount` : "standard rates"} · valid till {r.q.validUntil}</span></div>
+                    <QuoteActions id={r.q.id} status={r.q.status} url={r.q.linkId ? `${base}${customerLinkPath(r.q.linkId)}` : null} waText={text} waHref={l.mobile && text ? waLink(l.mobile, text) : null}
+                      windowOpen={windowOpen(l.lastWaInAt)} canDecide={a.s360 === "owner"} canWork lostReasons={LOST_REASONS.map((x) => ({ key: x.key, label: x.label }))} />
+                  </div>
+                );
+              })}
+              <details style={{ marginTop: 8 }} open={!qs.length}><summary><b>Make quotation</b></summary>
+                <div style={{ marginTop: 8 }}><QuoteForm leadId={l.id} plans={PLANS.map((p) => ({ key: p.key, label: p.label }))}
+                  limitText={`Default rates for this pickup PIN, with your discount. ${myLimit === null ? "As owner you can approve any discount" : `You can give up to ${pts(myLimit)} yourself; more goes to the owner for approval`}; no courier can go below a ${pctText(qset.floorBps)} margin. The client gets a private rate page with PDF and calculator.`} /></div>
+              </details>
+            </section>
+          )}
+          {a.s360 !== "finance" && (
+            <details className="s3-card"><summary><b>Schedule a call / meeting</b></summary>
+              <div style={{ marginTop: 8 }}><ScheduleForm leadId={l.id} kinds={EVENT_KINDS.map((k) => ({ key: k.key, label: k.label }))} me={a.userId}
+                people={mgr ? people.map((p) => ({ key: p.id, label: p.id === a.userId ? `${p.name} (me)` : p.name })) : undefined} /></div>
             </details>
           )}
           <section className="s3-card" aria-label="Activity timeline">

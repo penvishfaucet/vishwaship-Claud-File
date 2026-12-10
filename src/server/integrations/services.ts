@@ -16,7 +16,7 @@ import { safeFetch } from "@/server/security/safe-fetch";
 
 export type ServiceField = { key: string; label: string; secret: boolean; required: boolean; placeholder?: string; help?: string };
 export type ServiceDef = {
-  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "meta_ads" | "crm_whatsapp" | "anthropic";
+  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "meta_ads" | "meta_capi" | "crm_whatsapp" | "anthropic";
   group: "Email" | "Sign-in" | "WhatsApp" | "AI calling" | "AI" | "Analytics" | "Marketing";
   name: string; purpose: string; fields: ServiceField[];
   /** How to get the keys — shown on the page so anyone on the team can set it up. */
@@ -56,6 +56,22 @@ export const SERVICES: ServiceDef[] = [
       "Meta's API gives the spend before tax. GST is worked out at 18% of the spend, which is what Meta India bills. Do not also type Meta ads in by hand in Profit & Loss — that would count it twice.",
     ],
     links: [{ label: "Business Settings", url: "https://business.facebook.com/settings" }, { label: "Ads Manager billing", url: "https://business.facebook.com/billing_hub/payment_activity" }],
+  },
+  {
+    adapter: "meta_capi", group: "Marketing", name: "Meta Conversions API (CRM) ← Sales360",
+    purpose: "Tells Meta which Instant Form leads became Qualified and which became Converted customers (first verified recharge), so Meta shows your ads to more people like your best leads. Only Meta's own lead ID and the event name are sent — never names, phone numbers, emails, KYC or money. Checked every 5 minutes; each event is sent once.",
+    fields: [
+      { key: "datasetId", label: "Dataset (Pixel) ID", secret: false, required: true, placeholder: "1234567890123456", help: "Events Manager → Data sources → your dataset → Settings. The same ID as the Meta Pixel works." },
+      { key: "accessToken", label: "Conversions API access token", secret: true, required: true, placeholder: "EAA…", help: "Events Manager → your dataset → Settings → Conversions API → Generate access token" },
+      { key: "testEventCode", label: "Test event code (only while testing)", secret: false, required: false, placeholder: "TEST12345", help: "From Events Manager → Test events. Leave empty for real use." },
+    ],
+    guide: [
+      "business.facebook.com → Events Manager → your dataset (the Meta Pixel) → Settings → Conversions API → Generate access token. Copy it.",
+      "In Events Manager → your dataset → Settings, connect the CRM (\"Conversion leads\" / CRM integration) so Meta knows the lead stages: Qualified lead, Converted customer.",
+      "Paste the Dataset ID and token below → Save → Test connection → Turn ON. To watch events arrive first, paste a Test event code from Test events, then remove it.",
+      "Only leads that came from an Instant Form and changed stage in the last 7 days are sent (Meta's limit).",
+    ],
+    links: [{ label: "Meta Events Manager", url: "https://business.facebook.com/events_manager2/" }],
   },
   {
     adapter: "meta_leads", group: "Marketing", name: "Meta Lead Ads → CRM Leads",
@@ -269,7 +285,7 @@ export function serviceInfo(adapter: string): Array<{ label: string; value: stri
   return [];
 }
 
-const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", meta_ads: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
+const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", meta_ads: "marketing", meta_capi: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
 
 /** The account row for a service (created on first use; an older WATI row is reused). */
 export async function serviceRow(adapter: ServiceDef["adapter"]) {
@@ -300,7 +316,7 @@ function hostsFor(adapter: string, v: Record<string, string>): string[] {
   if (adapter === "google_oauth") return ["oauth2.googleapis.com"];
   if (adapter === "firebase_phone") return ["www.googleapis.com"];
   if (adapter === "meta_whatsapp" || adapter === "crm_whatsapp") return ["graph.facebook.com"];
-  if (adapter === "meta_leads" || adapter === "meta_ads") return ["graph.facebook.com"];
+  if (adapter === "meta_leads" || adapter === "meta_ads" || adapter === "meta_capi") return ["graph.facebook.com"];
   if (adapter === "aisensy") return ["backend.aisensy.com"];
   if (adapter === "bolna") return ["api.bolna.ai"];
   if (adapter === "anthropic") return ["api.anthropic.com"];
@@ -337,6 +353,8 @@ export async function saveService(adapter: ServiceDef["adapter"], input: Record<
   if (adapter === "meta_whatsapp") v.gstCredit = /^(y|yes|haan|ha|true|1)$/i.test(v.gstCredit ?? "") ? "yes" : "no";
   if (adapter === "meta_ads") { v.adAccountId = v.adAccountId.replace(/\s/g, "").replace(/^act_/i, ""); v.gstCredit = /^(y|yes|haan|ha|true|1)$/i.test(v.gstCredit ?? "") ? "yes" : "no"; }
   if (adapter === "meta_ads" && !/^\d{6,25}$/.test(v.adAccountId)) return { ok: false, message: "The Ad account ID is a long number (Ads Manager → account menu), with or without act_" };
+  if (adapter === "meta_capi") v.datasetId = v.datasetId.replace(/\s/g, "");
+  if (adapter === "meta_capi" && !/^\d{10,20}$/.test(v.datasetId)) return { ok: false, message: "The Dataset (Pixel) ID is a long number (Events Manager → your dataset → Settings)" };
   if (adapter === "meta_leads") v.pageId = v.pageId.replace(/\s/g, "");
   if (adapter === "meta_leads" && !/^\d{6,20}$/.test(v.pageId)) return { ok: false, message: "The Page ID is a long number (Page → About → Page transparency)" };
   if (adapter === "meta_leads" && v.verifyToken && v.verifyToken.length < 16) return { ok: false, message: "Choose a webhook verify token of at least 16 characters" };
@@ -429,6 +447,10 @@ export async function testService(adapter: ServiceDef["adapter"], by: string): P
     } else if (adapter === "meta_ads") {
       const { testMetaAds } = await import("@/server/finance/meta-ads");
       res = await testMetaAds(v);
+    } else if (adapter === "meta_capi") {
+      const x = await call(`https://graph.facebook.com/v21.0/${encodeURIComponent(v.datasetId)}?fields=name&access_token=${encodeURIComponent(v.accessToken)}`);
+      const j = (await x.json().catch(() => ({}))) as { name?: string; error?: { message?: string } };
+      res = x.ok && !j.error ? { ok: true, message: `Connected to dataset “${j.name ?? v.datasetId}”. Turn ON to send Qualified / Converted lead events.` } : { ok: false, message: `Meta: ${j.error?.message ?? `HTTP ${x.status}`}` };
     } else if (adapter === "meta_leads") {
       const { testMetaLeads } = await import("@/server/marketing/meta-leads");
       res = await testMetaLeads(v);

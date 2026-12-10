@@ -51,4 +51,23 @@ describe("0091 Sales360 migration", () => {
     expect((await client.query(`SELECT 1 FROM crm_leads WHERE id = 's1'`)).rows).toHaveLength(1);
     expect((await client.query(`SELECT to_regclass('crm_automation_runs') AS t`)).rows[0]).toEqual({ t: null });
   });
+  it("0094 + 0095 rollbacks remove the calendar, targets and quote link columns; quotes themselves stay", async () => {
+    const client = new PGlite();
+    await migrate(drizzle(client, { schema }), { migrationsFolder: "./migrations" });
+    await client.exec(`INSERT INTO sales_quotes (id, number, lead_id, title, plan, link_id) VALUES ('q1', 'Q-1', 'l1', 'Rates', 'zone', 'x')`);
+    await client.exec(readFileSync("migrations/rollback/0095_sales360_targets.down.sql", "utf8"));
+    await client.exec(readFileSync("migrations/rollback/0094_sales360_calendar_quotes.down.sql", "utf8"));
+    const cols = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'sales_quotes'`)).rows.map((c) => c.column_name);
+    expect(cols).not.toContain("link_id");
+    expect(cols).toContain("offer_text");
+    expect((await client.query(`SELECT number FROM sales_quotes`)).rows).toEqual([{ number: "Q-1" }]);
+    expect((await client.query(`SELECT to_regclass('crm_events') AS e, to_regclass('sales_targets') AS t`)).rows[0]).toEqual({ e: null, t: null });
+  });
+  it("0096 rollback removes the campaign spend and Conversions API log only", async () => {
+    const client = new PGlite();
+    await migrate(drizzle(client, { schema }), { migrationsFolder: "./migrations" });
+    await client.exec(`INSERT INTO meta_campaign_spend (id, day, campaign_id, spend_paise) VALUES ('m1', '2026-12-01', 'c1', 100)`);
+    await client.exec(readFileSync("migrations/rollback/0096_sales360_reports.down.sql", "utf8"));
+    expect((await client.query(`SELECT to_regclass('meta_campaign_spend') AS s, to_regclass('meta_capi_events') AS c, to_regclass('crm_leads') AS l`)).rows[0]).toEqual({ s: null, c: null, l: "crm_leads" });
+  });
 });

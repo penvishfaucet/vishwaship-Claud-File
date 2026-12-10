@@ -4,6 +4,7 @@ import { MappingForm, MetaActions } from "@/components/sales360/S360Client";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr } from "@/server/sales360/core";
 import { CRM_FIELD_OPTIONS, mappingRows, metaBreakdown, metaCounts, metaStatus, recentEvents } from "@/server/sales360/meta";
+import { capiStatus } from "@/server/sales360/capi";
 import { istShort } from "@/lib/crm";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
 export default async function MetaAds() {
   const a = await pageActor();
   if (!isMgr(a)) redirect("/admin/sales360/");
-  const [st, c, camps, forms, events, mapping] = await Promise.all([metaStatus(), metaCounts(), metaBreakdown("campaign"), metaBreakdown("form"), recentEvents(), mappingRows()]);
+  const [st, c, camps, forms, events, mapping, capi] = await Promise.all([metaStatus(), metaCounts(), metaBreakdown("campaign"), metaBreakdown("form"), recentEvents(), mappingRows(), capiStatus()]);
   const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
   const table = (rows: typeof camps, title: string) => (
     <div className="s3-wrap">
@@ -54,7 +55,7 @@ export default async function MetaAds() {
         <div className="s3-kpi"><b>{c.converted}</b><span>Converted (first verified recharge)</span></div>
       </div>
       <section className="s3-card"><h2>Campaign performance (last 90 days)</h2>{table(camps, "Campaign")}
-        <p className="s3-muted" style={{ marginTop: 8 }}>Counted from the leads in the CRM. Spend and cost per conversion join here in phase 6 from the Meta Ads spend you already record in Profit &amp; Loss — wallet deposits are never counted as ad revenue.</p></section>
+        <p className="s3-muted" style={{ marginTop: 8 }}>Counted from the leads in the CRM. Spend and cost per lead / qualified / customer per campaign: <Link className="link" href="/admin/sales360/reports/">Reports</Link>. Wallet deposits are never counted as ad revenue.</p></section>
       <section className="s3-card"><h2>By lead form</h2>{table(forms, "Form")}</section>
       <section className="s3-card" aria-label="Field mapping">
         <h2>Lead form field mapping</h2>
@@ -74,7 +75,11 @@ export default async function MetaAds() {
           </table>
         </div>
       </section>
-      <section className="s3-card"><h2>CRM feedback events (Conversions API)</h2><p className="s3-muted">Sending “qualified lead” and “converted customer” back to Meta for ad optimisation comes in phase 6 (hashed, no KYC or bank data). Nothing is sent today.</p></section>
+      <section className="s3-card" aria-label="Conversions API"><h2>CRM feedback to Meta (Conversions API)</h2>
+        <p className="row wrap" style={{ gap: 6, margin: "0 0 8px" }}><span className={`s3-pill ${capi.on ? "green" : "grey"}`}>{capi.on ? "ON" : capi.configured ? "Saved but OFF" : "Not connected"}</span>
+          {capi.counts.map((x) => <span key={`${x.event}-${x.status}`} className={`s3-pill ${x.status === "sent" ? "blue" : "red"}`}>{x.event === "qualified" ? "Qualified" : "Converted"} {x.status}: {x.n}</span>)}</p>
+        {capi.lastError && <p className="s3-muted" style={{ color: "#b91c1c" }}>Last error: {capi.lastError.error}</p>}
+        <p className="s3-muted">When an Instant Form lead becomes Qualified, and when it becomes a Converted customer, Meta is told — only Meta&apos;s lead ID and the event, never names, phones, KYC or money. {capi.on ? "" : <>Connect it in <Link className="link" href="/admin/services/">API Keys &amp; Services → Meta Conversions API (CRM)</Link>.</>}</p></section>
     </>
   );
 }
