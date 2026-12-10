@@ -197,7 +197,16 @@ export const salesQuotes = pgTable("sales_quotes", {
   sentAt: ts("sent_at"),
   closedAt: ts("closed_at"),
   createdAt: ts("created_at").notNull().default(sql`now()`),
-}, (t) => [uniqueIndex("sales_quotes_number_unique").on(t.number), index("sales_quotes_lead_idx").on(t.leadId)]);
+  // ---- Sales360 quotation = customised rate link (migration 0094); null on the team portal's text quotes ----
+  linkId: text("link_id"),
+  plan: text("plan"),
+  origin: text("origin"),
+  adjBps: integer("adj_bps"),
+  coverBps: integer("cover_bps"),
+  approvedBy: text("approved_by"),
+  approvedAt: ts("approved_at"),
+  decisionNote: text("decision_note"),
+}, (t) => [index("sales_quotes_status_idx").on(t.status, t.validUntil), uniqueIndex("sales_quotes_number_unique").on(t.number), index("sales_quotes_lead_idx").on(t.leadId)]);
 
 export const rateExceptions = pgTable("rate_exceptions", {
   id: text("id").primaryKey(),
