@@ -86,7 +86,7 @@ export const fromIstInput = (s: string) => { const d = new Date(`${s}:00+05:30`)
 export function leadPriority(l: { volume?: string | null; source?: string | null; answers?: unknown }): 0 | 1 | 2 | 3 {
   const text = `${l.volume ?? ""} ${((l.answers as Array<{ a?: string }> | null) ?? []).map((x) => x.a ?? "").join(" ")}`.toLowerCase().replace(/[–—]/g, "-");
   const perDay = /parcels?|per day|daily/.test(l.volume ?? "") && !/order/.test(l.volume ?? "");
-  if (/1000\+|200\s*-\s*1000|50 se zyada carton|10\s*-\s*50 carton|200\+/.test(text) || (perDay && /50\s*-\s*200/.test(text))) return 3;
+  if (/1000\+|2000\+|200\s*-\s*1000|200\s*-\s*500|500\s*-\s*1000|1000\s*-\s*2000|50 se zyada carton|10\s*-\s*50 carton|200\+/.test(text) || (perDay && /50\s*-\s*200/.test(text))) return 3;
   if (/50\s*-\s*200|1\s*-\s*10 carton/.test(text) || (perDay && /10\s*-\s*50/.test(text))) return 2;
   if (/just starting|0\s*-\s*1\b/.test(text)) return 0;
   return 1;
