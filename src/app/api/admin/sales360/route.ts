@@ -4,6 +4,8 @@ import { apiError, parseJson } from "@/server/http";
 import { apiActor } from "@/server/sales360/actor";
 import * as s360 from "@/server/sales360/core";
 import * as meta from "@/server/sales360/meta";
+import * as inbox from "@/server/sales360/inbox";
+import * as auto from "@/server/sales360/automation";
 import { fromIstInput } from "@/lib/crm";
 import { isQuality, presetTime } from "@/lib/sales360";
 
@@ -24,6 +26,10 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false) }),
   z.object({ op: z.literal("meta_mapping"), mapping: z.record(z.string().max(80), z.string().max(30)) }),
   z.object({ op: z.literal("meta_sync") }),
+  z.object({ op: z.literal("wa_template"), id, template: z.string().min(1).max(512), mediaUrl: str(1000) }),
+  z.object({ op: z.literal("wa_text"), id, text: str(4096), mediaType: z.enum(["", "image", "video"]).optional().default(""), mediaUrl: str(1000) }),
+  z.object({ op: z.literal("automation"), enabled: z.boolean(), rules: z.array(z.record(z.string(), z.unknown())).max(10),
+    intro: z.object({ enabled: z.boolean(), template: z.string().max(512), b2bTemplate: z.string().max(512) }).optional() }),
   z.object({ op: z.literal("meta_retry") }),
   z.object({ op: z.literal("rep_manager"), userId: id, on: z.boolean() }),
   z.object({ op: z.literal("rep_auto"), userId: id, on: z.boolean() }),
@@ -103,6 +109,15 @@ export async function POST(req: Request) {
       case "meta_mapping": {
         const n = await meta.saveMapping(a, b.mapping);
         return NextResponse.json({ ok: true, message: `Field mapping saved (${n} change(s) from the built-in guess). New leads use it at once.` });
+      }
+      case "wa_template":
+      case "wa_text": {
+        const r = await inbox.sendFromInbox(a, b.id, b.op === "wa_template" ? { template: b.template, mediaUrl: b.mediaUrl } : { text: b.text, mediaType: b.mediaType, mediaUrl: b.mediaUrl });
+        return r.ok ? NextResponse.json({ ok: true, message: r.message }) : apiError(422, "validation_error", r.message);
+      }
+      case "automation": {
+        const v = await auto.saveAutomation(a, { enabled: b.enabled, rules: b.rules }, b.intro);
+        return NextResponse.json({ ok: true, message: v.enabled ? `Automation saved and ON (${v.rules.filter((r) => r.active).length} rule(s) active)` : "Automation saved — it is OFF, nothing is sent" });
       }
       case "meta_sync": {
         await meta.syncNow(a);

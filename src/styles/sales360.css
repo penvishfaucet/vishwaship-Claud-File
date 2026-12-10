@@ -80,3 +80,23 @@
 .s3-kbd kbd{border:1px solid var(--s3-line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;background:#fff}
 .s3-muted{color:#5b6b85;font-size:12px}
 .s3-note{background:#fff8ec;border:1px solid #fde1bd;border-radius:10px;padding:8px 12px;font-size:12px;color:#7a4a12}
+/* phase 3: WhatsApp inbox */
+.s3-inbox{display:grid;gap:12px}
+@media(min-width:1000px){.s3-inbox{grid-template-columns:320px 1fr 280px;align-items:start}}
+.s3-convs{list-style:none;margin:0;padding:0;max-height:70vh;overflow:auto}
+.s3-convs a{display:flex;gap:10px;padding:10px;border-bottom:1px solid var(--s3-line);text-decoration:none;color:inherit}
+.s3-convs a:hover,.s3-convs a.on{background:#f4f7fb}
+.s3-convs .t{flex:1;min-width:0}
+.s3-convs .t b{display:flex;justify-content:space-between;gap:6px;font-size:13px}
+.s3-convs .t span{display:block;font-size:12px;color:#5b6b85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s3-unread{background:#16a34a;color:#fff;border-radius:999px;font-size:11px;padding:0 7px;font-weight:700}
+.s3-rule{display:grid;gap:8px;border:1px solid var(--s3-line);border-radius:10px;padding:10px;margin-bottom:8px}
+@media(min-width:800px){.s3-rule{grid-template-columns:28px 1.2fr 1fr 1.4fr 120px 80px;align-items:center}}
+/* phase 4: calendar + quotations */
+.s3-week{display:grid;gap:8px;margin-bottom:12px}
+@media(min-width:1000px){.s3-week{grid-template-columns:repeat(7,minmax(0,1fr))}}
+.s3-day{background:#fff;border:1px solid var(--s3-line);border-radius:10px;padding:8px;min-height:90px}
+.s3-day.today{border-color:var(--s3-orange);box-shadow:0 0 0 1px var(--s3-orange)}
+.s3-day h3{font-size:13px;margin:0 0 6px}
+.s3-ev{border-left:3px solid #3b82f6;background:var(--s3-soft);border-radius:6px;padding:6px;margin-bottom:6px;font-size:12px;display:grid;gap:3px}
+.s3-ev.late{border-left-color:#dc2626}.s3-ev.done{opacity:.6}

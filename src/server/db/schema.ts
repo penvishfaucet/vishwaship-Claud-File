@@ -2221,6 +2221,8 @@ export const crmLeads = pgTable("crm_leads", {
   assignedAt: ts("assigned_at"),
   /** Set once when the first response time was missed (phase 2 escalation). */
   slaEscalatedAt: ts("sla_escalated_at"),
+  /** WhatsApp STOP from this lead (migration 0093): no template / automated message is sent again. */
+  waOptOutAt: ts("wa_opt_out_at"),
   // ---- Meta Lead Ads attribution (migration 0092): exactly as Meta sent it, never guessed ----
   metaCampaignId: text("meta_campaign_id"),
   metaAdsetId: text("meta_adset_id"),
@@ -2253,6 +2255,19 @@ export const crmActivities = pgTable("crm_activities", {
   byUserId: text("by_user_id"),
   createdAt: created(),
 }, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
+
+/** Sales360 phase 3: one automated WhatsApp per lead per rule (migration 0093). status: sent | failed | skipped. */
+export const crmAutomationRuns = pgTable("crm_automation_runs", {
+  id: id(),
+  leadId: text("lead_id").notNull(),
+  ruleId: text("rule_id").notNull(),
+  template: text("template"),
+  status: text("status").notNull().default("sent"),
+  attempts: integer("attempts").notNull().default(1),
+  message: text("message"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("crm_automation_runs_lead_rule").on(t.leadId, t.ruleId), index("crm_automation_runs_at").on(t.createdAt)]);
 
 /** Sales360 phase 2: every Meta lead ID that reached us (webhook / 5-minute poll) and what happened to it (migration 0092). */
 export const metaLeadEvents = pgTable("meta_lead_events", {

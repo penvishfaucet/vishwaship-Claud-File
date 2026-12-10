@@ -352,3 +352,63 @@ export function MappingForm({ rows, fields }: { rows: Array<{ key: string; count
     </>
   );
 }
+
+type AutoRuleUi = { id: string; kind: "followup" | "stage"; name: string; template: string; delayHours: number; stage?: string; active: boolean };
+/** Sales360 → Automation: first message, follow-up sequence and stage messages (design p.15). */
+export function AutomationForm({ initial, intro, templates, stages, connected }: {
+  initial: { enabled: boolean; rules: AutoRuleUi[] }; intro: { enabled: boolean; template: string; b2bTemplate: string }; templates: string[]; stages: Opt[]; connected: boolean;
+}) {
+  const [on, setOn] = useState(initial.enabled);
+  const [rules, setRules] = useState<AutoRuleUi[]>(initial.rules);
+  const [first, setFirst] = useState(intro);
+  const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
+  const router = useRouter();
+  const set = (i: number, p: Partial<AutoRuleUi>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const move = (i: number, d: number) => { const n = [...rules]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setRules(n); };
+  const add = (kind: "followup" | "stage") => setRules([...rules, { id: `${kind === "stage" ? "st" : "fu"}${Date.now().toString(36)}`.slice(0, 30), kind, name: kind === "stage" ? "Stage message" : "Follow-up", template: "", delayHours: kind === "stage" ? 0 : 24, stage: kind === "stage" ? "qualified" : undefined, active: false }]);
+  const tplSelect = (v: string, onChange: (v: string) => void, label: string) => templates.length
+    ? <select className="select" aria-label={label} value={v} onChange={(e) => onChange(e.target.value)}><option value="">— approved template —</option>{templates.map((t) => <option key={t} value={t}>{t}</option>)}{v && !templates.includes(v) && <option value={v}>{v} (not approved)</option>}</select>
+    : <input className="input" aria-label={label} value={v} placeholder="template name" onChange={(e) => onChange(e.target.value)} />;
+  let fuStep = 0;
+  return (
+    <>
+      <label className="check" style={{ fontWeight: 700, marginBottom: 10 }}><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} disabled={!connected && !on} /> Automation ON (sends 10 AM–8 PM only)</label>
+      <h3 style={{ margin: "6px 0" }}>1 · First message (new ad lead)</h3>
+      <div className="s3-rule" style={{ gridTemplateColumns: "28px 1fr 1fr" }}>
+        <input type="checkbox" aria-label="First message active" checked={first.enabled} onChange={(e) => setFirst({ ...first, enabled: e.target.checked })} />
+        <div><div className="s3-muted">Template</div>{tplSelect(first.template, (v) => setFirst({ ...first, template: v }), "First message template")}</div>
+        <div><div className="s3-muted">B2B / cargo template (optional)</div>{tplSelect(first.b2bTemplate, (v) => setFirst({ ...first, b2bTemplate: v }), "B2B first message template")}</div>
+      </div>
+      <p className="s3-muted" style={{ margin: "0 0 12px" }}>Sent within a minute of a new lead, only if nobody has messaged them yet. Same switch as the old CRM&apos;s automatic intro.</p>
+      <h3 style={{ margin: "6px 0" }}>2 · Follow-ups and stage messages</h3>
+      {rules.map((r, i) => {
+        const label = r.kind === "followup" ? `Follow-up ${++fuStep}` : "Stage message";
+        return (
+          <div className="s3-rule" key={r.id}>
+            <input type="checkbox" aria-label={`${r.name} active`} checked={r.active} onChange={(e) => set(i, { active: e.target.checked })} />
+            <div><div className="s3-muted">{label}</div><input className="input" aria-label="Rule name" value={r.name} maxLength={60} onChange={(e) => set(i, { name: e.target.value })} /></div>
+            <div><div className="s3-muted">{r.kind === "stage" ? "When stage becomes" : "Wait after previous message"}</div>
+              {r.kind === "stage"
+                ? <select className="select" aria-label="Stage" value={r.stage} onChange={(e) => set(i, { stage: e.target.value })}>{stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                : <span className="row" style={{ gap: 4 }}><input className="input" type="number" min={1} max={720} aria-label="Hours to wait" value={r.delayHours} onChange={(e) => set(i, { delayHours: Number(e.target.value) })} style={{ width: 80 }} /> hours</span>}
+            </div>
+            <div><div className="s3-muted">Template</div>{tplSelect(r.template, (v) => set(i, { template: v }), `${r.name} template`)}</div>
+            {r.kind === "stage"
+              ? <div><div className="s3-muted">Delay (hours)</div><input className="input" type="number" min={0} max={720} aria-label="Delay hours" value={r.delayHours} onChange={(e) => set(i, { delayHours: Number(e.target.value) })} /></div>
+              : <div className="s3-muted">stops on reply</div>}
+            <div className="row" style={{ gap: 2 }}>
+              <button className="s3-btn" type="button" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}>↑</button>
+              <button className="s3-btn" type="button" aria-label="Remove rule" onClick={() => setRules(rules.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          </div>
+        );
+      })}
+      <div className="row wrap" style={{ gap: 6, margin: "6px 0 12px" }}>
+        <button className="s3-btn" type="button" disabled={rules.length >= 10} onClick={() => add("followup")}>+ Follow-up</button>
+        <button className="s3-btn" type="button" disabled={rules.length >= 10} onClick={() => add("stage")}>+ Stage message</button>
+      </div>
+      <button className="s3-btn pri" onClick={async () => { const r = await s3post({ op: "automation", enabled: on, rules, intro: first }); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); }}>Save workflow</button>
+      <Msg m={m} />
+    </>
+  );
+}

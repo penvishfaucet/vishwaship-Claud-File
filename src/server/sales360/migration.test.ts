@@ -40,4 +40,15 @@ describe("0091 Sales360 migration", () => {
     expect((await client.query(`SELECT campaign FROM crm_leads WHERE id = 'm1'`)).rows).toEqual([{ campaign: "D2C" }]);
     expect((await client.query(`SELECT to_regclass('meta_lead_events') AS t`)).rows[0]).toEqual({ t: null });
   });
+  it("0093 rollback removes the automation log and STOP marks only", async () => {
+    const client = new PGlite();
+    await migrate(drizzle(client, { schema }), { migrationsFolder: "./migrations" });
+    await client.exec(`INSERT INTO crm_leads (id, name, wa_opt_out_at) VALUES ('s1', 'S', now())`);
+    await client.exec(readFileSync("migrations/rollback/0093_sales360_automation.down.sql", "utf8"));
+    const cols = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'crm_leads'`)).rows.map((c) => c.column_name);
+    expect(cols).not.toContain("wa_opt_out_at");
+    expect(cols).toContain("meta_campaign_id");
+    expect((await client.query(`SELECT 1 FROM crm_leads WHERE id = 's1'`)).rows).toHaveLength(1);
+    expect((await client.query(`SELECT to_regclass('crm_automation_runs') AS t`)).rows[0]).toEqual({ t: null });
+  });
 });

@@ -269,6 +269,8 @@ export async function scheduleSweeps() {
   if (minute % 10 === 5) { try { await (await import("@/server/crm/leads")).sweepWaitingLeads(); } catch (e) { console.error("[crm waiting]", (e as Error).message); } }
   // Sales360: first response time missed → escalate once (timeline, manager email, optional reassignment)
   if (minute % 5 === 2) { try { await (await import("@/server/sales360/core")).sweepSla(); } catch (e) { console.error("[sales360 sla]", (e as Error).message); } }
+  // Sales360: WhatsApp follow-up sequence and stage messages (OFF until switched on in Sales360 → Automation)
+  if (minute % 5 === 3) { try { await (await import("@/server/sales360/automation")).sweepAutomation(); } catch (e) { console.error("[sales360 automation]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
   if (minute % 360 === 41) { try { await (await import("@/server/franchise/marketing")).syncMetaAdSpend(); } catch (e) { console.error("[franchise ads]", (e as Error).message); } }

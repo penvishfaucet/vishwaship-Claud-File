@@ -17,8 +17,9 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: 
  * Lead page with WhatsApp for CRM connected: the chat with this lead (sent from the business number through the
  * Cloud API, replies from the webhook), send an approved template with its photo / video, or free text within 24 hours.
  */
-export function CrmWaChat({ id, mobile, name, chat, templates, windowOpen, windowEndsAt, templatesError, firstTemplate }: {
+export function CrmWaChat({ id, mobile, name, chat, templates, windowOpen, windowEndsAt, templatesError, firstTemplate, apiPath = "/api/admin/crm" }: {
   id: string; mobile: string; name: string; chat: ChatMsg[]; templates: TemplateOpt[]; windowOpen: boolean; windowEndsAt: string | null; templatesError?: string; firstTemplate?: string;
+  /** Sales360 inbox sends through its own API (its own who-may-see rules). */ apiPath?: string;
 }) {
   const router = useRouter();
   const [tpl, setTpl] = useState(firstTemplate && templates.some((t) => t.name === firstTemplate) ? firstTemplate : templates[0]?.name ?? "");
@@ -33,7 +34,7 @@ export function CrmWaChat({ id, mobile, name, chat, templates, windowOpen, windo
   const shownMedia = media.trim() || t?.mediaUrl || "";
   async function post(body: Record<string, unknown>) {
     setBusy(true); setMsg(null);
-    const r = await fetch("/api/admin/crm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, ...body }) }).catch(() => null);
+    const r = await fetch(apiPath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, ...body }) }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
     setMsg(r?.ok ? { ok: true, text: j.message ?? "Sent" } : { ok: false, text: j.error?.message ?? "Could not send — check your internet" });

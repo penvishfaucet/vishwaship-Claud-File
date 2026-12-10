@@ -116,11 +116,12 @@ async function recordOut(leadId: string, by: string, body: string, meta: Record<
 export type SendResult = { ok: true; message: string } | { ok: false; message: string };
 
 /** Send an approved template (first message / outside the 24-hour window). Photo / video header uses the saved link. */
-export async function sendTemplate(leadId: string, templateName: string, by: string, mediaOverride?: string): Promise<SendResult> {
+export async function sendTemplate(leadId: string, templateName: string, by: string, mediaOverride?: string, extraMeta: Record<string, unknown> = {}): Promise<SendResult> {
   const cfg = await crmWaConfig();
   if (!cfg) return { ok: false, message: "WhatsApp for CRM is not connected (Admin → API Keys & Services)" };
   const lead = await getLead(leadId);
   if (!lead?.mobile) return { ok: false, message: "This lead has no mobile number" };
+  if (lead.waOptOutAt) return { ok: false, message: "This lead replied STOP on WhatsApp — no template messages to them (they can still write to you)" };
   const list = await approvedTemplates(cfg);
   if (!list.ok) return list;
   const t = list.templates.find((x) => x.name === templateName);
@@ -135,7 +136,7 @@ export async function sendTemplate(leadId: string, templateName: string, by: str
   const id = r.j.messages?.[0]?.id;
   if (!r.ok || !id) return { ok: false, message: metaError(r.j, r.status) };
   const text = `${t.header === "IMAGE" ? "🖼️ " : t.header === "VIDEO" ? "🎬 " : ""}${renderBody(t.body, t.vars, values)}`;
-  await recordOut(leadId, by, text, { waMsgId: id, status: "sent", template: t.name, mediaType: t.header === "NONE" || t.header === "TEXT" ? null : t.header.toLowerCase(), mediaUrl: mediaUrl ?? null });
+  await recordOut(leadId, by, text, { ...extraMeta, waMsgId: id, status: "sent", template: t.name, mediaType: t.header === "NONE" || t.header === "TEXT" ? null : t.header.toLowerCase(), mediaUrl: mediaUrl ?? null });
   return { ok: true, message: `Sent “${t.name}” on WhatsApp` };
 }
 
@@ -312,6 +313,17 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
       await db.update(schema.crmLeads).set({ lastWaInAt: new Date(), waUnread: sql`${schema.crmLeads.waUnread} + 1`, lastActivityAt: new Date(), lastNote: `💬 ${text}`.slice(0, 300), updatedAt: new Date() })
         .where(eq(schema.crmLeads.id, leadId));
       messages++;
+      // Sales360: STOP ends every template / automated message to this lead; START undoes it
+      const { isStopReply } = await import("@/lib/cart-template");
+      if (isStopReply(text)) {
+        await db.update(schema.crmLeads).set({ waOptOutAt: new Date() }).where(eq(schema.crmLeads.id, leadId));
+        await addActivity(leadId, "status", "Replied STOP on WhatsApp — no more template or automatic messages", null, { optOut: true });
+        continue;
+      }
+      if (/^\s*start\s*$/i.test(text)) {
+        const done = await db.update(schema.crmLeads).set({ waOptOutAt: null }).where(and(eq(schema.crmLeads.id, leadId), sql`${schema.crmLeads.waOptOutAt} is not null`)).returning({ id: schema.crmLeads.id });
+        if (done.length) await addActivity(leadId, "status", "Replied START on WhatsApp — messages allowed again", null, { optOut: false });
+      }
       try {
         auto ??= { s: await autoReplySettings(), cfg: (await crmWaConfig()) as Cfg | null };
         if (auto.s.enabled) await maybeAutoReply(auto.cfg, auto.s, leadId, m, profile);

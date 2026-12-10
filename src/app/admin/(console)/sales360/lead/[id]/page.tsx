@@ -99,7 +99,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
           {l.mobile && (
             <details className="s3-card"><summary><b>WhatsApp with a ready message</b></summary>
               <div style={{ marginTop: 10 }}><CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={/b2b|cargo/i.test(`${l.campaign ?? ""} ${l.segment ?? ""}`)} messages={msgs} firstKey={firstKey} /></div>
-              <p className="s3-muted">Opens the chat in your own WhatsApp. Delivery is shown only when WhatsApp reports it (inbox in phase 3).</p>
+              <p className="s3-muted">Opens the chat in your own WhatsApp. To send from the business number and see replies, use the <Link className="link" href={`/admin/sales360/inbox/?tab=all&lead=${l.id}`}>WhatsApp inbox</Link>.</p>
             </details>
           )}
           <section className="s3-card" aria-label="Activity timeline">
