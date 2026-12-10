@@ -34,7 +34,7 @@ export default async function Team() {
             ))}</tbody>
           </table>
         </div>
-        <p className="s3-muted" style={{ marginTop: 8 }}>Add staff logins in <Link className="link" href="/admin/staff/">Staff</Link>. Commission terms and payouts stay in <Link className="link" href="/admin/crm/sales/">Commission settings</Link> until phase 5.</p>
+        <p className="s3-muted" style={{ marginTop: 8 }}>Add staff logins in <Link className="link" href="/admin/staff/">Staff</Link>. Commission terms and payouts stay in <Link className="link" href="/admin/crm/sales/">Commission settings</Link>.</p>
       </section>
     </>
   );

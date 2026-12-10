@@ -17,7 +17,7 @@ export default async function Overview() {
   const max = Math.max(1, ...BOARD_STAGES.map((s) => k.byStage[s] ?? 0), k.byStage.lost ?? 0);
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
   const tile = (n: number, label: string, href: string, warn = false) => <Link className={`s3-kpi ${warn && n ? "warn" : ""}`} href={href}><b>{n.toLocaleString("en-IN")}</b><span>{label}</span></Link>;
-  if (a.s360 === "finance") return <div className="s3-card"><p>Finance sees commission and recharge reports in Sales360. Until those screens ship (phase 5), use <Link className="link" href="/admin/crm/earnings/">Commission wallet</Link> and Wallet Recharges.</p></div>;
+  if (a.s360 === "finance") return <div className="s3-card"><p>Finance sees totals in <Link className="link" href="/admin/sales360/reports/">Reports</Link> and <Link className="link" href="/admin/sales360/targets/">Targets</Link>; commission payouts are in the <Link className="link" href="/admin/crm/earnings/">Commission wallet</Link>.</p></div>;
   return (
     <>
       <div className="s3-kpis">
@@ -67,7 +67,7 @@ export default async function Overview() {
               ))}</tbody>
             </table>
           </div>
-          <p className="s3-muted" style={{ marginTop: 8 }}>Converted = first verified wallet recharge. Recharge value and commission per person come with phase 5.</p>
+          <p className="s3-muted" style={{ marginTop: 8 }}>Converted = first verified wallet recharge. Recharge and commission per person: <Link className="link" href="/admin/sales360/targets/">Targets</Link>.</p>
         </section>
       )}
     </>
