@@ -16,7 +16,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
   const sp = await searchParams;
   // sales staff (CRM only) land on their leads
   const me = await requireStaff();
-  if (!can(me.role, "shipments.read") && can(me.role, "crm.read")) redirect("/admin/crm/");
+  if (!can(me.role, "shipments.read") && can(me.role, "crm.read")) redirect("/admin/sales360/");
   const s = await requireStaff("shipments.read");
   const days = [1, 7, 30, 90].includes(Number(sp.days)) ? Number(sp.days) : 30;
   const since = new Date(Date.now() - days * 86400_000);

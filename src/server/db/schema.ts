@@ -2200,8 +2200,30 @@ export const crmLeads = pgTable("crm_leads", {
   createdBy: text("created_by"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
+  // ---- Sales360 (migration 0091): see lib/sales360.ts ----
+  /** Display number, #VS-1048. */
+  leadNo: integer("lead_no").notNull().default(sql`nextval('crm_leads_lead_no_seq')`),
+  /** One of the 14 Sales360 stages; the old `status` is derived from it on every Sales360 write. */
+  stage: text("stage").notNull().default("new"),
+  /** unrated | hot | warm | potential | cold | junk — separate from stage and call outcome. */
+  quality: text("quality").notNull().default("unrated"),
+  /** 0–100 with the reasons that made it ([{ label, points }]). */
+  score: integer("score").notNull().default(0),
+  scoreReasons: jsonb("score_reasons").notNull().default([]),
+  emailNorm: text("email_norm"),
+  /** Monthly orders live in monthly_shipments (0087); daily orders as the lead said. */
+  dailyOrders: integer("daily_orders"),
+  salesChannel: text("sales_channel"),
+  stageChangedAt: ts("stage_changed_at"),
+  firstContactAt: ts("first_contact_at"),
+  /** First response due by (assignment time + SLA minutes) until the first call / message. */
+  slaDueAt: ts("sla_due_at"),
+  assignedAt: ts("assigned_at"),
 }, (t) => [
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
+  index("crm_leads_stage").on(t.stage, t.updatedAt),
+  index("crm_leads_email_norm").on(t.emailNorm),
+  uniqueIndex("crm_leads_lead_no").on(t.leadNo),
   index("crm_leads_status").on(t.status, t.updatedAt),
   index("crm_leads_assigned").on(t.assignedTo, t.status),
   index("crm_leads_follow_up").on(t.nextFollowUpAt),
@@ -2218,6 +2240,18 @@ export const crmActivities = pgTable("crm_activities", {
   byUserId: text("by_user_id"),
   createdAt: created(),
 }, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
+
+/** Sales360: every change of a lead's owner (manual, round robin, smart), who did it and why (migration 0091). */
+export const crmLeadAssignments = pgTable("crm_lead_assignments", {
+  id: id(),
+  leadId: text("lead_id").notNull().references(() => crmLeads.id),
+  fromUserId: text("from_user_id"),
+  toUserId: text("to_user_id"),
+  byUserId: text("by_user_id"),
+  mode: text("mode").notNull().default("manual"), // manual | round_robin | smart | auto
+  reason: text("reason"),
+  createdAt: created(),
+}, (t) => [index("crm_lead_assignments_lead").on(t.leadId, t.createdAt), index("crm_lead_assignments_to").on(t.toUserId, t.createdAt)]);
 
 /** A franchise's own business expenses (rent, staff, ads…) for its net P&L (migration 0053). source: manual | meta. */
 export const franchiseExpenses = pgTable("franchise_expenses", {
@@ -2443,6 +2477,8 @@ export const salesReps = pgTable("sales_reps", {
   months: integer("months"),
   /** Gets new leads automatically (round robin). */
   autoAssign: boolean("auto_assign").notNull().default(true),
+  /** Sales360 Sales Manager: sees and assigns every lead (migration 0091). */
+  isManager: boolean("is_manager").notNull().default(false),
   upiId: text("upi_id"),
   accountName: text("account_name"),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),

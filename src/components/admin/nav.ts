@@ -5,8 +5,9 @@ import type { Permission } from "@/server/auth/rbac";
 
 export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; label: string; icon: typeof Home; perm: Permission }> }> = [
   { group: "SALES", items: [
-    { href: "/admin/crm/today/", label: "Aaj ka kaam", icon: Contact, perm: "crm.read" },
-    { href: "/admin/crm/", label: "CRM Leads", icon: Contact, perm: "crm.read" },
+    { href: "/admin/sales360/", label: "Sales360", icon: TrendingUp, perm: "crm.read" },
+    { href: "/admin/sales360/tasks/", label: "My tasks", icon: Contact, perm: "crm.read" },
+    { href: "/admin/sales360/leads/", label: "Leads", icon: Users, perm: "crm.read" },
     { href: "/admin/crm/earnings/", label: "My Earnings", icon: BadgeIndianRupee, perm: "crm.read" },
     { href: "/admin/crm/team/", label: "Team Live", icon: Activity, perm: "crm.manage" },
     { href: "/admin/crm/sales/", label: "Sales Team", icon: Users, perm: "crm.manage" },

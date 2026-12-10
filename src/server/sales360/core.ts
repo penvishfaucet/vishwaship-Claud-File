@@ -1,0 +1,488 @@
+import "server-only";
+import { type SQL, and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { audit } from "@/server/audit";
+import { can, type StaffRole } from "@/server/auth/rbac";
+import { getDb, schema } from "@/server/db/client";
+import { newId } from "@/server/util/ids";
+import { MAX_CALL_ATTEMPTS, nextAttemptAt, normMobile } from "@/lib/crm";
+import {
+  type AssignMode, type Quality, type S360Outcome, type Stage, OPEN_STAGES, SYSTEM_STAGES, WON_STAGES, forwardStage, isStage, leadScore,
+  legacyStatus, normEmail, parseMonthlyOrders, SEGMENTS, COD_NEEDS, qualityToTemp, s360Outcome, stageFromLegacy, stageLabel, qualityLabel, lostReasonLabel,
+} from "@/lib/sales360";
+
+/**
+ * Sales360 server rules (phase 1). Works on the existing CRM leads (crm_leads); every write also sets the old
+ * `status` so the old CRM pages, sweeps, badges and the team portal stay correct. Roles are enforced here, not in
+ * the pages: an executive only ever reads or changes leads assigned to them.
+ */
+export class S360Error extends Error { constructor(msg: string, public code: "forbidden" | "not_found" | "validation_error" | "conflict" = "validation_error") { super(msg); } }
+
+export type S360Role = "owner" | "manager" | "executive" | "finance";
+export type Actor = { userId: string; role: StaffRole; s360: S360Role };
+export type Lead = typeof schema.crmLeads.$inferSelect;
+
+/** Owner · Sales Manager (crm.manage, or a sales rep marked manager) · Executive (crm.read) · Finance. Null = no access. */
+export async function s360Role(s: { userId: string; role: StaffRole }): Promise<S360Role | null> {
+  if (s.role === "owner") return "owner";
+  if (can(s.role, "crm.manage")) return "manager";
+  if (can(s.role, "crm.read")) {
+    const db = await getDb();
+    const [rep] = await db.select({ m: schema.salesReps.isManager }).from(schema.salesReps).where(eq(schema.salesReps.userId, s.userId));
+    return rep?.m ? "manager" : "executive";
+  }
+  if (s.role === "finance") return "finance";
+  return null;
+}
+export const isMgr = (a: Pick<Actor, "s360">) => a.s360 === "owner" || a.s360 === "manager";
+export const canSeeLead = (a: Actor, l: Pick<Lead, "assignedTo">) => isMgr(a) || (a.s360 === "executive" && l.assignedTo === a.userId);
+const needMgr = (a: Actor) => { if (!isMgr(a)) throw new S360Error("Only the owner or a sales manager can do this", "forbidden"); };
+const needWorker = (a: Actor) => { if (a.s360 === "finance") throw new S360Error("Finance can view reports only", "forbidden"); };
+
+export async function leadFor(a: Actor, id: string): Promise<Lead> {
+  const db = await getDb();
+  const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.id, id));
+  if (!l || !canSeeLead(a, l)) throw new S360Error("Lead not found", "not_found"); // other people's leads look like they do not exist
+  return l;
+}
+
+// ---------------- settings ----------------
+export type S360Settings = { assignMode: AssignMode; slaMinutes: number };
+export const S360_SETTINGS_KEY = "sales360_settings";
+const DEFAULT_SETTINGS: S360Settings = { assignMode: "manual", slaMinutes: 30 };
+export async function s360Settings(): Promise<S360Settings & { saved: boolean }> {
+  const { getSetting } = await import("@/server/quotes/service");
+  const r = await getSetting<Partial<S360Settings> | null>(S360_SETTINGS_KEY, null);
+  return { ...DEFAULT_SETTINGS, ...(r.value ?? {}), saved: !!r.value };
+}
+export async function saveS360Settings(a: Actor, v: S360Settings) {
+  needMgr(a);
+  if (!["manual", "round_robin", "smart"].includes(v.assignMode)) throw new S360Error("Unknown assignment mode");
+  if (!Number.isInteger(v.slaMinutes) || v.slaMinutes < 5 || v.slaMinutes > 24 * 60) throw new S360Error("First response time: 5 to 1440 minutes");
+  const db = await getDb();
+  await db.insert(schema.pricingSettings).values({ key: S360_SETTINGS_KEY, value: v }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: v, updatedAt: new Date() } });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.settings", targetType: "setting", targetId: S360_SETTINGS_KEY, details: v });
+}
+
+// ---------------- team ----------------
+/** Staff who can own leads: active, CRM access. */
+export async function salesPeople() {
+  const db = await getDb();
+  const users = await db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole, email: schema.users.email }).from(schema.users)
+    .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
+  const list = users.filter((u) => can(u.role as StaffRole, "crm.read"));
+  const reps = list.length ? await db.select().from(schema.salesReps).where(inArray(schema.salesReps.userId, list.map((u) => u.id))) : [];
+  const open = list.length ? await db.select({ id: schema.crmLeads.assignedTo, n: sql<number>`count(*)::int` }).from(schema.crmLeads)
+    .where(and(inArray(schema.crmLeads.assignedTo, list.map((u) => u.id)), inArray(schema.crmLeads.stage, OPEN_STAGES))).groupBy(schema.crmLeads.assignedTo) : [];
+  return list.map((u) => {
+    const rep = reps.find((r) => r.userId === u.id);
+    return { ...u, autoAssign: u.role === "sales" && rep?.autoAssign !== false, isManager: u.role === "owner" || can(u.role as StaffRole, "crm.manage") || !!rep?.isManager, openLeads: Number(open.find((o) => o.id === u.id)?.n ?? 0) };
+  });
+}
+export async function namesOf(ids: Array<string | null | undefined>) {
+  const want = [...new Set(ids.filter(Boolean) as string[])];
+  if (!want.length) return new Map<string, string>();
+  const db = await getDb();
+  const r = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, want));
+  return new Map(r.map((u) => [u.id, u.name]));
+}
+
+/** Who gets the next lead: round robin = longest since last lead; smart = fewest open leads (then round robin). */
+export async function pickOwner(mode: AssignMode): Promise<string | null> {
+  if (mode === "manual") return null;
+  const { autoAssignPool } = await import("@/server/crm/sales");
+  const pool = await autoAssignPool();
+  if (!pool.length) return null;
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const last = await db.select({ u: schema.crmLeadAssignments.toUserId, at: sql<Date | null>`max(${schema.crmLeadAssignments.createdAt})` }).from(schema.crmLeadAssignments)
+    .where(inArray(schema.crmLeadAssignments.toUserId, pool)).groupBy(schema.crmLeadAssignments.toUserId);
+  const legacyLast = await db.select({ u: L.assignedTo, at: sql<Date | null>`max(${L.createdAt})` }).from(L).where(inArray(L.assignedTo, pool)).groupBy(L.assignedTo);
+  const at = (id: string) => Math.max(...[...last, ...legacyLast].filter((x) => x.u === id).map((x) => (x.at ? new Date(x.at).getTime() : 0)), 0);
+  if (mode === "smart") {
+    const open = await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, pool), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo);
+    const n = (id: string) => Number(open.find((o) => o.u === id)?.n ?? 0);
+    return [...pool].sort((a, b) => n(a) - n(b) || at(a) - at(b) || a.localeCompare(b))[0];
+  }
+  return [...pool].sort((a, b) => at(a) - at(b) || a.localeCompare(b))[0];
+}
+
+// ---------------- derived fields ----------------
+/** Score, old status / temperature, normalised email and monthly orders — recomputed after every Sales360 change. */
+export async function recompute(id: string, now = new Date()) {
+  const db = await getDb();
+  const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.id, id));
+  if (!l) return;
+  const monthlyShipments = l.monthlyShipments ?? parseMonthlyOrders(l.volume);
+  const { score, reasons } = leadScore({ ...l, monthlyOrders: monthlyShipments }, now);
+  await db.update(schema.crmLeads).set({
+    score, scoreReasons: reasons, monthlyShipments, emailNorm: normEmail(l.email), status: legacyStatus(l.stage, l.lostReason),
+    ...(qualityToTemp(l.quality) ? { temperature: qualityToTemp(l.quality) } : {}),
+  }).where(eq(schema.crmLeads.id, id));
+}
+
+async function activity(leadId: string, kind: string, body: string | null, by: string | null, meta: Record<string, unknown> = {}) {
+  const { addActivity } = await import("@/server/crm/leads");
+  await addActivity(leadId, kind, body, by, meta);
+}
+
+/** Called by createLead for every new lead (any source): stage, SLA, assignment history, score. */
+export async function afterLeadCreated(id: string, by: string | null, auto?: { to: string; mode: string } | null) {
+  const db = await getDb();
+  const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.id, id));
+  if (!l) return;
+  const st = await s360Settings();
+  const now = new Date();
+  await db.update(schema.crmLeads).set({
+    stage: l.assignedTo ? "assigned" : "new", stageChangedAt: now, assignedAt: l.assignedTo ? now : null,
+    slaDueAt: new Date(now.getTime() + st.slaMinutes * 60_000),
+  }).where(eq(schema.crmLeads.id, id));
+  if (l.assignedTo) await db.insert(schema.crmLeadAssignments).values({ id: newId("cla"), leadId: id, fromUserId: null, toUserId: l.assignedTo, byUserId: by, mode: auto?.mode ?? "manual", reason: auto ? "New lead, automatic" : "Added by staff" });
+  await recompute(id, now);
+}
+
+/** Owner for a lead that came in on its own: the Sales360 mode when set, else the old round-robin switch. */
+export async function autoOwnerForNewLead(): Promise<{ to: string; mode: string } | null> {
+  const st = await s360Settings();
+  if (st.saved && st.assignMode !== "manual") { const to = await pickOwner(st.assignMode); return to ? { to, mode: st.assignMode } : null; }
+  if (st.saved) return null;
+  const { nextSalesman } = await import("@/server/crm/sales");
+  const to = await nextSalesman();
+  return to ? { to, mode: "round_robin" } : null;
+}
+
+// ---------------- assignment ----------------
+export async function assignLead(a: Actor, leadId: string, to: string | null, opts: { mode?: AssignMode; reason?: string } = {}) {
+  needMgr(a);
+  const l = await leadFor(a, leadId);
+  const mode = opts.mode ?? "manual";
+  const target = mode === "manual" ? to : await pickOwner(mode);
+  if (mode !== "manual" && !target) throw new S360Error("Nobody is in the automatic pool — turn on 'Gets leads automatically' for a sales executive");
+  if (target && !(await salesPeople()).some((u) => u.id === target)) throw new S360Error("Pick a staff member with CRM access");
+  if (target === l.assignedTo) return { changed: false, to: target };
+  const db = await getDb();
+  const now = new Date();
+  const st = await s360Settings();
+  const stage: Stage = l.stage === "new" && target ? "assigned" : l.stage === "assigned" && !target ? "new" : (l.stage as Stage);
+  await db.update(schema.crmLeads).set({
+    assignedTo: target, assignedAt: target ? now : null, stage, stageChangedAt: stage !== l.stage ? now : l.stageChangedAt,
+    // a reassigned lead nobody has contacted gets a fresh first-response time
+    slaDueAt: target && !l.firstContactAt ? new Date(now.getTime() + st.slaMinutes * 60_000) : l.slaDueAt, updatedAt: now,
+  }).where(eq(schema.crmLeads.id, l.id));
+  await db.insert(schema.crmLeadAssignments).values({ id: newId("cla"), leadId: l.id, fromUserId: l.assignedTo, toUserId: target, byUserId: a.userId, mode, reason: opts.reason?.slice(0, 300) || null });
+  const names = await namesOf([target, l.assignedTo]);
+  await activity(l.id, "assign", target ? `Assigned to ${names.get(target) ?? "staff"}${l.assignedTo ? ` (was ${names.get(l.assignedTo) ?? "someone"})` : ""}${mode !== "manual" ? ` — ${mode.replace("_", " ")}` : ""}` : "Owner removed (unassigned)", a.userId, { to: target, from: l.assignedTo, mode });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.assign", targetType: "crm_lead", targetId: l.id, details: { from: l.assignedTo, to: target, mode, reason: opts.reason ?? null } });
+  await recompute(l.id);
+  return { changed: true, to: target };
+}
+
+export async function bulkAssign(a: Actor, ids: string[], to: string | null, mode: AssignMode, reason?: string) {
+  needMgr(a);
+  if (!ids.length || ids.length > 200) throw new S360Error("Select 1 to 200 leads");
+  let changed = 0;
+  for (const id of ids) { const r = await assignLead(a, id, to, { mode, reason }); if (r.changed) changed++; }
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.bulk_assign", targetType: "crm_lead", targetId: ids[0], details: { count: ids.length, changed, to, mode } });
+  return changed;
+}
+
+// ---------------- workspace actions ----------------
+export async function setStage(a: Actor, leadId: string, stage: string, lostReason?: string | null, note?: string | null) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  if (!isStage(stage)) throw new S360Error("Unknown stage");
+  if (SYSTEM_STAGES.includes(stage)) throw new S360Error("Registered / KYC / Active / Converted come from the customer's real signup, KYC and recharge — they cannot be set by hand");
+  if (WON_STAGES.includes(l.stage as Stage) && !isMgr(a)) throw new S360Error("This lead is already a customer; ask a manager to change it", "forbidden");
+  if (stage === "lost" && !lostReason) throw new S360Error("Pick why the lead was lost");
+  if (stage === l.stage && !note) return false;
+  const db = await getDb();
+  const now = new Date();
+  await db.update(schema.crmLeads).set({ stage, stageChangedAt: now, lostReason: stage === "lost" ? lostReason!.slice(0, 40) : null, updatedAt: now, ...(stage === "lost" ? { nextFollowUpAt: null } : {}) }).where(eq(schema.crmLeads.id, l.id));
+  await activity(l.id, "status", `${stageLabel(l.stage)} → ${stageLabel(stage)}${stage === "lost" ? ` (${lostReasonLabel(lostReason)})` : ""}${note ? ` — ${note}` : ""}`, a.userId, { from: l.stage, to: stage, lostReason: lostReason ?? null });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.stage", targetType: "crm_lead", targetId: l.id, details: { from: l.stage, to: stage, lostReason: lostReason ?? null } });
+  await recompute(l.id);
+  return true;
+}
+
+export async function setQuality(a: Actor, leadId: string, q: Quality) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  if (q === l.quality) return false;
+  const db = await getDb();
+  await db.update(schema.crmLeads).set({ quality: q, updatedAt: new Date() }).where(eq(schema.crmLeads.id, l.id));
+  await activity(l.id, "status", `Quality: ${qualityLabel(l.quality)} → ${qualityLabel(q)}`, a.userId, { quality: q });
+  await recompute(l.id);
+  return true;
+}
+
+export async function setFollowUp(a: Actor, leadId: string, at: Date | null, note?: string | null) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  if (at && at.getTime() < Date.now() - 5 * 60_000) throw new S360Error("Pick a time in the future");
+  const db = await getDb();
+  await db.update(schema.crmLeads).set({ nextFollowUpAt: at, updatedAt: new Date() }).where(eq(schema.crmLeads.id, l.id));
+  const { istShort } = await import("@/lib/crm");
+  await activity(l.id, "follow_up", at ? `Follow-up set for ${istShort(at)} IST${note ? ` — ${note}` : ""}` : "Follow-up cleared", a.userId, { at: at?.toISOString() ?? null });
+}
+
+/** Log a call: outcome, note, next follow-up. Moves the stage forward only; never-reached leads close after MAX attempts. */
+export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date()) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  const o = s360Outcome(outcome);
+  if (!o) throw new S360Error("Pick what happened on the call");
+  const attempts = (l.callAttempts ?? 0) + 1;
+  const connectedAt = o.connected ? (l.connectedAt ?? now) : l.connectedAt;
+  let stage = forwardStage(l.stage, o.stage as Stage);
+  let lostReason = l.lostReason;
+  let next: Date | null = followUp;
+  let quality = l.quality;
+  if (outcome === "not_interested") lostReason = "not_interested";
+  if (outcome === "wrong_number") { lostReason = "invalid"; quality = "junk"; }
+  if (stage !== "lost" && !next && !o.connected) next = nextAttemptAt(attempts, now);
+  if (stage !== "lost" && !connectedAt && attempts >= MAX_CALL_ATTEMPTS) { stage = "lost"; lostReason = "no_response"; next = null; }
+  if (stage === "lost") next = null;
+  const db = await getDb();
+  await db.update(schema.crmLeads).set({
+    callAttempts: attempts, lastCallAt: now, lastCallOutcome: outcome, connectedAt, firstContactAt: l.firstContactAt ?? now, slaDueAt: null,
+    stage, stageChangedAt: stage !== l.stage ? now : l.stageChangedAt, lostReason: stage === "lost" ? lostReason : null, quality, nextFollowUpAt: next, updatedAt: now,
+  }).where(eq(schema.crmLeads.id, l.id));
+  await activity(l.id, "call", `Call ${attempts}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null });
+  if (stage !== l.stage) await activity(l.id, "status", `${stageLabel(l.stage)} → ${stageLabel(stage)}${stage === "lost" ? ` (${lostReasonLabel(lostReason)})` : ""}`, a.userId, { from: l.stage, to: stage, auto: true });
+  await recompute(l.id, now);
+  return { stage, next };
+}
+
+export async function addNote(a: Actor, leadId: string, body: string) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  if (!body.trim()) throw new S360Error("Write the note first");
+  await activity(l.id, "note", body.trim().slice(0, 2000), a.userId);
+}
+
+/** Opening WhatsApp (staff's own app) counts as the first touch for the SLA. Sent / delivered is never assumed. */
+export async function markWhatsAppOpened(a: Actor, leadId: string) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  const db = await getDb();
+  const now = new Date();
+  await db.update(schema.crmLeads).set({ firstMessagedAt: l.firstMessagedAt ?? now, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, stage: forwardStage(l.stage, "attempted"), updatedAt: now }).where(eq(schema.crmLeads.id, l.id));
+  await activity(l.id, "whatsapp", "WhatsApp chat opened from Sales360 (sent from the staff member's WhatsApp — not confirmed by WhatsApp)", a.userId, {});
+  await recompute(l.id, now);
+}
+
+export type ProfileInput = { name: string; mobile: string; email: string; company: string; city: string; salesChannel: string; segment: string; codNeed: string; interest: string; volume: string; monthlyOrders: string; dailyOrders: string };
+export async function updateProfile(a: Actor, leadId: string, p: ProfileInput) {
+  needWorker(a);
+  const l = await leadFor(a, leadId);
+  const mobile = p.mobile.trim() ? normMobile(p.mobile) : null;
+  const emailNorm = normEmail(p.email);
+  if (p.email.trim() && !emailNorm) throw new S360Error("Enter a valid email");
+  const dup = await findDuplicate({ mobile, emailNorm }, l.id);
+  if (dup) throw new S360Error(`Another open lead already has this ${dup.by}: ${dup.ref} ${dup.name}`, "conflict");
+  const int = (v: string) => { const t = v.trim().replace(/,/g, ""); if (!t) return null; const n = Number(t); if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw new S360Error("Orders must be a whole number"); return n; };
+  const db = await getDb();
+  await db.update(schema.crmLeads).set({
+    name: p.name.trim().slice(0, 120) || l.name, mobile, email: p.email.trim() || null, company: p.company.trim() || null, city: p.city.trim() || null,
+    salesChannel: p.salesChannel.trim() || null, interest: p.interest.trim() || null, volume: p.volume.trim() || null,
+    segment: SEGMENTS.some((x) => x.key === p.segment) ? p.segment : l.segment, codNeed: COD_NEEDS.some((x) => x.key === p.codNeed) ? p.codNeed : l.codNeed,
+    monthlyShipments: int(p.monthlyOrders), dailyOrders: int(p.dailyOrders), updatedAt: new Date(),
+  }).where(eq(schema.crmLeads.id, l.id));
+  await recompute(l.id);
+}
+
+/** An open lead (not lost, not a customer yet) with the same normalised mobile or email. */
+export async function findDuplicate(k: { mobile?: string | null; emailNorm?: string | null }, exceptId?: string) {
+  if (!k.mobile && !k.emailNorm) return null;
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const [d] = await db.select({ id: L.id, leadNo: L.leadNo, name: L.name, mobile: L.mobile, emailNorm: L.emailNorm }).from(L)
+    .where(and(or(k.mobile ? eq(L.mobile, k.mobile) : undefined, k.emailNorm ? eq(L.emailNorm, k.emailNorm) : undefined), inArray(L.stage, OPEN_STAGES), exceptId ? ne(L.id, exceptId) : undefined)).limit(1);
+  return d ? { id: d.id, ref: `#VS-${d.leadNo}`, name: d.name, by: d.mobile && d.mobile === k.mobile ? "mobile" : "email" } : null;
+}
+
+// ---------------- reconciliation with the old CRM and the customer modules ----------------
+/**
+ * 1) Leads whose old status was changed outside Sales360 get the matching stage.
+ * 2) Customer milestones from real data: signed-up leads → KYC pending / Account active (KYC approved) / Converted
+ *    (first credited — i.e. verified — wallet recharge). Never set by hand.
+ */
+export async function reconcile() {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const drift = await db.select({ id: L.id, status: L.status, stage: L.stage, lostReason: L.lostReason, assignedTo: L.assignedTo, connectedAt: L.connectedAt, lastWaInAt: L.lastWaInAt }).from(L)
+    .where(sql`${L.status} <> (case when ${L.stage} in ('new','assigned') then 'new' when ${L.stage} in ('attempted','contacted') then ${L.status} when ${L.stage} in ('qualified','requirement','quotation','negotiation','signup_sent') then 'interested' when ${L.stage} in ('registered','kyc_pending','activated','converted') then 'signed_up' when ${L.lostReason} = 'not_interested' then 'not_interested' else 'lost' end)
+      and not (${L.stage} in ('attempted','contacted') and ${L.status} in ('contacted','follow_up'))`).limit(500);
+  for (const d of drift) {
+    const stage = stageFromLegacy(d.status, d);
+    await db.update(L).set({ stage, stageChangedAt: new Date(), lostReason: stage === "lost" ? (d.status === "not_interested" ? "not_interested" : d.lostReason ?? "other") : null }).where(eq(L.id, d.id));
+  }
+  const won = await db.select({ id: L.id, stage: L.stage, orgId: L.orgId, kyc: schema.orgs.kycStatus }).from(L).innerJoin(schema.orgs, eq(schema.orgs.id, L.orgId))
+    .where(and(isNotNull(L.orgId), inArray(L.stage, ["registered", "kyc_pending", "activated"]))).limit(500);
+  let moved = 0;
+  for (const w of won) {
+    const [paid] = await db.select({ id: schema.recharges.id }).from(schema.recharges).where(and(eq(schema.recharges.orgId, w.orgId!), eq(schema.recharges.status, "credited"))).limit(1);
+    const to: Stage = paid ? "converted" : w.kyc === "approved" ? "activated" : w.kyc === "pending" || w.kyc === "changes_requested" ? "kyc_pending" : "registered";
+    if (to !== w.stage && (to === "converted" || WON_STAGES.indexOf(to) > WON_STAGES.indexOf(w.stage as Stage))) {
+      await db.update(L).set({ stage: to, stageChangedAt: new Date() }).where(eq(L.id, w.id));
+      await activity(w.id, "status", `${stageLabel(w.stage)} → ${stageLabel(to)} (from the customer's ${to === "converted" ? "first verified recharge" : "KYC"})`, null, { from: w.stage, to, auto: true });
+      moved++;
+    }
+  }
+  return { drift: drift.length, moved };
+}
+
+// ---------------- lists, queue, KPIs ----------------
+export const VIEWS = [
+  { key: "all", label: "All leads" }, { key: "new", label: "New leads" }, { key: "unassigned", label: "Unassigned" }, { key: "mine", label: "My leads" },
+  { key: "due", label: "Follow-ups due" }, { key: "sla", label: "Response overdue" }, { key: "won", label: "Converted / customers" }, { key: "lost", label: "Lost" },
+] as const;
+export type View = (typeof VIEWS)[number]["key"];
+export type LeadFilter = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: number; sort?: string };
+
+const endOfTodayIst = (now = new Date()) => new Date(Math.ceil((now.getTime() + 5.5 * 3600_000) / 86400_000) * 86400_000 - 5.5 * 3600_000);
+const startOfTodayIst = (now = new Date()) => new Date(endOfTodayIst(now).getTime() - 86400_000);
+
+function scopeOf(a: Actor): SQL | undefined {
+  if (isMgr(a)) return undefined;
+  if (a.s360 === "executive") return eq(schema.crmLeads.assignedTo, a.userId);
+  return sql`false`;
+}
+
+export function leadWhere(a: Actor, f: LeadFilter, now = new Date()): SQL | undefined {
+  const L = schema.crmLeads;
+  const c: Array<SQL | undefined> = [scopeOf(a)];
+  const view = VIEWS.some((v) => v.key === f.view) ? (f.view as View) : "all";
+  if (view === "new") c.push(inArray(L.stage, ["new", "assigned"]));
+  if (view === "unassigned") c.push(isNull(L.assignedTo), inArray(L.stage, OPEN_STAGES));
+  if (view === "mine") c.push(eq(L.assignedTo, a.userId));
+  if (view === "due") c.push(inArray(L.stage, OPEN_STAGES), isNotNull(L.nextFollowUpAt), lte(L.nextFollowUpAt, endOfTodayIst(now)));
+  if (view === "sla") c.push(inArray(L.stage, OPEN_STAGES), isNull(L.firstContactAt), isNotNull(L.slaDueAt), lte(L.slaDueAt, now));
+  if (view === "won") c.push(inArray(L.stage, WON_STAGES));
+  if (view === "lost") c.push(eq(L.stage, "lost"));
+  if (f.source) c.push(eq(L.source, f.source));
+  if (f.stage && isStage(f.stage)) c.push(eq(L.stage, f.stage));
+  if (f.quality) c.push(eq(L.quality, f.quality));
+  if (f.owner && isMgr(a)) c.push(f.owner === "none" ? isNull(L.assignedTo) : eq(L.assignedTo, f.owner));
+  const day = (s?: string, end = false) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T${end ? "23:59:59" : "00:00:00"}+05:30`) : null);
+  const from = day(f.from), to = day(f.to, true);
+  if (from) c.push(gte(L.createdAt, from));
+  if (to) c.push(lte(L.createdAt, to));
+  const q = (f.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
+  if (q) {
+    const like = `%${q}%`;
+    const no = q.replace(/^#?vs-?/i, "");
+    const digits = q.replace(/\D/g, "");
+    c.push(or(ilike(L.name, like), ilike(L.company, like), ilike(L.email, like), ilike(L.city, like), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined, /^\d{1,9}$/.test(no) ? eq(L.leadNo, Number(no)) : undefined));
+  }
+  return and(...c);
+}
+
+export const PAGE_SIZE = 50;
+export async function listLeads(a: Actor, f: LeadFilter, limit = PAGE_SIZE) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const where = leadWhere(a, f);
+  const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
+  const order = f.sort === "score" ? [desc(L.score), desc(L.createdAt)] : f.sort === "followup" ? [sql`${L.nextFollowUpAt} asc nulls last`, desc(L.score)] : [desc(L.createdAt)];
+  const [rows, [{ n }]] = await Promise.all([
+    db.select().from(L).where(where).orderBy(...order).limit(limit).offset((page - 1) * limit),
+    db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),
+  ]);
+  return { rows, total: Number(n), page, pages: Math.max(1, Math.ceil(Number(n) / limit)) };
+}
+
+/**
+ * Next Best Action queue for one person: 1) follow-ups already due, 2) first response overdue, 3) new leads never
+ * contacted (highest score first), 4) rest of today's follow-ups. Executives: own leads; managers: own leads, then
+ * unassigned ones when they have none.
+ */
+export async function workQueue(a: Actor, limit = 30, now = new Date()) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const mine = eq(L.assignedTo, a.userId);
+  const open = inArray(L.stage, OPEN_STAGES);
+  const bucket = sql<number>`case
+    when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${now} then 1
+    when ${L.firstContactAt} is null and ${L.slaDueAt} is not null and ${L.slaDueAt} <= ${now} then 2
+    when ${L.firstContactAt} is null and ${L.nextFollowUpAt} is null then 3
+    when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${endOfTodayIst(now)} then 4
+    else 9 end`;
+  const q = (scope: SQL | undefined) => db.select({ lead: L, bucket }).from(L).where(and(scope, open, sql`${bucket} < 9`))
+    .orderBy(asc(bucket), sql`case when ${bucket} in (1,4) then extract(epoch from ${L.nextFollowUpAt}) else 0 end`, desc(L.score), asc(L.createdAt)).limit(limit);
+  let rows = a.s360 === "finance" ? [] : await q(mine);
+  if (!rows.length && isMgr(a)) rows = await q(isNull(L.assignedTo));
+  return rows.map((r) => ({ ...r.lead, bucket: Number(r.bucket) }));
+}
+export const BUCKET_LABEL: Record<number, string> = { 1: "Follow-up due", 2: "Response overdue", 3: "New — first call", 4: "Later today" };
+
+/** The next lead after `currentId` in the person's queue (Save & next lead). */
+export async function nextLeadId(a: Actor, currentId?: string) {
+  const q = await workQueue(a, 40);
+  return q.find((l) => l.id !== currentId)?.id ?? null;
+}
+
+export async function kpis(a: Actor, now = new Date()) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const scope = scopeOf(a);
+  const today = startOfTodayIst(now);
+  const monthStart = new Date(`${new Date(now.getTime() + 5.5 * 3600_000).toISOString().slice(0, 7)}-01T00:00:00+05:30`);
+  const count = async (w: SQL | undefined) => Number((await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(scope, w)))[0].n);
+  const [total, newToday, unassigned, slaLate, dueToday, qualified, converted, convertedMonth, byStage] = await Promise.all([
+    count(undefined), count(gte(L.createdAt, today)), count(and(isNull(L.assignedTo), inArray(L.stage, OPEN_STAGES))),
+    count(and(inArray(L.stage, OPEN_STAGES), isNull(L.firstContactAt), isNotNull(L.slaDueAt), lte(L.slaDueAt, now))),
+    count(and(inArray(L.stage, OPEN_STAGES), isNotNull(L.nextFollowUpAt), lte(L.nextFollowUpAt, endOfTodayIst(now)))),
+    count(inArray(L.stage, ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES])),
+    count(eq(L.stage, "converted")), count(and(eq(L.stage, "converted"), gte(L.stageChangedAt, monthStart))),
+    db.select({ stage: L.stage, n: sql<number>`count(*)::int` }).from(L).where(scope).groupBy(L.stage),
+  ]);
+  const callsToday = Number((await db.select({ n: sql<number>`count(*)::int` }).from(schema.crmActivities)
+    .where(and(eq(schema.crmActivities.kind, "call"), gte(schema.crmActivities.createdAt, today), isMgr(a) ? undefined : eq(schema.crmActivities.byUserId, a.userId))))[0].n);
+  return { total, newToday, unassigned, slaLate, dueToday, qualified, converted, convertedMonth, callsToday, byStage: Object.fromEntries(byStage.map((r) => [r.stage, Number(r.n)])) as Record<string, number> };
+}
+
+/** Per-person table for managers: open, qualified+, customers, calls today, overdue follow-ups. */
+export async function teamTable(a: Actor, now = new Date()) {
+  needMgr(a);
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const people = await salesPeople();
+  const ids = people.map((p) => p.id);
+  if (!ids.length) return [];
+  const agg = await db.select({
+    u: L.assignedTo,
+    open: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)})::int`,
+    qualified: sql<number>`count(*) filter (where ${inArray(L.stage, ["qualified", "requirement", "quotation", "negotiation", "signup_sent"])})::int`,
+    won: sql<number>`count(*) filter (where ${inArray(L.stage, WON_STAGES)})::int`,
+    converted: sql<number>`count(*) filter (where ${eq(L.stage, "converted")})::int`,
+    overdue: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)} and ${L.nextFollowUpAt} < ${now})::int`,
+  }).from(L).where(inArray(L.assignedTo, ids)).groupBy(L.assignedTo);
+  const calls = await db.select({ u: schema.crmActivities.byUserId, n: sql<number>`count(*)::int` }).from(schema.crmActivities)
+    .where(and(eq(schema.crmActivities.kind, "call"), gte(schema.crmActivities.createdAt, startOfTodayIst(now)), inArray(schema.crmActivities.byUserId, ids))).groupBy(schema.crmActivities.byUserId);
+  return people.map((p) => {
+    const r = agg.find((x) => x.u === p.id);
+    return { ...p, open: Number(r?.open ?? 0), qualified: Number(r?.qualified ?? 0), won: Number(r?.won ?? 0), converted: Number(r?.converted ?? 0), overdue: Number(r?.overdue ?? 0), callsToday: Number(calls.find((c) => c.u === p.id)?.n ?? 0) };
+  });
+}
+
+export async function timeline(leadId: string) {
+  const db = await getDb();
+  const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, leadId)).orderBy(desc(schema.crmActivities.createdAt)).limit(200);
+  const assigns = await db.select().from(schema.crmLeadAssignments).where(eq(schema.crmLeadAssignments.leadId, leadId)).orderBy(desc(schema.crmLeadAssignments.createdAt)).limit(50);
+  return { acts, assigns };
+}
+
+/** Sales manager flag on a sales rep (owner only). */
+export async function setRepManager(a: Actor, userId: string, on: boolean) {
+  if (a.s360 !== "owner") throw new S360Error("Only the owner can make someone a sales manager", "forbidden");
+  const db = await getDb();
+  await db.insert(schema.salesReps).values({ userId, isManager: on }).onConflictDoUpdate({ target: schema.salesReps.userId, set: { isManager: on, updatedAt: new Date() } });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.manager_flag", targetType: "user", targetId: userId, details: { on } });
+}
+export async function setRepAuto(a: Actor, userId: string, on: boolean) {
+  needMgr(a);
+  const db = await getDb();
+  await db.insert(schema.salesReps).values({ userId, autoAssign: on }).onConflictDoUpdate({ target: schema.salesReps.userId, set: { autoAssign: on, updatedAt: new Date() } });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.auto_assign_flag", targetType: "user", targetId: userId, details: { on } });
+}
+

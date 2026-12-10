@@ -4,6 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { newId } from "@/server/util/ids";
 import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, type QuickMessage } from "@/lib/crm";
+import { normEmail } from "@/lib/sales360";
 
 /**
  * Admin → CRM Leads. Leads come from Meta Lead Ads forms (see server/marketing/meta-leads.ts) or are added by staff.
@@ -54,11 +55,16 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     const ex = await openLeadByMobile(mobile);
     if (ex) return { id: ex.id, existing: true };
   }
+  const s360 = await import("@/server/sales360/core");
+  // Sales360: the same person by email is not a second lead either
+  const dupByEmail = await s360.findDuplicate({ emailNorm: normEmail(input.email) });
+  if (dupByEmail) return { id: dupByEmail.id, existing: true };
   const db = await getDb();
   const id = newId("lead", 12);
-  // leads that come in on their own (ads, WhatsApp, website) go to the sales team in turn, when that is switched on
-  let autoTo: string | null = null;
-  if (!input.assignedTo && by == null) { try { autoTo = await (await import("./sales")).nextSalesman(); } catch { autoTo = null; } }
+  // leads that come in on their own (ads, WhatsApp, website) go to the sales team (Sales360 mode, else the old round robin)
+  let auto: { to: string; mode: string } | null = null;
+  if (!input.assignedTo && by == null) { try { auto = await s360.autoOwnerForNewLead(); } catch { auto = null; } }
+  const autoTo = auto?.to ?? null;
   if (autoTo) input = { ...input, assignedTo: autoTo };
   await db.insert(schema.crmLeads).values({
     id, name: input.name.trim().slice(0, 120) || "Unknown", mobile, email: input.email?.trim() || null, city: input.city?.trim() || null,
@@ -71,6 +77,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   await addActivity(id, "created", null, by, { source: input.source ?? "manual" });
   if (autoTo) await addActivity(id, "assign", "Given to the sales team automatically (in turn)", null, { to: autoTo, auto: true });
   if (input.note?.trim()) await addActivity(id, "note", input.note.trim(), by);
+  await s360.afterLeadCreated(id, by, auto);
   return { id, existing: false };
 }
 
@@ -216,7 +223,7 @@ export async function sweepWaitingLeads(now = new Date()) {
     const rows = [...list].sort((a, b) => leadPriority(b) - leadPriority(a) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, 15)
       .map((l) => `• ${l.name} (${PRIORITY_LABEL[leadPriority(l)]}) — ${l.mobile ?? "no mobile"} — ${l.volume ?? l.campaign ?? l.source} — waiting ${waited(l.createdAt, now)}`);
     const r = await sendEmail({ event: "crm_lead_alert", to: u.email, toKind: "client", dedupeKey: `crm-wait:${uid}:${slot}`,
-      vars: { staff_name: u.name.split(" ")[0] || "there", count: String(list.length), lead_list: rows.join("\n"), link: `${base}/admin/crm/today/` } });
+      vars: { staff_name: u.name.split(" ")[0] || "there", count: String(list.length), lead_list: rows.join("\n"), link: `${base}/admin/sales360/tasks/` } });
     if (r.status === "sent") sent++;
   }
   return sent;

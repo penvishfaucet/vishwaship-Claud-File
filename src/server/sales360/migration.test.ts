@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import * as schema from "@/server/db/schema";
+
+describe("0091 Sales360 migration", () => {
+  it("backfills old leads, and the rollback removes only what it added (leads, notes, lost reason stay)", async () => {
+    const client = new PGlite();
+    const db = drizzle(client, { schema });
+    await migrate(db, { migrationsFolder: "./migrations" });
+    // an old-style lead written without the new columns gets the defaults + a number
+    await client.exec(`INSERT INTO crm_leads (id, name, status, temperature, lost_reason) VALUES ('old1', 'Old', 'not_interested', 'hot', 'price')`);
+    const r = await client.query<{ lead_no: number; stage: string; quality: string }>(`SELECT lead_no, stage, quality FROM crm_leads WHERE id = 'old1'`);
+    expect(r.rows[0].lead_no).toBeGreaterThanOrEqual(1001);
+    // re-run the backfill statement the way the migration does for rows that existed before it
+    const sql = readFileSync("migrations/0091_sales360_core.sql", "utf8").split("--> statement-breakpoint").find((s) => s.includes(`"stage" = CASE "status"`))!;
+    await client.exec(sql);
+    const b = await client.query<{ stage: string; quality: string; lost_reason: string }>(`SELECT stage, quality, lost_reason FROM crm_leads WHERE id = 'old1'`);
+    expect(b.rows[0]).toEqual({ stage: "lost", quality: "hot", lost_reason: "price" });
+    await client.exec(readFileSync("migrations/rollback/0091_sales360_core.down.sql", "utf8"));
+    const cols = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'crm_leads'`)).rows.map((c) => c.column_name);
+    expect(cols).not.toContain("stage");
+    expect(cols).not.toContain("lead_no");
+    expect(cols).toContain("lost_reason");
+    expect(cols).toContain("status");
+    expect((await client.query(`SELECT 1 FROM crm_leads WHERE id = 'old1'`)).rows).toHaveLength(1);
+    expect((await client.query(`SELECT to_regclass('crm_lead_assignments') AS t`)).rows[0]).toEqual({ t: null });
+  });
+});

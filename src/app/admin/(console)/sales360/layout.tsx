@@ -1,0 +1,50 @@
+import "@/styles/sales360.css";
+import { S360Nav, type NavItem } from "@/components/sales360/S360Nav";
+import { can } from "@/server/auth/rbac";
+import { pageActor } from "@/server/sales360/actor";
+import { isMgr, reconcile } from "@/server/sales360/core";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Sales360 — Vishwaship Admin" };
+
+/** Sales360 shell: module bar + global lead search. Old-CRM / signup / KYC / recharge changes are folded in first. */
+export default async function Sales360Layout({ children }: { children: React.ReactNode }) {
+  const a = await pageActor();
+  await reconcile().catch(() => null);
+  const mgr = isMgr(a);
+  const items: NavItem[] = [
+    { href: "/admin/sales360/", label: "Overview" },
+    ...(a.s360 === "finance" ? [] : [
+      { href: "/admin/sales360/leads/", label: mgr ? "All leads" : "My leads" },
+      { href: "/admin/sales360/pipeline/", label: "Pipeline" },
+      { href: "/admin/sales360/tasks/", label: "My tasks" },
+    ]),
+    ...(mgr ? [{ href: "/admin/sales360/team/", label: "Sales team & assignment" }] : []),
+    // existing modules until their Sales360 screens ship
+    ...(a.s360 === "finance" ? [] : [{ href: "/admin/crm/?tab=wa", label: "WhatsApp replies" }]),
+    { href: "/admin/crm/earnings/", label: "Commission wallet" },
+    ...(mgr ? [{ href: "/admin/crm/sales/", label: "Commission settings" }] : []),
+    { href: "", label: "Meta ads", soon: "phase 2" },
+    { href: "", label: "Inbox & automation", soon: "phase 3" },
+    { href: "", label: "Calendar · Quotations", soon: "phase 4" },
+    { href: "", label: "Targets", soon: "phase 5" },
+    { href: "", label: "Reports · Retention", soon: "phase 6" },
+    ...(can(a.role, "audit.read") ? [{ href: "/admin/audit/", label: "Audit log" }] : []),
+    ...(a.s360 === "finance" ? [] : [{ href: "/admin/crm/", label: "Old CRM (archive)" }]),
+  ];
+  return (
+    <div className="s3">
+      <div className="s3-top">
+        <div><h1>Sales360</h1><p className="s3-sub">{a.s360 === "owner" ? "Owner access" : a.s360 === "manager" ? "Sales manager" : a.s360 === "finance" ? "Finance (reports only)" : "Sales executive"} · {a.name}</p></div>
+        {a.s360 !== "finance" && (
+          <form className="s3-search" action="/admin/sales360/leads/" role="search">
+            <input className="input" name="q" placeholder="Search name, mobile, email, #VS-1048…" aria-label="Search leads" />
+            <button className="s3-btn sm">Search</button>
+          </form>
+        )}
+      </div>
+      <S360Nav items={items} />
+      {children}
+    </div>
+  );
+}

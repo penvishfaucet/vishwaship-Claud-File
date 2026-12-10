@@ -100,7 +100,7 @@ export async function savePayoutDetails(userId: string, upiId: string, accountNa
 
 // ---------------- leads → salesman ----------------
 /** Active sales staff who take leads automatically. */
-async function autoAssignPool() {
+export async function autoAssignPool() {
   const db = await getDb();
   const staff = await db.select({ id: schema.users.id }).from(schema.users)
     .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true), eq(schema.users.staffRole, "sales")));
