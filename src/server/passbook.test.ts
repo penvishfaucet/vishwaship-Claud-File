@@ -71,7 +71,8 @@ describe("every entry says why the wallet moved and how the amount is made up", 
     const items = await passbookHistory(ORG, range);
     for (const i of items) expect(i.reason.length).toBeGreaterThan(10);
     const adj = items.find((i) => i.title === "Adjustment (debit)")!;
-    expect(adj.reference).toBeNull();
+    expect(adj.reference).toBe(adj.id); // the wallet entry's own number, never the staff user's id
+    expect(JSON.stringify(adj)).not.toContain("usr_x");
     expect(adj.reason).toBe("Deducted by the Vishwaship team: correction.");
     expect(items.find((i) => i.title === "Shipment Charge")!.reason).toContain("order VS-PB1 (AWB AWBPB1): Delhivery Surface, chargeable weight 0.5 kg.");
   });
@@ -94,5 +95,75 @@ describe("every entry says why the wallet moved and how the amount is made up", 
     expect(pre.paise + gst.paise).toBe(17_098);
     expect(total).toEqual({ label: "Total", paise: 17_098 });
     expect(pre.paise).toBe(14_490);
+  });
+});
+
+describe("new passbook (owner 2026-12-10): narration, admin credit as a recharge, weight charge as old amount returned + new amount deducted", () => {
+  it("narration on every line; money added by the Vishwaship team is a wallet recharge with its own transaction ID", async () => {
+    await withLedger((st) => W.credit(st, { walletId: "w_pb", amount: 30000, kind: "adjustment_credit", idempotencyKey: "adj:c1", refType: "staff", refId: "usr_secret", memo: "Adjustment: goodwill" }));
+    const items = await passbookHistory(ORG, range);
+    for (const i of items) expect(i.narration.length).toBeGreaterThan(5);
+    expect(items.find((i) => i.title === "Shipment Charge")!.narration).toBe("Order Shipping amount Deducted");
+    expect(items.find((i) => i.title === "Refund")!.narration).toBe("Order Cancel amount Received");
+    const add = items.find((i) => i.title === "Wallet Recharge (added by Vishwaship)")!;
+    expect(add).toMatchObject({ type: "recharge", direction: "credit", amountPaise: 30000 });
+    expect(add.reference).toMatch(/^[a-z]+_/); expect(add.reference).not.toBe("usr_secret");
+    expect(add.reason).toBe("Added to your wallet by the Vishwaship team: goodwill.");
+    expect((await passbookHistory(ORG, { ...range, type: "recharge" })).some((i) => i.id === add.id)).toBe(true);
+  });
+
+  it("weight charge: charged-so-far returned in full, new amount deducted; the two add up to the real debit and the balances chain to the paisa", async () => {
+    await db.insert(schema.orders).values({ id: "o_w", orgId: ORG, orderNumber: "VS-W1", mode: "B2C", paymentType: "prepaid", declaredValuePaise: 1000, status: "booked", consignee: { name: "x" } });
+    const [base] = await db.select().from(schema.shipments).where((await import("drizzle-orm")).eq(schema.shipments.id, "s_pb"));
+    await db.insert(schema.shipments).values({ ...base, id: "s_w", orderId: "o_w", awb: "AWBW1", sellPaise: 15316 });
+    await db.insert(schema.weightDisputes).values({ id: "wd_w", orgId: ORG, shipmentId: "s_w", declaredGrams: 500, carrierGrams: 1500, revisedChargeableGrams: 1500, bookedChargeableGrams: 500, chargePaise: 7198, deadlineAt: new Date(Date.now() + 86400_000), status: "charged" });
+    const wait = () => new Promise((r) => setTimeout(r, 15));
+    await withLedger(async (st) => {
+      await W.reserve(st, { walletId: "w_pb", amount: 15316, idempotencyKey: "res:w", reservationId: "rw", refType: "shipment", refId: "s_w", memo: "hold" });
+      await W.settle(st, { walletId: "w_pb", reservationId: "rw", idempotencyKey: "set:w", refType: "shipment", refId: "s_w", memo: "Shipping charge VS-W1" });
+    });
+    await wait();
+    const [wBefore] = await db.select().from(schema.wallets).where((await import("drizzle-orm")).eq(schema.wallets.id, "w_pb"));
+    await withLedger((st) => W.debit(st, { walletId: "w_pb", amount: 7198, kind: "weight_charge", idempotencyKey: "wd-charge:wd_w", refType: "weight_dispute", refId: "wd_w", allowNegative: true, memo: "Weight discrepancy · AWB AWBW1" }));
+    await wait();
+    // the courier revises it again: 23.61 more
+    await withLedger((st) => W.debit(st, { walletId: "w_pb", amount: 2361, kind: "weight_charge", idempotencyKey: "wd-revise:wd_w:9559", refType: "weight_dispute", refId: "wd_w", allowNegative: true, memo: "Weight discrepancy revised by the courier · AWB AWBW1" }));
+    const [wAfter] = await db.select().from(schema.wallets).where((await import("drizzle-orm")).eq(schema.wallets.id, "w_pb"));
+
+    const all = await passbookHistory(ORG, range);
+    const lines = all.filter((i) => i.orderNumber === "VS-W1");
+    // newest first: revision (new, old), first charge (new, old), booking
+    expect(lines.map((i) => [i.direction, i.amountPaise, i.pair?.role ?? "-"])).toEqual([
+      ["debit", 15316 + 7198 + 2361, "new_charged"], ["credit", 15316 + 7198, "old_returned"],
+      ["debit", 15316 + 7198, "new_charged"], ["credit", 15316, "old_returned"],
+      ["debit", 15316, "-"],
+    ]);
+    expect(lines.map((i) => i.pair?.netPaise ?? 0)).toEqual([2361, 2361, 7198, 7198, 0]);
+    expect(lines[2].narration).toBe("Courier Weight shipping amount Deducted");
+    expect(lines[3].narration).toBe("Order Shipping amount Received back (weight revised)");
+    // each pair's breakdown adds up to its amount
+    for (const i of lines.filter((x) => x.pair?.role === "new_charged")) { const t = i.breakdown.at(-1)!; expect(t).toEqual({ label: "Total", paise: i.amountPaise }); expect(i.breakdown.slice(0, -1).reduce((a, b) => a + b.paise, 0)).toBe(i.amountPaise); }
+    // balances: every line = the line before it ± its own amount; the last one is the wallet's real balance
+    const chrono = [...lines].reverse();
+    let bal = wBefore.postedPaise + 15316; // before the booking was charged
+    for (const i of chrono) { bal += i.direction === "credit" ? i.amountPaise : -i.amountPaise; expect(i.balanceAfterPaise).toBe(bal); }
+    expect(bal).toBe(wAfter.postedPaise);
+    // the whole passbook still sums to exactly what the ledger moved
+    const signed = (i: (typeof all)[number]) => (i.direction === "credit" ? i.amountPaise : i.direction === "debit" ? -i.amountPaise : 0);
+    expect(all.reduce((t, i) => t + signed(i), 0)).toBe(wAfter.postedPaise);
+    // search by AWB or order number keeps both lines of a pair
+    expect((await passbookHistory(ORG, { ...range, q: "awbw1" })).length).toBe(5);
+    expect((await passbookHistory(ORG, { ...range, q: "VS-PB1" })).every((i) => i.orderNumber === "VS-PB1")).toBe(true);
+    expect((await passbookHistory(ORG, { ...range, type: "shipment" })).filter((i) => i.orderNumber === "VS-W1").length).toBe(5);
+  });
+
+  it("a weight charge whose booking charge is not on record stays one plain line (nothing is invented)", async () => {
+    await db.insert(schema.orders).values({ id: "o_x", orgId: ORG, orderNumber: "VS-X1", mode: "B2C", paymentType: "prepaid", declaredValuePaise: 1000, status: "booked", consignee: { name: "x" } });
+    const [base] = await db.select().from(schema.shipments).where((await import("drizzle-orm")).eq(schema.shipments.id, "s_pb"));
+    await db.insert(schema.shipments).values({ ...base, id: "s_x", orderId: "o_x", awb: "AWBX1" });
+    await db.insert(schema.weightDisputes).values({ id: "wd_x", orgId: ORG, shipmentId: "s_x", declaredGrams: 500, carrierGrams: 900, revisedChargeableGrams: 900, chargePaise: 1180, deadlineAt: new Date(Date.now() + 86400_000), status: "charged" });
+    await withLedger((st) => W.debit(st, { walletId: "w_pb", amount: 1180, kind: "weight_charge", idempotencyKey: "wd-charge:wd_x", refType: "weight_dispute", refId: "wd_x", allowNegative: true, memo: "Weight discrepancy · AWB AWBX1" }));
+    const lines = (await passbookHistory(ORG, range)).filter((i) => i.orderNumber === "VS-X1");
+    expect(lines.map((i) => [i.direction, i.amountPaise, i.pair])).toEqual([["debit", 1180, undefined]]);
   });
 });

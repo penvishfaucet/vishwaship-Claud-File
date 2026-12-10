@@ -46,7 +46,7 @@ const TONE_CHIP: Record<string, string> = { green: "c-delivered", red: "c-ndr", 
 const day = (d: Date | null | undefined) => (d ? d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—");
 const ALL_TIME = { from: "2020-01-01" };
 
-export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string; kycmsg?: string; kycerr?: string; mailmsg?: string; mailerr?: string }> }) {
+export default async function CustomerDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string; from?: string; to?: string; type?: string; q?: string; page?: string; kycmsg?: string; kycerr?: string; mailmsg?: string; mailerr?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
@@ -492,21 +492,23 @@ async function ShipmentsTab({ orgId }: { orgId: string }) {
   );
 }
 
-async function WalletTab({ orgId, sp, balance }: { orgId: string; sp: { from?: string; to?: string; type?: string }; balance: { availablePaise: number; postedPaise: number; reservedPaise: number } }) {
+async function WalletTab({ orgId, sp, balance }: { orgId: string; sp: { from?: string; to?: string; type?: string; q?: string; page?: string }; balance: { availablePaise: number; postedPaise: number; reservedPaise: number } }) {
   const d = (v: string | undefined, fb: Date) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fb.toISOString().slice(0, 10));
   const fromS = d(sp.from, new Date(Date.now() - 180 * 86400_000)), toS = d(sp.to, new Date(Date.now() + 5.5 * 3600_000));
   const type = (PASSBOOK_TYPES.find((t) => t.key === sp.type)?.key ?? "all") as PassbookType | "all";
-  const items = await passbookHistory(orgId, { from: new Date(`${fromS}T00:00:00+05:30`), to: new Date(`${toS}T23:59:59.999+05:30`), type });
+  const items = await passbookHistory(orgId, { from: new Date(`${fromS}T00:00:00+05:30`), to: new Date(`${toS}T23:59:59.999+05:30`), type, q: sp.q });
   return (
     <>
       <form className="card mb12 pb-filter">
         <input type="hidden" name="tab" value="wallet" />
         <div className="field"><label htmlFor="wf">From</label><input id="wf" type="date" name="from" className="input" defaultValue={fromS} /></div>
         <div className="field"><label htmlFor="wt">To</label><input id="wt" type="date" name="to" className="input" defaultValue={toS} /></div>
+        <div className="field"><label htmlFor="wq">Order ID or AWB</label><input id="wq" type="search" name="q" className="input" defaultValue={sp.q ?? ""} placeholder="Search by order id or AWB" maxLength={60} /></div>
         <div className="field"><label htmlFor="wty">Transaction type</label><select id="wty" name="type" className="select" defaultValue={type}>{PASSBOOK_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></div>
         <button className="btn btn-navy">Apply</button>
       </form>
-      <PassbookView items={items} balance={balance} links={{ order: (_id, n) => `/admin/shipments/?customer=${orgId}&from=2020-01-01&q=${encodeURIComponent(n)}`, recharge: (rid) => `/admin/recharges/?id=${rid}` }} />
+      <PassbookView items={items} balance={balance} links={{ order: (_id, n) => `/admin/shipments/?customer=${orgId}&from=2020-01-01&q=${encodeURIComponent(n)}`, recharge: (rid) => `/admin/recharges/?id=${rid}` }}
+        pager={{ page: Number(sp.page) || 1, href: (n) => `/admin/customers/${orgId}/?${new URLSearchParams(Object.entries({ tab: "wallet", from: sp.from, to: sp.to, type: sp.type, q: sp.q, page: String(n) }).filter(([, v]) => v) as [string, string][]).toString()}` }} />
     </>
   );
 }
