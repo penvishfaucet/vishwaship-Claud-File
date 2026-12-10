@@ -65,9 +65,9 @@ describe("Conversions API (CRM)", () => {
     const a = await leads.createLead({ name: "Meta One", mobile: "9876500061", source: "meta_form", metaLeadId: "555001", assignedTo: "u_ravi" }, "u_owner");
     const b = await leads.createLead({ name: "Old Meta", mobile: "9876500062", source: "meta_form", metaLeadId: "555002" }, "u_owner");
     const c = await leads.createLead({ name: "Not Meta", mobile: "9876500063" }, "u_owner");
-    await s360.setStage(ravi, a.id, "qualified");
-    await s360.setStage(owner, c.id, "qualified");
-    await db.update(schema.crmLeads).set({ stage: "qualified", stageChangedAt: new Date(Date.now() - 9 * 86400_000) }).where(eq(schema.crmLeads.id, b.id));
+    await s360.setStage(ravi, a.id, "potential");
+    await s360.setStage(owner, c.id, "potential");
+    await db.update(schema.crmLeads).set({ stage: "potential", stageChangedAt: new Date(Date.now() - 9 * 86400_000) }).where(eq(schema.crmLeads.id, b.id));
     expect(await capi.sweepCapi()).toMatchObject({ off: true, sent: 0 });
     services.meta_capi = { datasetId: "999888777", accessToken: "EAAtest" };
     expect(await capi.sweepCapi()).toMatchObject({ sent: 1, failed: 0 });
@@ -138,8 +138,8 @@ describe("retention + conversion checklist", () => {
     expect(await ret.retentionBulk(owner, "new")).toBe(1); // Bina; Asha already has one
 
     const l = await leads.createLead({ name: "Asha", mobile: "9876500071", assignedTo: "u_ravi" }, "u_owner");
-    await s360.setStage(ravi, l.id, "qualified");
-    const m = await conv.milestones({ id: l.id, orgId: "org_a", stage: "qualified" });
+    await s360.setStage(ravi, l.id, "potential");
+    const m = await conv.milestones({ id: l.id, orgId: "org_a", stage: "potential" });
     expect(Object.fromEntries(m.map((x) => [x.key, x.done]))).toEqual({ qualified: true, invite: true, registered: true, kyc_submitted: true, kyc_approved: true, recharge: true, shipment: false });
     const none = await conv.milestones({ id: "nope", orgId: null, stage: "new" });
     expect(none.every((x) => !x.done)).toBe(true);

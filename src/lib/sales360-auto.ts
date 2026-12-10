@@ -6,7 +6,7 @@
  * - Stage message: approved template once when a lead reaches a stage (e.g. rate card after Qualified).
  * Every rule sends at most once per lead (crm_automation_runs), only approved templates, only 10 AM–8 PM IST.
  */
-import { type Stage, OPEN_STAGES, isStage } from "./sales360";
+import { type Stage, OPEN_STAGES, V1_STAGE, isStage } from "./sales360";
 
 export type AutoRule = { id: string; kind: "followup" | "stage"; name: string; template: string; delayHours: number; stage?: Stage; active: boolean };
 export type AutoSettings = { enabled: boolean; rules: AutoRule[] };
@@ -18,7 +18,7 @@ export const DEFAULT_AUTO: AutoSettings = {
   enabled: false,
   rules: [
     { id: "fu1", kind: "followup", name: "Follow-up", template: "", delayHours: 24, active: false },
-    { id: "st_qualified", kind: "stage", name: "Rate card", template: "", delayHours: 0, stage: "qualified", active: false },
+    { id: "st_qualified", kind: "stage", name: "Rate card", template: "", delayHours: 0, stage: "potential", active: false },
     { id: "fu2", kind: "followup", name: "Final follow-up", template: "", delayHours: 144, active: false },
   ],
 };
@@ -35,7 +35,7 @@ export function cleanAuto(v: unknown): AutoSettings {
     const kind = r.kind === "stage" ? "stage" : "followup";
     rules.push({ id, kind, name: String(r.name ?? "").trim().slice(0, 60) || "Message", template: String(r.template ?? "").trim().slice(0, 512),
       delayHours: Math.min(24 * 30, Math.max(0, Math.round(Number(r.delayHours) || 0))), active: !!r.active,
-      ...(kind === "stage" ? { stage: isStage(r.stage) && OPEN_STAGES.includes(r.stage) ? r.stage : "qualified" } : {}) });
+      ...(kind === "stage" ? { stage: ((st) => (st && OPEN_STAGES.includes(st) ? st : "potential"))(isStage(r.stage) ? r.stage : V1_STAGE[String(r.stage)]) } : {}) });
   }
   return { enabled: !!o.enabled, rules };
 }

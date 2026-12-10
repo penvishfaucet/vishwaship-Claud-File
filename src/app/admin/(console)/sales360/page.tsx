@@ -14,7 +14,7 @@ export default async function Overview() {
   const [k, team, queue, msgs] = await Promise.all([kpis(a), mgr ? teamTable(a) : Promise.resolve([]), workQueue(a, 5), quickMessages()]);
   const top = queue[0];
   const names = await namesOf(queue.map((q) => q.assignedTo));
-  const max = Math.max(1, ...BOARD_STAGES.map((s) => k.byStage[s] ?? 0), k.byStage.lost ?? 0);
+  const max = Math.max(1, ...BOARD_STAGES.map((s) => k.byStage[s] ?? 0), k.byStage.closed ?? 0);
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
   const tile = (n: number, label: string, href: string, warn = false) => <Link className={`s3-kpi ${warn && n ? "warn" : ""}`} href={href}><b>{n.toLocaleString("en-IN")}</b><span>{label}</span></Link>;
   if (a.s360 === "finance") return <div className="s3-card"><p>Finance sees totals in <Link className="link" href="/admin/sales360/reports/">Reports</Link> and <Link className="link" href="/admin/sales360/targets/">Targets</Link>; commission payouts are in the <Link className="link" href="/admin/crm/earnings/">Commission wallet</Link>.</p></div>;
@@ -47,7 +47,7 @@ export default async function Overview() {
         <section className="s3-card" aria-label="Lead funnel">
           <h2>Lead funnel (current stage)</h2>
           <div className="s3-funnel">
-            {[...BOARD_STAGES, "lost" as const].map((s) => (
+            {[...BOARD_STAGES, "closed" as const].map((s) => (
               <Link key={s} className="r" href={`/admin/sales360/leads/?stage=${s}`}>
                 <span>{stageLabel(s)}</span><span className="t"><i style={{ width: `${Math.round(((k.byStage[s] ?? 0) / max) * 100)}%` }} /></span><b>{k.byStage[s] ?? 0}</b>
               </Link>

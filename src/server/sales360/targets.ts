@@ -4,11 +4,11 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { NO_TARGETS, type Targets, cleanTargets, monthEnd, monthOf, monthStart, overall, rank } from "@/lib/sales360-targets";
-import { type Stage, STAGES } from "@/lib/sales360";
+import { type Stage, QUALIFIED_STAGES } from "@/lib/sales360";
 import { type Actor, S360Error, isMgr, salesPeople } from "./core";
 
 /** Sales360 → Targets (phase 5). Targets per person per month (or a team default); progress from records only. */
-const QUALIFIED_ON: Stage[] = STAGES.map((s) => s.key).filter((k) => !["new", "assigned", "attempted", "contacted", "lost"].includes(k)) as Stage[];
+const QUALIFIED_ON: Stage[] = QUALIFIED_STAGES;
 
 export async function targetsFor(month: string, userIds: string[]): Promise<Map<string, Targets & { own: boolean }>> {
   const db = await getDb();

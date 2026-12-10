@@ -6,18 +6,104 @@ import { pageActor } from "@/server/sales360/actor";
 import { PAGE_SIZE, VIEWS, isMgr, listLeads, namesOf, salesPeople } from "@/server/sales360/core";
 import { toRow } from "@/server/sales360/view";
 import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
-import { LOST_REASONS, QUALITIES, STAGES, SYSTEM_STAGES } from "@/lib/sales360";
+import { BOARD_STAGES, CLOSE_REASONS, FOLLOW_UP_PRESETS, QUALITIES, S360_OUTCOMES, STAGES, isStage, stageLabel } from "@/lib/sales360";
+import { BUSINESS_TYPES, SELL_CHANNELS, SHIP_TYPES } from "@/lib/sales360-class";
+import { LeadWorkspace } from "@/components/sales360/S360Work";
+import { FU_FILTERS, stageCounts } from "@/server/sales360/core";
+import { workCards } from "@/server/sales360/work";
 
 export const dynamic = "force-dynamic";
 
-type SP = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: string; sort?: string };
+type SP = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: string; sort?: string;
+  biz?: string; ship?: string; fu?: string; reason?: string; table?: string };
 
-/** Sales360 → All / New / Unassigned / My leads: filters, bulk assign, export (design p.3–4). */
+/**
+ * Sales360 → Lead Workspace (owner 2026-12-11): one row of step tabs with counts, two filters (business category,
+ * shipping type) that work in every step, compact cards, Start Working. Managers can switch to the table for bulk work.
+ */
 export default async function Leads({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const a = await pageActor();
+  if (sp.table === "1" && isMgr(a)) return <TableView sp={sp} a={a} />;
   const mgr = isMgr(a);
-  const f = { ...sp, view: sp.view ?? (mgr ? "all" : "mine"), page: Number(sp.page) || 1 };
+  const stage = isStage(sp.stage) ? sp.stage! : "new";
+  const f = { stage, biz: sp.biz, ship: sp.ship, fu: stage === "follow_up" ? sp.fu : undefined, reason: stage === "closed" ? sp.reason : undefined, q: sp.q,
+    owner: mgr ? sp.owner : undefined, view: "all", page: Number(sp.page) || 1, sort: stage === "follow_up" ? "followup" : sp.sort };
+  const [{ rows, total, page, pages }, counts, msgs, people] = await Promise.all([listLeads(a, f), stageCounts(a, f), quickMessages(), mgr ? salesPeople() : Promise.resolve([])]);
+  const names = await namesOf(rows.map((r) => r.assignedTo));
+  const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
+  const cards = await workCards(a, rows, names, intro);
+  const keep = { biz: sp.biz, ship: sp.ship, q: sp.q, owner: mgr ? sp.owner : undefined };
+  const href = (patch: Record<string, string | number | undefined>) => {
+    const u = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...keep, stage, ...patch })) if (v !== undefined && v !== "" && !(k === "page" && Number(v) <= 1)) u.set(k, String(v));
+    return `/admin/sales360/leads/?${u.toString()}`;
+  };
+  const exportQs = new URLSearchParams(Object.entries({ ...keep, stage, fu: f.fu, reason: f.reason }).filter(([, v]) => v) as Array<[string, string]>).toString();
+  const ord = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
+  const messages = msgs.filter((m) => m.text.trim()).slice(0, 6).map((m, i) => ({ key: m.key, label: `${ord[i]} message · ${m.label}`, text: m.text }));
+  const closedCount = counts.closed ?? 0;
+  return (
+    <>
+      <nav className="s3w-tabs" aria-label="Sales steps">
+        {BOARD_STAGES.map((s) => <Link key={s} className={`s3w-tab ${stage === s ? "on" : ""}`} href={href({ stage: s, fu: undefined, reason: undefined, page: undefined })} aria-current={stage === s ? "page" : undefined}>{stageLabel(s)} <b>{counts[s] ?? 0}</b></Link>)}
+        <details className="s3w-closed">
+          <summary className={`s3w-tab ${stage === "closed" ? "on" : ""}`}>Closed <b>{closedCount}</b> ▾</summary>
+          <div className="s3w-menu">
+            <Link href={href({ stage: "closed", reason: undefined, page: undefined })}>All closed ({closedCount})</Link>
+            {CLOSE_REASONS.map((r) => <Link key={r.key} href={href({ stage: "closed", reason: r.key, page: undefined })}>{r.label}</Link>)}
+          </div>
+        </details>
+      </nav>
+      <form className="s3w-filters" action="/admin/sales360/leads/">
+        <input type="hidden" name="stage" value={stage} />
+        {f.fu && <input type="hidden" name="fu" value={f.fu} />}
+        {f.reason && <input type="hidden" name="reason" value={f.reason} />}
+        <select className="select" name="biz" defaultValue={sp.biz ?? ""} aria-label="Business category">
+          <option value="">All businesses</option>
+          <optgroup label="Business type">{BUSINESS_TYPES.map((b) => <option key={b.key} value={`b:${b.key}`}>{b.label}</option>)}</optgroup>
+          <optgroup label="Sells on">{SELL_CHANNELS.map((c) => <option key={c.key} value={`c:${c.key}`}>{c.label}</option>)}</optgroup>
+        </select>
+        <select className="select" name="ship" defaultValue={sp.ship ?? ""} aria-label="Shipping type">
+          <option value="">All shipping</option>{SHIP_TYPES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+        <input className="input" name="q" defaultValue={sp.q ?? ""} placeholder="Search name / mobile" aria-label="Search" />
+        {mgr && <select className="select" name="owner" defaultValue={sp.owner ?? ""} aria-label="Executive"><option value="">All executives</option><option value="none">Unassigned</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+        <button className="s3-btn">Apply</button>
+      </form>
+      {stage === "follow_up" && (
+        <nav className="s3-chips" aria-label="Follow-up time" style={{ margin: "0 0 10px" }}>
+          <Link className={`s3-chip ${!f.fu ? "on" : ""}`} href={href({ fu: undefined })}>All</Link>
+          {FU_FILTERS.map((x) => <Link key={x.key} className={`s3-chip ${f.fu === x.key ? "on" : ""}`} href={href({ fu: x.key })}>{x.label}</Link>)}
+        </nav>
+      )}
+      <div className="s3w-bar">
+        <span className="s3-muted">{total.toLocaleString("en-IN")} in {stage === "closed" && f.reason ? `Closed · ${CLOSE_REASONS.find((r) => r.key === f.reason)?.label}` : stageLabel(stage)}</span>
+        <span className="row" style={{ gap: 6 }}>
+          {mgr && <a className="s3-btn sm" href={`/api/admin/sales360/export?${exportQs}`}>Export XLSX</a>}
+          {mgr && <Link className="s3-btn sm" href="/admin/sales360/leads/?table=1">Table view</Link>}
+          <a className="s3-btn sm pri" href="/admin/sales360/leads/?table=1#add">+ Lead</a>
+        </span>
+      </div>
+      <LeadWorkspace cards={cards} total={total} showOwner={mgr}
+        stages={STAGES.filter((s) => s.key !== "closed").map((s) => ({ key: s.key, label: s.label }))} closeReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))}
+        outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label }))} presets={FOLLOW_UP_PRESETS.map((x) => ({ key: x.key, label: x.label }))}
+        messages={messages} priorities={QUALITIES.map((q) => ({ key: q.key, label: q.label }))} />
+      {pages > 1 && (
+        <div className="row" style={{ justifyContent: "center", padding: 8, gap: 6 }}>
+          {page > 1 && <Link className="s3-btn sm" href={href({ fu: f.fu, reason: f.reason, page: page - 1 })}>‹ Previous</Link>}
+          <span className="s3-muted">Page {page} of {pages}</span>
+          {page < pages && <Link className="s3-btn sm" href={href({ fu: f.fu, reason: f.reason, page: page + 1 })}>Next ›</Link>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The old table (bulk assign / bulk move) for managers. */
+async function TableView({ sp, a }: { sp: SP; a: Awaited<ReturnType<typeof pageActor>> }) {
+  const mgr = isMgr(a);
+  const f = { ...sp, table: undefined, view: sp.view ?? (mgr ? "all" : "mine"), page: Number(sp.page) || 1 };
   const [{ rows, total, page, pages }, people, msgs] = await Promise.all([listLeads(a, f), mgr ? salesPeople() : Promise.resolve([]), quickMessages()]);
   const names = await namesOf(rows.map((r) => r.assignedTo));
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
@@ -29,16 +115,18 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
       u.set(k, String(v));
     }
     const s = u.toString();
-    return `/admin/sales360/leads/${s ? `?${s}` : ""}`;
+    return `/admin/sales360/leads/?table=1${s ? `&${s}` : ""}`;
   };
   const views = VIEWS.filter((v) => mgr || !["unassigned", "all"].includes(v.key));
-  const exportHref = `/api/admin/sales360/export?${new URLSearchParams(Object.entries(f).filter(([k, v]) => k !== "page" && v) as Array<[string, string]>).toString()}`;
+  const exportHref = `/api/admin/sales360/export?${new URLSearchParams(Object.entries(f).filter(([k, v]) => k !== "page" && k !== "table" && v) as Array<[string, string]>).toString()}`;
   return (
     <>
       <div className="s3-top">
         <div><h2 style={{ margin: 0 }}>{VIEWS.find((v) => v.key === f.view)?.label ?? "Leads"}</h2><p className="s3-sub">{total.toLocaleString("en-IN")} lead(s)</p></div>
         <div className="row" style={{ gap: 8 }}>
-          {mgr && <a className="s3-btn" href={exportHref}>Export CSV</a>}
+          {mgr && <a className="s3-btn" href={exportHref}>Export XLSX</a>}
+          {mgr && <a className="s3-btn" href={`${exportHref}&format=csv`}>CSV</a>}
+          <Link className="s3-btn" href="/admin/sales360/leads/">Workspace</Link>
           <a className="s3-btn pri" href="#add">+ Add lead</a>
         </div>
       </div>
@@ -46,6 +134,7 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
         {views.map((v) => <Link key={v.key} className={`s3-chip ${f.view === v.key ? "on" : ""}`} href={qs({ view: v.key, page: undefined })}>{v.label}</Link>)}
       </nav>
       <form className="s3-filters" action="/admin/sales360/leads/">
+        <input type="hidden" name="table" value="1" />
         <input type="hidden" name="view" value={f.view} />
         <div className="field"><label htmlFor="f-q">Search</label><input id="f-q" className="input" name="q" defaultValue={sp.q ?? ""} placeholder="Name or mobile…" /></div>
         <div className="field"><label htmlFor="f-src">Source</label><select id="f-src" className="select" name="source" defaultValue={sp.source ?? ""}><option value="">All sources</option>{LEAD_SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}</select></div>
@@ -56,11 +145,11 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
         <div className="field"><label htmlFor="f-to">To</label><input id="f-to" className="input" type="date" name="to" defaultValue={sp.to ?? ""} /></div>
         <div className="field"><label htmlFor="f-sort">Sort</label><select id="f-sort" className="select" name="sort" defaultValue={sp.sort ?? ""}><option value="">Newest</option><option value="score">Best score</option><option value="followup">Follow-up time</option></select></div>
         <button className="s3-btn">Apply</button>
-        <Link className="s3-btn" href={`/admin/sales360/leads/?view=${f.view}`}>Reset</Link>
+        <Link className="s3-btn" href={`/admin/sales360/leads/?table=1&view=${f.view}`}>Reset</Link>
       </form>
       <section className="s3-card" style={{ padding: 8 }}>
         <LeadTable rows={rows.map((l) => toRow(l, names, intro, now))} people={people.map((p) => ({ key: p.id, label: `${p.name} (${p.openLeads} open)` }))} manager={mgr}
-          stages={STAGES.filter((s) => !SYSTEM_STAGES.includes(s.key)).map((s) => ({ key: s.key, label: s.label }))} lostReasons={LOST_REASONS.map((r) => ({ key: r.key, label: r.label }))} />
+          stages={STAGES.filter((s) => s.key !== "converted").map((s) => ({ key: s.key, label: s.label }))} lostReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))} />
         <div className="row" style={{ justifyContent: "space-between", padding: 8, gap: 8 }}>
           <span className="s3-muted">Showing {total ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(total, page * PAGE_SIZE)} of {total.toLocaleString("en-IN")}</span>
           <span className="row" style={{ gap: 6 }}>

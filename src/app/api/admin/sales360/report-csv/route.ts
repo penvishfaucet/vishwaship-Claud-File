@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   } else {
     const r = await report(a, sp.get("from") ?? undefined, sp.get("to") ?? undefined);
     const by = sp.get("by") === "owner" ? r.byOwner : sp.get("by") === "campaign" ? r.byCampaign.map((c) => ({ ...c, label: c.key })) : r.bySource;
-    const head = ["Group", "Leads", "Contacted", "Qualified", "Quotation+", "Customers", "Converted", "Lost", "Junk", "First response missed", "Avg first response (min)"];
+    const head = ["Group", "Leads", "Contacted", "Potential+", "Interested+", "Converted (customers)", "Converted", "Closed", "Junk", "First response missed", "Avg first response (min)"];
     csv = toCsv(sp.get("by") === "campaign" ? [...head, "Spend incl. GST (₹)", "Cost per lead (₹)", "Cost per qualified (₹)", "Cost per converted (₹)"] : head,
       by.map((x) => {
         const base = [x.label, x.leads, x.contacted, x.qualified, x.quoted, x.won, x.converted, x.lost, x.junk, x.slaMissed, x.avgFirstMin];

@@ -11,7 +11,7 @@ import * as quotes from "@/server/sales360/quotes";
 import * as tgt from "@/server/sales360/targets";
 import * as ret from "@/server/sales360/retention";
 import { fromIstInput } from "@/lib/crm";
-import { isQuality, presetTime } from "@/lib/sales360";
+import { isQuality, presetTime, stageLabel } from "@/lib/sales360";
 
 const id = z.string().min(1).max(40);
 const str = (max: number) => z.string().max(max).optional().default("");
@@ -19,15 +19,15 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("assign"), id, to: str(40), mode: z.enum(["manual", "round_robin", "smart"]).default("manual"), reason: str(300) }),
   z.object({ op: z.literal("bulk_assign"), ids: z.array(id).min(1).max(200), to: str(40), mode: z.enum(["manual", "round_robin", "smart"]).default("manual"), reason: str(300) }),
   z.object({ op: z.literal("bulk_stage"), ids: z.array(id).min(1).max(200), stage: z.string().max(20), lostReason: str(40) }),
-  z.object({ op: z.literal("stage"), id, stage: z.string().max(20), lostReason: str(40), note: str(1000) }),
+  z.object({ op: z.literal("stage"), id, stage: z.string().max(20), lostReason: str(40), note: str(1000), next: z.boolean().optional() }),
   z.object({ op: z.literal("quality"), id, quality: z.string().max(20) }),
-  z.object({ op: z.literal("call"), id, outcome: z.string().max(30), note: str(2000), preset: str(20), at: str(20), next: z.boolean().optional() }),
+  z.object({ op: z.literal("call"), id, outcome: z.string().max(30), note: str(2000), preset: str(20), at: str(20), next: z.boolean().optional(), stage: str(20), closeReason: str(40) }),
   z.object({ op: z.literal("note"), id, body: z.string().min(1).max(2000) }),
   z.object({ op: z.literal("followup"), id, preset: str(20), at: str(20), note: str(1000) }),
   z.object({ op: z.literal("wa_opened"), id }),
-  z.object({ op: z.literal("profile"), id, name: z.string().min(1).max(120), mobile: str(20), email: str(120), company: str(120), city: str(80), salesChannel: str(120), segment: str(10), codNeed: str(10), interest: str(300), volume: str(80), monthlyOrders: str(12), dailyOrders: str(12) }),
+  z.object({ op: z.literal("profile"), id, name: z.string().min(1).max(120), mobile: str(20), email: str(120), company: str(120), city: str(80), salesChannel: str(120), segment: str(10), codNeed: str(10), interest: str(300), volume: str(80), monthlyOrders: str(12), dailyOrders: str(12), businessType: z.string().max(20).optional(), sellChannel: z.string().max(20).optional() }),
   z.object({ op: z.literal("next"), id: str(40) }),
-  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false) }),
+  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false), teamVisible: z.boolean().optional().default(false) }),
   z.object({ op: z.literal("meta_mapping"), mapping: z.record(z.string().max(80), z.string().max(30)) }),
   z.object({ op: z.literal("meta_sync") }),
   z.object({ op: z.literal("retention_task"), orgId: id }),
@@ -80,8 +80,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, message: `${n} lead(s) moved` });
       }
       case "stage": {
-        await s360.setStage(a, b.id, b.stage, b.lostReason || null, b.note || null);
-        return NextResponse.json({ ok: true, message: "Stage saved" });
+        const moved = await s360.setStage(a, b.id, b.stage, b.lostReason || null, b.note || null);
+        return NextResponse.json({ ok: true, message: moved ? `Moved to ${stageLabel(b.stage)}` : "No change", nextId: b.next ? await s360.nextLeadId(a, b.id) : null });
       }
       case "quality": {
         if (!isQuality(b.quality)) return apiError(422, "validation_error", "Unknown quality");
@@ -91,9 +91,9 @@ export async function POST(req: Request) {
       case "call": {
         const at = when(b.preset, b.at);
         if (at === "bad") return apiError(422, "validation_error", "Pick a valid follow-up time");
-        const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at);
+        const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at, new Date(), { stage: b.stage || null, closeReason: b.closeReason || null });
         const next = b.next ? await s360.nextLeadId(a, b.id) : null;
-        return NextResponse.json({ ok: true, message: `Call saved${r.next ? "" : ""}`, stage: r.stage, nextId: next });
+        return NextResponse.json({ ok: true, message: r.stage !== "closed" && b.stage ? `Call saved · ${stageLabel(r.stage)}` : r.stage === "closed" ? "Call saved · lead closed" : "Call saved", stage: r.stage, nextId: next });
       }
       case "note": {
         await s360.addNote(a, b.id, b.body);
@@ -117,7 +117,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, nextId: await s360.nextLeadId(a, b.id || undefined) });
       }
       case "settings": {
-        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes, slaReassign: b.slaReassign });
+        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes, slaReassign: b.slaReassign, teamVisible: b.teamVisible });
         return NextResponse.json({ ok: true, message: "Settings saved" });
       }
       case "meta_mapping": {

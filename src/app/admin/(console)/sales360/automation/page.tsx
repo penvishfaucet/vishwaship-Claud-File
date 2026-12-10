@@ -35,7 +35,7 @@ export default async function Automation() {
       <section className="s3-card" aria-label="Workflow">
         <h2>Workflow builder</h2>
         <AutomationForm initial={s} intro={intro} templates={ap.names ?? []} connected={!!ap.names}
-          stages={OPEN_STAGES.filter((x) => !["new", "assigned"].includes(x)).map((x) => ({ key: x, label: stageLabel(x) }))} />
+          stages={OPEN_STAGES.filter((x) => x !== "new").map((x) => ({ key: x, label: stageLabel(x) }))} />
         <ul className="s3-muted" style={{ marginTop: 12, paddingLeft: 18 }}>
           <li>Only WhatsApp-approved templates are sent; every rule goes to a lead at most once.</li>
           <li>The follow-up sequence stops for good when the lead replies, is won or lost, is marked junk, or sends STOP.</li>

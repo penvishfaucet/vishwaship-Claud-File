@@ -71,3 +71,33 @@ describe("0091 Sales360 migration", () => {
     expect((await client.query(`SELECT to_regclass('meta_campaign_spend') AS s, to_regclass('meta_capi_events') AS c, to_regclass('crm_leads') AS l`)).rows[0]).toEqual({ s: null, c: null, l: "crm_leads" });
   });
 });
+
+describe("0097 six sales steps", () => {
+  it("maps every old stage, close reason and quality; keeps the old values; the rollback restores them", async () => {
+    const client = new PGlite();
+    await migrate(drizzle(client, { schema }), { migrationsFolder: "./migrations" });
+    // put rows back to the old 14-stage values, then re-run the mapping the way 0097 did for rows that existed before it
+    const old: Array<[string, string, string | null, string, string]> = [
+      // id, old stage, old lost reason, old quality, expected new stage
+      ["a", "assigned", null, "unrated", "new"], ["b", "attempted", null, "unrated", "new"], ["c", "contacted", null, "potential", "new"],
+      ["d", "qualified", null, "hot", "potential"], ["e", "requirement", null, "unrated", "potential"], ["f", "quotation", null, "unrated", "follow_up"],
+      ["g", "negotiation", null, "unrated", "follow_up"], ["h", "signup_sent", null, "unrated", "interested"], ["i", "registered", null, "unrated", "interested"],
+      ["j", "kyc_pending", null, "unrated", "interested"], ["k", "activated", null, "unrated", "recharge_pending"], ["l", "converted", null, "hot", "converted"],
+      ["m", "lost", "price", "unrated", "closed"], ["n", "lost", "no_response", "cold", "closed"], ["o", "lost", "other", "junk", "closed"], ["p", "lost", "invalid", "unrated", "closed"],
+    ];
+    for (const [id, st, lr, q] of old) await client.query(`INSERT INTO crm_leads (id, name, stage, lost_reason, quality) VALUES ($1, $1, $2, $3, $4)`, [id, st, lr, q]);
+    const stmts = readFileSync("migrations/0097_sales360_six_steps.sql", "utf8").split("--> statement-breakpoint").filter((s) => /^\s*UPDATE/m.test(s));
+    await client.exec(`UPDATE crm_leads SET stage_v1 = NULL`);
+    for (const s of stmts) await client.exec(s);
+    const got = Object.fromEntries((await client.query<{ id: string; stage: string; lost_reason: string | null; quality: string; stage_v1: string }>(`SELECT id, stage, lost_reason, quality, stage_v1 FROM crm_leads`)).rows.map((r) => [r.id, r]));
+    for (const [id, st, , , want] of old) { expect(got[id].stage).toBe(want); expect(got[id].stage_v1).toBe(st); }
+    expect([got.m.lost_reason, got.n.lost_reason, got.o.lost_reason, got.p.lost_reason]).toEqual(["not_interested", "other", "junk", "invalid"]);
+    expect([got.c.quality, got.o.quality, got.d.quality]).toEqual(["warm", "unrated", "hot"]);
+    await client.exec(readFileSync("migrations/rollback/0097_sales360_six_steps.down.sql", "utf8"));
+    const back = Object.fromEntries((await client.query<{ id: string; stage: string; lost_reason: string | null; quality: string }>(`SELECT id, stage, lost_reason, quality FROM crm_leads`)).rows.map((r) => [r.id, r]));
+    for (const [id, st, lr, q] of old) expect(back[id]).toEqual({ id, stage: st, lost_reason: lr, quality: q });
+    const cols = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'crm_leads'`)).rows.map((c) => c.column_name);
+    expect(cols).not.toContain("business_type");
+    expect(cols).toContain("stage");
+  });
+});

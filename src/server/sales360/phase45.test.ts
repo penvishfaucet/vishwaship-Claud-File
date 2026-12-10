@@ -79,7 +79,7 @@ describe("quotations", () => {
     expect(q).toMatchObject({ status: "draft", plan: "zone", origin: "302001", adjBps: 0, approvedBy: "u_ravi" });
     expect(await linkExists(q.linkId)).toBe(true);
     expect((await links.getCustomerRateLink(q.linkId))).toMatchObject({ brand: "XYZ Fashion Hub", origin: "302001", plan: "zone", adjBps: 0 });
-    expect((await lead(leadId)).stage).toBe("quotation");
+    expect((await lead(leadId)).stage).toBe("follow_up");
     // another executive cannot see or send it
     await expect(Q.sendQuotation(sonu, r.id, "shared")).rejects.toMatchObject({ code: "not_found" });
     await Q.sendQuotation(ravi, r.id, "shared");
@@ -88,7 +88,7 @@ describe("quotations", () => {
     await Q.closeQuotation(ravi, r.id, "accepted");
     expect((await quote(r.id)).status).toBe("accepted");
     expect(await linkExists(q.linkId)).toBe(true); // an accepted client keeps the page
-    expect((await lead(leadId)).stage).toBe("negotiation");
+    expect((await lead(leadId)).stage).toBe("interested");
   });
 
   it("discount above the executive's limit waits for the owner; owner approves; below the floor nobody can", async () => {
@@ -161,8 +161,8 @@ describe("targets", () => {
     expect((await db.select().from(schema.salesTargets)).length).toBe(2);
 
     const x = (await leads.createLead({ name: "Karan", mobile: "9876500051", assignedTo: "u_ravi" }, "u_owner")).id;
-    await s360.logCall(ravi, x, "interested", null, null);
-    await s360.setStage(ravi, x, "qualified");
+    await s360.logCall(ravi, x, "info_sent", null, null);
+    await s360.setStage(ravi, x, "potential");
     await db.insert(schema.orgs).values({ id: "org_k", name: "Karan", businessName: "Karan Exports", salesUserId: "u_ravi" });
     await db.insert(schema.recharges).values([
       { id: "rc1", orgId: "org_k", amountPaise: 2_500_000, status: "credited", method: "razorpay", paidAt: new Date() },

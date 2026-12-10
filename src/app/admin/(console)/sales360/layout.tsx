@@ -15,7 +15,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
   const items: NavItem[] = [
     { href: "/admin/sales360/", label: "Overview" },
     ...(a.s360 === "finance" ? [] : [
-      { href: "/admin/sales360/leads/", label: mgr ? "All leads" : "My leads" },
+      { href: "/admin/sales360/leads/", label: "Lead Workspace" },
       { href: "/admin/sales360/pipeline/", label: "Pipeline" },
       { href: "/admin/sales360/tasks/", label: "My tasks" },
     ]),

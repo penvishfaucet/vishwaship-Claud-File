@@ -8,7 +8,7 @@ export const toneOf = (q: string) => QUALITIES.find((x) => x.key === q)?.tone ??
 export const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 export const ordersText = (l: Pick<Lead, "monthlyShipments" | "volume">) => (l.monthlyShipments != null ? l.monthlyShipments.toLocaleString("en-IN") : l.volume || "Unknown");
 export function nextText(l: Pick<Lead, "nextFollowUpAt" | "stage" | "firstContactAt" | "assignedTo">, now = new Date()) {
-  if (l.stage === "lost") return { text: "Closed", overdue: false };
+  if (l.stage === "closed") return { text: "Closed", overdue: false };
   if (l.nextFollowUpAt) return { text: `${l.nextFollowUpAt < now ? "Overdue · " : ""}${istShort(l.nextFollowUpAt)}`, overdue: l.nextFollowUpAt < now };
   if (!l.assignedTo) return { text: "Assign owner", overdue: false };
   if (!l.firstContactAt) return { text: "First call", overdue: false };

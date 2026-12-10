@@ -58,10 +58,10 @@ beforeAll(async () => {
 describe("automation rules (pure)", () => {
   const s: import("@/lib/sales360-auto").AutoSettings = { enabled: true, rules: [
     { id: "fu1", kind: "followup", name: "F1", template: "a", delayHours: 24, active: true },
-    { id: "st_q", kind: "stage", name: "Rate", template: "b", delayHours: 0, stage: "qualified", active: true },
+    { id: "st_q", kind: "stage", name: "Rate", template: "b", delayHours: 0, stage: "potential", active: true },
     { id: "fu2", kind: "followup", name: "F2", template: "c", delayHours: 48, active: true },
   ] };
-  const base = { mobile: "9876500001", stage: "contacted", quality: "warm", waOptOutAt: null, firstMessagedAt: at(0), lastWaInAt: null, stageChangedAt: null };
+  const base = { mobile: "9876500001", stage: "new", quality: "warm", waOptOutAt: null, firstMessagedAt: at(0), lastWaInAt: null, stageChangedAt: null };
   it("follow-ups in order after the previous message; a reply, STOP, junk or won stops everything", () => {
     expect(lib.dueRule(base, s, [], at(23))).toBeNull();
     expect(lib.dueRule(base, s, [], at(24))?.id).toBe("fu1");
@@ -75,7 +75,7 @@ describe("automation rules (pure)", () => {
     expect(lib.dueRule(base, { ...s, enabled: false }, [], at(30))).toBeNull();
   });
   it("stage message once (even after a reply), failed sends retried 3 times then the sequence stops", () => {
-    const q = { ...base, stage: "qualified", lastWaInAt: at(1), stageChangedAt: at(2) };
+    const q = { ...base, stage: "potential", lastWaInAt: at(1), stageChangedAt: at(2) };
     expect(lib.dueRule(q, s, [], at(2))?.id).toBe("st_q");
     expect(lib.dueRule(q, s, [{ ruleId: "st_q", status: "sent", attempts: 1, createdAt: at(2), updatedAt: at(2) }], at(3))).toBeNull();
     const f = (n: number) => [{ ruleId: "fu1", status: "failed", attempts: n, createdAt: at(24), updatedAt: at(24) }];
@@ -87,7 +87,7 @@ describe("automation rules (pure)", () => {
   });
   it("settings are cleaned: bad ids dropped, delays capped, stage limited to open stages", () => {
     const c = lib.cleanAuto({ enabled: 1, rules: [{ id: "Bad Id", kind: "followup" }, { id: "x1", kind: "stage", stage: "converted", delayHours: 99999, template: " t " }, { id: "x1" }] });
-    expect(c).toEqual({ enabled: true, rules: [{ id: "x1", kind: "stage", name: "Message", template: "t", delayHours: 720, active: false, stage: "qualified" }] });
+    expect(c).toEqual({ enabled: true, rules: [{ id: "x1", kind: "stage", name: "Message", template: "t", delayHours: 720, active: false, stage: "potential" }] });
     expect(lib.ruleProblems({ id: "a", kind: "followup", name: "A", template: "zz", delayHours: 5, active: true }, ["vs_followup"])).toMatch(/not approved/);
   });
 });
@@ -98,7 +98,7 @@ describe("automation sweep (real SQL, WhatsApp mocked at the HTTP edge)", () => 
     await expect(auto.saveAutomation(owner, { enabled: true, rules: [{ id: "fu1", kind: "followup", name: "F", template: "vs_pending", delayHours: 24, active: true }] })).rejects.toThrow(/not approved/);
     await auto.saveAutomation(owner, { enabled: true, rules: [
       { id: "fu1", kind: "followup", name: "F1", template: "vs_followup", delayHours: 24, active: true },
-      { id: "st_q", kind: "stage", name: "Rate card", template: "vs_ratecard", delayHours: 0, stage: "qualified", active: true },
+      { id: "st_q", kind: "stage", name: "Rate card", template: "vs_ratecard", delayHours: 0, stage: "potential", active: true },
     ] }, { enabled: false, template: "", b2bTemplate: "" });
     expect((await auto.autoSettings()).rules).toHaveLength(2);
   });
@@ -107,7 +107,7 @@ describe("automation sweep (real SQL, WhatsApp mocked at the HTTP edge)", () => 
     const a = await leads.createLead({ name: "Asha", mobile: "9876500011", assignedTo: "u_ravi" }, "u_owner");
     const b = await leads.createLead({ name: "Bina", mobile: "9876500012" }, "u_owner");
     const c = await leads.createLead({ name: "Chetan", mobile: "9876500013" }, "u_owner");
-    for (const id of [a.id, b.id, c.id]) await set(id, { firstMessagedAt: at(0), stage: "contacted" });
+    for (const id of [a.id, b.id, c.id]) await set(id, { firstMessagedAt: at(0), stage: "new" });
     await set(b.id, { lastWaInAt: at(2) }); // replied → a person takes over
     await W.handleCrmWebhook(hook("919876500013", "STOP", "wamid.in.c1"), CFG.phoneNumberId);
     expect((await get(c.id)).waOptOutAt).not.toBeNull();
@@ -122,7 +122,7 @@ describe("automation sweep (real SQL, WhatsApp mocked at the HTTP edge)", () => 
     expect(out.find((x) => x.kind === "wa_out")?.meta).toMatchObject({ automation: "fu1", template: "vs_followup" });
 
     // stage rule; Meta down → failed, then retried after 30 minutes
-    await set(a.id, { stage: "qualified", stageChangedAt: at(26) });
+    await set(a.id, { stage: "potential", stageChangedAt: at(26) });
     failSends = true;
     expect(await auto.sweepAutomation(at(26))).toMatchObject({ failed: 1 });
     failSends = false;

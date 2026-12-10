@@ -4,7 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { activeService, serviceRow } from "@/server/integrations/services";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
-import { type Stage, WON_STAGES } from "@/lib/sales360";
+import { type Stage, QUALIFIED_STAGES } from "@/lib/sales360";
 
 /**
  * Sales360 phase 6 — Meta both ways.
@@ -16,7 +16,7 @@ import { type Stage, WON_STAGES } from "@/lib/sales360";
  */
 const GRAPH = "https://graph.facebook.com/v21.0";
 export const CAPI_EVENTS = [
-  { key: "qualified", name: "Qualified lead", stages: ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES] as Stage[] },
+  { key: "qualified", name: "Qualified lead", stages: QUALIFIED_STAGES },
   { key: "converted", name: "Converted customer", stages: ["converted"] as Stage[] },
 ] as const;
 const WINDOW_MS = 7 * 86400_000;

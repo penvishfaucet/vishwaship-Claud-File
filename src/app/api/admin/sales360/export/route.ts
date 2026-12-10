@@ -1,23 +1,24 @@
 import { audit } from "@/server/audit";
 import { apiError } from "@/server/http";
 import { apiActor } from "@/server/sales360/actor";
-import { isMgr, listLeads, namesOf } from "@/server/sales360/core";
-import { toCsv } from "@/lib/csv";
-import { istShort } from "@/lib/crm";
-import { lostReasonLabel, qualityLabel, requirementText, stageLabel } from "@/lib/sales360";
+import { isMgr } from "@/server/sales360/core";
+import { exportRows } from "@/server/sales360/export";
 
-/** Sales360 leads as CSV (the same filters as the list). Owner / sales manager only; cells are formula-injection safe. */
+/**
+ * Sales360 → Export (XLSX, or CSV with format=csv) of the tab and filters on screen. Owner / sales manager only (as
+ * before); finance and executives cannot export lead lists. No KYC, bank or wallet details; formula-injection safe.
+ */
 export async function GET(req: Request) {
   const a = await apiActor();
-  if (!a || !isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can export leads");
+  if (!a) return apiError(401, "unauthorized", "Sign in again");
+  if (!isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can export leads");
   const sp = new URL(req.url).searchParams;
-  const f = { view: sp.get("view") ?? "all", q: sp.get("q") ?? "", source: sp.get("source") ?? "", stage: sp.get("stage") ?? "", quality: sp.get("quality") ?? "", owner: sp.get("owner") ?? "", from: sp.get("from") ?? "", to: sp.get("to") ?? "" };
-  const { rows } = await listLeads(a, f, 5000);
-  const names = await namesOf(rows.map((r) => r.assignedTo));
-  const csv = toCsv(
-    ["Lead", "Name", "Business", "Mobile", "Email", "City", "Source", "Campaign", "Ad", "Stage", "Quality", "Score", "Monthly orders", "Requirement", "Owner", "Next follow-up (IST)", "Lost reason", "Created (IST)"],
-    rows.map((l) => [`VS-${l.leadNo}`, l.name, l.company, l.mobile, l.email, l.city, l.source, l.campaign, l.adName, stageLabel(l.stage), qualityLabel(l.quality), l.score, l.monthlyShipments, requirementText(l), l.assignedTo ? names.get(l.assignedTo) ?? "" : "Unassigned", l.nextFollowUpAt ? istShort(l.nextFollowUpAt) : "", lostReasonLabel(l.lostReason), istShort(l.createdAt)]),
-  );
-  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.export", targetType: "crm_lead", details: { ...f, rows: rows.length } });
-  return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="sales360-leads-${new Date().toISOString().slice(0, 10)}.csv"`, "cache-control": "no-store" } });
+  const f = Object.fromEntries(["stage", "biz", "ship", "fu", "reason", "q", "owner", "quality", "source", "campaign", "view", "from", "to"].map((k) => [k, sp.get(k) ?? undefined]));
+  const csv = sp.get("format") === "csv";
+  const { buf, count, name } = await exportRows(a, f, csv ? "csv" : "xlsx");
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.export", targetType: "crm_lead", targetId: f.stage || "all", details: { filters: f, count, format: csv ? "csv" : "xlsx" } });
+  return new Response(buf, { headers: {
+    "content-type": csv ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store",
+  } });
 }

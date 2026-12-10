@@ -2,7 +2,8 @@ import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { activeService } from "@/server/integrations/services";
-import { type Stage, LOST_REASONS, WON_STAGES } from "@/lib/sales360";
+import { type Stage, QUALIFIED_STAGES, WON_STAGES, lostReasonLabel } from "@/lib/sales360";
+import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 import { SOURCE_LABEL } from "@/lib/crm";
 import { type Actor, namesOf } from "./core";
 
@@ -11,9 +12,9 @@ import { type Actor, namesOf } from "./core";
  * campaign (with Meta spend where synced) and lost reason. Executives get their own leads only; finance gets totals
  * and money, no names of leads. Spend: Meta's per-campaign spend + 18% GST unless the GST is claimed as credit.
  */
-const CONTACTED: Stage[] = ["contacted", "qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES];
-const QUALIFIED: Stage[] = ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES];
-const QUOTED: Stage[] = ["quotation", "negotiation", "signup_sent", ...WON_STAGES];
+const QUALIFIED: Stage[] = QUALIFIED_STAGES;
+/** Interested or further (account created / KYC / recharge pending / converted). */
+const QUOTED: Stage[] = ["interested", "recharge_pending", "converted"];
 
 export function range(fromIso?: string, toIso?: string, now = new Date()) {
   const ok = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -26,13 +27,15 @@ export function range(fromIso?: string, toIso?: string, now = new Date()) {
 const L = schema.crmLeads;
 const measures = {
   leads: sql<number>`count(*)::int`,
-  contacted: sql<number>`count(*) filter (where ${inArray(L.stage, CONTACTED)})::int`,
+  contacted: sql<number>`count(*) filter (where ${L.firstContactAt} is not null)::int`,
   qualified: sql<number>`count(*) filter (where ${inArray(L.stage, QUALIFIED)})::int`,
   quoted: sql<number>`count(*) filter (where ${inArray(L.stage, QUOTED)})::int`,
   won: sql<number>`count(*) filter (where ${inArray(L.stage, WON_STAGES)})::int`,
   converted: sql<number>`count(*) filter (where ${eq(L.stage, "converted")})::int`,
-  lost: sql<number>`count(*) filter (where ${eq(L.stage, "lost")})::int`,
-  junk: sql<number>`count(*) filter (where ${eq(L.quality, "junk")})::int`,
+  lost: sql<number>`count(*) filter (where ${eq(L.stage, "closed")})::int`,
+  junk: sql<number>`count(*) filter (where ${eq(L.stage, "closed")} and ${L.lostReason} = 'junk')::int`,
+  /** All verified (credited, non-demo) recharges of the converted customers. */
+  rechargePaise: sql<number>`coalesce(sum((select sum(r.amount_paise) from recharges r where r.org_id = ${L.orgId} and r.status = 'credited' and r.method <> 'demo')) filter (where ${eq(L.stage, "converted")}), 0)::bigint`,
   slaMissed: sql<number>`count(*) filter (where ${L.slaEscalatedAt} is not null)::int`,
   avgFirstMin: sql<number>`coalesce(round(avg(extract(epoch from (${L.firstContactAt} - coalesce(${L.assignedAt}, ${L.createdAt}))) / 60) filter (where ${L.firstContactAt} is not null)), 0)::int`,
 };
@@ -50,7 +53,14 @@ export async function report(a: Actor, fromIso?: string, toIso?: string) {
   const byOwner = await db.select({ key: L.assignedTo, ...measures }).from(L).where(w).groupBy(L.assignedTo).orderBy(desc(sql`count(*)`));
   const byCampaign = await db.select({ key: sql<string>`coalesce(${L.campaign}, 'No campaign')`, campaignId: sql<string | null>`max(${L.metaCampaignId})`, ...measures }).from(L)
     .where(and(w, isNotNull(L.campaign))).groupBy(sql`coalesce(${L.campaign}, 'No campaign')`).orderBy(desc(sql`count(*)`)).limit(50);
-  const lost = await db.select({ key: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(w, eq(L.stage, "lost"))).groupBy(L.lostReason).orderBy(desc(sql`count(*)`));
+  const lost = await db.select({ key: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(w, eq(L.stage, "closed"))).groupBy(L.lostReason).orderBy(desc(sql`count(*)`));
+  // the two classification layers (owner 2026-12-11): business type / selling channel, and shipping type
+  const byBiz = await db.select({ key: L.businessType, ...measures }).from(L).where(w).groupBy(L.businessType);
+  const byChannel = await db.select({ key: L.sellChannel, ...measures }).from(L).where(w).groupBy(L.sellChannel);
+  const byShip = await db.select({ key: L.segment, ...measures }).from(L).where(w).groupBy(L.segment);
+  const order = (keys: string[]) => (x: { key: string | null }) => { const i = keys.indexOf(x.key ?? ""); return i < 0 ? 99 : i; };
+  const cat = <T extends { key: string | null }>(rows: T[], keys: string[], label: (k: string | null) => string) =>
+    [...rows].sort((p, q) => order(keys)(p) - order(keys)(q)).map((x) => ({ ...(numify(x) as unknown as M), key: x.key, label: label(x.key) || "Not specified" }));
   // spend per campaign in the same days (Meta per-campaign sync); GST added unless claimed as input credit
   const S = schema.metaCampaignSpend;
   const spend = await db.select({ id: S.campaignId, name: sql<string>`max(${S.campaignName})`, paise: sql<number>`sum(${S.spendPaise})::bigint` }).from(S)
@@ -71,7 +81,10 @@ export async function report(a: Actor, fromIso?: string, toIso?: string) {
     bySource: bySource.map((x) => ({ ...(numify(x) as M), key: x.key, label: SOURCE_LABEL[x.key] ?? x.key })),
     byOwner: a.s360 === "finance" ? [] : byOwner.map((x) => ({ ...(numify(x) as M), key: x.key, label: x.key ? names.get(x.key) ?? "Staff" : "Unassigned" })),
     byCampaign: camps,
-    lost: lost.map((x) => ({ key: x.key, label: LOST_REASONS.find((r) => r.key === x.key)?.label ?? x.key ?? "Not given", n: Number(x.n) })),
+    byBusiness: cat(byBiz, BUSINESS_TYPES.map((b) => b.key), businessLabel),
+    byChannel: cat(byChannel, SELL_CHANNELS.map((c) => c.key), channelLabel),
+    byShip: cat(byShip, ["b2b", "b2c", "both", "other"], (k) => (k ? shipLabel(k) : "")),
+    lost: lost.map((x) => ({ key: x.key, label: lostReasonLabel(x.key) || "Not given", n: Number(x.n) })),
   };
 }
 

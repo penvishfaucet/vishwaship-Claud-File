@@ -4,7 +4,7 @@ import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, listLeads, namesOf, salesPeople } from "@/server/sales360/core";
 import { links, ordersText, toneOf } from "@/server/sales360/view";
-import { BOARD_STAGES, LOST_REASONS, STAGES, SYSTEM_STAGES, qualityLabel, stageLabel } from "@/lib/sales360";
+import { BOARD_STAGES, CLOSE_REASONS as LOST_REASONS, STAGES, SYSTEM_STAGES, qualityLabel, stageLabel } from "@/lib/sales360";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
   const a = await pageActor();
   const mgr = isMgr(a);
   const [{ rows, total }, people, msgs] = await Promise.all([
-    listLeads(a, { view: "all", owner: sp.owner, quality: sp.quality, sort: "score" }, 600).then(async (r) => ({ ...r, rows: r.rows.filter((l) => l.stage !== "lost") })),
+    listLeads(a, { view: "all", owner: sp.owner, quality: sp.quality, sort: "score" }, 600).then(async (r) => ({ ...r, rows: r.rows.filter((l) => l.stage !== "closed") })),
     mgr ? salesPeople() : Promise.resolve([]), quickMessages(),
   ]);
   const names = await namesOf(rows.map((r) => r.assignedTo));
@@ -40,7 +40,7 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
         movable={STAGES.filter((s) => !SYSTEM_STAGES.includes(s.key)).map((s) => ({ key: s.key, label: s.label }))}
         lostReasons={LOST_REASONS.map((r) => ({ key: r.key, label: r.label }))}
       />
-      <p className="s3-muted">Lost leads are not on the board — see <Link className="link" href="/admin/sales360/leads/?view=lost">Lost</Link>. Registered → Converted move by themselves from the customer&apos;s signup, KYC and first verified recharge.</p>
+      <p className="s3-muted">Closed leads are not on the board — see <Link className="link" href="/admin/sales360/leads/?stage=closed">Closed</Link>. Interested → Recharge Pending → Converted also move by themselves from the customerRegistered → Converted move by themselves from the customer&apos;s signup, KYC and first verified recharge.apos;s signup, KYC approval and first verified recharge.</p>
     </>
   );
 }

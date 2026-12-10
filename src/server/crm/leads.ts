@@ -5,6 +5,7 @@ import { can, type StaffRole } from "@/server/auth/rbac";
 import { newId } from "@/server/util/ids";
 import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, type QuickMessage } from "@/lib/crm";
 import { normEmail, parseMonthlyOrders } from "@/lib/sales360";
+import { businessFrom, channelFrom, classify } from "@/lib/sales360-class";
 import { META_MAPPING_SETTING, type MetaMapping, fieldFor, segmentFrom } from "@/lib/sales360-meta";
 
 /**
@@ -42,6 +43,8 @@ export type NewLead = {
   assignedTo?: string | null; nextFollowUpAt?: Date | null; preferredTime?: string | null; note?: string | null;
   /** Sales360: form fields mapped in Sales360 → Meta ads → Field mapping. */
   salesChannel?: string | null; dailyOrders?: number | null; segment?: string | null;
+  /** Sales360 classification keys (sales360-class.ts); filled from the answers when not given. */
+  businessType?: string | null; sellChannel?: string | null;
   /** Meta attribution exactly as Meta sent it (migration 0092). */
   meta?: { campaignId?: string | null; adsetId?: string | null; adsetName?: string | null; adId?: string | null; formId?: string | null; formName?: string | null; platform?: string | null; isOrganic?: boolean | null; createdAt?: Date | null };
 };
@@ -71,13 +74,15 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   if (!input.assignedTo && by == null) { try { auto = await s360.autoOwnerForNewLead(); } catch { auto = null; } }
   const autoTo = auto?.to ?? null;
   if (autoTo) input = { ...input, assignedTo: autoTo };
+  const cls = classify({ answers: input.answers, interest: input.interest, salesChannel: input.salesChannel, segment: input.segment, businessType: input.businessType, sellChannel: input.sellChannel });
   await db.insert(schema.crmLeads).values({
     id, name: input.name.trim().slice(0, 120) || "Unknown", mobile, email: input.email?.trim() || null, city: input.city?.trim() || null,
     company: input.company?.trim() || null, source: input.source ?? "manual", campaign: input.campaign ?? null, adName: input.adName ?? null,
     metaLeadId: input.metaLeadId ?? null, interest: input.interest?.trim() || null, volume: input.volume?.trim() || null,
     currentCourier: input.currentCourier?.trim() || null, answers: input.answers ?? [], assignedTo: input.assignedTo || null,
     nextFollowUpAt: input.nextFollowUpAt ?? null, preferredTime: input.preferredTime?.trim() || null, createdBy: by,
-    salesChannel: input.salesChannel?.trim() || null, dailyOrders: input.dailyOrders ?? null, segment: input.segment ?? null,
+    salesChannel: input.salesChannel?.trim() || null, dailyOrders: input.dailyOrders ?? null, segment: cls.segment,
+    businessType: cls.businessType, sellChannel: cls.sellChannel, classifiedAt: new Date(),
     metaCampaignId: input.meta?.campaignId ?? null, metaAdsetId: input.meta?.adsetId ?? null, metaAdsetName: input.meta?.adsetName ?? null, metaAdId: input.meta?.adId ?? null,
     metaFormId: input.meta?.formId ?? null, metaFormName: input.meta?.formName ?? null, metaPlatform: input.meta?.platform ?? null, metaIsOrganic: input.meta?.isOrganic ?? null, metaCreatedAt: input.meta?.createdAt ?? null,
     lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
@@ -127,7 +132,8 @@ export function fromMetaLead(l: MetaLead, mapping?: MetaMapping | null): NewLead
       case "company": out.company = val; break;
       case "volume": out.volume = val; break;
       case "dailyOrders": { const n = parseMonthlyOrders(val); out.dailyOrders = n; break; }
-      case "salesChannel": out.salesChannel = val; break;
+      case "salesChannel": out.salesChannel = val; out.sellChannel = channelFrom(val) || null; break;
+      case "businessType": out.businessType = businessFrom(val) || null; break;
       case "segment": out.segment = segmentFrom(val); break;
       case "interest": out.interest = out.interest ? `${out.interest}; ${val}` : val; break;
       case "currentCourier": out.currentCourier = val; break;

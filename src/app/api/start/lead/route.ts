@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     const r = await createLead({
       name: v.name, mobile: v.mobile, source: "website",
       campaign: v.utmCampaign || (fromAd ? "Meta ad — lead form" : "Lead form (/start)"),
-      adName: v.utmContent || null, interest: v.business === "courier" ? "Courier business (franchise)" : v.weight === "over10" ? "B2B cargo (10 kg+)" : "B2C parcels", volume, answers,
+      adName: v.utmContent || null, businessType: v.business, sellChannel: v.channel, segment: v.weight === "over10" ? "b2b" : "b2c", interest: v.business === "courier" ? "Courier business (franchise)" : v.weight === "over10" ? "B2B cargo (10 kg+)" : "B2C parcels", volume, answers,
     }, null);
     await addActivity(r.id, "form", `Filled the short form: ${business}, ${weight}, ${channel}, ${volume}`, null,
       { page: "start", repeat: r.existing, business: v.business, weight: v.weight, channel: v.channel, volume: v.volume, ad: v.utmContent ?? undefined, fbclid: v.fbclid ?? undefined });

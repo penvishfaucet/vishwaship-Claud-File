@@ -680,6 +680,13 @@
       "when": 1799251200000,
       "tag": "0096_sales360_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1799337600000,
+      "tag": "0097_sales360_six_steps",
+      "breakpoints": true
     }
   ]
 }

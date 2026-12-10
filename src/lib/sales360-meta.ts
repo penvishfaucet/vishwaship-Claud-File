@@ -10,6 +10,7 @@ export const CRM_FIELDS = [
   { key: "mobile", label: "Contact number" },
   { key: "email", label: "Email" },
   { key: "company", label: "Business name" },
+  { key: "businessType", label: "Business type (Manufacturer, D2C …)" },
   { key: "city", label: "City" },
   { key: "volume", label: "Shipment volume (monthly orders)" },
   { key: "dailyOrders", label: "Daily orders" },
@@ -33,6 +34,7 @@ export function guessField(rawKey: string): CrmField {
   if (k === "phone_number" || k === "phone" || /whatsapp|mobile/.test(k)) return "mobile";
   if (k === "email") return "email";
   if (k === "city") return "city";
+  if (/business_type|type_of_business|business_category|nature_of_business|you_are|aap_kya/.test(k)) return "businessType";
   if (/company|business|firm|brand/.test(k)) return "company";
   if (/daily|per_day/.test(k)) return "dailyOrders";
   if (/monthly|volume|orders|kitne/.test(k)) return "volume";

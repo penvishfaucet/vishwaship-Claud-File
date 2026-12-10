@@ -10,14 +10,15 @@ import { milestones } from "@/server/sales360/conversion";
 import { EVENT_KINDS, PLANS, pctText, pts, quoteStatus } from "@/lib/sales360-quote";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { S360Error, isMgr, leadFor, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
+import { S360Error, isMgr, leadForView, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
 import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
 import { platformLabel } from "@/lib/sales360-meta";
 import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor, waLink } from "@/lib/crm";
 import {
-  COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, SYSTEM_STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
+  CLOSE_REASONS, COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
   requirementText, stageLabel, type ScoreReason, type Stage,
 } from "@/lib/sales360";
+import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
 export default async function LeadWorkspace({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const a = await pageActor();
-  const l = await leadFor(a, id).catch((e) => { if (e instanceof S360Error) notFound(); throw e; });
+  const { lead: l, canWork } = await leadForView(a, id).catch((e) => { if (e instanceof S360Error) notFound(); throw e; });
   const mgr = isMgr(a);
   const [{ acts, assigns }, msgs, people, nextId] = await Promise.all([timeline(l.id), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), nextLeadId(a, l.id)]);
   const names = await namesOf([l.assignedTo, ...acts.map((x) => x.byUserId), ...assigns.flatMap((x) => [x.toUserId, x.fromUserId, x.byUserId])]);
@@ -38,7 +39,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
   const [qs, qset] = await Promise.all([listQuotations(a, { leadId: l.id }), quoteSettings()]);
   const myLimit = a.s360 === "owner" ? null : a.s360 === "manager" ? qset.mgrMaxBps : qset.execMaxBps;
   const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
-  const steps = ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES].includes(l.stage) || l.orgId ? await milestones(l) : null;
+  const steps = ["interested", "recharge_pending", "converted"].includes(l.stage) || l.orgId ? await milestones(l) : null;
   const qrows = await Promise.all(qs.map(async (r) => ({ r, text: r.q.linkId ? await shareText(r.q, l.name) : "" })));
   return (
     <>
@@ -59,13 +60,16 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
             </div>
             <p className="row wrap" style={{ gap: 6, margin: "0 0 12px" }}>
               <span className={`s3-pill ${toneOf(l.quality)}`}>{qualityLabel(l.quality)}</span>
-              <span className={`s3-pill ${l.stage === "lost" ? "red" : WON_STAGES.includes(l.stage as Stage) ? "green" : "blue"}`}>{stageLabel(l.stage)}{l.stage === "lost" && l.lostReason ? ` · ${lostReasonLabel(l.lostReason)}` : ""}</span>
+              <span className={`s3-pill ${l.stage === "closed" ? "red" : WON_STAGES.includes(l.stage as Stage) ? "green" : "blue"}`}>{stageLabel(l.stage)}{l.stage === "closed" && l.lostReason ? ` · ${lostReasonLabel(l.lostReason)}` : ""}</span>
               <span className={`s3-score ${l.score >= 60 ? "hi" : l.score >= 30 ? "mid" : ""}`} title="Lead score">{l.score}</span>
             </p>
             <dl className="s3-facts">
               {fact("Mobile", l.mobile ? <a href={lk.tel}>{l.mobile}</a> : null)}
               {fact("Email", l.email)}
-              {fact("Sales channel", l.salesChannel)}
+              {fact("Business type", businessLabel(l.businessType) || "Not specified")}
+              {fact("Sells on", channelLabel(l.sellChannel) || l.salesChannel)}
+              {fact("Shipping type", shipLabel(l.segment || "none"))}
+              {l.convertedAt ? fact("Converted", `${istShort(l.convertedAt)}${l.firstRechargePaise ? ` · first recharge ₹${(l.firstRechargePaise / 100).toLocaleString("en-IN")}` : ""}`) : null}
               {fact("City", l.city)}
               {fact("Daily orders", l.dailyOrders?.toLocaleString("en-IN"))}
               {fact("Monthly orders", ordersText(l))}
@@ -83,12 +87,13 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
             )}
             {mgr && <div style={{ marginTop: 12 }}><div className="s3-muted" style={{ marginBottom: 4 }}>Owner</div><AssignBox id={l.id} owner={l.assignedTo ?? ""} people={people.map((p) => ({ key: p.id, label: `${p.name} (${p.openLeads} open)` }))} /></div>}
           </section>
-          <details className="s3-card"><summary><b>Edit details</b></summary>
+          {canWork && <details className="s3-card" id="profile"><summary><b>Edit details / correct business &amp; shipping type</b></summary>
             <div style={{ marginTop: 10 }}>
               <ProfileForm id={l.id} segments={SEGMENTS.map((s) => ({ key: s.key, label: s.label }))} cods={COD_NEEDS.map((s) => ({ key: s.key, label: s.label }))}
-                v={{ name: l.name, company: l.company ?? "", mobile: l.mobile ?? "", email: l.email ?? "", city: l.city ?? "", salesChannel: l.salesChannel ?? "", monthlyOrders: l.monthlyShipments?.toString() ?? "", dailyOrders: l.dailyOrders?.toString() ?? "", segment: l.segment ?? "", codNeed: l.codNeed ?? "", interest: l.interest ?? "", volume: l.volume ?? "" }} />
+                businesses={BUSINESS_TYPES} channels={SELL_CHANNELS}
+                v={{ businessType: l.businessType ?? "", sellChannel: l.sellChannel ?? "", name: l.name, company: l.company ?? "", mobile: l.mobile ?? "", email: l.email ?? "", city: l.city ?? "", salesChannel: l.salesChannel ?? "", monthlyOrders: l.monthlyShipments?.toString() ?? "", dailyOrders: l.dailyOrders?.toString() ?? "", segment: l.segment ?? "", codNeed: l.codNeed ?? "", interest: l.interest ?? "", volume: l.volume ?? "" }} />
             </div>
-          </details>
+          </details>}
           {answers.length > 0 && (
             <section className="s3-card"><h3>Form answers</h3>
               <dl className="s3-facts" style={{ gridTemplateColumns: "1fr" }}>{answers.map((x, i) => <div key={i}><dt>{x.q}</dt><dd>{x.a}</dd></div>)}</dl>
@@ -96,10 +101,10 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
           )}
         </div>
         <div>
-          <Workspace id={l.id} name={l.name} tel={lk.tel} wa={lk.wa} canWork={a.s360 !== "finance"} nextHref={null}
+          <Workspace id={l.id} name={l.name} tel={lk.tel} wa={lk.wa} canWork={canWork} nextHref={null}
             outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label }))} qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
-            stages={STAGES.filter((s) => !SYSTEM_STAGES.includes(s.key)).map((s) => ({ key: s.key, label: s.label }))} stage={l.stage} stageSystem={SYSTEM_STAGES.includes(l.stage as Stage)}
-            lostReasons={LOST_REASONS.map((r) => ({ key: r.key, label: r.label }))} presets={FOLLOW_UP_PRESETS.map((p) => ({ key: p.key, label: p.label }))} />
+            stages={STAGES.map((s) => ({ key: s.key, label: s.label }))} stage={l.stage} stageSystem={l.stage === "converted" && !mgr}
+            lostReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))} presets={FOLLOW_UP_PRESETS.map((p) => ({ key: p.key, label: p.label }))} />
           {lastTalk && (
             <section className="s3-card" aria-label="Last conversation">
               <h2>Last conversation</h2>
@@ -107,8 +112,8 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
               <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{lastTalk.body}</p>
             </section>
           )}
-          {l.mobile && (
-            <details className="s3-card"><summary><b>WhatsApp with a ready message</b></summary>
+          {l.mobile && canWork && (
+            <details className="s3-card" id="wa"><summary><b>WhatsApp with a ready message</b></summary>
               <div style={{ marginTop: 10 }}><CrmWhatsAppComposer id={l.id} mobile={l.mobile} name={l.name} b2b={/b2b|cargo/i.test(`${l.campaign ?? ""} ${l.segment ?? ""}`)} messages={msgs} firstKey={firstKey} /></div>
               <p className="s3-muted">Opens the chat in your own WhatsApp. To send from the business number and see replies, use the <Link className="link" href={`/admin/sales360/inbox/?tab=all&lead=${l.id}`}>WhatsApp inbox</Link>.</p>
             </details>
@@ -122,7 +127,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
               <p className="s3-muted" style={{ margin: "6px 0 0" }}>Read from the customer account, KYC, wallet and shipments. Converted = first verified recharge; the first shipment is tracked separately.</p>
             </section>
           )}
-          {a.s360 !== "finance" && (
+          {canWork && (
             <section className="s3-card" aria-label="Quotations">
               <h2>Quotations</h2>
               {qrows.map(({ r, text }) => {

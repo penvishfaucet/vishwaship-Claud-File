@@ -73,7 +73,7 @@ export async function createQuotation(a: Actor, leadId: string, input: { plan: s
       linkId, plan: q.plan, origin: q.origin, adjBps: q.adjBps, coverBps: q.coverBps, ...(g.needsApproval ? {} : { approvedBy: a.userId, approvedAt: new Date() }) });
   });
   await note(l.id, `Quotation ${number}: ${planLabel(q.plan)}, ${adjText(q.adjBps)}${g.needsApproval ? " — waiting for the owner's approval" : ""}`, a.userId, { quote: id });
-  const to = forwardStage(l.stage, "quotation");
+  const to = forwardStage(l.stage, "follow_up");
   if (to !== l.stage && a.s360 !== "finance") await setStage(a, l.id, to).catch(() => null);
   await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.quote_create", targetType: "sales_quote", targetId: id, details: { leadId: l.id, ...q, needsApproval: g.needsApproval } });
   if (g.needsApproval) await tellOwner(number, brandOf(l), q.adjBps, a.userId);
@@ -147,7 +147,7 @@ export async function closeQuotation(a: Actor, id: string, outcome: "accepted" |
   await db.update(schema.salesQuotes).set({ status: outcome, lostReason: outcome === "lost" ? lostReason.slice(0, 40) : null, closedAt: new Date() }).where(eq(schema.salesQuotes.id, q.id));
   if (outcome !== "accepted") await dropLink(q.linkId);
   await note(l.id, `Quotation ${q.number} ${outcome === "accepted" ? "accepted by the client 🎉" : outcome === "lost" ? `rejected by the client (${lostReason})` : "withdrawn"}`, a.userId, { quote: q.id });
-  if (outcome === "accepted") { const to = forwardStage(l.stage, "negotiation"); if (to !== l.stage) await setStage(a, l.id, to).catch(() => null); }
+  if (outcome === "accepted") { const to = forwardStage(l.stage, "interested"); if (to !== l.stage) await setStage(a, l.id, to).catch(() => null); }
   await audit({ actorUserId: a.userId, actorKind: "staff", action: `sales360.quote_${outcome}`, targetType: "sales_quote", targetId: q.id, details: { lostReason: lostReason || null } });
 }
 

@@ -40,27 +40,33 @@ describe("Sales360 rules (pure)", () => {
     expect(lib.parseMonthlyOrders(null)).toBeNull();
   });
   it("score 0-100 with reasons; junk is 0", () => {
-    const hot = lib.leadScore({ quality: "hot", monthlyOrders: 3000, stage: "quotation", source: "referral", company: "X", email: "a@b.in", connectedAt: new Date(), lastWaInAt: new Date() });
+    const hot = lib.leadScore({ quality: "hot", monthlyOrders: 3000, stage: "interested", source: "referral", company: "X", email: "a@b.in", connectedAt: new Date(), lastWaInAt: new Date() });
     expect(hot.score).toBe(100);
     expect(hot.reasons.map((r) => r.label)).toContain("Replied on WhatsApp");
     expect(lib.leadScore({ quality: "junk", monthlyOrders: 5000 }).score).toBe(0);
     const cold = lib.leadScore({ quality: "cold", monthlyOrders: 10, callAttempts: 5 });
     expect(cold.score).toBe(0);
   });
-  it("stage moves only forward; old status is derived", () => {
-    expect(lib.forwardStage("quotation", "contacted")).toBe("quotation");
-    expect(lib.forwardStage("assigned", "attempted")).toBe("attempted");
-    expect(lib.forwardStage("converted", "lost")).toBe("converted");
-    expect(lib.forwardStage("contacted", "lost")).toBe("lost");
-    expect(lib.legacyStatus("negotiation")).toBe("interested");
-    expect(lib.legacyStatus("lost", "not_interested")).toBe("not_interested");
-    expect(lib.legacyStatus("kyc_pending")).toBe("signed_up");
-    expect(lib.STAGES).toHaveLength(14);
+  it("six steps + Closed; quotations move only forward; old status is derived", () => {
+    expect(lib.STAGES.map((s) => s.key)).toEqual(["new", "potential", "follow_up", "interested", "recharge_pending", "converted", "closed"]);
+    expect(lib.forwardStage("interested", "follow_up")).toBe("interested");
+    expect(lib.forwardStage("new", "follow_up")).toBe("follow_up");
+    expect(lib.forwardStage("converted", "closed")).toBe("converted");
+    expect(lib.forwardStage("quotation", "potential")).toBe("follow_up"); // an old key in history is read as its new step
+    expect(lib.legacyStatus("potential")).toBe("contacted");
+    expect(lib.legacyStatus("closed", "not_interested")).toBe("not_interested");
+    expect(lib.legacyStatus("closed", "junk")).toBe("lost");
+    expect(lib.legacyStatus("recharge_pending")).toBe("signed_up");
+    expect(lib.stageFromLegacy("contacted")).toBe("potential");
+    expect(lib.S360_OUTCOMES.map((o) => o.label)).toEqual(["Connected", "Not answered", "Busy", "Call back later", "Invalid number"]);
   });
   it("follow-up presets in IST", () => {
     const now = new Date("2026-12-10T08:00:00Z"); // 1:30 PM IST
-    expect(lib.presetTime("30m", now)!.toISOString()).toBe("2026-12-10T08:30:00.000Z");
+    expect(lib.presetTime("today", now)!.toISOString()).toBe("2026-12-10T11:30:00.000Z"); // later today = 5 PM IST
+    expect(lib.presetTime("today", new Date("2026-12-10T11:00:00Z"))!.toISOString()).toBe("2026-12-10T13:00:00.000Z"); // after 3 PM: +2 h
     expect(lib.presetTime("tomorrow", now)!.toISOString()).toBe("2026-12-11T05:30:00.000Z"); // 11 AM IST
+    expect(lib.presetTime("2d", now)!.toISOString()).toBe("2026-12-12T05:30:00.000Z");
+    expect(lib.presetTime("7d", now)!.toISOString()).toBe("2026-12-17T05:30:00.000Z");
     expect(lib.presetTime("custom", now)).toBeNull();
     expect(lib.normEmail("  Rahul@Example.COM ")).toBe("rahul@example.com");
     expect(lib.normEmail("not-an-email")).toBeNull();
@@ -99,7 +105,7 @@ describe("Sales360 on the CRM leads", () => {
     const y = await leads.createLead({ name: "Auto Two", mobile: "9000000002" }, null);
     const [lx, ly] = [await get(x.id), await get(y.id)];
     expect(new Set([lx.assignedTo, ly.assignedTo])).toEqual(new Set(["u_ravi", "u_sonu"])); // fewest open leads first
-    expect(lx.stage).toBe("assigned");
+    expect(lx.stage).toBe("new"); // owner is not a step
     const hist = await db.select().from(schema.crmLeadAssignments).where(eq(schema.crmLeadAssignments.leadId, x.id));
     expect(hist[0].mode).toBe("smart");
     const mineX = lx.assignedTo === "u_ravi" ? ravi : sonu;
@@ -114,67 +120,86 @@ describe("Sales360 on the CRM leads", () => {
     expect(h2.find((r) => r.reason === "Hindi speaker")).toMatchObject({ fromUserId: mineX.userId, toUserId: other.userId, byUserId: "u_owner" });
     // bulk: unassign then round robin
     await s360.bulkAssign(owner, [x.id, y.id], null, "manual");
-    expect((await get(x.id)).stage).toBe("new");
+    expect((await get(x.id)).assignedTo).toBeNull();
     expect(await s360.bulkAssign(owner, [x.id, y.id], null, "round_robin")).toBe(2);
     await setMode("manual");
     const z = await leads.createLead({ name: "Manual mode", mobile: "9000000003" }, null);
     expect((await get(z.id)).assignedTo).toBeNull();
   });
 
-  it("calls: no answer → attempted + retry; 5 misses → lost; invalid → junk; connected → contacted", async () => {
+  it("calls never move the step by themselves (no auto-junk); invalid number → Closed; next step on the same screen", async () => {
     const { id } = await leads.createLead({ name: "Caller", mobile: "9000000010", assignedTo: "u_ravi" }, "u_owner");
     const now = new Date("2026-12-10T06:00:00Z");
     const r1 = await s360.logCall(ravi, id, "no_answer", null, null, now);
-    expect(r1.stage).toBe("attempted");
-    expect(r1.next).not.toBeNull();
+    expect(r1.stage).toBe("new");
+    expect(r1.next).not.toBeNull(); // automatic retry time
     let l = await get(id);
-    expect(l.status).toBe("contacted");
     expect(l.slaDueAt).toBeNull();
     expect(l.firstContactAt).not.toBeNull();
-    for (let i = 0; i < 4; i++) await s360.logCall(ravi, id, "busy", null, null, now);
+    for (let i = 0; i < 6; i++) await s360.logCall(ravi, id, "busy", null, null, now);
     l = await get(id);
-    expect(l).toMatchObject({ stage: "lost", lostReason: "no_response", status: "lost", nextFollowUpAt: null });
+    expect(l).toMatchObject({ stage: "new", callAttempts: 7 }); // never closed automatically
+    expect(l.nextFollowUpAt).not.toBeNull();
 
     const b = await leads.createLead({ name: "Wrong", mobile: "9000000011", assignedTo: "u_ravi" }, "u_owner");
     await s360.logCall(ravi, b.id, "wrong_number", null, null, now);
-    expect(await get(b.id)).toMatchObject({ stage: "lost", lostReason: "invalid", quality: "junk", score: 0, temperature: "cold" });
+    expect(await get(b.id)).toMatchObject({ stage: "closed", lostReason: "invalid", score: 0, status: "lost", nextFollowUpAt: null });
 
     const c = await leads.createLead({ name: "Talker", mobile: "9000000012", assignedTo: "u_ravi", volume: "800" }, "u_owner");
     const fu = new Date("2026-12-10T11:00:00Z");
-    await s360.logCall(ravi, c.id, "interested", "Needs COD rates", fu, now);
+    const r3 = await s360.logCall(ravi, c.id, "info_sent", "Needs COD rates", fu, now, { stage: "potential" });
+    expect(r3.stage).toBe("potential");
     l = await get(c.id);
-    expect(l).toMatchObject({ stage: "qualified", status: "interested", lastCallOutcome: "interested" });
+    expect(l).toMatchObject({ stage: "potential", status: "contacted", lastCallOutcome: "info_sent" });
+    const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, c.id));
+    expect(acts.map((x) => x.kind)).toEqual(expect.arrayContaining(["call", "status"]));
+    await expect(s360.logCall(ravi, c.id, "info_sent", null, null, now, { stage: "closed" })).rejects.toThrow(/why/);
     expect(l.nextFollowUpAt!.toISOString()).toBe(fu.toISOString());
     expect(l.connectedAt).not.toBeNull();
   });
 
-  it("stage rules: no hand-set customer stages, lost needs a reason, old status stays in sync", async () => {
+  it("Move Lead: any step in one click; Recharge Pending / Converted need the real account; Closed needs a reason; reopen", async () => {
     const { id } = await leads.createLead({ name: "Stager", mobile: "9000000020", assignedTo: "u_ravi" }, "u_owner");
-    await expect(s360.setStage(ravi, id, "converted")).rejects.toThrow(/real signup/);
-    await expect(s360.setStage(ravi, id, "lost")).rejects.toThrow(/why/);
-    await s360.setStage(ravi, id, "quotation");
-    expect(await get(id)).toMatchObject({ stage: "quotation", status: "interested" });
-    await s360.setStage(ravi, id, "lost", "price");
-    expect(await get(id)).toMatchObject({ stage: "lost", status: "lost", lostReason: "price" });
+    await expect(s360.setStage(ravi, id, "converted")).rejects.toThrow(/verified recharge/);
+    await expect(s360.setStage(ravi, id, "recharge_pending")).rejects.toThrow(/KYC/);
+    await expect(s360.setStage(ravi, id, "closed")).rejects.toThrow(/why/);
+    await expect(s360.setStage(ravi, id, "closed", "price")).rejects.toThrow(/why/); // only the six close reasons
+    await s360.setStage(ravi, id, "interested");
+    expect(await get(id)).toMatchObject({ stage: "interested", status: "interested" });
+    await s360.setStage(ravi, id, "potential"); // backwards is allowed too
+    await s360.setStage(ravi, id, "closed", "not_interested");
+    expect(await get(id)).toMatchObject({ stage: "closed", status: "not_interested", lostReason: "not_interested" });
+    await s360.setStage(ravi, id, "follow_up"); // reactivation
+    expect(await get(id)).toMatchObject({ stage: "follow_up", lostReason: null, status: "follow_up" });
+    const audits = await db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, id));
+    expect(audits.filter((x) => x.action === "sales360.stage")).toHaveLength(4);
     await s360.setQuality(ravi, id, "hot");
     expect((await get(id)).temperature).toBe("hot");
+    await expect(s360.setQuality(ravi, id, "junk")).rejects.toThrow(/Hot/);
   });
 
   it("reconcile: old-CRM status changes and real customer milestones (KYC, first verified recharge)", async () => {
     const { id } = await leads.createLead({ name: "Old page", mobile: "9000000030", assignedTo: "u_ravi" }, "u_owner");
     await db.update(schema.crmLeads).set({ status: "interested" }).where(eq(schema.crmLeads.id, id)); // changed by the old CRM page
     await db.insert(schema.orgs).values({ id: "org_w", name: "Won Co", businessName: "Won Co", kycStatus: "approved" });
-    await db.update(schema.crmLeads).set({ status: "signed_up", stage: "registered", orgId: "org_w" }).where(eq(schema.crmLeads.id, (await leads.createLead({ name: "Won", mobile: "9000000031" }, "u_owner")).id));
+    await db.update(schema.crmLeads).set({ status: "signed_up", stage: "interested", orgId: "org_w" }).where(eq(schema.crmLeads.id, (await leads.createLead({ name: "Won", mobile: "9000000031" }, "u_owner")).id));
     await s360.reconcile();
-    expect((await get(id)).stage).toBe("qualified");
+    expect((await get(id)).stage).toBe("interested");
     const won = (await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.orgId, "org_w")))[0];
-    expect(won.stage).toBe("activated");
+    expect(won.stage).toBe("recharge_pending"); // KYC approved = account active
     await db.insert(schema.recharges).values({ id: "rc1", orgId: "org_w", amountPaise: 500_000, status: "payment_pending" });
     await s360.reconcile();
-    expect((await get(won.id)).stage).toBe("activated"); // an unpaid request is not a conversion
+    expect((await get(won.id)).stage).toBe("recharge_pending"); // an unpaid request is not a conversion
+    await db.insert(schema.recharges).values({ id: "rc0", orgId: "org_w", amountPaise: 100_000, method: "demo", status: "credited" });
+    await s360.reconcile();
+    expect((await get(won.id)).stage).toBe("recharge_pending"); // demo money is not a conversion
     await db.update(schema.recharges).set({ status: "credited" }).where(eq(schema.recharges.id, "rc1"));
     await s360.reconcile();
-    expect((await get(won.id)).stage).toBe("converted");
+    expect(await get(won.id)).toMatchObject({ stage: "converted", firstRechargePaise: 500_000, status: "signed_up" });
+    expect((await get(won.id)).convertedAt).not.toBeNull();
+    await s360.reconcile(); // once only
+    const conv = await db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "sales360.converted"));
+    expect(conv.filter((x) => x.targetId === won.id)).toHaveLength(1);
   });
 
   it("lists, search by lead number, queue order and KPIs respect the role", async () => {
@@ -209,6 +234,6 @@ describe("Sales360 on the CRM leads", () => {
     await s360.updateProfile(ravi, a.id, { ...base, mobile: "9000000050" });
     const l = await get(a.id);
     expect(l).toMatchObject({ monthlyShipments: 1200, dailyOrders: 40, segment: "b2c", codNeed: "mostly" });
-    expect(lib.requirementText(l)).toBe("B2C + COD");
+    expect(lib.requirementText(l)).toBe("D2C / B2C parcels + COD");
   });
 });

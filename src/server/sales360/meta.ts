@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { CRM_FIELDS, META_MAPPING_SETTING, type MetaMapping, guessField, isCrmField } from "@/lib/sales360-meta";
-import { WON_STAGES } from "@/lib/sales360";
+import { QUALIFIED_STAGES, WON_STAGES } from "@/lib/sales360";
 import { type Actor, S360Error, isMgr } from "./core";
 
 /**
@@ -12,7 +12,7 @@ import { type Actor, S360Error, isMgr } from "./core";
  * joins the Meta Ads spend); nothing is estimated.
  */
 const monthStartIst = (now = new Date()) => new Date(`${new Date(now.getTime() + 5.5 * 3600_000).toISOString().slice(0, 7)}-01T00:00:00+05:30`);
-const QUALIFIED = ["qualified", "requirement", "quotation", "negotiation", "signup_sent", ...WON_STAGES];
+const QUALIFIED = QUALIFIED_STAGES;
 
 export async function metaStatus() {
   const { serviceRow, activeService } = await import("@/server/integrations/services");

@@ -44,7 +44,7 @@ export function LeadTable({ rows, people, manager, stages, lostReasons }: { rows
           {mode === "manual" && <select className="select" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Sales executive"><option value="">— Unassign —</option>{people.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>}
           <button className="s3-btn pri sm" disabled={busy} onClick={() => run({ op: "bulk_assign", ids: sel, to, mode })}>Assign</button>
           <select className="select" value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Move to stage"><option value="">Move to stage…</option>{stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-          {stage === "lost" && <select className="select" value={lost} onChange={(e) => setLost(e.target.value)} aria-label="Lost reason"><option value="">Why lost?</option>{lostReasons.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
+          {stage === "closed" && <select className="select" value={lost} onChange={(e) => setLost(e.target.value)} aria-label="Close reason"><option value="">Why closed?</option>{lostReasons.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
           {stage && <button className="s3-btn sm" disabled={busy} onClick={() => run({ op: "bulk_stage", ids: sel, stage, lostReason: lost })}>Move</button>}
           <button className="s3-btn sm" onClick={() => setSel([])}>Clear</button>
         </div>
@@ -89,8 +89,8 @@ export function Board({ columns, cards, movable, lostReasons }: { columns: Array
   const router = useRouter();
   const move = async (id: string, stage: string) => {
     let lostReason = "";
-    if (stage === "lost") {
-      const pick = prompt(`Why was it lost? Type a number:\n${lostReasons.map((r, i) => `${i + 1}. ${r.label}`).join("\n")}`);
+    if (stage === "closed") {
+      const pick = prompt(`Why is it closed? Type a number:\n${lostReasons.map((r, i) => `${i + 1}. ${r.label}`).join("\n")}`);
       const r = lostReasons[Number(pick) - 1];
       if (!r) return;
       lostReason = r.key;
@@ -108,7 +108,7 @@ export function Board({ columns, cards, movable, lostReasons }: { columns: Array
             onDragOver={(e) => { if (!c.system) { e.preventDefault(); setOver(c.key); } }} onDragLeave={() => setOver("")}
             onDrop={(e) => { e.preventDefault(); setOver(""); const id = e.dataTransfer.getData("text/plain"); if (id && !c.system) move(id, c.key); }}>
             <h3><span>{c.label}</span><span className="s3-pill">{c.count}</span></h3>
-            {c.system && <p className="s3-muted" style={{ margin: "0 6px 8px" }}>Moves by itself from signup / KYC / recharge.</p>}
+            {c.system && <p className="s3-muted" style={{ margin: "0 6px 8px" }}>Moves by itself on the first verified recharge.</p>}
             {cards.filter((x) => x.stage === c.key).map((x) => (
               <article key={x.id} className="s3-kc" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", x.id)}>
                 <Link className="n" href={`/admin/sales360/lead/${x.id}/`}>{x.name}</Link>
@@ -220,12 +220,12 @@ export function Workspace(p: {
         <div className="s3-chips">
           {p.qualities.map((q) => <button key={q.key} type="button" className={`s3-chip ${p.quality === q.key ? "on" : ""}`} disabled={busy} onClick={() => run({ op: "quality", quality: q.key })}>{q.label}</button>)}
         </div>
-        <h2 style={{ marginTop: 14 }}>Pipeline stage</h2>
-        {p.stageSystem ? <p className="s3-muted">This lead is a customer now; its stage follows signup, KYC and recharges.</p> : (
+        <h2 style={{ marginTop: 14 }}>Sales step</h2>
+        {p.stageSystem ? <p className="s3-muted">This lead is a customer now; only a manager can change its step.</p> : (
           <div className="row wrap" style={{ gap: 8, alignItems: "end" }}>
             <select className="select" value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Stage">{p.stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-            {stage === "lost" && <select className="select" value={lost} onChange={(e) => setLost(e.target.value)} aria-label="Lost reason"><option value="">Why lost?</option>{p.lostReasons.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
-            <button className="s3-btn" disabled={busy || stage === p.stage} onClick={() => run({ op: "stage", stage, lostReason: lost })}>Save stage</button>
+            {stage === "closed" && <select className="select" value={lost} onChange={(e) => setLost(e.target.value)} aria-label="Close reason"><option value="">Why closed?</option>{p.lostReasons.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
+            <button className="s3-btn" disabled={busy || stage === p.stage} onClick={() => run({ op: "stage", stage, lostReason: lost })}>Move lead</button>
           </div>
         )}
       </section>
@@ -253,7 +253,7 @@ export function AssignBox({ id, owner, people }: { id: string; owner: string; pe
 }
 
 /** Edit the lead's details (profile). */
-export function ProfileForm({ id, v, segments, cods }: { id: string; v: Record<string, string>; segments: Opt[]; cods: Opt[] }) {
+export function ProfileForm({ id, v, segments, cods, businesses = [], channels = [] }: { id: string; v: Record<string, string>; segments: Opt[]; cods: Opt[]; businesses?: Opt[]; channels?: Opt[] }) {
   const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
   const router = useRouter();
   const f = (name: string, label: string, type = "text") => <div className="field" key={name}><label htmlFor={`pf-${name}`}>{label}</label><input id={`pf-${name}`} name={name} type={type} className="input" defaultValue={v[name] ?? ""} inputMode={type === "tel" ? "tel" : undefined} /></div>;
@@ -267,7 +267,9 @@ export function ProfileForm({ id, v, segments, cods }: { id: string; v: Record<s
       <div className="s3-grid two">
         {f("name", "Name")}{f("company", "Business / brand")}{f("mobile", "Mobile", "tel")}{f("email", "Email", "email")}{f("city", "City")}{f("salesChannel", "Sales channel (Shopify, Instagram…)")}
         {f("monthlyOrders", "Monthly orders", "number")}{f("dailyOrders", "Daily orders", "number")}
-        <div className="field"><label htmlFor="pf-segment">Shipping</label><select id="pf-segment" name="segment" className="select" defaultValue={v.segment ?? ""}><option value="">—</option>{segments.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>
+        {businesses.length > 0 && <div className="field"><label htmlFor="pf-biz">Business type</label><select id="pf-biz" name="businessType" className="select" defaultValue={v.businessType ?? ""}><option value="">Not specified</option>{businesses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>}
+        {channels.length > 0 && <div className="field"><label htmlFor="pf-ch">Sells on</label><select id="pf-ch" name="sellChannel" className="select" defaultValue={v.sellChannel ?? ""}><option value="">Not specified</option>{channels.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>}
+        <div className="field"><label htmlFor="pf-segment">Shipping type</label><select id="pf-segment" name="segment" className="select" defaultValue={v.segment ?? ""}><option value="">Not specified</option>{segments.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>
         <div className="field"><label htmlFor="pf-cod">COD</label><select id="pf-cod" name="codNeed" className="select" defaultValue={v.codNeed ?? ""}><option value="">—</option>{cods.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>
         {f("interest", "What they ship")}{f("volume", "Volume (as they said)")}
       </div>
@@ -278,10 +280,11 @@ export function ProfileForm({ id, v, segments, cods }: { id: string; v: Record<s
 }
 
 /** Manager settings and team switches. */
-export function TeamControls({ settings, people, owner }: { settings: { assignMode: string; slaMinutes: number; slaReassign?: boolean }; people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean }) {
+export function TeamControls({ settings, people, owner }: { settings: { assignMode: string; slaMinutes: number; slaReassign?: boolean; teamVisible?: boolean }; people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean }) {
   const [mode, setMode] = useState(settings.assignMode);
   const [sla, setSla] = useState(String(settings.slaMinutes));
   const [re, setRe] = useState(!!settings.slaReassign);
+  const [tv, setTv] = useState(!!settings.teamVisible);
   const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
   const router = useRouter();
   const run = async (b: Record<string, unknown>) => { const r = await s3post(b); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); };
@@ -294,7 +297,8 @@ export function TeamControls({ settings, people, owner }: { settings: { assignMo
           </select></div>
         <div className="field"><label htmlFor="s3-sla">First response within (minutes)</label><input id="s3-sla" className="input" type="number" min={5} max={1440} value={sla} onChange={(e) => setSla(e.target.value)} /></div>
         <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={re} onChange={(e) => setRe(e.target.checked)} disabled={mode === "manual"} /> When the first response time is missed, give the lead to the next person {mode === "manual" ? "(needs round robin or smart)" : ""}</label>
-        <button className="s3-btn pri" onClick={() => run({ op: "settings", assignMode: mode, slaMinutes: Number(sla), slaReassign: re })}>Save</button>
+        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={tv} onChange={(e) => setTv(e.target.checked)} /> Executives can see the whole team&apos;s leads (view only — they still work only their own)</label>
+        <button className="s3-btn pri" onClick={() => run({ op: "settings", assignMode: mode, slaMinutes: Number(sla), slaReassign: re, teamVisible: tv })}>Save</button>
       </div>
       <Msg m={m} />
       <div className="s3-wrap" style={{ marginTop: 12 }}>

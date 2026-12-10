@@ -2233,8 +2233,18 @@ export const crmLeads = pgTable("crm_leads", {
   metaPlatform: text("meta_platform"),
   metaIsOrganic: boolean("meta_is_organic"),
   metaCreatedAt: ts("meta_created_at"),
+  // ---- six sales steps + automatic classification (migration 0097) ----
+  stageV1: text("stage_v1"), // the old 14-stage value, kept for history / rollback
+  lostReasonV1: text("lost_reason_v1"),
+  qualityV1: text("quality_v1"),
+  businessType: text("business_type"), // manufacturer | d2c | trader | courier | other (sales360-class.ts)
+  sellChannel: text("sell_channel"), // shopify | website | social | manual | other
+  classifiedAt: ts("classified_at"),
+  convertedAt: ts("converted_at"), // first verified recharge
+  firstRechargePaise: bigint("first_recharge_paise", { mode: "number" }),
 }, (t) => [
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
+  index("crm_leads_stage_class_idx").on(t.stage, t.businessType, t.sellChannel, t.segment),
   index("crm_leads_stage").on(t.stage, t.updatedAt),
   index("crm_leads_email_norm").on(t.emailNorm),
   uniqueIndex("crm_leads_lead_no").on(t.leadNo),
