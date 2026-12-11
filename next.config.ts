@@ -54,8 +54,8 @@ const config: NextConfig = {
     if (/^[A-Za-z0-9_-]{24,}$/.test(edgeKey)) {
       const viaEdge = [{ type: "header" as const, key: "x-vs-edge-key", value: edgeKey }, { type: "header" as const, key: "x-vs-store-host" }];
       beforeFiles.push(
-        { source: "/", has: viaEdge, destination: "/s/_domain/" },
-        { source: `/:path(${keep}.*)`, has: viaEdge, destination: "/s/_domain/:path" },
+        { source: "/", has: viaEdge, destination: "/s/_domain/home/" },
+        { source: `/:path(${keep}.+)`, has: viaEdge, destination: "/s/_domain/:path" },
       );
     }
     if (process.env.STORE_CUSTOM_DOMAINS === "on") {
@@ -63,8 +63,8 @@ const config: NextConfig = {
         ...(process.env.PLATFORM_HOSTS ?? "").split(",").map((h) => h.trim().replace(/\./g, "\\.")).filter(Boolean)];
       const merchantHost = [{ type: "host" as const, value: `^(?!(?:${own.join("|")})$).+$` }];
       beforeFiles.push(
-        { source: "/", has: merchantHost, destination: "/s/_domain/" },
-        { source: `/:path(${keep}.*)`, has: merchantHost, destination: "/s/_domain/:path" },
+        { source: "/", has: merchantHost, destination: "/s/_domain/home/" },
+        { source: `/:path(${keep}.+)`, has: merchantHost, destination: "/s/_domain/:path" },
       );
     }
     return { beforeFiles, afterFiles: [], fallback: [] };
