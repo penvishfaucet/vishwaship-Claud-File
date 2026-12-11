@@ -54,6 +54,10 @@ export async function POST(req: Request) {
   if (kg > 5000) return apiError(422, "validation_error", "Please check the highlighted fields.", { fields: { weightKg: "Maximum 5,000 kg in all." } });
   if (pay === "fod" && !fodAllowed(kg)) return apiError(422, "validation_error", "Please check the highlighted fields.", { fields: { pay: `FOD is ${FOD_RULE_TEXT.toLowerCase()}.` } });
   const mode = modeForKg(kg);
+  // several boxes: B2C couriers take one box per shipment, so B2B (cargo, several boxes) is checked as well — as the
+  // website calculator does — and the visitor gets a rate instead of "no courier" (owner 2026-12-12)
+  const boxCount = packages.reduce((t, b) => t + b.count, 0);
+  const modes: Array<"B2C" | "B2B"> = mode === "B2C" && boxCount > 1 ? ["B2C", "B2B"] : [mode];
   try {
     const qs = new URL(req.url).searchParams;
     // a customised rate list link (owner 2026-12-08): that customer account's own prices — the same as its booking
@@ -62,10 +66,10 @@ export async function POST(req: Request) {
     const input = { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages };
     // a link with no account (owner 2026-12-08): the default rates ± its points at its plan — the same as its page and PDF
     const r = custom?.orgId
-      ? await publicRates(input, { orgId: custom.orgId, modes: [mode] })
+      ? await publicRates(input, { orgId: custom.orgId, modes })
       : custom
-      ? await publicRates(input, { franchise: true, modes: [mode], linkPricing: await linkPricing(custom) })
-      : await publicRates(input, { franchise: true, modes: [mode], includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null });
+      ? await publicRates(input, { franchise: true, modes, linkPricing: await linkPricing(custom) })
+      : await publicRates(input, { franchise: true, modes, includeRestricted: !!link?.shipora, markupBps: link?.marginBps ?? null });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     const offers = r.offers.map((o) => ({
@@ -73,7 +77,8 @@ export async function POST(req: Request) {
       etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, total: o.total, sellingSubtotal: o.sellingSubtotal, gst: o.gst,
       lines: o.lines, payer: o.payer, partnerCode: o.partnerCode,
     }));
-    return NextResponse.json({ mode, pay, offers, empty: r.empty, pins, chargeableKg: kg });
+    const shownMode = offers.length && offers.every((o) => o.mode === "B2B") ? "B2B" : mode;
+    return NextResponse.json({ mode: shownMode, pay, offers, empty: r.empty, pins, chargeableKg: kg });
   } catch (e) {
     console.error("[franchise-check]", (e as Error).message);
     return apiError(503, "provider_error", MSG.retry);

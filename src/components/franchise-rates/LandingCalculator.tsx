@@ -173,7 +173,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
           {fields.weightKg ? <em>{fields.weightKg}</em> : kg > 0 && (
             <small className="lc-box-sum">
               {sum.count} box{sum.count > 1 ? "es" : ""} · actual {kgText(sum.actual)} kg{sum.vol > 0 ? ` · volumetric ${kgText(sum.vol)} kg` : ""} · <b>chargeable {kgText(kg)} kg</b>
-              {mode && <span className={`lc-mode ${mode}`}>{mode === "B2B" ? `B2B cargo rates (above ${B2B_ABOVE_KG} kg)` : `B2C parcel rates (up to ${B2B_ABOVE_KG} kg)`}</span>}
+              {mode && <span className={`lc-mode ${mode}`}>{mode === "B2B" ? `B2B cargo rates (above ${B2B_ABOVE_KG} kg)` : sum.count > 1 ? "B2C + B2B cargo rates (several boxes)" : `B2C parcel rates (up to ${B2B_ABOVE_KG} kg)`}</span>}
             </small>
           )}
         </div>
@@ -226,7 +226,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
                   <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}`} style={{ ["--i" as string]: i }}>
                     {o.total === Math.min(...list.map((x) => x.total)) && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
                     <span className="lc-logo">{logo ? <img src={logo} alt="" loading="lazy" /> : <Package size={20} aria-hidden="true" />}</span>
-                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
+                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.mode === "B2B" && list.some((x) => x.mode === "B2C") ? " · B2B cargo" : ""}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
                     <span className="lc-price"><b>{rupees(o.total)}</b><small>incl. GST</small></span>
                     {fod && <span className="lc-split">Receiver pays {rupees(o.payer.receiver)}{o.payer.sender > 0 ? ` · you pay ${rupees(o.payer.sender)}` : ""}</span>}
                     <button type="button" className="lc-brk-t" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i)}>
