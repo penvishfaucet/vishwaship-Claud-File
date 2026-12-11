@@ -39,9 +39,17 @@ async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<St
   const sp = searchParams ? await searchParams : {};
   const internal = (() => { try { return decodeURIComponent(slug); } catch { return slug; } })();
   if (internal === "~d") {
-    const host = merchantHost(await headers());
+    const h = await headers();
+    const host = merchantHost(h);
     const id = host ? await storeByHost(host) : null;
-    if (!id) notFound();
+    if (!id) {
+      // no secrets: only lengths / whether the key matched, so the host logs show why a merchant domain got 404
+      const sent = (h.get("x-vs-edge-key") ?? "").trim();
+      console.warn("[store domain 404]", JSON.stringify({ slug, host, storeHost: h.get("x-vs-store-host"), sentLen: sent.length,
+        runtimeLen: (process.env.STORE_EDGE_KEY ?? "").trim().length, buildLen: (process.env.VS_EDGE_KEY_BUILD ?? "").trim().length,
+        runtimeMatch: sent === (process.env.STORE_EDGE_KEY ?? "").trim(), buildMatch: sent === (process.env.VS_EDGE_KEY_BUILD ?? "").trim() }));
+      notFound();
+    }
     const db = await getDb();
     const [s] = await db.select({ slug: schema.stores.slug }).from(schema.stores).where(eq(schema.stores.id, id));
     const sf = s ? await loadStorefront(s.slug) : null;
