@@ -30,7 +30,7 @@ async function move(fd: FormData) {
   const kind = (["recharge", "refund", "adjustment"] as const).find((k) => k === fd.get("kind")) ?? "recharge";
   const day = String(fd.get("at") ?? "");
   let q = `ok=${kind}`;
-  try { await addMove(s.userId, id, { kind, rupees: fd.get("amount"), at: day ? new Date(`${day}T12:00:00+05:30`) : undefined, reference: String(fd.get("reference") ?? ""), note: String(fd.get("note") ?? "") }); } catch (e) { q = `err=${msg(e)}`; }
+  try { await addMove(s.userId, id, { kind, rupees: fd.get("amount"), at: day ? new Date(day.length === 10 ? `${day}T12:00:00+05:30` : `${day.length === 16 ? `${day}:00` : day}+05:30`) : undefined, reference: String(fd.get("reference") ?? ""), note: String(fd.get("note") ?? "") }); } catch (e) { q = `err=${msg(e)}`; }
   go(id, q);
 }
 async function upload(fd: FormData) {
@@ -155,7 +155,7 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
             <div style={{ fontWeight: 600 }}>Record a recharge you made</div>
             <input type="hidden" name="id" value={w.id} />
             <select className="input" name="kind" defaultValue="recharge"><option value="recharge">Recharge (I paid into the wallet)</option><option value="refund">Refund the partner gave</option><option value="adjustment">Other adjustment (+ / −)</option></select>
-            <div style={{ display: "flex", gap: 8 }}><input className="input" name="amount" inputMode="decimal" placeholder="Amount ₹" required style={{ flex: 1 }} /><input className="input" type="date" name="at" style={{ flex: 1 }} /></div>
+            <div style={{ display: "flex", gap: 8 }}><input className="input" name="amount" inputMode="decimal" placeholder="Amount ₹" required style={{ flex: 1 }} /><input className="input" type="datetime-local" name="at" title="When (India time); empty = now" style={{ flex: 1 }} /></div>
             <input className="input" name="reference" placeholder="UTR / payment ID (optional)" />
             <button className="btn" type="submit">Save</button>
             <span className="tiny muted">Recharges found in an uploaded passbook are added automatically.</span>
@@ -231,7 +231,7 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
         <div className="card" style={{ padding: 14 }}>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Recharges &amp; refunds recorded</div>
           {v.moves.length === 0 ? <p className="muted small">None yet.</p> : <table className="table" style={{ fontSize: 13 }}>
-            <tbody>{v.moves.map((m) => <tr key={m.id}><td>{istShort(m.at)}</td><td>{m.kind}{m.reference && <div className="tiny muted">{m.reference}</div>}</td><td style={{ textAlign: "right" }}>{formatINR(m.amountPaise)}</td></tr>)}</tbody>
+            <tbody>{v.moves.map((m) => <tr key={m.id}><td>{istShort(m.at)}</td><td>{m.kind}{m.reference && <div className="tiny muted">{m.reference}</div>}{m.at < w.openingAt && <div className="tiny" style={{ color: "#b45309" }}>before the start — not counted</div>}</td><td style={{ textAlign: "right" }}>{formatINR(m.amountPaise)}</td></tr>)}</tbody>
           </table>}
         </div>
       </div>
