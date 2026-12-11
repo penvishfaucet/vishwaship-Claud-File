@@ -101,46 +101,97 @@ export type Expected = {
   expectedPaise: number;
 };
 
-/** Facts per shipment booked through the wallet since its opening (by AWB / LR, upper case). */
-async function walletShipments(w: Wallet, until: Date) {
+type ShipRow = ShipFacts & { awb: string | null; lr: string | null; createdAt: Date; cancelAt: Date | null; customer: string; carrier: string; orderNo: string };
+
+/**
+ * Shipments booked through the wallet's accounts from `since` (default: 60 days before the opening, so a weight charge or
+ * a cancellation refund that lands after the opening for an older booking is still matched) up to `until`.
+ */
+async function walletShipments(w: Wallet, until: Date, since = new Date(w.openingAt.getTime() - 60 * 86400_000)): Promise<ShipRow[]> {
   const db = await getDb();
   if (!w.providerAccountIds.length) return [];
   const res = await db.execute(sql`
     select s.id, upper(s.awb) as awb, upper(s.lr_number) as lr, s.status, s.freight_payer, coalesce(s.carrier_charge_paise, s.cost_paise) as charge, s.created_at,
+      s.carrier_name, o.order_number, g.business_name,
+      case when s.status = 'cancelled' then coalesce((select min(e.occurred_at) from shipment_events e where e.shipment_id = s.id and e.status = 'cancelled'), s.last_event_at, s.created_at) end as cancel_at,
       coalesce((select sum(case when wd.status = 'waived' or wd.calc->>'fod' = 'true' then 0 else greatest(coalesce(wd.courier_extra_paise, (wd.calc->>'extraCostPreTax')::numeric, 0),
         coalesce((wd.calc->'pendingRevision'->>'extraCostPreTax')::numeric, 0), coalesce((wd.calc->'courierCost'->>'extraCostPreTax')::numeric, 0)) end)
         from weight_disputes wd where wd.shipment_id = s.id), 0) as weight_pre
-    from shipments s
+    from shipments s left join orders o on o.id = s.order_id left join orgs g on g.id = s.org_id
     where s.provider_account_id in (${sql.join(w.providerAccountIds.map((x) => sql`${x}`), sql`, `)})
-      and s.booking_status = 'confirmed' and s.created_at >= ${w.openingAt} and s.created_at <= ${until}`);
+      and s.booking_status = 'confirmed' and s.created_at >= ${since} and s.created_at <= ${until}`);
   const rows = ((res as unknown as { rows?: Record<string, unknown>[] }).rows ?? (res as unknown as Record<string, unknown>[]));
   return rows.map((x) => {
     const fod = String(x.freight_payer) === "receiver";
     const status = String(x.status);
-    const facts: ShipFacts & { awb: string | null; lr: string | null; createdAt: Date } = {
+    return {
       shipmentId: String(x.id), awb: (x.awb as string | null) ?? null, lr: (x.lr as string | null) ?? null, createdAt: new Date(x.created_at as string),
       forwardPaise: fod ? 0 : withGst(Number(x.charge ?? 0)), cancelled: status === "cancelled", rto: status.startsWith("rto"),
       weightPaise: withGst(Math.round(Number(x.weight_pre ?? 0))),
+      cancelAt: x.cancel_at ? new Date(x.cancel_at as string) : null, customer: String(x.business_name ?? ""), carrier: String(x.carrier_name ?? ""), orderNo: String(x.order_number ?? ""),
     };
-    return facts;
   });
 }
 
-/** The balance the wallet should hold by Vishwaship's records. */
-export async function expectedBalance(w: Wallet, until = new Date()): Promise<Expected> {
+export type LedgerKind = "opening" | "booking" | "cancel_refund" | "weight" | "recharge" | "refund" | "adjustment";
+export type LedgerLine = { at: Date; kind: LedgerKind; amountPaise: number; balancePaise: number; awb: string | null; shipmentId: string | null; text: string; customer?: string };
+
+/** Weight extras the courier reported, one line per dispute, dated when Vishwaship recorded it (≈ when the partner took it). */
+async function weightEvents(w: Wallet, since: Date, until: Date) {
   const db = await getDb();
-  const moves = await db.select().from(schema.partnerWalletMoves).where(and(eq(schema.partnerWalletMoves.walletId, w.id), gte(schema.partnerWalletMoves.at, w.openingAt)));
-  const ships = await walletShipments(w, until);
+  if (!w.providerAccountIds.length) return [];
+  const res = await db.execute(sql`
+    select wd.id, wd.created_at, s.id as shipment_id, upper(coalesce(s.awb, s.lr_number)) as awb, g.business_name,
+      greatest(coalesce(wd.courier_extra_paise, (wd.calc->>'extraCostPreTax')::numeric, 0), coalesce((wd.calc->'pendingRevision'->>'extraCostPreTax')::numeric, 0),
+        coalesce((wd.calc->'courierCost'->>'extraCostPreTax')::numeric, 0)) as pre
+    from weight_disputes wd join shipments s on s.id = wd.shipment_id left join orgs g on g.id = s.org_id
+    where s.provider_account_id in (${sql.join(w.providerAccountIds.map((x) => sql`${x}`), sql`, `)})
+      and wd.status <> 'waived' and coalesce(wd.calc->>'fod', 'false') <> 'true' and wd.created_at >= ${since} and wd.created_at <= ${until}`);
+  const rows = ((res as unknown as { rows?: Record<string, unknown>[] }).rows ?? (res as unknown as Record<string, unknown>[]));
+  return rows.map((x) => ({ at: new Date(x.created_at as string), shipmentId: String(x.shipment_id), awb: (x.awb as string | null) ?? null, customer: String(x.business_name ?? ""), paise: withGst(Math.round(Number(x.pre ?? 0))) }))
+    .filter((x) => x.paise > 0);
+}
+
+/**
+ * Vishwaship's own passbook of the partner wallet (owner 2026-12-11: "calculate what the balance should be — don't copy
+ * the partner's figure"): the confirmed opening, then every booking (cost + GST) as a debit, every cancellation as the
+ * refund the partner owes, every weight extra, every recharge / refund / adjustment — with a running balance.
+ */
+export async function walletLedger(w: Wallet, until = new Date()): Promise<LedgerLine[]> {
+  const db = await getDb();
+  const from = w.openingAt;
+  const [moves, ships, weights] = await Promise.all([
+    db.select().from(schema.partnerWalletMoves).where(and(eq(schema.partnerWalletMoves.walletId, w.id), gte(schema.partnerWalletMoves.at, from))),
+    walletShipments(w, until), weightEvents(w, from, until),
+  ]);
+  const ev: Omit<LedgerLine, "balancePaise">[] = [];
+  for (const s of ships) {
+    if (s.forwardPaise <= 0) continue; // FoD: the receiver pays the courier
+    const who = s.customer ? ` · ${s.customer}` : "";
+    if (s.createdAt >= from) ev.push({ at: s.createdAt, kind: "booking", amountPaise: -s.forwardPaise, awb: s.awb ?? s.lr, shipmentId: s.shipmentId, text: `Booking ${s.carrier}${who}`, customer: s.customer });
+    if (s.cancelled && s.cancelAt && s.cancelAt >= from && s.cancelAt <= until) ev.push({ at: s.cancelAt, kind: "cancel_refund", amountPaise: s.forwardPaise, awb: s.awb ?? s.lr, shipmentId: s.shipmentId, text: `Cancelled — refund due${who}`, customer: s.customer });
+  }
+  for (const x of weights) ev.push({ at: x.at, kind: "weight", amountPaise: -x.paise, awb: x.awb, shipmentId: x.shipmentId, text: `Weight extra (courier re-weighed)${x.customer ? ` · ${x.customer}` : ""}`, customer: x.customer });
+  for (const m of moves) if (m.at <= until) ev.push({ at: m.at, kind: m.kind as LedgerKind, amountPaise: m.amountPaise, awb: null, shipmentId: null, text: [m.kind === "recharge" ? "Recharge" : m.kind === "refund" ? "Refund from partner" : "Adjustment", m.reference, m.note].filter(Boolean).join(" · ") });
+  ev.sort((a, b) => a.at.getTime() - b.at.getTime() || a.amountPaise - b.amountPaise);
+  let bal = w.openingPaise;
+  const out: LedgerLine[] = [{ at: from, kind: "opening", amountPaise: w.openingPaise, balancePaise: bal, awb: null, shipmentId: null, text: "Opening balance (confirmed in the partner panel)" }];
+  for (const e of ev) { bal += e.amountPaise; out.push({ ...e, balancePaise: bal }); }
+  return out;
+}
+
+/** The balance the wallet should hold by Vishwaship's records (the last line of its own passbook). */
+export async function expectedBalance(w: Wallet, until = new Date()): Promise<Expected> {
+  const [ledger, ships] = await Promise.all([walletLedger(w, until), walletShipments(w, until, w.openingAt)]);
+  const sum = (k: LedgerKind) => ledger.filter((l) => l.kind === k).reduce((t, l) => t + l.amountPaise, 0);
   const live = ships.filter((s) => !s.cancelled);
-  const movesPaise = moves.filter((m) => m.at <= until).reduce((t, m) => t + m.amountPaise, 0);
-  const bookingsPaise = live.reduce((t, s) => t + s.forwardPaise, 0);
-  const weightPaise = live.reduce((t, s) => t + s.weightPaise, 0);
   const rto = live.filter((s) => s.rto);
   return {
-    openingPaise: w.openingPaise, movesPaise, recharges: moves.filter((m) => m.kind === "recharge").length,
-    bookings: live.length, bookingsPaise, cancelled: ships.length - live.length, fod: live.filter((s) => s.forwardPaise === 0).length,
-    weightPaise, weightCount: live.filter((s) => s.weightPaise > 0).length, rtoCount: rto.length, rtoOpenPaise: rto.reduce((t, s) => t + s.forwardPaise, 0),
-    expectedPaise: w.openingPaise + movesPaise - bookingsPaise - weightPaise,
+    openingPaise: w.openingPaise, movesPaise: sum("recharge") + sum("refund") + sum("adjustment"), recharges: ledger.filter((l) => l.kind === "recharge").length,
+    bookings: ledger.filter((l) => l.kind === "booking").length, bookingsPaise: -sum("booking") - sum("cancel_refund"), cancelled: ledger.filter((l) => l.kind === "cancel_refund").length,
+    fod: live.filter((s) => s.forwardPaise === 0).length,
+    weightPaise: -sum("weight"), weightCount: ledger.filter((l) => l.kind === "weight").length, rtoCount: rto.length, rtoOpenPaise: rto.reduce((t, s) => t + s.forwardPaise, 0),
+    expectedPaise: ledger[ledger.length - 1].balancePaise,
   };
 }
 
@@ -260,14 +311,14 @@ export async function resolveLine(actor: string, lineId: string, resolution: "co
 }
 
 /** Everything the page shows for one wallet. */
-export async function walletView(id: string, opts: { problemsOnly?: boolean; limit?: number } = {}) {
+export async function walletView(id: string, opts: { problemsOnly?: boolean; limit?: number; withLedger?: boolean } = {}) {
   const w = await getWallet(id);
   const db = await getDb();
-  const [e, taken, readings, moves, missing] = await Promise.all([
+  const [e, taken, readings, moves, missing, ledger] = await Promise.all([
     expectedBalance(w), rtoTaken(w.id, w.openingAt),
     db.select().from(schema.partnerWalletReadings).where(eq(schema.partnerWalletReadings.walletId, id)).orderBy(desc(schema.partnerWalletReadings.at)).limit(20),
     db.select().from(schema.partnerWalletMoves).where(eq(schema.partnerWalletMoves.walletId, id)).orderBy(desc(schema.partnerWalletMoves.at)).limit(50),
-    refundsMissing(w),
+    refundsMissing(w), opts.withLedger ? walletLedger(w) : Promise.resolve([] as LedgerLine[]),
   ]);
   const lines = await db.select().from(schema.partnerStatementLines)
     .where(and(eq(schema.partnerStatementLines.walletId, id), opts.problemsOnly ? and(inArray(schema.partnerStatementLines.verdict, PROBLEM_VERDICTS), isNull(schema.partnerStatementLines.resolution)) : undefined))
@@ -276,18 +327,33 @@ export async function walletView(id: string, opts: { problemsOnly?: boolean; lim
     .from(schema.partnerStatementLines).where(and(eq(schema.partnerStatementLines.walletId, id), inArray(schema.partnerStatementLines.verdict, PROBLEM_VERDICTS), isNull(schema.partnerStatementLines.resolution)));
   const expected = e.expectedPaise - taken.paise;
   return { wallet: w, expected: { ...e, rtoTakenPaise: taken.paise, expectedPaise: expected, openPaise: Math.max(0, e.rtoOpenPaise - Math.min(e.rtoOpenPaise, taken.paise)) },
-    latest: readings[0] ?? null, readings, moves, lines, missing, problems: { count: Number(p?.n ?? 0), paise: Number(p?.t ?? 0) } };
+    latest: readings[0] ?? null, readings, moves, lines, missing, ledger: [...ledger].reverse(), problems: { count: Number(p?.n ?? 0), paise: Number(p?.t ?? 0) } };
 }
 
-/** Overview: every wallet with its expected and latest partner balance; total funds. */
+/** IST midnight of the day `d` falls on. */
+const istDayStart = (d = new Date()) => { const ist = new Date(d.getTime() + 330 * 60_000); return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60_000); };
+
+/**
+ * Dashboard: every wallet with the balance it SHOULD hold by Vishwaship's own passbook, today's money in / out, the
+ * partner's last balance next to it, open problems. Total = the sum of Vishwaship's calculated balances.
+ */
 export async function walletsOverview() {
+  const db = await getDb();
   const ws = (await listWallets()).filter((w) => w.active);
+  const accts = await db.select({ id: schema.providerAccounts.id, adapter: schema.providerAccounts.adapter, label: schema.providerAccounts.label }).from(schema.providerAccounts);
+  const today = istDayStart();
   const out = [];
   for (const w of ws) {
-    const v = await walletView(w.id, { problemsOnly: true, limit: 1 });
-    out.push({ wallet: w, expected: v.expected.expectedPaise, open: v.expected.openPaise, latest: v.latest, problems: v.problems, missing: v.missing.length });
+    const v = await walletView(w.id, { problemsOnly: true, limit: 1, withLedger: true });
+    const t = v.ledger.filter((l) => l.at >= today && l.kind !== "opening");
+    const adapters = [...new Set(w.providerAccountIds.map((x) => accts.find((a) => a.id === x)?.adapter).filter(Boolean) as string[])];
+    out.push({
+      wallet: w, adapters, expected: v.expected.expectedPaise, open: v.expected.openPaise, latest: v.latest, problems: v.problems, missing: v.missing.length,
+      today: { out: -t.filter((l) => l.amountPaise < 0).reduce((s2, l) => s2 + l.amountPaise, 0), in: t.filter((l) => l.amountPaise > 0).reduce((s2, l) => s2 + l.amountPaise, 0), bookings: t.filter((l) => l.kind === "booking").length },
+      recent: v.ledger.filter((l) => l.kind !== "opening").slice(0, 3),
+    });
   }
-  const fundsPaise = out.reduce((t, x) => t + (x.latest && Date.now() - x.latest.at.getTime() < 7 * 86400_000 ? x.latest.actualPaise : x.expected), 0);
+  const fundsPaise = out.reduce((t, x) => t + x.expected, 0);
   return { wallets: out, fundsPaise };
 }
 

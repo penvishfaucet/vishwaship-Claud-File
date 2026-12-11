@@ -98,6 +98,20 @@ describe("courier partner wallets", () => {
     expect((await pw.walletView(wid)).problems.count).toBe(3);
   });
 
+  it("Vishwaship's own passbook: running balance, and a refund for an older booking cancelled after the opening", async () => {
+    await ship("OLD1", 20_000, { status: "cancelled", createdAt: at(-5) }); // booked before the opening: inside the opening balance
+    await db.insert(schema.shipmentEvents).values({ id: "ev1", shipmentId: `s${n}`, dedupeKey: "c", status: "cancelled", occurredAt: at(30), source: "manual" });
+    const w = await pw.getWallet(wid);
+    const l = await pw.walletLedger(w, at(40));
+    expect(l[0]).toMatchObject({ kind: "opening", balancePaise: 600_000 });
+    const old = l.filter((x) => x.awb === "OLD1");
+    expect(old).toEqual([expect.objectContaining({ kind: "cancel_refund", amountPaise: 23_600 })]);
+    expect(l.filter((x) => x.awb === "AWB3").map((x) => x.amountPaise)).toEqual([-11_800, 11_800]);
+    expect(l.some((x) => x.awb === "AWB4")).toBe(false); // FoD
+    expect(l[l.length - 1].balancePaise).toBe((await pw.expectedBalance(w, at(40))).expectedPaise);
+    expect(l[l.length - 1].balancePaise).toBe(600_000 + 100_000 - 47_200 + 23_600);
+  });
+
   it("one partner account cannot be on two wallets", async () => {
     await expect(pw.saveWallet("u_owner", { label: "Again", accountIds: ["pa_smz"], openingRupees: "0" })).rejects.toThrow(/already on another wallet/);
   });

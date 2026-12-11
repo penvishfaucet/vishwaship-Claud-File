@@ -23,69 +23,110 @@ async function create(fd: FormData) {
   redirect(`/admin/partner-wallets/${id}/?ok=created`);
 }
 
-const STATUS: Record<string, { t: string; c: string }> = {
-  match: { t: "Matches", c: "#15803d" }, short: { t: "Partner shows LESS", c: "#b91c1c" }, extra: { t: "Partner shows more", c: "#b45309" },
+/** Partner look: Delhivery has its logo in /public/couriers; the aggregators get a coloured badge with their initials. */
+const BRAND: Record<string, { name: string; color: string; logo?: string }> = {
+  shipmozo: { name: "Shipmozo", color: "#0e7490" }, velocity: { name: "Velocity", color: "#6d28d9" }, shypfy: { name: "Shypfy", color: "#ea580c" },
+  delhivery_b2b: { name: "Delhivery", color: "#111827", logo: "/couriers/delhivery.webp" }, delhivery_b2c: { name: "Delhivery", color: "#111827", logo: "/couriers/delhivery.webp" },
+  shiprocket: { name: "Shiprocket", color: "#7c3aed" }, shiporax: { name: "Shipora X", color: "#0f766e" }, indiapost: { name: "India Post", color: "#b91c1c", logo: "/couriers/india-post.webp" },
 };
+function Logo({ adapter, label }: { adapter?: string; label: string }) {
+  const b = (adapter && BRAND[adapter]) || { name: label, color: "#14294A" };
+  const initials = b.name.replace(/[^A-Za-z ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase() || "?";
+  return b.logo
+    ? <span style={{ width: 48, height: 48, borderRadius: 12, background: "#fff", border: "1px solid #e5e7eb", display: "grid", placeItems: "center", flexShrink: 0 }}><img src={b.logo} alt={b.name} style={{ maxWidth: 40, maxHeight: 28 }} /></span>
+    : <span aria-hidden style={{ width: 48, height: 48, borderRadius: 12, background: b.color, color: "#fff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 17, flexShrink: 0 }}>{initials}</span>;
+}
 
-/** Admin → Finance → Courier wallets: every partner wallet, what it should hold, what the partner shows, problems. */
+/** Admin → Finance → Courier Wallets: what every partner wallet should hold by Vishwaship's own passbook, and the total. */
 export default async function PartnerWalletsPage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("finance.read");
   const edit = can(s.role, "finance.adjust");
   const [{ wallets, fundsPaise }, accts] = await Promise.all([walletsOverview(), shippingAccounts()]);
   const used = new Set(wallets.flatMap((w) => w.wallet.providerAccountIds));
-  const free = accts.filter((a) => !used.has(a.id));
+  const free = accts.filter((a) => !used.has(a.id) && a.adapter !== "demo");
   const problems = wallets.reduce((t, w) => t + w.problems.count, 0);
+  const todayOut = wallets.reduce((t, w) => t + w.today.out, 0), todayIn = wallets.reduce((t, w) => t + w.today.in, 0);
+  const low = wallets.filter((w) => w.expected < w.wallet.lowBalancePaise);
   return (
     <>
       <h1>Courier partner wallets</h1>
-      <p className="muted small" style={{ maxWidth: 820 }}>
-        Vishwaship works out what each partner wallet <b>should</b> hold from its own records — the balance you confirmed, plus your recharges,
-        minus every shipment booked through that partner (cost + GST), weight extras and returns. It then compares that with what the partner
-        <b> actually</b> shows, and checks the partner&apos;s passbook line by line. Money taken without a shipment, twice, or above the booking cost shows as a
-        problem and rings the bell, so you can raise a complaint.
+      <p className="muted small" style={{ maxWidth: 860 }}>
+        Each balance below is <b>calculated by Vishwaship</b> from its own passbook — the balance confirmed once in the partner panel, plus your recharges and
+        cancellation refunds, minus every shipment booked (cost + 18% GST) and every weight extra. It is never copied from the partner.
+        Open the partner panel and check: it should show the same figure. If it shows less, the partner took money Vishwaship cannot explain.
       </p>
       {sp.err && <div className="alert alert-error">{sp.err}</div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, margin: "12px 0" }}>
-        <div className="card" style={{ padding: 14 }}><div className="tiny muted">Money in all partner wallets</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatINR(fundsPaise)}</div><div className="tiny muted">latest partner balance (or Vishwaship&apos;s figure when none this week)</div></div>
-        <div className="card" style={{ padding: 14 }}><div className="tiny muted">Problem lines to check</div><div style={{ fontSize: 24, fontWeight: 700, color: problems ? "#b91c1c" : "#15803d" }}>{problems}</div><div className="tiny muted">{problems ? "charges Vishwaship did not expect" : "nothing unexpected"}</div></div>
+      <div style={{ background: "linear-gradient(135deg, #14294A, #1e3a8a)", color: "#fff", borderRadius: 16, padding: "18px 20px", margin: "12px 0", display: "flex", flexWrap: "wrap", gap: 24, alignItems: "center" }}>
+        <div style={{ flex: "1 1 240px" }}>
+          <div style={{ opacity: 0.8, fontSize: 13 }}>Total in all courier partner wallets (calculated)</div>
+          <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: -0.5 }}>{formatINR(fundsPaise)}</div>
+          <div style={{ opacity: 0.8, fontSize: 12 }}>{wallets.length} wallet{wallets.length === 1 ? "" : "s"} · as of {istShort(new Date())}</div>
+        </div>
+        <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
+          <div><div style={{ opacity: 0.8, fontSize: 12 }}>Spent today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayOut)}</div></div>
+          <div><div style={{ opacity: 0.8, fontSize: 12 }}>Added / refunded today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayIn)}</div></div>
+          <div><div style={{ opacity: 0.8, fontSize: 12 }}>Problems to check</div><div style={{ fontSize: 20, fontWeight: 700, color: problems ? "#fca5a5" : "#86efac" }}>{problems || "None"}</div></div>
+        </div>
+      </div>
+      {low.length > 0 && <div className="alert alert-error">Recharge soon: {low.map((w) => `${w.wallet.label} (${formatINR(w.expected)})`).join(", ")} — bookings fail when a partner wallet is empty.</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }}>
+        {wallets.map((w) => {
+          const L = w.latest;
+          const verdict = !L ? null : L.status === "short" ? { t: `Partner showed ${formatINR(-L.diffPaise)} less`, c: "#b91c1c", bg: "#fef2f2" } : L.status === "extra" ? { t: `Partner showed ${formatINR(L.diffPaise)} more`, c: "#b45309", bg: "#fffbeb" } : { t: "Matched the partner panel", c: "#15803d", bg: "#f0fdf4" };
+          return (
+            <Link key={w.wallet.id} href={`/admin/partner-wallets/${w.wallet.id}/`} className="card" style={{ padding: 16, display: "grid", gap: 10, textDecoration: "none", color: "inherit", borderTop: `4px solid ${(w.adapters[0] && BRAND[w.adapters[0]]?.color) || "#14294A"}` }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <Logo adapter={w.adapters[0]} label={w.wallet.label} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>{w.wallet.label}</div>
+                  <div className="tiny muted">{w.adapters.map((a) => BRAND[a]?.name ?? a).join(" + ")}</div>
+                </div>
+              </div>
+              <div>
+                <div className="tiny muted">Should hold now (Vishwaship passbook)</div>
+                <div style={{ fontSize: 28, fontWeight: 800, color: w.expected < w.wallet.lowBalancePaise ? "#b91c1c" : "#14294A" }}>{formatINR(w.expected)}</div>
+                {w.open > 0 && <div className="tiny muted">RTO not yet charged: up to {formatINR(w.open)} may still go</div>}
+              </div>
+              <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
+                <span>Today: <b style={{ color: "#b91c1c" }}>−{formatINR(w.today.out)}</b>{w.today.in > 0 && <> · <b style={{ color: "#15803d" }}>+{formatINR(w.today.in)}</b></>}</span>
+                <span className="muted">{w.today.bookings} booking{w.today.bookings === 1 ? "" : "s"}</span>
+              </div>
+              {verdict ? <div style={{ background: verdict.bg, color: verdict.c, borderRadius: 8, padding: "6px 10px", fontSize: 13, fontWeight: 600 }}>{verdict.t}<span style={{ fontWeight: 400 }}> · partner {formatINR(L!.actualPaise)} on {istShort(L!.at)}</span></div>
+                : <div style={{ background: "#f1f5f9", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>Not checked against the panel yet</div>}
+              {(w.problems.count > 0 || w.missing > 0) && <div style={{ color: "#b91c1c", fontSize: 13, fontWeight: 600 }}>{w.problems.count > 0 && `${w.problems.count} problem charge(s) · ${formatINR(w.problems.paise)}`}{w.missing > 0 && ` ${w.missing} cancel refund(s) missing`}</div>}
+              {w.recent.length > 0 && (
+                <div style={{ borderTop: "1px solid #eef2f7", paddingTop: 8, display: "grid", gap: 4 }}>
+                  {w.recent.map((l, i) => (
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
+                      <span className="muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{istShort(l.at)} · {l.awb ?? l.text}</span>
+                      <b style={{ color: l.amountPaise < 0 ? "#b91c1c" : "#15803d", whiteSpace: "nowrap" }}>{l.amountPaise > 0 ? "+" : ""}{formatINR(l.amountPaise)}</b>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <span className="small" style={{ color: "#1d4ed8", fontWeight: 600 }}>Open passbook →</span>
+            </Link>
+          );
+        })}
+        {wallets.length === 0 && <div className="card" style={{ padding: 16 }}>No wallet set up yet. Add one below for each partner.</div>}
       </div>
 
-      {wallets.length === 0 ? <div className="card" style={{ padding: 16 }}>No wallet set up yet. Add one below for each partner (Velocity, Shipmozo B2C, Shipmozo B2B, Delhivery B2B, Shypfy …).</div> : (
-        <div className="table-wrap"><table className="table">
-          <thead><tr><th>Wallet</th><th>Should hold (Vishwaship)</th><th>Partner shows</th><th>Difference</th><th>Problems</th><th /></tr></thead>
-          <tbody>{wallets.map((w) => {
-            const st = w.latest ? STATUS[w.latest.status] : null;
-            return (
-              <tr key={w.wallet.id}>
-                <td><b>{w.wallet.label}</b>{w.wallet.lastSyncError && <div className="tiny" style={{ color: "#b91c1c" }}>Auto check failed: {w.wallet.lastSyncError}</div>}</td>
-                <td>{formatINR(w.expected)}{w.open > 0 && <div className="tiny muted">+ up to {formatINR(w.open)} RTO not yet charged</div>}</td>
-                <td>{w.latest ? <>{formatINR(w.latest.actualPaise)}<div className="tiny muted">{istShort(w.latest.at)} · {w.latest.source === "manual" ? "typed" : w.latest.source}</div></> : <span className="muted">not entered</span>}
-                  {w.latest && w.latest.actualPaise < w.wallet.lowBalancePaise && <div className="tiny" style={{ color: "#b45309", fontWeight: 600 }}>Low — recharge</div>}</td>
-                <td>{st ? <span style={{ color: st.c, fontWeight: 600 }}>{w.latest!.diffPaise === 0 ? "₹0.00" : formatINR(w.latest!.diffPaise)}<div className="tiny">{st.t}</div></span> : "—"}</td>
-                <td>{w.problems.count ? <Link className="link" style={{ color: "#b91c1c", fontWeight: 600 }} href={`/admin/partner-wallets/${w.wallet.id}/?show=problems`}>{w.problems.count} · {formatINR(w.problems.paise)}</Link> : <span style={{ color: "#15803d" }}>None</span>}
-                  {w.missing > 0 && <div className="tiny" style={{ color: "#b45309" }}>{w.missing} cancel refund(s) missing</div>}</td>
-                <td><Link className="btn btn-sm" href={`/admin/partner-wallets/${w.wallet.id}/`}>Open</Link></td>
-              </tr>
-            );
-          })}</tbody>
-        </table></div>
-      )}
-
-      {edit && (
+      {edit && free.length > 0 && (
         <details className="card" style={{ padding: 16, marginTop: 16 }} open={wallets.length === 0}>
-          <summary style={{ fontWeight: 600, cursor: "pointer" }}>+ Add a partner wallet</summary>
+          <summary style={{ fontWeight: 600, cursor: "pointer" }}>+ Add a partner wallet ({free.length} partner account{free.length === 1 ? "" : "s"} not on a wallet yet)</summary>
           <form action={create} style={{ display: "grid", gap: 10, maxWidth: 560, marginTop: 12 }}>
             <label>Name<input className="input" name="label" required placeholder="e.g. Shipmozo B2C" /></label>
             <fieldset style={{ border: 0, padding: 0 }}>
               <legend className="small">Partner account(s) that spend this wallet <span className="muted">(tick both B2C and B2B if the partner keeps one wallet for them)</span></legend>
-              {free.length === 0 ? <p className="muted small">Every shipping account is already on a wallet.</p> : free.map((a) => (
+              {free.map((a) => (
                 <label key={a.id} style={{ display: "block" }}><input type="checkbox" name="accountIds" value={a.id} /> {a.label} <span className="muted tiny">({a.adapter}{a.status !== "enabled" ? `, ${a.status}` : ""})</span></label>
               ))}
             </fieldset>
             <label>Balance the partner panel shows right now (₹)<input className="input" name="opening" required inputMode="decimal" placeholder="e.g. 2000" />
-              <span className="tiny muted">Open the partner&apos;s panel, note the wallet balance and enter it here. Checking starts from this moment.</span></label>
+              <span className="tiny muted">Entered once. From this moment Vishwaship calculates the balance itself from every booking, refund and recharge.</span></label>
             <div style={{ display: "flex", gap: 10 }}>
               <label style={{ flex: 1 }}>Low balance alert below (₹)<input className="input" name="low" inputMode="decimal" placeholder="2000" /></label>
               <label style={{ flex: 1 }}>Allowed difference (₹)<input className="input" name="tolerance" inputMode="decimal" placeholder="10" /></label>

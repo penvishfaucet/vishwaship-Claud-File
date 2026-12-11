@@ -88,7 +88,7 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
   const s = await requireStaff("finance.read");
   const edit = can(s.role, "finance.adjust");
   const problemsOnly = sp.show === "problems";
-  const [v, accts] = await Promise.all([walletView(id, { problemsOnly }), shippingAccounts()]);
+  const [v, accts] = await Promise.all([walletView(id, { problemsOnly, withLedger: true }), shippingAccounts()]);
   const { wallet: w, expected: e, latest } = v;
   const okText: Record<string, string> = {
     reading_match: "Saved. The partner's balance matches Vishwaship's records.",
@@ -121,7 +121,7 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
           <table className="table" style={{ fontSize: 13 }}><tbody>
             <tr><td>Opening balance (you confirmed)</td><td style={{ textAlign: "right" }}>{formatINR(e.openingPaise)}</td></tr>
             <tr><td>+ Recharges / refunds / adjustments ({e.recharges} recharge{e.recharges === 1 ? "" : "s"})</td><td style={{ textAlign: "right" }}>{formatINR(e.movesPaise)}</td></tr>
-            <tr><td>− {e.bookings} shipment(s) booked, cost + GST{e.fod ? ` (${e.fod} FoD: receiver pays, ₹0)` : ""}{e.cancelled ? ` · ${e.cancelled} cancelled not counted` : ""}</td><td style={{ textAlign: "right" }}>−{formatINR(e.bookingsPaise)}</td></tr>
+            <tr><td>− {e.bookings} booking(s), cost + GST{e.cancelled ? `, less ${e.cancelled} cancellation refund(s)` : ""}{e.fod ? ` (${e.fod} FoD: receiver pays, ₹0)` : ""}</td><td style={{ textAlign: "right" }}>−{formatINR(e.bookingsPaise)}</td></tr>
             <tr><td>− Weight extras reported ({e.weightCount})</td><td style={{ textAlign: "right" }}>−{formatINR(e.weightPaise)}</td></tr>
             <tr><td>− RTO charges the partner took</td><td style={{ textAlign: "right" }}>−{formatINR(e.rtoTakenPaise)}</td></tr>
             <tr style={{ fontWeight: 700 }}><td>Should hold now</td><td style={{ textAlign: "right" }}>{formatINR(e.expectedPaise)}</td></tr>
@@ -170,7 +170,22 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
         </div>
       )}
 
-      <h2 style={{ marginTop: 20 }}>Partner passbook {problemsOnly ? "— problems only" : ""}</h2>
+      <h2 style={{ marginTop: 20 }}>Vishwaship passbook — what this wallet should hold</h2>
+      <p className="small muted" style={{ maxWidth: 820 }}>Calculated by Vishwaship line by line. Compare the last balance with the partner panel; for any day, the partner&apos;s own passbook should show the same debits and refunds.</p>
+      <div className="table-wrap" style={{ maxHeight: 520, overflow: "auto" }}><table className="table" style={{ fontSize: 13 }}>
+        <thead><tr><th>Date</th><th>What</th><th>AWB</th><th style={{ textAlign: "right" }}>Amount</th><th style={{ textAlign: "right" }}>Balance</th></tr></thead>
+        <tbody>{v.ledger.slice(0, 500).map((l, i) => (
+          <tr key={i} style={l.kind === "opening" ? { background: "#f1f5f9", fontWeight: 600 } : undefined}>
+            <td style={{ whiteSpace: "nowrap" }}>{istShort(l.at)}</td>
+            <td>{l.text}</td>
+            <td>{l.shipmentId ? <Link className="link" href={`/admin/shipments/${l.shipmentId}/`}>{l.awb ?? "—"}</Link> : l.awb ?? "—"}</td>
+            <td style={{ textAlign: "right", whiteSpace: "nowrap", color: l.kind === "opening" ? undefined : l.amountPaise < 0 ? "#b91c1c" : "#15803d" }}>{l.kind === "opening" ? "" : `${l.amountPaise > 0 ? "+" : ""}${formatINR(l.amountPaise)}`}</td>
+            <td style={{ textAlign: "right", whiteSpace: "nowrap", fontWeight: 600 }}>{formatINR(l.balancePaise)}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+
+      <h2 style={{ marginTop: 20 }}>Partner&apos;s own passbook, checked {problemsOnly ? "— problems only" : ""}</h2>
       <div className="small" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <Link className={`btn btn-sm${problemsOnly ? "" : " btn-primary"}`} href={`/admin/partner-wallets/${w.id}/`}>All lines</Link>{" "}
         <Link className={`btn btn-sm${problemsOnly ? " btn-primary" : ""}`} href={`/admin/partner-wallets/${w.id}/?show=problems`}>Problems ({v.problems.count}{v.problems.count ? ` · ${formatINR(v.problems.paise)}` : ""})</Link>
