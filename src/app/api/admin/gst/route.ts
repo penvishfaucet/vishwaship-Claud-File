@@ -9,7 +9,7 @@ import { istFrom, istTo } from "@/lib/gst";
 import { newKey, putPrivate, sniffUpload } from "@/server/storage";
 import { XLSX_TYPE } from "@/server/xlsx";
 import { IMPORT_COLUMNS, IMPORT_SAMPLE, addCourierBill, importCourierRows, recordCourierPayment, rematch, resolveLine } from "@/server/gst/courier";
-import { exportOutward, exportPurchases, exportRecon } from "@/server/gst/admin";
+import { exportGstr, exportOutward, exportPurchases, exportRecon } from "@/server/gst/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -121,7 +121,7 @@ export async function GET(req: Request) {
   const from = istFrom(fromS), to = istTo(toS);
   const s = kind === "outward" ? await apiStaff("finance.read") : await staffFor(false);
   if (!s) return apiError(403, "forbidden", "Not allowed");
-  const buf = kind === "outward" ? await exportOutward(from, to) : kind === "purchases" ? await exportPurchases(from, to) : kind === "recon" ? await exportRecon(from, to) : null;
+  const buf = kind === "gstr" ? await exportGstr(from, to) : kind === "outward" ? await exportOutward(from, to) : kind === "purchases" ? await exportPurchases(from, to) : kind === "recon" ? await exportRecon(from, to) : null;
   if (!buf) return apiError(422, "validation_error", "Unknown export");
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "gst.export", details: { kind, from: fromS, to: toS } });
   return new Response(new Uint8Array(buf), { headers: { "content-type": XLSX_TYPE, "content-disposition": `attachment; filename=vishwaship-${kind}-${fromS}-${toS}.xlsx`, "cache-control": "no-store" } });

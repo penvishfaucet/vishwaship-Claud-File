@@ -85,3 +85,20 @@ export async function exportRecon(from: Date, to: Date) {
   return book([{ name: "AWB reconciliation", headers: ["AWB", "Customer", "Courier", "Status", "Customer taxable", "Customer GST", "Courier taxable", "Courier GST", "Difference before GST", "Courier documents", "Match"],
     rows: rows.map((r) => [r.awb ?? r.id, r.business, r.carrier, r.status, R(r.custTaxable), R(r.custGst), R(r.courierTaxable), R(r.courierGst), R(r.differencePaise), r.courierDocs.join(", "), r.match]) }]);
 }
+
+/** GSTR-1 / GSTR-3B workbook for the CA: Vishwaship's outward documents of the period in return format, ITC from courier bills. */
+export async function exportGstr(from: Date, to: Date) {
+  const o = await outward(from, to);
+  const company = await companyTax();
+  const db = await getDb();
+  const origIds = [...new Set(o.docs.map((d) => d.originalDocId).filter((x): x is string => !!x))];
+  const orig = new Map(origIds.length ? (await db.select({ id: schema.billingDocuments.id, number: schema.billingDocuments.number }).from(schema.billingDocuments).where(inArray(schema.billingDocuments.id, origIds))).map((r) => [r.id, r.number]) : []);
+  const bills = (await billBalances(undefined, from, to)).filter((b) => b.supplierGstin);
+  const s = (k: string) => (k === "credit_note" ? -1 : 1);
+  const itc = bills.reduce((t, b) => ({ taxable: t.taxable + s(b.kind) * b.taxablePaise, cgst: t.cgst + s(b.kind) * b.cgstPaise, sgst: t.sgst + s(b.kind) * (b.sgstPaise + b.utgstPaise), igst: t.igst + s(b.kind) * b.igstPaise, bills: t.bills + 1 }), { taxable: 0, cgst: 0, sgst: 0, igst: 0, bills: 0 });
+  const { gstrWorkbook } = await import("./gstr");
+  const period = `${day(from)} to ${day(to)}`;
+  const r = await gstrWorkbook(o.docs.map((d) => ({ ...d, customer: d.customer, originalNumber: d.originalDocId ? orig.get(d.originalDocId) ?? null : null })) as never,
+    { period, gstin: company.gstin, name: company.tradeName || company.legalName, supplierState: company.stateCode, itc });
+  return r.buffer;
+}

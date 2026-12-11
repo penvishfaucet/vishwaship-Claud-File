@@ -89,6 +89,26 @@ export async function annexureXlsx(doc: DocRow): Promise<Buffer> {
   sm.addRow(["Note", "Weight differences, refunds and other changes after the invoice come as separate debit / credit notes (Billing -> Credit / Debit Notes)."]);
   [5, 6, 7, 8].forEach((c) => { sm.getColumn(c).numFmt = money; });
 
+  // ---- for the customer's CA: the invoice as it appears in GSTR-2B, and where to claim it ----
+  const co = await (await import("./posting")).companyTax();
+  const { rateBuckets } = await import("./gstr");
+  const ca = sheet("For your CA (GST)", ["GSTIN of supplier", "Trade / Legal name", "Invoice number", "Invoice type", "Invoice date", "Invoice value (Rs.)", "Place of supply", "Supply attract reverse charge", "Rate (%)", "Taxable value (Rs.)", "Integrated tax (Rs.)", "Central tax (Rs.)", "State/UT tax (Rs.)", "Cess (Rs.)", "SAC"], [18, 34, 22, 10, 12, 14, 20, 11, 8, 14, 13, 13, 13, 8, 9]);
+  const pos2 = t.placeOfSupply ? `${t.placeOfSupply}-${stateName(t.placeOfSupply)}` : "";
+  for (const b of rateBuckets({ ...doc, supplierState: doc.supplierState, tax: t } as never)) ca.addRow([t.supplierGstin ?? co.gstin, `${co.tradeName || co.legalName} / ${co.legalName}`, doc.number, "Regular", day(doc.docDate), R(doc.totalPaise), pos2, "N", b.rate / 100, R(b.taxable), R(b.igst), R(b.cgst), R(b.sgst), 0, t.sac]);
+  [6, 10, 11, 12, 13].forEach((c) => { ca.getColumn(c).numFmt = money; });
+  ca.addRow([]);
+  const how: Array<[string, string]> = t.recipientGstin ? [
+    ["Your GSTIN on this invoice", t.recipientGstin],
+    ["Where it appears", `Vishwaship reports this invoice in its GSTR-1 (B2B) for ${t.taxPeriod ?? "this month"}, by the 11th of the next month. It then shows in your GSTR-2B (B2B invoices) for the same period.`],
+    ["Where to claim ITC", "GSTR-3B Table 4(A)(5) 'All other ITC' for the month it shows in your GSTR-2B (service SAC 996812, courier services; not blocked under section 17(5) when used for your business)."],
+    ["Match with GSTR-2B", "Supplier GSTIN, invoice number, date, taxable value and tax in the row above are exactly as filed. Credit / debit notes (weight differences, refunds) are separate documents in Billing → Credit / Debit Notes and appear in GSTR-2B under CDNR."],
+    ["Tax type", t.igstPaise ? "IGST (inter-state: your place of supply differs from Uttarakhand)" : "CGST + SGST (same state as Vishwaship, Uttarakhand)"],
+  ] : [
+    ["Your GSTIN", "Not on this invoice: it was issued to an unregistered customer, so no input tax credit can be claimed on it."],
+    ["To claim ITC from next month", "Add your GSTIN in Profile → GST billing details (the billing address state must match the GSTIN). Invoices already issued cannot be changed."],
+  ];
+  for (const [k, v] of how) { const r = ca.addRow([k, v]); r.getCell(1).font = { bold: true }; ca.mergeCells(r.number, 2, r.number, 15); r.getCell(2).alignment = { wrapText: true, vertical: "top" }; r.height = 32; }
+
   // ---- AWB-wise charges ----
   const head = ["S.No", "AWB", "Order no.", "Booked on", "Courier", "Service", "Destination", "PIN", "Chargeable wt (kg)", "Payment", "Status",
     ...COLS.map((c) => `${CHARGE_TYPES[c] ?? c} (taxable)`), "Taxable value", "GST %", "CGST", "SGST / UTGST", "IGST", "Total GST", "Amount incl. GST (debited)"];

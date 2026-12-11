@@ -194,7 +194,7 @@ describe("monthly tax invoice (1st of the month)", () => {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await annexureXlsx(doc) as never);
-    expect(wb.worksheets.map((x) => x.name)).toEqual(["Summary", "AWB Charges", "Other Services", "All Charge Lines"]);
+    expect(wb.worksheets.map((x) => x.name)).toEqual(["Summary", "For your CA (GST)", "AWB Charges", "Other Services", "All Charge Lines"]);
     const awb = wb.getWorksheet("AWB Charges")!;
     expect(awb.rowCount).toBe(1 + 2 + 1); // header, 2 AWBs, total
     const tot = awb.getRow(4).values as unknown[];
@@ -206,6 +206,18 @@ describe("monthly tax invoice (1st of the month)", () => {
     const z = await annexureZip(doc);
     expect(z.data.subarray(0, 2).toString()).toBe("PK");
     expect(z.name).toMatch(/_AWB_details\.zip$/);
+    const ca = wb.getWorksheet("For your CA (GST)")!.getRow(2).values as unknown[];
+    expect(ca.slice(1, 4)).toEqual([VS_GSTIN, expect.any(String), r.number]);
+    expect(ca[10]).toBe(950); // taxable at 18%
+
+    // GSTR workbook for Vishwaship's CA: every figure equals the documents
+    const { gstrWorkbook } = await import("./gstr");
+    const g = await gstrWorkbook([{ ...doc, customer: "Monthly Mart" }] as never, { period: "Dec 2026", gstin: VS_GSTIN, name: "Vishwaship", supplierState: "07" });
+    expect(g.ok).toBe(true);
+    expect(g.net.taxable).toBe(doc.taxablePaise);
+    const gw = new ExcelJS.Workbook(); await gw.xlsx.load(g.buffer as never);
+    expect(gw.getWorksheet("b2b")!.rowCount).toBe(2);
+    expect((gw.getWorksheet("b2b")!.getRow(2).values as unknown[])[3]).toBe(r.number);
   });
 
   it("does not start before December 2026 or when switched off", async () => {

@@ -65,6 +65,7 @@ export default async function FinanceGst({ searchParams }: { searchParams: SP })
         <section className="card" style={{ padding: 16 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Exports for Vishwaship&apos;s CA · {d(from)} – {d(to)}</h2>
           <div className="row wrap" style={{ gap: 8 }}>
+            <a className="btn btn-primary" href={exp("gstr")}><Download size={15} aria-hidden /> GSTR-1 + GSTR-3B filing workbook (for CA)</a>
             <a className="btn btn-outline" href={exp("outward")}><Download size={15} aria-hidden /> Outward supplies register (GSTR-1)</a>
             {costs && <a className="btn btn-outline" href={exp("purchases")}><Download size={15} aria-hidden /> Courier purchase register (for GSTR-2B)</a>}
             {costs && <a className="btn btn-outline" href={exp("recon")}><Download size={15} aria-hidden /> AWB reconciliation</a>}

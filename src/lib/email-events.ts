@@ -13,6 +13,8 @@ export type EmailEventDef = {
   defaults: { enabled: boolean; toClient: boolean; toRecipient: boolean };
   /** Shipment status that triggers this email (confirmed courier tracking). */
   status?: string; button?: string;
+  /** A second (outline) button, its link in vars[button2.var]. */
+  button2?: { label: string; var: string };
 };
 
 const SHIP = ["customer_name", "order_id", "awb_number", "courier_name", "pickup_time", "status", "tracking_link"];
@@ -171,25 +173,16 @@ The attached Excel and PDF list every order in this payout with its COD amount.
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
-  { key: "gst_invoice_issued", label: "GST tax invoice issued (monthly invoice, PDF + AWB Excel attached)", audience: "shipment", button: "View invoice",
+  { key: "gst_invoice_issued", label: "GST tax invoice issued (monthly invoice, PDF + AWB Excel attached)", audience: "shipment", button: "View & download invoice", button2: { label: "Download AWB + GST Excel (ZIP)", var: "awb_link" },
     placeholders: ["customer_name", "invoice_number", "invoice_date", "period", "awb_count", "services", "taxable", "gst", "total", "awb_link", "tracking_link"],
     subject: "Tax invoice {{invoice_number}} for {{period}}: {{total}}",
     body: `Hello {{customer_name}},
 
-Your Vishwaship tax invoice for {{period}} is ready.
-
-Invoice no.: {{invoice_number}}
-Invoice date: {{invoice_date}}
-AWBs billed: {{awb_count}}
+Your Vishwaship GST tax invoice for {{period}} is ready: one invoice for all {{awb_count}} AWBs and the other services you used.
 
 {{services}}
 
-Taxable value: {{taxable}}
-GST: {{gst}}
-Invoice total: {{total}}
-
-These charges were already paid from your Vishwaship wallet; this invoice is your GST record (claim input tax credit with your GSTIN).
-The invoice PDF and the AWB-wise billing Excel are attached. Download them again any time: {{awb_link}}
+The charges were already paid from your Vishwaship wallet, so nothing is due. Share this email with your CA: the attached Excel has the AWB-wise charges and a "For your CA" sheet with everything needed for GSTR-2B matching and the input tax credit claim in GSTR-3B.
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },

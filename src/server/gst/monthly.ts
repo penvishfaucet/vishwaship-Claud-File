@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { formatINR } from "@/lib/money";
+import { stateName } from "@/lib/gst";
 import { newId } from "@/server/util/ids";
 import { generatePeriodInvoice } from "./invoicing";
 
@@ -105,6 +106,15 @@ export async function invoiceEmailVars(docId: string): Promise<Record<string, st
     services: secs.map((s) => `${s.title}${s.service === "shipping" ? ` (${s.awbs} AWBs)` : ""}: ${formatINR(s.taxablePaise + s.gstPaise)}`).join("\n"),
     taxable: formatINR(doc.taxablePaise), gst: formatINR(doc.gstPaise), total: formatINR(doc.totalPaise),
     awb_link: `${app}/api/portal/billing/gst/document/${doc.id}/awb`, tracking_link: `${app}/portal/billing/document/${doc.id}/`,
+    details_title: "Tax invoice summary",
+    details_block: [
+      `Invoice no.: ${doc.number}`, `Invoice date: ${day(doc.docDate)}`, `Period: ${doc.periodFrom ? `${day(doc.periodFrom)} – ${day(doc.periodTo)}` : day(doc.docDate)}`,
+      `Billed to: ${doc.tax.recipientName ?? ""}`, `Your GSTIN: ${doc.tax.recipientGstin ?? "Not given (add it in Profile → GST billing details)"}`,
+      `Supplier GSTIN: ${doc.tax.supplierGstin ?? ""}`, `Place of supply: ${doc.tax.placeOfSupply ? `${stateName(doc.tax.placeOfSupply)} (${doc.tax.placeOfSupply})` : ""}`, `SAC: ${doc.tax.sac}`,
+      `Taxable value: ${formatINR(doc.taxablePaise)}`,
+      ...(doc.tax.igstPaise ? [`IGST: ${formatINR(doc.tax.igstPaise)}`] : [`CGST: ${formatINR(doc.tax.cgstPaise)}`, `${doc.tax.utgstPaise ? "UTGST" : "SGST"}: ${formatINR(doc.tax.sgstPaise + doc.tax.utgstPaise)}`]),
+      `Invoice total: ${formatINR(doc.totalPaise)}`,
+    ].join("\n"),
   };
 }
 export async function invoiceAttachments(docId: string) {
