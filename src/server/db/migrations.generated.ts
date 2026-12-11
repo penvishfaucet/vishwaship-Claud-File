@@ -1781,5 +1781,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1799773200000,
   "hash": "3d4650617cf7bd4401a7ecd236692131837e7a47e43dccb81db9b69837323cec"
+ },
+ {
+  "tag": "0104_superplast_order_card",
+  "sql": [
+   "-- Owner 2026-12-11: order card shows the seller (pickup warehouse) name and each box's size in cm\n-- (module \"order_card_seller_boxes\"), ON for ONE account only: Super Plast (runs a courier business).\n-- Only when exactly one account matches is it switched on; the candidates are written to the Audit Log either way,\n-- so a wrong/missing match can be fixed in Admin → Customers → (customer) → Features.\n-- Rollback: migrations/rollback/0104_superplast_order_card.down.sql\nINSERT INTO \"feature_overrides\" (\"id\", \"org_id\", \"module\", \"enabled\", \"updated_by\")\nSELECT 'fo_spcard_' || substr(md5(random()::text), 1, 16), min(o.\"id\"), 'order_card_seller_boxes', true, 'system'\nFROM \"orgs\" o WHERE o.\"business_name\" ~* 'super\\s*-?\\s*pla+st'\nHAVING count(*) = 1\nON CONFLICT (\"org_id\", \"module\") DO UPDATE SET \"enabled\" = true, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_sp' || substr(md5(random()::text), 1, 18), 'system', 'features.override', 'module', 'order_card_seller_boxes',\n  jsonb_build_object(\n    'matches', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.\"id\", 'name', o.\"business_name\")) FROM \"orgs\" o WHERE o.\"business_name\" ~* 'super\\s*-?\\s*pla+st'), '[]'::jsonb),\n    'reason', 'owner 2026-12-11: seller name + box sizes on order card for Super Plast only (on only when exactly one account matches)');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799859600000,
+  "hash": "075354b2bbdf6db879fe9276bfe19600a413c2ea3e14c544abb60678f0a620f7"
  }
 ];

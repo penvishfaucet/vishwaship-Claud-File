@@ -729,6 +729,13 @@
       "when": 1799773200000,
       "tag": "0103_partner_wallet_postpaid",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1799859600000,
+      "tag": "0104_superplast_order_card",
+      "breakpoints": true
     }
   ]
 }
