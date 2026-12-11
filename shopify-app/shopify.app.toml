@@ -25,3 +25,7 @@ redirect_urls = [
   "https://vishwaship.com/api/portal/stores/shopify/callback",
   "https://vishwaship.in/api/portal/stores/shopify/callback"
 ]
+
+[network_access]
+# the Track shipment block opens the tracking page on vishwaship.com; it loads no script or data from anywhere
+allowed_sources = [ "https://vishwaship.com" ]

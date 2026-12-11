@@ -1,0 +1,37 @@
+{%- comment -%}
+  Vishwaship order tracking block. The buyer types the AWB number from the shipping email or SMS and the live
+  courier status opens on vishwaship.com (no data is read from or written to the store).
+{%- endcomment -%}
+<div class="vs-track" style="max-width: {{ block.settings.width }}px; margin: 0 auto; padding: 16px 0; text-align: {{ block.settings.align }};">
+  {%- if block.settings.heading != blank -%}
+    <h2 class="vs-track__h" style="margin: 0 0 6px;">{{ block.settings.heading | escape }}</h2>
+  {%- endif -%}
+  {%- if block.settings.text != blank -%}
+    <p class="vs-track__p" style="margin: 0 0 12px;">{{ block.settings.text | escape }}</p>
+  {%- endif -%}
+  <form class="vs-track__f" action="https://vishwaship.com/track/" method="get" target="_blank" rel="noopener" style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: {% if block.settings.align == 'center' %}center{% else %}flex-start{% endif %};">
+    <label for="vs-awb-{{ block.id }}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">{{ 'track.label' | t }}</label>
+    <input id="vs-awb-{{ block.id }}" name="awb" type="text" required maxlength="40" autocomplete="off"
+      placeholder="{{ 'track.placeholder' | t }}"
+      style="flex: 1 1 220px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(0,0,0,.25); border-radius: 6px; font: inherit;">
+    <button type="submit" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; cursor: pointer; font: inherit; font-weight: 600; background: {{ block.settings.button_color }}; color: {{ block.settings.button_text_color }};">
+      {{ block.settings.button | escape }}
+    </button>
+  </form>
+</div>
+
+{% schema %}
+{
+  "name": "Track shipment",
+  "target": "section",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "Track your order" },
+    { "type": "text", "id": "text", "label": "Text", "default": "Enter the tracking (AWB) number from your shipping email or SMS." },
+    { "type": "text", "id": "button", "label": "Button text", "default": "Track" },
+    { "type": "color", "id": "button_color", "label": "Button colour", "default": "#F97316" },
+    { "type": "color", "id": "button_text_color", "label": "Button text colour", "default": "#FFFFFF" },
+    { "type": "select", "id": "align", "label": "Alignment", "default": "center", "options": [ { "value": "left", "label": "Left" }, { "value": "center", "label": "Centre" } ] },
+    { "type": "range", "id": "width", "label": "Maximum width", "min": 320, "max": 1000, "step": 20, "unit": "px", "default": 640 }
+  ]
+}
+{% endschema %}

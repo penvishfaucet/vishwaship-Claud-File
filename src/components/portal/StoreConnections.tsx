@@ -36,7 +36,7 @@ const chipStyle = (on: boolean, bad = false): React.CSSProperties => ({
   background: bad ? "#C62828" : on ? "#1E7B3A" : "#F5A623",
 });
 
-export function StoreConnections({ conns, logs, warehouses, amazonOneClick = false, shopifyOneClick = false, notice }: { conns: Conn[]; logs: Log[]; warehouses: Array<{ id: string; label: string }>; amazonOneClick?: boolean; shopifyOneClick?: boolean; notice?: { ok?: string; err?: string } }) {
+export function StoreConnections({ conns, logs, warehouses, amazonOneClick = false, shopifyOneClick = false, shopifyAppKey = null, notice }: { /** Client id of the Vishwaship Shopify app: builds the "add the Track shipment block" theme-editor link. */ shopifyAppKey?: string | null; conns: Conn[]; logs: Log[]; warehouses: Array<{ id: string; label: string }>; amazonOneClick?: boolean; shopifyOneClick?: boolean; notice?: { ok?: string; err?: string } }) {
   const router = useRouter();
   const panelRef = useRef<HTMLDivElement>(null);
   const [pick, setPick] = useState<ChannelKey | null>(null);
@@ -166,6 +166,25 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
         </div>
       </section>
       {!pick && msgView}
+
+      {/* ---------- Shopify: Track shipment block for the merchant's online store (theme app extension) ---------- */}
+      {shopifyAppKey && active.filter((c) => c.platform === "shopify").map((c) => {
+        const shop = c.storeUrl.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        const editor = `https://${shop}/admin/themes/current/editor?template=index&addAppBlockId=${shopifyAppKey}/track_order&target=newAppsSection`;
+        return (
+          <section key={`trk-${c.id}`} className="card mt16" style={{ padding: 18 }} aria-labelledby={`trk-h-${c.id}`}>
+            <h2 id={`trk-h-${c.id}`} style={{ fontSize: 15, margin: 0 }}>Show order tracking on your Shopify store <span className="tiny muted">({shop})</span></h2>
+            <p className="small muted" style={{ margin: "6px 0 10px" }}>Add the <b>Track shipment</b> box to any page of your store. Your buyers type the AWB number from their shipping email or SMS and see the live courier status. It changes nothing else in your theme, and you can remove it any time.</p>
+            <ol className="small" style={{ paddingLeft: 18, margin: "0 0 12px" }}>
+              <li>Click <b>Add to my store</b> below. Your Shopify theme editor opens with the Track shipment box already added to the home page.</li>
+              <li>Drag it where you want it, change the heading, button text or colour on the right if you like.</li>
+              <li>Click <b>Save</b> in the theme editor. To put it on another page (for example a "Track order" page), open that page in the theme editor, click <b>Add section</b> → <b>Apps</b> → <b>Track shipment</b>.</li>
+              <li>To remove it, select the box in the theme editor and click <b>Remove block</b>, then Save.</li>
+            </ol>
+            <a className="btn btn-sm btn-orange" href={editor} target="_blank" rel="noopener">Add to my store</a>
+          </section>
+        );
+      })}
 
       {/* ---------- Channel picker ---------- */}
       <section className="card mt16" style={{ padding: 0 }}>

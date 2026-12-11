@@ -28,6 +28,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           warehouses={wh.map((w) => ({ id: w.id, label: `${w.label} — ${w.city} ${w.pincode}` }))}
           amazonOneClick={!!amazonAppConfig()}
           shopifyOneClick={!!shopifyAppConfig()}
+          shopifyAppKey={shopifyAppConfig()?.clientId ?? null}
           notice={sp.shopify === "connected" ? { ok: `Shopify connected${sp.shop_msg ? ` — ${sp.shop_msg.slice(0, 120)}` : ""}. Your open orders are being imported now and new ones will follow automatically.` }
             : sp.shopify === "needs_pickup" ? { ok: "Shopify connected. Open the row below and choose a pickup address to start importing orders." }
             : sp.shopify_error ? { err: `Shopify: ${sp.shopify_error.slice(0, 200)}` }
