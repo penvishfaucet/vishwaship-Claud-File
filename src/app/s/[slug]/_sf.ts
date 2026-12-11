@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
-import { storeByHost } from "@/server/store/domains";
+import { liveOrigin, storeByHost } from "@/server/store/domains";
 import { type Storefront, loadStorefront } from "@/server/store/public";
 
 export type SfParams = Promise<{ slug: string }>;
@@ -47,6 +47,8 @@ async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<St
   }
   const sf = await loadStorefront(slug, { preview: one(sp.preview) === "1", demoTheme: one(sp.theme) || undefined });
   if (!sf) notFound();
+  // buyers on the hosted link go to the merchant's own domain once it is live (the owner's preview / demo stay here)
+  if (!sf.preview && !sf.demo) return { ...sf, liveOrigin: await liveOrigin(sf.slug).catch(() => null) };
   return sf;
 }
 

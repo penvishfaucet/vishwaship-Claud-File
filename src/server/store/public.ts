@@ -22,6 +22,8 @@ export type Storefront = {
   settings: StoreSettings; theme: ThemeConfig; themeKey: string;
   categories: SfCategory[]; products: SfProduct[];
   base: string; preview: boolean; demo: boolean; indexable: boolean;
+  /** https://<merchant's own domain> once it is live; the hosted /s/<slug> link then sends buyers there. */
+  liveOrigin?: string | null;
   /** False when the trial ended and no plan is running (no new orders). */
   ordersOpen: boolean;
   /** Not launched yet, or trial / plan over: buyers see a neutral page instead of the store (the owner's preview still works). */
