@@ -181,6 +181,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
               <li>Click <b>Save</b> in the theme editor. To put it on another page (for example a "Track order" page), open that page in the theme editor, click <b>Add section</b> → <b>Apps</b> → <b>Track shipment</b>.</li>
               <li>To remove it, select the box in the theme editor and click <b>Remove block</b>, then Save.</li>
             </ol>
+            <p className="tiny muted" style={{ margin: "0 0 10px" }}>Works with Online Store 2.0 themes (for example Dawn and the other free Shopify themes). Older “vintage” themes are not supported: if the theme editor shows no Apps section, your theme is a vintage theme.</p>
             <a className="btn btn-sm btn-orange" href={editor} target="_blank" rel="noopener">Add to my store</a>
           </section>
         );
