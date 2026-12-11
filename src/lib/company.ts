@@ -24,7 +24,8 @@ export const DEFAULT_TERMS = [
 ].join("\n");
 
 export const COMPANY_DEFAULT: Company = {
-  legalName: "Vishwaship Technology Solutions", tradeName: "Vishwaship", gstin: "", pan: "", stateCode: "", address: "",
+  // owner 2026-12-12: Vishwaship's GST registration
+  legalName: "Vishwaship Technology Solutions", tradeName: "Vishwaship", gstin: "05CZSPP7978K3Z3", pan: "CZSPP7978K", stateCode: "05", address: "Haridwar, Uttarakhand - 249402",
   phone: "", email: "support@vishwaship.com", website: "www.vishwaship.com", sac: "996812",
   bankName: "", bankAccountName: "", bankAccountNo: "", bankIfsc: "", bankBranch: "", upiId: "",
   terms: DEFAULT_TERMS, signatory: "Authorised Signatory", perShipmentInvoice: true,

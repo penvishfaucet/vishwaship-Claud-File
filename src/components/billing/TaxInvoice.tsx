@@ -1,4 +1,4 @@
-import { BrandLogo } from "@/components/BrandLogo";
+import { LOGO_ON_DARK_SRC } from "@/components/BrandLogo";
 import { rupeesInWords, termsList, type Company } from "@/lib/company";
 import { splitGst, stateName } from "@/lib/gst";
 import { formatINR } from "@/lib/money";
@@ -42,20 +42,27 @@ export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) 
   return (
     <article className="ti doc" aria-label={`${TITLE[doc.kind]} ${doc.number}`}>
       <style>{CSS}</style>
-      <header className="ti-hd">
-        <div className="ti-sup">
-          {!franchise && <BrandLogo height={46} />}
-          <div className="ti-name">{sup.legalName}{sup.tradeName && sup.tradeName !== sup.legalName ? <span className="ti-muted"> ({sup.tradeName})</span> : null}</div>
-          {sup.address && <div className="ti-pre">{sup.address}</div>}
-          <div><b>GSTIN:</b> <span className="mono">{sup.gstin || "not set"}</span>{sup.pan ? <> · <b>PAN:</b> <span className="mono">{sup.pan}</span></> : null}</div>
-          {supState && <div><b>State:</b> {stateName(supState)} ({supState})</div>}
-          {(sup.phone || sup.email || sup.website) && <div className="ti-muted">{[sup.phone, sup.email, sup.website].filter(Boolean).join(" · ")}</div>}
-        </div>
+      <header className="ti-band">
+        <div className="ti-logo">{franchise ? <span className="ti-fname">{sup.legalName}</span> : <img src={LOGO_ON_DARK_SRC} alt="Vishwaship" />}</div>
         <div className="ti-title">
           <h1>{TITLE[doc.kind]}</h1>
           <div className="ti-copy">{copy}</div>
         </div>
       </header>
+      <div className="ti-stripe" />
+      <div className="ti-body">
+      <section className="ti-sup">
+        <div>
+          <div className="ti-name">{sup.legalName}{sup.tradeName && sup.tradeName !== sup.legalName ? <span className="ti-muted"> ({sup.tradeName})</span> : null}</div>
+          {sup.address && <div className="ti-pre">{sup.address}</div>}
+          {(sup.phone || sup.email || sup.website) && <div className="ti-muted">{[sup.phone, sup.email, sup.website].filter(Boolean).join(" · ")}</div>}
+        </div>
+        <div className="ti-ids">
+          <div><span>GSTIN</span><b className="mono">{sup.gstin || "not set"}</b></div>
+          {sup.pan && <div><span>PAN</span><b className="mono">{sup.pan}</b></div>}
+          {supState && <div><span>State</span><b>{stateName(supState)} ({supState})</b></div>}
+        </div>
+      </section>
 
       <section className="ti-meta">
         <div><span>{doc.kind === "invoice" ? "Invoice no." : "Note no."}</span><b className="mono">{doc.number}</b></div>
@@ -146,40 +153,52 @@ export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) 
         </div>
       </footer>
       <p className="ti-note">This is a computer-generated {TITLE[doc.kind].toLowerCase()} and does not need a physical signature.</p>
+      </div>
+      <div className="ti-bottom"><span>{franchise ? sup.legalName : "Thank you for shipping with Vishwaship"}</span><span>{[sup.website, sup.email].filter(Boolean).join("  ·  ")}</span></div>
     </article>
   );
 }
 
+const NAVY = "#0b2c6a", ORANGE = "#e8590c";
 const CSS = `
-.ti{background:#fff;color:#0b2c6a;padding:28px;border-radius:14px;font-size:12.5px;line-height:1.5;max-width:900px;margin:0 auto}
+.ti{background:#fff;color:#14213d;border-radius:14px;overflow:hidden;font-size:12.5px;line-height:1.5;max-width:900px;margin:0 auto;box-shadow:0 2px 14px rgba(11,44,106,.08)}
 .ti .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .ti .r{text-align:right}.ti .b{font-weight:700}
 .ti-muted{color:#5b6577;font-size:11px}
-.ti-hd{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:3px solid #e8590c;padding-bottom:14px}
-.ti-sup{display:flex;flex-direction:column;gap:2px}.ti-sup .brand-logo{margin-bottom:6px}
-.ti-name{font-size:17px;font-weight:800}.ti-name2{font-size:14px;font-weight:700}
+.ti-band{background:${NAVY};display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 28px}
+.ti-logo img{display:block;height:96px;width:auto;margin:-20px -26px -20px -24px}
+.ti-fname{color:#fff;font-size:20px;font-weight:800}
+.ti-title{text-align:right}.ti-title h1{margin:0;font-size:26px;letter-spacing:.08em;text-transform:uppercase;color:#fff;font-weight:800}
+.ti-copy{display:inline-block;margin-top:6px;padding:3px 10px;background:${ORANGE};border-radius:999px;color:#fff;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.ti-stripe{height:5px;background:${ORANGE}}
+.ti-body{padding:20px 28px 18px}
+.ti-sup{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;padding-bottom:14px;border-bottom:1px solid #e3e8f0}
+.ti-name{font-size:18px;font-weight:800;color:${NAVY}}.ti-name2{font-size:14px;font-weight:700;color:${NAVY}}
 .ti-pre{white-space:pre-line}
-.ti-title{text-align:right}.ti-title h1{margin:0;font-size:24px;letter-spacing:.06em;text-transform:uppercase;color:#0b2c6a}
-.ti-copy{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #e8590c;border-radius:999px;color:#c2410c;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
-.ti-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:#e3e8f0;border:1px solid #e3e8f0;border-radius:10px;overflow:hidden;margin:14px 0}
-.ti-meta>div{background:#f7f9fc;padding:8px 10px;display:flex;flex-direction:column}.ti-meta span{font-size:10.5px;color:#5b6577;text-transform:uppercase;letter-spacing:.04em}
+.ti-ids{display:flex;flex-direction:column;gap:4px;min-width:230px}
+.ti-ids>div{display:flex;justify-content:space-between;gap:12px;border-left:3px solid ${ORANGE};background:#fff6f0;padding:4px 10px;border-radius:0 6px 6px 0}
+.ti-ids span{font-size:10.5px;color:#5b6577;text-transform:uppercase;letter-spacing:.05em}.ti-ids b{color:${NAVY}}
+.ti-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:#dbe3f0;border:1px solid #dbe3f0;border-radius:10px;overflow:hidden;margin:14px 0}
+.ti-meta>div{background:#f4f7fc;padding:8px 12px;display:flex;flex-direction:column}.ti-meta span{font-size:10.5px;color:#5b6577;text-transform:uppercase;letter-spacing:.04em}.ti-meta b{color:${NAVY}}
 .ti-parties{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.ti-parties>div{border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px}
-.ti-lbl{font-size:10.5px;font-weight:700;color:#5b6577;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
-.ti-tw{overflow-x:auto;margin-top:14px}
+.ti-parties>div{border:1px solid #e3e8f0;border-top:3px solid ${NAVY};border-radius:10px;padding:10px 12px}
+.ti-lbl{font-size:10.5px;font-weight:800;color:${ORANGE};text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.ti-tw{overflow-x:auto;margin-top:16px}
 .ti-t{width:100%;border-collapse:collapse}
-.ti-t th{background:#0b2c6a;color:#fff;font-size:11px;font-weight:600;text-align:left;padding:7px 8px}.ti-t th.r{text-align:right}
-.ti-t td{border-bottom:1px solid #e3e8f0;padding:7px 8px;vertical-align:top}
-.ti-t tbody tr:nth-child(even) td{background:#fafbfd}
-.ti-t tfoot td{border-top:2px solid #0b2c6a;border-bottom:0;background:#f7f9fc}
-.ti-sum{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;margin-top:14px;align-items:start}
-.ti-tot{width:100%;border-collapse:collapse}.ti-tot td{padding:5px 8px;border-bottom:1px solid #eef1f6}
-.ti-grand td{background:#0b2c6a;color:#fff;font-weight:800;font-size:14px;border:0}
+.ti-t th{background:${NAVY};color:#fff;font-size:11px;font-weight:700;text-align:left;padding:8px}.ti-t th.r{text-align:right}
+.ti-t th:first-child{border-radius:8px 0 0 0}.ti-t th:last-child{border-radius:0 8px 0 0}
+.ti-t td{border-bottom:1px solid #e3e8f0;padding:8px;vertical-align:top}
+.ti-t tbody tr:nth-child(even) td{background:#f8fafd}
+.ti-t tfoot td{border-top:2px solid ${NAVY};border-bottom:0;background:#f4f7fc;color:${NAVY}}
+.ti-sum{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;margin-top:16px;align-items:start}
+.ti-tot{width:100%;border-collapse:collapse}.ti-tot td{padding:6px 10px;border-bottom:1px solid #eef1f6}
+.ti-grand td{background:${NAVY};color:#fff;font-weight:800;font-size:15px;border:0;border-bottom:3px solid ${ORANGE}}
 .ti-ft{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;margin-top:18px;border-top:1px solid #e3e8f0;padding-top:12px}
 .ti-terms{margin:0;padding-left:18px;font-size:11px;color:#36415a}.ti-terms li{margin:2px 0}
-.ti-sign{text-align:right;display:flex;flex-direction:column;justify-content:flex-end}.ti-sp{height:54px;border-bottom:1px solid #9aa4b5;margin:6px 0 4px 30%}
+.ti-sign{text-align:right;display:flex;flex-direction:column;justify-content:flex-end}.ti-sign b{color:${NAVY}}.ti-sp{height:54px;border-bottom:1px solid #9aa4b5;margin:6px 0 4px 30%}
 .ti-note{text-align:center;color:#5b6577;font-size:10.5px;margin:16px 0 0}
+.ti-bottom{background:${NAVY};color:#fff;display:flex;justify-content:space-between;gap:12px;padding:9px 28px;font-size:11px;border-top:3px solid ${ORANGE}}
 .mt12{margin-top:12px}
-@media (max-width:640px){.ti{padding:16px}.ti-hd,.ti-parties,.ti-sum,.ti-ft{grid-template-columns:1fr;display:grid}.ti-title{text-align:left}}
-@media print{@page{size:A4;margin:10mm}.ti{padding:0;max-width:none;border-radius:0;font-size:11px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ti-t tr{break-inside:avoid}.ti-sum,.ti-ft{break-inside:avoid}}
+@media (max-width:640px){.ti-body{padding:16px}.ti-band{padding:12px 16px}.ti-logo img{height:70px;margin:-14px -18px -14px -16px}.ti-title h1{font-size:18px}.ti-sup,.ti-parties,.ti-sum,.ti-ft{display:grid;grid-template-columns:1fr}.ti-ids{min-width:0}}
+@media print{@page{size:A4;margin:8mm}.ti{max-width:none;border-radius:0;box-shadow:none;font-size:11px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ti-t tr{break-inside:avoid}.ti-sum,.ti-ft{break-inside:avoid}}
 `;

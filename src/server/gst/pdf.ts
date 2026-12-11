@@ -21,7 +21,7 @@ async function logo(pdf: PDFDocument): Promise<PDFImage | null> {
   try {
     const { readFile } = await import("node:fs/promises");
     const { join } = await import("node:path");
-    return await pdf.embedPng(await readFile(join(process.cwd(), "public", "brand", "vishwaship-logo-transparent.png")));
+    return await pdf.embedPng(await readFile(join(process.cwd(), "public", "brand", "vishwaship-logo-on-dark.png")));
   } catch { return null; }
 }
 
@@ -58,22 +58,38 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   };
   const rule = (c = line, th = 0.7) => page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: th, color: c });
   const newPage = () => { page = pdf.addPage([W, H]); y = H - M; text(`${TITLE[doc.kind]} ${doc.number} (continued)`, M, 8, font, mut); y -= 16; };
-  const need = (h: number) => { if (y - h < M + 20) newPage(); };
+  const need = (h: number) => { if (y - h < M + 24) newPage(); };
 
-  // ---- header: supplier (left), title (right) ----
+  // ---- navy band: logo (left), title (right), orange stripe under it ----
+  const bandH = 74;
+  page.drawRectangle({ x: 0, y: H - bandH, width: W, height: bandH, color: navy });
+  page.drawRectangle({ x: 0, y: H - bandH - 4, width: W, height: 4, color: orange });
+  if (img) { const h = 92, w = (img.width / img.height) * h; page.drawImage(img, { x: M - w * 0.045, y: H - bandH / 2 - h / 2, width: w, height: h }); }
+  else { y = H - bandH / 2 - 6; text(co.legalName || "Vishwaship", M, 16, bold, rgb(1, 1, 1)); }
+  y = H - 34; right(TITLE[doc.kind] ?? doc.kind, W - M, 20, bold, rgb(1, 1, 1));
+  { const lbl = doc.kind === "invoice" ? "ORIGINAL FOR RECIPIENT" : "UNDER SECTION 34, CGST ACT", w = bold.widthOfTextAtSize(lbl, 7) + 14;
+    page.drawRectangle({ x: W - M - w, y: H - 56, width: w, height: 13, color: orange }); y = H - 52; right(lbl, W - M - 7, 7, bold, rgb(1, 1, 1)); }
+
+  // ---- supplier (left) and its GST ids (right) ----
+  y = H - bandH - 24;
   const top = y;
-  if (img) { const h = 34, w = (img.width / img.height) * h; page.drawImage(img, { x: M, y: y - h + 8, width: w, height: h }); y -= h + 2; }
-  text(co.legalName || "Vishwaship", M, 14, bold, navy); y -= 13;
-  if (co.tradeName && co.tradeName !== co.legalName) { text(`(${co.tradeName})`, M, 8, font, mut); y -= 10; }
-  for (const l of wrap(co.address, 300, 8).slice(0, 5)) { text(l, M, 8); y -= 10; }
-  text(`GSTIN: ${supGstin || "not set"}${co.pan || supGstin ? `   PAN: ${co.pan || supGstin.slice(2, 12)}` : ""}`, M, 8, bold); y -= 10;
-  if (supState) { text(`State: ${stateName(supState)} (${supState})`, M, 8); y -= 10; }
+  text(co.legalName || "Vishwaship", M, 14, bold, navy);
+  if (co.tradeName && co.tradeName !== co.legalName) { const x = M + bold.widthOfTextAtSize(latin(co.legalName), 14) + 5; text(`(${co.tradeName})`, x, 8, font, mut); }
+  y -= 13;
+  for (const l of wrap(co.address, 300, 8.5).slice(0, 5)) { text(l, M, 8.5); y -= 11; }
   const contact = [co.phone, co.email, co.website].filter(Boolean).join("  |  ");
-  if (contact) { text(contact, M, 8, font, mut); y -= 10; }
+  if (contact) { text(contact, M, 8, font, mut); y -= 11; }
   const leftY = y;
-  y = top - 6; right(TITLE[doc.kind] ?? doc.kind, W - M, 18, bold, navy); y -= 14;
-  right(doc.kind === "invoice" ? "ORIGINAL FOR RECIPIENT" : "UNDER SECTION 34, CGST ACT", W - M, 7.5, bold, orange);
-  y = Math.min(y - 10, leftY) - 2; rule(orange, 2); y -= 4;
+  const ids: Array<[string, string]> = [["GSTIN", supGstin || "not set"]];
+  if (co.pan || supGstin) ids.push(["PAN", co.pan || supGstin.slice(2, 12)]);
+  if (supState) ids.push(["STATE", `${stateName(supState)} (${supState})`]);
+  const ix = W - M - 190; y = top + 8;
+  for (const [k, v] of ids) {
+    page.drawRectangle({ x: ix, y: y - 14, width: 190, height: 15, color: rgb(1, 0.965, 0.94) });
+    page.drawRectangle({ x: ix, y: y - 14, width: 2.5, height: 15, color: orange });
+    y -= 10; text(k, ix + 8, 6.5, bold, mut); right(v, W - M - 6, 8.5, bold, navy); y -= 8;
+  }
+  y = Math.min(y, leftY) - 4; rule(); y -= 4;
 
   // ---- meta strip ----
   const meta: Array<[string, string]> = [
@@ -104,9 +120,9 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   page.drawRectangle({ x: M, y: y - boxH, width: colW, height: boxH, borderColor: line, borderWidth: 0.8 });
   page.drawRectangle({ x: xR, y: y - boxH, width: colW, height: boxH, borderColor: line, borderWidth: 0.8 });
   const y0 = y - 4;
-  left.forEach(([s, f, z], i) => { y = y0 - 9 - i * 11; text(s, M + 6, z, f, z < 7 ? mut : ink); });
-  rightC.forEach(([s, f, z], i) => { y = y0 - 9 - i * 11; text(s, xR + 6, z, f, z < 7 ? mut : ink); });
-  y = y0 - boxH - 8;
+  left.forEach(([s, f, z], i) => { y = y0 - 9 - i * 11; text(s, M + 6, z, f, z < 7 ? orange : ink); });
+  rightC.forEach(([s, f, z], i) => { y = y0 - 9 - i * 11; text(s, xR + 6, z, f, z < 7 ? orange : ink); });
+  y = y0 - boxH - 14;
 
   // ---- lines ----
   // intra: #, description, SAC, taxable, CGST, SGST, amount · inter: #, description, SAC, taxable, rate, IGST, amount
@@ -127,7 +143,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
     const desc = wrap(l.description, X.sac - X.d - 8, 8);
     const ref = l.awb ? `AWB ${l.awb}` : l.ref ?? "";
     const h = desc.length * 10 + (ref ? 9 : 0) + 6;
-    if (y - h < M + 30) { newPage(); header(); }
+    if (y - h < M + 34) { newPage(); header(); }
     text(i + 1, X.n, 8); text(t.sac, X.sac, 8); right(money(l.taxablePaise), X.tx, 8);
     if (intra) { right(money(sp.cgstPaise), X.a, 8); right(money(sp.sgstPaise + sp.utgstPaise), X.b, 8); } else { right(pct(rate), X.a, 8); right(money(sp.igstPaise), X.b, 8); }
     right(money(l.taxablePaise + l.gstPaise), X.amt, 8);
@@ -157,9 +173,9 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   page.drawRectangle({ x: tx0 - 6, y: y - 6, width: W - M - tx0 + 6, height: 20, color: navy });
   text(doc.kind === "invoice" ? "Invoice total" : "Note total", tx0, 10, bold, rgb(1, 1, 1)); right(`Rs. ${money(doc.totalPaise)}`, W - M - 2, 10, bold, rgb(1, 1, 1));
   const yT = y - 16;
-  y = yS; text("AMOUNT IN WORDS", M, 6.5, bold, mut); y -= 11;
+  y = yS; text("AMOUNT IN WORDS", M, 6.5, bold, orange); y -= 11;
   for (const w of words) { text(w, M, 8.5, bold); y -= 11; }
-  if (bankLines.length) { y -= 6; text("BANK DETAILS", M, 6.5, bold, mut); y -= 11; for (const b of bankLines) { text(b, M, 8); y -= 10; } }
+  if (bankLines.length) { y -= 6; text("BANK DETAILS", M, 6.5, bold, orange); y -= 11; for (const b of bankLines) { text(b, M, 8); y -= 10; } }
   y = Math.min(y, yT) - 10; rule(); y -= 14;
 
   // ---- terms (left) + signature (right) ----
@@ -168,7 +184,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   terms.forEach((x, i) => wrap(`${i + 1}. ${x}`, 300, 7.5).forEach((w, k) => tl.push(k ? `    ${w}` : w)));
   need(Math.max(70, 14 + tl.length * 9.5));
   const yF = y;
-  if (tl.length) { text("TERMS & CONDITIONS", M, 6.5, bold, mut); y -= 11; for (const l of tl) { text(l, M, 7.5, font, rgb(0.2, 0.25, 0.35)); y -= 9.5; } }
+  if (tl.length) { text("TERMS & CONDITIONS", M, 6.5, bold, orange); y -= 11; for (const l of tl) { text(l, M, 7.5, font, rgb(0.2, 0.25, 0.35)); y -= 9.5; } }
   const yE = y;
   y = yF; right(`For ${co.legalName || "Vishwaship"}`, W - M, 9, bold); y -= 46;
   page.drawLine({ start: { x: W - M - 150, y: y + 10 }, end: { x: W - M, y: y + 10 }, thickness: 0.6, color: mut });
@@ -178,8 +194,14 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   const note = `This is a computer-generated ${(TITLE[doc.kind] ?? "document").toLowerCase()} and does not need a physical signature.`;
   page.drawText(latin(note), { x: (W - font.widthOfTextAtSize(latin(note), 7)) / 2, y, size: 7, font, color: mut });
 
-  // page numbers
+  // footer band on every page (with page numbers when there is more than one)
   const pages = pdf.getPages();
-  if (pages.length > 1) pages.forEach((p, i) => { const s = `Page ${i + 1} of ${pages.length}`; p.drawText(s, { x: W - M - font.widthOfTextAtSize(s, 7), y: M - 18, size: 7, font, color: mut }); });
+  pages.forEach((p, i) => {
+    p.drawRectangle({ x: 0, y: 0, width: W, height: 22, color: navy });
+    p.drawRectangle({ x: 0, y: 22, width: W, height: 2.5, color: orange });
+    const l = latin(franchise ? co.legalName : "Thank you for shipping with Vishwaship"), r = latin([co.website, co.email].filter(Boolean).join("   |   ") + (pages.length > 1 ? `   |   Page ${i + 1} of ${pages.length}` : ""));
+    p.drawText(l, { x: M, y: 8, size: 7.5, font: bold, color: rgb(1, 1, 1) });
+    p.drawText(r, { x: W - M - font.widthOfTextAtSize(r, 7.5), y: 8, size: 7.5, font, color: rgb(1, 1, 1) });
+  });
   return pdf.save();
 }
