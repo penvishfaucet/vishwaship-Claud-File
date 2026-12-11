@@ -123,7 +123,7 @@ export function ThemeEditor({ initial, slug, mode, status, versions = [], hidden
         <div className="os-loader-grid" role="radiogroup" aria-label="Page loading animation">
           {STORE_LOADERS.map((l) => (
             <button key={l.key} type="button" role="radio" aria-checked={c.loader === l.key} className={`os-loader${c.loader === l.key ? " on" : ""}`} onClick={() => upd({ ...c, loader: l.key })}>
-              <span className="os-loader-art"><StoreLoaderArt kind={l.key} color={c.colors.primary} logo={c.logo ? mediaSrc(c.logo) : null} small /></span>
+              <span className="os-loader-art"><StoreLoaderArt kind={l.key} color={c.colors.primary} logo={c.logo ? mediaSrc(c.logo) : null} icon={c.favicon ? mediaSrc(c.favicon) : null} small /></span>
               <b>{l.name}</b>
               <span className="tiny muted">{l.hint}</span>
             </button>

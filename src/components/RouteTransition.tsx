@@ -16,13 +16,13 @@ const GIVE_UP = 15000; // ms — never leave the overlay stuck
 
 type Rect = { top: number; left: number; width: number; height: number };
 /** On an online store page: the merchant's chosen animation, colour and logo (from <span data-sf-loader> in StoreShell). */
-type StoreLook = { kind: StoreLoaderKind; color: string; logo: string | null; name: string };
+type StoreLook = { kind: StoreLoaderKind; color: string; logo: string | null; icon: string | null; name: string };
 
 function storeLook(): StoreLook | null {
   const el = document.querySelector<HTMLElement>("[data-sf-loader]");
   if (!el) return null;
   const k = el.dataset.sfLoader as StoreLoaderKind;
-  return { kind: ["bar", "spinner", "dots", "logo", "none"].includes(k) ? k : "bar", color: el.dataset.sfColor || "#333", logo: el.dataset.sfLogo || null, name: el.dataset.sfName || "" };
+  return { kind: ["bar", "spinner", "dots", "logo", "none"].includes(k) ? k : "bar", color: el.dataset.sfColor || "#333", logo: el.dataset.sfLogo || null, icon: el.dataset.sfIcon || null, name: el.dataset.sfName || "" };
 }
 
 function isInternalNav(e: MouseEvent): string | null {
@@ -103,7 +103,7 @@ export function RouteTransition() {
       <div className={`vs-rt-bar ${bar}${store ? " sfl" : ""}`} style={store ? ({ "--sl": store.color } as React.CSSProperties) : undefined} aria-hidden />
       {overlay && store && (
         <div className={`vs-rt-overlay sfl${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-label="Loading">
-          <StoreLoaderArt kind={store.kind} color={store.color} logo={store.logo} name={store.name} />
+          <StoreLoaderArt kind={store.kind} color={store.color} logo={store.logo} icon={store.icon} name={store.name} />
         </div>
       )}
       {overlay && !store && (

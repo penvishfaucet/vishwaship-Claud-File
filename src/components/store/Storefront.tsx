@@ -3,7 +3,7 @@ import { BadgeCheck, Facebook, Instagram, MessageCircle, RotateCcw, ShieldCheck,
 import { POLICY_KINDS, RADIUS_PX, type StoreSection, fontsHref, heroSlides, rupees } from "@/lib/store-themes";
 import { HeroSlider } from "./HeroSlider";
 import type { Storefront } from "@/server/store/public";
-import { bestSellers, cartCheckoutInfo, logoUrl, recData, sectionImage } from "@/server/store/public";
+import { bestSellers, cartCheckoutInfo, faviconUrl, logoUrl, recData, sectionImage } from "@/server/store/public";
 import { CartDrawer } from "./CartDrawer";
 import { AttributionCapture, HeaderNav, SaleBar } from "./StoreClient";
 import { StoreTracking } from "./Tracking";
@@ -27,7 +27,7 @@ export function StoreShell({ sf, children }: { sf: Storefront; children: React.R
   return (
     <div className="sf" style={style}>
       {/* read by RouteTransition: the store's own page-change animation (never the Vishwaship one) */}
-      <span hidden data-sf-loader={c.loader} data-sf-color={c.colors.primary} data-sf-logo={logo ?? ""} data-sf-name={sf.name} />
+      <span hidden data-sf-loader={c.loader} data-sf-color={c.colors.primary} data-sf-logo={logo ?? ""} data-sf-icon={c.favicon ? faviconUrl(sf) ?? "" : ""} data-sf-name={sf.name} />
       {sf.liveOrigin && sf.base.startsWith("/s/") && (
         // hosted link → the merchant's own domain, same page (path after /s/<slug>, query and #hash kept)
         <script dangerouslySetInnerHTML={{ __html: `(function(){var b=${JSON.stringify(sf.base)},o=${JSON.stringify(sf.liveOrigin)},p=location.pathname;if(p.indexOf(b)===0){location.replace(o+(p.slice(b.length)||"/")+location.search+location.hash);}})();` }} />
