@@ -2,7 +2,7 @@
 
 /* ---------- hero + calculator ---------- */
 .lp-hero{position:relative;overflow:hidden;color:#fff;background:radial-gradient(900px 420px at 90% -10%,#24366c 0%,transparent 60%),linear-gradient(160deg,#0b1f3a 0%,#13204a 75%)}
-.lp-dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:22px 22px;-webkit-mask-image:linear-gradient(180deg,#000,transparent 80%);mask-image:linear-gradient(180deg,#000,transparent 80%)}
+.lp-dots{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:22px 22px;-webkit-mask-image:linear-gradient(180deg,#000,transparent 80%);mask-image:linear-gradient(180deg,#000,transparent 80%)}
 .lp-hero-in{position:relative;display:grid;gap:22px;padding-top:26px;padding-bottom:30px}
 .lp-eyebrow{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#ffb27d;background:rgba(255,106,19,.14);border:1px solid rgba(255,106,19,.35);border-radius:999px;padding:6px 12px}
 .lp-h1{font-size:34px;line-height:1.08;font-weight:700;letter-spacing:-1.2px;margin:14px 0 0}

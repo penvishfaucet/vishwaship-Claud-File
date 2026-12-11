@@ -46,6 +46,8 @@
 .cr-calc-wrap h2{margin:8px 0 4px;font-size:26px}
 .cr-calc-wrap p{color:#c3cde0;margin:0}
 .cr-calc-wrap .lp-card{text-align:left}
+/* the dots are decoration: keep the heading and the calculator above them so every field can be typed in (owner 2026-12-12) */
+.cr-calc-wrap>:not(.lp-dots){position:relative;z-index:1}
 .cr-zone-wrap .card{border-radius:18px}
 @media (min-width:900px){.cr-sec{padding:64px 0}.cr-calc-wrap{padding:40px 32px}.cr-calc-wrap h2{font-size:32px}}
 @media (prefers-reduced-motion:reduce){.cr-plan.on,.cr [data-reveal] .cr-tbl tbody tr{animation:none!important;opacity:1!important;transform:none!important}}

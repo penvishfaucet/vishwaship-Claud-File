@@ -45,10 +45,20 @@ export function generateMetadata(): Metadata {
 
 export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1 };
 
+/**
+ * A tab opened before a deploy still points at the old /_next/static files, which the new build no longer has: the
+ * page shows but nothing can be typed or clicked (owner 2026-12-12, rate calculator). When such a file fails to load,
+ * reload the page once so it gets the new build; at most once a minute, so a real outage never loops.
+ */
+const STALE_RELOAD = `(function(){var K="vs-stale-reload";function go(){try{var t=+sessionStorage.getItem(K)||0;if(Date.now()-t<60000)return;sessionStorage.setItem(K,String(Date.now()))}catch(e){}location.reload()}
+window.addEventListener("error",function(e){var t=e&&e.target;var u=t&&(t.src||t.href)||"";if(u.indexOf("/_next/static/")>-1&&(t.tagName==="SCRIPT"||t.tagName==="LINK"))go()},true);
+window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;var m=(r&&(r.name+" "+r.message))||"";if(/ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(m))go()})})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: STALE_RELOAD }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
