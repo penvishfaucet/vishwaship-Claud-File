@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { StoreLoaderArt, type StoreLoaderKind } from "./StoreLoaderArt";
 
 /**
  * Branded "buffering" transition between pages / tabs (owner request 2026-12-07).
@@ -14,6 +15,15 @@ const MIN_OVERLAY = 450; // ms — once shown, the buffering card stays long eno
 const GIVE_UP = 15000; // ms — never leave the overlay stuck
 
 type Rect = { top: number; left: number; width: number; height: number };
+/** On an online store page: the merchant's chosen animation, colour and logo (from <span data-sf-loader> in StoreShell). */
+type StoreLook = { kind: StoreLoaderKind; color: string; logo: string | null; name: string };
+
+function storeLook(): StoreLook | null {
+  const el = document.querySelector<HTMLElement>("[data-sf-loader]");
+  if (!el) return null;
+  const k = el.dataset.sfLoader as StoreLoaderKind;
+  return { kind: ["bar", "spinner", "dots", "logo", "none"].includes(k) ? k : "bar", color: el.dataset.sfColor || "#333", logo: el.dataset.sfLogo || null, name: el.dataset.sfName || "" };
+}
 
 function isInternalNav(e: MouseEvent): string | null {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
@@ -42,6 +52,7 @@ export function RouteTransition() {
   const search = useSearchParams().toString();
   const [bar, setBar] = useState<"idle" | "run" | "done">("idle");
   const [overlay, setOverlay] = useState<{ rect: Rect | null; leaving: boolean } | null>(null);
+  const [store, setStore] = useState<StoreLook | null>(null);
   const t = useRef({ show: 0, give: 0, hide: 0, bar: 0, shownAt: 0, active: false });
 
   useEffect(() => {
@@ -49,8 +60,13 @@ export function RouteTransition() {
     const start = () => {
       clear();
       t.current.active = true; t.current.shownAt = 0;
-      setBar("run"); setOverlay(null);
-      t.current.show = window.setTimeout(() => { t.current.shownAt = Date.now(); setOverlay({ rect: mainRect(), leaving: false }); }, SHOW_OVERLAY_AFTER);
+      const look = storeLook();
+      setStore(look);
+      setOverlay(null);
+      if (look?.kind === "none") { t.current.give = window.setTimeout(() => finish(false), GIVE_UP); return; }
+      setBar("run");
+      // the "Top line" store animation is the bar alone
+      if (look?.kind !== "bar") t.current.show = window.setTimeout(() => { t.current.shownAt = Date.now(); setOverlay({ rect: mainRect(), leaving: false }); }, SHOW_OVERLAY_AFTER);
       t.current.give = window.setTimeout(() => finish(false), GIVE_UP);
     };
     const onClick = (e: MouseEvent) => { if (isInternalNav(e)) start(); };
@@ -84,8 +100,13 @@ export function RouteTransition() {
 
   return (
     <>
-      <div className={`vs-rt-bar ${bar}`} aria-hidden />
-      {overlay && (
+      <div className={`vs-rt-bar ${bar}${store ? " sf" : ""}`} style={store ? ({ "--sl": store.color } as React.CSSProperties) : undefined} aria-hidden />
+      {overlay && store && (
+        <div className={`vs-rt-overlay sf${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-label="Loading">
+          <StoreLoaderArt kind={store.kind} color={store.color} logo={store.logo} name={store.name} />
+        </div>
+      )}
+      {overlay && !store && (
         <div className={`vs-rt-overlay${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-live="polite">
           <div className="vs-rt-card">
             <div className="vs-rt-spin">

@@ -83,6 +83,10 @@ export const ThemeConfig = z.object({
   fonts: z.object({ heading: z.enum(FONT_CHOICES), body: z.enum(FONT_CHOICES) }),
   radius: z.enum(["none", "soft", "round"]),
   logo: mediaId.nullable(),
+  /** The store's own browser-tab icon (square image). null → the logo is used; never the Vishwaship icon. */
+  favicon: mediaId.nullable().default(null),
+  /** Page-change animation buyers see on this store (none of them show Vishwaship branding). */
+  loader: z.enum(["bar", "spinner", "dots", "logo", "none"]).default("bar"),
   sections: z.array(StoreSection).max(20),
 });
 export type ThemeConfig = z.infer<typeof ThemeConfig>;
@@ -106,7 +110,7 @@ export const THEMES: ThemeDef[] = [
     key: "bazaar", name: "Bazaar", tagline: "Warm and bold, for fashion and lifestyle",
     config: {
       colors: { primary: "#c2410c", accent: "#7c2d12", background: "#fffaf5", text: "#1c1917" },
-      fonts: { heading: "Poppins", body: "Poppins" }, radius: "round", logo: null,
+      fonts: { heading: "Poppins", body: "Poppins" }, radius: "round", logo: null, favicon: null, loader: "bar",
       sections: sections({ ...COMMON, announcement: { text: "Free shipping on prepaid orders" }, hero: { heading: "New season, new favourites", subheading: "Handpicked styles delivered to your door.", button: "Shop now", align: "left", s2_heading: "Festive edit is here", s2_text: "Bright colours and easy fits for every celebration.", s2_button: "See the edit", s3_heading: "Cash on Delivery across India", s3_text: "Pay when your order reaches you. Easy returns.", s3_button: "Start shopping" }, image_text: { heading: "Made with care", body: "Every piece is checked by hand before it ships." } }, ORDER),
     },
   },
@@ -114,7 +118,7 @@ export const THEMES: ThemeDef[] = [
     key: "minimal", name: "Minimal", tagline: "Clean black and white, lets products speak",
     config: {
       colors: { primary: "#111111", accent: "#525252", background: "#ffffff", text: "#111111" },
-      fonts: { heading: "Inter", body: "Inter" }, radius: "none", logo: null,
+      fonts: { heading: "Inter", body: "Inter" }, radius: "none", logo: null, favicon: null, loader: "bar",
       sections: sections({ ...COMMON, announcement: { text: "Cash on Delivery available" }, hero: { heading: "Less, but better.", subheading: "Thoughtfully made everyday essentials.", button: "Explore", align: "center", s2_heading: "Made to last", s2_text: "Quality materials, simple design.", s2_button: "Browse all" }, image_text: { heading: "Our story", body: "We make a small range of products and make them well." } }, ORDER),
     },
   },
@@ -122,7 +126,7 @@ export const THEMES: ThemeDef[] = [
     key: "boutique", name: "Boutique", tagline: "Elegant serif style for jewellery and gifts",
     config: {
       colors: { primary: "#14532d", accent: "#a16207", background: "#fbfaf6", text: "#1f2a1f" },
-      fonts: { heading: "Playfair Display", body: "Lora" }, radius: "soft", logo: null,
+      fonts: { heading: "Playfair Display", body: "Lora" }, radius: "soft", logo: null, favicon: null, loader: "bar",
       sections: sections({ ...COMMON, announcement: { text: "Gift wrapping on every order" }, hero: { heading: "Crafted to be treasured", subheading: "Timeless pieces for every occasion.", button: "View collection", align: "center", s2_heading: "Gifts they will remember", s2_text: "Gift wrapping and a handwritten note on every order.", s2_button: "Find a gift" }, image_text: { heading: "Handcrafted in India", body: "Made by skilled artisans using traditional techniques." } }, ORDER),
     },
   },
@@ -130,7 +134,7 @@ export const THEMES: ThemeDef[] = [
     key: "fresh", name: "Fresh", tagline: "Bright and friendly, for food, beauty and kids",
     config: {
       colors: { primary: "#0f766e", accent: "#db2777", background: "#f7fdfc", text: "#0f172a" },
-      fonts: { heading: "Nunito", body: "Nunito" }, radius: "round", logo: null,
+      fonts: { heading: "Nunito", body: "Nunito" }, radius: "round", logo: null, favicon: null, loader: "bar",
       sections: sections({ ...COMMON, announcement: { text: "Order before 2 PM for same-day dispatch" }, hero: { heading: "Good things, delivered fresh", subheading: "Natural products your family will love.", button: "Start shopping", align: "left", s2_heading: "Fresh stock every week", s2_text: "Order before 2 PM for same-day dispatch.", s2_button: "Shop now" }, image_text: { heading: "Why choose us", body: "Small batches, honest ingredients and quick delivery." } }, ORDER),
     },
   },
@@ -144,6 +148,15 @@ export function readTheme(raw: unknown, themeKey: string): ThemeConfig {
   const p = ThemeConfig.safeParse(raw);
   return p.success ? p.data : defaultTheme(themeKey);
 }
+
+/** Page-change animations a merchant can pick (Theme → Brand). */
+export const STORE_LOADERS: { key: ThemeConfig["loader"]; name: string; hint: string }[] = [
+  { key: "bar", name: "Top line", hint: "A thin line in your colour runs along the top" },
+  { key: "spinner", name: "Spinner", hint: "A ring in your colour, with your logo inside" },
+  { key: "dots", name: "Bouncing dots", hint: "Three dots in your colour" },
+  { key: "logo", name: "Logo pulse", hint: "Your logo gently pulses" },
+  { key: "none", name: "No animation", hint: "Pages just change" },
+];
 
 export const RADIUS_PX: Record<ThemeConfig["radius"], string> = { none: "0px", soft: "8px", round: "16px" };
 

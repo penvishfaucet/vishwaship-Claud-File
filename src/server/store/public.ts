@@ -157,6 +157,8 @@ export function cartCheckoutInfo(sf: Storefront) {
 export const mini = (p: SfProduct) => ({ id: p.id, slug: p.slug, title: p.title, image: p.images[0] ?? null, pricePaise: p.pricePaise, comparePaise: p.comparePaise, hasOptions: p.options.length > 0, inStock: p.inStock });
 
 export const logoUrl = (sf: Storefront) => (sf.theme.logo ? mediaUrl(sf.theme.logo) : null);
+/** Browser-tab icon: the store's own favicon, else its logo (never the Vishwaship icon). */
+export const faviconUrl = (sf: Storefront) => (sf.theme.favicon ? mediaUrl(sf.theme.favicon) : logoUrl(sf));
 export const sectionImage = (ref: string | undefined) => (ref ? mediaUrl(ref) : null);
 
 // ---------- built-in demo store ----------

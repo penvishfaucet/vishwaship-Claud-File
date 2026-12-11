@@ -3,8 +3,9 @@ import { ChevronDown, ChevronUp, Eye, EyeOff, Monitor, Plus, RotateCcw, Smartpho
 import { useRouter } from "next/navigation";
 import { Fragment, useRef, useState } from "react";
 import {
-  FONT_CHOICES, SECTION_FIELDS, SECTION_LABEL, SECTION_TYPES, THEMES, type SectionField, type SectionType, type StoreSection, type ThemeConfig, defaultTheme,
+  FONT_CHOICES, SECTION_FIELDS, SECTION_LABEL, SECTION_TYPES, THEMES, type SectionField, type SectionType, type StoreSection, type ThemeConfig, STORE_LOADERS, defaultTheme,
 } from "@/lib/store-themes";
+import { StoreLoaderArt } from "@/components/StoreLoaderArt";
 import { ImageUpload, Msg, api, mediaSrc } from "./ui";
 
 type Version = { id: string; version: number; themeKey: string; createdAt: string; note: string | null };
@@ -40,7 +41,7 @@ export function ThemeEditor({ initial, slug, mode, status, versions = [], hidden
     if (locked || key === themeKey) return;
     if (dirty && !confirm("Switch theme? Colours, fonts and sections will change to the new theme. Your logo stays.")) return;
     const d = defaultTheme(key);
-    setThemeKey(key); upd({ ...d, logo: c.logo });
+    setThemeKey(key); upd({ ...d, logo: c.logo, favicon: c.favicon, loader: c.loader });
   }
 
   async function save(completeStep = false) {
@@ -109,6 +110,26 @@ export function ThemeEditor({ initial, slug, mode, status, versions = [], hidden
           {c.logo && <button type="button" className="link small" onClick={() => upd({ ...c, logo: null })}>Remove</button>}
         </div>
         <span className="small muted">PNG with transparent background works best. Under 1.5 MB.</span>
+      </div>
+      <div className="field" style={{ marginTop: 12 }}><label>Favicon (browser tab icon)</label>
+        <div className="row" style={{ gap: 10, alignItems: "center" }}>
+          {(c.favicon || c.logo) && <img src={mediaSrc((c.favicon || c.logo)!)} alt="Favicon" style={{ width: 32, height: 32, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 6, padding: 2, background: "#fff" }} />}
+          <ImageUpload label={c.favicon ? "Change favicon" : "Upload favicon"} onDone={(id) => upd({ ...c, favicon: id })} />
+          {c.favicon && <button type="button" className="link small" onClick={() => upd({ ...c, favicon: null })}>Remove</button>}
+        </div>
+        <span className="small muted">A small square image (for example 512 × 512 PNG). It shows in the browser tab and bookmarks. {c.favicon ? "" : c.logo ? "Until you upload one, your logo is used." : "Until you upload one, your logo is used once you add it."}</span>
+      </div>
+      <div className="field" style={{ marginTop: 12 }}><label>Page loading animation</label>
+        <div className="os-loader-grid" role="radiogroup" aria-label="Page loading animation">
+          {STORE_LOADERS.map((l) => (
+            <button key={l.key} type="button" role="radio" aria-checked={c.loader === l.key} className={`os-loader${c.loader === l.key ? " on" : ""}`} onClick={() => upd({ ...c, loader: l.key })}>
+              <span className="os-loader-art"><StoreLoaderArt kind={l.key} color={c.colors.primary} logo={c.logo ? mediaSrc(c.logo) : null} small /></span>
+              <b>{l.name}</b>
+              <span className="tiny muted">{l.hint}</span>
+            </button>
+          ))}
+        </div>
+        <span className="small muted">Shown to buyers while the next page of your store opens. It uses your colour and logo only.</span>
       </div>
       <div className="grid2" style={{ marginTop: 12 }}>
         {(Object.keys(COLOR_LABEL) as Array<keyof ThemeConfig["colors"]>).map((k) => (
