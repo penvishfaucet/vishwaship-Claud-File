@@ -15,6 +15,8 @@ const securityHeaders = [
 const sameOriginFrame = securityHeaders.map((h) => (h.key === "X-Frame-Options" ? { key: h.key, value: "SAMEORIGIN" } : h.key === "Content-Security-Policy" ? { key: h.key, value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" } : h));
 
 const config: NextConfig = {
+  // the edge key the rewrites below were built with, for server code (never shipped to the browser: only server files read it)
+  env: { VS_EDGE_KEY_BUILD: (process.env.STORE_EDGE_KEY ?? "").trim() },
   // Production build type-checks only app code; tests/tool configs need devDependencies, which hosts skip.
   typescript: { tsconfigPath: "tsconfig.build.json" },
   // local only: lets a second dev server run side by side (e.g. NEXT_DIST_DIR=.data/next-alt)

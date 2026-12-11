@@ -27,7 +27,8 @@ export async function resolveSf(params: SfParams, searchParams?: SfSearch, opts:
  * (the edge reaches us on our own host), else the Host header (domain pointed straight at this app).
  */
 export function merchantHost(h: Headers): string {
-  const key = (process.env.STORE_EDGE_KEY ?? "").trim();
+  // runtime env, else the key this build was made with (some hosts only pass env vars to the build)
+  const key = ((process.env.STORE_EDGE_KEY ?? "").trim() || (process.env.VS_EDGE_KEY_BUILD ?? "").trim());
   const viaEdge = key.length >= 24 && h.get("x-vs-edge-key") === key ? h.get("x-vs-store-host") : null;
   return (viaEdge ?? h.get("host") ?? "").trim().toLowerCase().replace(/:\d+$/, "");
 }
