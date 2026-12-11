@@ -24,7 +24,7 @@ describe("Check Shipping Rates margins (owner 2026-12-05)", () => {
     const cost = await subtotal({ markupBps: 0 });
     expect(Math.abs(await subtotal({ adapterMarginBps: LANDING_MARGIN }) - cost * 1.1)).toBeLessThanOrEqual(2); // paise, per-line rounding
     expect(Math.abs(await subtotal({ adapterMarginBps: { default: 1000, byAdapter: { demo: 1500 } } }) - cost * 1.15)).toBeLessThanOrEqual(2);
-    expect(LANDING_MARGIN.byAdapter.velocity).toBe(1500);
+    expect(LANDING_MARGIN.byAdapter.velocity).toBe(1800);
   });
 
   it("COD: the courier's COD charge is in the cost, and the margin is exactly 10% of it all", async () => {

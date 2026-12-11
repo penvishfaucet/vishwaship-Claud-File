@@ -199,7 +199,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
               {p.mode === "B2C" && <div className="small"><div className="muted">Lowest flat rate over avg cost + 5%</div><b>{formatINR(chart.check.minFlatProfit)}</b></div>}
             </div>
             <p className="tiny muted mt8" style={{ maxWidth: 900 }}>
-              Forward and RTO: courier cost × (1 + margin) + GST, margin never below 0% (Velocity and Shypfy B2B keep their 10% safety uplift on top).
+              Forward and RTO: courier cost × (1 + margin) + GST, margin never below 0% (Shypfy B2B keeps its 10% safety uplift on top; Velocity is net 18% by default, no uplift).
               Flat: the average price over the zone mix, never below the average courier cost + 5%; at booking a lane costing more than the flat price is charged at its actual cost, so no shipment is at a loss.
               Forward + RTO (average system): every parcel pays {pctTxt(p.cover.coverBps)} × its RTO cost × {pctTxt(10_000 + p.cover.marginBps)} into the client&apos;s RTO cover balance, and Vishwaship pays the courier only for the parcels that really return, from that balance — the client gets no separate RTO bill.
               The balance may go short by at most one month of the client&apos;s contributions; beyond that a return is charged at the normal RTO rate. Every 30 days the % is set again from the client&apos;s real returns plus any shortfall, so over time the contributions always pay for the returns — no loss.
@@ -248,7 +248,7 @@ export default async function RateChartsPage({ searchParams }: { searchParams: P
           <tbody>{[...CLIENT_MARGIN_PROVIDERS.map((x) => ({ key: x.key, label: x.label })), { key: GLOBAL_MARKUP_KEY, label: "Any other courier partner" }].map((x) => (
             <tr key={x.key}><td className="small b">{x.label}</td><td className="small">{pctTxt(defaults[x.key] ?? 0)}</td><td className="small b">{pctTxt(Math.max(0, (defaults[x.key] ?? 0) + p.adjBps))}</td></tr>
           ))}</tbody></table></div>
-        <p className="tiny muted" style={{ padding: "6px 16px 12px" }}>Defaults are set in Admin → Pricing. Velocity and Shypfy B2B add their 10% safety uplift before the margin.</p>
+        <p className="tiny muted" style={{ padding: "6px 16px 12px" }}>Defaults are set in Admin → Pricing. Shypfy B2B adds its 10% safety uplift before the margin; Velocity has none (18% net default).</p>
       </section>
 
       {p.orgId && client && (

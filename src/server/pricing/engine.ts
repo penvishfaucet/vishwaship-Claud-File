@@ -73,7 +73,7 @@ export interface MarkupRule {
   source: MarkupSource;
   ruleId: string;
   ruleVersion: number;
-  /** Set when the provider's rate is raised first (Velocity +10%): bps is then the combined %, marginBps the % typed in Admin. */
+  /** Set when the provider's rate is raised first (Shypfy B2B +10%): bps is then the combined %, marginBps the % typed in Admin. */
   baseUpliftBps?: Bps;
   marginBps?: Bps;
 }
@@ -228,20 +228,21 @@ export const GLOBAL_MARKUP_KEY = "*";
 export const DEFAULT_GLOBAL_BPS = 1000;
 /**
  * Built-in provider defaults, used only while Admin has saved none for that provider (Admin → Pricing → provider
- * defaults; migration 0063 saves them as editable rows). Owner 2026-12-03: Velocity 15%, every other provider 10%.
+ * defaults; migration 0063 saves them as editable rows). Owner 2026-12-11: Velocity 18% net on its courier cost (no safety uplift), every other provider 10%.
  */
-export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500 };
+export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1800 };
 /** Provider + service default key, e.g. "shipmozo:B2C". */
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 
 /**
- * Owner 2026-12-04: the provider's rate is raised by this % first, and the margin (default or the client's own %) is
- * added on top: Velocity ₹100 → ₹110 → ₹110 × (1 + margin). Cost and P&L keep the real provider rate.
+ * The provider's rate is raised by this % first, and the margin (default or the client's own %) is added on top.
+ * Cost and P&L keep the real provider rate. Owner 2026-12-11: Velocity has NO uplift any more — its price is the
+ * courier cost (freight + fuel + COD + every charge Velocity bills) × (1 + margin), 18% by default: ₹100 → ₹118 + GST.
  */
 // "shypfy:B2B" (owner 2026-12-04, no loss ever): the B2B rate is our copy of Shypfy's courier-wise card, not a live
 // API rate, and Shypfy bills the actual courier and weight later. 10% safety buffer first, then the margin on top —
 // the client's own margin (even 0%) never eats into it.
-export const PROVIDER_BASE_UPLIFT_BPS: Record<string, Bps> = { velocity: 1000, "shypfy:B2B": 1000 };
+export const PROVIDER_BASE_UPLIFT_BPS: Record<string, Bps> = { "shypfy:B2B": 1000 };
 
 /** The base uplift for a provider and service ("adapter:B2B" first, then the adapter). */
 export function baseUpliftFor(adapter: string, mode?: string): Bps {
@@ -279,7 +280,7 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
  *      ("shipmozo:B2C"), then for this provider ("velocity"), then the client's one-for-all percentage ("*");
  *   1b. the customer's plan (Bronze / Silver / Gold, src/server/plans.ts): its % for this provider, else its "*";
  *   2. the provider + service default ("shipmozo:B2C"), or the provider-wide default ("delhivery_b2b"),
- *      else the built-in provider default (Velocity 15%);
+ *      else the built-in provider default (Velocity 18%);
  *   3. the Vishwaship global default ("*"), 10%.
  * orgId must come from the authenticated session (null for the public calculator → never a customer rule).
  */

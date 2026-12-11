@@ -18,17 +18,17 @@ beforeAll(async () => {
 });
 
 describe("default margins (owner 2026-12-03) and accounts without approved KYC", () => {
-  it("migration 0063 saves the defaults: 10% everywhere, 15% on Velocity, editable rows", async () => {
+  it("migrations 0063 + 0098 save the defaults: 10% everywhere, 18% net on Velocity (owner 2026-12-11), editable rows", async () => {
     const rows = (await db.select().from(schema.markupRules)).filter((r) => r.orgId === null && !r.clearedAt);
     const bps = Object.fromEntries(rows.map((r) => [r.provider, r.bps]));
-    expect(bps).toMatchObject({ "*": 1000, "shipmozo:B2C": 1000, "shipmozo:B2B": 1000, "velocity:B2C": 1500, delhivery_b2c: 1000, delhivery_b2b: 1000, "shiporax:B2C": 1000, "shiprocket:B2C": 1000 });
+    expect(bps).toMatchObject({ "*": 1000, "shipmozo:B2C": 1000, "shipmozo:B2B": 1000, "velocity:B2C": 1800, delhivery_b2c: 1000, delhivery_b2b: 1000, "shiporax:B2C": 1000, "shiprocket:B2C": 1000 });
   });
   it("the public calculator and new / non-KYC accounts see the defaults (plans off, owner 2026-12-04; no separate non-KYC margin)", async () => {
     expect(await Q.effectiveMarkup("shipmozo", "B2C", null)).toMatchObject({ bps: 1000, source: "provider_default" });
     expect(await Q.effectiveMarkup("delhivery_b2b", "B2B", null)).toMatchObject({ bps: 1000 });
-    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800, source: "provider_default" });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1000, source: "provider_default" });
-    expect(await Q.effectiveMarkup("velocity", "B2C", "o_new")).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", "o_new")).toMatchObject({ bps: 1800, source: "provider_default" });
     expect(await Q.nonKycRule("o_new")).toBeNull();
     expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_ok")).toMatchObject({ bps: 1200, source: "customer_override" });
   });

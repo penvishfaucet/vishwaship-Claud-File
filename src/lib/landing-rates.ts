@@ -3,8 +3,8 @@
  * Pickup PIN + delivery PIN + weight only; everything else has a fixed default.
  */
 
-/** Margin on each courier partner's own rate: 10%, Velocity 15%. No base uplift, no plans. */
-export const LANDING_MARGIN = { default: 1000, byAdapter: { velocity: 1500 } as Record<string, number> };
+/** Margin on each courier partner's own rate: 10%, Velocity 18% (owner 2026-12-11). No base uplift, no plans. */
+export const LANDING_MARGIN = { default: 1000, byAdapter: { velocity: 1800 } as Record<string, number> };
 
 /** Above this weight the page shows B2B rates; up to and including it, B2C. */
 export const B2B_ABOVE_KG = 15;

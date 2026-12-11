@@ -253,7 +253,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     }
 
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
-    // Velocity (owner 2026-12-04): its rate + 10% first, then the margin on top — folded into one markup
+    // Shypfy B2B: its rate + 10% first, then the margin on top — folded into one markup (Velocity: none since 2026-12-11)
     const am = opts.adapterMarginBps;
     const markup = lp ? tableMarkup(lp.table, acct.adapter, req.mode) : am ? { bps: am.byAdapter[acct.adapter] ?? am.default, source: "global" as const, ruleId: "landing_margin", ruleVersion: 0 } : withBaseUplift(acct.adapter, opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }

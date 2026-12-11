@@ -285,7 +285,7 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
             <label htmlFor="fr-pct">Fixed margin on courier cost (%)</label>
             <input id="fr-pct" name="pct" type="number" step="0.01" min="0" max="100" className="input" defaultValue={s.marginBps != null ? s.marginBps / 100 : ""} placeholder="Defaults" disabled={!canWrite} />
           </div>
-          <p className="tiny muted" style={{ margin: "6px 0 0" }}>Leave blank (recommended) to use each provider's default margin from Admin → Pricing — the same prices as the website calculator (10%, Velocity 15%). A personal link's own margin overrides this; blank there = this page's setting.</p>
+          <p className="tiny muted" style={{ margin: "6px 0 0" }}>Leave blank (recommended) to use each provider's default margin from Admin → Pricing — the same prices as the website calculator (10%, Velocity 18%). A personal link's own margin overrides this; blank there = this page's setting.</p>
         </section>
 
         <section className="card p0 mt16">

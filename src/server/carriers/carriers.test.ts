@@ -82,7 +82,7 @@ describe("markup priority", () => {
     expect(p.total).toBe(129_800); // GST once on the Vishwaship price
   });
   it("Velocity defaults to 15% until Admin saves another default; every other provider 10%", () => {
-    expect(pickMarkup([], "velocity", "B2C", null)).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(pickMarkup([], "velocity", "B2C", null)).toMatchObject({ bps: 1800, source: "provider_default" });
     expect(pickMarkup([], "shiprocket", "B2C", null)).toMatchObject({ bps: 1000, source: "global" });
     expect(pickMarkup([row("velocity:B2C", null, 1800)], "velocity", "B2C", null).bps).toBe(1800);
   });
