@@ -4,7 +4,9 @@ import { z } from "zod";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
 import type { Permission } from "@/server/auth/rbac";
-import { COMPANY_DEFAULT, nextDocNumber } from "@/server/billing";
+import { nextDocNumber } from "@/server/billing";
+import { DEFAULT_TERMS, companyFrom } from "@/lib/company";
+import { gstinProblem, gstinState, panOfGstin, stateCodeOf, stateName } from "@/lib/gst";
 import { saveOrgSetting } from "@/server/couriers";
 import { getDb, schema } from "@/server/db/client";
 import { earlyCodTerms } from "@/server/early-cod";
@@ -26,7 +28,24 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("courier_availability"), disabled: z.array(code).max(80) }),
   z.object({ op: z.literal("price_list_zones"), zones: z.array(z.object({ zone: z.string().regex(/^[A-Z]$/), label: z.string().trim().min(2).max(40), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/) })).max(8), zone: z.string().regex(/^[A-Z]$/).optional(), label: z.string().trim().min(2).max(40).optional(), pin: z.string().regex(/^$|^state$|^[1-9]\d{5}$/, "Sample PIN must be 6 digits, empty (the pickup PIN) or the word state").optional() }),
   z.object({ op: z.literal("early_cod_terms"), enabled: bool, feePct: z.coerce.number().min(0).max(10), cycleDays: z.coerce.number().int().min(0).max(15), standardCycleDays: z.coerce.number().int().min(1).max(30).optional(), minDelivered: z.coerce.number().int().min(0).max(10_000), requireKyc: bool }),
-  z.object({ op: z.literal("company_billing"), legalName: z.string().trim().min(2).max(120), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Invalid GSTIN"), address: z.string().trim().max(300), stateCode: z.string().trim().max(2), email: z.string().trim().email(), sac: z.string().trim().regex(/^\d{6}$/) }),
+  z.object({
+    op: z.literal("company_billing"), legalName: z.string().trim().min(2).max(120), tradeName: z.string().trim().max(80).default(""),
+    gstin: z.string().trim().toUpperCase().max(15).refine((g) => !gstinProblem(g), (g) => ({ message: gstinProblem(g) })),
+    pan: z.string().trim().toUpperCase().regex(/^$|^[A-Z]{5}\d{4}[A-Z]$/, "PAN must look like ABCDE1234F").default(""),
+    address: z.string().trim().max(400), stateCode: z.string().trim().regex(/^$|^\d{2}$/, "State code is 2 digits").default(""),
+    phone: z.string().trim().max(40).default(""), email: z.string().trim().email(), website: z.string().trim().max(80).default(""),
+    sac: z.string().trim().regex(/^\d{6}$/, "SAC is 6 digits (courier services: 996812)"),
+    bankName: z.string().trim().max(80).default(""), bankAccountName: z.string().trim().max(120).default(""), bankAccountNo: z.string().trim().regex(/^$|^[0-9A-Za-z]{6,20}$/, "Bank account number: 6–20 letters / digits").default(""),
+    bankIfsc: z.string().trim().toUpperCase().regex(/^$|^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC must look like HDFC0001234").default(""), bankBranch: z.string().trim().max(80).default(""),
+    upiId: z.string().trim().max(80).regex(/^$|^[\w.-]+@[\w.-]+$/, "UPI ID must look like name@bank").default(""),
+    terms: z.string().trim().max(3000).default(""), signatory: z.string().trim().max(80).default(""), perShipmentInvoice: bool.default(true),
+  }),
+  z.object({
+    op: z.literal("customer_gst"), orgId: z.string().min(3), gstLegalName: z.string().trim().max(160).default(""),
+    gstin: z.string().trim().toUpperCase().max(15).refine((g) => !gstinProblem(g), (g) => ({ message: gstinProblem(g) })),
+    line1: z.string().trim().min(3, "Billing address line 1 is required").max(200), line2: z.string().trim().max(200).default(""),
+    city: z.string().trim().min(2, "City is required").max(60), state: z.string().trim().min(2, "State is required").max(60), pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "PIN code is 6 digits"),
+  }),
   z.object({ op: z.literal("remittance_create"), orgId: z.string().min(3), early: bool, payoutDate: day }),
   z.object({ op: z.literal("remittance_paid"), id: z.string().min(3), reference: z.string().trim().min(4).max(60) }),
   z.object({ op: z.literal("remittance_cancel"), id: z.string().min(3) }),
@@ -44,7 +63,7 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("oms_status"), orgId: z.string().min(3), status: z.enum(["requested", "in_progress", "connected", "rejected"]), note: z.string().trim().max(300).default("") }),
 ]);
 const PERM: Record<string, Permission> = {
-  courier_availability: "pricing.write", price_list_zones: "pricing.write", early_cod_terms: "finance.adjust", company_billing: "finance.adjust",
+  courier_availability: "pricing.write", price_list_zones: "pricing.write", early_cod_terms: "finance.adjust", company_billing: "finance.adjust", customer_gst: "finance.adjust",
   remittance_create: "cod.remit", remittance_paid: "cod.remit", remittance_cancel: "cod.remit", cod_run: "cod.remit", cod_shipmozo_sync: "cod.remit", cod_delhivery_mail_sync: "cod.remit", early_cod_access: "finance.adjust", cod_paid_all: "cod.remit", cod_receipt_accept: "cod.remit", cod_receipt_link: "cod.remit", cod_receipt_outside: "cod.remit", payout_account_set: "finance.adjust", invoice_generate: "finance.adjust", note_issue: "finance.adjust", oms_status: "integrations.write",
 };
 
@@ -96,8 +115,24 @@ export async function POST(req: Request) {
     }
     case "company_billing": {
       const { op: _op, ...v } = b; void _op;
-      await setSetting("company_billing", { ...COMPANY_DEFAULT, ...v });
-      return done("Company billing details saved");
+      // the GSTIN decides the state code and PAN; typed values are kept only when there is no GSTIN
+      const st = gstinState(v.gstin) ?? stateCodeOf(v.stateCode);
+      const c = companyFrom({ ...v, stateCode: st ?? "", pan: panOfGstin(v.gstin) || v.pan, terms: v.terms || DEFAULT_TERMS, signatory: v.signatory || "Authorised Signatory" });
+      await setSetting("company_billing", c);
+      return done(`Company billing details saved${c.gstin ? ` · GSTIN ${c.gstin} (${stateName(st)})` : " · no GSTIN yet: invoices show GSTIN as not set"}`, { gstin: c.gstin, legalName: c.legalName, stateCode: st });
+    }
+    case "customer_gst": {
+      const [org] = await db.select({ id: schema.orgs.id, gstin: schema.orgs.gstin, gstLegalName: schema.orgs.gstLegalName, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, b.orgId));
+      if (!org) return apiError(404, "not_found", "Customer not found");
+      const addrState = stateCodeOf(b.state);
+      if (!addrState) return apiError(422, "validation_error", `“${b.state}” is not an Indian state / UT name`);
+      const gst = gstinState(b.gstin);
+      // place of supply follows the GSTIN, so a GSTIN of another state than the billing address is almost always a mistake
+      if (gst && gst !== addrState) return apiError(422, "validation_error", `GSTIN is registered in ${stateName(gst)} but the billing address is in ${stateName(addrState)}. Use the address registered for this GSTIN.`);
+      const address = { ...((org.address ?? {}) as Record<string, unknown>), line1: b.line1, line2: b.line2, city: b.city, state: stateName(addrState), pincode: b.pincode };
+      await db.update(schema.orgs).set({ gstin: b.gstin || null, gstLegalName: b.gstLegalName || null, address }).where(eq(schema.orgs.id, b.orgId));
+      return done(`GST billing details saved${b.gstin ? ` · GSTIN ${b.gstin}` : " · unregistered (no GSTIN)"} · new invoices use them; issued invoices do not change`,
+        { before: { gstin: org.gstin, gstLegalName: org.gstLegalName, address: org.address }, after: { gstin: b.gstin || null, gstLegalName: b.gstLegalName || null, address } }, b.orgId);
     }
     case "remittance_create": {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");

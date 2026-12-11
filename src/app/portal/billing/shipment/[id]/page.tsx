@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { BrandLogo } from "@/components/BrandLogo";
 import { PrintButton } from "@/components/PrintButton";
 import { formatINR } from "@/lib/money";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 import { getSetting } from "@/server/quotes/service";
-import { COMPANY_DEFAULT } from "@/server/billing";
+import { shipmentInvoiceState } from "@/server/gst/shipment-invoice";
+import { companyTax } from "@/server/gst/posting";
+import { formatAddress, type Addr } from "@/lib/company";
 
 /**
  * Vishwaship GST invoice for one shipment (Orders → ⋯ → Vishwaship GST invoice).
@@ -15,8 +17,9 @@ import { COMPANY_DEFAULT } from "@/server/billing";
  * invoiced twice: when its period's tax invoice exists we open it; until then this page shows the shipment's
  * charge (taxable value + GST) and the period whose tax invoice will include it.
  */
-export default async function ShipmentGstInvoice({ params }: { params: Promise<{ id: string }> }) {
+export default async function ShipmentGstInvoice({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
   const { id } = await params;
+  const { err } = await searchParams;
   const ctx = await portalContext();
   const db = await getDb();
   const [row] = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments)
@@ -25,13 +28,11 @@ export default async function ShipmentGstInvoice({ params }: { params: Promise<{
   if (!row) notFound();
   const { s, o } = row;
 
-  const docs = await db.select().from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, ctx.org.id), eq(schema.billingDocuments.kind, "invoice"),
-    lte(schema.billingDocuments.periodFrom, s.createdAt), gte(schema.billingDocuments.periodTo, s.createdAt)));
-  const refs = [s.awb, s.id].filter(Boolean);
-  const doc = docs.find((d) => (d.lines as Array<{ ref?: string }>).some((l) => l.ref && refs.includes(l.ref))) ?? null;
-  if (doc) redirect(`/portal/billing/document/${doc.id}/`);
+  // already on a tax invoice (per-shipment or period) → open it
+  const state = await shipmentInvoiceState(ctx.org.id, s.id);
+  if (state.kind === "issued") redirect(`/portal/billing/document/${state.docId}/`);
 
-  const co = (await getSetting("company_billing", COMPANY_DEFAULT)).value;
+  const co = await companyTax();
   const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
   const total = s.sellPaise;
   const taxable = Math.round((total * 10_000) / (10_000 + gstBps));
@@ -54,13 +55,20 @@ export default async function ShipmentGstInvoice({ params }: { params: Promise<{
             <p className="small" style={{ margin: "6px 0 0" }}>AWB <b className="mono">{s.awb ?? "pending"}</b><br />Order {o.orderNumber}<br />Booked {d(s.createdAt)}</p>
           </div>
         </header>
-        <p className="small mt16" role="note" style={{ background: "var(--orange-soft, #fff3ec)", padding: "10px 12px", borderRadius: 10 }}>
-          {cancelled
-            ? <>This shipment was cancelled, so it is not billed and will not appear on a GST tax invoice.</>
-            : <>The GST tax invoice for this shipment is issued with your <b>{month}</b> tax invoice and will open here once it is issued. You can also find it under <Link className="link-navy" href="/portal/billing/invoices/">Billing → Invoices</Link>.</>}
-        </p>
+        {err && <p className="small err mt16" role="alert">{err.slice(0, 300)}</p>}
+        <div className="small mt16 no-print" role="note" style={{ background: "var(--orange-soft, #fff3ec)", padding: "12px 14px", borderRadius: 10 }}>
+          {state.kind === "eligible" ? (
+            <form method="post" action={`/api/portal/shipments/${s.id}/gst-invoice`} className="row between" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+              <span>Get the <b>GST tax invoice</b> for this shipment, issued by {co.legalName}{co.gstin ? <> (GSTIN <span className="mono">{co.gstin}</span>)</> : null} to {ctx.org.gstLegalName || ctx.org.businessName}{ctx.org.gstin ? <> (GSTIN <span className="mono">{ctx.org.gstin}</span>)</> : null}.</span>
+              <button className="btn btn-orange btn-sm">Get GST tax invoice</button>
+            </form>
+          ) : state.kind === "wait" ? (
+            <>{state.reason}{!cancelled && <> Until then this charge statement shows what was charged. The <b>{month}</b> tax invoice in <Link className="link-navy" href="/portal/billing/invoices/">Billing → Invoices</Link> will include it if no shipment invoice is issued.</>}</>
+          ) : <>{state.reason}</>}
+          {!ctx.org.gstin && state.kind !== "none" && <div className="tiny mt8">No GSTIN on your account: the invoice is issued as unregistered (no input tax credit). <Link className="link-navy" href="/portal/profile/#gst">Add your GSTIN first</Link>.</div>}
+        </div>
         <section className="mt16 small">
-          <b>Billed to</b><br />{ctx.org.businessName}{ctx.org.gstin ? <><br />GSTIN: {ctx.org.gstin}</> : null}
+          <b>Billed to</b><br />{ctx.org.gstLegalName || ctx.org.businessName}{formatAddress(ctx.org.address as Addr | null) ? <><br />{formatAddress(ctx.org.address as Addr | null)}</> : null}<br />GSTIN: {ctx.org.gstin ?? "Unregistered"}
         </section>
         <div className="sx mt16"><table className="tbl">
           <thead><tr><th>Description</th><th>SAC</th><th style={{ textAlign: "right" }}>Taxable value</th><th style={{ textAlign: "right" }}>GST</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>

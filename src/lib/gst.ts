@@ -27,6 +27,25 @@ for (const [alias, c] of Object.entries({ orissa: "21", pondicherry: "34", nctof
 export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const isGstin = (g?: string | null) => !!g && GSTIN_RE.test(g.trim().toUpperCase());
 export const gstinState = (g?: string | null) => (isGstin(g) ? g!.trim().slice(0, 2) : null);
+/** The 15th character of a GSTIN is a check digit (mod-36 over the first 14). Catches most typing mistakes. */
+export function gstinChecksumOk(g?: string | null) {
+  if (!isGstin(g)) return false;
+  const s = g!.trim().toUpperCase(), A = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  let sum = 0;
+  for (let i = 0; i < 14; i++) { const p = A.indexOf(s[i]) * (i % 2 ? 2 : 1); sum += Math.floor(p / 36) + (p % 36); }
+  return A[(36 - (sum % 36)) % 36] === s[14];
+}
+/** Why a GSTIN is not accepted (empty string = fine). Blank is allowed (unregistered). */
+export function gstinProblem(g?: string | null): string {
+  const s = (g ?? "").trim().toUpperCase();
+  if (!s) return "";
+  if (!isGstin(s)) return "GSTIN must be 15 characters like 22AAAAA0000A1Z5";
+  if (!STATE_CODES[s.slice(0, 2)]) return `GSTIN starts with ${s.slice(0, 2)}, which is not a GST state code`;
+  if (!gstinChecksumOk(s)) return "GSTIN check digit does not match — please re-check the number";
+  return "";
+}
+/** PAN is characters 3–12 of a GSTIN. */
+export const panOfGstin = (g?: string | null) => (isGstin(g) ? g!.trim().toUpperCase().slice(2, 12) : "");
 export function stateCodeOf(nameOrCode?: string | null): string | null {
   if (!nameOrCode) return null;
   const t = nameOrCode.trim();

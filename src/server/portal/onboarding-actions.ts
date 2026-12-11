@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
+import { gstinProblem } from "@/lib/gst";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
@@ -16,7 +17,7 @@ const Profile = z.object({
   name: z.string().trim().min(2, "Enter your full name").max(80),
   mobile: z.string().transform((s) => s.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number")),
   business: z.string().trim().min(2, "Enter your business or brand name").max(120),
-  gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "GSTIN format is invalid").optional().default(""),
+  gstin: z.string().trim().toUpperCase().optional().default("").refine((g) => !gstinProblem(g), (g) => ({ message: gstinProblem(g) })),
   volume: z.string().max(20).optional().default(""),
   line1: z.string().trim().min(3, "Enter the address").max(200).regex(addr, "Only these special characters are allowed: . , - / #"),
   line2: z.string().trim().max(200).regex(addr, "Only these special characters are allowed: . , - / #").optional().default(""),

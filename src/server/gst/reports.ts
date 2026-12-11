@@ -18,7 +18,7 @@ const add = (a: GstSplit, b: GstSplit, sign = 1): GstSplit => ({ cgstPaise: a.cg
 
 async function orgOf(orgId: string) {
   const db = await getDb();
-  const [o] = await db.select({ businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+  const [o] = await db.select({ businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
   return o ?? { businessName: "", gstin: null, address: null };
 }
 
@@ -33,6 +33,16 @@ export async function documents(orgId: string, from: Date, to: Date, q?: string)
   const origIds = [...new Set(docs.map((d) => d.originalDocId).filter((x): x is string => !!x))];
   const orig = origIds.length ? await db.select({ id: schema.billingDocuments.id, number: schema.billingDocuments.number }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, orgId), inArray(schema.billingDocuments.id, origIds))) : [];
   return docs.map((d) => ({ ...d, tax: docTax(d, company, org), originalNumber: orig.find((o) => o.id === d.originalDocId)?.number ?? (d.refType === "invoice" ? d.refId : null) }));
+}
+
+/** One posted document with its GST view; orgId (when given) scopes it to that customer. */
+export async function documentById(id: string, orgId?: string): Promise<DocRow | null> {
+  const db = await getDb();
+  const [d] = await db.select().from(schema.billingDocuments).where(orgId ? and(eq(schema.billingDocuments.id, id), eq(schema.billingDocuments.orgId, orgId)) : eq(schema.billingDocuments.id, id));
+  if (!d) return null;
+  const org = d.orgId ? await orgOf(d.orgId) : { businessName: d.recipientName ?? "", gstin: d.recipientGstin, address: null };
+  const [orig] = d.originalDocId ? await db.select({ number: schema.billingDocuments.number }).from(schema.billingDocuments).where(eq(schema.billingDocuments.id, d.originalDocId)) : [];
+  return { ...d, tax: docTax(d, await companyTax(), org), originalNumber: orig?.number ?? (d.refType === "invoice" ? d.refId : null) };
 }
 
 // money paid into the wallet: recharges, and dues paid from the client's COD (a cancelled payout reverses it)

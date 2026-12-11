@@ -1791,5 +1791,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1799859600000,
   "hash": "075354b2bbdf6db879fe9276bfe19600a413c2ea3e14c544abb60678f0a620f7"
+ },
+ {
+  "tag": "0105_gst_billing",
+  "sql": [
+   "-- GST billing (owner 2026-12-12): the customer's GST legal name, and the bill-to address + state snapshotted on every\n-- Vishwaship tax invoice / credit note / debit note (printed on the invoice; never changes after posting).\n-- Rollback: migrations/rollback/0105_gst_billing.down.sql\nALTER TABLE \"orgs\" ADD COLUMN IF NOT EXISTS \"gst_legal_name\" text;\n",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"recipient_address\" text;\n",
+   "\nALTER TABLE \"billing_documents\" ADD COLUMN IF NOT EXISTS \"recipient_state\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799946000000,
+  "hash": "9dca48dc836a0c538edc935cdb8a58c69c70e2d4d42fafa5370897fd26776afb"
  }
 ];

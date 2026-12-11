@@ -2,17 +2,18 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { gstinState, isGstin, placeOfSupply, splitGst, stateCodeOf, taxPeriodOf, type GstSplit } from "@/lib/gst";
+import { companyFrom, formatAddress, COMPANY_DEFAULT, type Addr, type Company } from "@/lib/company";
 
 /**
  * GST snapshot for a Vishwaship billing document (invoice / credit note / debit note), taken once at posting time.
  * Later edits to the company settings or the customer's GSTIN never change a posted document.
  */
-export type Company = { legalName: string; gstin: string; address: string; stateCode: string; email: string; sac: string };
-export const COMPANY_FALLBACK: Company = { legalName: "Vishwaship", gstin: "", address: "", stateCode: "", email: "support@vishwaship.com", sac: "996812" };
+export type { Company };
+export const COMPANY_FALLBACK: Company = COMPANY_DEFAULT;
 
 export async function companyTax(): Promise<Company & { state: string | null }> {
   const { getSetting } = await import("@/server/quotes/service");
-  const c = { ...COMPANY_FALLBACK, ...(await getSetting<Partial<Company>>("company_billing", COMPANY_FALLBACK)).value };
+  const c = companyFrom((await getSetting<Partial<Company>>("company_billing", COMPANY_FALLBACK)).value);
   return { ...c, state: gstinState(c.gstin) ?? stateCodeOf(c.stateCode) };
 }
 
@@ -21,11 +22,16 @@ export type DocLine = {
   key?: string; chargeType?: string; awb?: string | null; shipmentId?: string | null; rateBps?: number;
 } & Partial<GstSplit>;
 
-type Org = Pick<typeof schema.orgs.$inferSelect, "businessName" | "gstin" | "address">;
+type Org = Pick<typeof schema.orgs.$inferSelect, "businessName" | "gstin" | "address"> & { gstLegalName?: string | null };
+/**
+ * Bill-to party: the legal name registered for GST (falls back to the business name), GSTIN, billing address and
+ * its state. A registered customer's state is the GSTIN's state; otherwise the billing address's state.
+ */
 export function recipientOf(org: Org) {
   const gstin = isGstin(org.gstin) ? org.gstin!.trim().toUpperCase() : null;
-  const addr = (org.address ?? {}) as { state?: string };
-  return { name: org.businessName, gstin, state: stateCodeOf(addr.state) };
+  const addr = (org.address ?? {}) as Addr;
+  const name = org.gstLegalName?.trim() || org.businessName;
+  return { name, gstin, state: gstinState(gstin) ?? stateCodeOf(addr.state), address: formatAddress(addr) || null };
 }
 
 /** Split every line, then total the parts (line-level rounding; the parts always add up to each line's GST). */
@@ -39,7 +45,7 @@ export function snapshotFrom(company: { gstin: string; state: string | null; sac
     lines: out,
     fields: {
       supplierGstin: isGstin(company.gstin) ? company.gstin.trim().toUpperCase() : null, supplierState: company.state,
-      recipientName: r.name, recipientGstin: r.gstin, placeOfSupply: pos, sac: company.sac || "996812",
+      recipientName: r.name, recipientGstin: r.gstin, recipientAddress: r.address, recipientState: r.state, placeOfSupply: pos, sac: company.sac || "996812",
       rateBps: rates.length === 1 ? rates[0] : null,
       cgstPaise: sum("cgstPaise"), sgstPaise: sum("sgstPaise"), utgstPaise: sum("utgstPaise"), igstPaise: sum("igstPaise"),
       taxPeriod: taxPeriodOf(docDate), taxSnapshotAt: new Date(),
@@ -49,7 +55,7 @@ export function snapshotFrom(company: { gstin: string; state: string | null; sac
 
 export async function snapshotFor(orgId: string, lines: DocLine[], docDate: Date) {
   const db = await getDb();
-  const [org] = await db.select({ businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+  const [org] = await db.select({ businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
   return snapshotFrom(await companyTax(), org ?? { businessName: "", gstin: null, address: null }, lines, docDate);
 }
 
@@ -57,12 +63,14 @@ export async function snapshotFor(orgId: string, lines: DocLine[], docDate: Date
  * Read view of a document's GST: the posted snapshot, or — for documents issued before snapshots existed — the split
  * derived from today's company + customer details, marked derived so reports can say so.
  */
-export type DocTax = GstSplit & { supplierGstin: string | null; recipientGstin: string | null; recipientName: string | null; placeOfSupply: string | null; sac: string; taxPeriod: string; derived: boolean };
+export type DocTax = GstSplit & { supplierGstin: string | null; recipientGstin: string | null; recipientName: string | null; recipientAddress: string | null; recipientState: string | null; placeOfSupply: string | null; sac: string; taxPeriod: string; derived: boolean };
 export function docTax(doc: typeof schema.billingDocuments.$inferSelect, company: { gstin: string; state: string | null; sac: string }, org: Org): DocTax {
   if (doc.taxSnapshotAt) {
     return {
       cgstPaise: doc.cgstPaise ?? 0, sgstPaise: doc.sgstPaise ?? 0, utgstPaise: doc.utgstPaise ?? 0, igstPaise: doc.igstPaise ?? 0,
       supplierGstin: doc.supplierGstin, recipientGstin: doc.recipientGstin, recipientName: doc.recipientName, placeOfSupply: doc.placeOfSupply,
+      // documents posted before billing addresses were snapshotted (migration 0105) show today's address
+      recipientAddress: doc.recipientAddress ?? recipientOf(org).address, recipientState: doc.recipientState ?? gstinState(doc.recipientGstin) ?? recipientOf(org).state,
       sac: doc.sac ?? company.sac ?? "996812", taxPeriod: doc.taxPeriod ?? taxPeriodOf(doc.docDate), derived: false,
     };
   }
@@ -73,7 +81,7 @@ export function docTax(doc: typeof schema.billingDocuments.$inferSelect, company
   const sum = (k: keyof GstSplit) => parts.reduce((t, p) => t + p[k], 0);
   return {
     cgstPaise: sum("cgstPaise"), sgstPaise: sum("sgstPaise"), utgstPaise: sum("utgstPaise"), igstPaise: sum("igstPaise"),
-    supplierGstin: isGstin(company.gstin) ? company.gstin.toUpperCase() : null, recipientGstin: r.gstin, recipientName: r.name, placeOfSupply: pos,
+    supplierGstin: isGstin(company.gstin) ? company.gstin.toUpperCase() : null, recipientGstin: r.gstin, recipientName: r.name, recipientAddress: r.address, recipientState: r.state, placeOfSupply: pos,
     sac: company.sac || "996812", taxPeriod: taxPeriodOf(doc.docDate), derived: true,
   };
 }

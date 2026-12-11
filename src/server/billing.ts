@@ -125,7 +125,7 @@ export async function nextDocNumber(kind: "invoice" | "credit_note" | "debit_not
 }
 
 /** Vishwaship company details printed on invoices / notes (Admin → Billing documents). */
-export const COMPANY_DEFAULT = { legalName: "Vishwaship", gstin: "", address: "", stateCode: "", email: "support@vishwaship.com", sac: "996812" };
+export { COMPANY_DEFAULT } from "@/lib/company";
 
 /** Issue a credit / debit note for an event exactly once (keyed by refType + refId + kind). Document only — no wallet effect. */
 export async function issueAutoNote(a: { orgId: string; kind: "credit_note" | "debit_note"; totalPaise: number; reason: string; refType: string; refId: string; actor?: string }) {

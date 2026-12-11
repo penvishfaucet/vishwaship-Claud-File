@@ -12,6 +12,9 @@ import { formatINR } from "@/lib/money";
 import { StatusChip } from "@/lib/status";
 import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
+import { AdminOpForm } from "@/components/admin/AdminOpForm";
+import { formatAddress } from "@/lib/company";
+import { gstinState, stateName } from "@/lib/gst";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
@@ -290,7 +293,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       )}
       {tab === "pnl" && can(s.role, "shipments.cost.read") && <PnlTab orgId={id} sp={sp} />}
       {tab === "kyc" && <HandoffCard orgId={id} />}
-      {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
+      {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} canBill={can(s.role, "finance.adjust")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
         {pick && <section className="card mb16" style={{ padding: 18 }} id="partner-pick">
@@ -566,7 +569,7 @@ async function WalletTab({ orgId, sp, balance }: { orgId: string; sp: { from?: s
 }
 
 const DOC_LABEL: Record<string, string> = { aadhaar: "Aadhaar", pan: "PAN", cancelled_cheque: "Cancelled cheque", gst_certificate: "GST certificate" };
-async function KycBilling({ orgId, org, showDocs, reasons, canApprove, approve, msg, err }: { orgId: string; org: Org; showDocs: boolean; reasons: string[]; canApprove: boolean; approve: (fd: FormData) => Promise<void>; msg?: string; err?: string }) {
+async function KycBilling({ orgId, org, showDocs, reasons, canApprove, canBill, approve, msg, err }: { orgId: string; org: Org; showDocs: boolean; reasons: string[]; canApprove: boolean; canBill: boolean; approve: (fd: FormData) => Promise<void>; msg?: string; err?: string }) {
   const db = await getDb();
   const docs = await db.select({ id: schema.kycDocuments.id, docType: schema.kycDocuments.docType, status: schema.kycDocuments.status, masked: schema.kycDocuments.maskedNumber, reason: schema.kycDocuments.reviewReason, at: schema.kycDocuments.createdAt, reviewedAt: schema.kycDocuments.reviewedAt, key: schema.kycDocuments.storageKey, mime: schema.kycDocuments.mime })
     .from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, orgId)).orderBy(desc(schema.kycDocuments.createdAt));
@@ -592,17 +595,30 @@ async function KycBilling({ orgId, org, showDocs, reasons, canApprove, approve, 
           </form>
         )}
       </section>
-      <section className="card cu-card"><h2>Billing &amp; GST</h2>
+      <section className="card cu-card"><h2>GST billing details</h2>
+        <p className="small" style={{ margin: "0 0 8px" }}>Printed as <b>Bill to</b> on Vishwaship tax invoices, credit and debit notes. The GSTIN decides the place of supply (CGST + SGST in our state, IGST otherwise).</p>
         <dl className="kv-list">
-          <dt>Invoice name</dt><dd>{inv.businessName || org.businessName}</dd>
-          <dt>Invoice GSTIN</dt><dd className="mono">{inv.gstin || org.gstin || "—"}</dd>
-          <dt>Profile GSTIN</dt><dd className="mono">{org.gstin ?? "—"}</dd>
+          <dt>Bill to</dt><dd>{org.gstLegalName || org.businessName}</dd>
+          <dt>GSTIN</dt><dd className="mono">{org.gstin ?? "Unregistered"}{org.gstin ? <span className="tiny muted"> · {stateName(gstinState(org.gstin))}</span> : null}</dd>
+          <dt>Billing address</dt><dd>{formatAddress((org.address ?? {}) as { line1?: string; line2?: string; city?: string; state?: string; pincode?: string }) || "—"}</dd>
+          {(inv.businessName || inv.gstin) && <><dt>Own invoices to buyers</dt><dd>{inv.businessName || org.businessName}{inv.gstin ? <span className="mono"> · {inv.gstin}</span> : null}</dd></>}
         </dl>
+        {canBill && (() => { const ad = (org.address ?? {}) as { line1?: string; line2?: string; city?: string; state?: string; pincode?: string }; return (
+          <details className="mt8"><summary className="small b" style={{ cursor: "pointer" }}>Edit GST billing details</summary>
+            <AdminOpForm op="customer_gst" submit="Save GST details" extra={{ orgId }} fields={[
+              { name: "gstLegalName", label: "Legal name (as on GST certificate)", value: org.gstLegalName ?? "", placeholder: org.businessName, wide: true },
+              { name: "gstin", label: "GSTIN (blank = unregistered)", value: org.gstin ?? "" },
+              { name: "line1", label: "Billing address line 1", value: ad.line1 ?? "", wide: true }, { name: "line2", label: "Line 2", value: ad.line2 ?? "", wide: true },
+              { name: "city", label: "City", value: ad.city ?? "" }, { name: "state", label: "State", value: ad.state ?? "" }, { name: "pincode", label: "PIN code", value: ad.pincode ?? "" },
+            ]} />
+            <p className="tiny muted mt8">Applies to invoices and notes issued from now on. Issued documents keep the details they were issued with.</p>
+          </details>
+        ); })()}
       </section>
       <section className="card cu-card cu-wide"><h2>Invoices &amp; notes</h2>
         {billing.length === 0 ? <p className="small muted">No invoices, credit or debit notes yet.</p> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Date</th><th>Number</th><th>Type</th><th className="r">Total</th></tr></thead>
-            <tbody>{billing.map((b) => <tr key={b.id}><td className="small">{day(b.docDate)}</td><td className="small mono b">{b.number}</td><td className="small">{b.kind.replace(/_/g, " ")}</td><td className="r small b">{formatINR(b.totalPaise)}</td></tr>)}</tbody></table></div>
+            <tbody>{billing.map((b) => <tr key={b.id}><td className="small">{day(b.docDate)}</td><td className="small mono b"><Link className="link" href={`/admin/billing-documents/${b.id}/`}>{b.number}</Link></td><td className="small">{b.kind.replace(/_/g, " ")}</td><td className="r small b">{formatINR(b.totalPaise)}</td></tr>)}</tbody></table></div>
         )}
         <p className="small" style={{ margin: "8px 0 0" }}><Link className="link" href="/admin/billing-documents/">All invoices &amp; notes →</Link></p>
       </section>

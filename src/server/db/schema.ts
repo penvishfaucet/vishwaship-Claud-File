@@ -23,6 +23,8 @@ export const orgs = pgTable("orgs", {
   name: text("name").notNull(),
   businessName: text("business_name").notNull(),
   gstin: text("gstin"),
+  /** Legal name as registered for GST (printed as "Bill to" on Vishwaship tax invoices); null = business name. Migration 0105. */
+  gstLegalName: text("gst_legal_name"),
   expectedMonthlyVolume: text("expected_monthly_volume"),
   /** Parcels per day, as told at sign-up / on /welcome/ (one of DAILY_PARCELS). */
   dailyParcels: text("daily_parcels"),
@@ -1143,6 +1145,9 @@ export const billingDocuments = pgTable("billing_documents", {
   supplierState: text("supplier_state"), // 2-digit GST state code
   recipientName: text("recipient_name"),
   recipientGstin: text("recipient_gstin"),
+  /** Billing address and its GST state code at posting time (migration 0105; null on older documents). */
+  recipientAddress: text("recipient_address"),
+  recipientState: text("recipient_state"),
   placeOfSupply: text("place_of_supply"), // 2-digit GST state code
   sac: text("sac"),
   rateBps: integer("rate_bps"),

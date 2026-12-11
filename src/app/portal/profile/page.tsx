@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { formatAddress, type Addr } from "@/lib/company";
+import { gstinState, stateName } from "@/lib/gst";
 import { EditableAvatar } from "@/components/portal/ProfileAvatar";
 import { readAvatar } from "@/server/portal/avatar";
 import { portalContext } from "@/server/portal/context";
@@ -30,6 +32,15 @@ export default async function ProfilePage() {
       )}
       <div className="grid2" style={{ gap: 12 }}>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>Business</h2><dl className="kv-list"><dt>Business name</dt><dd>{o.businessName}</dd><dt>GSTIN</dt><dd>{o.gstin ?? "—"}</dd><dt>Expected volume</dt><dd>{o.expectedMonthlyVolume ?? "—"}</dd></dl></section>
+        <section className="card" style={{ padding: 16 }} id="gst"><h2 className="b small" style={{ marginTop: 0 }}>GST billing details</h2>
+          <dl className="kv-list">
+            <dt>Bill to</dt><dd>{o.gstLegalName || o.businessName}</dd>
+            <dt>GSTIN</dt><dd className="mono">{o.gstin ?? "Not registered"}{o.gstin ? <span className="tiny muted"> · {stateName(gstinState(o.gstin))}</span> : null}</dd>
+            <dt>Billing address</dt><dd>{formatAddress(o.address as Addr | null) || "—"}</dd>
+          </dl>
+          <p className="tiny muted" style={{ margin: "6px 0 0" }}>Vishwaship tax invoices are issued to these details. {o.gstin ? "Your GSTIN gives you GST input tax credit on our invoices." : "Add your GSTIN to claim GST input tax credit on our invoices."}{" "}
+            <Link className="link" href="/portal/support/new/?category=other&order=GST%20billing%20details%20change">{o.gstin ? "Change GST details" : "Add GSTIN"}</Link></p>
+        </section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>Contact</h2><dl className="kv-list"><dt>Name</dt><dd>{ctx.session.name}</dd><dt>Email</dt><dd>{ctx.session.email ?? "—"}</dd></dl></section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>KYC</h2><p className="small">Status: <span className="chip c-pending">{o.kycStatus.replace("_", " ")}</span></p><Link className="link small" href="/portal/kyc/">Manage KYC documents →</Link></section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>Bank (for COD remittance)</h2><dl className="kv-list"><dt>Account</dt><dd>{o.bankAccountMasked ?? "Not added"}</dd><dt>IFSC</dt><dd>{o.bankIfsc ?? "—"}</dd></dl><p className="tiny muted">Bank details come from your verified cancelled cheque in KYC.</p></section>

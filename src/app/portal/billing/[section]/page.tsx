@@ -297,17 +297,17 @@ async function Recharges({ orgId }: { orgId: string }) {
 async function Docs({ orgId, kind }: { orgId: string; kind: "invoice" | "credit_note" | "debit_note" }) {
   const rows = await documentsOf(orgId, kind);
   const label = kind === "invoice" ? "invoices" : kind === "credit_note" ? "credit notes" : "debit notes";
-  if (!rows.length) return <Empty text={kind === "invoice" ? "No invoices yet. Vishwaship issues a tax invoice for each billing period." : `No ${label} yet.`} />;
+  if (!rows.length) return <Empty text={kind === "invoice" ? "No invoices yet. Vishwaship issues a tax invoice for each billing period; you can also get one for any picked-up shipment from Orders → ⋯ → Vishwaship GST invoice." : `No ${label} yet.`} />;
   return (
     <div className="card p0 tbl-wrap"><table className="tbl">
       <thead><tr><th>Date</th><th>Number</th>{kind === "invoice" ? <th>Period</th> : <th>Reason</th>}{kind !== "invoice" && <th>Related</th>}<th style={R}>Taxable</th><th style={R}>GST</th><th style={R}>Total</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id}>
           <td className="small">{d(r.docDate)}</td><td className="small mono b">{r.number}</td>
-          {kind === "invoice" ? <td className="small">{d(r.periodFrom)} – {d(r.periodTo)}</td> : <td className="small">{r.reason ?? "—"}</td>}
+          {kind === "invoice" ? <td className="small">{r.periodFrom ? <>{d(r.periodFrom)} – {d(r.periodTo)}</> : <>Shipment <span className="mono">{(r.lines as Array<{ awb?: string | null }>)?.[0]?.awb ?? ""}</span></>}</td> : <td className="small">{r.reason ?? "—"}</td>}
           {kind !== "invoice" && <td className="tiny mono muted">{r.refType ? `${r.refType} ${r.refId ?? ""}` : "—"}</td>}
           <td style={R} className="small">{formatINR(r.taxablePaise)}</td><td style={R} className="small">{formatINR(r.gstPaise)}</td><td style={R} className="small b">{formatINR(r.totalPaise)}</td>
-          <td><a className="btn btn-sm btn-outline" href={`/portal/billing/document/${r.id}/`} target="_blank" rel="noreferrer"><Printer size={14} /> View / PDF</a></td>
+          <td style={{ whiteSpace: "nowrap" }}><a className="btn btn-sm btn-outline" href={`/portal/billing/document/${r.id}/`} target="_blank" rel="noreferrer"><Printer size={14} /> View</a>{" "}<a className="btn btn-sm btn-outline" href={`/api/portal/billing/gst/document/${r.id}?download=1`}><Download size={14} /> PDF</a></td>
         </tr>
       ))}</tbody>
     </table></div>
