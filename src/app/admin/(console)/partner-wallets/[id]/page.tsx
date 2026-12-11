@@ -116,22 +116,22 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
 
       {/* the verdict, in one line */}
       <div className="card" style={{ padding: 16, borderLeft: `6px solid ${st === "short" || v.problems.count ? "#b91c1c" : st === "match" ? "#15803d" : "#94a3b8"}` }}>
-        <div style={{ fontSize: 18, fontWeight: 700, color: st === "short" || v.problems.count ? "#b91c1c" : st === "match" ? "#15803d" : undefined }}>
-          {post ? `Owed to the partner now: ${formatINR(-e.expectedPaise)}` : !latest ? "Type the balance the partner panel shows to check it" : st === "short" ? `Partner holds ${formatINR(unexplained)} less than it should` : v.problems.count ? `${v.problems.count} charge(s) need checking` : st === "match" ? "All OK — balance matches Vishwaship's records" : "Partner shows more than expected"}
+        <div style={{ fontSize: 18, fontWeight: 700, color: post ? (e.expectedPaise < 0 ? "#b91c1c" : "#15803d") : st === "short" || v.problems.count ? "#b91c1c" : st === "match" ? "#15803d" : undefined }}>
+          {post ? `Balance now: ${formatINR(e.expectedPaise)}${e.expectedPaise < 0 ? " — you owe the partner this" : ""}` : !latest ? "Type the balance the partner panel shows to check it" : st === "short" ? `Partner holds ${formatINR(unexplained)} less than it should` : v.problems.count ? `${v.problems.count} charge(s) need checking` : st === "match" ? "All OK — balance matches Vishwaship's records" : "Partner shows more than expected"}
         </div>
         <div className="small muted">{post ? "Bill-based partner (postpaid): unpaid bills + every booking since − bills you paid. " : ""}Checked from {istShort(w.openingAt)} ({post ? `unpaid bills ${formatINR(-w.openingPaise)}` : `opening ${formatINR(w.openingPaise)}`}){w.lastSyncAt ? ` · auto check ${istShort(w.lastSyncAt)}` : ""}</div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, margin: "12px 0" }}>
         <div className="card" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>{post ? "What we owe — Vishwaship's working (minus = owed)" : "Should hold — Vishwaship's working"}</div>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>{post ? "Balance — Vishwaship's working (minus = you owe)" : "Should hold — Vishwaship's working"}</div>
           <table className="table" style={{ fontSize: 13 }}><tbody>
             <tr><td>{post ? "Unpaid bills at the start (minus)" : "Opening balance (you confirmed)"}</td><td style={{ textAlign: "right" }}>{formatINR(e.openingPaise)}</td></tr>
             <tr><td>+ {post ? `Bills paid / refunds (${e.recharges} payment${e.recharges === 1 ? "" : "s"})` : `Recharges / refunds / adjustments (${e.recharges} recharge${e.recharges === 1 ? "" : "s"})`}</td><td style={{ textAlign: "right" }}>{formatINR(e.movesPaise)}</td></tr>
             <tr><td>− {e.bookings} booking(s), cost + GST{e.cancelled ? `, less ${e.cancelled} cancellation refund(s)` : ""}{e.fod ? ` (${e.fod} FoD: receiver pays, ₹0)` : ""}</td><td style={{ textAlign: "right" }}>−{formatINR(e.bookingsPaise)}</td></tr>
             <tr><td>− Weight extras reported ({e.weightCount})</td><td style={{ textAlign: "right" }}>−{formatINR(e.weightPaise)}</td></tr>
             <tr><td>− RTO charges the partner took</td><td style={{ textAlign: "right" }}>−{formatINR(e.rtoTakenPaise)}</td></tr>
-            <tr style={{ fontWeight: 700 }}><td>{post ? "Owed now" : "Should hold now"}</td><td style={{ textAlign: "right" }}>{formatINR(post ? -e.expectedPaise : e.expectedPaise)}</td></tr>
+            <tr style={{ fontWeight: 700 }}><td>{post ? "Balance now" : "Should hold now"}</td><td style={{ textAlign: "right", color: post && e.expectedPaise < 0 ? "#b91c1c" : undefined }}>{formatINR(e.expectedPaise)}</td></tr>
             {e.openPaise > 0 && <tr><td className="muted" colSpan={2}>{e.rtoCount} returned shipment(s): the partner may still take up to about {formatINR(e.openPaise)} RTO — not an error.</td></tr>}
           </tbody></table>
         </div>

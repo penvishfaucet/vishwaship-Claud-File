@@ -75,7 +75,7 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
           <div style={{ opacity: 0.8, fontSize: 12 }}>{prepaid} wallet{prepaid === 1 ? "" : "s"} · as of {istShort(new Date())}</div>
         </div>
         <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
-          {wallets.length > prepaid && <div><div style={{ opacity: 0.8, fontSize: 12 }}>Owed on bills (postpaid)</div><div style={{ fontSize: 20, fontWeight: 700, color: "#fde68a" }}>{formatINR(owedPaise)}</div></div>}
+          {wallets.length > prepaid && <div><div style={{ opacity: 0.8, fontSize: 12 }}>Owed on bills (postpaid)</div><div style={{ fontSize: 20, fontWeight: 700, color: "#fca5a5" }}>{formatINR(-owedPaise)}</div></div>}
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Spent today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayOut)}</div></div>
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Added / refunded today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayIn)}</div></div>
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Problems to check</div><div style={{ fontSize: 20, fontWeight: 700, color: problems ? "#fca5a5" : "#86efac" }}>{problems || "None"}</div></div>
@@ -98,8 +98,8 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
                 </div>
               </div>
               <div>
-                <div className="tiny muted">{post ? "Owed to the partner now (unpaid bills + bookings since)" : "Should hold now (Vishwaship passbook)"}</div>
-                <div style={{ fontSize: 28, fontWeight: 800, color: post ? "#b45309" : w.expected < w.wallet.lowBalancePaise ? "#b91c1c" : "#14294A" }}>{formatINR(post ? -w.expected : w.expected)}</div>
+                <div className="tiny muted">{post ? "Balance now — minus = you owe the partner (bill-based)" : "Should hold now (Vishwaship passbook)"}</div>
+                <div style={{ fontSize: 28, fontWeight: 800, color: (post ? w.expected < 0 : w.expected < w.wallet.lowBalancePaise) ? "#b91c1c" : "#14294A" }}>{formatINR(w.expected)}</div>
                 {w.open > 0 && <div className="tiny muted">RTO not yet charged: up to {formatINR(w.open)} may still go</div>}
               </div>
               <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
