@@ -10,8 +10,10 @@ export type Company = {
   /** One condition per line. */
   terms: string;
   signatory: string;
-  /** Customers can download a GST tax invoice for each shipment (otherwise only the period invoice). */
+  /** Customers can issue a separate GST tax invoice for one shipment (off: every AWB is on the monthly invoice). */
   perShipmentInvoice: boolean;
+  /** On the 1st of every month, issue and email each seller's tax invoice for the month before. */
+  autoMonthlyInvoice: boolean;
 };
 
 export const DEFAULT_TERMS = [
@@ -28,7 +30,7 @@ export const COMPANY_DEFAULT: Company = {
   legalName: "Vishwaship Technology Solutions", tradeName: "Vishwaship", gstin: "05CZSPP7978K3Z3", pan: "CZSPP7978K", stateCode: "05", address: "Haridwar, Uttarakhand - 249402",
   phone: "", email: "support@vishwaship.com", website: "www.vishwaship.com", sac: "996812",
   bankName: "", bankAccountName: "", bankAccountNo: "", bankIfsc: "", bankBranch: "", upiId: "",
-  terms: DEFAULT_TERMS, signatory: "Authorised Signatory", perShipmentInvoice: true,
+  terms: DEFAULT_TERMS, signatory: "Authorised Signatory", perShipmentInvoice: false, autoMonthlyInvoice: true,
 };
 
 /** Saved settings over the defaults; blank legal name / SAC / terms fall back to the defaults. */
@@ -37,7 +39,8 @@ export function companyFrom(saved: Partial<Company> | null | undefined): Company
   if (!c.legalName?.trim()) c.legalName = COMPANY_DEFAULT.legalName;
   if (!/^\d{6}$/.test(c.sac ?? "")) c.sac = COMPANY_DEFAULT.sac;
   if (typeof c.terms !== "string") c.terms = DEFAULT_TERMS;
-  if (typeof c.perShipmentInvoice !== "boolean") c.perShipmentInvoice = true;
+  if (typeof c.perShipmentInvoice !== "boolean") c.perShipmentInvoice = false;
+  if (typeof c.autoMonthlyInvoice !== "boolean") c.autoMonthlyInvoice = true;
   return c;
 }
 

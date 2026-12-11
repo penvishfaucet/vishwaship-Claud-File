@@ -27,19 +27,19 @@ function withCheck(first14: string) {
 const VS_GSTIN = withCheck("07AAKCV1234Q1Z"), CUST_GSTIN = withCheck("07AABCS5678R1Z"), OTHER_GSTIN = withCheck("27AABCM9999K1Z");
 
 let n = 0;
-async function ship(orgId: string, status: string, sellPaise = 11800) {
+async function ship(orgId: string, status: string, sellPaise = 11800, createdAt = new Date()) {
   const id = `shp_${++n}`, orderId = `ord_${n}`, quoteId = `q_${n}`;
   const taxable = Math.round((sellPaise * 10_000) / 11_800);
   const priced = { lines: [{ code: "freight", label: "Freight", costPreTax: taxable, markupEligible: true, sellPreTax: taxable }], gstBps: 1800, gst: sellPaise - taxable, total: sellPaise };
   await db.insert(schema.quotes).values({ id: quoteId, orgId, provider: "demo", carrierCode: "dl", serviceName: "Surface", mode: "B2C", request: {}, priced, totalPaise: sellPaise, expiresAt: new Date() });
   await db.insert(schema.orders).values({ id: orderId, orgId, orderNumber: `ORD-${n}`, mode: "B2C", paymentType: "prepaid", codAmountPaise: 0, declaredValuePaise: 100000, consignee: {}, status: "booked" } as typeof schema.orders.$inferInsert);
-  await db.insert(schema.shipments).values({ id, orgId, orderId, providerAccountId: "pa", provider: "demo", carrierCode: "dl", carrierName: "Delhivery", serviceName: "Surface", awb: `AWB${n}`, bookingStatus: "confirmed", status, quoteId, sellPaise, costPaise: 0, chargeableWeightGrams: 500 });
+  await db.insert(schema.shipments).values({ id, orgId, orderId, providerAccountId: "pa", provider: "demo", carrierCode: "dl", carrierName: "Delhivery", serviceName: "Surface", awb: `AWB${n}`, bookingStatus: "confirmed", status, quoteId, sellPaise, costPaise: 0, chargeableWeightGrams: 500, createdAt });
   return id;
 }
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "./migrations" });
-  await db.insert(schema.pricingSettings).values([{ key: "gst_bps", value: 1800 }, { key: "company_billing", value: companyFrom({ gstin: VS_GSTIN, stateCode: "07", address: "Plot 1, Okhla, New Delhi 110020", bankAccountNo: "001122334455", bankIfsc: "HDFC0001234", bankName: "HDFC Bank" }) }]);
+  await db.insert(schema.pricingSettings).values([{ key: "gst_bps", value: 1800 }, { key: "company_billing", value: companyFrom({ gstin: VS_GSTIN, stateCode: "07", address: "Plot 1, Okhla, New Delhi 110020", bankAccountNo: "001122334455", bankIfsc: "HDFC0001234", bankName: "HDFC Bank", perShipmentInvoice: true }) }]);
   await db.insert(schema.orgs).values([
     { id: "org_s", name: "s", businessName: "Sharma Store", gstLegalName: "Sharma Enterprises Pvt Ltd", gstin: CUST_GSTIN, address: { line1: "12 Main Road", city: "New Delhi", state: "Delhi", pincode: "110001" } },
     { id: "org_m", name: "m", businessName: "Mumbai Mart", gstin: OTHER_GSTIN, address: { line1: "5 Link Road", city: "Mumbai", state: "Maharashtra", pincode: "400001" } },
@@ -67,7 +67,8 @@ describe("GST helpers", () => {
     expect(formatAddress({ line1: "12 Main Road", line2: "", city: "New Delhi", state: "Delhi", pincode: "110001" })).toBe("12 Main Road, New Delhi, Delhi - 110001");
     expect(termsList("1. Pay now\n\n2) Keep it")).toEqual(["Pay now", "Keep it"]);
     expect(termsList(DEFAULT_TERMS).length).toBeGreaterThan(4);
-    expect(companyFrom({ legalName: "", sac: "x" })).toMatchObject({ legalName: "Vishwaship Technology Solutions", sac: "996812", perShipmentInvoice: true });
+    expect(companyFrom({ legalName: "", sac: "x" })).toMatchObject({ legalName: "Vishwaship Technology Solutions", sac: "996812", perShipmentInvoice: false, autoMonthlyInvoice: true, gstin: "05CZSPP7978K3Z3", stateCode: "05" });
+    expect(gstinChecksumOk("05CZSPP7978K3Z3")).toBe(true);
   });
 });
 
@@ -129,5 +130,87 @@ describe("per-shipment GST tax invoice", () => {
     await db.update(schema.pricingSettings).set({ value: companyFrom({ gstin: VS_GSTIN, perShipmentInvoice: false }) }).where(eq(schema.pricingSettings.key, "company_billing"));
     const id = await ship("org_s", "delivered");
     expect((await shipmentInvoiceState("org_s", id)).kind).toBe("wait");
+    await db.update(schema.pricingSettings).set({ value: companyFrom({ gstin: VS_GSTIN, stateCode: "07" }) }).where(eq(schema.pricingSettings.key, "company_billing"));
+  });
+});
+
+const { previousMonth, runMonthlyInvoices, monthlyInvoiceFor, invoiceEmailVars } = await import("./monthly");
+describe("monthly tax invoice (1st of the month)", () => {
+  const IST = (s: string) => new Date(`${s}+05:30`);
+
+  it("bills the calendar month before, in India time", () => {
+    const p = previousMonth(IST("2027-01-01T00:30:00"));
+    expect(p.key).toBe("2026-12");
+    expect(p.from.toISOString()).toBe(IST("2026-12-01T00:00:00").toISOString());
+    expect(p.to.toISOString()).toBe(IST("2026-12-31T23:59:59.999").toISOString());
+    expect(previousMonth(IST("2027-03-01T09:00:00")).to.toISOString()).toBe(IST("2027-02-28T23:59:59.999").toISOString());
+    expect(previousMonth(IST("2026-12-31T23:59:00")).key).toBe("2026-11");
+  });
+
+  it("issues one invoice per seller: all AWBs + notifications + store, exact GST, dated the last day, never twice", async () => {
+    await db.insert(schema.orgs).values({ id: "org_mo", name: "mo", businessName: "Monthly Mart", gstin: CUST_GSTIN, address: { line1: "1 Ring Road", city: "Delhi", state: "Delhi", pincode: "110001" } });
+    const a1 = await ship("org_mo", "delivered", 11800, IST("2026-12-01T00:05:00"));
+    const a2 = await ship("org_mo", "in_transit", 5900, IST("2026-12-31T23:50:00"));
+    await ship("org_mo", "delivered", 23600, IST("2027-01-01T00:10:00")); // next month: not on this invoice
+    await ship("org_mo", "cancelled", 11800, IST("2026-12-10T10:00:00")).then((id) => db.update(schema.shipments).set({ bookingStatus: "cancelled" }).where(eq(schema.shipments.id, id)));
+    const [w] = await db.insert(schema.wallets).values({ id: "wal_mo", orgId: "org_mo" }).returning();
+    let k = 0;
+    for (const [kind, amt, memo] of [["credits_purchase", -59000, "WhatsApp credits x1000"], ["store_plan", -35400, "Online Store plan (Dec)"]] as const)
+      await db.insert(schema.ledgerEntries).values({ id: `le_mo${++k}`, walletId: w.id, kind, amountPaise: amt, idempotencyKey: `mo${k}`, balanceAfterPaise: 0, reservedAfterPaise: 0, memo, createdAt: IST("2026-12-15T12:00:00") });
+
+    const q = await runMonthlyInvoices(IST("2027-01-01T00:13:00"));
+    expect(q).toMatchObject({ month: "2026-12" });
+    const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, "billing.monthly_org:2026-12:org_mo"));
+    expect(jobs).toHaveLength(1);
+    expect(await runMonthlyInvoices(IST("2027-01-01T01:13:00"))).toMatchObject({ skipped: "Already queued" });
+
+    const r = await monthlyInvoiceFor("org_mo", "2026-12");
+    if (!r.ok) throw new Error(String(r.reason));
+    const doc = (await documentById(r.id, "org_mo"))!;
+    expect(doc.periodFrom?.toISOString()).toBe(IST("2026-12-01T00:00:00").toISOString());
+    expect(doc.docDate.toISOString()).toBe(IST("2026-12-31T23:59:59.999").toISOString());
+    expect(doc.taxPeriod).toBe("2026-12");
+    // 11800 + 5900 shipping, 59000 + 35400 services, all tax-inclusive at 18%: GST is exactly what was charged
+    expect(doc.totalPaise).toBe(11800 + 5900 + 59000 + 35400);
+    expect(doc.taxablePaise).toBe(10000 + 5000 + 50000 + 30000);
+    expect(doc.gstPaise).toBe(1800 + 900 + 9000 + 5400);
+    expect((doc.cgstPaise ?? 0) + (doc.sgstPaise ?? 0)).toBe(doc.gstPaise);
+    const { sections, splitLines } = await import("./sections");
+    const secs = sections(splitLines(doc.lines as never[], { supplierState: "07", pos: "07", rateBps: 1800 }));
+    expect(secs.map((x) => [x.service, x.awbs || x.items, x.taxablePaise + x.gstPaise])).toEqual([["shipping", 2, 17700], ["notifications", 1, 59000], ["store", 1, 35400]]);
+    const ids = (doc.lines as Array<{ shipmentId?: string }>).map((l) => l.shipmentId).filter(Boolean);
+    expect(new Set(ids)).toEqual(new Set([a1, a2]));
+
+    expect(await monthlyInvoiceFor("org_mo", "2026-12")).toMatchObject({ ok: false, reason: "overlap" });
+    const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, "org_mo"));
+    expect(alerts.some((x) => x.title.includes(r.number))).toBe(true);
+    expect((await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `billing.invoice_email:${r.id}`)))).toHaveLength(1);
+    const v = await invoiceEmailVars(r.id);
+    expect(v).toMatchObject({ invoice_number: r.number, awb_count: "2", customer_name: "Monthly Mart" });
+    expect(v.services).toContain("Courier & shipping services (2 AWBs)");
+
+    // AWB annexure: one row per AWB, totals equal the invoice
+    const { annexureXlsx, annexureZip } = await import("./annexure");
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await annexureXlsx(doc) as never);
+    expect(wb.worksheets.map((x) => x.name)).toEqual(["Summary", "AWB Charges", "Other Services", "All Charge Lines"]);
+    const awb = wb.getWorksheet("AWB Charges")!;
+    expect(awb.rowCount).toBe(1 + 2 + 1); // header, 2 AWBs, total
+    const tot = awb.getRow(4).values as unknown[];
+    expect(tot[tot.length - 1]).toBe(177);
+    const summary = wb.getWorksheet("Summary")!;
+    let check = "";
+    summary.eachRow((row) => { if (row.getCell(1).value === "Check") check = String(row.getCell(2).value); });
+    expect(check).toMatch(/add up exactly/);
+    const z = await annexureZip(doc);
+    expect(z.data.subarray(0, 2).toString()).toBe("PK");
+    expect(z.name).toMatch(/_AWB_details\.zip$/);
+  });
+
+  it("does not start before December 2026 or when switched off", async () => {
+    expect(await runMonthlyInvoices(IST("2026-12-01T10:00:00"))).toMatchObject({ queued: 0 });
+    await db.update(schema.pricingSettings).set({ value: companyFrom({ autoMonthlyInvoice: false }) }).where(eq(schema.pricingSettings.key, "company_billing"));
+    expect(await runMonthlyInvoices(IST("2027-02-01T10:00:00"))).toMatchObject({ skipped: "Monthly invoices are switched off" });
   });
 });

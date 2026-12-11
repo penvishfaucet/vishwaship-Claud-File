@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FileSpreadsheet } from "lucide-react";
 import { PrintButton } from "@/components/PrintButton";
 import { TaxInvoice } from "@/components/billing/TaxInvoice";
 import { portalContext } from "@/server/portal/context";
@@ -20,10 +20,11 @@ export default async function BillingDocument({ params }: { params: Promise<{ id
         <Link className="link-navy small" href={`/portal/billing/${back}/`}>← Back</Link>
         <div className="row" style={{ gap: 8 }}>
           <a className="btn btn-sm btn-outline" href={`/api/portal/billing/gst/document/${doc.id}?download=1`}><Download size={14} /> Download PDF</a>
+          {doc.kind === "invoice" && <a className="btn btn-sm btn-outline" href={`/api/portal/billing/gst/document/${doc.id}/awb`}><FileSpreadsheet size={14} /> AWB details (ZIP)</a>}
           <PrintButton label="Print" />
         </div>
       </div>
-      <TaxInvoice doc={doc} company={await companyTax()} />
+      <TaxInvoice doc={doc} company={await companyTax()} awbHref={doc.kind === "invoice" ? `/api/portal/billing/gst/document/${doc.id}/awb` : undefined} />
     </div>
   );
 }

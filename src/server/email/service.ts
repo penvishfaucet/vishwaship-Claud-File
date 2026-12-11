@@ -112,6 +112,10 @@ async function attachmentsFor(event: string, vars: Record<string, string>) {
     const { remittanceAttachments } = await import("@/server/cod/remit-email");
     return remittanceAttachments(vars.payout_id);
   }
+  if (event === "gst_invoice_issued" && vars.document_id) {
+    const { invoiceAttachments } = await import("@/server/gst/monthly");
+    return invoiceAttachments(vars.document_id);
+  }
   if (event === "courier_ticket" && vars.ticket_id) {
     const { courierTicketAttachments } = await import("@/server/support/courier-tickets");
     return courierTicketAttachments(vars.ticket_id);

@@ -54,5 +54,16 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
   if (wallet && ship.sellPaise > 0) {
     await withLedger((s) => credit(s, { walletId: wallet.id, amount: ship.sellPaise, kind: "refund_credit", idempotencyKey: `refund:cancel:${ship.id}`, refType: "shipment", refId: ship.id, memo: `Refund: shipment cancelled${ship.awb ? ` · ${ship.awb}` : ""}` }));
   }
+  // already on a tax invoice (e.g. booked on the 31st, cancelled after the monthly invoice): the refund gets a credit note,
+  // so the customer's GST matches what they finally paid
+  if (ship.sellPaise > 0) {
+    try {
+      const { invoiceForShipment } = await import("@/server/gst/invoicing");
+      if (await invoiceForShipment(a.orgId, ship.id, ship.awb)) {
+        const { issueAutoNote } = await import("@/server/billing");
+        await issueAutoNote({ orgId: a.orgId, kind: "credit_note", totalPaise: ship.sellPaise, reason: `Shipment cancelled after invoicing — charge refunded${ship.awb ? ` (AWB ${ship.awb})` : ""}`, refType: "shipment", refId: ship.id, actor: a.actorUserId ?? undefined });
+      }
+    } catch (e) { console.error("[cancel credit note]", (e as Error).message); }
+  }
   return { ok: true, state: "cancelled", refundedPaise: ship.sellPaise, message: `Cancelled with ${ship.carrierName}; ${ship.sellPaise > 0 ? "shipping charge refunded to wallet" : "no charge to refund"}` };
 }

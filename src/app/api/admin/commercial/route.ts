@@ -4,7 +4,6 @@ import { z } from "zod";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
 import type { Permission } from "@/server/auth/rbac";
-import { nextDocNumber } from "@/server/billing";
 import { DEFAULT_TERMS, companyFrom } from "@/lib/company";
 import { gstinProblem, gstinState, panOfGstin, stateCodeOf, stateName } from "@/lib/gst";
 import { saveOrgSetting } from "@/server/couriers";
@@ -38,7 +37,7 @@ const Ops = z.discriminatedUnion("op", [
     bankName: z.string().trim().max(80).default(""), bankAccountName: z.string().trim().max(120).default(""), bankAccountNo: z.string().trim().regex(/^$|^[0-9A-Za-z]{6,20}$/, "Bank account number: 6–20 letters / digits").default(""),
     bankIfsc: z.string().trim().toUpperCase().regex(/^$|^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC must look like HDFC0001234").default(""), bankBranch: z.string().trim().max(80).default(""),
     upiId: z.string().trim().max(80).regex(/^$|^[\w.-]+@[\w.-]+$/, "UPI ID must look like name@bank").default(""),
-    terms: z.string().trim().max(3000).default(""), signatory: z.string().trim().max(80).default(""), perShipmentInvoice: bool.default(true),
+    terms: z.string().trim().max(3000).default(""), signatory: z.string().trim().max(80).default(""), perShipmentInvoice: bool.default(false), autoMonthlyInvoice: bool.default(true),
   }),
   z.object({
     op: z.literal("customer_gst"), orgId: z.string().min(3), gstLegalName: z.string().trim().max(160).default(""),
@@ -224,21 +223,13 @@ export async function POST(req: Request) {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");
       const from = new Date(`${b.from}T00:00:00+05:30`), to = new Date(`${b.to}T23:59:59.999+05:30`);
       if (from > to) return apiError(422, "validation_error", "From must be before To");
-      const overlap = await db.select({ id: schema.billingDocuments.id }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, b.orgId), eq(schema.billingDocuments.kind, "invoice"), isNull(schema.billingDocuments.issuerFranchiseId), lte(schema.billingDocuments.periodFrom, to), gte(schema.billingDocuments.periodTo, from)));
-      if (overlap.length) return apiError(409, "conflict", "An invoice already covers part of this period");
-      const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
       // per-AWB charge lines (freight, fuel, COD fee …), RTO charges and non-shipment services; nothing already invoiced
-      const { collectInvoiceLines } = await import("@/server/gst/invoicing");
-      const { snapshotFor } = await import("@/server/gst/posting");
-      const { lines: raw, shipments: shipCount } = await collectInvoiceLines(b.orgId, from, to, gstBps);
-      if (!raw.length) return apiError(409, "conflict", "Nothing billable in this period (or it is already on an invoice)");
-      const taxable = raw.reduce((t, l) => t + l.taxablePaise, 0), gst = raw.reduce((t, l) => t + l.gstPaise, 0);
-      const docDate = new Date();
-      const snap = await snapshotFor(b.orgId, raw, docDate);
-      const number = await nextDocNumber("invoice");
-      await db.insert(schema.billingDocuments).values({ id: newId("doc"), orgId: b.orgId, kind: "invoice", number, docDate, periodFrom: from, periodTo: to, taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: s.userId, ...snap.fields });
-      await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: b.orgId, kind: "billing", title: `Invoice ${number} issued`, href: "/portal/billing/invoices/" });
-      return done(`Invoice ${number} issued: ${shipCount} shipments, ${raw.length} lines`, { number, taxable, gst }, b.orgId);
+      const { generatePeriodInvoice } = await import("@/server/gst/invoicing");
+      const r = await generatePeriodInvoice(b.orgId, from, to, { actor: s.userId });
+      if (!r.ok) return apiError(409, "conflict", r.reason === "overlap" ? "An invoice already covers part of this period" : "Nothing billable in this period (or it is already on an invoice)");
+      await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: b.orgId, kind: "billing", title: `Invoice ${r.number} issued`, href: `/portal/billing/document/${r.id}/` });
+      await (await import("@/server/jobs/runner")).enqueue("billing.invoice_email", { docId: r.id }, { dedupeKey: `billing.invoice_email:${r.id}` });
+      return done(`Invoice ${r.number} issued: ${r.shipments} shipments, ${r.lines} lines`, { number: r.number, taxable: r.taxablePaise, gst: r.gstPaise }, b.orgId);
     }
     case "note_issue": {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");

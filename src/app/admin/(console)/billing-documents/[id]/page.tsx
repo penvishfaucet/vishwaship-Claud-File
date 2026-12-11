@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FileSpreadsheet } from "lucide-react";
 import { PrintButton } from "@/components/PrintButton";
 import { TaxInvoice } from "@/components/billing/TaxInvoice";
 import { requireStaff } from "@/server/auth/session";
@@ -19,10 +19,11 @@ export default async function AdminBillingDocument({ params }: { params: Promise
         <span className="small"><Link className="link" href="/admin/billing-documents/">← Invoices &amp; Notes</Link>{doc.orgId && <> · <Link className="link" href={`/admin/customers/${doc.orgId}/?tab=kyc`}>Customer GST details</Link></>}</span>
         <div className="row" style={{ gap: 8 }}>
           <a className="btn btn-sm btn-outline" href={`/api/admin/billing-documents/${doc.id}/pdf?download=1`}><Download size={14} /> Download PDF</a>
+          {doc.kind === "invoice" && <a className="btn btn-sm btn-outline" href={`/api/admin/billing-documents/${doc.id}/awb`}><FileSpreadsheet size={14} /> AWB details (ZIP)</a>}
           <PrintButton label="Print" />
         </div>
       </div>
-      <TaxInvoice doc={doc} company={await companyTax()} />
+      <TaxInvoice doc={doc} company={await companyTax()} awbHref={doc.kind === "invoice" ? `/api/admin/billing-documents/${doc.id}/awb` : undefined} />
     </div>
   );
 }

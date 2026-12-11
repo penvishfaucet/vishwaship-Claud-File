@@ -54,7 +54,8 @@ export default async function AdminBillingDocuments() {
             { name: "bankIfsc", label: "IFSC", value: co.bankIfsc }, { name: "bankBranch", label: "Branch", value: co.bankBranch }, { name: "upiId", label: "UPI ID", value: co.upiId },
             { name: "signatory", label: "Signature line", value: co.signatory },
             { name: "terms", label: "Terms & conditions (one per line)", type: "textarea", value: co.terms, wide: true, rows: 7 },
-            { name: "perShipmentInvoice", label: "Customers can download a GST tax invoice for every shipment (Orders → GST invoice). Shipments already on a per-shipment invoice are left out of the period invoice.", type: "checkbox", value: co.perShipmentInvoice, wide: true },
+            { name: "autoMonthlyInvoice", label: "Monthly invoice: on the 1st of every month, issue each seller's tax invoice for last month (all AWBs + other services) and email it with the AWB Excel", type: "checkbox", value: co.autoMonthlyInvoice, wide: true },
+            { name: "perShipmentInvoice", label: "Also let customers issue a separate GST invoice for a single shipment (Orders → GST invoice). Off = every AWB is on the monthly invoice.", type: "checkbox", value: co.perShipmentInvoice, wide: true },
           ]} />
           <p className="tiny muted mt8">Saved details apply to invoices and notes issued from now on. Issued documents keep the details they were issued with (GST rule: a posted invoice never changes).</p>
         </section>

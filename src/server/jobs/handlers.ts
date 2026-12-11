@@ -76,6 +76,20 @@ registerHandler("booking.reconcile", async (p, attempt): Promise<JobResult> => {
  * decisions apply once, refunds use a fixed ledger idempotency key.
  */
 /** store.conversion — one server-side purchase event (Meta Conversions API / GA4) for a store order. */
+// Monthly GST tax invoices (1st of the month, India time) and their emails
+registerHandler("billing.monthly", async (): Promise<JobResult> => {
+  await (await import("@/server/gst/monthly")).runMonthlyInvoices();
+  return { done: true };
+});
+registerHandler("billing.monthly_org", async (p): Promise<JobResult> => {
+  const x = p as { orgId?: string; month?: string };
+  await (await import("@/server/gst/monthly")).monthlyInvoiceFor(String(x.orgId ?? ""), String(x.month ?? ""));
+  return { done: true };
+});
+registerHandler("billing.invoice_email", async (p): Promise<JobResult> => {
+  const r = await (await import("@/server/gst/monthly")).sendInvoiceEmail(String((p as { docId?: string }).docId ?? ""));
+  return r.status === "failed" ? { retryInSec: 1800, error: r.error ?? "Email failed" } : { done: true };
+});
 registerHandler("store.conversion", async (p, attempt): Promise<JobResult> => {
   const { sendConversion } = await import("@/server/store/marketing");
   const r = await sendConversion((p as { conversionId: string }).conversionId);
@@ -249,6 +263,8 @@ export async function scheduleSweeps() {
   // jobs left running by a restart / redeploy go back in the queue
   try { const { requeueStuckJobs } = await import("./runner"); await requeueStuckJobs(); } catch (e) { console.error("[jobs requeue]", (e as Error).message); }
   const minute = Math.floor(Date.now() / 60_000);
+  // Monthly GST invoices: checked every hour (the run itself skips customers already invoiced and stops once done)
+  if (minute % 60 === 13) { try { await enqueue("billing.monthly", {}, { dedupeKey: `billing.monthly:${Math.floor(minute / 60)}` }); } catch (e) { console.error("[billing.monthly]", (e as Error).message); } }
   // Internal portal: automation rules (committed events, deadlines, schedules) once a minute
   try { await enqueue("team.automation", {}, { dedupeKey: `team.automation:${minute}` }); } catch (e) { console.error("[team.automation]", (e as Error).message); }
   try { await enqueue("webhook.retry", {}, { dedupeKey: `webhook.retry:${minute}` }); } catch (e) { console.error("[webhook.retry]", (e as Error).message); }

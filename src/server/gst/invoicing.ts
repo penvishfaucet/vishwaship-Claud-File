@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { fromInclusive } from "@/lib/gst";
 import type { PricedQuote } from "@/server/pricing/engine";
@@ -91,7 +91,7 @@ export async function collectInvoiceLines(orgId: string, from: Date, to: Date, d
       const key = `led:${e.id}`;
       if (e.amountPaise >= 0 || keys.has(key)) continue;
       const { taxablePaise, gstPaise } = fromInclusive(-e.amountPaise, defaultBps);
-      lines.push({ key, chargeType: "non_shipment", ref: e.refId ?? e.id, description: e.memo || NON_SHIPMENT[e.kind], taxablePaise, gstPaise, rateBps: defaultBps });
+      lines.push({ key, chargeType: "non_shipment", service: e.kind === "credits_purchase" ? "notifications" : "store", ref: e.refId ?? e.id, description: e.memo || NON_SHIPMENT[e.kind], taxablePaise, gstPaise, rateBps: defaultBps });
     }
   }
   return { lines, shipments };
@@ -104,4 +104,39 @@ export async function invoiceForShipment(orgId: string, shipmentId: string, awb:
     .where(and(eq(schema.billingDocuments.orgId, orgId), eq(schema.billingDocuments.kind, "invoice")));
   const hit = docs.find((d) => ((d.lines as DocLine[]) ?? []).some((l) => l.shipmentId === shipmentId || l.ref === shipmentId || (!!awb && l.ref === awb)));
   return hit?.id ?? null;
+}
+
+export { serviceOf, type Service } from "./sections";
+
+/**
+ * Issue Vishwaship's tax invoice for one customer and period (Admin → Generate, and the monthly run on the 1st).
+ * Lines: every charge not already on an invoice (per AWB charge component, RTO, non-shipment services), each with its
+ * own GST worked out from the tax-inclusive amount the customer paid, so the invoice's GST is exactly the GST charged.
+ */
+export async function generatePeriodInvoice(orgId: string, from: Date, to: Date, o: { actor: string | null; docDate?: Date }):
+  Promise<{ ok: true; id: string; number: string; lines: number; shipments: number; taxablePaise: number; gstPaise: number } | { ok: false; reason: "overlap" | "empty" }> {
+  const db = await getDb();
+  const D = schema.billingDocuments;
+  const overlap = await db.select({ id: D.id }).from(D).where(and(eq(D.orgId, orgId), eq(D.kind, "invoice"), isNull(D.issuerFranchiseId), lte(D.periodFrom, to), gte(D.periodTo, from)));
+  if (overlap.length) return { ok: false, reason: "overlap" };
+  const { getSetting } = await import("@/server/quotes/service");
+  const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
+  const { lines: raw, shipments } = await collectInvoiceLines(orgId, from, to, gstBps);
+  if (!raw.length) return { ok: false, reason: "empty" };
+  const docDate = o.docDate ?? new Date();
+  const { snapshotFor } = await import("./posting");
+  const { nextDocNumber } = await import("@/server/billing");
+  const { newId } = await import("@/server/util/ids");
+  const snap = await snapshotFor(orgId, raw, docDate);
+  const taxable = raw.reduce((t, l) => t + l.taxablePaise, 0), gst = raw.reduce((t, l) => t + l.gstPaise, 0);
+  for (let attempt = 0; ; attempt++) {
+    const id = newId("doc"), number = await nextDocNumber("invoice", docDate);
+    try {
+      await db.insert(D).values({ id, orgId, kind: "invoice", number, docDate, periodFrom: from, periodTo: to, taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: o.actor, ...snap.fields });
+      return { ok: true, id, number, lines: raw.length, shipments, taxablePaise: taxable, gstPaise: gst };
+    } catch (e) {
+      const unique = /unique|duplicate/i.test((e as Error).message) || (e as { cause?: { code?: string } }).cause?.code === "23505";
+      if (!unique || attempt >= 2) throw e; // number taken by another invoice at the same moment: take the next one
+    }
+  }
 }

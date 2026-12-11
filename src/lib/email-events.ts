@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid" | "gst_invoice_issued"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -168,6 +168,28 @@ Net amount paid: {{net_amount}}
 {{deduction_details}}
 
 The attached Excel and PDF list every order in this payout with its COD amount.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "gst_invoice_issued", label: "GST tax invoice issued (monthly invoice, PDF + AWB Excel attached)", audience: "shipment", button: "View invoice",
+    placeholders: ["customer_name", "invoice_number", "invoice_date", "period", "awb_count", "services", "taxable", "gst", "total", "awb_link", "tracking_link"],
+    subject: "Tax invoice {{invoice_number}} for {{period}}: {{total}}",
+    body: `Hello {{customer_name}},
+
+Your Vishwaship tax invoice for {{period}} is ready.
+
+Invoice no.: {{invoice_number}}
+Invoice date: {{invoice_date}}
+AWBs billed: {{awb_count}}
+
+{{services}}
+
+Taxable value: {{taxable}}
+GST: {{gst}}
+Invoice total: {{total}}
+
+These charges were already paid from your Vishwaship wallet; this invoice is your GST record (claim input tax credit with your GSTIN).
+The invoice PDF and the AWB-wise billing Excel are attached. Download them again any time: {{awb_link}}
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },

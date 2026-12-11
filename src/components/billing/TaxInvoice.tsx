@@ -1,6 +1,7 @@
 import { LOGO_ON_DARK_SRC } from "@/components/BrandLogo";
 import { rupeesInWords, termsList, type Company } from "@/lib/company";
-import { splitGst, stateName } from "@/lib/gst";
+import { stateName } from "@/lib/gst";
+import { sections, splitLines } from "@/server/gst/sections";
 import { formatINR } from "@/lib/money";
 import type { DocLine } from "@/server/gst/posting";
 import type { DocRow } from "@/server/gst/reports";
@@ -15,7 +16,7 @@ const day = (x: Date | null | undefined) => x?.toLocaleDateString("en-IN", { tim
 const pct = (bps: number) => `${(bps / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}%`;
 const n = (p: number) => (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) {
+export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Company; awbHref?: string }) {
   const franchise = !!doc.supplierName;
   const sup = franchise
     ? { legalName: doc.supplierName!, tradeName: "", address: doc.supplierAddress ?? "", gstin: doc.supplierGstin ?? "", pan: doc.supplierGstin?.slice(2, 12) ?? "", phone: "", email: "", website: "" }
@@ -26,12 +27,13 @@ export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) 
   const intra = t.cgstPaise + t.sgstPaise + t.utgstPaise > 0 || (!t.igstPaise && !!supState && supState === pos);
   const ut = t.utgstPaise > 0;
   const raw = (doc.lines as DocLine[] | null) ?? [];
-  const lines = (raw.length ? raw : [{ description: doc.reason ?? TITLE[doc.kind], ref: doc.refId, taxablePaise: doc.taxablePaise, gstPaise: doc.gstPaise }] as DocLine[]).map((l) => {
-    const split = l.cgstPaise != null || l.igstPaise != null
-      ? { cgstPaise: l.cgstPaise ?? 0, sgstPaise: l.sgstPaise ?? 0, utgstPaise: l.utgstPaise ?? 0, igstPaise: l.igstPaise ?? 0 }
-      : splitGst(l.gstPaise, supState, pos);
-    return { ...l, ...split, rate: l.rateBps ?? doc.rateBps ?? (l.taxablePaise ? Math.round((l.gstPaise * 10_000) / l.taxablePaise) : 0) };
-  });
+  const lines = splitLines(raw.length ? raw : [{ description: doc.reason ?? TITLE[doc.kind], ref: doc.refId, taxablePaise: doc.taxablePaise, gstPaise: doc.gstPaise }] as DocLine[], { supplierState: supState, pos, rateBps: doc.rateBps });
+  // a tax invoice shows one entry per service (all AWBs in one); every AWB is in the annexure. Notes keep their lines.
+  type Row = { description: string; sub?: string; taxablePaise: number; gstPaise: number; cgstPaise: number; sgstPaise: number; utgstPaise: number; igstPaise: number; rate: number };
+  const rows: Row[] = doc.kind === "invoice"
+    ? sections(lines).map((x) => ({ ...x, description: x.title, sub: x.service === "shipping" ? `${x.awbs} AWB${x.awbs === 1 ? "" : "s"} · ${x.note}` : `${x.items} item${x.items === 1 ? "" : "s"} · ${x.note}` }))
+    : lines.map((l) => ({ ...l, sub: l.awb ? `AWB ${l.awb}` : l.ref ?? undefined }));
+  const awbCount = sections(lines).filter((x) => x.service === "shipping").reduce((t2, x) => t2 + x.awbs, 0);
   const rates = [...new Set(lines.map((l) => l.rate))];
   const oneRate = rates.length === 1 ? rates[0] : null;
   const terms = franchise ? [] : termsList(company.terms);
@@ -98,10 +100,10 @@ export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) 
             <th className="r">Amount (₹)</th></tr>
         </thead>
         <tbody>
-          {lines.map((l, i) => (
+          {rows.map((l, i) => (
             <tr key={i}>
               <td>{i + 1}</td>
-              <td>{l.description}{(l.awb ?? l.ref) ? <div className="ti-muted mono">{l.awb ? `AWB ${l.awb}` : l.ref}</div> : null}</td>
+              <td><span className={doc.kind === "invoice" ? "b" : undefined}>{l.description}</span>{l.sub ? <div className="ti-muted">{l.sub}</div> : null}</td>
               <td>{t.sac}</td>
               <td className="r">{n(l.taxablePaise)}</td>
               {intra
@@ -117,6 +119,12 @@ export function TaxInvoice({ doc, company }: { doc: DocRow; company: Company }) 
             <td className="r b">{n(doc.totalPaise)}</td></tr>
         </tfoot>
       </table></div>
+      {doc.kind === "invoice" && awbHref && awbCount > 0 && (
+        <a className="ti-annex" href={awbHref}>
+          <span><b>AWB-wise billing details</b><br /><span className="ti-muted">All {awbCount} AWBs with freight, COD, RTO, taxable value, CGST / SGST / IGST and amount debited · Excel (ZIP)</span></span>
+          <span className="ti-annex-btn">Download AWB details ↓</span>
+        </a>
+      )}
 
       <section className="ti-sum">
         <div>
@@ -198,6 +206,8 @@ const CSS = `
 .ti-sign{text-align:right;display:flex;flex-direction:column;justify-content:flex-end}.ti-sign b{color:${NAVY}}.ti-sp{height:54px;border-bottom:1px solid #9aa4b5;margin:6px 0 4px 30%}
 .ti-note{text-align:center;color:#5b6577;font-size:10.5px;margin:16px 0 0}
 .ti-bottom{background:${NAVY};color:#fff;display:flex;justify-content:space-between;gap:12px;padding:9px 28px;font-size:11px;border-top:3px solid ${ORANGE}}
+.ti-annex{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:12px;padding:12px 14px;border:1.5px dashed ${ORANGE};border-radius:10px;background:#fff6f0;text-decoration:none;color:inherit}
+.ti-annex:hover{background:#ffeede}.ti-annex-btn{flex:none;background:${ORANGE};color:#fff;font-weight:700;border-radius:999px;padding:8px 16px}
 .mt12{margin-top:12px}
 @media (max-width:640px){.ti-body{padding:16px}.ti-band{padding:12px 16px}.ti-logo img{height:70px;margin:-14px -18px -14px -16px}.ti-title h1{font-size:18px}.ti-sup,.ti-parties,.ti-sum,.ti-ft{display:grid;grid-template-columns:1fr}.ti-ids{min-width:0}}
 @media print{@page{size:A4;margin:8mm}.ti{max-width:none;border-radius:0;box-shadow:none;font-size:11px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ti-t tr{break-inside:avoid}.ti-sum,.ti-ft{break-inside:avoid}}

@@ -1,9 +1,10 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { splitGst, stateName } from "@/lib/gst";
+import { stateName } from "@/lib/gst";
 import { rupeesInWords, termsList, type Company } from "@/lib/company";
 import type { DocRow } from "./reports";
 import type { DocLine } from "./posting";
+import { sections, splitLines } from "./sections";
 
 /**
  * PDF of a posted Vishwaship tax invoice / credit note / debit note, from the stored document and its GST snapshot
@@ -136,19 +137,23 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   };
   header();
   const raw = (doc.lines as DocLine[] | null) ?? [];
-  const lines = raw.length ? raw : [{ description: doc.reason ?? TITLE[doc.kind], ref: doc.refId, taxablePaise: doc.taxablePaise, gstPaise: doc.gstPaise } as DocLine];
-  lines.forEach((l, i) => {
-    const sp = l.cgstPaise != null || l.igstPaise != null ? { cgstPaise: l.cgstPaise ?? 0, sgstPaise: l.sgstPaise ?? 0, utgstPaise: l.utgstPaise ?? 0, igstPaise: l.igstPaise ?? 0 } : splitGst(l.gstPaise, supState, pos);
-    const rate = l.rateBps ?? doc.rateBps ?? (l.taxablePaise ? Math.round((l.gstPaise * 10_000) / l.taxablePaise) : 0);
-    const desc = wrap(l.description, X.sac - X.d - 8, 8);
-    const ref = l.awb ? `AWB ${l.awb}` : l.ref ?? "";
-    const h = desc.length * 10 + (ref ? 9 : 0) + 6;
+  const lines = splitLines(raw.length ? raw : [{ description: doc.reason ?? TITLE[doc.kind], ref: doc.refId, taxablePaise: doc.taxablePaise, gstPaise: doc.gstPaise } as DocLine], { supplierState: supState, pos, rateBps: doc.rateBps });
+  // a tax invoice: one entry per service (all AWBs in one, AWB-wise details in the annexure); notes keep their lines
+  const secs = sections(lines);
+  const awbCount = secs.filter((x) => x.service === "shipping").reduce((n, x) => n + x.awbs, 0);
+  const rows = doc.kind === "invoice"
+    ? secs.map((x) => ({ ...x, description: x.title, sub: x.service === "shipping" ? `${x.awbs} AWB${x.awbs === 1 ? "" : "s"} - ${x.note}` : `${x.items} item${x.items === 1 ? "" : "s"} - ${x.note}`, strong: true }))
+    : lines.map((l) => ({ ...l, sub: l.awb ? `AWB ${l.awb}` : l.ref ?? "", strong: false }));
+  rows.forEach((l, i) => {
+    const desc = wrap(l.description, X.sac - X.d - 8, 8.5, l.strong ? bold : font);
+    const sub = l.sub ? wrap(l.sub, X.sac - X.d - 8, 7) : [];
+    const h = desc.length * 10 + sub.length * 9 + 6;
     if (y - h < M + 34) { newPage(); header(); }
     text(i + 1, X.n, 8); text(t.sac, X.sac, 8); right(money(l.taxablePaise), X.tx, 8);
-    if (intra) { right(money(sp.cgstPaise), X.a, 8); right(money(sp.sgstPaise + sp.utgstPaise), X.b, 8); } else { right(pct(rate), X.a, 8); right(money(sp.igstPaise), X.b, 8); }
+    if (intra) { right(money(l.cgstPaise), X.a, 8); right(money(l.sgstPaise + l.utgstPaise), X.b, 8); } else { right(pct(l.rate), X.a, 8); right(money(l.igstPaise), X.b, 8); }
     right(money(l.taxablePaise + l.gstPaise), X.amt, 8);
-    desc.forEach((d, k) => { text(d, X.d, 8); if (k < desc.length - 1) y -= 10; });
-    if (ref) { y -= 9; text(ref, X.d, 7, font, mut); }
+    desc.forEach((d, k) => { text(d, X.d, 8.5, l.strong ? bold : font, l.strong ? navy : ink); if (k < desc.length - 1) y -= 10; });
+    for (const x of sub) { y -= 9; text(x, X.d, 7, font, mut); }
     y -= 6; rule(); y -= 10;
   });
   need(20);
@@ -156,6 +161,13 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   text("Total", X.d, 8.5, bold); right(money(doc.taxablePaise), X.tx, 8.5, bold);
   if (intra) { right(money(t.cgstPaise), X.a, 8.5, bold); right(money(t.sgstPaise + t.utgstPaise), X.b, 8.5, bold); } else right(money(t.igstPaise), X.b, 8.5, bold);
   right(money(doc.totalPaise), X.amt, 8.5, bold); y -= 26;
+  if (doc.kind === "invoice" && awbCount > 0) {
+    const app = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+    need(30);
+    page.drawRectangle({ x: M, y: y - 14, width: W - 2 * M, height: 26, color: rgb(1, 0.965, 0.94), borderColor: orange, borderWidth: 0.8 });
+    text(`AWB-wise billing details of all ${awbCount} AWBs (charges, taxable value, CGST / SGST / IGST, amount debited):`, M + 8, 7.5, bold, navy); y -= 10;
+    text(`Billing > Invoices > Download AWB details, or ${app}/api/portal/billing/gst/document/${doc.id}/awb`, M + 8, 7.5, font, orange); y -= 22;
+  }
 
   // ---- totals (right) + amount in words, bank (left) ----
   const rates = [...new Set(lines.map((l) => l.rateBps ?? doc.rateBps).filter((r): r is number => r != null))];

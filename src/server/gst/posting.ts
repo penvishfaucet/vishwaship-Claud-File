@@ -20,6 +20,8 @@ export async function companyTax(): Promise<Company & { state: string | null }> 
 export type DocLine = {
   description: string; ref?: string | null; taxablePaise: number; gstPaise: number;
   key?: string; chargeType?: string; awb?: string | null; shipmentId?: string | null; rateBps?: number;
+  /** non-shipment lines: "notifications" (WhatsApp / SMS credits) | "store" (Online Store plan / fees) */
+  service?: string;
 } & Partial<GstSplit>;
 
 type Org = Pick<typeof schema.orgs.$inferSelect, "businessName" | "gstin" | "address"> & { gstLegalName?: string | null };
