@@ -26,7 +26,7 @@ async function create(fd: FormData) {
   const s = await requireStaff("finance.adjust");
   let id = "";
   try {
-    id = await saveWallet(s.userId, { label: String(fd.get("label") ?? ""), accountIds: fd.getAll("accountIds").map(String), openingRupees: fd.get("opening"), openingAt: asOf(fd.get("asOf")), lowRupees: fd.get("low"), toleranceRupees: fd.get("tolerance") });
+    id = await saveWallet(s.userId, { label: String(fd.get("label") ?? ""), accountIds: fd.getAll("accountIds").map(String), openingRupees: fd.get("opening"), openingAt: asOf(fd.get("asOf")), lowRupees: fd.get("low"), toleranceRupees: fd.get("tolerance"), billing: fd.get("billing") === "postpaid" ? "postpaid" : "wallet", owedRupees: fd.get("owed") });
   } catch (e) { back(`err=${encodeURIComponent(e instanceof WalletError ? e.message : "Something went wrong, please try again")}`); }
   revalidatePath("/admin/partner-wallets/");
   redirect(`/admin/partner-wallets/${id}/?ok=created`);
@@ -51,12 +51,13 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
   const sp = await searchParams;
   const s = await requireStaff("finance.read");
   const edit = can(s.role, "finance.adjust");
-  const [{ wallets, fundsPaise }, accts] = await Promise.all([walletsOverview(), shippingAccounts()]);
+  const [{ wallets, fundsPaise, owedPaise }, accts] = await Promise.all([walletsOverview(), shippingAccounts()]);
   const used = new Set(wallets.flatMap((w) => w.wallet.providerAccountIds));
   const free = accts.filter((a) => !used.has(a.id) && a.adapter !== "demo");
   const problems = wallets.reduce((t, w) => t + w.problems.count, 0);
   const todayOut = wallets.reduce((t, w) => t + w.today.out, 0), todayIn = wallets.reduce((t, w) => t + w.today.in, 0);
-  const low = wallets.filter((w) => w.expected < w.wallet.lowBalancePaise);
+  const low = wallets.filter((w) => w.wallet.billing !== "postpaid" && w.expected < w.wallet.lowBalancePaise);
+  const prepaid = wallets.filter((w) => w.wallet.billing !== "postpaid").length;
   return (
     <>
       <h1>Courier partner wallets</h1>
@@ -71,9 +72,10 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
         <div style={{ flex: "1 1 240px" }}>
           <div style={{ opacity: 0.8, fontSize: 13 }}>Total in all courier partner wallets (calculated)</div>
           <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: -0.5 }}>{formatINR(fundsPaise)}</div>
-          <div style={{ opacity: 0.8, fontSize: 12 }}>{wallets.length} wallet{wallets.length === 1 ? "" : "s"} · as of {istShort(new Date())}</div>
+          <div style={{ opacity: 0.8, fontSize: 12 }}>{prepaid} wallet{prepaid === 1 ? "" : "s"} · as of {istShort(new Date())}</div>
         </div>
         <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
+          {wallets.length > prepaid && <div><div style={{ opacity: 0.8, fontSize: 12 }}>Owed on bills (postpaid)</div><div style={{ fontSize: 20, fontWeight: 700, color: "#fde68a" }}>{formatINR(owedPaise)}</div></div>}
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Spent today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayOut)}</div></div>
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Added / refunded today</div><div style={{ fontSize: 20, fontWeight: 700 }}>{formatINR(todayIn)}</div></div>
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Problems to check</div><div style={{ fontSize: 20, fontWeight: 700, color: problems ? "#fca5a5" : "#86efac" }}>{problems || "None"}</div></div>
@@ -84,6 +86,7 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }}>
         {wallets.map((w) => {
           const L = w.latest;
+          const post = w.wallet.billing === "postpaid";
           const verdict = !L ? null : L.status === "short" ? { t: `Partner showed ${formatINR(-L.diffPaise)} less`, c: "#b91c1c", bg: "#fef2f2" } : L.status === "extra" ? { t: `Partner showed ${formatINR(L.diffPaise)} more`, c: "#b45309", bg: "#fffbeb" } : { t: "Matched the partner panel", c: "#15803d", bg: "#f0fdf4" };
           return (
             <Link key={w.wallet.id} href={`/admin/partner-wallets/${w.wallet.id}/`} className="card" style={{ padding: 16, display: "grid", gap: 10, textDecoration: "none", color: "inherit", borderTop: `4px solid ${(w.adapters[0] && BRAND[w.adapters[0]]?.color) || "#14294A"}` }}>
@@ -95,15 +98,16 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
                 </div>
               </div>
               <div>
-                <div className="tiny muted">Should hold now (Vishwaship passbook)</div>
-                <div style={{ fontSize: 28, fontWeight: 800, color: w.expected < w.wallet.lowBalancePaise ? "#b91c1c" : "#14294A" }}>{formatINR(w.expected)}</div>
+                <div className="tiny muted">{post ? "Owed to the partner now (unpaid bills + bookings since)" : "Should hold now (Vishwaship passbook)"}</div>
+                <div style={{ fontSize: 28, fontWeight: 800, color: post ? "#b45309" : w.expected < w.wallet.lowBalancePaise ? "#b91c1c" : "#14294A" }}>{formatINR(post ? -w.expected : w.expected)}</div>
                 {w.open > 0 && <div className="tiny muted">RTO not yet charged: up to {formatINR(w.open)} may still go</div>}
               </div>
               <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
                 <span>Today: <b style={{ color: "#b91c1c" }}>−{formatINR(w.today.out)}</b>{w.today.in > 0 && <> · <b style={{ color: "#15803d" }}>+{formatINR(w.today.in)}</b></>}</span>
                 <span className="muted">{w.today.bookings} booking{w.today.bookings === 1 ? "" : "s"}</span>
               </div>
-              {verdict ? <div style={{ background: verdict.bg, color: verdict.c, borderRadius: 8, padding: "6px 10px", fontSize: 13, fontWeight: 600 }}>{verdict.t}<span style={{ fontWeight: 400 }}> · partner {formatINR(L!.actualPaise)} on {istShort(L!.at)}</span></div>
+              {post ? <div style={{ background: "#fffbeb", color: "#92400e", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>Bill-based partner (no wallet) · pay its bill, then record it as a payment</div>
+                : verdict ? <div style={{ background: verdict.bg, color: verdict.c, borderRadius: 8, padding: "6px 10px", fontSize: 13, fontWeight: 600 }}>{verdict.t}<span style={{ fontWeight: 400 }}> · partner {formatINR(L!.actualPaise)} on {istShort(L!.at)}</span></div>
                 : <div style={{ background: "#f1f5f9", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>Not checked against the panel yet</div>}
               {(w.problems.count > 0 || w.missing > 0) && <div style={{ color: "#b91c1c", fontSize: 13, fontWeight: 600 }}>{w.problems.count > 0 && `${w.problems.count} problem charge(s) · ${formatINR(w.problems.paise)}`}{w.missing > 0 && ` ${w.missing} cancel refund(s) missing`}</div>}
               {w.recent.length > 0 && (
@@ -134,7 +138,14 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
                 <label key={a.id} style={{ display: "block" }}><input type="checkbox" name="accountIds" value={a.id} /> {a.label} <span className="muted tiny">({a.adapter}{a.status !== "enabled" ? `, ${a.status}` : ""})</span></label>
               ))}
             </fieldset>
-            <label>Balance the partner panel shows right now (₹)<input className="input" name="opening" required inputMode="decimal" placeholder="e.g. 2000" />
+            <label>How this partner takes money
+              <select className="input" name="billing" defaultValue="wallet">
+                <option value="wallet">Prepaid wallet (Shipmozo, Velocity …)</option>
+                <option value="postpaid">Bills us later — postpaid (Delhivery B2B)</option>
+              </select></label>
+            <label>Postpaid only — unpaid bills now (₹)<input className="input" name="owed" inputMode="decimal" placeholder="e.g. 5917.24" />
+              <span className="tiny muted">Total of the partner&apos;s bills not paid yet, as of the time below. Bookings after it are added by Vishwaship.</span></label>
+            <label>Prepaid only — balance the partner panel shows right now (₹)<input className="input" name="opening" inputMode="decimal" placeholder="e.g. 2000" />
               <span className="tiny muted">Entered once. From this moment Vishwaship calculates the balance itself from every booking, refund and recharge.</span></label>
             <label>As of (India time, optional)<input className="input" type="datetime-local" name="asOf" />
               <span className="tiny muted">Leave empty for &quot;now&quot;. Or pick an earlier moment from the partner&apos;s passbook (its balance after a line): Vishwaship then calculates everything since, and its figure for today must equal the panel.</span></label>

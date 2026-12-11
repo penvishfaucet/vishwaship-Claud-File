@@ -1221,6 +1221,8 @@ export const partnerWallets = pgTable("partner_wallets", {
   lowBalancePaise: paise("low_balance_paise").notNull().default(200_000),
   /** Differences up to this are rounding, not an alert. */
   tolerancePaise: paise("tolerance_paise").notNull().default(1_000),
+  /** "wallet" = prepaid balance; "postpaid" = the partner bills us (Delhivery B2B): balance = minus what we owe. */
+  billing: text("billing").$type<"wallet" | "postpaid">().notNull().default("wallet"),
   active: boolean("active").notNull().default(true),
   lastSyncAt: ts("last_sync_at"),
   lastSyncError: text("last_sync_error"),

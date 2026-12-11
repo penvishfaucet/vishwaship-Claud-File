@@ -99,6 +99,7 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
     sync: "Checked with the partner now.",
   };
   const st = latest?.status;
+  const post = w.billing === "postpaid";
   const unexplained = latest ? Math.max(0, -latest.diffPaise - latest.openPaise) : 0;
   return (
     <>
@@ -110,32 +111,35 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
       {/* the verdict, in one line */}
       <div className="card" style={{ padding: 16, borderLeft: `6px solid ${st === "short" || v.problems.count ? "#b91c1c" : st === "match" ? "#15803d" : "#94a3b8"}` }}>
         <div style={{ fontSize: 18, fontWeight: 700, color: st === "short" || v.problems.count ? "#b91c1c" : st === "match" ? "#15803d" : undefined }}>
-          {!latest ? "Type the balance the partner panel shows to check it" : st === "short" ? `Partner holds ${formatINR(unexplained)} less than it should` : v.problems.count ? `${v.problems.count} charge(s) need checking` : st === "match" ? "All OK — balance matches Vishwaship's records" : "Partner shows more than expected"}
+          {post ? `Owed to the partner now: ${formatINR(-e.expectedPaise)}` : !latest ? "Type the balance the partner panel shows to check it" : st === "short" ? `Partner holds ${formatINR(unexplained)} less than it should` : v.problems.count ? `${v.problems.count} charge(s) need checking` : st === "match" ? "All OK — balance matches Vishwaship's records" : "Partner shows more than expected"}
         </div>
-        <div className="small muted">Checked from {istShort(w.openingAt)} (opening {formatINR(w.openingPaise)}){w.lastSyncAt ? ` · auto check ${istShort(w.lastSyncAt)}` : ""}</div>
+        <div className="small muted">{post ? "Bill-based partner (postpaid): unpaid bills + every booking since − bills you paid. " : ""}Checked from {istShort(w.openingAt)} ({post ? `unpaid bills ${formatINR(-w.openingPaise)}` : `opening ${formatINR(w.openingPaise)}`}){w.lastSyncAt ? ` · auto check ${istShort(w.lastSyncAt)}` : ""}</div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, margin: "12px 0" }}>
         <div className="card" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>Should hold — Vishwaship&apos;s working</div>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>{post ? "What we owe — Vishwaship's working (minus = owed)" : "Should hold — Vishwaship's working"}</div>
           <table className="table" style={{ fontSize: 13 }}><tbody>
-            <tr><td>Opening balance (you confirmed)</td><td style={{ textAlign: "right" }}>{formatINR(e.openingPaise)}</td></tr>
-            <tr><td>+ Recharges / refunds / adjustments ({e.recharges} recharge{e.recharges === 1 ? "" : "s"})</td><td style={{ textAlign: "right" }}>{formatINR(e.movesPaise)}</td></tr>
+            <tr><td>{post ? "Unpaid bills at the start (minus)" : "Opening balance (you confirmed)"}</td><td style={{ textAlign: "right" }}>{formatINR(e.openingPaise)}</td></tr>
+            <tr><td>+ {post ? `Bills paid / refunds (${e.recharges} payment${e.recharges === 1 ? "" : "s"})` : `Recharges / refunds / adjustments (${e.recharges} recharge${e.recharges === 1 ? "" : "s"})`}</td><td style={{ textAlign: "right" }}>{formatINR(e.movesPaise)}</td></tr>
             <tr><td>− {e.bookings} booking(s), cost + GST{e.cancelled ? `, less ${e.cancelled} cancellation refund(s)` : ""}{e.fod ? ` (${e.fod} FoD: receiver pays, ₹0)` : ""}</td><td style={{ textAlign: "right" }}>−{formatINR(e.bookingsPaise)}</td></tr>
             <tr><td>− Weight extras reported ({e.weightCount})</td><td style={{ textAlign: "right" }}>−{formatINR(e.weightPaise)}</td></tr>
             <tr><td>− RTO charges the partner took</td><td style={{ textAlign: "right" }}>−{formatINR(e.rtoTakenPaise)}</td></tr>
-            <tr style={{ fontWeight: 700 }}><td>Should hold now</td><td style={{ textAlign: "right" }}>{formatINR(e.expectedPaise)}</td></tr>
+            <tr style={{ fontWeight: 700 }}><td>{post ? "Owed now" : "Should hold now"}</td><td style={{ textAlign: "right" }}>{formatINR(post ? -e.expectedPaise : e.expectedPaise)}</td></tr>
             {e.openPaise > 0 && <tr><td className="muted" colSpan={2}>{e.rtoCount} returned shipment(s): the partner may still take up to about {formatINR(e.openPaise)} RTO — not an error.</td></tr>}
           </tbody></table>
         </div>
         <div className="card" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>Partner shows</div>
-          {latest ? <>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>{post ? "Checking the partner's bill" : "Partner shows"}</div>
+          {post ? <p className="small" style={{ margin: 0 }}>This partner has no wallet to compare: it sends a bill every fortnight. Download the bill&apos;s
+            transaction list (Delhivery: Finances → Invoice management → Download → Transaction List) and check each LR against the passbook below —
+            the bill total should equal the bookings in its period. When you pay the bill, record it as &quot;Bill paid&quot; below.</p>
+          : latest ? <>
             <div style={{ fontSize: 24, fontWeight: 700 }}>{formatINR(latest.actualPaise)}</div>
             <div className="tiny muted">{istShort(latest.at)} · {latest.source === "manual" ? "typed from the panel" : latest.source === "statement" ? "closing balance in the passbook" : "partner API"}</div>
             <div style={{ marginTop: 6, color: st === "short" ? "#b91c1c" : st === "extra" ? "#b45309" : "#15803d", fontWeight: 600 }}>Difference {formatINR(latest.diffPaise)} — {st === "short" ? "less than it should be" : st === "extra" ? "more than expected" : "OK"}</div>
           </> : <p className="muted small">Not entered yet.</p>}
-          {edit && (
+          {edit && !post && (
             <form action={reading} style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
               <input type="hidden" name="id" value={w.id} />
               <input className="input" name="balance" inputMode="decimal" placeholder="Balance in the panel now (₹)" required style={{ flex: 1, minWidth: 160 }} />
@@ -152,9 +156,9 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
       {edit && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12, margin: "12px 0" }}>
           <form action={move} className="card" style={{ padding: 14, display: "grid", gap: 8 }}>
-            <div style={{ fontWeight: 600 }}>Record a recharge you made</div>
+            <div style={{ fontWeight: 600 }}>{post ? "Record a bill you paid" : "Record a recharge you made"}</div>
             <input type="hidden" name="id" value={w.id} />
-            <select className="input" name="kind" defaultValue="recharge"><option value="recharge">Recharge (I paid into the wallet)</option><option value="refund">Refund the partner gave</option><option value="adjustment">Other adjustment (+ / −)</option></select>
+            <select className="input" name="kind" defaultValue="recharge"><option value="recharge">{post ? "Bill paid (I paid the partner)" : "Recharge (I paid into the wallet)"}</option><option value="refund">Refund the partner gave</option><option value="adjustment">Other adjustment (+ / −)</option></select>
             <div style={{ display: "flex", gap: 8 }}><input className="input" name="amount" inputMode="decimal" placeholder="Amount ₹" required style={{ flex: 1 }} /><input className="input" type="datetime-local" name="at" title="When (India time); empty = now" style={{ flex: 1 }} /></div>
             <input className="input" name="reference" placeholder="UTR / payment ID (optional)" />
             <button className="btn" type="submit">Save</button>

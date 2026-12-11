@@ -59,7 +59,7 @@ const rupees = (v: unknown, what: string, allowNeg = false) => {
 };
 
 /** Owner sets up / edits a wallet: the partner accounts on it and the opening balance he sees in the partner panel now. */
-export async function saveWallet(actor: string, input: { id?: string; label: string; accountIds: string[]; openingRupees: unknown; openingAt?: Date; lowRupees?: unknown; toleranceRupees?: unknown }) {
+export async function saveWallet(actor: string, input: { id?: string; label: string; accountIds: string[]; openingRupees: unknown; openingAt?: Date; lowRupees?: unknown; toleranceRupees?: unknown; billing?: "wallet" | "postpaid"; owedRupees?: unknown }) {
   const label = input.label.trim().slice(0, 80);
   if (label.length < 2) throw new WalletError("Give the wallet a name, e.g. Shipmozo B2C");
   const accts = await shippingAccounts();
@@ -69,9 +69,12 @@ export async function saveWallet(actor: string, input: { id?: string; label: str
   const others = (await listWallets()).filter((w) => w.id !== input.id && w.active);
   const clash = ids.find((x) => others.some((w) => w.providerAccountIds.includes(x)));
   if (clash) throw new WalletError(`${accts.find((a) => a.id === clash)?.label ?? clash} is already on another wallet`);
+  // Postpaid (the partner bills us): the owner types what Vishwaship owes now (unpaid bills); the balance is its minus.
+  const postpaid = input.billing === "postpaid";
   const value = {
-    label, providerAccountIds: ids, openingPaise: rupees(input.openingRupees, "Balance in the partner panel now", true), openingAt: input.openingAt ?? new Date(),
-    lowBalancePaise: input.lowRupees == null || String(input.lowRupees).trim() === "" ? 200_000 : rupees(input.lowRupees, "Low balance alert"),
+    label, providerAccountIds: ids, billing: postpaid ? "postpaid" as const : "wallet" as const,
+    openingPaise: postpaid ? -rupees(input.owedRupees, "Unpaid bills now") : rupees(input.openingRupees, "Balance in the partner panel now", true), openingAt: input.openingAt ?? new Date(),
+    lowBalancePaise: postpaid ? 0 : input.lowRupees == null || String(input.lowRupees).trim() === "" ? 200_000 : rupees(input.lowRupees, "Low balance alert"),
     tolerancePaise: input.toleranceRupees == null || String(input.toleranceRupees).trim() === "" ? 1_000 : rupees(input.toleranceRupees, "Allowed difference"),
   };
   const id = input.id ?? newId("pwl");
@@ -228,7 +231,7 @@ export async function recordReading(walletId: string, actualPaise: number, sourc
   await db.insert(schema.partnerWalletReadings).values({ id, walletId, at, actualPaise, expectedPaise: expected, openPaise: open, diffPaise: diff, status, source, note: note?.slice(0, 200) ?? null, createdBy: actor });
   if (actor) await audit({ actorUserId: actor, actorKind: "staff", action: "partner_wallet.reading", targetType: "partner_wallet", targetId: walletId, details: { actualPaise, expected, status } });
   if (status === "short") await staffAlert("partner_wallet_short", `${w.label}: partner shows ${inr(actualPaise)}, Vishwaship expects ${inr(expected)} — ${inr(-diff - open)} unexplained`, `/admin/partner-wallets/${walletId}/`);
-  if (actualPaise < w.lowBalancePaise) await staffAlert("partner_wallet_low", `${w.label}: wallet low (${inr(actualPaise)}) — recharge so bookings don't fail`, `/admin/partner-wallets/${walletId}/`);
+  if (w.billing !== "postpaid" && actualPaise < w.lowBalancePaise) await staffAlert("partner_wallet_low", `${w.label}: wallet low (${inr(actualPaise)}) — recharge so bookings don't fail`, `/admin/partner-wallets/${walletId}/`);
   return { id, status, diff, expected, open };
 }
 
@@ -354,8 +357,10 @@ export async function walletsOverview() {
       recent: v.ledger.filter((l) => l.kind !== "opening").slice(0, 3),
     });
   }
-  const fundsPaise = out.reduce((t, x) => t + x.expected, 0);
-  return { wallets: out, fundsPaise };
+  const fundsPaise = out.filter((x) => x.wallet.billing !== "postpaid").reduce((t, x) => t + x.expected, 0);
+  /** Bill-based partners: what Vishwaship owes (unpaid bills + bookings since), shown apart from the wallet money. */
+  const owedPaise = out.filter((x) => x.wallet.billing === "postpaid").reduce((t, x) => t - x.expected, 0);
+  return { wallets: out, fundsPaise, owedPaise };
 }
 
 /** Wallets of a provider account (for the automatic sync). */
@@ -453,7 +458,7 @@ export async function syncPartnerWallets(now = new Date()) {
 /** Daily reminder: wallets whose partner balance was not entered / read for 2 days. */
 export async function staleReadingAlerts(now = new Date()) {
   const db = await getDb();
-  for (const w of (await listWallets()).filter((x) => x.active)) {
+  for (const w of (await listWallets()).filter((x) => x.active && x.billing !== "postpaid")) {
     const [r] = await db.select({ at: schema.partnerWalletReadings.at }).from(schema.partnerWalletReadings).where(eq(schema.partnerWalletReadings.walletId, w.id)).orderBy(desc(schema.partnerWalletReadings.at)).limit(1);
     const last = r?.at ?? w.openingAt;
     if (now.getTime() - last.getTime() > 2 * 86400_000) await staffAlert("partner_wallet_stale", `${w.label}: type today's balance from the partner panel so Vishwaship can check it`, `/admin/partner-wallets/${w.id}/`);

@@ -116,4 +116,23 @@ describe("courier partner wallets", () => {
   it("one partner account cannot be on two wallets", async () => {
     await expect(pw.saveWallet("u_owner", { label: "Again", accountIds: ["pa_smz"], openingRupees: "0" })).rejects.toThrow(/already on another wallet/);
   });
+
+  it("a postpaid (bill-based) partner shows what we owe, apart from the wallet total, and a paid bill lowers it", async () => {
+    await db.insert(schema.providerAccounts).values({ id: "pa_dlb", adapter: "delhivery_b2b", category: "shipping", label: "Delhivery B2B", status: "enabled" });
+    const before = (await pw.walletsOverview()).fundsPaise;
+    const id = await pw.saveWallet("u_owner", { label: "Delhivery B2B", accountIds: ["pa_dlb"], openingRupees: "", owedRupees: "5917.24", billing: "postpaid", openingAt: T0 });
+    n++;
+    await db.insert(schema.orders).values({ id: `o${n}`, orgId: "c1", orderNumber: `N${n}`, mode: "B2B", paymentType: "prepaid", declaredValuePaise: 1000, consignee: { name: "x" }, status: "booked" });
+    await db.insert(schema.shipments).values({ id: `s${n}`, orgId: "c1", orderId: `o${n}`, providerAccountId: "pa_dlb", provider: "delhivery_b2b", carrierCode: "dl", carrierName: "Delhivery", serviceName: "S",
+      awb: "LR1", bookingStatus: "confirmed", status: "in_transit", quoteId: "q", sellPaise: 200_000, costPaise: 100_000, chargeableWeightGrams: 50_000, createdAt: at(1) });
+    let o = await pw.walletsOverview();
+    expect(o.owedPaise).toBe(591_724 + 118_000);
+    expect(o.fundsPaise).toBe(before);
+    await pw.addMove("u_owner", id, { kind: "recharge", rupees: "5917.24", at: at(2), reference: "BPK26187414" });
+    o = await pw.walletsOverview();
+    expect(o.owedPaise).toBe(118_000);
+    await pw.recordReading(id, -118_000, "manual", "u_owner");
+    const alerts = await db.select().from(schema.staffAlerts);
+    expect(alerts.some((a) => a.kind === "partner_wallet_low" && a.title.includes("Delhivery B2B"))).toBe(false);
+  });
 });

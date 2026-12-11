@@ -1772,5 +1772,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1799686800000,
   "hash": "b1aa8824023feeb7ef8e9c91e1bb4e8c7d87f68cce66174003df160e7f90faed"
+ },
+ {
+  "tag": "0103_partner_wallet_postpaid",
+  "sql": [
+   "-- Courier partner wallets: bill-based (postpaid) partners such as Delhivery B2B (owner 2026-12-12). For them the\n-- \"balance\" is minus what Vishwaship owes: bills not yet paid plus bookings since; paying a bill is recorded as a payment.\n-- Rollback: migrations/rollback/0103_partner_wallet_postpaid.down.sql\nALTER TABLE \"partner_wallets\" ADD COLUMN IF NOT EXISTS \"billing\" text DEFAULT 'wallet' NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799773200000,
+  "hash": "3d4650617cf7bd4401a7ecd236692131837e7a47e43dccb81db9b69837323cec"
  }
 ];
