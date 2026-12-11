@@ -32,10 +32,31 @@ const PL = "/admin/pricing/";
 async function priceListAction(fd: FormData) {
   "use server";
   const s = await requireStaff("pricing.write");
-  const op = String(fd.get("op") ?? ""), id = String(fd.get("id") ?? "");
+  // one form for every list (owner 2026-12-12): the button says what to do — "saveAll", or "default:<id>" / "delete:<id>"
+  const [op0, id0] = String(fd.get("op") ?? "").split(":");
+  const op = op0, id = id0 ?? String(fd.get("id") ?? "");
   let msg = "";
   try {
-    if (op === "create") {
+    if (op === "saveAll") {
+      // Save & apply: every list whose name or % changed is saved (and applied to its customers), plus a new list if named
+      const lists = await priceLists();
+      const typed = lists.map((l) => ({ l, name: String(fd.get(`${l.id}-name`) ?? "").trim() || l.name, m: listMarginsFrom(fd, l.id) }));
+      if (typed.some((t) => !t.m)) redirect(`${PL}?plerr=range#price-lists`);
+      let changed = 0, updated = 0, kept = 0;
+      for (const { l, name, m } of typed) {
+        if (name === l.name && LIST_KEYS.every(({ key }) => m![key] === l.margins[key])) continue;
+        const r = await savePriceList(l.id, name, m!, s.userId);
+        changed++; updated += r.updated; kept += r.kept;
+      }
+      const newName = String(fd.get("name") ?? "").trim();
+      if (newName) {
+        const m = listMarginsFrom(fd, "new");
+        if (!m) redirect(`${PL}?plerr=range#price-lists`);
+        await createPriceList(newName, m, s.userId);
+        changed++;
+      }
+      msg = `all-${changed}-${updated}-${kept}`;
+    } else if (op === "create") {
       const m = listMarginsFrom(fd, "new");
       if (!m) redirect(`${PL}?plerr=range#price-lists`);
       await createPriceList(String(fd.get("name") ?? ""), m, s.userId);
@@ -179,38 +200,40 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       <section className="card mb16" style={{ padding: 18 }} id="price-lists">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Price lists</h2>
         <p className="small muted" style={{ marginTop: 0 }}>Your own named price lists: the margin % on each courier partner's cost (GST is added on top). A new list changes nothing until you activate it. <b>Make default</b> = every NEW customer, the website and portal calculators, booking and the default rate list PDF use that list (the same price everywhere); existing customers stay on the list they had, so their rates do not change. To move one customer to a list: Customers → customer → Pricing → Price list → Activate. Changing a (non-default) list later changes the price for every customer on it, except customers whose margins you changed by hand. The default list's % are fixed — to change the default, create a new list and press Make default. Margin never below 0%, so a price is never below the courier cost.</p>
-        {sp.pl && <p className="small t-credit" role="status">{sp.pl === "created" ? "Price list created." : sp.pl.startsWith("default") ? `Default list changed. New customers, the calculators, booking and the default rate PDF use it now. ${sp.pl.split("-")[1] ?? 0} existing customer account(s) stay on the previous list, with the same rates as before.` : sp.pl === "deleted" ? "Price list deleted. Customers who were on it keep their current margins." : sp.pl.startsWith("saved") ? `Price list saved. ${sp.pl.split("-")[1] ?? 0} customer account(s) on it updated${Number(sp.pl.split("-")[2] ?? 0) ? `; ${sp.pl.split("-")[2]} kept their hand-set margins` : ""}.` : "Saved."}</p>}
+        {sp.pl && <p className="small t-credit" role="status">{sp.pl.startsWith("all-") ? (Number(sp.pl.split("-")[1]) ? `Saved and applied: ${sp.pl.split("-")[1]} list(s) changed, ${sp.pl.split("-")[2] ?? 0} customer account(s) updated${Number(sp.pl.split("-")[3] ?? 0) ? `; ${sp.pl.split("-")[3]} kept their hand-set margins` : ""}. Rate links on these lists show the new name and prices.` : "Nothing changed.") : sp.pl === "created" ? "Price list created." : sp.pl.startsWith("default") ? `Default list changed. New customers, the calculators, booking and the default rate PDF use it now. ${sp.pl.split("-")[1] ?? 0} existing customer account(s) stay on the previous list, with the same rates as before.` : sp.pl === "deleted" ? "Price list deleted. Customers who were on it keep their current margins." : sp.pl.startsWith("saved") ? `Price list saved. ${sp.pl.split("-")[1] ?? 0} customer account(s) on it updated${Number(sp.pl.split("-")[2] ?? 0) ? `; ${sp.pl.split("-")[2]} kept their hand-set margins` : ""}.` : "Saved."}</p>}
         {sp.plerr && <p className="small err" role="alert">{sp.plerr === "range" ? "Fill every box with a % between 0 and 500." : sp.plerr}</p>}
-        {lists.map((l) => <form key={l.id} id={`pl-${l.id}`} action={priceListAction}><input type="hidden" name="id" value={l.id} /></form>)}
-        <form id="pl-new" action={priceListAction}><input type="hidden" name="op" value="create" /></form>
+        <form id="pl-all" action={priceListAction} />
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th>
           {lists.map((l) => (
             <th key={l.id} style={{ minWidth: 130 }}>
               <label className="sr-only" htmlFor={`${l.id}-name`}>List name</label>
-              <input id={`${l.id}-name`} name={`${l.id}-name`} form={`pl-${l.id}`} className="input" defaultValue={l.name} maxLength={60} disabled={!canWrite} style={{ maxWidth: 140 }} />
+              <input id={`${l.id}-name`} name={`${l.id}-name`} form="pl-all" className="input" defaultValue={l.name} maxLength={60} disabled={!canWrite} style={{ maxWidth: 140 }} />
               <div className="tiny muted" style={{ marginTop: 4 }}>{l.isDefault ? <span className="chip c-active">Default</span> : `${listCounts[l.id] ?? 0} customer(s)`}</div>
             </th>
           ))}
-          {canWrite && <th style={{ minWidth: 130 }}><label className="sr-only" htmlFor="pl-new-name">New list name</label><input id="pl-new-name" name="name" form="pl-new" className="input" placeholder="New list name" maxLength={60} style={{ maxWidth: 140 }} /></th>}
+          {canWrite && <th style={{ minWidth: 130 }}><label className="sr-only" htmlFor="pl-new-name">New list name</label><input id="pl-new-name" name="name" form="pl-all" className="input" placeholder="New list name" maxLength={60} style={{ maxWidth: 140 }} /></th>}
         </tr></thead>
           <tbody>{LIST_KEYS.map(({ key, label }) => (
             <tr key={key}>
               <td className="small b">{label}</td>
-              {lists.map((l) => <td key={l.id}><label className="sr-only" htmlFor={`${l.id}-${key}`}>{l.name} {label} %</label><input id={`${l.id}-${key}`} name={`${l.id}-${key}`} form={`pl-${l.id}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(l.margins[key] ?? 0) / 100} disabled={!canWrite} readOnly={l.isDefault} title={l.isDefault ? "The default list's % are fixed — create a new list and press Make default" : undefined} required /></td>)}
-              {canWrite && <td><label className="sr-only" htmlFor={`new-${key}`}>New list {label} %</label><input id={`new-${key}`} name={`new-${key}`} form="pl-new" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(lists.find((x) => x.isDefault)?.margins[key] ?? 0) / 100} required /></td>}
+              {lists.map((l) => <td key={l.id}><label className="sr-only" htmlFor={`${l.id}-${key}`}>{l.name} {label} %</label><input id={`${l.id}-${key}`} name={`${l.id}-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(l.margins[key] ?? 0) / 100} disabled={!canWrite} readOnly={l.isDefault} title={l.isDefault ? "The default list's % are fixed — create a new list and press Make default" : undefined} required /></td>)}
+              {canWrite && <td><label className="sr-only" htmlFor={`new-${key}`}>New list {label} %</label><input id={`new-${key}`} name={`new-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(lists.find((x) => x.isDefault)?.margins[key] ?? 0) / 100} required /></td>}
             </tr>
           ))}
           {canWrite && <tr><td className="small muted">Actions</td>
             {lists.map((l) => (
               <td key={l.id}><div className="col" style={{ gap: 6, alignItems: "start" }}>
-                <button className="btn btn-sm btn-orange" form={`pl-${l.id}`} name="op" value="save">{l.isDefault ? "Save name" : "Save"}</button>
-                {!l.isDefault && <button className="btn btn-sm btn-outline" form={`pl-${l.id}`} name="op" value="default">Make default</button>}
-                {!l.isDefault && <button className="btn btn-sm btn-outline" form={`pl-${l.id}`} name="op" value="delete">Delete</button>}
+                {!l.isDefault && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`default:${l.id}`} formNoValidate title="Unsaved changes in the table are not saved by this button">Make default</button>}
+                {!l.isDefault && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`delete:${l.id}`} formNoValidate>Delete</button>}
               </div></td>
             ))}
-            <td><button className="btn btn-sm btn-orange" form="pl-new">Create list</button></td>
+            <td className="tiny muted">Type a name to add this list with Save &amp; apply</td>
           </tr>}
           </tbody></table></div>
+        {canWrite && <div className="row mt12" style={{ gap: 10, alignItems: "center" }}>
+          <button className="btn btn-orange" form="pl-all" name="op" value="saveAll">Save &amp; apply</button>
+          <span className="tiny muted">One button for every change in the table: list names, each list&apos;s %, and a new list. Customers on a list and rate links made with it get the new prices and name.</span>
+        </div>}
         <p className="tiny muted mt8">Example: courier cost ₹100 at 18% → ₹118 + 18% GST = ₹139.24. Velocity and Shypfy B2B add their 10% safety buffer first, then the list's % (₹100 → ₹110 → +%); every other partner: the % is net on the courier's full cost (freight, fuel, COD and other charges).</p>
       </section>
       {PLANS_ON && <section className="card mb16" style={{ padding: 18 }} id="plans">
