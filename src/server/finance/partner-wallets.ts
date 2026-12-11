@@ -119,7 +119,8 @@ async function walletShipments(w: Wallet, until: Date, since = new Date(w.openin
         from weight_disputes wd where wd.shipment_id = s.id), 0) as weight_pre
     from shipments s left join orders o on o.id = s.order_id left join orgs g on g.id = s.org_id
     where s.provider_account_id in (${sql.join(w.providerAccountIds.map((x) => sql`${x}`), sql`, `)})
-      and s.booking_status = 'confirmed' and s.created_at >= ${since} and s.created_at <= ${until}`);
+      and (s.booking_status = 'confirmed' or (s.booking_status = 'cancelled' and coalesce(s.awb, s.lr_number) is not null)) -- a cancelled booking had its AWB: charged, then refunded
+      and s.created_at >= ${since} and s.created_at <= ${until}`);
   const rows = ((res as unknown as { rows?: Record<string, unknown>[] }).rows ?? (res as unknown as Record<string, unknown>[]));
   return rows.map((x) => {
     const fod = String(x.freight_payer) === "receiver";

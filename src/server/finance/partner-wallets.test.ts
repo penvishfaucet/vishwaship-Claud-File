@@ -33,7 +33,8 @@ beforeAll(async () => {
   wid = await pw.saveWallet("u_owner", { label: "Shipmozo B2C", accountIds: ["pa_smz"], openingRupees: "6000", openingAt: T0 });
   await ship("AWB1", 10_000); // ₹100 + GST = ₹118
   await ship("AWB2", 20_000); // ₹236
-  await ship("AWB3", 10_000, { status: "cancelled" }); // refunded: not counted
+  await ship("AWB3", 10_000, { status: "cancelled", bookingStatus: "cancelled" }); // charged then refunded (cancelled bookings carry booking_status cancelled)
+  await ship("", 10_000, { status: "cancelled", bookingStatus: "cancelled", awb: null }); // never got an AWB: never charged
   await ship("AWB4", 10_000, { freightPayer: "receiver" }); // FoD: ₹0
   await ship("AWB5", 10_000, { status: "rto_delivered" }); // RTO still to come
 });
