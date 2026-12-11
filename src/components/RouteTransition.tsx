@@ -100,9 +100,9 @@ export function RouteTransition() {
 
   return (
     <>
-      <div className={`vs-rt-bar ${bar}${store ? " sf" : ""}`} style={store ? ({ "--sl": store.color } as React.CSSProperties) : undefined} aria-hidden />
+      <div className={`vs-rt-bar ${bar}${store ? " sfl" : ""}`} style={store ? ({ "--sl": store.color } as React.CSSProperties) : undefined} aria-hidden />
       {overlay && store && (
-        <div className={`vs-rt-overlay sf${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-label="Loading">
+        <div className={`vs-rt-overlay sfl${overlay.leaving ? " leaving" : ""}${overlay.rect ? "" : " full"}`} style={overlay.rect ?? undefined} role="status" aria-label="Loading">
           <StoreLoaderArt kind={store.kind} color={store.color} logo={store.logo} name={store.name} />
         </div>
       )}
