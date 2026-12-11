@@ -131,6 +131,7 @@ describe("on for one account only (owner 2026-12-11: Maa Sharda first)", () => {
     expect((await Q.getQuotes(req, null, { persist: false })).offers).toHaveLength(7);
     expect((await Q.getQuotes(req, "org_other", { persist: false })).offers).toHaveLength(7);
     expect((await Q.getQuotes(req, "org_ms", { persist: false })).offers).toHaveLength(5);
+    expect((await Q.getQuotes(req, null, { persist: false })).offers.some((o) => o.recommended)).toBe(false); // public: as before
     // two candidates ("Ma Shaarda …" too) → nobody is switched on; the candidates go to the Audit Log
     await db.insert(schema.orgs).values({ id: "org_ms2", name: "MS2", businessName: "Ma Shaarda Enterprises" });
     await runMigration();

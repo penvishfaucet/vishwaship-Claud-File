@@ -346,7 +346,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   // never offer a price below Vishwaship's cost (booking refuses it anyway)
   const all = results.flatMap((r) => r.offers).filter((o) => !sellsBelowCost(o));
   let picked: QuoteOffer[];
-  if (opts.partnerPick !== false && (await partnerPickOn(orgId))) {
+  const pickOn = opts.partnerPick !== false && (await partnerPickOn(orgId));
+  if (pickOn) {
     // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
     picked = pickMostProfitable(all);
   } else {
@@ -361,7 +362,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   // Velocity's services first (owner 2026-12-11, src/lib/featured.ts), cheapest first inside each group
   const offers = picked.sort((await import("@/lib/featured")).byFeaturedThenTotal);
   // "Recommended" (booking): the most profitable offer per rupee — on the default margins the cheapest Velocity service
-  const top = mostProfitableOffer(offers);
+  // (only where the pick is on; elsewhere "Recommended" stays the cheapest Velocity service, as before)
+  const top = pickOn ? mostProfitableOffer(offers) : null;
   if (top) top.recommended = true;
   // a courier's scores for this PIN hold whichever partner's rate won: copy them to the same courier's other offers
   const scoreOf = new Map<string, NonNullable<QuoteOffer["scores"]>>();

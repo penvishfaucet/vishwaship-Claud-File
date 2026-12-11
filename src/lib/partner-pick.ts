@@ -104,7 +104,7 @@ export function mostProfitableOffer<T extends Pickable>(offers: T[]): T | null {
   const rate = (o: Pickable) => offerProfit(o) / o.sellingSubtotal;
   return [...ok].sort((a, b) => {
     const d = rate(b) - rate(a);
-    if (Math.abs(d) > 1e-9) return d;
+    if (Math.abs(d) > 0.001) return d; // under 0.1 point apart = the same margin (paise rounding)
     return Number(!isFeaturedProvider(a.provider)) - Number(!isFeaturedProvider(b.provider)) || a.total - b.total;
   })[0];
 }
