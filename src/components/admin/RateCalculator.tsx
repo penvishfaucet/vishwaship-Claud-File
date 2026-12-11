@@ -83,7 +83,7 @@ export function RateCalculator({ rows, initialAdj }: { rows: RateCalcRow[]; init
           <th>Courier / service</th>
           <th>Partner code</th>
           <th>Weight</th>
-          <th style={{ textAlign: "right" }}>Courier cost<div className="tiny muted">we pay (excl. / incl. GST)</div></th>
+          <th style={{ textAlign: "right" }}>Courier cost<div className="tiny muted">partner panel rate (before GST) / we pay incl. GST</div></th>
           <th style={{ textAlign: "right" }}>System shows<div className="tiny muted">default margin, incl. GST</div></th>
           <th style={{ textAlign: "right" }}>Margin<div className="tiny muted">default → new</div></th>
           <th style={{ textAlign: "right" }}>New price<div className="tiny muted">incl. GST</div></th>

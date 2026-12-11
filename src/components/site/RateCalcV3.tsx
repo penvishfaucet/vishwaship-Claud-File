@@ -397,7 +397,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     {o.cost && (
                       <div className="rc-admin-cost" style={{ ...(o.plans ? { gridColumn: "1 / -1" } : { gridArea: "plans" }), display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "center", padding: "7px 10px", borderRadius: 8, background: "#fff7ed", border: "1px dashed #f59e0b", fontSize: 13 }}>
                         <span style={{ fontWeight: 700, color: "#9a3412", fontSize: 11, letterSpacing: ".04em", textTransform: "uppercase" }}>Admin view only</span>
-                        <span>Courier cost <b>{formatINR(o.cost.total)}</b> incl. GST ({formatINR(o.cost.preTax)} + GST)</span>
+                        <span title="The courier partner's own rate calculator shows the rate before GST; the partner debits it + 18% GST from our wallet.">Partner rate <b>{formatINR(o.cost.preTax)}</b> (as on the partner's panel, before GST) · we pay <b>{formatINR(o.cost.total)}</b> incl. GST</span>
                         <span>Customer pays <b>{formatINR(o.total)}</b></span>
                         <span style={{ color: o.total - o.cost.total >= 0 ? "#166534" : "#b91c1c" }}>Margin <b>{formatINR(o.total - o.cost.total)}</b>{o.cost.total > 0 ? ` (${(((o.total - o.cost.total) / o.cost.total) * 100).toFixed(1)}%)` : ""}</span>
                       </div>
