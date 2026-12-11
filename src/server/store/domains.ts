@@ -182,6 +182,9 @@ async function runCheck(d: DomainRow, dns?: Resolve) {
       sslStatus = process.env.STORE_SSL_EDGE === "on" ? "pending" : "pending_setup";
       message = "DNS is correct. Vishwaship is switching on HTTPS for your domain; it goes live once that is done.";
     }
+  } else if (sslStatus === "active" || sslStatus === "pending") {
+    // records were removed or never pointed here: never show (or redirect buyers to) a domain that does not reach the store
+    sslStatus = "pending_setup";
   }
   await db.update(schema.storeDomains).set({
     status: r.owned ? "verified" : d.status === "verified" ? "failed" : "pending_dns",

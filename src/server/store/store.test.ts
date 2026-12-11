@@ -224,5 +224,15 @@ describe("custom domains — any provider", () => {
     expect(after.status).toBe("verified");
     expect(after.lastCheckMessage).toContain("DNS is correct");
   });
+
+  it("a domain that does not point here is never shown as live (old rows marked active)", async () => {
+    expect((await dom.addDomain(A, "shop.parked-brand.com")).ok).toBe(true);
+    const [d] = (await dom.listDomains(A)).filter((x) => x.hostname === "shop.parked-brand.com");
+    await db.update(schema.storeDomains).set({ status: "verified", sslStatus: "active" }).where(eq(schema.storeDomains.id, d.id));
+    const r = await dom.verifyDomain(A, d.id, fake({ [dom.TXT_NAME(d.hostname)]: [[dom.TXT_VALUE(d.verifyToken)]] }, {}, { [d.hostname]: ["2.57.91.91"] }));
+    expect(r).toMatchObject({ ok: true, owned: true, pointed: false, live: false, sslStatus: "pending_setup" });
+    const [after] = (await dom.listDomains(A)).filter((x) => x.hostname === "shop.parked-brand.com");
+    expect(after.sslStatus).toBe("pending_setup");
+  });
 });
 
