@@ -27,16 +27,18 @@ export async function resolveSf(params: SfParams, searchParams?: SfSearch, opts:
  * (the edge reaches us on our own host), else the Host header (domain pointed straight at this app).
  */
 export function merchantHost(h: Headers): string {
-  // runtime env, else the key this build was made with (some hosts only pass env vars to the build)
-  const key = ((process.env.STORE_EDGE_KEY ?? "").trim() || (process.env.VS_EDGE_KEY_BUILD ?? "").trim());
-  const viaEdge = key.length >= 24 && h.get("x-vs-edge-key") === key ? h.get("x-vs-store-host") : null;
+  // the runtime key or the one this build's rewrites were made with (a host may keep a stale runtime value)
+  const sent = (h.get("x-vs-edge-key") ?? "").trim();
+  const keys = [process.env.STORE_EDGE_KEY, process.env.VS_EDGE_KEY_BUILD].map((k) => (k ?? "").trim()).filter((k) => k.length >= 24);
+  const viaEdge = sent && keys.includes(sent) ? h.get("x-vs-store-host") : null;
   return (viaEdge ?? h.get("host") ?? "").trim().toLowerCase().replace(/:\d+$/, "");
 }
 
 async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<Storefront> {
   const { slug } = await params;
   const sp = searchParams ? await searchParams : {};
-  if (slug === "~d" || slug === "%7Ed") {
+  const internal = (() => { try { return decodeURIComponent(slug); } catch { return slug; } })();
+  if (internal === "~d") {
     const host = merchantHost(await headers());
     const id = host ? await storeByHost(host) : null;
     if (!id) notFound();

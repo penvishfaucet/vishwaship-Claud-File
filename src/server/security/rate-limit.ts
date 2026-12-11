@@ -32,8 +32,9 @@ export function clientIp(req: Request): string {
 export function ipFromHeaders(h: { get(name: string): string | null }): string {
   // buyers on a merchant's custom domain arrive through the SSL edge: its proxy IP is the same for everyone, so take
   // the buyer's IP the edge passes on — only when the request carries the secret edge key (docs/STORE-CUSTOM-DOMAINS.md)
-  const edgeKey = (process.env.STORE_EDGE_KEY ?? "").trim() || (process.env.VS_EDGE_KEY_BUILD ?? "").trim();
-  const viaEdge = edgeKey.length >= 24 && h.get("x-vs-edge-key") === edgeKey ? h.get("x-vs-client-ip")?.trim() : "";
+  const sent = (h.get("x-vs-edge-key") ?? "").trim();
+  const keys = [process.env.STORE_EDGE_KEY, process.env.VS_EDGE_KEY_BUILD].map((k) => (k ?? "").trim()).filter((k) => k.length >= 24);
+  const viaEdge = sent && keys.includes(sent) ? h.get("x-vs-client-ip")?.trim() : "";
   if (viaEdge) return ipKey(viaEdge);
   const real = h.get("x-real-ip")?.trim();
   const xf = h.get("x-forwarded-for")?.split(",").map((x) => x.trim()).filter(Boolean);
