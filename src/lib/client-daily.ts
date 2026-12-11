@@ -2,10 +2,11 @@
  * Phase 3, easy daily work for clients: pure rules shared by server and screens (no database access here).
  */
 import { z } from "zod";
+import { isFeatured } from "@/lib/featured";
 
 // ---------- courier recommendation ----------
 export const RECOMMEND_RULES = [
-  { key: "cheapest", label: "Cheapest", hint: "The lowest total price for this parcel." },
+  { key: "cheapest", label: "Recommended", hint: "Our recommended courier partner for this parcel when it serves it, otherwise the lowest total price." },
   { key: "fastest", label: "Fastest", hint: "The shortest expected delivery time; price breaks a tie." },
   { key: "best_delivery", label: "Best delivery rate", hint: "The courier that delivered the largest share of your own parcels in the last 90 days." },
 ] as const;
@@ -21,7 +22,7 @@ export const DAILY_WORK_SCHEMA = z.object({
 export type DailyWorkSettings = z.output<typeof DAILY_WORK_SCHEMA>;
 export const DAILY_WORK_DEFAULTS: DailyWorkSettings = { recommend: "cheapest", lowWalletPaise: 0, reminders: true };
 
-export interface OfferLike { quoteId: string; carrierCode: string; total: number; etaDays?: number | null }
+export interface OfferLike { quoteId: string; carrierCode: string; total: number; etaDays?: number | null; provider?: string | null; featured?: boolean | null }
 export interface DeliveryRate { carrierCode: string; delivered: number; total: number }
 /** A courier needs at least this many finished parcels before its delivery rate is trusted. */
 export const MIN_SAMPLE = 20;
@@ -47,6 +48,9 @@ export function recommendOffer<T extends OfferLike>(offers: T[], rule: Recommend
     const best = rated.sort((a, b) => b.r.delivered / b.r.total - a.r.delivered / a.r.total || a.o.total - b.o.total)[0];
     return { offer: best.o, reason: `Best delivery rate for you: ${Math.round((best.r.delivered / best.r.total) * 100)}% of ${best.r.total} parcels delivered.` };
   }
+  // default rule (owner 2026-12-11): the best (cheapest) Velocity service when one serves this parcel
+  const featured = byPrice.find((o) => isFeatured(o) && !(o as { pending?: unknown }).pending);
+  if (featured) return { offer: featured, reason: "Recommended for this parcel." };
   return { offer: cheapest, reason: "Cheapest for this parcel." };
 }
 

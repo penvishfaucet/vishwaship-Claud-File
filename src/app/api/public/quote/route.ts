@@ -1,3 +1,4 @@
+import { byFeaturedThenTotal } from "@/lib/featured";
 import { presentNotices, presentOffer } from "@/server/quotes/present";
 import { NextResponse } from "next/server";
 import { apiError, parseJson } from "@/server/http";
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     plans: (await import("@/lib/plans")).PLANS_ON ? await planInfo(null) : null,
     defaultPlan: "bronze",
-    offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total),
+    offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort(byFeaturedThenTotal), // Velocity first, then cheapest (owner 2026-12-11)
     notices: presentNotices(errors),
   });
 }

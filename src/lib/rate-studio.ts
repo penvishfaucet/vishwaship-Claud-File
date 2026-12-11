@@ -4,7 +4,7 @@
  * minus a few points, and switches the very same prices on for a client who likes them. Never a loss:
  *
  *   1. Margins. Each courier's margin = its default (Admin → Pricing) + the adjustment, never below 0%. The provider's
- *      safety uplift (Shypfy B2B) always stays on top, so a price is never below the courier's cost.
+ *      safety uplift (Velocity, Shypfy B2B) always stays on top, so a price is never below the courier's cost.
  *      Activation saves exactly this table as the client's own margins, so booking prices = the PDF prices.
  *
  *   2. Flat rate. The client's average over their zone mix, never below the average courier cost + 5%

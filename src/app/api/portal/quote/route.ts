@@ -31,6 +31,12 @@ export async function POST(req: Request) {
       const pick = recommendOffer(offers, rule, rule === "best_delivery" ? await carrierDeliveryRates(s.orgId) : []);
       if (pick) recommended = { quoteId: pick.offer.quoteId, rule, reason: pick.reason };
     }
+    // without Daily work: still mark the best Velocity service Recommended (owner 2026-12-11); prices unchanged
+    if (!recommended) {
+      const { recommendOffer } = await import("@/lib/client-daily");
+      const pick = recommendOffer(offers, "cheapest");
+      if (pick && pick.reason.startsWith("Recommended")) recommended = { quoteId: pick.offer.quoteId, rule: "cheapest", reason: pick.reason };
+    }
   } catch (e) { console.error("[quote recommend]", (e as Error).message); }
   return NextResponse.json({
     recommended,

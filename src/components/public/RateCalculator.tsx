@@ -28,6 +28,8 @@ export interface OfferView {
   isDemo: boolean;
   isPilot?: boolean;
   partnerCode?: string | null;
+  /** Velocity service: listed first and marked Recommended (owner 2026-12-11). */
+  featured?: boolean;
   /** The plan this price is on (Bronze / Silver / Gold / Platinum). */
   plan?: PlanKey | null;
   /** The same service on each plan, each with its own quote to book. */
@@ -149,7 +151,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       </div>
       <div className="res" id="calc-status" aria-live="polite">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="b small">{best ? `Best: ${best.carrierName} · ${best.serviceName}` : "Check your final rate"}</div>
+          <div className="b small">{best ? `${best.featured ? "Recommended" : "Best"}: ${best.carrierName} · ${best.serviceName}` : "Check your final rate"}</div>
           <div className="tiny muted">final price incl. GST</div>
         </div>
         <div style={{ textAlign: "right" }}><div style={{ fontSize: 24, fontWeight: 600 }}>{state === "loading" ? "…" : best ? formatINR(best.total) : "—"}</div></div>

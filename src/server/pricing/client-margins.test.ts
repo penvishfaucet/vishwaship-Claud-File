@@ -37,7 +37,7 @@ describe("Admin → Customers → Pricing: a client's margin per provider", () =
   it("saving again changes only what changed; blank clears back to the default", async () => {
     const changed = await R.saveClientMargins(O, [{ key: "shipmozo", bps: 1200 }, { key: "velocity", bps: null }, { key: "delhivery_b2c", bps: 850 }], "usr_owner");
     expect(changed.sort()).toEqual(["delhivery_b2c", "velocity"]);
-    expect(await Q.effectiveMarkup("velocity", "B2C", O)).toMatchObject({ bps: 1800, source: "provider_default" }); // back to the default (18%, owner 2026-12-11)
+    expect(await Q.effectiveMarkup("velocity", "B2C", O)).toMatchObject({ bps: 1500, source: "provider_default" }); // back to the default
     expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", O)).toMatchObject({ bps: 850 });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", O)).toMatchObject({ bps: 1200 });
   });
@@ -47,14 +47,15 @@ describe("Admin → Customers → Pricing: a client's margin per provider", () =
     expect(await Q.effectiveMarkup("shipmozo", "B2B", O)).toMatchObject({ bps: 1100, source: "customer_override" });
     await R.saveClientMargins(O, [{ key: "shipmozo:B2C", bps: null }, { key: "shipmozo:B2B", bps: null }], "usr_owner");
   });
-  it("Velocity (owner 2026-12-11): no safety uplift — the client's % is net on the courier cost; Shypfy B2B keeps its 10%", async () => {
+  it("Velocity: its rate + 10% first, then the margin — ₹100 → ₹110 → 10% more = ₹121", async () => {
     const E = await import("./engine");
     const m = E.withBaseUplift("velocity", { bps: 1000, source: "customer_override", ruleId: "x", ruleVersion: 1 });
-    expect(m).toMatchObject({ bps: 1000 });
-    expect(m.baseUpliftBps).toBeUndefined();
-    expect(E.withBaseUplift("velocity", { bps: 0, source: "global", ruleId: "x", ruleVersion: 0 }).bps).toBe(0);
-    expect(E.withBaseUplift("shypfy", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2B").bps).toBe(2100);
+    expect(m).toMatchObject({ bps: 2100, baseUpliftBps: 1000, marginBps: 1000 });
+    expect(E.withBaseUplift("velocity", { bps: 0, source: "global", ruleId: "x", ruleVersion: 0 }).bps).toBe(1000);
     expect(E.withBaseUplift("shipmozo", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }).bps).toBe(1000); // others: no uplift
+    const q = { carrierCode: "c", carrierName: "C", serviceName: "S", mode: "B2C" as const, chargeableWeightGrams: 500, components: [{ code: "freight" as const, label: "Freight", amount: 100_00 }], taxInclusive: false };
+    const p = E.priceQuote(q as never, m, { gstBps: 0, componentRules: E.ALL_ELIGIBLE_COMPONENT_RULES, componentRulesVersion: 1 });
+    expect(p.sellingSubtotal).toBe(121_00);
   });
   it("one % for all applies to providers left blank", async () => {
     await R.saveClientMargins(O, [{ key: "*", bps: 2500 }], "usr_owner");

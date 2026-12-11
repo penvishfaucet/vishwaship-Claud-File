@@ -4,6 +4,7 @@ import { z } from "zod";
 import { courierPrefs } from "@/server/couriers";
 import { getDb, schema } from "@/server/db/client";
 import { getQuotes, type QuoteOffer } from "@/server/quotes/service";
+import { byFeaturedThenTotal, isFeatured } from "@/lib/featured";
 
 export const RuleConditions = z.object({
   mode: z.enum(["B2C", "B2B"]).optional(),
@@ -58,8 +59,9 @@ export function choose(offers: QuoteOffer[], rules: Rule[], prefs: string[], f: 
     const o = cheapestOf(code);
     if (o) return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}used your courier preference order → ${o.carrierName}` };
   }
-  const o = [...offers].sort((a, b) => a.total - b.total)[0];
-  return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}cheapest serviceable courier → ${o.carrierName}` };
+  // no rule / preference: the best Velocity service when one serves the order (owner 2026-12-11), else the cheapest
+  const o = [...offers].sort(byFeaturedThenTotal)[0];
+  return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}${isFeatured(o) ? "recommended" : "cheapest"} serviceable courier → ${o.carrierName}` };
 }
 
 /** Live courier offers for one shipping order (each carries a quoteId that can be booked). */

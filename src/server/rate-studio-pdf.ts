@@ -93,7 +93,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
       "INTERNAL: Vishwaship's own cost - the lowest live courier rate across every connected account (Shipmozo, Velocity, Shypfy, Delhivery direct ...), before GST, with no margin. Do not share with clients.",
       "Under each figure: the account that gives that lowest cost. Compare with the account's own rate card to check the rates the system books at.",
       "The cost includes the courier's fuel surcharge and other per-parcel charges in the live quote; GST (18%) is added on top. COD charges are not included.",
-      "Client prices = this cost x (1 + that account's margin) + GST. Shypfy B2B first adds its 10% safety uplift (Velocity: none). The client chart shows each courier's lowest client price, which can come from a different account when margins differ.",
+      "Client prices = this cost x (1 + that account's margin) + GST. Velocity and Shypfy B2B first add their 10% safety uplift. The client chart shows each courier's lowest client price, which can come from a different account when margins differ.",
       surcharges,
     ];
   } else {

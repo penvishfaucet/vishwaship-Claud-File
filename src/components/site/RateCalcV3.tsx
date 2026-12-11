@@ -5,6 +5,7 @@ import { formatINR } from "@/lib/money";
 import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
+import { byFeaturedThenTotal } from "@/lib/featured";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -14,7 +15,7 @@ type Line = { code: string; label: string; sellPreTax: number };
 type Offer = {
   quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null;
   chargeableWeightGrams: number; lines: Line[]; sellingSubtotal: number; gst: number; total: number; isDemo: boolean;
-  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string };
+  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean;
   /** the same service on Bronze / Silver / Gold / Platinum (owner 2026-12-03/04); the price shown is Bronze */
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
 };
@@ -242,8 +243,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
     );
   }
 
-  // one list across B2C and B2B, cheapest first (owner rule 2026-11-23); each rate carries its B2C / B2B tag
-  const groups = [{ mode: "ALL" as const, list: [...offers].sort((a, b) => a.total - b.total) }];
+  // one list across B2C and B2B (owner rule 2026-11-23): Velocity's services first, cheapest first inside (owner 2026-12-11)
+  const groups = [{ mode: "ALL" as const, list: [...offers].sort(byFeaturedThenTotal) }];
   const unavailable = services.filter((s) => s.state !== "available");
 
   return (
@@ -365,11 +366,12 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
           <section key={mode} className="rc-group" aria-labelledby={`rc-g-${mode}`}>
             <header>
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
-              <span>{list.length} option{list.length > 1 ? "s" : ""} · lowest price first</span>
+              <span>{list.length} option{list.length > 1 ? "s" : ""} · {list.some((o) => o.featured) ? "recommended first" : "lowest price first"}</span>
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
               {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
+                const lowest = list.reduce((m, x) => (x.total < m.total ? x : m), list[0]).quoteId === o.quoteId;
                 const logo = logos[o.carrierCode];
                 const isOpen = open === o.quoteId;
                 const fod = (o.payer?.receiver ?? 0) > 0;
@@ -382,7 +384,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
                       <li><Clock size={15} aria-hidden="true" />{o.etaDays ? `Est. ${o.etaDays} day${o.etaDays > 1 ? "s" : ""}` : "Transit time on booking"}</li>
-                      {i === 0 && <li className="best">Lowest price</li>}
+                      {o.featured && i === 0 && <li className="best">Recommended</li>}
+                      {lowest && <li className="best">Lowest price</li>}
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>
                     <div className="price">

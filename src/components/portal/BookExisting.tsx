@@ -8,6 +8,7 @@ import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type Scores } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
+import { featuredRank } from "@/lib/featured";
 
 type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
@@ -38,8 +39,8 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
     const r = await fetch(`/api/portal/orders/${orderId}/quote`, { method: "POST" });
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
-    // cheapest first, unavailable last (owner 2026-11-30)
-    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || a.total - b.total);
+    // Velocity's services first (owner 2026-12-11), then cheapest; unavailable last (owner 2026-11-30)
+    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; featured?: boolean }>)].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || featuredRank(a) - featuredRank(b) || a.total - b.total);
     setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel(list.find((o) => !o.pending)?.quoteId ?? null);
   }
   async function runAuto() {

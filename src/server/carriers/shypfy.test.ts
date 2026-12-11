@@ -335,7 +335,7 @@ describe("Shypfy loss guard: the allotted courier must be one we priced", () => 
     expect(E.baseUpliftFor("shypfy", "B2C")).toBe(0);
     expect(E.withBaseUplift("shypfy", { bps: 0, source: "customer_override", ruleId: "x", ruleVersion: 1 }, "B2B").bps).toBe(1000);
     expect(E.withBaseUplift("shypfy", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2B").bps).toBe(2100);
-    expect(E.withBaseUplift("velocity", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2C").bps).toBe(1000); // Velocity: no uplift since 2026-12-11
+    expect(E.withBaseUplift("velocity", { bps: 1000, source: "global", ruleId: "x", ruleVersion: 0 }, "B2C").bps).toBe(2100);
   });
 });
 

@@ -253,7 +253,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     }
 
     // KYC not approved yet → the non-KYC margin on every courier and service; approved → the normal rules
-    // Shypfy B2B: its rate + 10% first, then the margin on top — folded into one markup (Velocity: none since 2026-12-11)
+    // Velocity (owner 2026-12-04): its rate + 10% first, then the margin on top — folded into one markup
     const am = opts.adapterMarginBps;
     const markup = lp ? tableMarkup(lp.table, acct.adapter, req.mode) : am ? { bps: am.byAdapter[acct.adapter] ?? am.default, source: "global" as const, ruleId: "landing_margin", ruleVersion: 0 } : withBaseUplift(acct.adapter, opts.markupBps != null
       ? { bps: opts.markupBps, source: "global" as const, ruleId: "franchise_rate_list", ruleVersion: 0 }
@@ -316,7 +316,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const k = `${o.carrierCode}|${o.serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${o.paymentMode}`;
     if (!best.has(k)) best.set(k, o);
   }
-  const offers = [...best.values()];
+  // Velocity's services first (owner 2026-12-11, src/lib/featured.ts), cheapest first inside each group
+  const offers = [...best.values()].sort((await import("@/lib/featured")).byFeaturedThenTotal);
   // a courier's scores for this PIN hold whichever partner's rate won: copy them to the same courier's other offers
   const scoreOf = new Map<string, NonNullable<QuoteOffer["scores"]>>();
   for (const o of results.flatMap((r) => r.offers)) if (o.scores && !scoreOf.has(carrierKey(o.carrierCode))) scoreOf.set(carrierKey(o.carrierCode), o.scores);

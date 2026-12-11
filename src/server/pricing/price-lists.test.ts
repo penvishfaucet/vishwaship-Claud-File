@@ -23,12 +23,12 @@ beforeAll(async () => {
 });
 
 describe("price lists (owner 2026-12-11)", () => {
-  it("the first visit creates the \"Current default\" list from today's defaults (Velocity 18%) — no price changes", async () => {
+  it("the first visit creates the \"Current default\" list from today's defaults (Velocity 15%, +10% uplift in code) — no price changes", async () => {
     const [d, ...rest] = await L.priceLists();
     expect(rest).toHaveLength(0);
     expect(d).toMatchObject({ name: "Current default", isDefault: true });
-    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800, source: "provider_default" });
-    expect(d.margins).toMatchObject({ "*": 1000, velocity: 1800, "shipmozo:B2C": 1000 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500, source: "provider_default" });
+    expect(d.margins).toMatchObject({ "*": 1000, velocity: 1500, "shipmozo:B2C": 1000 });
     expect(Object.keys(d.margins)).toHaveLength(L.LIST_KEYS.length);
   });
 
@@ -46,7 +46,7 @@ describe("price lists (owner 2026-12-11)", () => {
     await L.activatePriceList(A, gold, "u");
     expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1200, source: "customer_override" });
     expect(await Q.effectiveMarkup("ekart", "B2C", A)).toMatchObject({ bps: 800 }); // all other couriers
-    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1500, source: "provider_default" });
     expect((await L.accountPriceList(A))?.name).toBe("Gold");
     expect((await L.accountPriceList(B))?.isDefault).toBe(true);
     expect(audits.some((a) => a.action === "price_list.activated")).toBe(true);
@@ -67,19 +67,19 @@ describe("price lists (owner 2026-12-11)", () => {
     const d = await L.defaultPriceList();
     await expect(L.savePriceList(d.id, d.name, pct(d.margins, { velocity: 1000 }), "u")).rejects.toThrow(/cannot be changed/);
     await L.savePriceList(d.id, "Current default", d.margins, "u"); // the name alone may be saved
-    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800 });
-    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1500, source: "provider_default" });
   });
 
   it("Make default: new customers and the calculators/booking/PDF get the new list; existing accounts keep their rates", async () => {
     const d = await L.defaultPriceList();
     const special = await L.createPriceList("Special", pct(d.margins, { velocity: 2000, "*": 1500, "shipmozo:B2C": 1300 }), "u");
-    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800 }); // created only: no change
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500 }); // created only: no change
     const r = await L.setDefaultPriceList(special, "u");
     expect(r?.pinned).toBe(1); // B was on the defaults (A on Gold, C hand-set)
     expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 2000, source: "provider_default" });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", B)).toMatchObject({ bps: d.margins["shipmozo:B2C"], source: "customer_override" }); // kept
-    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1500 });
     expect((await L.accountPriceList(B))?.name).toBe("Current default");
     await db.insert(schema.orgs).values({ id: "o_new", name: "n", businessName: "New", kycStatus: "approved" });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1300, source: "provider_default" }); // new customer

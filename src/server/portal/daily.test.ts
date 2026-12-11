@@ -188,10 +188,10 @@ describe("support: routing and reply-by time", () => {
 });
 
 describe("backward compatibility", () => {
-  it("the customer-facing offer keeps every field it had; Phase 3 adds nothing to it", () => {
+  it("the customer-facing offer keeps every field it had; Phase 3 adds nothing to it (\u201cfeatured\u201d added 2026-12-11)", () => {
     const o = presentOffer({ quoteId: "q", carrierCode: "demo", carrierName: "Demo", serviceName: "Surface", mode: "B2C", etaDays: 3, chargeableWeightGrams: 500, lines: [{ code: "freight", label: "Freight", sellPreTax: 100 }],
       sellingSubtotal: 100, gst: 18, total: 118, expiresAt: "2026-12-10T00:00:00.000Z", isDemo: true, paymentMode: "prepaid", payer: { sender: 118, receiver: 0 } } as unknown as Parameters<typeof presentOffer>[0]);
-    expect(Object.keys(o).sort()).toEqual(["carrierCode", "carrierName", "chargeableWeightGrams", "etaDays", "expiresAt", "gst", "isDemo", "isPilot", "lines", "mode", "partnerCode", "payer", "paymentMode", "pending", "plan", "quoteId", "scores", "sellingSubtotal", "serviceName", "total"].sort());
+    expect(Object.keys(o).sort()).toEqual(["carrierCode", "carrierName", "chargeableWeightGrams", "etaDays", "expiresAt", "featured", "gst", "isDemo", "isPilot", "lines", "mode", "partnerCode", "payer", "paymentMode", "pending", "plan", "quoteId", "scores", "sellingSubtotal", "serviceName", "total"].sort());
   });
   it("existing account settings are still accepted exactly as before", () => {
     expect(ORG_SETTING_SCHEMAS.courier_prefs.safeParse({ disabled: [], priority: [] }).success).toBe(true);

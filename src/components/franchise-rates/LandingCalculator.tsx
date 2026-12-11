@@ -82,7 +82,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
         return;
       }
       setRes(j as Result); setAsked(a);
-      const best = (j as Result).offers[0];
+      const best = [...(j as Result).offers].sort((a, b) => a.total - b.total)[0]; // the cheapest (list order: Velocity first)
       window.dispatchEvent(new CustomEvent<RateCheck>(RATE_CHECK_EVENT, { detail: { origin, dest, weightKg: kg, pay, codAmount: a.cod, cheapest: best ? `${rupees(best.total)} (${best.carrierName})` : null } }));
       requestAnimationFrame(() => out.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch {
@@ -169,7 +169,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
                 const isOpen = open === i;
                 return (
                   <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}`} style={{ ["--i" as string]: i }}>
-                    {i === 0 && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
+                    {o.total === Math.min(...list.map((x) => x.total)) && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
                     <span className="lc-logo">{logo ? <img src={logo} alt="" loading="lazy" /> : <Package size={20} aria-hidden="true" />}</span>
                     <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
                     <span className="lc-price"><b>{rupees(o.total)}</b><small>incl. GST</small></span>

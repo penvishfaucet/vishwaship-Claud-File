@@ -1,3 +1,4 @@
+import { byFeaturedThenTotal } from "@/lib/featured";
 import "server-only";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
@@ -133,7 +134,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const byId = new Map(accounts.map((a) => [a.id, a]));
 
   const offers = runs.flatMap((r) => r.offers).filter((o) => !franchise || !o.isDemo)
-    .map((o: QuoteOffer) => (!ro.orgId && o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort((a, b) => a.total - b.total).map((o: QuoteOffer) => {
+    .map((o: QuoteOffer) => (!ro.orgId && o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort(byFeaturedThenTotal).map((o: QuoteOffer) => {
     const a = o.providerAccountId ? byId.get(o.providerAccountId) : undefined;
     const ad = a ? adapterOf(a) : "unknown";
     return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) } };
