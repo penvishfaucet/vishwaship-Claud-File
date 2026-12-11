@@ -17,8 +17,8 @@ export const MODULES = [
   { key: "oms", label: "OMS connections", default: true, needsPlan: false },
   { key: "edd_widget", label: "EDD widget", default: true, needsPlan: false },
   { key: "online_store", label: "Online Store (website builder)", default: true, needsPlan: false },
-  // Super Plast only (courier-business customer): seller name + carton sizes on every order card. Turn on per customer, never globally.
-  { key: "order_card_seller_boxes", label: "Order card: seller (warehouse) name + box sizes in cm (Super Plast only)", default: false, needsPlan: true },
+  // AK Superfast Courier Service only (courier business): seller name + carton sizes on every order card. Turn on per customer, never globally.
+  { key: "order_card_seller_boxes", label: "Order card: seller (warehouse) name + box sizes in cm (AK Superfast only)", default: false, needsPlan: true },
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number]["key"];

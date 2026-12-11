@@ -31,7 +31,7 @@ interface Props {
   options: { couriers: Array<{ code: string; name: string }>; warehouses: Array<{ id: string; label: string }>; tags: Array<{ id: string; name: string }> };
   hidden: OptionalColumn[];
   labels: Record<string, string>;
-  features: { storeSync: boolean; tracking: boolean; international: boolean; /** Super Plast only: seller name + box sizes on the order card. */ sellerBoxes?: boolean };
+  features: { storeSync: boolean; tracking: boolean; international: boolean; /** AK Superfast only: seller name + box sizes on the order card. */ sellerBoxes?: boolean };
   defaultLabel: PrintFormat;
   walletPaise: number;
   /** Admin → Orders: every customer's orders, a Customer column, staff-only links (no customer actions). */
@@ -865,7 +865,7 @@ function SimpleCard({ r, selected, onToggle, onCancel, onClone, busy }: { r: Ord
 // ---------------------------------------------------------------- order card (mobile + desktop)
 
 
-/** Super Plast only (runs a courier business): which seller (pickup warehouse) the parcel is from, and each box's size in cm. */
+/** AK Superfast Courier Service only (runs a courier business): which seller (pickup warehouse) the parcel is from, and each box's size in cm. */
 function SellerBoxes({ r }: { r: OrderRow }) {
   const cm = (n: number) => String(Math.round(n * 10) / 10);
   const boxes = r.packages.flatMap((x) => Array.from({ length: Math.max(1, x.count) }, () => `${cm(x.l)} × ${cm(x.b)} × ${cm(x.h)} cm`));
