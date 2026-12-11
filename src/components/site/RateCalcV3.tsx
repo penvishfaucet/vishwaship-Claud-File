@@ -15,7 +15,7 @@ type Line = { code: string; label: string; sellPreTax: number };
 type Offer = {
   quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null;
   chargeableWeightGrams: number; lines: Line[]; sellingSubtotal: number; gst: number; total: number; isDemo: boolean;
-  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean;
+  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean; recommended?: boolean;
   /** the same service on Bronze / Silver / Gold / Platinum (owner 2026-12-03/04); the price shown is Bronze */
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
 };
@@ -384,7 +384,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
                       <li><Clock size={15} aria-hidden="true" />{o.etaDays ? `Est. ${o.etaDays} day${o.etaDays > 1 ? "s" : ""}` : "Transit time on booking"}</li>
-                      {o.featured && i === 0 && <li className="best">Recommended</li>}
+                      {(list.some((x) => x.recommended) ? o.recommended : o.featured && i === 0) && <li className="best">Recommended</li>}
                       {lowest && <li className="best">Lowest price</li>}
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>

@@ -43,7 +43,7 @@ export async function zoneCheck(mode: "B2C" | "B2B", origin: string, dest: strin
     ? [{ count: 1, lengthMm: 100, breadthMm: 100, heightMm: 100, actualWeightGrams: grams }]
     : [{ count: 1, lengthMm: 400, breadthMm: 400, heightMm: 400, actualWeightGrams: grams }];
   const req = (to: string) => ({ mode, originPincode: origin, destinationPincode: to, paymentType: "prepaid" as const, declaredValue: 100_000, direction: "forward" as const, packages: pkg });
-  const cost = (to: string) => getQuotes(req(to), orgId, { persist: false, flat: false, markupBps: 0 }).then((r) => r.offers).catch(() => []);
+  const cost = (to: string) => getQuotes(req(to), orgId, { persist: false, flat: false, markupBps: 0, partnerPick: false }).then((r) => r.offers).catch(() => []);
   // the first two sample cities per zone (a courier that skips the first is matched on the second)
   const samples = ZONES.flatMap((z) => zoneSamplePins(origin, z).slice(0, z === "A" ? 1 : 2).map((pin) => ({ zone: z, pin })));
   const [sell, laneCost, ...zoneCosts] = await Promise.all([
@@ -103,7 +103,7 @@ export async function cityZones(mode: "B2C" | "B2B", origin: string): Promise<Ci
     const go = () => { running++; fn().then(resolve, reject).finally(() => { running--; queue.shift()?.(); }); };
     if (running < 8) go(); else queue.push(go);
   });
-  const cost = (to: string) => limited(() => getQuotes({ mode, originPincode: origin, destinationPincode: to, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg }, null, { persist: false, flat: false, markupBps: 0 })
+  const cost = (to: string) => limited(() => getQuotes({ mode, originPincode: origin, destinationPincode: to, paymentType: "prepaid", declaredValue: 100_000, direction: "forward", packages: pkg }, null, { persist: false, flat: false, markupBps: 0, partnerPick: false })
     .then((r) => r.offers).catch(() => []));
   const samples = ZONES.flatMap((z) => zoneSamplePins(origin, z).slice(0, z === "A" ? 1 : 2).map((pin) => ({ zone: z, pin })));
   const [sampleCosts, cityCosts] = await Promise.all([Promise.all(samples.map((s) => cost(s.pin))), Promise.all(MATRIX_CITIES.map(([, , pin]) => cost(pin)))]);

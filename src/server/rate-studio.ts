@@ -3,12 +3,14 @@ import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
-import { getQuotes, getSetting, loadMarkupRows } from "@/server/quotes/service";
+import { getQuotes, getSetting, loadMarkupRows, partnerPickOn } from "@/server/quotes/service";
 import { ALL_ELIGIBLE_COMPONENT_RULES, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, type ProviderQuote, pickMarkup, priceQuote, withBaseUplift } from "@/server/pricing/engine";
 import { DEFAULT_ZONES, SLABS, type ChartMode, zoneMix } from "@/server/price-list";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { DEFAULT_ZONE_MIX, type Zone, flatRate, isMetroPin, rtoOf, zoneSamplePins } from "@/lib/rate-chart";
 import { carrierKey } from "@/lib/carrier-key";
+import { serviceClass } from "@/lib/partner-pick";
+import { isFeaturedProvider } from "@/lib/featured";
 import { type MarginTable, type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, suggestCoverBps } from "@/lib/rate-studio";
 
 /**
@@ -74,7 +76,7 @@ export async function loadSnapshot(mode: ChartMode, origin: string, orgId: strin
   const accts = new Map((await db.select({ id: schema.providerAccounts.id, adapter: schema.providerAccounts.adapter }).from(schema.providerAccounts)).map((a) => [a.id, a.adapter]));
   const rows = new Map<string, SnapRow>();
   // markupBps 0: the offer lines carry the courier's own cost (costPreTax); the margin is put on later
-  const ask = (dest: string, g: number, cod?: number) => getQuotes({ mode, originPincode: origin, destinationPincode: dest, paymentType: cod ? "cod" : "prepaid", ...(cod ? { codAmount: cod } : {}), declaredValue: cod ?? 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, markupBps: 0 });
+  const ask = (dest: string, g: number, cod?: number) => getQuotes({ mode, originPincode: origin, destinationPincode: dest, paymentType: cod ? "cod" : "prepaid", ...(cod ? { codAmount: cod } : {}), declaredValue: cod ?? 100_000, direction: "forward", packages: pkg(g) }, orgId, { persist: false, flat: false, markupBps: 0, partnerPick: false });
   const put = (zone: string, results: Array<{ offers: Awaited<ReturnType<typeof ask>>["offers"] }>, need?: Set<string>) => results.forEach(({ offers }, i) => {
     for (const o of offers) {
       if (need && !need.has(`${carrierKey(o.carrierCode)}|${slabs[i]}`)) continue; // a backup PIN fills only a courier's gaps
@@ -153,7 +155,7 @@ export interface StudioRow {
   codFee: number | null; codPct: number | null;
 }
 export interface StudioCheck { cells: number; minFwdProfit: number; minRtoProfit: number; minFlatProfit: number; belowCost: number }
-export interface StudioChart { snap: StudioSnapshot; table: MarginTable; cover: RtoCoverConfig; rows: StudioRow[]; check: StudioCheck }
+export interface StudioChart { snap: StudioSnapshot; table: MarginTable; cover: RtoCoverConfig; rows: StudioRow[]; check: StudioCheck; /** Admin → Pricing → Most profitable partner (false = off). */ partnerPick?: boolean }
 
 /** Price the whole snapshot at a margin table — the booking engine, cell by cell. */
 /** Which price a client chart shows: forward, Forward + RTO net, RTO, or the all-India flat rate. */
@@ -173,19 +175,44 @@ export interface CourierRow {
  * own figure (forward, net or RTO; flat per weight). Every figure is a real, bookable service's price, so it is never
  * below cost; the client books that service at that price.
  */
-export function cheapestByCourier(rows: StudioRow[], metric: CheapMetric): CourierRow[] {
+export function cheapestByCourier(rows: StudioRow[], metric: CheapMetric, partnerPick: boolean | undefined = true): CourierRow[] {
   const groups = new Map<string, StudioRow[]>();
   for (const r of rows) { const k = carrierKey(r.carrierCode); groups.set(k, [...(groups.get(k) ?? []), r]); }
   const pick = (c: StudioCell) => (metric === "rto" ? c.rto : metric === "net" ? c.net : metric === "fwdCost" ? c.fwdCost : metric === "rtoCost" ? c.rtoCost : c.fwd);
+  // Owner 2026-12-11 (src/lib/partner-pick.ts): the same service from two partners → only the more profitable one may
+  // set a client price, exactly as booking and the calculators show it. The admin cost sheets keep every partner.
+  const profitPick = partnerPick && metric !== "fwdCost" && metric !== "rtoCost";
+  const winners = (cands: Array<{ r: StudioRow; g: number; profit: number; price: number }>) => {
+    if (!profitPick) return cands;
+    const byClass = new Map<string, typeof cands>();
+    for (const x of cands) {
+      const k = serviceClass({ carrierCode: x.r.carrierCode, carrierName: x.r.carrierName, serviceName: x.r.serviceName, mode: "chart", chargeableWeightGrams: x.g, sellingSubtotal: 0, costPreTax: 0, total: 0 });
+      byClass.set(k, [...(byClass.get(k) ?? []), x]);
+    }
+    return [...byClass.values()].flatMap((cl) => {
+      if (new Set(cl.map((x) => x.r.adapter)).size < 2) return cl;
+      const best = [...cl].sort((a, b) => b.profit - a.profit || Number(!isFeaturedProvider(a.r.adapter)) - Number(!isFeaturedProvider(b.r.adapter)) || a.price - b.price)[0];
+      return cl.filter((x) => x.r.adapter === best.r.adapter);
+    });
+  };
   return [...groups.values()].map((rs) => {
     const cells: CourierRow["cells"] = {};
     const flat: CourierRow["flat"] = {};
-    for (const r of rs) {
-      for (const [zone, bySlab] of Object.entries(r.cells)) for (const [g, c] of Object.entries(bySlab)) {
-        const cur = cells[zone]?.[Number(g)];
-        if (!cur || pick(c) < pick(cur)) (cells[zone] ??= {})[Number(g)] = { ...c, service: r.serviceName, adapter: r.adapter };
+    const zones = new Set(rs.flatMap((r) => Object.keys(r.cells)));
+    for (const zone of zones) {
+      const slabs = new Set(rs.flatMap((r) => Object.keys(r.cells[zone] ?? {}).map(Number)));
+      for (const g of slabs) {
+        const cands = rs.flatMap((r) => { const c = r.cells[zone]?.[g]; return c ? [{ r, g, c, profit: c.fwd - c.fwdCost, price: c.fwd }] : []; });
+        for (const x of winners(cands) as typeof cands) {
+          const cur = cells[zone]?.[g];
+          if (!cur || pick(x.c) < pick(cur)) (cells[zone] ??= {})[g] = { ...x.c, service: x.r.serviceName, adapter: x.r.adapter };
+        }
       }
-      for (const [g, f] of Object.entries(r.flat)) { const cur = flat[Number(g)]; if (!cur || f.flat < cur.flat) flat[Number(g)] = { ...f, service: r.serviceName }; }
+    }
+    const flatSlabs = new Set(rs.flatMap((r) => Object.keys(r.flat).map(Number)));
+    for (const g of flatSlabs) {
+      const cands = rs.flatMap((r) => { const f = r.flat[g]; return f ? [{ r, g, f, profit: f.flat - f.floor, price: f.flat }] : []; });
+      for (const x of winners(cands) as typeof cands) { const cur = flat[g]; if (!cur || x.f.flat < cur.flat) flat[g] = { ...x.f, service: x.r.serviceName }; }
     }
     const cod = rs.filter((r) => r.codFee != null).sort((a, b) => a.codFee! - b.codFee!)[0];
     const m = rs.map((r) => r.marginPct);
@@ -232,7 +259,7 @@ export function priceSnapshot(snap: StudioSnapshot, table: MarginTable, cover: R
 export async function studioChart(mode: ChartMode, origin: string, orgId: string | null, adjBps: number, cover: RtoCoverConfig) {
   const snap = await readSnapshot(mode, origin, orgId);
   if (!snap) return null;
-  return priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), adjBps), cover);
+  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), adjBps), cover), partnerPick: await partnerPickOn() };
 }
 
 /** The client's RTO rate (returns ÷ delivered + returned) over the last 90 days, or null below 20 finished shipments. */

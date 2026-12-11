@@ -66,7 +66,7 @@ function Preview({ chart, kind }: { chart: StudioChart; kind: StudioPdfKind }) {
   const { snap } = chart;
   const flat = kind === "flat";
   // same rows as the PDF: one per courier, its lowest price per zone and weight
-  const rows = cheapestByCourier(chart.rows, kind === "rates" || kind === "cost" ? "fwd" : kind);
+  const rows = cheapestByCourier(chart.rows, kind === "rates" || kind === "cost" ? "fwd" : kind, chart.partnerPick);
   return (
     <div className="tbl-wrap"><table className="tbl">
       <thead><tr><th>Courier</th><th>Margin</th><th>Weight</th>{flat ? <th>All India</th> : snap.zones.map((z) => <th key={z.zone} title={`${z.label} · PIN ${z.pin}`}>Zone {z.zone}<div className="tiny" style={{ fontWeight: 400 }}>{z.label}</div></th>)}{kind !== "rto" && <th>COD</th>}</tr></thead>

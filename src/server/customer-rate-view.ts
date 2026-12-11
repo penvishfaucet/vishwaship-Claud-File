@@ -2,7 +2,7 @@ import "server-only";
 import { type RtoCoverConfig, DEFAULT_RTO_COVER, adjustedMargins, netRate, validCover } from "@/lib/rate-studio";
 import { type ChartMode, type PriceList, cachedPriceList, priceList } from "@/server/price-list";
 import { type StudioChart, cheapestByCourier, clientRateState, defaultMarginTable, loadSnapshot, priceSnapshot, readSnapshot } from "@/server/rate-studio";
-import { type LinkPricing, rtoCoverFor } from "@/server/quotes/service";
+import { type LinkPricing, partnerPickOn, rtoCoverFor } from "@/server/quotes/service";
 import type { CustomerRateLink } from "@/server/customer-rate-links";
 
 export type RatePlan = "zone" | "flat" | "net";
@@ -92,12 +92,12 @@ export async function linkChart(l: CustomerRateLink, mode: ChartMode): Promise<S
   if (!l.origin) return null;
   const snap = await readSnapshot(mode, l.origin, null);
   if (!snap) { warmSnapshot(mode, l.origin); return null; }
-  return priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER);
+  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER), partnerPick: await partnerPickOn() };
 }
 
 /** Lowest price per courier, as on the Rate Studio PDFs (cheapestByCourier). */
 function chartRates(c: StudioChart, withNet: boolean): ModeRates {
-  const fwd = cheapestByCourier(c.rows, "fwd"), rto = cheapestByCourier(c.rows, "rto"), net = withNet ? cheapestByCourier(c.rows, "net") : [];
+  const fwd = cheapestByCourier(c.rows, "fwd", c.partnerPick), rto = cheapestByCourier(c.rows, "rto", c.partnerPick), net = withNet ? cheapestByCourier(c.rows, "net", c.partnerPick) : [];
   const grid = (row: (typeof fwd)[number] | undefined, k: "fwd" | "rto" | "net") => {
     const out: Record<string, Record<number, number>> = {};
     for (const [z, bySlab] of Object.entries(row?.cells ?? {})) for (const [g, cell] of Object.entries(bySlab)) (out[z] ??= {})[Number(g)] = cell[k];

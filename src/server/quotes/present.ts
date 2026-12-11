@@ -14,7 +14,8 @@ const presentOne = (o: QuoteOffer) => ({
   plan: o.plan ?? null,
   quoteId: o.quoteId, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode,
   etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, isPilot: !!o.isPilot, partnerCode: o.partnerCode ?? null,
-  featured: isFeaturedProvider(o.provider), // listed first / recommended (owner 2026-12-11); never names the partner
+  featured: isFeaturedProvider(o.provider), // listed first (owner 2026-12-11); never names the partner
+  recommended: !!o.recommended, // booking's "Recommended" pick: the most profitable offer (no cost or margin shown)
   lines: o.lines.map((l) => ({ code: l.code, label: l.label, sellPreTax: l.sellPreTax })),
   sellingSubtotal: o.sellingSubtotal, gst: o.gst, total: o.total, expiresAt: o.expiresAt, isDemo: o.isDemo,
   pending: o.pending ?? null, scores: o.scores ?? null, paymentMode: o.paymentMode, payer: { sender: o.payer.sender, receiver: o.payer.receiver },

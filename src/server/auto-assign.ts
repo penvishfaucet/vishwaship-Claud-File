@@ -60,8 +60,8 @@ export function choose(offers: QuoteOffer[], rules: Rule[], prefs: string[], f: 
     if (o) return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}used your courier preference order → ${o.carrierName}` };
   }
   // no rule / preference: the best Velocity service when one serves the order (owner 2026-12-11), else the cheapest
-  const o = [...offers].sort(byFeaturedThenTotal)[0];
-  return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}${isFeatured(o) ? "recommended" : "cheapest"} serviceable courier → ${o.carrierName}` };
+  const o = offers.find((x) => x.recommended && !x.pending) ?? [...offers].sort(byFeaturedThenTotal)[0];
+  return { offer: o, ruleId: null, reason: `${skipped.length ? `No rule courier serviceable (${skipped.join(", ")}); ` : "No rule matched; "}${o.recommended || isFeatured(o) ? "recommended" : "cheapest"} serviceable courier → ${o.carrierName}` };
 }
 
 /** Live courier offers for one shipping order (each carries a quoteId that can be booked). */

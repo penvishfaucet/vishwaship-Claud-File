@@ -8,7 +8,7 @@ import { getDb, schema } from "@/server/db/client";
 import { BUILT_IN_PROVIDER_BPS, GLOBAL_MARKUP_KEY, pickMarkup, serviceMarkupKey } from "@/server/pricing/engine";
 import { clearProviderDefault, setMarkup } from "@/server/pricing/rules";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
-import { NON_KYC_DEFAULT, type NonKycMarkup, getSetting, loadMarkupRows } from "@/server/quotes/service";
+import { NON_KYC_DEFAULT, type NonKycMarkup, PARTNER_PICK_KEY, type PartnerPickSetting, getSetting, loadMarkupRows, partnerPickOn } from "@/server/quotes/service";
 import { audit } from "@/server/audit";
 import { and, count, eq, ne } from "drizzle-orm";
 import { CLIENT_MARGIN_PROVIDERS, PROVIDER_BASE_UPLIFT_BPS } from "@/server/pricing/engine";
@@ -130,6 +130,21 @@ async function saveNonKyc(fd: FormData) {
   redirect("/admin/pricing/?saved=nonkyc");
 }
 
+/** Owner 2026-12-11: the same courier service from several partners → customers see only the most profitable one. */
+async function savePartnerPick(fd: FormData) {
+  "use server";
+  const s = await requireStaff("pricing.write");
+  const value: PartnerPickSetting = { enabled: fd.get("enabled") === "on" };
+  const db = await getDb();
+  const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
+  const before = row ? (row.value as PartnerPickSetting) : { enabled: true };
+  if (row) await db.update(schema.pricingSettings).set({ value, version: row.version + 1, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
+  else await db.insert(schema.pricingSettings).values({ key: PARTNER_PICK_KEY, value });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "pricing.partner_pick", targetType: "setting", targetId: PARTNER_PICK_KEY, details: { before, after: value } });
+  revalidatePath("/admin/pricing/");
+  redirect("/admin/pricing/?saved=partnerpick");
+}
+
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string; pl?: string; plerr?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("pricing.read");
@@ -148,6 +163,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const onStandard = planSettings.filter((r) => isStd(r.value)).length;
   const onPlans = orgs.length - onStandard;
   const pm = Object.fromEntries(PLAN_KEYS.map((k) => [k, planMargins(plans, k)]));
+  const pickOn = await partnerPickOn();
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
   const list = orgs.filter((o) => !sp.q || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
@@ -230,6 +246,14 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           {canWrite && <button className="btn btn-orange" style={{ alignSelf: "start" }}>Save plans</button>}
         </form>
       </section>}
+      <section className="card mb16" style={{ padding: 18 }} id="partner-pick">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Most profitable partner</h2>
+        <p className="small muted">When the same courier service (same courier, surface / air / express, and weight plan) comes from more than one courier partner, customers see only the partner that earns Vishwaship the most (price before GST minus the partner&apos;s cost). Ties go to Velocity, then the cheaper price. Prices and margins are not changed; booking goes through the partner of the rate the customer chose. Rate Charts and the rate PDFs pick the same way. Off = every partner&apos;s rate is listed (only exact duplicates hidden, cheaper kept), as before 11 Dec 2026.</p>
+        <form action={savePartnerPick} className="row wrap" style={{ gap: 12, alignItems: "end" }}>
+          <label className="check small" style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" name="enabled" defaultChecked={pickOn} disabled={!canWrite} /> Show only the most profitable partner for each courier service</label>
+          {canWrite && <button className="btn btn-orange">Save</button>}
+        </form>
+      </section>
       <section className="card mb16" style={{ padding: 18 }} id="non-kyc">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>0 · Accounts without approved KYC</h2>
         <p className="small muted">Customers can book only after their KYC is approved, but they can see rates before that. While KYC is not approved, the rates they see use this margin — unless you have activated a customer rate for them (Customers → Pricing), which applies right away. As soon as KYC is approved, their usual margin applies. {Number(nonKycAccounts)} account(s) are without approved KYC now.</p>

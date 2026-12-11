@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     plans: (await import("@/lib/plans")).PLANS_ON ? await planInfo(null) : null,
     defaultPlan: "bronze",
-    offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort(byFeaturedThenTotal), // Velocity first, then cheapest (owner 2026-12-11)
+    offers: offers.map((o) => presentOffer(o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans, recommended: o.recommended } : o)).sort(byFeaturedThenTotal), // Velocity first, then cheapest (owner 2026-12-11)
     notices: presentNotices(errors),
   });
 }

@@ -30,6 +30,8 @@ export interface OfferView {
   partnerCode?: string | null;
   /** Velocity service: listed first and marked Recommended (owner 2026-12-11). */
   featured?: boolean;
+  /** The most profitable offer (owner 2026-12-11): marked Recommended. */
+  recommended?: boolean;
   /** The plan this price is on (Bronze / Silver / Gold / Platinum). */
   plan?: PlanKey | null;
   /** The same service on each plan, each with its own quote to book. */

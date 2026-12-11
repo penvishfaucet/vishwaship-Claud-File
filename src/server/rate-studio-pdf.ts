@@ -35,7 +35,7 @@ function zoneSection(c: StudioChart, title: string, note: string, accent: ChartS
   return {
     title, note, accent, exact: true, firstLabel: "Weight up to", grouped: true, tailLabel: withCod ? "COD charges / COD%" : undefined,
     columns: c.snap.zones.map((z) => ({ head: `Zone ${z.zone}`, sub: z.label })),
-    rows: cheapestByCourier(c.rows, metric).flatMap((r) => c.snap.slabs.map((g, i) => ({
+    rows: cheapestByCourier(c.rows, metric, c.partnerPick).flatMap((r) => c.snap.slabs.map((g, i) => ({
       ...(i === 0 ? { group: group(r) } : {}),
       label: kg(g),
       cells: c.snap.zones.map((z) => { const x = r.cells[z.zone]?.[g]; return { v: x ? value(x) : null, ...(x && internal ? { sub: source(x.adapter) } : {}) }; }),
@@ -76,7 +76,7 @@ export async function studioPdf(c: StudioChart, kind: StudioPdfKind, preparedFor
     sections = [{
       title: `${mode} · Flat rate (All India)`, note: "One price for every zone in India", accent: "teal",
       columns: [{ head: "All India", sub: "every zone" }], firstLabel: "Weight up to", grouped: true, tailLabel: "COD charges / COD%",
-      rows: cheapestByCourier(c.rows, "flat").flatMap((r) => snap.slabs.map((g, i) => ({ ...(i === 0 ? { group: group(r), tail: cod(r) } : {}), label: kg(g), cells: [{ v: r.flat[g]?.flat ?? null }] }))),
+      rows: cheapestByCourier(c.rows, "flat", c.partnerPick).flatMap((r) => snap.slabs.map((g, i) => ({ ...(i === 0 ? { group: group(r), tail: cod(r) } : {}), label: kg(g), cells: [{ v: r.flat[g]?.flat ?? null }] }))),
     }];
     notes = [weightNote, `Flat rate: one price for all of India, worked out from where the orders go (${mix}${snap.mixFromOrders ? ", from the last 90 days of orders" : ", typical mix"}).`,
       "Within city, within state, metro, rest of India and North-East / J&K all pay the same price for the same courier and weight.",

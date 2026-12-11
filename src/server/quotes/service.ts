@@ -9,8 +9,9 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import {
   type ComponentCode, type ComponentRule, type MarkupRow, type MarkupRule, type MarkupSettings, type PricedQuote,
-  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote, withBaseUplift,
+  ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote, sellsBelowCost, withBaseUplift,
 } from "@/server/pricing/engine";
+import { mostProfitableOffer, pickMostProfitable } from "@/lib/partner-pick";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { canTakeBookings } from "@/server/carriers/verification";
 import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
@@ -122,6 +123,15 @@ export interface QuoteOffer extends PricedQuote {
   plan?: import("@/lib/plans").PlanKey;
   /** The same service at every plan's price (calculator / booking screen), each with its own quote to book. */
   plans?: Partial<Record<import("@/lib/plans").PlanKey, QuoteOffer>>;
+  /** Booking's "Recommended" pick: the most profitable offer in the list (src/lib/partner-pick.ts). */
+  recommended?: boolean;
+}
+
+/** Admin → Pricing → "Most profitable partner" (owner 2026-12-11, ON by default). */
+export const PARTNER_PICK_KEY = "partner_pick";
+export type PartnerPickSetting = { enabled: boolean };
+export async function partnerPickOn(): Promise<boolean> {
+  return (await getSetting<PartnerPickSetting>(PARTNER_PICK_KEY, { enabled: true })).value?.enabled !== false;
 }
 
 /** Which component rules a provider uses (Admin can override per provider via pricing_settings). */
@@ -192,7 +202,7 @@ export function tableMarkup(table: Record<string, number>, adapter: string, mode
 }
 const TABLE_ORG = "__margin_table__";
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing; /** false = cost lookups (Rate Studio, zone check): every partner's service, not only the most profitable one. */ partnerPick?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
@@ -310,14 +320,26 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     return { offers, error: null as string | null, status: st(offers.length ? "ok" : "no_service", offers.length ? undefined : "no courier for this shipment", offers.length ? undefined : "not_serviceable") };
   }));
 
-  // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one
-  const best = new Map<string, QuoteOffer>();
-  for (const o of results.flatMap((r) => r.offers).sort((a, b) => a.total - b.total)) {
-    const k = `${o.carrierCode}|${o.serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${o.paymentMode}`;
-    if (!best.has(k)) best.set(k, o);
+  // never offer a price below Vishwaship's cost (booking refuses it anyway)
+  const all = results.flatMap((r) => r.offers).filter((o) => !sellsBelowCost(o));
+  let picked: QuoteOffer[];
+  if (opts.partnerPick !== false && (await partnerPickOn())) {
+    // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
+    picked = pickMostProfitable(all);
+  } else {
+    // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one
+    const best = new Map<string, QuoteOffer>();
+    for (const o of [...all].sort((a, b) => a.total - b.total)) {
+      const k = `${o.carrierCode}|${o.serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${o.paymentMode}`;
+      if (!best.has(k)) best.set(k, o);
+    }
+    picked = [...best.values()];
   }
   // Velocity's services first (owner 2026-12-11, src/lib/featured.ts), cheapest first inside each group
-  const offers = [...best.values()].sort((await import("@/lib/featured")).byFeaturedThenTotal);
+  const offers = picked.sort((await import("@/lib/featured")).byFeaturedThenTotal);
+  // "Recommended" (booking): the most profitable offer per rupee — on the default margins the cheapest Velocity service
+  const top = mostProfitableOffer(offers);
+  if (top) top.recommended = true;
   // a courier's scores for this PIN hold whichever partner's rate won: copy them to the same courier's other offers
   const scoreOf = new Map<string, NonNullable<QuoteOffer["scores"]>>();
   for (const o of results.flatMap((r) => r.offers)) if (o.scores && !scoreOf.has(carrierKey(o.carrierCode))) scoreOf.set(carrierKey(o.carrierCode), o.scores);

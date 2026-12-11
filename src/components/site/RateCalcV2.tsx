@@ -266,7 +266,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
                 <div className="price"><b>{formatINR(o.total)}</b><span>{fod ? "total freight" : "incl. GST"}</span></div>
               </div>
               <div className="w-chips">
-                {o.featured && i === 0 && <span className="w-chip o">Recommended</span>}
+                {(results.some((x) => x.recommended) ? o.recommended : o.featured && i === 0) && <span className="w-chip o">Recommended</span>}
                 {o.total === Math.min(...results.map((x) => x.total)) && <span className="w-chip o">Lowest price</span>}
                 <span className="w-chip n">{o.mode}</span>
                 <span className="w-chip">Chargeable {(o.chargeableWeightGrams / 1000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} kg</span>
