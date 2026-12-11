@@ -48,7 +48,7 @@ export default async function ShipmentGstInvoice({ params, searchParams }: { par
         <header className="row between" style={{ alignItems: "flex-start", gap: 16 }}>
           <div>
             <BrandLogo height={72} />
-            <p className="small" style={{ margin: "8px 0 0", whiteSpace: "pre-line" }}><b>{co.legalName}</b>{co.address ? `\n${co.address}` : ""}{co.gstin ? `\nGSTIN: ${co.gstin}` : ""}{`\n${co.email}`}</p>
+            <p className="small" style={{ margin: "8px 0 0", whiteSpace: "pre-line" }}><b>{co.tradeName || co.legalName}</b>{co.address ? `\n${co.address}` : ""}{co.gstin ? `\nGSTIN: ${co.gstin}` : ""}{`\n${co.email}`}</p>
           </div>
           <div style={{ textAlign: "right" }}>
             <h1 style={{ margin: 0, fontSize: 22 }}>Shipping charge statement</h1>

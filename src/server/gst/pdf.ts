@@ -1,7 +1,7 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { stateName } from "@/lib/gst";
-import { rupeesInWords, termsList, type Company } from "@/lib/company";
+import { rupeesInWords, termsList, type Company, businessName, legalNameLine } from "@/lib/company";
 import type { DocRow } from "./reports";
 import type { DocLine } from "./posting";
 import { sections, splitLines } from "./sections";
@@ -40,7 +40,8 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   const half = t.utgstPaise > 0 ? "UTGST" : "SGST";
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${TITLE[doc.kind] ?? "Document"} ${doc.number}`); pdf.setAuthor(co.legalName || "Vishwaship"); pdf.setCreationDate(doc.docDate);
+  const name = (franchise ? co.legalName : businessName(co as Company)) || "Vishwaship";
+  pdf.setTitle(`${TITLE[doc.kind] ?? "Document"} ${doc.number}`); pdf.setAuthor(name); pdf.setCreationDate(doc.docDate);
   const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const img = franchise ? null : await logo(pdf);
   const W = 595.28, H = 841.89, M = 36;
@@ -74,8 +75,8 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   // ---- supplier (left) and its GST ids (right) ----
   y = H - bandH - 24;
   const top = y;
-  text(co.legalName || "Vishwaship", M, 14, bold, navy);
-  if (co.tradeName && co.tradeName !== co.legalName) { const x = M + bold.widthOfTextAtSize(latin(co.legalName), 14) + 5; text(`(${co.tradeName})`, x, 8, font, mut); }
+  text(name, M, 14, bold, navy);
+  if (!franchise && legalNameLine(co as Company)) { y -= 11; text(legalNameLine(co as Company), M, 8, font, mut); }
   y -= 13;
   for (const l of wrap(co.address, 300, 8.5).slice(0, 5)) { text(l, M, 8.5); y -= 11; }
   const contact = [co.phone, co.email, co.website].filter(Boolean).join("  |  ");
@@ -177,7 +178,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   else tots.push([`IGST${one != null ? ` @ ${pct(one)}` : ""}`, t.igstPaise]);
   const words = wrap(rupeesInWords(doc.totalPaise), 290, 8.5, bold);
   const bank = !franchise && co.bankAccountNo ? co : null;
-  const bankLines = bank ? [bank.bankAccountName || co.legalName, [bank.bankName, bank.bankBranch].filter(Boolean).join(", "), `A/c no. ${bank.bankAccountNo}${bank.bankIfsc ? `   IFSC ${bank.bankIfsc}` : ""}`, bank.upiId ? `UPI ${bank.upiId}` : ""].filter(Boolean) as string[] : [];
+  const bankLines = bank ? [bank.bankAccountName || name, [bank.bankName, bank.bankBranch].filter(Boolean).join(", "), `A/c no. ${bank.bankAccountNo}${bank.bankIfsc ? `   IFSC ${bank.bankIfsc}` : ""}`, bank.upiId ? `UPI ${bank.upiId}` : ""].filter(Boolean) as string[] : [];
   need(Math.max(tots.length * 14 + 22, 22 + words.length * 11 + (bankLines.length ? 18 + bankLines.length * 10 : 0)));
   const yS = y, tx0 = 360;
   tots.forEach(([k, v]) => { text(k, tx0, 9); right(`Rs. ${money(v)}`, W - M, 9); y -= 14; });
@@ -198,7 +199,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   const yF = y;
   if (tl.length) { text("TERMS & CONDITIONS", M, 6.5, bold, orange); y -= 11; for (const l of tl) { text(l, M, 7.5, font, rgb(0.2, 0.25, 0.35)); y -= 9.5; } }
   const yE = y;
-  y = yF; right(`For ${co.legalName || "Vishwaship"}`, W - M, 9, bold); y -= 46;
+  y = yF; right(`For ${name}`, W - M, 9, bold); y -= 46;
   page.drawLine({ start: { x: W - M - 150, y: y + 10 }, end: { x: W - M, y: y + 10 }, thickness: 0.6, color: mut });
   right(franchise ? "Authorised Signatory" : co.signatory || "Authorised Signatory", W - M, 8.5);
   y = Math.min(yE, y) - 16;

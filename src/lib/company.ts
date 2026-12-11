@@ -26,12 +26,18 @@ export const DEFAULT_TERMS = [
 ].join("\n");
 
 export const COMPANY_DEFAULT: Company = {
-  // owner 2026-12-12: Vishwaship's GST registration
-  legalName: "Vishwaship Technology Solutions", tradeName: "Vishwaship", gstin: "05CZSPP7978K3Z3", pan: "CZSPP7978K", stateCode: "05", address: "Haridwar, Uttarakhand - 249402",
+  // owner 2026-12-12: Vishwaship's GST registration (REG-06): proprietorship, legal name = the proprietor, trade name = the business
+  legalName: "Monty Panchal", tradeName: "Vishwaship Technology Solutions", gstin: "05CZSPP7978K3Z3", pan: "CZSPP7978K", stateCode: "05",
+  address: "Ground Floor, House No. 15, Panchal Villa, Pink City, Near DPM Hyundai, Bahadarabad, Haridwar, Uttarakhand - 249402",
   phone: "", email: "support@vishwaship.com", website: "www.vishwaship.com", sac: "996812",
-  bankName: "", bankAccountName: "", bankAccountNo: "", bankIfsc: "", bankBranch: "", upiId: "",
+  bankName: "", bankAccountName: "", bankAccountNo: "", bankIfsc: "", bankBranch: "", upiId: "", // entered in Admin → Invoices & Notes
   terms: DEFAULT_TERMS, signatory: "Authorised Signatory", perShipmentInvoice: false, autoMonthlyInvoice: true,
 };
+
+/** The name the business trades under (printed big); the legal name goes under it when it differs (proprietor). */
+export const businessName = (c: Pick<Company, "legalName" | "tradeName">) => c.tradeName?.trim() || c.legalName;
+export const legalNameLine = (c: Pick<Company, "legalName" | "tradeName">) =>
+  c.tradeName?.trim() && c.tradeName.trim() !== c.legalName ? `Legal name: ${c.legalName} (Proprietor)` : "";
 
 /** Saved settings over the defaults; blank legal name / SAC / terms fall back to the defaults. */
 export function companyFrom(saved: Partial<Company> | null | undefined): Company {

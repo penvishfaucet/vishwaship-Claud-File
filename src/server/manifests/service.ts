@@ -187,7 +187,7 @@ async function companyDetails() {
   const { getSetting } = await import("@/server/quotes/service");
   const { t } = await import("@/server/content");
   const co = (await getSetting("company_billing", COMPANY_DEFAULT)).value as typeof COMPANY_DEFAULT;
-  return { legalName: co.legalName || "Vishwaship", address: co.address || "", gstin: co.gstin || "", email: co.email || "", phone: await t("portal.support.phone").catch(() => "") };
+  return { legalName: (co.tradeName?.trim() || co.legalName) || "Vishwaship", address: co.address || "", gstin: co.gstin || "", email: co.email || "", phone: await t("portal.support.phone").catch(() => "") };
 }
 
 async function nextManifestNo(date: string) {

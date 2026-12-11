@@ -67,7 +67,7 @@ describe("GST helpers", () => {
     expect(formatAddress({ line1: "12 Main Road", line2: "", city: "New Delhi", state: "Delhi", pincode: "110001" })).toBe("12 Main Road, New Delhi, Delhi - 110001");
     expect(termsList("1. Pay now\n\n2) Keep it")).toEqual(["Pay now", "Keep it"]);
     expect(termsList(DEFAULT_TERMS).length).toBeGreaterThan(4);
-    expect(companyFrom({ legalName: "", sac: "x" })).toMatchObject({ legalName: "Vishwaship Technology Solutions", sac: "996812", perShipmentInvoice: false, autoMonthlyInvoice: true, gstin: "05CZSPP7978K3Z3", stateCode: "05" });
+    expect(companyFrom({ legalName: "", sac: "x" })).toMatchObject({ legalName: "Monty Panchal", tradeName: "Vishwaship Technology Solutions", sac: "996812", perShipmentInvoice: false, autoMonthlyInvoice: true, gstin: "05CZSPP7978K3Z3", stateCode: "05" });
     expect(gstinChecksumOk("05CZSPP7978K3Z3")).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { LOGO_ON_DARK_SRC } from "@/components/BrandLogo";
-import { rupeesInWords, termsList, type Company } from "@/lib/company";
+import { rupeesInWords, termsList, type Company, businessName, legalNameLine } from "@/lib/company";
 import { stateName } from "@/lib/gst";
 import { sections, splitLines } from "@/server/gst/sections";
 import { formatINR } from "@/lib/money";
@@ -55,7 +55,8 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
       <div className="ti-body">
       <section className="ti-sup">
         <div>
-          <div className="ti-name">{sup.legalName}{sup.tradeName && sup.tradeName !== sup.legalName ? <span className="ti-muted"> ({sup.tradeName})</span> : null}</div>
+          <div className="ti-name">{franchise ? sup.legalName : businessName(sup)}</div>
+          {!franchise && legalNameLine(sup) ? <div className="ti-muted">{legalNameLine(sup)}</div> : null}
           {sup.address && <div className="ti-pre">{sup.address}</div>}
           {(sup.phone || sup.email || sup.website) && <div className="ti-muted">{[sup.phone, sup.email, sup.website].filter(Boolean).join(" · ")}</div>}
         </div>
@@ -133,7 +134,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
           {bank && (
             <div className="mt12">
               <div className="ti-lbl">Bank details</div>
-              <div>{bank.bankAccountName || sup.legalName}</div>
+              <div>{bank.bankAccountName || businessName(sup)}</div>
               <div>{bank.bankName}{bank.bankBranch ? `, ${bank.bankBranch}` : ""}</div>
               <div>A/c no. <span className="mono">{bank.bankAccountNo}</span>{bank.bankIfsc ? <> · IFSC <span className="mono">{bank.bankIfsc}</span></> : null}</div>
               {bank.upiId && <div>UPI <span className="mono">{bank.upiId}</span></div>}
@@ -155,7 +156,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
           {terms.length > 0 && <><div className="ti-lbl">Terms &amp; conditions</div><ol className="ti-terms">{terms.map((x, i) => <li key={i}>{x}</li>)}</ol></>}
         </div>
         <div className="ti-sign">
-          <div>For <b>{sup.legalName}</b></div>
+          <div>For <b>{franchise ? sup.legalName : businessName(sup)}</b></div>
           <div className="ti-sp" />
           <div>{franchise ? "Authorised Signatory" : company.signatory || "Authorised Signatory"}</div>
         </div>

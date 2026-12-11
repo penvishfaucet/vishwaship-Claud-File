@@ -42,7 +42,7 @@ export default async function AdminBillingDocuments() {
         <section className="card" style={{ padding: 16 }} id="company">
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Our company — GST details printed on every invoice</h2>
           <p className="small" style={{ margin: "0 0 10px" }}>{co.gstin
-            ? <>Invoices are issued as <b>{co.legalName}</b>, GSTIN <b className="mono">{co.gstin}</b> ({stateName(co.stateCode)}).</>
+            ? <>Invoices are issued as <b>{co.tradeName || co.legalName}</b> (legal name {co.legalName}), GSTIN <b className="mono">{co.gstin}</b> ({stateName(co.stateCode)}).</>
             : <span className="err">No GSTIN saved yet — enter Vishwaship&apos;s GSTIN so every invoice is a valid GST tax invoice.</span>}</p>
           <AdminOpForm op="company_billing" submit="Save company details" disabled={!write} fields={[
             { name: "legalName", label: "Legal name (as on GST certificate)", value: co.legalName, wide: true }, { name: "tradeName", label: "Trade / brand name", value: co.tradeName },
