@@ -45,6 +45,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/finance-gst/", label: "Finance & GST", icon: Landmark, perm: "finance.read" },
     { href: "/admin/couriers/", label: "Couriers & Rate Cards", icon: TruckIcon, perm: "pricing.read" },
     { href: "/admin/rate-charts/", label: "Rate Charts (PDF)", icon: FileDown, perm: "pricing.read" },
+    { href: "/admin/rate-calculator/", label: "Rate Calculator", icon: Scale, perm: "pricing.read" },
     { href: "/admin/zone-search/", label: "Zone Search", icon: MapPin, perm: "pricing.read" },
     { href: "/admin/franchise-rate-list/", label: "Franchise Rate List", icon: Tags, perm: "pricing.read" },
     { href: "/admin/reports/", label: "Reports", icon: FileDown, perm: "reports.export" },
