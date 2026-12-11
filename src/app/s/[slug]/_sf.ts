@@ -38,7 +38,8 @@ async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<St
   const { slug } = await params;
   const sp = searchParams ? await searchParams : {};
   const internal = (() => { try { return decodeURIComponent(slug); } catch { return slug; } })();
-  if (internal === "~d") {
+  // "_domain" (cannot be a store slug: slugs start with a letter or digit); "~d" kept for older builds
+  if (internal === "_domain" || internal === "~d") {
     const h = await headers();
     const host = merchantHost(h);
     const id = host ? await storeByHost(host) : null;
