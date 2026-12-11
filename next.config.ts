@@ -16,7 +16,13 @@ const sameOriginFrame = securityHeaders.map((h) => (h.key === "X-Frame-Options" 
 
 const config: NextConfig = {
   // the edge key the rewrites below were built with, for server code (never shipped to the browser: only server files read it)
-  env: { VS_EDGE_KEY_BUILD: (process.env.STORE_EDGE_KEY ?? "").trim() },
+  // build-time copies for server code: this host has given the running app different env values than the build
+  env: {
+    VS_EDGE_KEY_BUILD: (process.env.STORE_EDGE_KEY ?? "").trim(),
+    VS_CF_ZONE_BUILD: (process.env.CLOUDFLARE_SAAS_ZONE_ID ?? "").trim(),
+    VS_CF_TOKEN_BUILD: (process.env.CLOUDFLARE_SAAS_TOKEN ?? "").trim(),
+    VS_APEX_IPS_BUILD: (process.env.STORE_APEX_IPS ?? "").trim(),
+  },
   // Production build type-checks only app code; tests/tool configs need devDependencies, which hosts skip.
   typescript: { tsconfigPath: "tsconfig.build.json" },
   // local only: lets a second dev server run side by side (e.g. NEXT_DIST_DIR=.data/next-alt)

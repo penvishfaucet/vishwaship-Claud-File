@@ -22,6 +22,7 @@ export default async function RatesPage() {
         <div>
           <h1>Rate Calculator</h1>
           <p className="small muted" style={{ margin: "4px 0 0" }}>Your account’s rates for B2C and B2B, including GST. Which zone is a PIN in? <Link className="link-navy" href="/portal/tools/zones/">Zone Search</Link></p>
+          {ctx.session.impersonatorId && ctx.session.impersonatorKind === "staff" && <p className="small" style={{ margin: "6px 0 0", color: "#9a3412" }}><b>Admin view:</b> each courier also shows its courier cost and margin. The customer never sees these.</p>}
         </div>
       </div>
       <div className="wv portal-rc">

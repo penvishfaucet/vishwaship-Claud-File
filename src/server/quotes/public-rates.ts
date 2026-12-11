@@ -112,7 +112,14 @@ export function emptyRouteMessage(statuses: Array<Pick<ServiceStatus, "status" |
 export interface RatesOptions { orgId?: string | null; franchise?: boolean; markupBps?: number | null; includeRestricted?: boolean;
   /** Only these shipment types (ads landing page: one, by weight). */ modes?: Array<"B2C" | "B2B">;
   /** Exact margin per adapter on the courier rate (ads landing page). */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> };
-  /** Customised rate link for a prospect: its margin table and plan (getQuotes linkPricing). */ linkPricing?: import("@/server/quotes/service").LinkPricing }
+  /** Customised rate link for a prospect: its margin table and plan (getQuotes linkPricing). */ linkPricing?: import("@/server/quotes/service").LinkPricing;
+  /** Staff in Admin view of a customer's portal only (owner 2026-12-12): add the courier cost to every offer. Never for a customer. */ withCost?: boolean }
+
+/** Courier cost of an offer (what the courier partner charges us), for Admin view only: pre-GST, GST, total and per line. */
+export function offerCost(o: QuoteOffer) {
+  const gst = Math.round((o.costPreTax * o.gstBps) / 10_000);
+  return { preTax: o.costPreTax, gst, total: o.costPreTax + gst, lines: Object.fromEntries(o.lines.map((l) => [l.code, l.costPreTax])) as Record<string, number> };
+}
 
 export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const [o, d] = await Promise.all([lookupPincode(v.originPincode), lookupPincode(v.destinationPincode)]);
@@ -137,7 +144,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
     .map((o: QuoteOffer) => (!ro.orgId && o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort(byFeaturedThenTotal).map((o: QuoteOffer) => {
     const a = o.providerAccountId ? byId.get(o.providerAccountId) : undefined;
     const ad = a ? adapterOf(a) : "unknown";
-    return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) } };
+    return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) }, ...(ro.withCost ? { cost: offerCost(o) } : {}) };
   });
   const statuses = runs.flatMap((r) => r.statuses);
 

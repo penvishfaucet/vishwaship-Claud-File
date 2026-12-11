@@ -20,8 +20,12 @@ export interface CustomerRateLink {
   origin?: string; plan?: LinkPlan; adjBps?: number;
   /** Forward + RTO: share of parcels the RTO cover is sized for (bps, 2000 = 20%) */
   coverBps?: number;
+  /** Price list activated on the link (owner 2026-12-12: Admin → Pricing → Price lists, e.g. Gold, Enterprise): its
+   *  margins replace the default rates; adjBps is then extra points on top. listMargins = the list when the link was made
+   *  (used only if the list is deleted later). No listId = the default rates. */
+  listId?: string; listName?: string; listMargins?: Record<string, number>;
 }
-export interface NewLinkInput { brand: string; origin: string; plan: LinkPlan; adjBps: number; coverBps?: number }
+export interface NewLinkInput { brand: string; origin: string; plan: LinkPlan; adjBps: number; coverBps?: number; list?: { id: string; name: string; margins: Record<string, number>; isDefault: boolean } }
 const KEY = "customer_rate_links";
 
 export async function listCustomerRateLinks(): Promise<CustomerRateLink[]> {
@@ -52,9 +56,11 @@ export async function createCustomerRateLink(input: NewLinkInput, by?: string): 
   if (!/^[1-9]\d{5}$/.test(input.origin)) throw new Error("Enter a 6-digit pickup PIN code");
   if (!["zone", "flat", "net"].includes(input.plan)) throw new Error("Choose the rates to send");
   if (!Number.isFinite(input.adjBps) || Math.abs(input.adjBps) > 5000) throw new Error("Margin change must be between -50 and +50 points");
+  const list = input.list && !input.list.isDefault ? input.list : null;
   const link: CustomerRateLink = {
     id: customerLinkId(name), brand: name, createdAt: new Date().toISOString(), ...(by ? { by } : {}),
     origin: input.origin, plan: input.plan, adjBps: Math.round(input.adjBps),
+    ...(list ? { listId: list.id, listName: list.name, listMargins: { ...list.margins } } : {}),
     ...(input.plan === "net" ? { coverBps: Math.max(200, Math.min(6000, Math.round(input.coverBps ?? 2000))) } : {}),
   };
   await save([link, ...(await listCustomerRateLinks())]);

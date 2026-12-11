@@ -82,4 +82,25 @@ describe("customised rate list link (owner 2026-12-08)", () => {
     }
     expect((await V.linkRateView(zone)).plan).toBe("zone");
   }, 120_000);
+
+  it("price list on a link (owner 2026-12-12): the page uses the list's margins (Gold, Enterprise…), plus any extra points", async () => {
+    const L = await import("./customer-rate-links");
+    const PL = await import("./pricing/price-lists");
+    const S2 = await import("./rate-studio");
+    const defaults = await S2.defaultMarginTable();
+    const gold = Object.fromEntries(Object.keys(defaults).map((k) => [k, 300]));
+    const goldId = await PL.createPriceList("Gold", gold, "u_owner");
+    const list = (await PL.priceLists()).find((l) => l.id === goldId)!;
+    const link = await L.createCustomerRateLink({ brand: "Gold Brand", origin: "249402", plan: "zone", adjBps: 100, list });
+    expect(link).toMatchObject({ listId: goldId, listName: "Gold", adjBps: 100 });
+    const V = await import("./customer-rate-view");
+    expect((await V.linkPricing(link)).table).toEqual(Object.fromEntries(Object.keys(defaults).map((k) => [k, 400]))); // 3% + 1 point
+    // the default list = the default rates, no list saved on the link
+    const def = await L.createCustomerRateLink({ brand: "Plain", origin: "249402", plan: "zone", adjBps: 0, list: (await PL.priceLists()).find((l) => l.isDefault)! });
+    expect(def.listId).toBeUndefined();
+    expect((await V.linkPricing(def)).table).toEqual(defaults);
+    // a deleted list: the link keeps the margins it was made with
+    await PL.deletePriceList(goldId, "u_owner");
+    expect((await V.linkPricing(link)).table).toEqual(Object.fromEntries(Object.keys(defaults).map((k) => [k, 400])));
+  }, 60_000);
 });

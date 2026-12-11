@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => { throw new Error("no db in this test"); }, schema: {} }));
-const { emptyRouteMessage, MSG, PublicRatesInput, serviceKey, sourceName } = await import("./public-rates");
+const { emptyRouteMessage, MSG, PublicRatesInput, offerCost, serviceKey, sourceName } = await import("./public-rates");
 const { boxTotals } = await import("@/components/site/RateCalcV3");
 
 const O = "249402", D = "400001";
@@ -70,5 +70,12 @@ describe("box totals", () => {
     expect(t.actual).toBe(7);
     expect(t.vol).toBeCloseTo(24.2, 5);
     expect(t.chargeable).toBeCloseTo(24.2, 5);
+  });
+});
+
+describe("Admin view courier cost (owner 2026-12-12)", () => {
+  it("cost = courier pre-GST cost + GST, per line too", () => {
+    const o = { costPreTax: 10_000, gstBps: 1800, lines: [{ code: "freight", costPreTax: 9_000 }, { code: "cod", costPreTax: 1_000 }] } as unknown as Parameters<typeof offerCost>[0];
+    expect(offerCost(o)).toEqual({ preTax: 10_000, gst: 1_800, total: 11_800, lines: { freight: 9_000, cod: 1_000 } });
   });
 });

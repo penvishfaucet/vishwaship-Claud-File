@@ -18,6 +18,8 @@ type Offer = {
   paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean; recommended?: boolean;
   /** the same service on Bronze / Silver / Gold / Platinum (owner 2026-12-03/04); the price shown is Bronze */
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
+  /** Courier cost (paise) — sent by the server only in Admin view of a customer's portal (owner 2026-12-12). */
+  cost?: { preTax: number; gst: number; total: number; lines: Record<string, number> };
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
 type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string };
@@ -392,6 +394,14 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                       <b>{formatINR(picked(o).total)}</b>
                       <span>{fod ? `You pay ${formatINR(picked(o).payer!.sender)} · receiver ${formatINR(picked(o).payer!.receiver)}` : `incl. GST${o.plans && picked(o).plan ? ` · ${planInfo?.[picked(o).plan!].label ?? ""}` : ""}`}</span>
                     </div>
+                    {o.cost && (
+                      <div className="rc-admin-cost" style={{ ...(o.plans ? { gridColumn: "1 / -1" } : { gridArea: "plans" }), display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "center", padding: "7px 10px", borderRadius: 8, background: "#fff7ed", border: "1px dashed #f59e0b", fontSize: 13 }}>
+                        <span style={{ fontWeight: 700, color: "#9a3412", fontSize: 11, letterSpacing: ".04em", textTransform: "uppercase" }}>Admin view only</span>
+                        <span title="The courier partner's own rate calculator shows the rate before GST; the partner debits it + 18% GST from our wallet.">Partner rate <b>{formatINR(o.cost.preTax)}</b> (as on the partner's panel, before GST) · we pay <b>{formatINR(o.cost.total)}</b> incl. GST</span>
+                        <span>Customer pays <b>{formatINR(o.total)}</b></span>
+                        <span style={{ color: o.total - o.cost.total >= 0 ? "#166534" : "#b91c1c" }}>Margin <b>{formatINR(o.total - o.cost.total)}</b>{o.cost.total > 0 ? ` (${(((o.total - o.cost.total) / o.cost.total) * 100).toFixed(1)}%)` : ""}</span>
+                      </div>
+                    )}
                     {o.plans && <div className="plans"><PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} /></div>}
                     <div className="acts">
                       <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
@@ -401,10 +411,11 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     </div>
                     {isOpen && (
                       <dl className="brk" id={`brk-${o.quoteId}`}>
-                        {o.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}</dd></div>)}
+                        {o.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "#9a3412", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
                         <div><dt>Subtotal</dt><dd>{formatINR(o.sellingSubtotal)}</dd></div>
                         <div><dt>GST</dt><dd>{formatINR(o.gst)}</dd></div>
                         <div className="t"><dt>Total payable</dt><dd>{formatINR(o.total)}</dd></div>
+                        {o.cost && <div style={{ color: "#9a3412" }}><dt>Courier cost incl. GST (Admin view)</dt><dd>{formatINR(o.cost.total)}</dd></div>}
                       </dl>
                     )}
                   </article>

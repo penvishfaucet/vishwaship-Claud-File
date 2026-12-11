@@ -85,6 +85,17 @@ export function warmSnapshot(mode: ChartMode, origin: string) {
     .catch((e) => console.error("[custom-rates]", (e as Error).message)).finally(() => snapping.delete(k));
 }
 
+/**
+ * The margins a link starts from (owner 2026-12-12): its price list (Admin → Pricing → Price lists) as saved now — a list
+ * edit reaches its links, as it reaches its accounts — or the list as it was when the link was made if it was deleted;
+ * no list = the default rates. The link's extra points go on top (adjustedMargins).
+ */
+async function linkBaseTable(l: CustomerRateLink) {
+  if (!l.listId) return defaultMarginTable();
+  const live = (await (await import("@/server/pricing/price-lists")).priceLists()).find((x) => x.id === l.listId);
+  return { ...(live?.margins ?? l.listMargins ?? (await defaultMarginTable())) };
+}
+
 const linkCover = (l: CustomerRateLink): RtoCoverConfig | null => (l.plan === "net" ? validCover({ coverBps: l.coverBps ?? DEFAULT_RTO_COVER.coverBps, marginBps: DEFAULT_RTO_COVER.marginBps }) : null);
 
 /** The link's prices from the saved snapshot (exactly the Admin Rate Charts / PDF math), or null while it is fetched. */
@@ -92,7 +103,7 @@ export async function linkChart(l: CustomerRateLink, mode: ChartMode): Promise<S
   if (!l.origin) return null;
   const snap = await readSnapshot(mode, l.origin, null);
   if (!snap) { warmSnapshot(mode, l.origin); return null; }
-  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER), partnerPick: await partnerPickOn(null) };
+  return { ...priceSnapshot(snap, adjustedMargins(await linkBaseTable(l), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER), partnerPick: await partnerPickOn(null) };
 }
 
 /** Lowest price per courier, as on the Rate Studio PDFs (cheapestByCourier). */
@@ -123,7 +134,7 @@ export async function linkRateView(l: CustomerRateLink): Promise<CustomRateView>
 
 /** Calculator and zone search for a link with no account: the same margin table, Flat list or RTO cover as its page. */
 export async function linkPricing(l: CustomerRateLink): Promise<LinkPricing> {
-  const table = adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0);
+  const table = adjustedMargins(await linkBaseTable(l), l.adjBps ?? 0);
   if (l.plan === "flat") {
     const c = await linkChart(l, "B2C");
     return { table, flat: c ? { slabs: c.snap.slabs, rows: c.rows } : null };

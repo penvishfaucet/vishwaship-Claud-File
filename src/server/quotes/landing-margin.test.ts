@@ -3,7 +3,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/server/db/schema";
-import { B2B_ABOVE_KG, LANDING_MARGIN, defaultBox, modeForKg } from "@/lib/landing-rates";
+import { B2B_ABOVE_KG, LANDING_MARGIN, checkPackages, defaultBox, modeForKg } from "@/lib/landing-rates";
+import { chargeableKg } from "@/lib/payment";
 
 const client = new PGlite();
 const db = drizzle(client, { schema });
@@ -46,5 +47,21 @@ describe("Check Shipping Rates margins (owner 2026-12-05)", () => {
       expect(cm3 / 5000).toBeLessThanOrEqual(Math.max(kg, 0.2));
       expect((cm3 / 28317) * 6).toBeLessThanOrEqual(Math.max(kg, 0.22));
     }
+  });
+});
+
+describe("calculator boxes (owner 2026-12-12): quantity, weight and size, several box sizes", () => {
+  it("each size keeps its L × B × H; volumetric weight counts; a size left blank keeps the weight typed", () => {
+    const pk = checkPackages({ boxes: [{ count: 3, weightKg: 2, lengthCm: 40, breadthCm: 30, heightCm: 30 }, { count: 2, weightKg: 1.5 }] });
+    expect(pk[0]).toEqual({ count: 3, lengthCm: 40, breadthCm: 30, heightCm: 30, weightKg: 2 });
+    expect(pk[1].count).toBe(2);
+    // actual 3×2 + 2×1.5 = 9 kg; volumetric 3 × 7.2 = 21.6 kg (+ the blank box's cube, below its weight) → chargeable > 21.6 → B2B
+    const kg = chargeableKg(pk);
+    expect(kg).toBeGreaterThan(21.6);
+    expect(kg).toBeLessThan(21.6 + 2 * 1.5);
+    expect(modeForKg(kg)).toBe("B2B");
+    // the older one-weight form: one default box
+    expect(checkPackages({ weightKg: 4 })).toEqual([defaultBox(4)]);
+    expect(chargeableKg(checkPackages({ boxes: [{ count: 1, weightKg: 4 }] }))).toBe(4);
   });
 });

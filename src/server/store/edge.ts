@@ -10,25 +10,29 @@ import "server-only";
  */
 
 export type EdgeSsl = "pending" | "active" | "failed";
-export type EdgeState = { ssl: EdgeSsl; detail: string };
+/** ownership: a TXT record Cloudflare wants before it serves a bare domain (brand.com points with A records, not a CNAME). */
+export type EdgeState = { ssl: EdgeSsl; detail: string; ownership?: { name: string; value: string } };
 
 type Fetch = typeof fetch;
 const API = "https://api.cloudflare.com/client/v4";
 
-export const edgeConfigured = () => !!(process.env.CLOUDFLARE_SAAS_ZONE_ID && process.env.CLOUDFLARE_SAAS_TOKEN);
+const zoneId = () => (process.env.CLOUDFLARE_SAAS_ZONE_ID || process.env.VS_CF_ZONE_BUILD || "").trim();
+const token = () => (process.env.CLOUDFLARE_SAAS_TOKEN || process.env.VS_CF_TOKEN_BUILD || "").trim();
+export const edgeConfigured = () => !!(zoneId() && token());
 
 type CfHostname = {
   id: string; hostname: string; status?: string;
   ssl?: { status?: string; validation_errors?: Array<{ message?: string }> };
   verification_errors?: string[];
+  ownership_verification?: { type?: string; name?: string; value?: string };
 };
 
 async function cf<T>(f: Fetch, method: string, path: string, body?: unknown): Promise<{ ok: boolean; result?: T; error?: string }> {
-  const zone = process.env.CLOUDFLARE_SAAS_ZONE_ID;
+  const zone = zoneId();
   try {
     const r = await f(`${API}/zones/${zone}${path}`, {
       method,
-      headers: { authorization: `Bearer ${process.env.CLOUDFLARE_SAAS_TOKEN}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15_000),
     });
@@ -42,6 +46,13 @@ async function cf<T>(f: Fetch, method: string, path: string, body?: unknown): Pr
 
 /** Cloudflare's certificate status → ours. */
 export function mapSsl(h: CfHostname): EdgeState {
+  const st = mapSslOnly(h);
+  const ov = h.ownership_verification;
+  if (st.ssl !== "active" && (h.status ?? "") !== "active" && ov?.name && ov.value) return { ...st, ownership: { name: ov.name, value: ov.value } };
+  return st;
+}
+
+function mapSslOnly(h: CfHostname): EdgeState {
   const s = h.ssl?.status ?? "";
   const errs = [...(h.ssl?.validation_errors ?? []).map((e) => e.message ?? ""), ...(h.verification_errors ?? [])].filter(Boolean);
   if (s === "active" && (h.status ?? "active") === "active") return { ssl: "active", detail: "HTTPS certificate is active." };

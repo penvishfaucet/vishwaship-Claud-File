@@ -18,42 +18,45 @@ const SSL_HELP: Record<string, string> = {
 };
 
 type Provider = { key: string; name: string; steps: (d: Domain) => string[] };
-const fwd = (d: Domain) => d.records.find((r) => r.type === "Forwarding");
+/** www.<domain> setups also list A records for the bare domain (it opens the store too, at any provider). */
+const bareA = (d: Domain) => d.records.some((r) => r.type === "A" && r.optional);
+const bareStep = (d: Domain, how: string) => bareA(d)
+  ? [`Without www: ${how} So people who type ${d.zone} (without www) also reach your store.`] : [];
 const PROVIDERS: Provider[] = [
   { key: "godaddy", name: "GoDaddy", steps: (d) => [
     "Sign in at godaddy.com → your name (top right) → My Products → next to the domain click DNS (or Manage DNS).",
     "Click Add New Record. Choose the Type from the table, put the Host value in Name, the Value in Value (TXT) / Value (CNAME), keep TTL 1 hour, then Save. Repeat for every record.",
     "If a CNAME named www already exists (GoDaddy adds one pointing to @), click its pencil icon and change its Value instead of adding a new one.",
     "If GoDaddy shows an A record for @ named \"Parked\", leave it unless you are told to delete it in the check message.",
-    ...(fwd(d) ? [`Forwarding: on the same DNS page open the Forwarding tab → Domain → Add Forwarding → https:// ${d.hostname} → Permanent (301) → Forward only → Save. This sends ${d.zone} to your store.`] : []),
+    ...bareStep(d, "add both A records with Name @ (edit the existing @ A record to the first value, add the second). Turn off any Domain Forwarding for the domain."),
   ] },
   { key: "hostinger", name: "Hostinger", steps: (d) => [
     "Sign in at hpanel.hostinger.com → Domains → Domain portfolio → Manage next to the domain → DNS / Nameservers.",
     "In DNS records, first delete any existing CNAME or A record whose Name is the same as the one you are adding (for example the default www CNAME).",
     "Add each record: pick the Type, put the Host value in Name, the Value in Points to / Content / TXT value, keep TTL default, click Add Record.",
-    ...(fwd(d) ? [`Forwarding: Domains → ${d.zone} → Redirect (Domain forwarding) → redirect to https://${d.hostname}, type 301 permanent.`] : []),
+    ...bareStep(d, "delete the existing A and AAAA records whose Name is @, delete any Redirect on the Redirects tab, then add both A records with Name @."),
   ] },
   { key: "namecheap", name: "Namecheap", steps: (d) => [
     "Domain List → Manage next to the domain → Advanced DNS.",
     "Add New Record for each row: TXT Record / CNAME Record, Host = the Host value, Value = the Value, TTL Automatic, then the green tick to save.",
     "Delete any old CNAME / URL Redirect record with the same Host.",
-    ...(fwd(d) ? [`Forwarding: Add New Record → URL Redirect Record → Host @ → Value https://${d.hostname} → Permanent (301).`] : []),
+    ...bareStep(d, "delete any URL Redirect or A record with Host @, then add both A Records with Host @."),
   ] },
   { key: "bigrock", name: "BigRock / ResellerClub / Hostgator India", steps: (d) => [
     "Control panel → Domains → the domain → Manage DNS (DNS Management).",
     "Use the TXT Records tab for the TXT row and the CNAME Records tab for the CNAME row: Host name = the Host value, Value = the Value, then Add Record.",
-    ...(fwd(d) ? [`Forwarding: in the domain's page open Domain Forwarding → forward ${d.zone} to https://${d.hostname} (301).`] : []),
+    ...bareStep(d, "in the A Records tab delete the old @ / blank-host entries, then add both A records (host blank or @). Turn off Domain Forwarding."),
   ] },
   { key: "cloudflare", name: "Cloudflare", steps: (d) => [
     "dash.cloudflare.com → the domain → DNS → Records → Add record.",
     "Type and Name from the table, Target / Content = the Value. For the CNAME set Proxy status to DNS only (grey cloud), then Save.",
-    ...(fwd(d) ? [`Forwarding: Rules → Redirect Rules → Create rule: hostname equals ${d.zone} → Static, URL https://${d.hostname}, 301, preserve path. (Needs a proxied A record for @, e.g. 192.0.2.1.)`] : []),
+    ...bareStep(d, "add both A records with Name @ and Proxy status DNS only (grey cloud); delete other A / AAAA records on @."),
   ] },
   { key: "other", name: "Other provider", steps: (d) => [
     "Open your domain provider's DNS settings (sometimes called DNS Zone Editor, Manage DNS or Advanced DNS).",
     "Add each record from the table. In the Name / Host box type the Host value. If your provider wants the full name, use the full name shown under it.",
     "Delete older records with the same Name and Type (parking pages, old websites) so they do not clash.",
-    ...(fwd(d) ? [`Set ${d.zone} to forward (redirect, 301) to https://${d.hostname}.`] : []),
+    ...bareStep(d, "delete other A / AAAA records on @ and any forwarding, then add both A records with Host @."),
   ] },
 ];
 
@@ -163,7 +166,7 @@ export function DomainsManager({ domains, defaultUrl, max }: { domains: Domain[]
                   <table className="os-dns">
                     <thead><tr><th>Type</th><th>Host / Name</th><th>Value / Points to</th><th>Why</th></tr></thead>
                     <tbody>{d.records.map((r) => (
-                      <tr key={r.type + r.name}>
+                      <tr key={r.type + r.name + r.value}>
                         <td><b>{r.type}</b>{r.optional && <div className="tiny muted">optional</div>}</td>
                         <td>
                           <code>{r.host}</code> <CopyBtn k={d.id + r.type + "h"} v={r.host} label={`Copy ${r.type} host`} />

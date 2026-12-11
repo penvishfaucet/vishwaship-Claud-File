@@ -68,7 +68,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
             <h1 className="lp-h1 fr-up" style={{ ["--i" as string]: 1 }}>
               {firm ? <>Your shipping rates,<br /><span>{firm}.</span></> : <>Check shipping rates<br /><span>in 10 seconds.</span></>}
             </h1>
-            <p className="lp-lead fr-up" style={{ ["--i" as string]: 2 }}>100+ courier partners on one dashboard. Enter pincodes and weight — see every courier’s price instantly.</p>
+            <p className="lp-lead fr-up" style={{ ["--i" as string]: 2 }}>100+ courier partners on one dashboard. Enter pincodes, boxes and sizes — see every courier’s price instantly.</p>
             <ul className="lp-trust fr-up" style={{ ["--i" as string]: 3 }}>
               {TRUST.map(({ icon: Icon, label }) => <li key={label}><Icon size={15} aria-hidden="true" /> {label}</li>)}
             </ul>

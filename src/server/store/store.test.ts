@@ -177,7 +177,7 @@ describe("custom domains — any provider", () => {
     expect(dom.hostField("_vishwaship-verify.www.brand.com", "brand.com")).toBe("_vishwaship-verify.www");
     expect(dom.normaliseHost(" https://WWW.Brand.com/shop?x=1 ")).toBe("www.brand.com");
     const recs = dom.dnsRecords({ hostname: "www.brand.com", verifyToken: "tok" });
-    expect(recs.map((r) => [r.type, r.host])).toEqual([["TXT", "_vishwaship-verify.www"], ["CNAME", "www"], ["Forwarding", "@"]]);
+    expect(recs.map((r) => [r.type, r.host])).toEqual([["TXT", "_vishwaship-verify.www"], ["CNAME", "www"], ["A", "@"], ["A", "@"]]);
   });
 
   it("a bare domain without an edge IP is connected as www (works at GoDaddy, Hostinger, …)", async () => {
@@ -235,7 +235,7 @@ describe("custom domains — any provider", () => {
     expect(dom.dnsRecords(d).map((r) => [r.type, r.host, r.value])).toEqual([
       ["TXT", "_vishwaship-verify.www", dom.TXT_VALUE(d.verifyToken)],
       ["CNAME", "www", dom.CNAME_TARGET()],
-      ["Forwarding", "@", "https://www.old-apex-brand.com"],
+      ...dom.APEX_EDGE_IPS().map((ip) => ["A", "@", ip]),
     ]);
     expect(await dom.storeByHost("old-apex-brand.com")).toBeNull(); // not live until the records are in
   });

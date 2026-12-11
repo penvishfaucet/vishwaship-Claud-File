@@ -27,12 +27,14 @@ export async function POST(req: Request) {
     return apiError(422, "validation_error", "Please check the highlighted fields.", { fields });
   }
   try {
-    const r = await publicRates(v, { orgId: s.orgId });
+    // courier cost only when staff opened this account in Admin view (impersonation), never for the customer
+    const adminView = !!s.impersonatorId && s.impersonatorKind === "staff";
+    const r = await publicRates(v, { orgId: s.orgId, withCost: adminView });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     const { planBook, planInfo } = await import("@/server/plans");
     const book = await planBook(s.orgId);
-    return NextResponse.json({ offers: r.offers, services: r.services.filter((x) => x.state === "available" || x.state === "no_service"), empty: r.empty, pins, chargeableKg: r.chargeableKg, plans: book.offered ? await planInfo(s.orgId, book) : null });
+    return NextResponse.json({ offers: r.offers, services: r.services.filter((x) => x.state === "available" || x.state === "no_service"), empty: r.empty, pins, chargeableKg: r.chargeableKg, adminView, plans: book.offered ? await planInfo(s.orgId, book) : null });
   } catch (e) {
     console.error("[portal-rates]", (e as Error).message);
     return apiError(503, "provider_error", MSG.retry);

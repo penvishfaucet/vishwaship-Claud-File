@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { INVOICE_CSS, type InvoiceLook, invoiceBodyHtml } from "@/lib/sales-invoice";
 import { INVOICE_TEMPLATES } from "@/lib/org-settings";
+import { trimLogo } from "@/lib/logo-trim";
 
 type V = Required<Pick<InvoiceLook, "businessName" | "gstin" | "address" | "phone" | "email" | "logo" | "prefix" | "footer" | "signatureText" | "showHsn" | "color" | "template" | "logoSize">>;
 const SAMPLE = {
@@ -18,8 +19,12 @@ export function InvoiceSettings({ initial }: { initial: V }) {
   async function onLogo(file?: File) {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { setErr("Logo must be PNG, JPG or WebP"); return; }
-    if (file.size > 150_000) { setErr("Logo must be under 150 KB"); return; }
-    const r = new FileReader(); r.onload = () => { set("logo", String(r.result)); setErr(""); }; r.readAsDataURL(file);
+    if (file.size > 2_000_000) { setErr("Logo must be under 2 MB"); return; }
+    const raw = await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(file); });
+    // Empty margins cut off and resized, so the logo fills its space on the invoice
+    const logo = await trimLogo(raw);
+    if (logo.length > 210_000) { setErr("Logo is too large, please use a smaller picture"); return; }
+    set("logo", logo); setErr("");
   }
   async function save() {
     setState("saving"); setErr("");
@@ -56,7 +61,7 @@ export function InvoiceSettings({ initial }: { initial: V }) {
           {F("email", "Email", { type: "email", maxLength: 120 })}
           {F("prefix", "Invoice number prefix", { maxLength: 10 })}
           <div className="field"><label htmlFor="iv-color">Accent colour</label><input id="iv-color" type="color" className="input" value={v.color} onChange={(e) => set("color", e.target.value)} style={{ height: 40 }} /></div>
-          <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="iv-logo">Logo (PNG/JPG/WebP, max 150 KB)</label><input id="iv-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => onLogo(e.target.files?.[0])} />{v.logo && <button type="button" className="btn btn-sm btn-outline mt8" onClick={() => set("logo", "")}>Remove logo</button>}</div>
+          <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="iv-logo">Logo (PNG/JPG/WebP). Empty white edges are cut off automatically.</label><input id="iv-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => onLogo(e.target.files?.[0])} />{v.logo && <button type="button" className="btn btn-sm btn-outline mt8" onClick={() => set("logo", "")}>Remove logo</button>}</div>
           <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="iv-footer">Footer / terms</label><textarea id="iv-footer" className="input" rows={2} value={v.footer} maxLength={300} onChange={(e) => set("footer", e.target.value)} /></div>
           {F("signatureText", "Signature line", { maxLength: 60 })}
           <label className="check small" style={{ alignSelf: "end" }}><input type="checkbox" checked={v.showHsn} onChange={(e) => set("showHsn", e.target.checked)} /> Show HSN codes</label>

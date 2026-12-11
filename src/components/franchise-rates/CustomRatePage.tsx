@@ -90,6 +90,8 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
   const cities = /^[1-9]\d{5}$/.test(zOrigin) ? await readCityZones(zMode, zOrigin) : null;
 
   const plans: RatePlan[] = ["zone", "flat", "net"];
+  // the price list activated on the link (Gold, Enterprise…), shown with their name; the default list shows none
+  const tier = link.listId ? `${(await (await import("@/server/pricing/price-lists")).priceLists()).find((x) => x.id === link.listId)?.name ?? link.listName} plan` : null;
   return (
     <div className="fr lp cr">
       <Reveal />
@@ -98,7 +100,7 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
         <div className="lp-dots" aria-hidden="true" />
         <div className="w-wrap lp-hero-in">
           <div className="lp-copy">
-            <span className="lp-eyebrow fr-up">Customised rates for this brand</span>
+            <span className="lp-eyebrow fr-up">{tier ? `${tier} · ` : ""}Customised rates for this brand</span>
             <h1 className="lp-h1 fr-up" style={{ ["--i" as string]: 1 }}>Customised rates for<br /><span>{link.brand}.</span></h1>
             <p className="lp-lead fr-up" style={{ ["--i" as string]: 2 }}>
               {prospect ? "Your own shipping rates on Vishwaship, made for you." : "Your own shipping rates on Vishwaship — the exact prices your account books at."} Check any route below, see your zone for every PIN code, and start shipping.
@@ -110,13 +112,14 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
               {TRUST.map(({ icon: Icon, label }) => <li key={label}><Icon size={15} aria-hidden="true" /> {label}</li>)}
             </ul>
             <div className="lp-signup-btns fr-up" style={{ ["--i" as string]: 5, marginTop: 18 }}>
-              <a className="lp-btn pri" href="#rates">See your rates <ArrowRight size={17} aria-hidden="true" /></a>
-              <a className="lp-btn line" href="#calculator"><Calculator size={16} aria-hidden="true" /> Rate calculator</a>
+              <a className="lp-btn pri" href="#calculator"><Calculator size={16} aria-hidden="true" /> Rate calculator <ArrowRight size={17} aria-hidden="true" /></a>
+              <a className="lp-btn line" href="#rates">See your rate list</a>
             </div>
           </div>
           <div className="lp-card fr-up" style={{ ["--i" as string]: 2 }}>
-            <div className="lp-card-h"><b>{link.brand}</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
+            <div className="lp-card-h"><b>{link.brand}{tier ? ` · ${tier}` : ""}</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
             <ul className="cr-note" style={{ paddingLeft: 18, margin: 0 }}>
+              {tier && <li>Plan activated for you: <b>{tier}</b>.</li>}
               <li><b>{PLAN_NAME[view.plan]}</b> {view.plan === "net" ? "— returns included, no RTO bills." : view.plan === "flat" ? "— one price for every zone in India." : "— a price for every zone, A to E."}</li>
               {origin && <li>Pickup PIN <b>{origin}</b> (your main warehouse).</li>}
               <li>{prospect ? "Prices include GST. Sign up and book at these rates." : "Prices include GST and match your account at booking."}</li>
@@ -129,10 +132,27 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
         </div>
       </section>
 
-      <section className="cr-sec" id="rates">
+      <section className="cr-sec" id="calculator">
+        <div className="w-wrap">
+          <div className="cr-calc-wrap" data-reveal>
+            <div className="lp-dots" aria-hidden="true" />
+            <span className="lp-eyebrow">Rate calculator</span>
+            <h2>Check your rates with the rate calculator</h2>
+            <p>Any pickup and delivery PIN code, any number of boxes and sizes — your own price from every courier.</p>
+            <div className="lp-card cr-calc">
+              <div className="lp-card-h"><b>Rate calculator</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
+              {c.features.calculator
+                ? <LandingCalculator custom={link.id} defaultOrigin={origin} logos={logos} signUpHref={startHref} />
+                : <p role="status" style={{ padding: 12 }}>{c.features.unavailableText}</p>}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="cr-sec alt" id="rates">
         <div className="w-wrap">
           <span className="w-eyebrow" data-reveal>Your rates</span>
-          <h2 className="w-h2" data-reveal>{PLAN_NAME[view.plan]} for {link.brand}</h2>
+          <h2 className="w-h2" data-reveal>{PLAN_NAME[view.plan]} for {link.brand}{tier ? ` — ${tier}` : ""}</h2>
           {b2c && (
             <div className="cr-zchips" data-reveal>
               {b2c.zones.map((z, i) => <div className="cr-zchip" key={z.zone} style={{ ["--i" as string]: i }}><span>{z.zone}</span><b>{zLabel(z.zone)}</b><small>Zone {z.zone} from {b2c.origin}</small></div>)}
@@ -150,23 +170,6 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
               <p className="cr-note" data-reveal>Each courier shows its lowest price for the weight shown (the higher of actual and volumetric weight; L x B x H in cm / 5000). COD charge: the fixed amount or the % of the COD value, whichever is higher, before GST. Surcharges such as ODA are added at booking when they apply. Prices follow live courier rates; your account always books at the latest price, shown before you pay.</p>
             </>
           )}
-        </div>
-      </section>
-
-      <section className="cr-sec alt" id="calculator">
-        <div className="w-wrap">
-          <div className="cr-calc-wrap" data-reveal>
-            <div className="lp-dots" aria-hidden="true" />
-            <span className="lp-eyebrow">Rate calculator</span>
-            <h2>Check your rates with the rate calculator</h2>
-            <p>Any pickup and delivery PIN code, any weight — your own price from every courier.</p>
-            <div className="lp-card cr-calc">
-              <div className="lp-card-h"><b>Rate calculator</b><span><Clock3 size={13} aria-hidden="true" /> Live rates</span></div>
-              {c.features.calculator
-                ? <LandingCalculator custom={link.id} defaultOrigin={origin} logos={logos} signUpHref={startHref} />
-                : <p role="status" style={{ padding: 12 }}>{c.features.unavailableText}</p>}
-            </div>
-          </div>
         </div>
       </section>
 

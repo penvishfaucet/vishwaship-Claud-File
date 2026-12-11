@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Clock, IndianRupee, Loader2, MapPin, MessageCircle, Package, Scale, Search, Sparkles, Wallet } from "lucide-react";
+import { ArrowRight, Boxes, ChevronDown, Clock, IndianRupee, Loader2, MapPin, MessageCircle, Package, Plus, Search, Sparkles, Trash2, Wallet } from "lucide-react";
 import { B2B_ABOVE_KG, modeForKg } from "@/lib/landing-rates";
+import { chargeableKg } from "@/lib/payment";
 
 type Pay = "prepaid" | "cod" | "fod";
 type Line = { code: string; label: string; sellPreTax: number };
@@ -11,7 +12,27 @@ type Offer = {
 };
 type Pin = { city: string; state: string; locality: string | null } | null;
 type Result = { mode: "B2C" | "B2B"; pay: Pay; offers: Offer[]; empty: { message: string } | null; pins: { origin: Pin; dest: Pin } };
-type Asked = { kg: number; pay: Pay; cod: number };
+type Asked = { kg: number; boxes: number; pay: Pay; cod: number };
+/** One box size as typed (owner 2026-12-12: like Create Order): how many, weight of each, L × B × H in cm. */
+type BoxRow = { count: string; w: string; l: string; b: string; h: string };
+const BLANK: BoxRow = { count: "1", w: "", l: "", b: "", h: "" };
+const n = (v: string) => (v.trim() === "" ? NaN : Number(v));
+const decimal = (v: string, max = 7) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").slice(0, max);
+const kgText = (kg: number) => kg.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+/** The boxes as numbers; a size left blank stays blank (the server then keeps the weight typed). */
+const asBoxes = (rows: BoxRow[]) => rows.map((r) => {
+  const dims = [n(r.l), n(r.b), n(r.h)];
+  const sized = dims.every((d) => d > 0);
+  return { count: Math.floor(n(r.count)), weightKg: n(r.w), ...(sized ? { lengthCm: dims[0], breadthCm: dims[1], heightCm: dims[2] } : {}) };
+});
+/** Actual, volumetric (L×B×H ÷ 5000) and chargeable kg of all boxes, as on Create Order. */
+function boxKg(rows: BoxRow[]) {
+  const bx = asBoxes(rows).filter((b) => b.count > 0 && b.weightKg > 0);
+  const pk = bx.map((b) => ({ count: b.count, weightKg: b.weightKg, lengthCm: b.lengthCm ?? 0, breadthCm: b.breadthCm ?? 0, heightCm: b.heightCm ?? 0 }));
+  const actual = pk.reduce((t, b) => t + b.count * b.weightKg, 0);
+  const vol = pk.reduce((t, b) => t + b.count * ((b.lengthCm * b.breadthCm * b.heightCm) / 5000), 0);
+  return { actual, vol, kg: bx.length ? chargeableKg(pk) : 0, count: bx.reduce((t, b) => t + b.count, 0) };
+}
 
 export type RateCheck = { origin: string; dest: string; weightKg: number; pay: Pay; codAmount: number; cheapest: string | null };
 /** Fired on window after every successful check; the WhatsApp button attaches it to the lead. */
@@ -30,7 +51,7 @@ const STORE = "vs-check-rates";
 export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; /** pickup PIN filled in at the start */ defaultOrigin?: string; logos: Record<string, string>; signUpHref: string }) {
   const [origin, setOrigin] = useState(defaultOrigin ?? "");
   const [dest, setDest] = useState("");
-  const [weight, setWeight] = useState("");
+  const [boxes, setBoxes] = useState<BoxRow[]>([{ ...BLANK }]);
   const [pay, setPay] = useState<Pay>("prepaid");
   const [cod, setCod] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,12 +66,18 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
   useEffect(() => {
     try {
       const s = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
-      if (s) { setOrigin(s.origin ?? ""); setDest(s.dest ?? ""); setWeight(s.weight ?? ""); setPay(s.pay ?? "prepaid"); setCod(s.cod ?? ""); }
+      if (s) {
+        setOrigin(s.origin ?? ""); setDest(s.dest ?? ""); setPay(s.pay ?? "prepaid"); setCod(s.cod ?? "");
+        if (Array.isArray(s.boxes) && s.boxes.length) setBoxes(s.boxes.slice(0, 20).map((b: Partial<BoxRow>) => ({ ...BLANK, ...b })));
+        else if (s.weight) setBoxes([{ ...BLANK, w: String(s.weight) }]);
+      }
     } catch { /* ignore */ }
   }, []);
 
-  const kg = Number(weight);
+  const sum = boxKg(boxes);
+  const kg = sum.kg;
   const mode = kg > 0 ? modeForKg(kg) : null;
+  const setBox = (i: number, k: keyof BoxRow, v: string) => setBoxes((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const fodOk = mode === "B2B";
   // FOD is B2B only: a lighter parcel falls back to Prepaid
   useEffect(() => { if (pay === "fod" && kg > 0 && !fodOk) setPay("prepaid"); }, [pay, kg, fodOk]);
@@ -61,19 +88,26 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
     const f: Record<string, string> = {};
     if (!/^[1-9]\d{5}$/.test(origin)) f.origin = "Enter a valid 6-digit pincode.";
     if (!/^[1-9]\d{5}$/.test(dest)) f.dest = "Enter a valid 6-digit pincode.";
-    if (!(kg > 0)) f.weightKg = "Enter the weight in kg.";
-    else if (kg > 5000) f.weightKg = "Maximum 5,000 kg.";
+    boxes.forEach((r, i) => {
+      const c = n(r.count), w = n(r.w), dims = [n(r.l), n(r.b), n(r.h)];
+      if (!(Number.isInteger(c) && c >= 1 && c <= 500)) f[`b${i}c`] = "1 to 500 boxes.";
+      if (!(w > 0)) f[`b${i}w`] = "Enter the weight of each box.";
+      else if (w > 5000) f[`b${i}w`] = "Maximum 5,000 kg.";
+      const typed = dims.filter((d) => !Number.isNaN(d));
+      if (typed.length && (typed.length < 3 || dims.some((d) => !(d > 0) || d > 500))) f[`b${i}d`] = "Enter length, breadth and height (1 to 500 cm), or leave all three empty.";
+    });
+    if (!Object.keys(f).some((k) => k.startsWith("b")) && kg > 5000) f.weightKg = "Maximum 5,000 kg in all.";
     if (pay === "cod" && !(codRs > 0)) f.codAmount = "Enter the COD amount to collect.";
     else if (pay === "cod" && codRs > 500000) f.codAmount = "Maximum ₹5,00,000.";
     setFields(f); setErr(null);
     if (Object.keys(f).length) return;
     setBusy(true); setRes(null); setShowAll(false); setOpen(null);
-    try { sessionStorage.setItem(STORE, JSON.stringify({ origin, dest, weight, pay, cod })); } catch { /* ignore */ }
-    const a: Asked = { kg, pay, cod: pay === "cod" ? codRs : 0 };
+    try { sessionStorage.setItem(STORE, JSON.stringify({ origin, dest, boxes, pay, cod })); } catch { /* ignore */ }
+    const a: Asked = { kg, boxes: sum.count, pay, cod: pay === "cod" ? codRs : 0 };
     try {
       const r = await fetch(`/api/franchise-rate-list/check/${custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ origin, dest, weightKg: kg, pay, ...(pay === "cod" ? { codAmount: codRs } : {}) }),
+        body: JSON.stringify({ origin, dest, boxes: asBoxes(boxes), pay, ...(pay === "cod" ? { codAmount: codRs } : {}) }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -81,7 +115,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
         setErr(j?.error?.message ?? "Something went wrong. Please try again.");
         return;
       }
-      setRes(j as Result); setAsked(a);
+      setRes(j as Result); setAsked({ ...a, kg: typeof j.chargeableKg === "number" ? j.chargeableKg : a.kg });
       const best = [...(j as Result).offers].sort((a, b) => a.total - b.total)[0]; // the cheapest (list order: Velocity first)
       window.dispatchEvent(new CustomEvent<RateCheck>(RATE_CHECK_EVENT, { detail: { origin, dest, weightKg: kg, pay, codAmount: a.cod, cheapest: best ? `${rupees(best.total)} (${best.carrierName})` : null } }));
       requestAnimationFrame(() => out.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -116,12 +150,33 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
           {fields.dest && <em>{fields.dest}</em>}
           {res?.pins.dest && !fields.dest && <small>{pinLabel(res.pins.dest)}</small>}
         </label>
-        <label className={`lc-f wt${fields.weightKg ? " bad" : ""}`}>
-          <span><Scale size={15} aria-hidden="true" /> Weight (kg)</span>
-          <input inputMode="decimal" placeholder="e.g. 0.5" value={weight}
-            onChange={(e) => setWeight(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").slice(0, 7))} aria-invalid={!!fields.weightKg} />
-          {fields.weightKg ? <em>{fields.weightKg}</em> : mode && <small className={`lc-mode ${mode}`}>{mode === "B2B" ? `B2B cargo rates (above ${B2B_ABOVE_KG} kg)` : `B2C parcel rates (up to ${B2B_ABOVE_KG} kg)`}</small>}
-        </label>
+        <div className={`lc-boxes${fields.weightKg ? " bad" : ""}`} role="group" aria-labelledby="lc-boxes-h">
+          <span className="lc-pay-h" id="lc-boxes-h"><Boxes size={15} aria-hidden="true" /> Boxes — quantity, weight and size</span>
+          {boxes.map((r, i) => (
+            <div className="lc-box" key={i}>
+              <label className={`lc-f q${fields[`b${i}c`] ? " bad" : ""}`}><span>Qty</span>
+                <input inputMode="numeric" value={r.count} aria-label={`Box ${i + 1}: number of boxes`} aria-invalid={!!fields[`b${i}c`]}
+                  onChange={(e) => setBox(i, "count", e.target.value.replace(/\D/g, "").slice(0, 3))} /></label>
+              <label className={`lc-f w${fields[`b${i}w`] ? " bad" : ""}`}><span>Weight each (kg)</span>
+                <input inputMode="decimal" placeholder="e.g. 0.5" value={r.w} aria-label={`Box ${i + 1}: weight of each box in kg`} aria-invalid={!!fields[`b${i}w`]}
+                  onChange={(e) => setBox(i, "w", decimal(e.target.value))} /></label>
+              {(["l", "b", "h"] as const).map((k) => (
+                <label key={k} className={`lc-f d${fields[`b${i}d`] ? " bad" : ""}`}><span>{k.toUpperCase()} (cm)</span>
+                  <input inputMode="decimal" placeholder={k === "l" ? "e.g. 20" : k === "b" ? "15" : "10"} value={r[k]} aria-label={`Box ${i + 1}: ${k === "l" ? "length" : k === "b" ? "breadth" : "height"} in cm`} aria-invalid={!!fields[`b${i}d`]}
+                    onChange={(e) => setBox(i, k, decimal(e.target.value, 5))} /></label>
+              ))}
+              {boxes.length > 1 && <button type="button" className="lc-box-x" aria-label={`Remove box ${i + 1}`} onClick={() => setBoxes((rows) => rows.filter((_, j) => j !== i))}><Trash2 size={16} aria-hidden="true" /></button>}
+              {(fields[`b${i}c`] || fields[`b${i}w`] || fields[`b${i}d`]) && <em className="lc-box-err">{fields[`b${i}c`] ?? fields[`b${i}w`] ?? fields[`b${i}d`]}</em>}
+            </div>
+          ))}
+          {boxes.length < 20 && <button type="button" className="lc-box-add" onClick={() => setBoxes((rows) => [...rows, { ...BLANK }])}><Plus size={15} aria-hidden="true" /> Add another box size</button>}
+          {fields.weightKg ? <em>{fields.weightKg}</em> : kg > 0 && (
+            <small className="lc-box-sum">
+              {sum.count} box{sum.count > 1 ? "es" : ""} · actual {kgText(sum.actual)} kg{sum.vol > 0 ? ` · volumetric ${kgText(sum.vol)} kg` : ""} · <b>chargeable {kgText(kg)} kg</b>
+              {mode && <span className={`lc-mode ${mode}`}>{mode === "B2B" ? `B2B cargo rates (above ${B2B_ABOVE_KG} kg)` : sum.count > 1 ? "B2C + B2B cargo rates (several boxes)" : `B2C parcel rates (up to ${B2B_ABOVE_KG} kg)`}</span>}
+            </small>
+          )}
+        </div>
 
         <div className={`lc-pay${fields.pay ? " bad" : ""}`} role="radiogroup" aria-label="Payment type">
           <span className="lc-pay-h"><Wallet size={15} aria-hidden="true" /> Payment</span>
@@ -159,7 +214,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
           <div className="lc-res">
             <div className="lc-res-h">
               <b>{list.length ? `${list.length} courier option${list.length > 1 ? "s" : ""}` : "No rates"}</b>
-              <span className={`lc-mode ${res.mode}`}>{res.mode} · {asked.kg} kg · {PAY_LABEL[asked.pay]}{asked.pay === "cod" ? ` ${rupees(asked.cod * 100)}` : ""}</span>
+              <span className={`lc-mode ${res.mode}`}>{res.mode} · {asked.boxes > 1 ? `${asked.boxes} boxes · ` : ""}{kgText(asked.kg)} kg · {PAY_LABEL[asked.pay]}{asked.pay === "cod" ? ` ${rupees(asked.cod * 100)}` : ""}</span>
             </div>
             {!list.length && <p className="lc-empty">{res.empty?.message ?? "No courier service is available for this route."} <button type="button" className="lc-link" onClick={() => window.dispatchEvent(new Event(OPEN_CHAT_EVENT))}>Ask our team on WhatsApp</button></p>}
             <ul className="lc-list">
@@ -171,7 +226,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
                   <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}`} style={{ ["--i" as string]: i }}>
                     {o.total === Math.min(...list.map((x) => x.total)) && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
                     <span className="lc-logo">{logo ? <img src={logo} alt="" loading="lazy" /> : <Package size={20} aria-hidden="true" />}</span>
-                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
+                    <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.mode === "B2B" && list.some((x) => x.mode === "B2C") ? " · B2B cargo" : ""}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
                     <span className="lc-price"><b>{rupees(o.total)}</b><small>incl. GST</small></span>
                     {fod && <span className="lc-split">Receiver pays {rupees(o.payer.receiver)}{o.payer.sender > 0 ? ` · you pay ${rupees(o.payer.sender)}` : ""}</span>}
                     <button type="button" className="lc-brk-t" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i)}>
@@ -196,7 +251,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
               </div>
             )}
             <p className="lc-note">
-              {PAY_LABEL[asked.pay]} rates for one box at {asked.kg} kg{asked.pay === "cod" ? `, collecting ${rupees(asked.cod * 100)}` : ""}, the courier’s {asked.pay === "prepaid" ? "fuel and other" : asked.pay.toUpperCase()} charges included.
+              {PAY_LABEL[asked.pay]} rates for {asked.boxes > 1 ? `${asked.boxes} boxes` : "one box"} at {kgText(asked.kg)} kg chargeable (actual or volumetric L×B×H ÷ 5000, whichever is higher){asked.pay === "cod" ? `, collecting ${rupees(asked.cod * 100)}` : ""}, the courier’s {asked.pay === "prepaid" ? "fuel and other" : asked.pay.toUpperCase()} charges included.
               The final price follows the actual weight and size at pickup.
             </p>
           </div>
