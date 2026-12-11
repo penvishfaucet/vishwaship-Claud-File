@@ -20,7 +20,9 @@ export default {
     headers.set("x-forwarded-host", merchant);
     headers.set("x-forwarded-proto", "https");
 
-    const target = new URL(url.pathname + url.search, origin);
+    // the store home is served at /home/ (a "/" rewrite on our host lands on our own site)
+    const path = url.pathname === "/" ? "/home/" : url.pathname;
+    const target = new URL(path + url.search, origin);
     const res = await fetch(target, {
       method: req.method,
       headers,
