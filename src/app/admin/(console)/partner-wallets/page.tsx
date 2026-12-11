@@ -10,6 +10,15 @@ import { WalletError, saveWallet, shippingAccounts, walletsOverview } from "@/se
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Courier partner wallets — Vishwaship Admin" };
 
+/** "2026-12-09T15:30" typed in India time → Date; empty = now. Never in the future. */
+function asOf(v: FormDataEntryValue | null): Date | undefined {
+  const t = String(v ?? "").trim();
+  if (!t) return undefined;
+  const d = new Date(`${t.length === 16 ? `${t}:00` : t}+05:30`);
+  if (Number.isNaN(d.getTime()) || d.getTime() > Date.now()) throw new WalletError("The 'as of' time must be in the past");
+  return d;
+}
+
 const back = (q: string): never => redirect(`/admin/partner-wallets/?${q}`);
 
 async function create(fd: FormData) {
@@ -17,7 +26,7 @@ async function create(fd: FormData) {
   const s = await requireStaff("finance.adjust");
   let id = "";
   try {
-    id = await saveWallet(s.userId, { label: String(fd.get("label") ?? ""), accountIds: fd.getAll("accountIds").map(String), openingRupees: fd.get("opening"), lowRupees: fd.get("low"), toleranceRupees: fd.get("tolerance") });
+    id = await saveWallet(s.userId, { label: String(fd.get("label") ?? ""), accountIds: fd.getAll("accountIds").map(String), openingRupees: fd.get("opening"), openingAt: asOf(fd.get("asOf")), lowRupees: fd.get("low"), toleranceRupees: fd.get("tolerance") });
   } catch (e) { back(`err=${encodeURIComponent(e instanceof WalletError ? e.message : "Something went wrong, please try again")}`); }
   revalidatePath("/admin/partner-wallets/");
   redirect(`/admin/partner-wallets/${id}/?ok=created`);
@@ -127,6 +136,8 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
             </fieldset>
             <label>Balance the partner panel shows right now (₹)<input className="input" name="opening" required inputMode="decimal" placeholder="e.g. 2000" />
               <span className="tiny muted">Entered once. From this moment Vishwaship calculates the balance itself from every booking, refund and recharge.</span></label>
+            <label>As of (India time, optional)<input className="input" type="datetime-local" name="asOf" />
+              <span className="tiny muted">Leave empty for &quot;now&quot;. Or pick an earlier moment from the partner&apos;s passbook (its balance after a line): Vishwaship then calculates everything since, and its figure for today must equal the panel.</span></label>
             <div style={{ display: "flex", gap: 10 }}>
               <label style={{ flex: 1 }}>Low balance alert below (₹)<input className="input" name="low" inputMode="decimal" placeholder="2000" /></label>
               <label style={{ flex: 1 }}>Allowed difference (₹)<input className="input" name="tolerance" inputMode="decimal" placeholder="10" /></label>
