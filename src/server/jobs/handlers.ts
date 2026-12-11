@@ -355,6 +355,9 @@ export async function scheduleSweeps() {
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
+  // Courier partner wallets: Velocity per-AWB charges every 6 hours; once a day a reminder for wallets with no fresh balance
+  try { await enqueue("finance.partner_wallets", {}, { dedupeKey: `finance.partner_wallets:${Math.floor((minute + 240) / 360)}` }); }
+  catch (e) { console.error("[partner wallets]", (e as Error).message); }
   // COD payouts are created by staff from the payout calendar on their due day (owner 2026-12-05) — no daily auto run.
   // AI support agent: partner replies every 10 minutes, follow-ups every 30 minutes (only while the agent is on)
   if (minute % 10 === 4 || minute % 30 === 17) {
@@ -452,6 +455,18 @@ registerHandler("weight.delhivery_reconcile", async (): Promise<JobResult> => {
   const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
   const r = await reconcileDelhiveryB2b();
   if (r.errors.length) console.error("[delhivery reconcile]", r.errors.slice(0, 5).join(" | "));
+  return { done: true };
+});
+
+/** finance.partner_wallets — courier partner wallet check (server/finance/partner-wallets.ts). */
+registerHandler("finance.partner_wallets", async (): Promise<JobResult> => {
+  const { syncPartnerWallets, staleReadingAlerts } = await import("@/server/finance/partner-wallets");
+  const r = await syncPartnerWallets();
+  const errs = r.filter((x) => x.error);
+  if (errs.length) console.error("[partner wallets]", errs.map((x) => `${x.wallet}: ${x.error}`).join(" | "));
+  // IST 09:00–15:00 run only: one reminder a day
+  const h = (new Date().getUTCHours() + 5.5) % 24;
+  if (h >= 9 && h < 15) await staleReadingAlerts();
   return { done: true };
 });
 

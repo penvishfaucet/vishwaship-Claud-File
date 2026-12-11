@@ -1755,5 +1755,22 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1799600400000,
   "hash": "48160debba612ff4ba904d5d020b20accf4ffd0c3906cccc2f77fea2e4db14b7"
+ },
+ {
+  "tag": "0102_partner_wallets",
+  "sql": [
+   "-- Courier partner wallets (owner 2026-12-11): what each partner (Velocity, Shipmozo B2B / B2C, Delhivery B2B, Shypfy …)\n-- should hold according to Vishwaship's own records vs what the partner shows, line by line.\n-- Rollback: migrations/rollback/0102_partner_wallets.down.sql\nCREATE TABLE IF NOT EXISTS \"partner_wallets\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"label\" text NOT NULL,\n  \"provider_account_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"opening_paise\" bigint DEFAULT 0 NOT NULL,\n  \"opening_at\" timestamp with time zone NOT NULL,\n  \"low_balance_paise\" bigint DEFAULT 200000 NOT NULL,\n  \"tolerance_paise\" bigint DEFAULT 1000 NOT NULL,\n  \"active\" boolean DEFAULT true NOT NULL,\n  \"last_sync_at\" timestamp with time zone,\n  \"last_sync_error\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE TABLE IF NOT EXISTS \"partner_wallet_moves\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"wallet_id\" text NOT NULL REFERENCES \"partner_wallets\"(\"id\"),\n  \"kind\" text NOT NULL,\n  \"amount_paise\" bigint NOT NULL,\n  \"at\" timestamp with time zone NOT NULL,\n  \"reference\" text,\n  \"note\" text,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_wallet_moves_wallet\" ON \"partner_wallet_moves\" (\"wallet_id\", \"at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"partner_wallet_readings\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"wallet_id\" text NOT NULL REFERENCES \"partner_wallets\"(\"id\"),\n  \"at\" timestamp with time zone NOT NULL,\n  \"actual_paise\" bigint NOT NULL,\n  \"expected_paise\" bigint NOT NULL,\n  \"open_paise\" bigint DEFAULT 0 NOT NULL,\n  \"diff_paise\" bigint NOT NULL,\n  \"status\" text NOT NULL,\n  \"source\" text NOT NULL,\n  \"note\" text,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_wallet_readings_wallet\" ON \"partner_wallet_readings\" (\"wallet_id\", \"at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"partner_statement_lines\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"wallet_id\" text NOT NULL REFERENCES \"partner_wallets\"(\"id\"),\n  \"ext_id\" text NOT NULL,\n  \"at\" timestamp with time zone NOT NULL,\n  \"amount_paise\" bigint NOT NULL,\n  \"description\" text,\n  \"awb\" text,\n  \"reference\" text,\n  \"balance_after_paise\" bigint,\n  \"source\" text NOT NULL,\n  \"shipment_id\" text,\n  \"expected_paise\" bigint,\n  \"verdict\" text DEFAULT 'unchecked' NOT NULL,\n  \"diff_paise\" bigint DEFAULT 0 NOT NULL,\n  \"note\" text,\n  \"resolution\" text,\n  \"resolved_by\" text,\n  \"resolved_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"partner_statement_lines_ext\" ON \"partner_statement_lines\" (\"wallet_id\", \"ext_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_statement_lines_awb\" ON \"partner_statement_lines\" (\"awb\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"partner_statement_lines_wallet_at\" ON \"partner_statement_lines\" (\"wallet_id\", \"at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799686800000,
+  "hash": "b1aa8824023feeb7ef8e9c91e1bb4e8c7d87f68cce66174003df160e7f90faed"
  }
 ];

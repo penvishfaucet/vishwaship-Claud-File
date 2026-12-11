@@ -715,6 +715,13 @@
       "when": 1799600400000,
       "tag": "0101_partner_pick_one_account",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1799686800000,
+      "tag": "0102_partner_wallets",
+      "breakpoints": true
     }
   ]
 }

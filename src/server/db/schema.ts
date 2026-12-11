@@ -1206,6 +1206,83 @@ export const courierBillLines = pgTable("courier_bill_lines", {
   note: text("note"),
 }, (t) => [index("courier_bill_lines_bill").on(t.billId), index("courier_bill_lines_ship").on(t.shipmentId), index("courier_bill_lines_awb").on(t.awb)]);
 
+/**
+ * Courier partner wallets (owner 2026-12-11): what a partner's prepaid wallet should hold by Vishwaship's own records
+ * (opening + recharges − bookings − weight extras − RTO + refunds) vs what the partner shows. server/finance/partner-wallets.ts
+ */
+export const partnerWallets = pgTable("partner_wallets", {
+  id: id(),
+  label: text("label").notNull(),
+  /** provider_accounts sharing this one wallet (e.g. Shipmozo B2C + B2B when the partner keeps one wallet). */
+  providerAccountIds: jsonb("provider_account_ids").$type<string[]>().notNull().default([]),
+  /** The balance the owner confirmed in the partner's panel at openingAt; everything after it is checked. */
+  openingPaise: paise("opening_paise").notNull().default(0),
+  openingAt: ts("opening_at").notNull(),
+  lowBalancePaise: paise("low_balance_paise").notNull().default(200_000),
+  /** Differences up to this are rounding, not an alert. */
+  tolerancePaise: paise("tolerance_paise").notNull().default(1_000),
+  active: boolean("active").notNull().default(true),
+  lastSyncAt: ts("last_sync_at"),
+  lastSyncError: text("last_sync_error"),
+  createdAt: created(),
+});
+
+/** Money moves Vishwaship records itself: recharge (owner paid into the wallet), refund received, adjustment. */
+export const partnerWalletMoves = pgTable("partner_wallet_moves", {
+  id: id(),
+  walletId: text("wallet_id").notNull().references(() => partnerWallets.id),
+  kind: text("kind").notNull(), // recharge | refund | adjustment
+  amountPaise: paise("amount_paise").notNull(), // + into the wallet, − out of it
+  at: ts("at").notNull(),
+  reference: text("reference"),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [index("partner_wallet_moves_wallet").on(t.walletId, t.at)]);
+
+/** A balance the partner showed (API or typed by the owner) next to what Vishwaship expected at that moment. */
+export const partnerWalletReadings = pgTable("partner_wallet_readings", {
+  id: id(),
+  walletId: text("wallet_id").notNull().references(() => partnerWallets.id),
+  at: ts("at").notNull(),
+  actualPaise: paise("actual_paise").notNull(),
+  expectedPaise: paise("expected_paise").notNull(),
+  /** Charges Vishwaship knows are coming but not their exact amount yet (RTO, weight disputes): estimated. */
+  openPaise: paise("open_paise").notNull().default(0),
+  /** actual − expected: negative = the partner holds less than it should. */
+  diffPaise: paise("diff_paise").notNull(),
+  status: text("status").notNull(), // match | short | extra
+  source: text("source").notNull(), // api | manual | statement
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [index("partner_wallet_readings_wallet").on(t.walletId, t.at)]);
+
+/** One line of the partner's own wallet passbook (API or uploaded file), checked against Vishwaship's records. */
+export const partnerStatementLines = pgTable("partner_statement_lines", {
+  id: id(),
+  walletId: text("wallet_id").notNull().references(() => partnerWallets.id),
+  /** The partner's transaction id, else a hash of the line — re-imports never double count. */
+  extId: text("ext_id").notNull(),
+  at: ts("at").notNull(),
+  amountPaise: paise("amount_paise").notNull(), // − debit, + credit
+  description: text("description"),
+  awb: text("awb"),
+  reference: text("reference"),
+  balanceAfterPaise: paise("balance_after_paise"),
+  source: text("source").notNull(), // api | upload
+  shipmentId: text("shipment_id"),
+  /** What Vishwaship expected for this line (signed like amountPaise). */
+  expectedPaise: paise("expected_paise"),
+  verdict: text("verdict").notNull().default("unchecked"), // ok | over | under | duplicate | unknown | not_ours | recharge | refund | refund_missing | unchecked
+  diffPaise: paise("diff_paise").notNull().default(0),
+  note: text("note"),
+  resolution: text("resolution"), // complaint_raised | accepted | refunded
+  resolvedBy: text("resolved_by"),
+  resolvedAt: ts("resolved_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("partner_statement_lines_ext").on(t.walletId, t.extId), index("partner_statement_lines_awb").on(t.awb), index("partner_statement_lines_wallet_at").on(t.walletId, t.at)]);
+
 /** Money Vishwaship actually paid a courier (bank transfer, wallet adjustment …). */
 export const courierPayments = pgTable("courier_payments", {
   id: id(),
