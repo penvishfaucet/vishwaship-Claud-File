@@ -483,6 +483,13 @@ export async function delhiveryB2bRaw(ctx: ProviderContext, req: import("./types
 }
 
 /** Is this delivery PIN an ODA (remote area) for Delhivery B2B? null = Delhivery did not say. Used by other B2B rate cards. */
+/** ODA and non-serviceable-zone flags of a PIN from one pincode-serviceability call (calculator PIN check, owner 2026-12-12). */
+export async function delhiveryB2bPinFlags(ctx: ProviderContext, pin: string): Promise<Result<{ oda: boolean | null; nsz: boolean }>> {
+  const r = await call(ctx, `/pincode-service/${pin}?weight=500`, { timeoutMs: 6_000 });
+  if (!r.ok) return r;
+  return { ok: true, value: { oda: odaFlag(r.value.json), nsz: nszFlag(r.value.json) } };
+}
+
 export async function delhiveryB2bOda(ctx: ProviderContext, pin: string, grams: number): Promise<Result<boolean | null>> {
   const r = await call(ctx, `/pincode-service/${pin}?weight=${Math.max(1, Math.round(grams))}`, { timeoutMs: 6_000 });
   if (!r.ok) return r;

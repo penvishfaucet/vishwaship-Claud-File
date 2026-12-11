@@ -11,5 +11,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ pin: str
   const r = await lookupPincode(pin);
   if (r.status === "not_found") return apiError(404, "not_found", "Invalid pincode. Please check and try again.");
   if (r.status === "error") return apiError(502, "provider_error", "PIN lookup is unavailable right now — you can still get rates");
+  // ?flags=1 (calculator, owner 2026-12-12): ODA / non-serviceable-zone flags too, shown under the PIN as it is typed
+  if (new URL(req.url).searchParams.get("flags") === "1") {
+    const { pinFlags } = await import("@/server/providers/oda-check");
+    const f = await pinFlags(pin);
+    return NextResponse.json({ pin, city: r.city, state: r.state, locality: r.locality ?? null, oda: f?.oda ?? null, nsz: f?.nsz ?? false }, { headers: { "cache-control": "public, max-age=3600" } });
+  }
   return NextResponse.json({ pin, city: r.city, state: r.state, locality: r.locality ?? null }, { headers: { "cache-control": "public, max-age=86400" } });
 }

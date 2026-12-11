@@ -25,6 +25,30 @@ const asBoxes = (rows: BoxRow[]) => rows.map((r) => {
   const sized = dims.every((d) => d > 0);
   return { count: Math.floor(n(r.count)), weightKg: n(r.w), ...(sized ? { lengthCm: dims[0], breadthCm: dims[1], heightCm: dims[2] } : {}) };
 });
+/** A PIN as it is typed (owner 2026-12-12): city and state, wrong PIN, ODA — at once, before Check rates. */
+type PinSt = { s: "idle" | "loading" | "ok" | "bad" | "down"; city?: string; state?: string; oda?: boolean | null };
+/** Can a courier go from pickup to delivery? A light check (0.5 kg, prepaid) once both PINs are right. */
+type RouteSt = { s: "idle" | "checking" | "ok" | "none"; n?: number; side?: "pickup" | "delivery" | "route"; msg?: string };
+const PIN_RE = /^[1-9]\d{5}$/;
+function usePin(pin: string): PinSt {
+  const [st, setSt] = useState<PinSt>({ s: "idle" });
+  useEffect(() => {
+    if (pin.length < 6) { setSt({ s: "idle" }); return; }
+    if (!PIN_RE.test(pin)) { setSt({ s: "bad" }); return; }
+    let live = true;
+    setSt({ s: "loading" });
+    fetch(`/api/public/pincode/${pin}/?flags=1`).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!live) return;
+      if (r.status === 404 || r.status === 422) setSt({ s: "bad" });
+      else if (r.ok && j.city) setSt({ s: "ok", city: j.city, state: j.state, oda: j.oda ?? null });
+      else setSt({ s: "down" });
+    }).catch(() => { if (live) setSt({ s: "down" }); });
+    return () => { live = false; };
+  }, [pin]);
+  return st;
+}
+
 /** Actual, volumetric (L×B×H ÷ 5000) and chargeable kg of all boxes, as on Create Order. */
 function boxKg(rows: BoxRow[]) {
   const bx = asBoxes(rows).filter((b) => b.count > 0 && b.weightKg > 0);
@@ -62,6 +86,27 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const out = useRef<HTMLDivElement>(null);
+  const oPin = usePin(origin), dPin = usePin(dest);
+  const [route, setRoute] = useState<RouteSt>({ s: "idle" });
+  // serviceability as soon as both PINs are right: the same check as the rates, for one 0.5 kg prepaid box
+  useEffect(() => {
+    if (oPin.s !== "ok" || dPin.s !== "ok") { setRoute({ s: "idle" }); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      setRoute({ s: "checking" });
+      try {
+        const r = await fetch(`/api/franchise-rate-list/check/${custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ origin, dest, weightKg: 0.5, pay: "prepaid" }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!live) return;
+        if (!r.ok) { setRoute({ s: "idle" }); return; }
+        const n = (j.offers ?? []).length;
+        setRoute(n ? { s: "ok", n } : { s: "none", side: j.empty?.kind === "pickup" ? "pickup" : j.empty?.kind === "delivery" ? "delivery" : "route", msg: j.empty?.message });
+      } catch { if (live) setRoute({ s: "idle" }); }
+    }, 350);
+    return () => { live = false; clearTimeout(t); };
+  }, [oPin.s, dPin.s, origin, dest, custom, link]);
 
   useEffect(() => {
     try {
@@ -86,8 +131,8 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
     e.preventDefault();
     const codRs = Number(cod);
     const f: Record<string, string> = {};
-    if (!/^[1-9]\d{5}$/.test(origin)) f.origin = "Enter a valid 6-digit pincode.";
-    if (!/^[1-9]\d{5}$/.test(dest)) f.dest = "Enter a valid 6-digit pincode.";
+    if (!PIN_RE.test(origin) || oPin.s === "bad") f.origin = "Wrong pincode — please check.";
+    if (!PIN_RE.test(dest) || dPin.s === "bad") f.dest = "Wrong pincode — please check.";
     boxes.forEach((r, i) => {
       const c = n(r.count), w = n(r.w), dims = [n(r.l), n(r.b), n(r.h)];
       if (!(Number.isInteger(c) && c >= 1 && c <= 500)) f[`b${i}c`] = "1 to 500 boxes.";
@@ -124,7 +169,6 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
     } finally { setBusy(false); }
   }
 
-  const pinLabel = (p: Pin) => (p ? `${p.city}, ${p.state}` : null);
   const list = res?.offers ?? [];
   const shown = showAll ? list : list.slice(0, 6);
   const PAYS: Array<[Pay, string, string]> = [
@@ -140,15 +184,13 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
           <span><MapPin size={15} aria-hidden="true" /> Pickup pincode</span>
           <input inputMode="numeric" autoComplete="postal-code" maxLength={6} placeholder="e.g. 249401" value={origin}
             onChange={(e) => setOrigin(e.target.value.replace(/\D/g, "").slice(0, 6))} aria-invalid={!!fields.origin} />
-          {fields.origin && <em>{fields.origin}</em>}
-          {res?.pins.origin && !fields.origin && <small>{pinLabel(res.pins.origin)}</small>}
+          {fields.origin && oPin.s !== "ok" ? <em>{fields.origin}</em> : <PinLine st={oPin} route={route} side="pickup" />}
         </label>
         <label className={`lc-f${fields.dest ? " bad" : ""}`}>
           <span><MapPin size={15} aria-hidden="true" /> Delivery pincode</span>
           <input inputMode="numeric" maxLength={6} placeholder="e.g. 400001" value={dest}
             onChange={(e) => setDest(e.target.value.replace(/\D/g, "").slice(0, 6))} aria-invalid={!!fields.dest} />
-          {fields.dest && <em>{fields.dest}</em>}
-          {res?.pins.dest && !fields.dest && <small>{pinLabel(res.pins.dest)}</small>}
+          {fields.dest && dPin.s !== "ok" ? <em>{fields.dest}</em> : <PinLine st={dPin} route={route} side="delivery" />}
         </label>
         <div className={`lc-boxes${fields.weightKg ? " bad" : ""}`} role="group" aria-labelledby="lc-boxes-h">
           <span className="lc-pay-h" id="lc-boxes-h"><Boxes size={15} aria-hidden="true" /> Boxes — quantity, weight and size</span>
@@ -258,5 +300,24 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
         )}
       </div>
     </div>
+  );
+}
+
+/** The line under a PIN: checking, wrong PIN, "ODA · City, State", and (once both PINs are right) serviceable or not. */
+function PinLine({ st, route, side }: { st: PinSt; route: RouteSt; side: "pickup" | "delivery" }) {
+  if (st.s === "idle") return null;
+  if (st.s === "loading") return <span className="lc-pin wait" role="status">Checking pincode…</span>;
+  if (st.s === "bad") return <span className="lc-pin bad" role="alert">Wrong pincode — please check.</span>;
+  if (st.s === "down") return <span className="lc-pin wait">Could not look up this pincode right now — you can still check rates.</span>;
+  const place = `${st.city}, ${st.state}`;
+  const blocked = route.s === "none" && (route.side === side || (route.side === "route" && side === "delivery"));
+  return (
+    <span className={`lc-pin ${blocked ? "bad" : "ok"}`} role="status">
+      {st.oda && <span className="lc-oda" title="Out of delivery area: the courier may add an ODA charge">ODA</span>}
+      {st.oda ? `ODA pincode · ${place}` : place}
+      {blocked && <> · {side === "pickup" ? "Pickup not serviceable from this pincode" : "Not serviceable — no courier delivers to this pincode"}</>}
+      {side === "delivery" && route.s === "checking" && <> · checking serviceability…</>}
+      {side === "delivery" && route.s === "ok" && <> · Serviceable ({route.n} courier option{route.n === 1 ? "" : "s"})</>}
+    </span>
   );
 }

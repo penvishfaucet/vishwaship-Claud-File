@@ -26,3 +26,26 @@ export async function odaStatus(pin: string, grams: number): Promise<boolean | n
     return r.value;
   } catch { return null; }
 }
+
+/**
+ * ODA / non-serviceable-zone flags for the calculator's PIN check (owner 2026-12-12), from the same Delhivery B2B
+ * pincode reply, cached 24 h. null = unknown (no account or no answer): the calculator then says nothing about ODA.
+ */
+const flagCache = new Map<string, { at: number; v: { oda: boolean | null; nsz: boolean } }>();
+export async function pinFlags(pin: string): Promise<{ oda: boolean | null; nsz: boolean } | null> {
+  const hit = flagCache.get(pin);
+  if (hit && Date.now() - hit.at < TTL) return hit.v;
+  try {
+    const db = await getDb();
+    const [acct] = await db.select().from(schema.providerAccounts)
+      .where(and(eq(schema.providerAccounts.adapter, "delhivery_b2b"), ne(schema.providerAccounts.status, "archived"), isNotNull(schema.providerAccounts.secretsEnc))).limit(1);
+    if (!acct) return null;
+    const { providerContext } = await import("./registry");
+    const { delhiveryB2bPinFlags } = await import("./delhivery-b2b");
+    const r = await delhiveryB2bPinFlags(await providerContext(acct), pin);
+    if (!r.ok) return null;
+    flagCache.set(pin, { at: Date.now(), v: r.value });
+    if (flagCache.size > 20_000) flagCache.clear();
+    return r.value;
+  } catch { return null; }
+}

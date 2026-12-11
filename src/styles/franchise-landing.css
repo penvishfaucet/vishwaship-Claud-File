@@ -26,7 +26,8 @@
 .lc-f>span{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#3a4660}
 .lc-f>span svg{color:#ff6a13}
 .lc-f input{width:100%;min-width:0;height:50px;border:1.5px solid #d9dfea;border-radius:14px;padding:0 14px;font-size:17px;font-weight:600;color:#13204a;background:#f8fafc;outline:none;transition:border-color .2s,box-shadow .2s,background .2s}
-.lc-f input:focus{border-color:#ff6a13;background:#fff;box-shadow:0 0 0 4px rgba(255,106,19,.15)}
+/* focus: only a touch darker, no coloured outline (owner 2026-12-12) */
+.lc-f input:focus,.lc-f input:focus-visible{outline:none;border-color:#c3cad8;background:#eef1f6;box-shadow:none}
 .lc-f.bad input{border-color:#e5484d;background:#fff5f5}
 .lc-f em{font-style:normal;color:#d1343a;font-size:12px;font-weight:600}
 .lc-f small{color:#5d6a7e;font-size:12px;font-weight:600}
@@ -49,6 +50,12 @@
 .lc-box-add:hover{background:#ffeedd}
 .lc-box-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:#5d6a7e;font-size:12.5px;font-weight:600}
 .lc-box-sum b{color:#13204a}
+/* PIN status under the pincode, as it is typed (owner 2026-12-12) */
+.lc-pin{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:12px;font-weight:600;color:#5d6a7e;min-height:16px}
+.lc-pin.ok{color:#1f7a45}
+.lc-pin.bad{color:#d1343a}
+.lc-pin.wait{color:#8a94a8}
+.lc-oda{display:inline-flex;align-items:center;border-radius:999px;padding:1px 8px;background:#fff4e0;color:#b45309;font-size:11px;font-weight:800;letter-spacing:.03em}
 .lc-boxes>em{font-style:normal;color:#d1343a;font-size:12px;font-weight:600}
 @media (max-width:560px){
   .lc-box{grid-template-columns:repeat(3,minmax(0,1fr)) 36px}
