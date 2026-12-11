@@ -26,7 +26,7 @@ export default async function BillingDocument({ params }: { params: Promise<{ id
       <article className="card doc" style={{ padding: 28 }}>
         <header className="row between" style={{ alignItems: "flex-start", gap: 16 }}>
           <div>
-            <BrandLogo height={56} />
+            <BrandLogo height={72} />
             <p className="small" style={{ margin: "8px 0 0", whiteSpace: "pre-line" }}><b>{co.legalName}</b>{co.address ? `\n${co.address}` : ""}{co.gstin ? `\nGSTIN: ${co.gstin}` : "\nGSTIN: (set by Vishwaship admin)"}{`\n${co.email}`}</p>
           </div>
           <div style={{ textAlign: "right" }}>

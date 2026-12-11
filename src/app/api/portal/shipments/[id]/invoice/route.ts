@@ -21,8 +21,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const pw = snap ?? row.w;
   const c = row.o.consignee as { name: string; line1: string; city: string; state: string; pincode: string };
   const items = row.o.products as Array<{ name: string; qty: number; unitPrice: number; hsn?: string }>;
-  const look = await orgSetting<InvoiceLook>(s.orgId, "invoice_settings");
-  const html = invoiceDocHtml(look ?? { businessName: row.org.businessName, gstin: row.org.gstin ?? "", address: pw ? `${pw.line1}, ${pw.city} ${pw.pincode}` : "" }, {
+  const saved = await orgSetting<InvoiceLook>(s.orgId, "invoice_settings");
+  // No invoice logo uploaded → the logo from Label settings, so the invoice still carries the seller's brand
+  const labelLogo = saved?.logo ? "" : ((await orgSetting<{ logo?: string }>(s.orgId, "label_settings"))?.logo ?? "");
+  const look: InvoiceLook = { ...(saved ?? { businessName: row.org.businessName, gstin: row.org.gstin ?? "", address: pw ? `${pw.line1}, ${pw.city} ${pw.pincode}` : "" }), ...(labelLogo ? { logo: labelLogo } : {}) };
+  const html = invoiceDocHtml(look, {
     number: row.o.invoiceNumber ?? row.o.orderNumber, date: row.o.createdAt.toLocaleDateString("en-IN"), consignee: c, buyerGstin: row.o.buyerGstin, items,
     payment: row.o.paymentType === "cod" ? `Cash on delivery ${formatINR(row.o.codAmountPaise)}` : "Prepaid", shippedVia: `${row.s.carrierName} AWB ${row.s.awb ?? ""}`, ewayBill: row.o.ewayBill,
   });
