@@ -8,7 +8,7 @@ import { getDb, schema } from "@/server/db/client";
 import { BUILT_IN_PROVIDER_BPS, GLOBAL_MARKUP_KEY, pickMarkup, serviceMarkupKey } from "@/server/pricing/engine";
 import { clearProviderDefault, setMarkup } from "@/server/pricing/rules";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
-import { NON_KYC_DEFAULT, type NonKycMarkup, PARTNER_PICK_KEY, type PartnerPickSetting, getSetting, loadMarkupRows, partnerPickOn } from "@/server/quotes/service";
+import { NON_KYC_DEFAULT, type NonKycMarkup, getSetting, loadMarkupRows, partnerPickSetting, savePartnerPick } from "@/server/quotes/service";
 import { audit } from "@/server/audit";
 import { and, count, eq, ne } from "drizzle-orm";
 import { CLIENT_MARGIN_PROVIDERS, PROVIDER_BASE_UPLIFT_BPS } from "@/server/pricing/engine";
@@ -130,19 +130,18 @@ async function saveNonKyc(fd: FormData) {
   redirect("/admin/pricing/?saved=nonkyc");
 }
 
-/** Owner 2026-12-11: the same courier service from several partners → customers see only the most profitable one. */
-async function savePartnerPick(fd: FormData) {
+/** Owner 2026-12-11: the same courier service from several partners → only the most profitable one, per account. */
+async function partnerPickAction(fd: FormData) {
   "use server";
   const s = await requireStaff("pricing.write");
-  const value: PartnerPickSetting = { enabled: fd.get("enabled") === "on" };
-  const db = await getDb();
-  const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
-  const before = row ? (row.value as PartnerPickSetting) : { enabled: true };
-  if (row) await db.update(schema.pricingSettings).set({ value, version: row.version + 1, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
-  else await db.insert(schema.pricingSettings).values({ key: PARTNER_PICK_KEY, value });
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: "pricing.partner_pick", targetType: "setting", targetId: PARTNER_PICK_KEY, details: { before, after: value } });
+  const op = String(fd.get("op") ?? "");
+  if (op === "all") await savePartnerPick({ all: fd.get("all") === "on" }, s.userId);
+  else if (op === "add" || op === "remove") {
+    const orgId = String(fd.get("orgId") ?? "");
+    if (orgId) await savePartnerPick({ orgId, on: op === "add" }, s.userId);
+  }
   revalidatePath("/admin/pricing/");
-  redirect("/admin/pricing/?saved=partnerpick");
+  redirect("/admin/pricing/?saved=partnerpick#partner-pick");
 }
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string; pl?: string; plerr?: string }> }) {
@@ -163,7 +162,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const onStandard = planSettings.filter((r) => isStd(r.value)).length;
   const onPlans = orgs.length - onStandard;
   const pm = Object.fromEntries(PLAN_KEYS.map((k) => [k, planMargins(plans, k)]));
-  const pickOn = await partnerPickOn();
+  const pick = await partnerPickSetting();
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
   const list = orgs.filter((o) => !sp.q || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
@@ -248,11 +247,21 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       </section>}
       <section className="card mb16" style={{ padding: 18 }} id="partner-pick">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Most profitable partner</h2>
-        <p className="small muted">When the same courier service (same courier, surface / air / express, and weight plan) comes from more than one courier partner, customers see only the partner that earns Vishwaship the most (price before GST minus the partner&apos;s cost). Ties go to Velocity, then the cheaper price. Prices and margins are not changed; booking goes through the partner of the rate the customer chose. Rate Charts and the rate PDFs pick the same way. Off = every partner&apos;s rate is listed (only exact duplicates hidden, cheaper kept), as before 11 Dec 2026.</p>
-        <form action={savePartnerPick} className="row wrap" style={{ gap: 12, alignItems: "end" }}>
-          <label className="check small" style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" name="enabled" defaultChecked={pickOn} disabled={!canWrite} /> Show only the most profitable partner for each courier service</label>
-          {canWrite && <button className="btn btn-orange">Save</button>}
+        <p className="small muted">When the same courier service (same courier, surface / air / express, and weight plan) comes from more than one courier partner, the accounts below see only the partner that earns Vishwaship the most (price before GST minus the partner&apos;s cost). Ties go to Velocity, then the cheaper price. Prices and margins are not changed; booking goes through the partner of the rate the customer chose. Their calculator, booking, assign courier, store dispatch and Rate Chart all pick the same way. Everyone else sees every partner&apos;s rate, as before.</p>
+        <form action={partnerPickAction} className="row wrap" style={{ gap: 12, alignItems: "end" }}>
+          <input type="hidden" name="op" value="all" />
+          <label className="check small" style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" name="all" defaultChecked={pick.all} disabled={!canWrite} /> On for ALL accounts and the public website calculator</label>
+          {canWrite && <button className="btn btn-outline">Save</button>}
         </form>
+        <p className="small b mt12" style={{ marginBottom: 4 }}>On for these accounts{pick.all ? " (all accounts are on anyway)" : ""}:</p>
+        {pick.orgIds.length ? <ul className="small" style={{ margin: 0 }}>{pick.orgIds.map((id) => (
+          <li key={id}>{orgs.find((o) => o.id === id)?.businessName ?? id} {canWrite && <form action={partnerPickAction} style={{ display: "inline" }}><input type="hidden" name="op" value="remove" /><input type="hidden" name="orgId" value={id} /><button className="btn btn-sm btn-outline">Switch off</button></form>}</li>
+        ))}</ul> : <p className="small muted" style={{ margin: 0 }}>None.</p>}
+        {canWrite && <form action={partnerPickAction} className="row wrap mt8" style={{ gap: 8, alignItems: "end" }}>
+          <input type="hidden" name="op" value="add" />
+          <div className="field"><label htmlFor="pp-org">Add an account</label><select id="pp-org" name="orgId" className="select" defaultValue="">{[<option key="" value="">Choose…</option>, ...orgs.filter((o) => !pick.orgIds.includes(o.id)).sort((x, y) => x.businessName.localeCompare(y.businessName)).map((o) => <option key={o.id} value={o.id}>{o.businessName}</option>)]}</select></div>
+          <button className="btn btn-orange">Switch on</button>
+        </form>}
       </section>
       <section className="card mb16" style={{ padding: 18 }} id="non-kyc">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>0 · Accounts without approved KYC</h2>

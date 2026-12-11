@@ -1581,5 +1581,179 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1798732800000,
   "hash": "f4bc0ebb9eb2ec0d31a11fdb1aae302b8d3db40ecb19653696648947a47aa3e5"
+ },
+ {
+  "tag": "0091_sales360_core",
+  "sql": [
+   "-- Sales360 phase 1: pipeline stage, quality, score, attribution-ready fields and assignment history on the existing\n-- CRM leads (reuses the team portal columns lost_reason / monthly_shipments / segment / cod_need from 0087). Additive only; old \"status\" stays and is kept in sync by the app.\n-- Rollback: migrations/rollback/0091_sales360_core.down.sql\nCREATE SEQUENCE IF NOT EXISTS \"crm_leads_lead_no_seq\" START 1001;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"lead_no\" integer;\n",
+   "\nUPDATE \"crm_leads\" l SET \"lead_no\" = r.n FROM (SELECT \"id\", 1000 + row_number() OVER (ORDER BY \"created_at\", \"id\") AS n FROM \"crm_leads\") r WHERE r.\"id\" = l.\"id\" AND l.\"lead_no\" IS NULL;\n",
+   "\nSELECT setval('crm_leads_lead_no_seq', GREATEST(1001, (SELECT coalesce(max(\"lead_no\"), 1000) + 1 FROM \"crm_leads\")), false);\n",
+   "\nALTER TABLE \"crm_leads\" ALTER COLUMN \"lead_no\" SET DEFAULT nextval('crm_leads_lead_no_seq');\n",
+   "\nALTER TABLE \"crm_leads\" ALTER COLUMN \"lead_no\" SET NOT NULL;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"stage\" text NOT NULL DEFAULT 'new';\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"quality\" text NOT NULL DEFAULT 'unrated';\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"score\" integer NOT NULL DEFAULT 0;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"score_reasons\" jsonb NOT NULL DEFAULT '[]'::jsonb;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"email_norm\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"daily_orders\" integer;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"sales_channel\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"stage_changed_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"first_contact_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"sla_due_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"assigned_at\" timestamp with time zone;\n",
+   "\nUPDATE \"crm_leads\" SET\n  \"stage\" = CASE \"status\"\n    WHEN 'new' THEN CASE WHEN \"assigned_to\" IS NULL THEN 'new' ELSE 'assigned' END\n    WHEN 'contacted' THEN CASE WHEN \"connected_at\" IS NOT NULL OR \"last_wa_in_at\" IS NOT NULL THEN 'contacted' ELSE 'attempted' END\n    WHEN 'follow_up' THEN CASE WHEN \"connected_at\" IS NOT NULL OR \"last_wa_in_at\" IS NOT NULL THEN 'contacted' ELSE 'attempted' END\n    WHEN 'interested' THEN 'qualified'\n    WHEN 'signed_up' THEN 'registered'\n    ELSE 'lost' END,\n  \"lost_reason\" = CASE WHEN \"status\" NOT IN ('not_interested', 'lost') THEN \"lost_reason\" WHEN \"lost_reason\" IS NOT NULL THEN \"lost_reason\" WHEN \"status\" = 'not_interested' THEN 'not_interested' WHEN \"last_call_outcome\" = 'wrong_number' THEN 'invalid' ELSE 'other' END,\n  \"quality\" = CASE WHEN \"temperature\" = 'hot' THEN 'hot' WHEN \"temperature\" = 'cold' THEN 'cold' WHEN \"temperature\" = 'potential' THEN 'potential'\n    WHEN \"priority\" >= 3 THEN 'hot' WHEN \"priority\" = 2 THEN 'warm' WHEN \"priority\" <= 0 THEN 'cold' ELSE 'unrated' END,\n  \"email_norm\" = nullif(lower(trim(\"email\")), ''),\n  \"first_contact_at\" = coalesce(\"connected_at\", \"first_messaged_at\", \"last_call_at\"),\n  \"assigned_at\" = CASE WHEN \"assigned_to\" IS NOT NULL THEN \"created_at\" END,\n  \"stage_changed_at\" = \"updated_at\";\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_stage\" ON \"crm_leads\" (\"stage\", \"updated_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_email_norm\" ON \"crm_leads\" (\"email_norm\");\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"crm_leads_lead_no\" ON \"crm_leads\" (\"lead_no\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_lead_assignments\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"lead_id\" text NOT NULL REFERENCES \"crm_leads\"(\"id\"),\n  \"from_user_id\" text,\n  \"to_user_id\" text,\n  \"by_user_id\" text,\n  \"mode\" text NOT NULL DEFAULT 'manual',\n  \"reason\" text,\n  \"created_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_lead_assignments_lead\" ON \"crm_lead_assignments\" (\"lead_id\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_lead_assignments_to\" ON \"crm_lead_assignments\" (\"to_user_id\", \"created_at\");\n",
+   "\nALTER TABLE \"sales_reps\" ADD COLUMN IF NOT EXISTS \"is_manager\" boolean NOT NULL DEFAULT false;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798819200000,
+  "hash": "eab2ebcc80e68380b8aa7e5123980d83b2cdae392d9c937c2a16b321485a2ec4"
+ },
+ {
+  "tag": "0092_sales360_meta",
+  "sql": [
+   "-- Sales360 phase 2: full Meta Lead Ads attribution on each lead, an ingestion log (webhook / poll / retry) and the\n-- SLA escalation mark. Additive only. Rollback: migrations/rollback/0092_sales360_meta.down.sql\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_campaign_id\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_adset_id\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_adset_name\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_ad_id\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_form_id\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_form_name\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_platform\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_is_organic\" boolean;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"meta_created_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"sla_escalated_at\" timestamp with time zone;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_meta_campaign\" ON \"crm_leads\" (\"meta_campaign_id\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"meta_lead_events\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"meta_lead_id\" text NOT NULL,\n  \"via\" text NOT NULL DEFAULT 'webhook',\n  \"status\" text NOT NULL DEFAULT 'queued',\n  \"lead_id\" text,\n  \"form_id\" text,\n  \"field_names\" jsonb NOT NULL DEFAULT '[]'::jsonb,\n  \"seen_count\" integer NOT NULL DEFAULT 1,\n  \"attempts\" integer NOT NULL DEFAULT 0,\n  \"error\" text,\n  \"received_at\" timestamp with time zone NOT NULL DEFAULT now(),\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"meta_lead_events_lead\" ON \"meta_lead_events\" (\"meta_lead_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"meta_lead_events_status\" ON \"meta_lead_events\" (\"status\", \"received_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798905600000,
+  "hash": "9dc22d3182a07ce88be70e2c923a0c9361c2acd960fa6e89e4b4a70a0580214d"
+ },
+ {
+  "tag": "0093_sales360_automation",
+  "sql": [
+   "-- Sales360 phase 3: WhatsApp STOP opt-out on a lead and the log of automated sends (one row per lead per rule, so a\n-- rule never sends twice). Additive only. Rollback: migrations/rollback/0093_sales360_automation.down.sql\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"wa_opt_out_at\" timestamp with time zone;\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_automation_runs\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"lead_id\" text NOT NULL,\n  \"rule_id\" text NOT NULL,\n  \"template\" text,\n  \"status\" text NOT NULL DEFAULT 'sent',\n  \"attempts\" integer NOT NULL DEFAULT 1,\n  \"message\" text,\n  \"created_at\" timestamp with time zone NOT NULL DEFAULT now(),\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"crm_automation_runs_lead_rule\" ON \"crm_automation_runs\" (\"lead_id\", \"rule_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_automation_runs_at\" ON \"crm_automation_runs\" (\"created_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1798992000000,
+  "hash": "276614cba6abb1e50e815f262fb6553e7f6f0af70fe8fa466a4df77dd97f3510"
+ },
+ {
+  "tag": "0094_sales360_calendar_quotes",
+  "sql": [
+   "-- Sales360 phase 4: quotations as customised rate links on the team portal's sales_quotes, and the sales calendar.\n-- Additive only. Rollback: migrations/rollback/0094_sales360_calendar_quotes.down.sql\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"link_id\" text;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"plan\" text;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"origin\" text;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"adj_bps\" integer;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"cover_bps\" integer;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"approved_by\" text;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"approved_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"sales_quotes\" ADD COLUMN IF NOT EXISTS \"decision_note\" text;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"sales_quotes_status_idx\" ON \"sales_quotes\" (\"status\", \"valid_until\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_events\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"lead_id\" text,\n  \"user_id\" text NOT NULL,\n  \"kind\" text NOT NULL DEFAULT 'call',\n  \"title\" text NOT NULL,\n  \"starts_at\" timestamp with time zone NOT NULL,\n  \"ends_at\" timestamp with time zone,\n  \"note\" text,\n  \"status\" text NOT NULL DEFAULT 'planned',\n  \"reminded_at\" timestamp with time zone,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone NOT NULL DEFAULT now(),\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_events_user_start\" ON \"crm_events\" (\"user_id\", \"starts_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_events_lead\" ON \"crm_events\" (\"lead_id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799078400000,
+  "hash": "54cffbabf532f9b2c0cd73df63bdf11bde40a061abd5a9d4ef93ba10babd2ac4"
+ },
+ {
+  "tag": "0095_sales360_targets",
+  "sql": [
+   "-- Sales360 phase 5: monthly sales targets per person (user_id) or the team default (user_id null). Additive only.\n-- Rollback: migrations/rollback/0095_sales360_targets.down.sql\nCREATE TABLE IF NOT EXISTS \"sales_targets\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text,\n  \"month\" text NOT NULL,\n  \"calls_per_day\" integer NOT NULL DEFAULT 0,\n  \"qualified\" integer NOT NULL DEFAULT 0,\n  \"conversions\" integer NOT NULL DEFAULT 0,\n  \"recharge_paise\" bigint NOT NULL DEFAULT 0,\n  \"set_by\" text,\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"sales_targets_month\" ON \"sales_targets\" (\"month\");\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"sales_targets_month_user\" ON \"sales_targets\" (\"month\", coalesce(\"user_id\", ''));\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799164800000,
+  "hash": "f27f11ae340ff51e5d5642aa2cfb942fc64c93c9d2094204382daa2876fe1db8"
+ },
+ {
+  "tag": "0096_sales360_reports",
+  "sql": [
+   "-- Sales360 phase 6: Meta ad spend per campaign per day (for cost per lead / qualified / customer) and the log of CRM\n-- events sent back to Meta (Conversions API for CRM: lead ID + stage only, no personal data). Additive only.\n-- Rollback: migrations/rollback/0096_sales360_reports.down.sql\nCREATE TABLE IF NOT EXISTS \"meta_campaign_spend\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"day\" text NOT NULL,\n  \"campaign_id\" text NOT NULL,\n  \"campaign_name\" text NOT NULL DEFAULT '',\n  \"spend_paise\" bigint NOT NULL DEFAULT 0,\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"meta_campaign_spend_day\" ON \"meta_campaign_spend\" (\"day\", \"campaign_id\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"meta_capi_events\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"lead_id\" text NOT NULL,\n  \"event\" text NOT NULL,\n  \"status\" text NOT NULL DEFAULT 'sent',\n  \"error\" text,\n  \"attempts\" integer NOT NULL DEFAULT 1,\n  \"created_at\" timestamp with time zone NOT NULL DEFAULT now(),\n  \"updated_at\" timestamp with time zone NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"meta_capi_events_lead_event\" ON \"meta_capi_events\" (\"lead_id\", \"event\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799251200000,
+  "hash": "dfbf14fb87fa18b2cd4ebe8f8accb67683a90a248941a414716484fc97a339fb"
+ },
+ {
+  "tag": "0097_sales360_six_steps",
+  "sql": [
+   "-- Sales360: six sales steps + Closed, and automatic business / channel classification (owner 2026-12-11).\n-- The old 14-stage value, close reason and quality are kept in *_v1 columns (nothing lost; see the rollback).\n-- Rollback: migrations/rollback/0097_sales360_six_steps.down.sql\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"stage_v1\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"lost_reason_v1\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"quality_v1\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"business_type\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"sell_channel\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"classified_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"converted_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"first_recharge_paise\" bigint;\n",
+   "\nUPDATE \"crm_leads\" SET \"stage_v1\" = \"stage\", \"lost_reason_v1\" = \"lost_reason\", \"quality_v1\" = \"quality\" WHERE \"stage_v1\" IS NULL;\n",
+   "\nUPDATE \"crm_leads\" SET\n  \"lost_reason\" = CASE WHEN \"stage\" = 'lost' THEN (CASE\n      WHEN \"quality\" = 'junk' THEN 'junk'\n      WHEN \"lost_reason\" = 'invalid' THEN 'invalid'\n      WHEN \"lost_reason\" = 'duplicate' THEN 'duplicate'\n      WHEN \"lost_reason\" IN ('not_interested', 'price', 'competitor', 'no_need', 'not_a_fit', 'serviceability') THEN 'not_interested'\n      ELSE 'other' END) ELSE NULL END,\n  \"converted_at\" = CASE WHEN \"stage\" = 'converted' THEN \"stage_changed_at\" ELSE NULL END,\n  \"stage\" = CASE \"stage\"\n      WHEN 'assigned' THEN 'new' WHEN 'attempted' THEN 'new' WHEN 'contacted' THEN 'new'\n      WHEN 'qualified' THEN 'potential' WHEN 'requirement' THEN 'potential'\n      WHEN 'quotation' THEN 'follow_up' WHEN 'negotiation' THEN 'follow_up'\n      WHEN 'signup_sent' THEN 'interested' WHEN 'registered' THEN 'interested' WHEN 'kyc_pending' THEN 'interested'\n      WHEN 'activated' THEN 'recharge_pending' WHEN 'lost' THEN 'closed' ELSE \"stage\" END,\n  \"quality\" = CASE \"quality\" WHEN 'potential' THEN 'warm' WHEN 'junk' THEN 'unrated' ELSE \"quality\" END\nWHERE \"stage_v1\" = \"stage\";\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_stage_class_idx\" ON \"crm_leads\" (\"stage\", \"business_type\", \"sell_channel\", \"segment\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799337600000,
+  "hash": "6420114021beb42a33530f45f9f51ee75058c2362a4ab67d57ac24a5398a669e"
+ },
+ {
+  "tag": "0098_velocity_net_18",
+  "sql": [
+   "-- Owner 2026-12-11: Velocity's default margin is 18% NET on Velocity's own courier cost (freight, fuel, COD and every\n-- charge Velocity bills), and the 10% safety uplift on Velocity is removed in code (src/server/pricing/engine.ts).\n-- Courier cost ₹100 → customer ₹118 + GST on the website calculator, portal calculator, booking and rate list PDFs.\n-- Replaces the saved Velocity provider default (15%); still editable in Admin → Pricing. Clients' own % are untouched.\n-- The replaced value is kept in the Audit Log. Rollback: migrations/rollback/0098_velocity_net_18.down.sql\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_vl' || substr(md5(random()::text || r.\"id\"), 1, 18), 'system', 'pricing.default_replaced', 'markup_rule', r.\"id\",\n  jsonb_build_object('provider', r.\"provider\", 'oldBps', r.\"bps\", 'oldVersion', r.\"version\", 'newBps', 1800, 'reason', 'owner 2026-12-11: Velocity 18% net, no safety uplift')\nFROM \"markup_rules\" r\nWHERE r.\"org_id\" IS NULL AND r.\"cleared_at\" IS NULL AND r.\"provider\" IN ('velocity', 'velocity:B2C');\n",
+   "\nUPDATE \"markup_rules\" SET \"cleared_at\" = now()\nWHERE \"org_id\" IS NULL AND \"cleared_at\" IS NULL AND \"provider\" IN ('velocity', 'velocity:B2C');\n",
+   "\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dflt_velocity_B2C_' || substr(md5(random()::text), 1, 6), 'velocity:B2C', NULL, 1800,\n  coalesce((SELECT max(m.\"version\") FROM \"markup_rules\" m WHERE m.\"provider\" = 'velocity:B2C' AND m.\"org_id\" IS NULL), 0) + 1, now(), 'system:owner-2026-12-11';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799424000000,
+  "hash": "9ed8ee6dd8c84ce4edfaf0948420f81b53fdfe62931145542f070ce7896d704f"
+ },
+ {
+  "tag": "0099_price_lists",
+  "sql": [
+   "-- Owner-named price lists (owner 2026-12-11): Admin → Pricing → Price lists. A margin % per courier partner, one\n-- list is the default (= the provider defaults every new account, calculator, booking and rate PDF use), any list\n-- can be activated on one account. The first \"Standard\" list is created by the app from today's defaults.\n-- Additive only. Rollback: migrations/rollback/0099_price_lists.down.sql\nCREATE TABLE IF NOT EXISTS \"price_lists\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"margins\" jsonb NOT NULL,\n\t\"is_default\" boolean DEFAULT false NOT NULL,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"archived_at\" timestamp with time zone\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"price_lists_one_default\" ON \"price_lists\" (\"is_default\") WHERE \"is_default\" AND \"archived_at\" IS NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799510400000,
+  "hash": "490efae241d64dd2d3a74a356baf4be7208236b3af662ad343cbfdc088a25385"
+ },
+ {
+  "tag": "0100_velocity_restore_15",
+  "sql": [
+   "-- Owner 2026-12-11 (later the same day): Velocity goes back to exactly what ran before 0098 — its rate + 10% safety\n-- uplift (code: PROVIDER_BASE_UPLIFT_BPS), then the 15% default margin: ₹100 → ₹110 → ₹126.50 + GST. Velocity is\n-- promoted by showing it first instead. Replaces 0098's 18% row; the replaced value is kept in the Audit Log.\n-- Rollback: migrations/rollback/0100_velocity_restore_15.down.sql\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_vr' || substr(md5(random()::text || r.\"id\"), 1, 18), 'system', 'pricing.default_replaced', 'markup_rule', r.\"id\",\n  jsonb_build_object('provider', r.\"provider\", 'oldBps', r.\"bps\", 'oldVersion', r.\"version\", 'newBps', 1500, 'reason', 'owner 2026-12-11: Velocity back to +10% uplift and 15%')\nFROM \"markup_rules\" r\nWHERE r.\"org_id\" IS NULL AND r.\"cleared_at\" IS NULL AND r.\"provider\" IN ('velocity', 'velocity:B2C');\n",
+   "\nUPDATE \"markup_rules\" SET \"cleared_at\" = now()\nWHERE \"org_id\" IS NULL AND \"cleared_at\" IS NULL AND \"provider\" IN ('velocity', 'velocity:B2C');\n",
+   "\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dflt_velocity_B2C_' || substr(md5(random()::text), 1, 6), 'velocity:B2C', NULL, 1500,\n  coalesce((SELECT max(m.\"version\") FROM \"markup_rules\" m WHERE m.\"provider\" = 'velocity:B2C' AND m.\"org_id\" IS NULL), 0) + 1, now(), 'system:owner-2026-12-11-restore';\n",
+   "\n-- The \"Current default\" price list, if Admin → Pricing was opened while 18% ran: holds the restored 15%.\nUPDATE \"price_lists\" SET \"margins\" = jsonb_set(\"margins\", '{velocity}', '1500'::jsonb), \"version\" = \"version\" + 1, \"updated_at\" = now()\nWHERE \"created_by\" = 'system' AND \"archived_at\" IS NULL AND (\"margins\"->>'velocity')::int = 1800;\n",
+   "\n-- Accounts pinned from that list (only if \"Make default\" was pressed meanwhile): their Velocity copy back to 15%.\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk' || substr(md5(random()::text || r.\"id\"), 1, 22), 'velocity', r.\"org_id\", 1500, r.\"version\" + 1, now(), r.\"created_by\"\nFROM \"markup_rules\" r JOIN \"price_lists\" p ON r.\"created_by\" = 'price_list:' || p.\"id\"\nWHERE p.\"created_by\" = 'system' AND r.\"provider\" = 'velocity' AND r.\"bps\" = 1800 AND r.\"cleared_at\" IS NULL;\n",
+   "\nUPDATE \"markup_rules\" r SET \"cleared_at\" = now()\nFROM \"price_lists\" p\nWHERE r.\"created_by\" = 'price_list:' || p.\"id\" AND p.\"created_by\" = 'system' AND r.\"provider\" = 'velocity' AND r.\"bps\" = 1800 AND r.\"cleared_at\" IS NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799596800000,
+  "hash": "d9b20a6b44afc4956a6b0b3cf075a3dad06d26d15916af0c92cc5d47270ee123"
+ },
+ {
+  "tag": "0101_partner_pick_one_account",
+  "sql": [
+   "-- Owner 2026-12-11: the most-profitable-partner pick (src/lib/partner-pick.ts) starts ON for ONE account only,\n-- \"Maa Sharda Trading Company\" (also written \"Ma Sharda\" / \"Maa Shaarda\"); all accounts and the public calculator OFF.\n-- Only when exactly one account matches is it switched on; otherwise the list stays empty and the candidates are\n-- written to the Audit Log, for Admin → Pricing → \"Most profitable partner\".\n-- Rollback: migrations/rollback/0101_partner_pick_one_account.down.sql\nINSERT INTO \"pricing_settings\" (\"key\", \"value\")\nSELECT 'partner_pick', jsonb_build_object('all', false, 'orgIds',\n  CASE WHEN count(*) = 1 THEN jsonb_agg(o.\"id\") ELSE '[]'::jsonb END)\nFROM \"orgs\" o WHERE o.\"business_name\" ~* '^\\s*maa?\\s*sha+rda'\nON CONFLICT (\"key\") DO UPDATE SET \"value\" = EXCLUDED.\"value\", \"version\" = \"pricing_settings\".\"version\" + 1, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_pp' || substr(md5(random()::text), 1, 18), 'system', 'pricing.partner_pick', 'setting', 'partner_pick',\n  jsonb_build_object('after', (SELECT s.\"value\" FROM \"pricing_settings\" s WHERE s.\"key\" = 'partner_pick'),\n    'matches', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.\"id\", 'name', o.\"business_name\")) FROM \"orgs\" o WHERE o.\"business_name\" ~* '^\\s*maa?\\s*sha+rda'), '[]'::jsonb),\n    'reason', 'owner 2026-12-11: most profitable partner for Maa Sharda only (on only when exactly one account matches)');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1799600400000,
+  "hash": "48160debba612ff4ba904d5d020b20accf4ffd0c3906cccc2f77fea2e4db14b7"
  }
 ];

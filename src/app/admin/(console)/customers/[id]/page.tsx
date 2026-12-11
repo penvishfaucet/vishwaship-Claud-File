@@ -61,6 +61,16 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
   const [pb, planP] = tab === "pricing" ? await Promise.all([planBook(id, markupRows), planPricing(id)]) : [null, null];
   const [allLists, onList] = tab === "pricing" ? await Promise.all([priceLists(), accountPriceList(id)]) : [[], null];
+  const pick = tab === "pricing" ? await (await import("@/server/quotes/service")).partnerPickSetting() : null;
+  /** Owner 2026-12-11: the most-profitable-partner pick for this account (Admin → Pricing has the full list). */
+  async function togglePartnerPick(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const on = fd.get("on") === "1";
+    await (await import("@/server/quotes/service")).savePartnerPick({ orgId: id, on }, st.userId);
+    revalidatePath(`/admin/customers/${id}/`);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(on ? "Most profitable partner is on for this customer." : "Most profitable partner is off for this customer.")}`);
+  }
 
   /** Activate one of the owner's price lists on this account (Admin → Pricing → Price lists). */
   async function activateList(fd: FormData) {
@@ -283,6 +293,17 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
+        {pick && <section className="card mb16" style={{ padding: 18 }} id="partner-pick">
+          <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
+            <div style={{ maxWidth: 640 }}>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Most profitable partner: {pick.all || pick.orgIds.includes(id) ? <span className="chip c-active">On{pick.all ? " (all accounts)" : ""}</span> : <span className="chip c-draft">Off</span>}</h2>
+              <p className="small muted" style={{ margin: "6px 0 0" }}>On: when the same courier service comes from more than one courier partner, this customer sees only the one that earns Vishwaship the most. Prices are not changed.</p>
+            </div>
+            {can(s.role, "pricing.write") && !pick.all && (
+              <form action={togglePartnerPick}><input type="hidden" name="on" value={pick.orgIds.includes(id) ? "0" : "1"} /><button className="btn btn-outline">{pick.orgIds.includes(id) ? "Switch off" : "Switch on"}</button></form>
+            )}
+          </div>
+        </section>}
         <section className="card mb16" style={{ padding: 18 }} id="price-list">
           <div className="row between wrap" style={{ gap: 12, alignItems: "end" }}>
             <div style={{ maxWidth: 640 }}>

@@ -259,7 +259,7 @@ export function priceSnapshot(snap: StudioSnapshot, table: MarginTable, cover: R
 export async function studioChart(mode: ChartMode, origin: string, orgId: string | null, adjBps: number, cover: RtoCoverConfig) {
   const snap = await readSnapshot(mode, origin, orgId);
   if (!snap) return null;
-  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), adjBps), cover), partnerPick: await partnerPickOn() };
+  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), adjBps), cover), partnerPick: await partnerPickOn(orgId) };
 }
 
 /** The client's RTO rate (returns ÷ delivered + returned) over the last 90 days, or null below 20 finished shipments. */

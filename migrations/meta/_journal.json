@@ -708,6 +708,13 @@
       "when": 1799596800000,
       "tag": "0100_velocity_restore_15",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1799600400000,
+      "tag": "0101_partner_pick_one_account",
+      "breakpoints": true
     }
   ]
 }

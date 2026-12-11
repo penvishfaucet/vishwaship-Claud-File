@@ -127,11 +127,34 @@ export interface QuoteOffer extends PricedQuote {
   recommended?: boolean;
 }
 
-/** Admin → Pricing → "Most profitable partner" (owner 2026-12-11, ON by default). */
+/**
+ * Admin → Pricing → "Most profitable partner" (owner 2026-12-11): on for the accounts listed, or for everyone (logged-in
+ * accounts and the public calculator) with `all`. At launch only Maa Sharda Trading Company (migration 0101).
+ */
 export const PARTNER_PICK_KEY = "partner_pick";
-export type PartnerPickSetting = { enabled: boolean };
-export async function partnerPickOn(): Promise<boolean> {
-  return (await getSetting<PartnerPickSetting>(PARTNER_PICK_KEY, { enabled: true })).value?.enabled !== false;
+export type PartnerPickSetting = { all: boolean; orgIds: string[] };
+export const PARTNER_PICK_DEFAULT: PartnerPickSetting = { all: false, orgIds: [] };
+export async function partnerPickSetting(): Promise<PartnerPickSetting> {
+  const v = (await getSetting<Partial<PartnerPickSetting>>(PARTNER_PICK_KEY, PARTNER_PICK_DEFAULT)).value ?? {};
+  return { all: v.all === true, orgIds: Array.isArray(v.orgIds) ? v.orgIds.filter((x): x is string => typeof x === "string") : [] };
+}
+/** Is the pick on for this account (null = the public calculator / rate links)? */
+export async function partnerPickOn(orgId: string | null): Promise<boolean> {
+  const s = await partnerPickSetting();
+  return s.all || (!!orgId && s.orgIds.includes(orgId));
+}
+/** Switch the pick for everyone or one account; audited. */
+export async function savePartnerPick(change: { all?: boolean; orgId?: string; on?: boolean }, actorUserId: string) {
+  const before = await partnerPickSetting();
+  const after: PartnerPickSetting = { all: change.all ?? before.all, orgIds: [...before.orgIds] };
+  if (change.orgId) after.orgIds = change.on ? [...new Set([...after.orgIds, change.orgId])] : after.orgIds.filter((x) => x !== change.orgId);
+  const db = await getDb();
+  const [row] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
+  if (row) await db.update(schema.pricingSettings).set({ value: after, version: row.version + 1, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, PARTNER_PICK_KEY));
+  else await db.insert(schema.pricingSettings).values({ key: PARTNER_PICK_KEY, value: after });
+  const { audit } = await import("@/server/audit");
+  await audit({ actorUserId, actorKind: "staff", orgId: change.orgId ?? null, action: "pricing.partner_pick", targetType: change.orgId ? "org" : "setting", targetId: change.orgId ?? PARTNER_PICK_KEY, details: { before, after } });
+  return after;
 }
 
 /** Which component rules a provider uses (Admin can override per provider via pricing_settings). */
@@ -323,7 +346,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   // never offer a price below Vishwaship's cost (booking refuses it anyway)
   const all = results.flatMap((r) => r.offers).filter((o) => !sellsBelowCost(o));
   let picked: QuoteOffer[];
-  if (opts.partnerPick !== false && (await partnerPickOn())) {
+  if (opts.partnerPick !== false && (await partnerPickOn(orgId))) {
     // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
     picked = pickMostProfitable(all);
   } else {

@@ -92,7 +92,7 @@ export async function linkChart(l: CustomerRateLink, mode: ChartMode): Promise<S
   if (!l.origin) return null;
   const snap = await readSnapshot(mode, l.origin, null);
   if (!snap) { warmSnapshot(mode, l.origin); return null; }
-  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER), partnerPick: await partnerPickOn() };
+  return { ...priceSnapshot(snap, adjustedMargins(await defaultMarginTable(), l.adjBps ?? 0), linkCover(l) ?? DEFAULT_RTO_COVER), partnerPick: await partnerPickOn(null) };
 }
 
 /** Lowest price per courier, as on the Rate Studio PDFs (cheapestByCourier). */

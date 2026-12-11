@@ -6,6 +6,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
 import * as schema from "@/server/db/schema";
 import { mostProfitableOffer, nameSlab, offerProfit, pickMostProfitable, serviceClass } from "@/lib/partner-pick";
 import { recommendOffer } from "@/lib/client-daily";
@@ -52,6 +54,8 @@ beforeAll(async () => {
     { id: "pa_vel", adapter: "velocity", category: "shipping", label: "Velocity", mode: "live", status: "enabled", configPublic: { service: "B2C" } },
     { id: "pa_sm", adapter: "shipmozo", category: "shipping", label: "Shipmozo", mode: "live", status: "enabled", configPublic: { service: "B2C" } },
   ]);
+  // these tests price for the public calculator (orgId null): switch the pick on for everyone
+  await db.update(schema.pricingSettings).set({ value: { all: true, orgIds: [] } }).where(eq(schema.pricingSettings.key, Q.PARTNER_PICK_KEY));
 });
 
 describe("same service, two partners: only the most profitable is shown (owner 2026-12-11)", () => {
@@ -101,11 +105,42 @@ describe("same service, two partners: only the most profitable is shown (owner 2
   });
 
   it("Admin switch off → every partner's rate is listed again; cost lookups always see every partner", async () => {
-    await db.insert(schema.pricingSettings).values({ key: Q.PARTNER_PICK_KEY, value: { enabled: false } });
+    await Q.savePartnerPick({ all: false }, "usr_admin");
     expect((await Q.getQuotes(req, null, { persist: false })).offers).toHaveLength(7);
-    await db.update(schema.pricingSettings).set({ value: { enabled: true } });
+    await Q.savePartnerPick({ all: true }, "usr_admin");
     expect((await Q.getQuotes(req, null, { persist: false })).offers).toHaveLength(5);
     expect((await Q.getQuotes(req, null, { persist: false, markupBps: 0, partnerPick: false })).offers).toHaveLength(7);
+  });
+});
+
+describe("on for one account only (owner 2026-12-11: Maa Sharda first)", () => {
+  const runMigration = async () => {
+    for (const stmt of readFileSync("./migrations/0101_partner_pick_one_account.sql", "utf8").split("--> statement-breakpoint")) await client.exec(stmt);
+  };
+  it("migration 0101 switches it on only when exactly one account matches; all accounts and the public calculator stay off", async () => {
+    await db.insert(schema.orgs).values([
+      { id: "org_ms", name: "MS", businessName: "Maa Sharda Trading Company", kycStatus: "approved" },
+      { id: "org_other", name: "O", businessName: "Sharda Traders", kycStatus: "approved" },
+    ]);
+    await runMigration();
+    expect(await Q.partnerPickSetting()).toEqual({ all: false, orgIds: ["org_ms"] });
+    expect(await Q.partnerPickOn("org_ms")).toBe(true);
+    expect(await Q.partnerPickOn("org_other")).toBe(false);
+    expect(await Q.partnerPickOn(null)).toBe(false);
+    // public calculator and other accounts: every partner, exactly as before; Maa Sharda: de-duplicated
+    expect((await Q.getQuotes(req, null, { persist: false })).offers).toHaveLength(7);
+    expect((await Q.getQuotes(req, "org_other", { persist: false })).offers).toHaveLength(7);
+    expect((await Q.getQuotes(req, "org_ms", { persist: false })).offers).toHaveLength(5);
+    // two candidates ("Ma Shaarda …" too) → nobody is switched on; the candidates go to the Audit Log
+    await db.insert(schema.orgs).values({ id: "org_ms2", name: "MS2", businessName: "Ma Shaarda Enterprises" });
+    await runMigration();
+    expect(await Q.partnerPickSetting()).toEqual({ all: false, orgIds: [] });
+  });
+  it("switching one account on / off keeps the others", async () => {
+    await Q.savePartnerPick({ orgId: "org_ms", on: true }, "usr_admin");
+    await Q.savePartnerPick({ orgId: "org_other", on: true }, "usr_admin");
+    await Q.savePartnerPick({ orgId: "org_other", on: false }, "usr_admin");
+    expect(await Q.partnerPickSetting()).toEqual({ all: false, orgIds: ["org_ms"] });
   });
 });
 
