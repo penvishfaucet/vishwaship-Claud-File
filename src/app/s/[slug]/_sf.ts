@@ -22,11 +22,21 @@ export async function resolveSf(params: SfParams, searchParams?: SfSearch, opts:
   return sf;
 }
 
+/**
+ * The merchant's domain for a "~d" request: from the SSL edge's x-vs-store-host when it carries our secret edge key
+ * (the edge reaches us on our own host), else the Host header (domain pointed straight at this app).
+ */
+export function merchantHost(h: Headers): string {
+  const key = (process.env.STORE_EDGE_KEY ?? "").trim();
+  const viaEdge = key.length >= 24 && h.get("x-vs-edge-key") === key ? h.get("x-vs-store-host") : null;
+  return (viaEdge ?? h.get("host") ?? "").trim().toLowerCase().replace(/:\d+$/, "");
+}
+
 async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<Storefront> {
   const { slug } = await params;
   const sp = searchParams ? await searchParams : {};
   if (slug === "~d" || slug === "%7Ed") {
-    const host = ((await headers()).get("host") ?? "").replace(/:\d+$/, "");
+    const host = merchantHost(await headers());
     const id = host ? await storeByHost(host) : null;
     if (!id) notFound();
     const db = await getDb();

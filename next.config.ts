@@ -36,23 +36,36 @@ const config: NextConfig = {
     ];
   },
   /**
-   * Merchant custom domains (off unless STORE_CUSTOM_DOMAINS=on at build time — switch it on only after the edge proxy
-   * that issues SSL for merchant domains is connected). Any request whose Host is not one of the platform's own hosts
-   * is served by the storefront, which finds the store from the Host header (verified domains only).
+   * Merchant custom domains → storefront (it finds the store from the domain; verified domains only).
+   * Two ways in, both off until configured (docs/STORE-CUSTOM-DOMAINS.md):
+   *  - STORE_EDGE_KEY: the SSL edge (Cloudflare for SaaS + the Worker in docs) sends buyers to our own host with
+   *    x-vs-store-host = the merchant's domain and x-vs-edge-key = this secret. Works on hosts that only answer for
+   *    their own domains (Hostinger Web Apps).
+   *  - STORE_CUSTOM_DOMAINS=on: the merchant's domain reaches this app directly (a host that accepts any Host).
+   * /api/store/* (cart, checkout, search, buyer account) and media keep their real paths: the storefront calls them
+   * on the merchant's own domain.
    */
   async rewrites() {
-    if (process.env.STORE_CUSTOM_DOMAINS !== "on") return [];
-    const own = ["localhost", "127\\.0\\.0\\.1", "(?:www\\.)?vishwaship\\.in", "(?:www\\.)?vishwaship\\.com",
-      ...(process.env.PLATFORM_HOSTS ?? "").split(",").map((h) => h.trim().replace(/\./g, "\\.")).filter(Boolean)];
-    const merchantHost = [{ type: "host" as const, value: `^(?!(?:${own.join("|")})$).+$` }];
-    return {
-      beforeFiles: [
+    const keep = "(?!_next/|api/store/|api/store-media/|store-demo/|favicon\\.png)";
+    const edgeKey = (process.env.STORE_EDGE_KEY ?? "").trim();
+    const beforeFiles = [];
+    if (/^[A-Za-z0-9_-]{24,}$/.test(edgeKey)) {
+      const viaEdge = [{ type: "header" as const, key: "x-vs-edge-key", value: edgeKey }, { type: "header" as const, key: "x-vs-store-host" }];
+      beforeFiles.push(
+        { source: "/", has: viaEdge, destination: "/s/~d/" },
+        { source: `/:path(${keep}.*)`, has: viaEdge, destination: "/s/~d/:path" },
+      );
+    }
+    if (process.env.STORE_CUSTOM_DOMAINS === "on") {
+      const own = ["localhost", "127\\.0\\.0\\.1", "(?:www\\.)?vishwaship\\.in", "(?:www\\.)?vishwaship\\.com", "(?:www\\.)?vishwaship\\.com\\.in",
+        ...(process.env.PLATFORM_HOSTS ?? "").split(",").map((h) => h.trim().replace(/\./g, "\\.")).filter(Boolean)];
+      const merchantHost = [{ type: "host" as const, value: `^(?!(?:${own.join("|")})$).+$` }];
+      beforeFiles.push(
         { source: "/", has: merchantHost, destination: "/s/~d/" },
-        { source: "/:path((?!_next/|api/store-media/|store-demo/|favicon\\.png).*)", has: merchantHost, destination: "/s/~d/:path" },
-      ],
-      afterFiles: [],
-      fallback: [],
-    };
+        { source: `/:path(${keep}.*)`, has: merchantHost, destination: "/s/~d/:path" },
+      );
+    }
+    return { beforeFiles, afterFiles: [], fallback: [] };
   },
   async redirects() {
     return [

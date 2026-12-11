@@ -1,0 +1,159 @@
+﻿<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>Connect your GoDaddy domain to your Vishwaship Online Store</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Nirmala UI", Arial, sans-serif; color: #1b2433; font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  .hi { font-family: "Nirmala UI", "Segoe UI", sans-serif; color: #44516a; font-size: 10pt; }
+  h1 { font-size: 21pt; margin: 0 0 4px; color: #0f2547; letter-spacing: -.2px; }
+  h2 { font-size: 13.5pt; color: #0f2547; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 2px solid #f26b1d; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12px 0 4px; color: #0f2547; break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  .cover { background: #0f2547; color: #fff; border-radius: 12px; padding: 18px 22px; margin-bottom: 14px; }
+  .cover h1 { color: #fff; }
+  .cover .hi { color: #cfd8e8; font-size: 11pt; }
+  .cover .tag { display: inline-block; background: #f26b1d; color: #fff; border-radius: 20px; padding: 2px 12px; font-size: 9pt; font-weight: 600; margin-bottom: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .grid div { background: #fff4ec; border: 1px solid #f9c9a8; border-radius: 10px; padding: 8px 10px; font-size: 9.5pt; }
+  .grid b { display: block; color: #f26b1d; font-size: 15pt; line-height: 1.1; }
+  ol.steps { padding-left: 0; list-style: none; counter-reset: s; margin: 6px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 6px 0 6px 38px; break-inside: avoid; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 6px; width: 26px; height: 26px; border-radius: 50%; background: #0f2547; color: #fff; font-weight: 700; text-align: center; line-height: 26px; font-size: 10pt; }
+  code, .mono { font-family: Consolas, "Courier New", monospace; background: #eef2f8; border-radius: 4px; padding: 1px 5px; font-size: 9.5pt; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #d5dce8; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef2f8; color: #0f2547; }
+  .screen { border: 1px solid #c9d2e0; border-radius: 10px; overflow: hidden; margin: 8px 0 10px; break-inside: avoid; }
+  .screen .bar { background: #e9edf4; padding: 5px 10px; font-size: 8.5pt; color: #5b6880; }
+  .screen .body { padding: 10px 12px; background: #fff; }
+  .field { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; align-items: center; font-size: 9.5pt; }
+  .field span:nth-child(odd) { color: #5b6880; }
+  .field .box { border: 1px solid #b8c3d6; border-radius: 6px; padding: 4px 8px; font-family: Consolas, monospace; background: #fbfcfe; }
+  .btn { display: inline-block; background: #0f2547; color: #fff; border-radius: 6px; padding: 3px 12px; font-size: 9pt; margin-top: 8px; }
+  .note { background: #fff8e6; border-left: 4px solid #f2b01d; padding: 8px 12px; border-radius: 6px; margin: 8px 0; break-inside: avoid; }
+  .ok { background: #ecf8f0; border-left: 4px solid #2e9e5b; padding: 8px 12px; border-radius: 6px; margin: 8px 0; break-inside: avoid; }
+  .warn { background: #fdeeee; border-left: 4px solid #d64545; padding: 8px 12px; border-radius: 6px; margin: 8px 0; break-inside: avoid; }
+  .chips span { display: inline-block; border-radius: 14px; padding: 2px 10px; margin: 2px 4px 2px 0; font-size: 9pt; background: #ecf8f0; color: #1f7a45; border: 1px solid #b9e3c8; }
+  .page-break { break-before: page; }
+  .foot { margin-top: 16px; font-size: 8.5pt; color: #7a869c; border-top: 1px solid #e1e6ef; padding-top: 6px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <span class="tag">Vishwaship Online Store · Customer Guide</span>
+  <h1>Connect your GoDaddy domain to your store</h1>
+  <div class="hi">GoDaddy से खरीदा हुआ अपना डोमेन (जैसे www.yourbrand.com) अपने Vishwaship ऑनलाइन स्टोर से जोड़ें, step-by-step।</div>
+</div>
+
+<div class="grid">
+  <div><b>10 min</b>your work<br><span class="hi">आपका काम</span></div>
+  <div><b>2</b>DNS records<br><span class="hi">रिकॉर्ड जोड़ने हैं</span></div>
+  <div><b>5–30 min</b>to go live<br><span class="hi">लाइव होने में</span></div>
+  <div><b>Free</b>HTTPS (SSL)<br><span class="hi">अपने आप मिलता है</span></div>
+</div>
+
+<div class="note"><b>Before you start / शुरू करने से पहले:</b> keep two browser tabs open: <b>(1)</b> the Vishwaship portal → Online Store → Domains, and <b>(2)</b> godaddy.com, signed in.
+<div class="hi">दो टैब खोल कर रखें: (1) Vishwaship पोर्टल → Online Store → Domains, और (2) GoDaddy, लॉगिन किया हुआ।</div></div>
+
+<h2>Step A: Add the domain in the Vishwaship portal</h2>
+<ol class="steps">
+  <li>Open <b>Online Store → Domains</b>.<div class="hi">पोर्टल में Online Store → Domains खोलें।</div></li>
+  <li>In <b>Connect your own domain</b>, type <code>www.yourbrand.com</code> (your domain, without https://) and click <b>Add domain</b>.
+    <div class="hi">"Connect your own domain" में अपना डोमेन लिखें, जैसे www.yourbrand.com (https:// के बिना), फिर Add domain दबाएँ।</div>
+    <div class="hi">अगर आप सिर्फ़ yourbrand.com लिखते हैं, तो सिस्टम अपने आप www.yourbrand.com जोड़ देगा। यह सही है।</div></li>
+  <li>A table with <b>2 records</b> appears. Each has a copy button. Keep this tab open.
+    <div class="hi">2 रिकॉर्ड की एक टेबल दिखेगी। हर वैल्यू के आगे Copy बटन है। यह टैब खुला रखें।</div></li>
+</ol>
+
+<table>
+  <tr><th style="width:12%">Type</th><th style="width:30%">Host / Name</th><th>Value / Points to</th></tr>
+  <tr><td><b>TXT</b></td><td><code>_vishwaship-verify.www</code></td><td><code>vishwaship-verify=XXXXXXXX</code><br><span class="hi">(आपका अपना कोड — पोर्टल से कॉपी करें)</span></td></tr>
+  <tr><td><b>CNAME</b></td><td><code>www</code></td><td><code>stores.vishwaship.in</code></td></tr>
+</table>
+<p class="hi">ऊपर वाली टेबल सिर्फ़ उदाहरण है। TXT की Value हर स्टोर के लिए अलग होती है, इसलिए हमेशा अपने पोर्टल से कॉपी करें।</p>
+
+<h2>Step B: Open DNS in GoDaddy</h2>
+<ol class="steps">
+  <li>Go to <b>godaddy.com</b> → sign in → click your name (top right) → <b>My Products</b>.
+    <div class="hi">godaddy.com पर लॉगिन करें → ऊपर दाईं ओर अपने नाम पर क्लिक करें → My Products।</div></li>
+  <li>Find your domain and click <b>DNS</b> (or <b>Manage DNS</b>). The page lists your DNS records.
+    <div class="hi">अपने डोमेन के आगे DNS (या Manage DNS) पर क्लिक करें। DNS Records वाला पेज खुलेगा।</div></li>
+</ol>
+<div class="warn"><b>If GoDaddy says your nameservers are not managed by GoDaddy</b> (the domain uses Hostinger, Cloudflare or another provider's nameservers), add the records <b>at that provider</b> instead. The portal shows its steps too.
+<div class="hi">अगर GoDaddy लिखे कि nameservers GoDaddy पर नहीं हैं, तो रिकॉर्ड वहीं जोड़ें जहाँ nameservers हैं (जैसे Hostinger या Cloudflare)।</div></div>
+
+<h2>Step C: Add Record 1 (TXT, ownership)</h2>
+<ol class="steps">
+  <li>Click <b>Add New Record</b>.<div class="hi">Add New Record पर क्लिक करें।</div></li>
+  <li>Fill it in exactly like this, then click <b>Save</b>:<div class="hi">नीचे की तरह भरें और Save दबाएँ:</div></li>
+</ol>
+<div class="screen"><div class="bar">GoDaddy → DNS → Add New Record (illustration)</div><div class="body">
+  <div class="field">
+    <span>Type</span><span class="box">TXT</span>
+    <span>Name</span><span class="box">_vishwaship-verify.www</span>
+    <span>Value</span><span class="box">vishwaship-verify=XXXXXXXX   ← paste from portal</span>
+    <span>TTL</span><span class="box">1 Hour (default)</span>
+  </div><span class="btn">Save</span>
+</div></div>
+<div class="note"><b>Name:</b> type only <code>_vishwaship-verify.www</code>. Do <b>not</b> add <code>.yourbrand.com</code>; GoDaddy adds it automatically.
+<div class="hi">Name में सिर्फ़ _vishwaship-verify.www लिखें, आगे .yourbrand.com न जोड़ें, GoDaddy खुद जोड़ता है। Value में कोई quotes (" ") न लगाएँ।</div></div>
+
+<h2>Step D: Record 2 (CNAME, points the domain to your store)</h2>
+<p>GoDaddy usually already has a CNAME named <b>www</b> with value <b>@</b>. <b>Edit that one</b> (pencil icon) instead of adding a new one. GoDaddy does not allow two records named www.</p>
+<p class="hi">GoDaddy में पहले से "www" नाम का एक CNAME होता है (Value: @)। नया जोड़ने की बजाय उसी के pencil (Edit) आइकॉन पर क्लिक करके Value बदलें।</p>
+<div class="screen"><div class="bar">GoDaddy → DNS → edit the existing "www" CNAME (illustration)</div><div class="body">
+  <div class="field">
+    <span>Type</span><span class="box">CNAME</span>
+    <span>Name</span><span class="box">www</span>
+    <span>Value</span><span class="box">stores.vishwaship.in</span>
+    <span>TTL</span><span class="box">1 Hour (default)</span>
+  </div><span class="btn">Save</span>
+</div></div>
+<div class="note">No www CNAME in the list? Click <b>Add New Record</b> → Type <b>CNAME</b> → Name <code>www</code> → Value <code>stores.vishwaship.in</code> → Save.
+<div class="hi">अगर www वाला CNAME नहीं है, तो Add New Record से नया CNAME बनाएँ।</div></div>
+
+<h2>Step E: Forward yourbrand.com → www (recommended)</h2>
+<p>This sends people who type only <b>yourbrand.com</b> (without www) to your store.</p>
+<p class="hi">जो लोग सिर्फ़ yourbrand.com (बिना www) टाइप करें, वो भी आपके स्टोर पर पहुँचें, इसके लिए:</p>
+<ol class="steps">
+  <li>On the same DNS page open the <b>Forwarding</b> tab → under <b>Domain</b> click <b>Add Forwarding</b>.
+    <div class="hi">उसी DNS पेज पर Forwarding टैब → Domain → Add Forwarding।</div></li>
+  <li>Destination: <code>https://</code> + <code>www.yourbrand.com</code> · Forward type: <b>Permanent (301)</b> · Settings: <b>Forward only</b> → <b>Save</b>.
+    <div class="hi">https:// चुनें, www.yourbrand.com लिखें, Permanent (301), Forward only, फिर Save।</div></li>
+</ol>
+
+<h2>Step F: Check in the portal and go live</h2>
+<ol class="steps">
+  <li>Come back to the portal tab → <b>Online Store → Domains</b> → click <b>Check DNS</b>.
+    <div class="hi">पोर्टल वाले टैब पर वापस आएँ → Check DNS दबाएँ।</div></li>
+  <li>Four steps turn green one by one:
+    <div class="chips"><span>✓ Ownership (TXT)</span><span>✓ Pointing (CNAME)</span><span>✓ HTTPS</span><span>✓ Live</span></div>
+    <div class="hi">चारों स्टेप एक-एक करके हरे हो जाएँगे।</div></li>
+  <li>New records usually work in <b>5–30 minutes</b> (rarely up to 24 hours). You don't need to keep checking: the system checks every 10 minutes and sends a notification when your store is live.
+    <div class="hi">5–30 मिनट लगते हैं (कभी-कभी 24 घंटे तक)। बार-बार Check दबाने की ज़रूरत नहीं, सिस्टम हर 10 मिनट में खुद चेक करता है और लाइव होने पर नोटिफ़िकेशन भेजता है।</div></li>
+  <li>When it says <b>Live</b>, click <b>Make primary</b> so your domain becomes the main address on links, SEO and buyer messages.
+    <div class="hi">Live होने पर "Make primary" दबाएँ, ताकि आपका डोमेन ही स्टोर का मुख्य पता बने।</div></li>
+</ol>
+<div class="ok"><b>Done!</b> Your store opens at <b>https://www.yourbrand.com</b> with a free SSL padlock. Your free Vishwaship store link keeps working too.
+<div class="hi">हो गया! आपका स्टोर https://www.yourbrand.com पर खुलेगा, फ्री SSL (ताला) के साथ। पुराना फ्री लिंक भी चलता रहेगा।</div></div>
+
+<h2>If something is not working</h2>
+<table>
+  <tr><th style="width:36%">Message in the portal</th><th>What to do / क्या करें</th></tr>
+  <tr><td>TXT record not found yet</td><td>Check the Name is exactly <code>_vishwaship-verify.www</code> and the Value was pasted completely, without quotes. Wait 15–30 minutes.<div class="hi">Name और Value दोबारा मिलाएँ, 15–30 मिनट रुकें।</div></td></tr>
+  <tr><td>Ownership verified. It points to <i>yourbrand.com</i> now</td><td>The old <b>www → @</b> CNAME is still there. Edit it to <code>stores.vishwaship.in</code> (Step D).<div class="hi">www वाला पुराना CNAME (@) बदलना बाकी है।</div></td></tr>
+  <tr><td>…points to 1.2.3.4 now (an old A record, delete it)</td><td>Delete the A record named <b>www</b> in GoDaddy, then add the CNAME.<div class="hi">www नाम का A record डिलीट करें, फिर CNAME जोड़ें।</div></td></tr>
+  <tr><td>Record shows as www.yourbrand.com.yourbrand.com</td><td>You typed the full domain in Name. Edit it to only <code>www</code> / <code>_vishwaship-verify.www</code>.<div class="hi">Name में पूरा डोमेन न लिखें।</div></td></tr>
+  <tr><td>HTTPS: certificate is being issued</td><td>All correct. Wait up to 15 minutes; nothing to do.<div class="hi">सब सही है, बस 15 मिनट रुकें।</div></td></tr>
+  <tr><td>"This domain is already connected to another store"</td><td>Contact Vishwaship support with proof of ownership.<div class="hi">सपोर्ट से संपर्क करें।</div></td></tr>
+</table>
+<div class="note"><b>Using a sub-domain like shop.yourbrand.com?</b> Same steps. Use Name <code>shop</code> for the CNAME and <code>_vishwaship-verify.shop</code> for the TXT. The portal shows the exact values. Skip Step E.
+<div class="hi">shop.yourbrand.com जैसा सब-डोमेन इस्तेमाल कर रहे हैं? वही स्टेप्स, बस Name में www की जगह shop लिखें। स्टेप E की ज़रूरत नहीं।</div></div>
+
+<div class="foot">Vishwaship Online Store · GoDaddy screens may look slightly different from these illustrations; the field names (Type, Name, Value, TTL) stay the same. Need help? Contact Vishwaship support from your portal.</div>
+</body>
+</html>

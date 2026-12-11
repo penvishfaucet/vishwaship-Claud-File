@@ -227,6 +227,13 @@ registerHandler("store.sync", async (p): Promise<JobResult> => {
   return r.ok ? { done: true } : { retryInSec: 900, error: r.message };
 });
 
+/** store.domains.check — re-check merchant custom domains that are not live yet (DNS, then SSL on the edge). */
+registerHandler("store.domains.check", async (): Promise<JobResult> => {
+  const { sweepPendingDomains } = await import("@/server/store/domains");
+  await sweepPendingDomains();
+  return { done: true };
+});
+
 /** store.push_tracking — after booking, send AWB + tracking link back to Shopify/WooCommerce. */
 registerHandler("store.push_tracking", async (p, attempt): Promise<JobResult> => {
   const { pushTrackingForOrder } = await import("@/server/stores/sync");
@@ -261,6 +268,8 @@ export async function scheduleSweeps() {
   // CRM Leads: a lead whose mobile has signed up as a customer becomes "Signed up"
   if (minute % 5 === 0) { try { const { sweepSignedUp } = await import("@/server/crm/leads"); await sweepSignedUp(); } catch (e) { console.error("[crm]", (e as Error).message); } }
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
+  // Online Store custom domains not live yet: re-check DNS / SSL every 10 minutes (merchants need not keep pressing Check)
+  if (minute % 10 === 6) { try { await enqueue("store.domains.check", {}, { dedupeKey: `store.domains.check:${minute}` }); } catch (e) { console.error("[store domains]", (e as Error).message); } }
   // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
   // WhatsApp templates still in Meta's review: refresh their status (every 30 minutes, one call for the whole list)

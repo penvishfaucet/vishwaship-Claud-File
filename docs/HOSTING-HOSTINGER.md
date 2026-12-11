@@ -6,6 +6,7 @@ Live: https://vishwaship.in · Repo: `penvishfaucet/vishwaship-Claud-File` (bran
 - Framework preset **Next.js** (not Vite) · Node 20.x · root `./` · build `npm run build` · output `.next`.
 - Environment variables (only these): `NODE_ENV=production`, `APP_URL=https://vishwaship.in`, `DATABASE_URL` (Neon pooled string, without `&channel_binding=require`), `APP_ENCRYPTION_KEY` (from local `.env.production` — back it up; losing it makes stored credentials/KYC unreadable), `OWNER_EMAIL`, `OWNER_NAME`, `SHOPIFY_API_VERSION=2025-10`, `NEXT_TELEMETRY_DISABLED=1`.
 - File storage (KYC and other uploads): `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, optional `S3_REGION` (`auto` for Cloudflare R2). Check with Admin → Integrations → **Test file storage**.
+- Online Store custom domains (customers' own domains): `STORE_EDGE_KEY`, `CLOUDFLARE_SAAS_ZONE_ID`, `CLOUDFLARE_SAAS_TOKEN`, `STORE_CNAME_TARGET` — one-time setup in `docs/STORE-CUSTOM-DOMAINS.md`.
 - Do not set `WORKER_MODE` (jobs run inside the web app), `REDIS_URL`, `PGUSER`/`PGPASSWORD`, or any `ALLOW_DEMO_*`.
 
 ## How it starts

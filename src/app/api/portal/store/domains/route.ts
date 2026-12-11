@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   const p = await parseJson(req, z.object({ hostname: z.string().max(253) })); if (!p.ok) return p.res;
   const r = await addDomain(g.s.orgId, p.data.hostname);
   if (!r.ok) return fail(r.message);
-  await storeAudit(g.s, "domain.add", r.id, { hostname: p.data.hostname });
+  await storeAudit(g.s, "domain.add", r.id, { hostname: r.hostname });
   await markStep(g.s.orgId, 5);
   return NextResponse.json(r);
 }
