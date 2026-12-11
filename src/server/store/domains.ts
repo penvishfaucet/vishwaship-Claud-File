@@ -82,7 +82,25 @@ export async function listDomains(orgId: string) {
   const s = await storeForOrg(orgId);
   if (!s) return [];
   const db = await getDb();
-  return db.select().from(schema.storeDomains).where(and(eq(schema.storeDomains.storeId, s.id), eq(schema.storeDomains.orgId, orgId))).orderBy(asc(schema.storeDomains.createdAt));
+  const mine = () => db.select().from(schema.storeDomains).where(and(eq(schema.storeDomains.storeId, s.id), eq(schema.storeDomains.orgId, orgId))).orderBy(asc(schema.storeDomains.createdAt));
+  const rows = await mine();
+  // Bare domains added before the www setup (no shared A record exists): move them to www.<domain>, which every
+  // provider can point with a CNAME, so the merchant sees records they can actually add.
+  if (APEX_A_RECORD()) return rows;
+  let moved = false;
+  for (const d of rows) {
+    if (!isApex(d.hostname) || (d.status === "verified" && d.sslStatus === "active")) continue;
+    const www = `www.${d.hostname}`;
+    const [taken] = await db.select({ id: schema.storeDomains.id }).from(schema.storeDomains).where(eq(schema.storeDomains.hostname, www));
+    if (taken) continue;
+    await removeEdgeHostname(d.hostname).catch(() => undefined);
+    await db.update(schema.storeDomains).set({
+      hostname: www, status: "pending_dns", sslStatus: "pending_setup", verifiedAt: null,
+      lastCheckMessage: `Set up as ${www}: add the TXT and CNAME records below, and forward ${d.hostname} to https://${www}.`,
+    }).where(eq(schema.storeDomains.id, d.id));
+    moved = true;
+  }
+  return moved ? mine() : rows;
 }
 
 export async function addDomain(orgId: string, raw: string): Promise<{ ok: true; id: string; hostname: string; note?: string } | { ok: false; message: string }> {

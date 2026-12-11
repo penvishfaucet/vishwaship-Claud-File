@@ -225,6 +225,21 @@ describe("custom domains — any provider", () => {
     expect(after.lastCheckMessage).toContain("DNS is correct");
   });
 
+  it("an old bare-domain row (added before the www setup) is moved to www so the merchant gets addable records", async () => {
+    expect((await dom.addDomain(A, "shop.old-apex-seed.com")).ok).toBe(true);
+    const [seed] = (await dom.listDomains(A)).filter((x) => x.hostname === "shop.old-apex-seed.com");
+    await db.update(schema.storeDomains).set({ hostname: "old-apex-brand.com" }).where(eq(schema.storeDomains.id, seed.id));
+    const rows = await dom.listDomains(A);
+    const d = rows.find((x) => x.id === seed.id)!;
+    expect(d.hostname).toBe("www.old-apex-brand.com");
+    expect(dom.dnsRecords(d).map((r) => [r.type, r.host, r.value])).toEqual([
+      ["TXT", "_vishwaship-verify.www", dom.TXT_VALUE(d.verifyToken)],
+      ["CNAME", "www", dom.CNAME_TARGET()],
+      ["Forwarding", "@", "https://www.old-apex-brand.com"],
+    ]);
+    expect(await dom.storeByHost("old-apex-brand.com")).toBeNull(); // not live until the records are in
+  });
+
   it("a domain that does not point here is never shown as live (old rows marked active)", async () => {
     expect((await dom.addDomain(A, "shop.parked-brand.com")).ok).toBe(true);
     const [d] = (await dom.listDomains(A)).filter((x) => x.hostname === "shop.parked-brand.com");
