@@ -7,7 +7,7 @@ import { requireFeature } from "@/server/features";
 import { amazonAppConfig } from "@/server/stores/clients";
 import { shopifyAppConfig } from "@/server/stores/shopify-app";
 
-export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ tab?: string; amazon?: string; amazon_error?: string; shopify?: string; shopify_error?: string; shop_msg?: string }> }) {
+export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ tab?: string; amazon?: string; amazon_error?: string; shopify?: string; shopify_error?: string; shop_msg?: string; woo?: string; success?: string; woo_error?: string }> }) {
   const sp = await searchParams;
   if (sp.tab === "api" || sp.tab === "webhooks") redirect("/portal/integrations/api/");
   const ctx = await portalContext();
@@ -32,6 +32,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           notice={sp.shopify === "connected" ? { ok: `Shopify connected${sp.shop_msg ? ` — ${sp.shop_msg.slice(0, 120)}` : ""}. Your open orders are being imported now and new ones will follow automatically.` }
             : sp.shopify === "needs_pickup" ? { ok: "Shopify connected. Open the row below and choose a pickup address to start importing orders." }
             : sp.shopify_error ? { err: `Shopify: ${sp.shopify_error.slice(0, 200)}` }
+            : sp.woo === "return" && sp.success === "1" ? { ok: "WooCommerce connected. Your Processing orders are being imported now and new ones will follow automatically." }
+            : sp.woo === "return" ? { err: "WooCommerce: the connection was not approved. Click Connect WooCommerce again and choose Approve." }
+            : sp.woo_error ? { err: `WooCommerce: ${sp.woo_error.slice(0, 200)}` }
             : sp.amazon === "connected" ? { ok: "Amazon connected. Click Sync now to bring in your unshipped Self Ship orders." } : sp.amazon_error ? { err: `Amazon: ${sp.amazon_error.slice(0, 200)}` } : undefined} />;
       })()}
     </>

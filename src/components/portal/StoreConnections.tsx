@@ -46,6 +46,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
   const [busy, setBusy] = useState<string | null>(null);
   const [shopifyLegacy, setShopifyLegacy] = useState(false);
   const [shopifyManual, setShopifyManual] = useState(false);
+  const [wooManual, setWooManual] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(notice ?? null);
   const active = conns.filter((c) => c.status !== "disconnected");
 
@@ -243,7 +244,22 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
           </section>
         )}
 
-        {(pick === "woocommerce" || pick === "cscart" || (pick === "shopify" && (!shopifyOneClick || shopifyManual))) && (() => {
+        {pick === "woocommerce" && !wooManual && (
+          <section className="card mt12" style={{ padding: 18 }}>
+            <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>WooCommerce One Click Integration</h2>
+            <p className="tiny muted" style={{ marginTop: 0 }}>Enter your store address and click Connect. You will see your own WordPress login (if not logged in) and a WooCommerce page asking to allow Vishwaship — click <b>Approve</b>. That’s it: no keys to copy. New “Processing” orders come in automatically, and after booking the tracking number is added to the order. Your site must use HTTPS.</p>
+            <form onSubmit={(e) => { e.preventDefault(); window.location.href = `/api/portal/stores/woocommerce/authorize?storeUrl=${encodeURIComponent(f.storeUrl.trim())}&warehouseId=${encodeURIComponent(f.warehouseId)}`; }}>
+              <div className="grid2" style={{ gap: 10 }}>
+                <div className="field"><label htmlFor="woo-url">Store URL (https)</label><input id="woo-url" className="input" required value={f.storeUrl} onChange={(e) => setF({ ...f, storeUrl: e.target.value })} placeholder="https://yourstore.in" /></div>
+                {whSelect("woo-wh")}
+              </div>
+              <button type="submit" className="btn btn-orange mt12" disabled={!warehouses.length}>Connect WooCommerce</button>
+              <button type="button" className="tiny link-navy mt12" style={{ display: "block", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setWooManual(true)}>Connect with REST API keys (Consumer key and secret) instead</button>
+            </form>
+          </section>
+        )}
+
+        {((pick === "woocommerce" && wooManual) || pick === "cscart" || (pick === "shopify" && (!shopifyOneClick || shopifyManual))) && (() => {
           const h = HELP[pick];
           return (
             <form className="card mt12" style={{ padding: 18 }} onSubmit={connect}>
@@ -261,6 +277,7 @@ export function StoreConnections({ conns, logs, warehouses, amazonOneClick = fal
                 </>}
               </div>
               {pick === "shopify" && <button type="button" className="tiny link-navy mt8" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyLegacy(!shopifyLegacy)}>{shopifyLegacy ? "I have a Client ID and Client secret (app made in Dev Dashboard)" : "I have an older app with an Admin API access token (shpat_…)"}</button>}
+              {pick === "woocommerce" && <button type="button" className="tiny link-navy mt8" style={{ display: "block", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setWooManual(false)}>← Back to One Click Integration</button>}
               {pick === "shopify" && shopifyOneClick && <button type="button" className="tiny link-navy mt8" style={{ display: "block", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline" }} onClick={() => setShopifyManual(false)}>← Back to One Click Integration</button>}
               {submitRow}
             </form>
