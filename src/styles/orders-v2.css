@@ -437,3 +437,11 @@ tr.orow.has-wd > td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
 .ov-partner:hover{background:#FFE4D2}
 .ov-partner.muted{background:#F3F4F6;color:#6B7280;border-color:#E5E7EB;font-weight:500}
 .ov-partner-code{font-weight:500;opacity:.75;font-size:11px;margin-left:4px;font-family:ui-monospace,monospace}
+
+/* Super Plast only: seller (warehouse) name + box sizes on the order card, right of Order Date */
+.oc-seller{margin-left:auto;text-align:right;font-size:12.5px;color:#1f2a44;min-width:0;max-width:60%}
+.oc-seller-name{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.oc-seller-name b{font-weight:600;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc-boxes{list-style:none;margin:4px 0 0;padding:0;color:#5b6272;line-height:1.45}
+.oc-boxes span{font-weight:600;color:#1f2a44}
+.oc-foot:has(.oc-seller){align-items:flex-start}

@@ -31,7 +31,7 @@ interface Props {
   options: { couriers: Array<{ code: string; name: string }>; warehouses: Array<{ id: string; label: string }>; tags: Array<{ id: string; name: string }> };
   hidden: OptionalColumn[];
   labels: Record<string, string>;
-  features: { storeSync: boolean; tracking: boolean; international: boolean };
+  features: { storeSync: boolean; tracking: boolean; international: boolean; /** Super Plast only: seller name + box sizes on the order card. */ sellerBoxes?: boolean };
   defaultLabel: PrintFormat;
   walletPaise: number;
   /** Admin → Orders: every customer's orders, a Customer column, staff-only links (no customer actions). */
@@ -272,7 +272,7 @@ export function OrdersView(p: Props) {
             <label className="row small oc-selall ovt-m"><input type="checkbox" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(allIds))} /> Select all on this page</label>
             <div className="oc-grid ovt-m">
               {p.rows.map((r) => (
-                <ShipCard key={r.id} r={r} selected={selected.has(r.id)} onToggle={() => toggle(r.id)} open={setDialog} defaultLabel={p.defaultLabel}
+                <ShipCard key={r.id} r={r} selected={selected.has(r.id)} onToggle={() => toggle(r.id)} open={setDialog} defaultLabel={p.defaultLabel} sellerBoxes={!!p.features.sellerBoxes && !p.admin}
                   onLabel={(fmt) => r.shipment && downloadLabels([r.shipment.id], fmt)} onCancel={() => cancel(r)} onArchive={(on) => archive([r.id], on)}
                   onClone={() => clone(r)} busy={busy} onMenu={(o) => { menuOpen.current = o; }} />
               ))}
@@ -865,8 +865,26 @@ function SimpleCard({ r, selected, onToggle, onCancel, onClone, busy }: { r: Ord
 // ---------------------------------------------------------------- order card (mobile + desktop)
 
 
-function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel, onClone, onArchive, busy, onMenu }: {
-  r: OrderRow; selected: boolean; onToggle: () => void; open: (d: DialogState) => void; defaultLabel: PrintFormat;
+/** Super Plast only (runs a courier business): which seller (pickup warehouse) the parcel is from, and each box's size in cm. */
+function SellerBoxes({ r }: { r: OrderRow }) {
+  const cm = (n: number) => String(Math.round(n * 10) / 10);
+  const boxes = r.packages.flatMap((x) => Array.from({ length: Math.max(1, x.count) }, () => `${cm(x.l)} × ${cm(x.b)} × ${cm(x.h)} cm`));
+  const seller = r.pickup?.label || r.pickup?.contactName;
+  if (!seller && !boxes.length) return null;
+  return (
+    <div className="oc-seller">
+      {seller && <div className="oc-seller-name" title="Seller (pickup warehouse)"><Building2 size={14} aria-hidden /> <b>{seller}</b></div>}
+      {boxes.length > 0 && (
+        <ul className="oc-boxes" aria-label={`${boxes.length} box${boxes.length > 1 ? "es" : ""}`}>
+          {boxes.map((b, i) => <li key={i}><span>Box {i + 1}:</span> {b}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel, onClone, onArchive, busy, onMenu, sellerBoxes }: {
+  r: OrderRow; selected: boolean; onToggle: () => void; open: (d: DialogState) => void; defaultLabel: PrintFormat; sellerBoxes?: boolean;
   onLabel: (f: PrintFormat) => void; onCancel: () => void; onClone: () => void; onArchive: (on: boolean) => void; busy: string | null; onMenu: (o: boolean) => void;
 }) {
   const s = r.shipment;
@@ -910,6 +928,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       </div>
       <footer className="oc-foot">
         <div className="small">Order Date: {istDate(r.createdAt)} | {istTime(r.createdAt)}<br />Channel: <span className="oc-chan">{SOURCE[r.source] ?? r.source}</span></div>
+        {sellerBoxes && <SellerBoxes r={r} />}
         {s?.awb
           ? <LabelSplit formats={s.labelFormats} main={fmt?.key ?? "a4_4up"} onLabel={onLabel} busy={busy === "labels"} cartons={Math.max(r.boxes, s.pieces)} onMenu={onMenu} />
           : r.orderStatus === "cancelled" || s || admin ? <Link className="oc-btn ghost" href={detail}>View</Link>
