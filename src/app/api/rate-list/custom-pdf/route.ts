@@ -26,6 +26,6 @@ export async function GET(req: Request) {
   const chart = await linkChart(link, "B2C");
   if (!chart) return apiError(409, "conflict", "Your rates are being prepared from live courier prices. Please try again in a minute.");
   if (chart.check.belowCost > 0) return apiError(409, "conflict", "This rate list is not available right now. Please contact us.");
-  const pdf = await studioPdf(chart, kind, link.listName ? `${link.brand} · ${link.listName} plan` : link.brand, kind === "flat" ? null : await readCityZones("B2C", chart.snap.origin));
+  const pdf = await studioPdf(chart, kind, link.listId ? `${link.brand} · ${(await (await import("@/server/pricing/price-lists")).priceLists()).find((x) => x.id === link.listId)?.name ?? link.listName} plan` : link.brand, kind === "flat" ? null : await readCityZones("B2C", chart.snap.origin));
   return new Response(new Uint8Array(pdf), { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${pdfName(STUDIO_PDFS[kind].file, link.brand)}"`, "cache-control": "no-store" } });
 }
