@@ -37,6 +37,24 @@
 .lc-pay{display:flex;flex-direction:column;gap:5px}
 .lc-pay-h{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#3a4660}
 .lc-pay-h svg{color:#ff6a13}
+/* boxes: quantity, weight of each and L × B × H, several sizes (owner 2026-12-12) */
+.lc-boxes{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.lc-box{display:grid;grid-template-columns:64px minmax(0,1.3fr) repeat(3,minmax(0,1fr)) 36px;gap:8px;align-items:end;padding:10px;border:1.5px dashed #d9dfea;border-radius:14px;background:#fbfcfe}
+.lc-box .lc-f>span{font-size:11.5px;white-space:nowrap}
+.lc-box .lc-f input{height:44px;font-size:15.5px;padding:0 10px;border-radius:12px}
+.lc-box-x{height:44px;width:36px;display:flex;align-items:center;justify-content:center;border:1.5px solid #d9dfea;border-radius:12px;background:#fff;color:#8a94a8;cursor:pointer}
+.lc-box-x:hover{color:#d1343a;border-color:#f3b4b6}
+.lc-box-err{grid-column:1/-1;font-style:normal;color:#d1343a;font-size:12px;font-weight:600}
+.lc-box-add{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;border:1.5px dashed #ff6a13;background:#fff7f1;color:#d85308;font-weight:700;font-size:13px;border-radius:999px;padding:7px 14px;cursor:pointer}
+.lc-box-add:hover{background:#ffeedd}
+.lc-box-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:#5d6a7e;font-size:12.5px;font-weight:600}
+.lc-box-sum b{color:#13204a}
+.lc-boxes>em{font-style:normal;color:#d1343a;font-size:12px;font-weight:600}
+@media (max-width:560px){
+  .lc-box{grid-template-columns:repeat(3,minmax(0,1fr)) 36px}
+  .lc-box .lc-f.q,.lc-box .lc-f.w{grid-column:span 2}
+  .lc-box .lc-f.w{grid-column:3/5}
+}
 .lc-pay-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#f1f4f8;border-radius:15px;padding:4px}
 .lc-pay-opts button{border:0;background:transparent;border-radius:11px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;color:#3a4660;transition:background .2s,color .2s,box-shadow .2s}
 .lc-pay-opts button b{font-size:15px;font-weight:700}

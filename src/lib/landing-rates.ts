@@ -21,3 +21,14 @@ export function defaultBox(kg: number) {
   const side = Math.min(200, Math.max(10, Math.floor(Math.cbrt(kg * 3000))));
   return { count: 1, lengthCm: side, breadthCm: side, heightCm: side, weightKg: kg };
 }
+
+/** One box size on the calculator (owner 2026-12-12): how many, the weight of each (kg), and L × B × H in cm (optional). */
+export type CalcBox = { count: number; weightKg: number; lengthCm?: number; breadthCm?: number; heightCm?: number };
+
+/** Packages to quote: each box size with its own L × B × H; a size left blank = a cube that keeps the weight typed. */
+export function checkPackages(v: { weightKg?: number; boxes?: CalcBox[] }) {
+  if (!v.boxes?.length) return [defaultBox(v.weightKg!)];
+  return v.boxes.map((b) => (b.lengthCm && b.breadthCm && b.heightCm
+    ? { count: b.count, lengthCm: b.lengthCm, breadthCm: b.breadthCm, heightCm: b.heightCm, weightKg: b.weightKg }
+    : { ...defaultBox(b.weightKg), count: b.count }));
+}
