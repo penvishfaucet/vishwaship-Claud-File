@@ -50,7 +50,7 @@ export default async function AdminRateCalculatorPage({ searchParams }: { search
         upliftBps: o.markup.baseUpliftBps ?? 0,
         systemTotal: o.total,
         pending: o.pending ?? null,
-        warning: o.warning ?? null,
+        warning: (o as { warning?: string }).warning ?? null,
       }));
     }
   }
