@@ -15,7 +15,9 @@ export type EdgeState = { ssl: EdgeSsl; detail: string };
 type Fetch = typeof fetch;
 const API = "https://api.cloudflare.com/client/v4";
 
-export const edgeConfigured = () => !!(process.env.CLOUDFLARE_SAAS_ZONE_ID && process.env.CLOUDFLARE_SAAS_TOKEN);
+const zoneId = () => (process.env.CLOUDFLARE_SAAS_ZONE_ID || process.env.VS_CF_ZONE_BUILD || "").trim();
+const token = () => (process.env.CLOUDFLARE_SAAS_TOKEN || process.env.VS_CF_TOKEN_BUILD || "").trim();
+export const edgeConfigured = () => !!(zoneId() && token());
 
 type CfHostname = {
   id: string; hostname: string; status?: string;
@@ -24,11 +26,11 @@ type CfHostname = {
 };
 
 async function cf<T>(f: Fetch, method: string, path: string, body?: unknown): Promise<{ ok: boolean; result?: T; error?: string }> {
-  const zone = process.env.CLOUDFLARE_SAAS_ZONE_ID;
+  const zone = zoneId();
   try {
     const r = await f(`${API}/zones/${zone}${path}`, {
       method,
-      headers: { authorization: `Bearer ${process.env.CLOUDFLARE_SAAS_TOKEN}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15_000),
     });

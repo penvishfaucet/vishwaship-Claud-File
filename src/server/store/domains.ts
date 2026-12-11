@@ -1,6 +1,6 @@
 import "server-only";
 import { Resolver } from "node:dns/promises";
-import { and, asc, eq, gt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { newId, randomToken } from "@/server/util/ids";
 import { ensureEdgeHostname, removeEdgeHostname } from "./edge";
@@ -20,6 +20,13 @@ import { storeForOrg } from "./service";
 
 export const CNAME_TARGET = () => (process.env.STORE_CNAME_TARGET || "stores.vishwaship.in").toLowerCase().replace(/\.$/, "");
 export const APEX_A_RECORD = () => (process.env.STORE_A_RECORD || "").trim();
+/**
+ * Cloudflare IPs of the store edge (stores.vishwaship.in). A merchant points the bare domain (brand.com) here with
+ * A records; Cloudflare for SaaS serves it with its own certificate, like www. Works at every DNS provider, including
+ * ones that cannot forward a domain to its own www (Hostinger). Override with STORE_APEX_IPS (comma separated).
+ */
+export const APEX_EDGE_IPS = () => (process.env.STORE_APEX_IPS || process.env.VS_APEX_IPS_BUILD || "104.21.84.37,172.67.186.17")
+  .split(",").map((x) => x.trim()).filter((x) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(x));
 export const TXT_LABEL = "_vishwaship-verify";
 export const TXT_NAME = (host: string) => `${TXT_LABEL}.${host}`;
 export const TXT_VALUE = (token: string) => `vishwaship-verify=${token}`;
@@ -73,7 +80,10 @@ export function dnsRecords(d: { hostname: string; verifyToken: string }): DnsRec
   } else {
     out.push(rec("CNAME", d.hostname, CNAME_TARGET(), "Points your domain to your store"));
     const bare = sibling(d.hostname);
-    if (bare) out.push(rec("Forwarding", bare, `https://${d.hostname}`, `Sends people who type ${bare} to your store`, true));
+    if (bare) {
+      // the bare domain opens the store too: A records to the edge (delete any other A / AAAA records on @)
+      for (const ip of APEX_EDGE_IPS()) out.push(rec("A", bare, ip, `Makes ${bare} (without www) open your store too. Delete any other A or AAAA record on @ and any domain forwarding`, true));
+    }
   }
   return out;
 }
@@ -177,10 +187,23 @@ export async function checkDns(d: { hostname: string; verifyToken: string }, dns
   } else {
     message = "Domain verified and pointing to your store.";
   }
-  return { owned, pointed, message, found: { cname: cnames, a: aRecs } };
+  return { owned, pointed, message, found: { cname: cnames, a: aRecs }, edgeIps: targetA };
 }
 
 type DomainRow = typeof schema.storeDomains.$inferSelect;
+
+/**
+ * www.<domain>: when the bare domain's A records point at the edge, put it on the edge too (certificate) so brand.com
+ * opens the store. Returns its SSL state, "not_pointed", or null (not a www host / edge not set up).
+ */
+async function syncBareDomain(host: string, dns?: Resolve, knownEdgeIps: string[] = []) {
+  const twin = sibling(host);
+  if (!twin || isApex(host)) return null;
+  const bareA = await quiet((dns ?? PUBLIC()).a(twin), [] as string[]);
+  const edgeIps = new Set([...APEX_EDGE_IPS(), ...knownEdgeIps]);
+  if (!bareA.length || !bareA.every((ip) => edgeIps.has(ip))) return "not_pointed" as const;
+  return (await ensureEdgeHostname(twin))?.ssl ?? null;
+}
 
 /** Check one domain and save the result (DNS, then SSL on the edge). */
 async function runCheck(d: DomainRow, dns?: Resolve) {
@@ -196,6 +219,8 @@ async function runCheck(d: DomainRow, dns?: Resolve) {
       const twin = sibling(d.hostname);
       if (twin && isApex(d.hostname)) await ensureEdgeHostname(twin);
       message = edge.ssl === "active" ? `Your store is live at https://${d.hostname}` : edge.ssl === "failed" ? `SSL failed: ${edge.detail} Check the records, then press Check again.` : `DNS is correct. ${edge.detail}`;
+      const bare = await syncBareDomain(d.hostname, dns, r.edgeIps);
+      if (edge.ssl === "active" && bare) message += bare === "active" ? ` and https://${sibling(d.hostname)}` : bare === "pending" ? ` (https://${sibling(d.hostname)} is being set up)` : `. To open it without www too, add the A records for ${sibling(d.hostname)} shown below.`;
     } else if (sslStatus !== "active") {
       sslStatus = process.env.STORE_SSL_EDGE === "on" ? "pending" : "pending_setup";
       message = "DNS is correct. Vishwaship is switching on HTTPS for your domain; it goes live once that is done.";
@@ -228,11 +253,22 @@ export async function sweepPendingDomains(dns?: Resolve, limit = 40) {
   const db = await getDb();
   const since = new Date(Date.now() - 30 * 86_400_000);
   const rows = await db.select().from(schema.storeDomains)
-    .where(and(gt(schema.storeDomains.createdAt, since), or(ne(schema.storeDomains.status, "verified"), ne(schema.storeDomains.sslStatus, "active"))))
+    // not live yet (added in the last 30 days), or live but not checked for 6 hours: picks up a bare domain the merchant
+    // pointed later, and notices records that were removed
+    .where(or(
+      and(gt(schema.storeDomains.createdAt, since), or(ne(schema.storeDomains.status, "verified"), ne(schema.storeDomains.sslStatus, "active"))),
+      and(eq(schema.storeDomains.status, "verified"), eq(schema.storeDomains.sslStatus, "active"), or(isNull(schema.storeDomains.lastCheckedAt), lt(schema.storeDomains.lastCheckedAt, new Date(Date.now() - 6 * 3_600_000)))),
+    ))
     .orderBy(asc(schema.storeDomains.lastCheckedAt)).limit(limit);
   let live = 0;
   for (const d of rows) {
     try {
+      if (d.status === "verified" && d.sslStatus === "active") {
+        // already live: only add the bare domain if it was pointed since; never downgrade a live store on a DNS hiccup
+        await syncBareDomain(d.hostname, dns);
+        await db.update(schema.storeDomains).set({ lastCheckedAt: new Date() }).where(eq(schema.storeDomains.id, d.id));
+        continue;
+      }
       const r = await runCheck(d, dns);
       if (r.live && d.sslStatus !== "active") {
         live++;
