@@ -202,7 +202,10 @@ async function syncBareDomain(host: string, dns?: Resolve, knownEdgeIps: string[
   const bareA = await quiet((dns ?? PUBLIC()).a(twin), [] as string[]);
   const edgeIps = new Set([...APEX_EDGE_IPS(), ...knownEdgeIps]);
   if (!bareA.length || !bareA.every((ip) => edgeIps.has(ip))) return "not_pointed" as const;
-  return (await ensureEdgeHostname(twin))?.ssl ?? null;
+  const e = await ensureEdgeHostname(twin);
+  // Cloudflare wants a one-time TXT before it serves a bare domain that points with A records
+  if (e?.ownership) return { ownership: e.ownership } as const;
+  return e?.ssl ?? null;
 }
 
 /** Check one domain and save the result (DNS, then SSL on the edge). */
@@ -220,7 +223,12 @@ async function runCheck(d: DomainRow, dns?: Resolve) {
       if (twin && isApex(d.hostname)) await ensureEdgeHostname(twin);
       message = edge.ssl === "active" ? `Your store is live at https://${d.hostname}` : edge.ssl === "failed" ? `SSL failed: ${edge.detail} Check the records, then press Check again.` : `DNS is correct. ${edge.detail}`;
       const bare = await syncBareDomain(d.hostname, dns, r.edgeIps);
-      if (edge.ssl === "active" && bare) message += bare === "active" ? ` and https://${sibling(d.hostname)}` : bare === "pending" ? ` (https://${sibling(d.hostname)} is being set up)` : `. To open it without www too, add the A records for ${sibling(d.hostname)} shown below.`;
+      const bareHost = sibling(d.hostname);
+      if (bare && typeof bare === "object") {
+        message += `. One more record for ${bareHost} (without www): TXT, Host ${hostField(bare.ownership.name, registrable(d.hostname))}, Value ${bare.ownership.value}. Add it, then press Check DNS.`;
+      } else if (edge.ssl === "active" && bare) {
+        message += bare === "active" ? ` and https://${bareHost}` : bare === "pending" ? ` (https://${bareHost} is being set up)` : `. To open it without www too, add the A records for ${bareHost} shown below.`;
+      }
     } else if (sslStatus !== "active") {
       sslStatus = process.env.STORE_SSL_EDGE === "on" ? "pending" : "pending_setup";
       message = "DNS is correct. Vishwaship is switching on HTTPS for your domain; it goes live once that is done.";
@@ -265,8 +273,11 @@ export async function sweepPendingDomains(dns?: Resolve, limit = 40) {
     try {
       if (d.status === "verified" && d.sslStatus === "active") {
         // already live: only add the bare domain if it was pointed since; never downgrade a live store on a DNS hiccup
-        await syncBareDomain(d.hostname, dns);
-        await db.update(schema.storeDomains).set({ lastCheckedAt: new Date() }).where(eq(schema.storeDomains.id, d.id));
+        const bare = await syncBareDomain(d.hostname, dns);
+        const extra = bare && typeof bare === "object"
+          ? { lastCheckMessage: `Your store is live at https://${d.hostname}. One more record for ${sibling(d.hostname)} (without www): TXT, Host ${hostField(bare.ownership.name, registrable(d.hostname))}, Value ${bare.ownership.value}. Add it, then press Check DNS.` }
+          : {};
+        await db.update(schema.storeDomains).set({ lastCheckedAt: new Date(), ...extra }).where(eq(schema.storeDomains.id, d.id));
         continue;
       }
       const r = await runCheck(d, dns);
