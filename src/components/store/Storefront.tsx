@@ -26,6 +26,10 @@ export function StoreShell({ sf, children }: { sf: Storefront; children: React.R
   const keep = sf.demo ? `?theme=${sf.themeKey}` : sf.preview ? "?preview=1" : "";
   return (
     <div className="sf" style={style}>
+      {sf.liveOrigin && sf.base.startsWith("/s/") && (
+        // hosted link → the merchant's own domain, same page (path after /s/<slug>, query and #hash kept)
+        <script dangerouslySetInnerHTML={{ __html: `(function(){var b=${JSON.stringify(sf.base)},o=${JSON.stringify(sf.liveOrigin)},p=location.pathname;if(p.indexOf(b)===0){location.replace(o+(p.slice(b.length)||"/")+location.search+location.hash);}})();` }} />
+      )}
       {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link rel="stylesheet" href={fontsHref(c)} />
       {sf.preview && <div className="sf-preview" role="status">Preview — buyers can't see unpublished changes. <a href="/portal/store/theme/" target="_top">Back to editor</a></div>}
