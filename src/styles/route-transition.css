@@ -41,3 +41,34 @@
   .vs-rt-bar.run,.vs-rt-spin svg,.vs-rt-spin .arc,.vs-rt-spin img,.vs-rt-sk span,.vs-rt-dots i,.vs-rt-card{animation-duration:2.5s}
 }
 @media print{.vs-rt-bar,.vs-rt-overlay{display:none!important}}
+
+/* ---------- Online store loaders (src/components/StoreLoaderArt.tsx): the store's colour (--sl) and logo only ---------- */
+.vs-rt-bar.sf{background:var(--sl,#333);box-shadow:none}
+.vs-rt-overlay.sf{background:rgba(255,255,255,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.sl{display:inline-grid;place-items:center;color:var(--sl,#333)}
+.sl-spin{position:relative;width:64px;height:64px}
+.sl-spin svg{position:absolute;inset:0;width:100%;height:100%;animation:vs-rt-rot 1s linear infinite}
+.sl-spin circle{fill:none;stroke-width:4;stroke-linecap:round}
+.sl-spin .trk{stroke:var(--sl,#333);opacity:.15}
+.sl-spin .arc{stroke:var(--sl,#333);stroke-dasharray:60 176;animation:vs-rt-dash 1.4s ease-in-out infinite}
+.sl-spin img{width:56%;height:56%;object-fit:contain}
+.sl-dots{display:inline-flex;gap:8px;align-items:flex-end;height:40px}
+.sl-dots i{width:12px;height:12px;border-radius:50%;background:var(--sl,#333);animation:sl-bounce .9s ease-in-out infinite}
+.sl-dots i:nth-child(2){animation-delay:.15s}.sl-dots i:nth-child(3){animation-delay:.3s}
+@keyframes sl-bounce{0%,100%{transform:translateY(0);opacity:.5}40%{transform:translateY(-14px);opacity:1}}
+.sl-logo{width:72px;height:72px;animation:sl-pulse 1.1s ease-in-out infinite}
+.sl-logo img{max-width:100%;max-height:100%;object-fit:contain}
+.sl-logo b{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--sl,#333);color:#fff;font:800 26px/1 system-ui,sans-serif}
+@keyframes sl-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.86);opacity:.6}}
+.sl-bar{width:120px;height:4px;border-radius:4px;background:color-mix(in srgb,var(--sl,#333) 15%,transparent);overflow:hidden;position:relative}
+.sl-bar i{position:absolute;inset:0 auto 0 0;width:40%;border-radius:4px;background:var(--sl,#333);animation:sl-slide 1.2s ease-in-out infinite}
+@keyframes sl-slide{0%{left:-40%}100%{left:100%}}
+.sl-none{color:#9aa3b2;font-weight:700}
+.sl-sm.sl-spin{width:40px;height:40px}.sl-sm.sl-logo{width:40px;height:40px}.sl-sm.sl-logo b{width:34px;height:34px;font-size:16px}
+.sl-sm.sl-dots{height:28px;gap:5px}.sl-sm.sl-dots i{width:8px;height:8px}.sl-sm.sl-bar{width:70px}
+/* theme editor picker */
+.os-loader-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.os-loader{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:#fff;cursor:pointer;text-align:center}
+.os-loader.on{border-color:var(--orange,#FE6519);box-shadow:0 0 0 2px rgba(254,101,25,.25)}
+.os-loader-art{height:46px;display:grid;place-items:center}
+@media (prefers-reduced-motion:reduce){.sl-spin svg,.sl-spin .arc,.sl-dots i,.sl-logo,.sl-bar i{animation-duration:2.5s}}

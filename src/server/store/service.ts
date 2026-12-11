@@ -76,6 +76,7 @@ export async function saveDraftTheme(orgId: string, themeKey: string, config: Th
   if (s.customDesign && themeKey !== s.themeKey) return { ok: false as const, message: "Your store uses a custom design set up by Vishwaship. Contact support to change the theme." };
   if (themeKey !== s.themeKey && (await storeBillingSetting()).disabledThemes.includes(themeKey)) return { ok: false as const, message: "This theme is not available right now. Please pick another." };
   if (config.logo) await assertMediaOwned(s.id, [config.logo]);
+  if (config.favicon) await assertMediaOwned(s.id, [config.favicon]);
   const imgs = sectionMediaIds(config.sections);
   if (imgs.length) await assertMediaOwned(s.id, imgs);
   const db = await getDb();

@@ -95,7 +95,7 @@ export function designToTheme(d: Design, storeName: string): ThemeConfig {
       default: return sec;
     }
   });
-  return { ...base, colors, fonts: d.fonts, radius: d.radius, logo: null, sections };
+  return { ...base, colors, fonts: d.fonts, radius: d.radius, logo: null, favicon: null, loader: "bar", sections };
 }
 
 export class AiDesignError extends Error {}
