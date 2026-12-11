@@ -1,0 +1,110 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import * as schema from "@/server/db/schema";
+
+const client = new PGlite();
+const db = drizzle(client, { schema });
+const audits: Array<{ action: string }> = [];
+vi.mock("server-only", () => ({}));
+vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
+vi.mock("@/server/audit", () => ({ audit: async (e: { action: string }) => { audits.push(e); } }));
+const L = await import("./price-lists");
+const Q = await import("@/server/quotes/service");
+const R = await import("./rules");
+
+const A = "o_a", B = "o_b", C = "o_c";
+const pct = (m: Record<string, number>, over: Record<string, number> = {}) => ({ ...m, ...over });
+
+beforeAll(async () => {
+  await migrate(db, { migrationsFolder: "./migrations" });
+  await db.insert(schema.orgs).values([A, B, C].map((id) => ({ id, name: id, businessName: id, kycStatus: "approved" as const })));
+});
+
+describe("price lists (owner 2026-12-11)", () => {
+  it("the first visit creates the \"Current default\" list from today's defaults (Velocity 18%) — no price changes", async () => {
+    const [d, ...rest] = await L.priceLists();
+    expect(rest).toHaveLength(0);
+    expect(d).toMatchObject({ name: "Current default", isDefault: true });
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800, source: "provider_default" });
+    expect(d.margins).toMatchObject({ "*": 1000, velocity: 1800, "shipmozo:B2C": 1000 });
+    expect(Object.keys(d.margins)).toHaveLength(L.LIST_KEYS.length);
+  });
+
+  it("rejects a negative or over-500% margin and a missing courier", async () => {
+    const d = await L.defaultPriceList();
+    await expect(L.createPriceList("Bad", pct(d.margins, { velocity: -100 }), "u")).rejects.toThrow(/0% and 500%/);
+    await expect(L.createPriceList("Bad", pct(d.margins, { velocity: 50_001 }), "u")).rejects.toThrow();
+    const { velocity: _v, ...missing } = d.margins;
+    await expect(L.createPriceList("Bad", missing, "u")).rejects.toThrow();
+  });
+
+  it("activating a list on one account gives that account its margins; others stay on the default", async () => {
+    const d = await L.defaultPriceList();
+    const gold = await L.createPriceList("Gold", pct(d.margins, { velocity: 1200, "*": 800 }), "u");
+    await L.activatePriceList(A, gold, "u");
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1200, source: "customer_override" });
+    expect(await Q.effectiveMarkup("ekart", "B2C", A)).toMatchObject({ bps: 800 }); // all other couriers
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800, source: "provider_default" });
+    expect((await L.accountPriceList(A))?.name).toBe("Gold");
+    expect((await L.accountPriceList(B))?.isDefault).toBe(true);
+    expect(audits.some((a) => a.action === "price_list.activated")).toBe(true);
+  });
+
+  it("editing a list flows to its accounts, but never over margins changed by hand", async () => {
+    const gold = (await L.priceLists()).find((l) => l.name === "Gold")!;
+    await L.activatePriceList(C, gold.id, "u");
+    await R.saveClientMargins(C, [{ key: "velocity", bps: 1500 }], "u"); // hand edit on C
+    const r = await L.savePriceList(gold.id, "Gold", pct(gold.margins, { velocity: 1100 }), "u");
+    expect(r).toEqual({ updated: 1, kept: 1 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1100 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", C)).toMatchObject({ bps: 1500 });
+    expect(await L.accountPriceList(C)).toBeNull(); // own margins now
+  });
+
+  it("a new list changes nothing until activated; the default list's % cannot be edited", async () => {
+    const d = await L.defaultPriceList();
+    await expect(L.savePriceList(d.id, d.name, pct(d.margins, { velocity: 1000 }), "u")).rejects.toThrow(/cannot be changed/);
+    await L.savePriceList(d.id, "Current default", d.margins, "u"); // the name alone may be saved
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800, source: "provider_default" });
+  });
+
+  it("Make default: new customers and the calculators/booking/PDF get the new list; existing accounts keep their rates", async () => {
+    const d = await L.defaultPriceList();
+    const special = await L.createPriceList("Special", pct(d.margins, { velocity: 2000, "*": 1500, "shipmozo:B2C": 1300 }), "u");
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1800 }); // created only: no change
+    const r = await L.setDefaultPriceList(special, "u");
+    expect(r?.pinned).toBe(1); // B was on the defaults (A on Gold, C hand-set)
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 2000, source: "provider_default" });
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", B)).toMatchObject({ bps: d.margins["shipmozo:B2C"], source: "customer_override" }); // kept
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1800 });
+    expect((await L.accountPriceList(B))?.name).toBe("Current default");
+    await db.insert(schema.orgs).values({ id: "o_new", name: "n", businessName: "New", kycStatus: "approved" });
+    expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1300, source: "provider_default" }); // new customer
+    expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", null)).toMatchObject({ bps: d.margins.delhivery_b2c });
+    expect(await Q.effectiveMarkup("ekart", "B2C", null)).toMatchObject({ bps: 1500 }); // all other couriers = global
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1100 }); // Gold account unchanged
+    const lists = await L.priceLists();
+    expect(lists.filter((l) => l.isDefault).map((l) => l.name)).toEqual(["Special"]);
+  });
+
+  it("the default list cannot be deleted; deleting another keeps its accounts' margins", async () => {
+    const lists = await L.priceLists();
+    const def = lists.find((l) => l.isDefault)!, gold = lists.find((l) => l.name === "Gold")!;
+    await expect(L.deletePriceList(def.id, "u")).rejects.toThrow(/cannot be deleted/);
+    await L.deletePriceList(gold.id, "u");
+    expect((await L.priceLists()).some((l) => l.id === gold.id)).toBe(false);
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1100, source: "customer_override" });
+  });
+
+  it("activating the default list clears the account's own margins; a default edited directly writes back into the list", async () => {
+    const def = await L.defaultPriceList();
+    await L.activatePriceList(A, def.id, "u");
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 2000, source: "provider_default" });
+    await R.setMarkup("velocity:B2C", null, 1900, "u");
+    await L.syncDefaultListFromRules("u");
+    expect((await L.defaultPriceList()).margins.velocity).toBe(1900);
+  });
+});

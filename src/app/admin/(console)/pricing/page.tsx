@@ -14,6 +14,46 @@ import { and, count, eq, ne } from "drizzle-orm";
 import { CLIENT_MARGIN_PROVIDERS, PROVIDER_BASE_UPLIFT_BPS } from "@/server/pricing/engine";
 import { type PlansConfig, planMargins, plansConfig, savePlansConfig } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL, PLANS_ON } from "@/lib/plans";
+import { LIST_KEYS, createPriceList, deletePriceList, listAccountCounts, priceLists, savePriceList, setDefaultPriceList, syncDefaultListFromRules } from "@/server/pricing/price-lists";
+
+/** Margins typed in a price-list column: every key, % → bps, 0–500%. Null when one is blank or out of range. */
+function listMarginsFrom(fd: FormData, col: string): Record<string, number> | null {
+  const out: Record<string, number> = {};
+  for (const { key } of LIST_KEYS) {
+    const raw = String(fd.get(`${col}-${key}`) ?? "").trim(); const n = Number(raw);
+    if (raw === "" || !(n >= 0 && n <= 500)) return null;
+    out[key] = Math.round(n * 100);
+  }
+  return out;
+}
+const PL = "/admin/pricing/";
+
+/** Price lists (owner 2026-12-11): create, save, make default, delete. */
+async function priceListAction(fd: FormData) {
+  "use server";
+  const s = await requireStaff("pricing.write");
+  const op = String(fd.get("op") ?? ""), id = String(fd.get("id") ?? "");
+  let msg = "";
+  try {
+    if (op === "create") {
+      const m = listMarginsFrom(fd, "new");
+      if (!m) redirect(`${PL}?plerr=range#price-lists`);
+      await createPriceList(String(fd.get("name") ?? ""), m, s.userId);
+      msg = "created";
+    } else if (op === "save") {
+      const m = listMarginsFrom(fd, id);
+      if (!m) redirect(`${PL}?plerr=range#price-lists`);
+      const r = await savePriceList(id, String(fd.get(`${id}-name`) ?? ""), m, s.userId);
+      msg = `saved-${r.updated}-${r.kept}`;
+    } else if (op === "default") { const r = await setDefaultPriceList(id, s.userId); msg = `default-${r?.pinned ?? 0}`; }
+    else if (op === "delete") { await deletePriceList(id, s.userId); msg = "deleted"; }
+  } catch (e) {
+    if ((e as { digest?: string }).digest?.startsWith("NEXT_REDIRECT")) throw e;
+    redirect(`${PL}?plerr=${encodeURIComponent((e as Error).message)}#price-lists`);
+  }
+  revalidatePath(PL);
+  redirect(`${PL}?pl=${msg}#price-lists`);
+}
 
 const PLAN_ROWS = [...CLIENT_MARGIN_PROVIDERS, { key: GLOBAL_MARKUP_KEY, label: "All other providers" }];
 
@@ -54,6 +94,7 @@ async function saveGlobal(fd: FormData) {
   const pct = Number(fd.get("pct"));
   if (!(pct >= 0 && pct <= 500)) redirect("/admin/pricing/?err=range");
   await setMarkup(GLOBAL_MARKUP_KEY, null, Math.round(pct * 100), s.userId);
+  await syncDefaultListFromRules(s.userId);
   revalidatePath("/admin/pricing/");
   redirect("/admin/pricing/?saved=global");
 }
@@ -63,11 +104,12 @@ async function saveDefault(fd: FormData) {
   const s = await requireStaff("pricing.write");
   const key = String(fd.get("key"));
   if (!SERVICE_KEYS.some((k) => k.key === key)) redirect("/admin/pricing/?err=key");
-  if (fd.get("clear") === "1") { await clearProviderDefault(key, s.userId); redirect("/admin/pricing/?saved=cleared"); }
+  if (fd.get("clear") === "1") { await clearProviderDefault(key, s.userId); await syncDefaultListFromRules(s.userId); redirect("/admin/pricing/?saved=cleared"); }
   const raw = String(fd.get("pct") ?? "").trim();
   const pct = Number(raw);
   if (raw === "" || !(pct >= 0 && pct <= 500)) redirect("/admin/pricing/?err=range");
   await setMarkup(key, null, Math.round(pct * 100), s.userId);
+  await syncDefaultListFromRules(s.userId);
   revalidatePath("/admin/pricing/");
   redirect("/admin/pricing/?saved=default");
 }
@@ -88,11 +130,13 @@ async function saveNonKyc(fd: FormData) {
   redirect("/admin/pricing/?saved=nonkyc");
 }
 
-export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string }> }) {
+export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string; pl?: string; plerr?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("pricing.read");
   const canWrite = can(s.role, "pricing.write");
   const db = await getDb();
+  const lists = await priceLists();
+  const listCounts = await listAccountCounts();
   const rows = await loadMarkupRows();
   const now = new Date();
   const global = pickMarkup(rows.filter((r) => r.provider === GLOBAL_MARKUP_KEY), "-", "B2C", null, now);
@@ -117,6 +161,43 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> (Customers → customer → Pricing, per courier partner) → <b>provider / service default</b> → <b>global default</b>. <b>Velocity:</b> no safety uplift — its margin is net on the real courier cost (freight, fuel, COD and every charge it bills), default 18%: ₹100 → ₹118 + GST. <b>Shypfy B2B:</b> {PROVIDER_BASE_UPLIFT_BPS["shypfy:B2B"] / 100}% safety buffer on the rate card first, the same way (Shypfy bills the real courier and weight later).</p></div></div>
+      <section className="card mb16" style={{ padding: 18 }} id="price-lists">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Price lists</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>Your own named price lists: the margin % on each courier partner's cost (GST is added on top). A new list changes nothing until you activate it. <b>Make default</b> = every NEW customer, the website and portal calculators, booking and the default rate list PDF use that list (the same price everywhere); existing customers stay on the list they had, so their rates do not change. To move one customer to a list: Customers → customer → Pricing → Price list → Activate. Changing a (non-default) list later changes the price for every customer on it, except customers whose margins you changed by hand. The default list's % are fixed — to change the default, create a new list and press Make default. Margin never below 0%, so a price is never below the courier cost.</p>
+        {sp.pl && <p className="small t-credit" role="status">{sp.pl === "created" ? "Price list created." : sp.pl.startsWith("default") ? `Default list changed. New customers, the calculators, booking and the default rate PDF use it now. ${sp.pl.split("-")[1] ?? 0} existing customer account(s) stay on the previous list, with the same rates as before.` : sp.pl === "deleted" ? "Price list deleted. Customers who were on it keep their current margins." : sp.pl.startsWith("saved") ? `Price list saved. ${sp.pl.split("-")[1] ?? 0} customer account(s) on it updated${Number(sp.pl.split("-")[2] ?? 0) ? `; ${sp.pl.split("-")[2]} kept their hand-set margins` : ""}.` : "Saved."}</p>}
+        {sp.plerr && <p className="small err" role="alert">{sp.plerr === "range" ? "Fill every box with a % between 0 and 500." : sp.plerr}</p>}
+        {lists.map((l) => <form key={l.id} id={`pl-${l.id}`} action={priceListAction}><input type="hidden" name="id" value={l.id} /></form>)}
+        <form id="pl-new" action={priceListAction}><input type="hidden" name="op" value="create" /></form>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th>
+          {lists.map((l) => (
+            <th key={l.id} style={{ minWidth: 130 }}>
+              <label className="sr-only" htmlFor={`${l.id}-name`}>List name</label>
+              <input id={`${l.id}-name`} name={`${l.id}-name`} form={`pl-${l.id}`} className="input" defaultValue={l.name} maxLength={60} disabled={!canWrite} style={{ maxWidth: 140 }} />
+              <div className="tiny muted" style={{ marginTop: 4 }}>{l.isDefault ? <span className="chip c-active">Default</span> : `${listCounts[l.id] ?? 0} customer(s)`}</div>
+            </th>
+          ))}
+          {canWrite && <th style={{ minWidth: 130 }}><label className="sr-only" htmlFor="pl-new-name">New list name</label><input id="pl-new-name" name="name" form="pl-new" className="input" placeholder="New list name" maxLength={60} style={{ maxWidth: 140 }} /></th>}
+        </tr></thead>
+          <tbody>{LIST_KEYS.map(({ key, label }) => (
+            <tr key={key}>
+              <td className="small b">{label}</td>
+              {lists.map((l) => <td key={l.id}><label className="sr-only" htmlFor={`${l.id}-${key}`}>{l.name} {label} %</label><input id={`${l.id}-${key}`} name={`${l.id}-${key}`} form={`pl-${l.id}`} type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(l.margins[key] ?? 0) / 100} disabled={!canWrite} readOnly={l.isDefault} title={l.isDefault ? "The default list's % are fixed — create a new list and press Make default" : undefined} required /></td>)}
+              {canWrite && <td><label className="sr-only" htmlFor={`new-${key}`}>New list {label} %</label><input id={`new-${key}`} name={`new-${key}`} form="pl-new" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(lists.find((x) => x.isDefault)?.margins[key] ?? 0) / 100} required /></td>}
+            </tr>
+          ))}
+          {canWrite && <tr><td className="small muted">Actions</td>
+            {lists.map((l) => (
+              <td key={l.id}><div className="col" style={{ gap: 6, alignItems: "start" }}>
+                <button className="btn btn-sm btn-orange" form={`pl-${l.id}`} name="op" value="save">{l.isDefault ? "Save name" : "Save"}</button>
+                {!l.isDefault && <button className="btn btn-sm btn-outline" form={`pl-${l.id}`} name="op" value="default">Make default</button>}
+                {!l.isDefault && <button className="btn btn-sm btn-outline" form={`pl-${l.id}`} name="op" value="delete">Delete</button>}
+              </div></td>
+            ))}
+            <td><button className="btn btn-sm btn-orange" form="pl-new">Create list</button></td>
+          </tr>}
+          </tbody></table></div>
+        <p className="tiny muted mt8">Example: courier cost ₹100 at 18% → ₹118 + 18% GST = ₹139.24. Shypfy B2B adds its 10% safety buffer on its rate card first (it bills the real courier later); Velocity and every other partner: the % is net on the courier's full cost (freight, fuel, COD and other charges).</p>
+      </section>
       {PLANS_ON && <section className="card mb16" style={{ padding: 18 }} id="plans">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold · Platinum</h2>
         <p className="small muted">Every courier is offered at four prices — <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — in the website and portal Rate Calculators and at booking; the customer picks one per shipment. Platinum = the % below; Gold = Platinum + the Gold step; Silver = Platinum + the Silver step; Bronze = Silver + the Bronze step. You can set any customer's plan in Customers → customer → Pricing; it shows as a badge on their profile. Each plan allows its trial shipments (counted per plan); after that every wallet recharge on the account must be at least the minimum, and one such recharge activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. Every account is on the plans; <b>Standard</b> = an account you moved to one price (Customers → customer → Pricing): the provider defaults below.</p>

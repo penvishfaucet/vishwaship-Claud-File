@@ -15,6 +15,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
+import { accountPriceList, activatePriceList, priceLists } from "@/server/pricing/price-lists";
 import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivated, setStaffPlan } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, PLANS_ON, isPlanKey } from "@/lib/plans";
 import { PlanBadge, PlanMedal } from "@/components/PlanBadge";
@@ -59,6 +60,19 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const ownRule = (rows: MarkupRow[], key: string) => rows.filter((r) => r.orgId === id && r.provider === key && !r.clearedAt && r.effectiveFrom <= new Date()).sort((a, b) => b.version - a.version)[0];
   const ov = ownRule(markupRows, GLOBAL_MARKUP_KEY);
   const [pb, planP] = tab === "pricing" ? await Promise.all([planBook(id, markupRows), planPricing(id)]) : [null, null];
+  const [allLists, onList] = tab === "pricing" ? await Promise.all([priceLists(), accountPriceList(id)]) : [[], null];
+
+  /** Activate one of the owner's price lists on this account (Admin → Pricing → Price lists). */
+  async function activateList(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const listId = String(fd.get("list") ?? "");
+    let msg: string;
+    try { const r = await activatePriceList(id, listId, st.userId); msg = `Price list "${r.name}" is active for this customer — calculator, booking and rate PDF use it now.`; }
+    catch (e) { msg = (e as Error).message; }
+    revalidatePath(`/admin/customers/${id}/`);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(msg)}`);
+  }
   const providerMargins = CLIENT_MARGIN_PROVIDERS.map((p) => {
     // Shipmozo B2B / B2C were one "shipmozo" % before (owner 2026-12-04): that saved % shows in both boxes until saved
     const own = ownRule(markupRows, p.key) ?? (p.adapter !== p.key ? ownRule(markupRows, p.adapter) : undefined);
@@ -269,6 +283,23 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (
         <>
+        <section className="card mb16" style={{ padding: 18 }} id="price-list">
+          <div className="row between wrap" style={{ gap: 12, alignItems: "end" }}>
+            <div style={{ maxWidth: 640 }}>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Price list: {onList ? <span className="chip c-active">{onList.name}{onList.isDefault ? " (default)" : ""}</span> : <span className="chip c-draft">Own margins</span>}</h2>
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Pick one of your price lists (Admin → Pricing → Price lists) and press Activate. This customer's calculator, booking and rate PDF use it at once; later changes to the list apply to them too. The default list = no own margins. Typing margins below by hand makes them “own margins”.</p>
+            </div>
+            {can(s.role, "pricing.write") && allLists.length > 0 && (
+              <form action={activateList} className="row" style={{ gap: 8, alignItems: "end" }}>
+                <div className="field"><label htmlFor="pl-pick">Price list</label>
+                  <select id="pl-pick" name="list" className="input" defaultValue={onList?.id ?? allLists.find((l) => l.isDefault)?.id}>
+                    {allLists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (default)" : ""}</option>)}
+                  </select></div>
+                <button className="btn btn-orange">Activate</button>
+              </form>
+            )}
+          </div>
+        </section>
         {pb && PLANS_ON && (
           <section className="card mb16" style={{ padding: 18 }} id="plan">
             <div className="row between wrap" style={{ gap: 12, alignItems: "start" }}>

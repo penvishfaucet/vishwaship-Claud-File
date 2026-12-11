@@ -218,6 +218,23 @@ export const pricingSettings = pgTable("pricing_settings", {
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 });
 
+/**
+ * Owner-named price lists (Admin → Pricing → Price lists, owner 2026-12-11): a margin % per courier-partner key
+ * (CLIENT_MARGIN_PROVIDERS keys + "*" = all others). The default list's margins are the provider defaults in
+ * markup_rules; activating a list on an account copies it into that account's own margins (src/server/pricing/price-lists.ts).
+ */
+export const priceLists = pgTable("price_lists", {
+  id: id(),
+  name: text("name").notNull(),
+  margins: jsonb("margins").notNull(), // { "*": 1000, "velocity": 1800, ... } in bps
+  isDefault: boolean("is_default").notNull().default(false),
+  version: integer("version").notNull().default(1),
+  createdBy: text("created_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+  archivedAt: ts("archived_at"),
+});
+
 /** Public indicative zone rate card (marketing). Never used for booking prices. */
 export const publicRateCard = pgTable("public_rate_card", {
   id: id(),

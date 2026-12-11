@@ -694,6 +694,13 @@
       "when": 1799424000000,
       "tag": "0098_velocity_net_18",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1799510400000,
+      "tag": "0099_price_lists",
+      "breakpoints": true
     }
   ]
 }
