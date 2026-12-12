@@ -1,3 +1,4 @@
+import { canGetPickupId, realPickupId } from "@/lib/pickup-id";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { CalendarCheck, CircleAlert, PackageCheck, Phone, Truck } from "lucide-react";
 import { PickupRequestForm } from "@/components/portal/PickupRequestForm";
@@ -24,7 +25,7 @@ export default async function PickupsPage() {
       id: s.id, warehouseId: o.warehouseId ?? "", orderNumber: o.orderNumber, awb: s.lrNumber ?? s.awb, carrier: s.carrierName,
       code: a ? partnerCodeFor(a.adapter, a.configPublic as Record<string, unknown>) : null, boxes: pk.filter((p) => p.orderId === o.id).reduce((t, p) => t + p.count, 0) || 1,
       pickup: s.pickupStatus, auto: !(a && adapterFor(a)?.implemented.includes("pickup")),
-      pickupRef: s.pickupRef && s.pickupRef !== s.awb && s.pickupRef !== s.lrNumber ? s.pickupRef : null,
+      pickupRef: realPickupId(s.pickupRef, s.awb, s.lrNumber), fetchable: canGetPickupId(s),
     };
   });
   const prs = await db.select({ p: schema.pickupRequests, w: schema.warehouses }).from(schema.pickupRequests).innerJoin(schema.warehouses, eq(schema.warehouses.id, schema.pickupRequests.warehouseId))
@@ -56,7 +57,7 @@ export default async function PickupsPage() {
               const [label, chip] = STATUS[p.status] ?? [p.status, "c-draft"];
               return (
                 <tr key={p.id}>
-                  <td><PickupId compact shipmentId={ships[0]?.id} pickupRef={p.providerRef} canFetch={p.status === "requested" && p.pickupDate >= today && ships.length > 0} /></td>
+                  <td><PickupId compact shipmentId={ships[0]?.id} pickupRef={realPickupId(p.providerRef, ...ships.flatMap((x) => [x.awb, x.lr]))} canFetch={p.status === "requested" && p.pickupDate >= today && ships.length > 0} /></td>
                   <td className="small">{new Date(`${p.pickupDate}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
                   <td className="small">{w.label}<br /><span className="tiny muted">{w.city} {w.pincode}</span></td>
                   <td className="small">{[...new Set(ships.map((x) => x.carrier))].join(", ") || "—"}</td>

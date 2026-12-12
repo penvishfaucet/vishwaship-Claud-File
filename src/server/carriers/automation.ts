@@ -1,4 +1,5 @@
 import "server-only";
+import { realPickupId } from "@/lib/pickup-id";
 import type { InferSelectModel } from "drizzle-orm";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { audit } from "@/server/audit";
@@ -207,23 +208,24 @@ export async function fetchPickupId(shipmentId: string, actor: { userId?: string
   if (!sh) return { ok: false, message: "Shipment not found" };
   const today = istToday();
   const prDate = sh.pickupDate ? istDay(sh.pickupDate) : null;
-  const realRef = (ref: string | null) => (ref && ref !== sh.awb && ref !== sh.lrNumber ? ref : null);
+  const realRef = (ref: string | null) => realPickupId(ref, sh.awb, sh.lrNumber);
   if (prDate && prDate >= today) {
     const [pr] = sh.pickupRequestId ? await db.select().from(schema.pickupRequests).where(eq(schema.pickupRequests.id, sh.pickupRequestId)) : [];
-    if (pr?.providerRef) {
+    if (pr && realRef(pr.providerRef)) {
       if (sh.pickupRef !== pr.providerRef) await db.update(schema.shipments).set({ pickupRef: pr.providerRef }).where(eq(schema.shipments.id, sh.id));
       return { ok: true, pickupRef: pr.providerRef, date: pr.pickupDate, created: false, message: "Pickup ID found" };
     }
-    if (realRef(sh.pickupRef)) return { ok: true, pickupRef: sh.pickupRef, date: prDate, created: false, message: "Pickup ID found" };
+    if (realRef(sh.pickupRef)) return { ok: true, pickupRef: realRef(sh.pickupRef), date: prDate, created: false, message: "Pickup ID found" };
     if (pr && pr.status === "requested") {
       const ref = await refreshPickupRequestId(pr, sh);
       return ref ? { ok: true, pickupRef: ref, date: pr.pickupDate, created: false, message: "Pickup ID received from the courier" }
         : { ok: true, pickupRef: null, date: pr.pickupDate, created: false, message: "Pickup is requested; the courier has not shared its pickup ID yet. Try again in a few minutes." };
     }
   } else if (!prDate && realRef(sh.pickupRef)) {
-    return { ok: true, pickupRef: sh.pickupRef, date: null, created: false, message: "Pickup ID found" };
+    return { ok: true, pickupRef: realRef(sh.pickupRef), date: null, created: false, message: "Pickup ID found" };
   }
   if (sh.bookingStatus !== "confirmed") return { ok: false, message: "The courier has not confirmed this booking yet" };
+  if (!sh.pickupRequestId && sh.pickupStatus !== "not_scheduled" && (!prDate || prDate >= today)) return { ok: false, message: "The courier partner scheduled this pickup automatically at booking and does not share a pickup ID for it." };
   if (!["booked", "pickup_pending"].includes(sh.status)) return { ok: false, message: `Shipment is already ${sh.status.replace(/_/g, " ")}` };
   const out = await requestPickup(sh.id, nextPickupDate(), actor);
   if (!out.ok) return { ok: false, message: out.message };

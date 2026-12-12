@@ -120,3 +120,28 @@ describe("Get pickup ID", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe("only a real pickup ID is shown as PUR (owner 2026-12-13)", async () => {
+  const { realPickupId, canGetPickupId } = await import("@/lib/pickup-id");
+  it("placeholders and AWB echoes are hidden; a Delhivery PUR is shown", () => {
+    expect(realPickupId("scheduled", "77353334144")).toBeNull(); // Velocity / Shiprocket auto pickup
+    expect(realPickupId("31293318827265", "31293318827265")).toBeNull(); // AWB echoed by an aggregator
+    expect(realPickupId(" 31293318827265", "3129331882726")).toBeNull(); // AWB-length number
+    expect(realPickupId("123456789", "31293318827265")).toBe("123456789");
+    expect(realPickupId("Reference No: 4521", "X1")).toBe("4521");
+  });
+  it("no button for a pickup the courier partner scheduled by itself", () => {
+    const base = { bookingStatus: "confirmed", status: "pickup_pending", awb: "77353334144" };
+    expect(canGetPickupId({ ...base, pickupStatus: "scheduled", pickupRequestId: null })).toBe(false);
+    expect(canGetPickupId({ ...base, pickupStatus: "scheduled", pickupRequestId: "pr_1" })).toBe(true);
+    expect(canGetPickupId({ ...base, status: "booked", pickupStatus: "not_scheduled" })).toBe(true);
+  });
+  it("Get pickup ID never raises a second pickup for an auto-scheduled one", async () => {
+    const id = await shipment();
+    await db.update(schema.shipments).set({ pickupStatus: "scheduled", pickupRef: "scheduled", status: "pickup_pending" }).where(eq(schema.shipments.id, id));
+    calls = [];
+    const r = await fetchPickupId(id, { kind: "customer" });
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining("automatically") });
+    expect(calls).toHaveLength(0);
+  });
+});
