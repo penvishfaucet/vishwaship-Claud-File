@@ -3,14 +3,14 @@ import { OrderInput } from "./create";
 /** Column order of the downloadable template (CSV and XLSX). */
 export const BULK_COLUMNS = [
   "order_id", "type", "payment", "cod_amount", "declared_value",
-  "consignee_name", "consignee_mobile", "address_line1", "address_line2", "pincode", "city", "state",
+  "consignee_name", "consignee_mobile", "consignee_alt_mobile", "address_line1", "address_line2", "pincode", "city", "state",
   "product_name", "quantity", "unit_price", "hsn",
   "boxes", "length_cm", "breadth_cm", "height_cm", "weight_kg_per_box",
   "invoice_number", "eway_bill",
 ] as const;
 
 export const BULK_SAMPLE_ROW = [
-  "SAMPLE-1001", "B2C", "prepaid", "", "1499", "Sample Buyer", "9876543210", "12 Sample Street", "", "411001", "Pune", "Maharashtra",
+  "SAMPLE-1001", "B2C", "prepaid", "", "1499", "Sample Buyer", "9876543210", "", "12 Sample Street", "", "411001", "Pune", "Maharashtra",
   "Sample item", "1", "1499", "", "1", "20", "15", "10", "0.5", "", "",
 ];
 
@@ -97,7 +97,9 @@ export function validateBulk(rows: string[][], warehouseId: string, existingOrde
       codAmountRupees: n(col(r, "cod_amount")) ?? 0,
       declaredValueRupees: n(col(r, "declared_value")) ?? (n(col(r, "unit_price")) ?? 0) * (n(col(r, "quantity")) ?? 1),
       warehouseId,
-      consignee: { name: col(r, "consignee_name"), mobile: col(r, "consignee_mobile"), line1: col(r, "address_line1"), line2: col(r, "address_line2") || undefined, pincode: col(r, "pincode"), city: col(r, "city"), state: col(r, "state") },
+      consignee: { name: col(r, "consignee_name"), mobile: col(r, "consignee_mobile"),
+        // optional (owner 2026-12-12): the receiver's second number; files without this column still import
+        altMobile: col(r, "consignee_alt_mobile") || undefined, line1: col(r, "address_line1"), line2: col(r, "address_line2") || undefined, pincode: col(r, "pincode"), city: col(r, "city"), state: col(r, "state") },
       products: [{ name: col(r, "product_name"), qty: n(col(r, "quantity")) ?? NaN, unitPriceRupees: n(col(r, "unit_price")) ?? 0, hsn: col(r, "hsn") || undefined }],
       packages: [{ count: n(col(r, "boxes")) ?? 1, lengthCm: n(col(r, "length_cm")) ?? NaN, breadthCm: n(col(r, "breadth_cm")) ?? NaN, heightCm: n(col(r, "height_cm")) ?? NaN, weightKg: n(col(r, "weight_kg_per_box")) ?? NaN }],
       invoiceNumber: col(r, "invoice_number") || undefined,

@@ -31,6 +31,19 @@ describe("validateBulk", () => {
     expect(results[1].errors[0]).toMatch(/also on row 2/);
     expect(results[2].errors[0]).toMatch(/already exists/);
   });
+  it("consignee_alt_mobile: optional; a valid number is saved, a wrong one is reported; old files without the column still import", () => {
+    const { results } = validateBulk([header, row({ order_id: "A1" }), row({ order_id: "A2", consignee_alt_mobile: "+91 99887 76655" }), row({ order_id: "A3", consignee_alt_mobile: "123" })], "wh1", new Set());
+    expect(results[0].ok).toBe(true);
+    expect(results[0].input?.consignee.altMobile).toBeUndefined();
+    expect(results[1].ok).toBe(true);
+    expect(results[1].input?.consignee.altMobile).toBe("9988776655");
+    expect(results[2].ok).toBe(false);
+    expect(results[2].errors.join(" ")).toMatch(/alternate number/);
+    const i = header.indexOf("consignee_alt_mobile");
+    const old = validateBulk([header.filter((_, j) => j !== i), row({}).filter((_, j) => j !== i)], "wh1", new Set());
+    expect(old.headerError).toBeUndefined();
+    expect(old.results[0].ok).toBe(true);
+  });
   it("rejects a file with missing columns", () => {
     expect(validateBulk([["order_id"], ["x"]], "wh1", new Set()).headerError).toMatch(/Missing column/);
   });
