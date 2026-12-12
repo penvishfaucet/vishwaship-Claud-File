@@ -15,7 +15,7 @@ export type TableLabel = {
   carrier: string; mode: string; service: string; payment: string;
   idLabel: "AWB" | "LRN"; parentId: string; carton: number; cartons: number; cartonId: string | null; masterId: string | null;
   date: string; orderNumber: string; invoiceNumber: string | null; invoicePaise: number; products: string; weightKg: number;
-  to: { name?: string; mobile?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
+  to: { name?: string; mobile?: string; /** receiver's optional second number */ altMobile?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
   shipper: { company: string; gstin: string | null; pickup: { line1?: string; line2?: string; city?: string; state?: string; pincode?: string; mobile?: string } | null };
   kind?: "document"; demo: boolean;
   /** Other barcodes from the courier's label (e.g. its order id), each printed in a smaller row under the main one. */

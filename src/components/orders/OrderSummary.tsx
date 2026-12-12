@@ -19,7 +19,7 @@ function Party({ title, a, action }: { title: string; a: Addr; action?: ReactNod
       <div className="os-card-h"><h2>{title}</h2>{action}</div>
       <dl className="os-grid os-4">
         <Field label="Name">{a.name || "—"}</Field>
-        <Field label="Phone">{a.mobile || "—"}</Field>
+        <Field label="Phone">{a.mobile || "—"}{a.altMobile ? <><br /><span className="small muted">Alternate:</span> {a.altMobile}</> : null}</Field>
         <Field label="Email">{a.email || "—"}</Field>
         <Field label="Address">{a.address || "—"}</Field>
       </dl>

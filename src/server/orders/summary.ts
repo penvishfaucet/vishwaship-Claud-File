@@ -11,7 +11,7 @@ import { statusLabel } from "@/lib/status";
  */
 export type SummaryLine = { label: string; amount: number; note?: string; /** shown instead of the amount (e.g. "incl. in freight") */ display?: string; sub?: boolean };
 export type SummaryStep = { label: string; at: Date; note?: string };
-export type Addr = { name?: string; mobile?: string; email?: string; address: string };
+export type Addr = { name?: string; mobile?: string; /** receiver's optional second number */ altMobile?: string; email?: string; address: string };
 
 export async function orderSummary(orderId: string, opts: { orgId?: string; customerSafe: boolean }) {
   const db = await getDb();
@@ -121,7 +121,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     },
     warehouse: pickup ? { label: pickup.label ?? "Pickup", address: addr(pickup) } : null,
     direction: order.direction,
-    receiver: { name: c.name, mobile: c.mobile, email: c.email, address: addr(c) } satisfies Addr,
+    receiver: { name: c.name, mobile: c.mobile, altMobile: (c as { altMobile?: string }).altMobile, email: c.email, address: addr(c) } satisfies Addr,
     billing: meta.billing && !meta.billingSame ? ({ name: meta.billing.name, mobile: meta.billing.mobile, email: meta.billing.email, address: addr(meta.billing) } satisfies Addr) : null,
     products, subTotal, shippingCharges, grandTotal,
     other: { createdAt: order.createdAt, rovType: meta.rovType ?? null, reseller: org?.businessName ?? null, gstin: order.buyerGstin ?? org?.gstin ?? null, freightPayer: shipment?.freightPayer ?? null, receiverFreight: shipment?.receiverFreightPaise ?? 0 },

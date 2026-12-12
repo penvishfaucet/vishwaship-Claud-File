@@ -9,6 +9,9 @@ import { pickupSnapshot } from "@/server/warehouses";
 
 const pin = z.string().regex(/^[1-9]\d{5}$/, "PIN code must be 6 digits");
 const mobile = z.string().transform((s) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "")).pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile"));
+/** Receiver's second number (owner 2026-12-12): optional for every customer; empty = not saved. */
+const altMobile = z.string().optional().transform((s) => (s ?? "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""))
+  .refine((s) => s === "" || /^[6-9]\d{9}$/.test(s), "Enter a valid 10-digit alternate number, or leave it empty").transform((s) => s || undefined);
 
 export const OrderInput = z.object({
   orderNumber: z.string().trim().min(1).max(40).regex(/^[\w\-/#]+$/, "Order ID can use letters, numbers, - / #").optional(),
@@ -21,7 +24,7 @@ export const OrderInput = z.object({
   saveAs: z.enum(["draft", "ready"]).optional(),
   warehouseId: z.string().min(1),
   consignee: z.object({
-    name: z.string().trim().min(2).max(80), mobile, email: z.string().email().optional().or(z.literal("")),
+    name: z.string().trim().min(2).max(80), mobile, altMobile, email: z.string().email().optional().or(z.literal("")),
     line1: z.string().trim().min(1, "Please enter Address line 1").min(3, "Address line 1 is too short").max(200), line2: z.string().trim().max(200).optional(),
     pincode: pin, city: z.string().trim().min(2).max(60), state: z.string().trim().min(2).max(60),
   }),

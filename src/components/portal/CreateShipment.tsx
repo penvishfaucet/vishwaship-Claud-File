@@ -39,7 +39,7 @@ const STEPS = ["Addresses", "Packages", "Courier & Payment"] as const;
 /** A saved draft / unbooked order loaded back into the form (Orders → Drafts → Edit draft). */
 export type DraftOrder = {
   id: string; orderNumber: string; warehouseId: string; mode: "B2C" | "B2B"; payment: "prepaid" | "cod" | "fod"; cod: string; declared: string; invoice: string; eway: string; orderDate?: string; referenceId?: string;
-  consignee: { name: string; mobile: string; email: string; line1: string; line2: string; pincode: string; city: string; state: string };
+  consignee: { name: string; mobile: string; altMobile?: string; email: string; line1: string; line2: string; pincode: string; city: string; state: string };
   products: Prod[]; pkgs: Pkg[];
 };
 
@@ -66,7 +66,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [step, setStep] = useState(0);
   const [warehouseId, setWarehouseId] = useState(dr && props.warehouses.some((w) => w.id === dr.warehouseId) ? dr.warehouseId : def.id);
   const [pickupDate, setPickupDate] = useState(new Date(Date.now() + 86400_000).toISOString().slice(0, 10));
-  const [c, setC] = useState(dr ? dr.consignee : { name: "", mobile: "", email: "", line1: "", line2: "", pincode: props.initial.destination ?? "", city: "", state: "" });
+  const [c, setC] = useState(dr ? { ...dr.consignee, altMobile: dr.consignee.altMobile ?? "" } : { name: "", mobile: "", altMobile: "", email: "", line1: "", line2: "", pincode: props.initial.destination ?? "", city: "", state: "" });
   const [orderNumber, setOrderNumber] = useState(dr?.orderNumber ?? "");
   const todayIst = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const [orderDate, setOrderDate] = useState(dr?.orderDate || todayIst);
@@ -237,6 +237,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       if (!wh.verified) return "Verify this pickup mobile with OTP before continuing.";
       if (c.name.trim().length < 2) return "Enter the consignee name.";
       if (!/^[6-9]\d{9}$/.test(c.mobile.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""))) return "Enter a valid 10-digit consignee mobile.";
+      if (c.altMobile.trim() && !/^[6-9]\d{9}$/.test(c.altMobile.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""))) return "Enter a valid 10-digit alternate number, or leave it empty.";
       if (!c.line1.trim()) { setFe((x) => ({ ...x, line1: "Please enter Address line 1" })); return "Please enter Address line 1"; }
       if (c.line1.trim().length < 3) { setFe((x) => ({ ...x, line1: "Address line 1 is too short" })); return "Address line 1 is too short"; }
       if (!/^[1-9]\d{5}$/.test(c.pincode)) return "Delivery PIN code must be 6 digits.";
@@ -326,7 +327,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     const body = {
       orderNumber: orderNumber.trim() || undefined, mode, direction: props.direction, paymentType: payment, saveAs: as,
       codAmountRupees: codOn ? Number(cod) || 0 : 0, declaredValueRupees: declaredValue, warehouseId,
-      consignee: { ...c, mobile: c.mobile, email: c.email || undefined, line2: c.line2 || undefined },
+      consignee: { ...c, mobile: c.mobile, altMobile: c.altMobile.trim() || undefined, email: c.email || undefined, line2: c.line2 || undefined },
       products: (as === "draft" && !named.length ? [{ name: "Item", qty: "1", price: "", hsn: "" }] : as === "draft" ? named : products)
         .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined })),
       packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
@@ -516,7 +517,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   {lib.buyers.length > 0 && <><label className="sr-only" htmlFor="savedBuyer">Saved customer</label>
                   <select id="savedBuyer" className="select" style={{ maxWidth: 260 }} value="" onChange={(e) => {
                     const [bid, ai] = e.target.value.split("|"); const b = lib.buyers.find((x) => x.id === bid); const a = b?.addresses[Number(ai)];
-                    if (b && a) setC({ name: b.name, mobile: b.mobile, email: b.email, line1: a.line1, line2: a.line2 ?? "", pincode: a.pincode, city: a.city, state: a.state });
+                    if (b && a) setC((s) => ({ name: b.name, mobile: b.mobile, altMobile: s.altMobile, email: b.email, line1: a.line1, line2: a.line2 ?? "", pincode: a.pincode, city: a.city, state: a.state }));
                   }}><option value="">Use saved customer…</option>{lib.buyers.flatMap((b) => b.addresses.map((a, i) => <option key={`${b.id}${i}`} value={`${b.id}|${i}`}>{b.name} · {a.label} · {a.city} {a.pincode}</option>))}</select></>}
                 </div>
                 <div className="grid2" style={{ gap: 12 }}>
@@ -526,6 +527,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                     {match && match.addresses.length === 1 && <span className="tiny t-credit">Filled from saved customer {match.name}</span>}
                     {matchState === "none" && <span className="tiny muted">New customer — enter the details below.</span>}
                   </div>
+                  <div className="field"><label htmlFor="cm2">Alternate number (optional)</label><input id="cm2" className="input" inputMode="tel" autoComplete="off" placeholder="Second number to reach the receiver" value={c.altMobile} onChange={(e) => setC({ ...c, altMobile: e.target.value })} /></div>
                   {match && match.addresses.length > 1 && (
                     <fieldset className="addr-pick" style={{ gridColumn: "1 / -1" }}>
                       <legend className="small b">{match.name} has {match.addresses.length} saved addresses — choose one</legend>

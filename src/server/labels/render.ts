@@ -34,7 +34,7 @@ const MIN_FONT = 5;
 const A4_MARGIN = 6, A4_GAP = 4;
 
 export type LabelSkip = { shipmentId: string; orderNumber: string; reason: string; retryable: boolean };
-type Addr = { name?: string; mobile?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string; label?: string; contactName?: string };
+type Addr = { name?: string; mobile?: string; altMobile?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string; label?: string; contactName?: string };
 type Product = { name?: string; qty?: number };
 
 /** WinAnsi-safe text for the standard PDF fonts (names in other scripts are transliterated as "?"). */

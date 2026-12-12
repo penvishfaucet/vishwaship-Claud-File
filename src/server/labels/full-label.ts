@@ -177,6 +177,8 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     { t: [t.line1, line2].filter(Boolean).join(", "), size: fs * 1.3 },
     { t: [t.city, t.state].filter(Boolean).join(", "), size: fs * 1.3 },
     ...(t.mobile ? [{ t: `MOB: ${t.mobile}`, font: f.b, size: fs * 1.4 }] : []),
+    // courier-service-provider accounts (AK Superfast): the receiver's optional second number too (owner 2026-12-12)
+    ...(d.full.provider && t.altMobile ? [{ t: `ALT MOB: ${t.altMobile}`, font: f.b, size: fs * 1.25 }] : []),
     { t: `PIN - ${t.pincode ?? ""}`, font: f.b, size: fs * 1.6 },
   ], true);
   const payH = sH * 0.54;

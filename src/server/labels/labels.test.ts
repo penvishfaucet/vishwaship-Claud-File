@@ -806,6 +806,24 @@ describe("courier-service-provider account (AK Superfast): Seller = the shipment
     expect(pages.map((p) => p.text.match(/Box wt: [\d.]+ kg/)?.[0]).sort()).toEqual(["Box wt: 1.50 kg", "Box wt: 2.00 kg"]);
   });
 
+  it("the receiver's alternate number prints under MOB on the AK label only; no line when there is none", async () => {
+    const ak = await akShip(SECOND, "wh_ak_2");
+    const other = await ship({ mode: "B2C", provider: "bluedart" });
+    for (const sid of [ak, other]) {
+      const oid = `o${sid.slice(1)}`;
+      const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, oid));
+      await db.update(schema.orders).set({ consignee: { ...(o.consignee as object), altMobile: "9988776655" } }).where(eq(schema.orders.id, oid));
+    }
+    const [akPage] = await pdfPages((await renderLabels(AK, [ak], "full_4x6")).pdf!);
+    expect(akPage.text).toContain("ALT MOB: 9988776655");
+    const yOf = (re: RegExp) => akPage.items.find((i) => re.test(i.str))!.transform[5];
+    expect(yOf(/^ALT MOB:/)).toBeLessThan(yOf(/^MOB: /));
+    const [otherPage] = await pdfPages((await renderLabels(null, [other], "full_4x6")).pdf!);
+    expect(otherPage.text).not.toContain("ALT MOB");
+    const [plain] = await pdfPages((await renderLabels(AK, [await akShip(SECOND, "wh_ak_2")], "full_4x6")).pdf!);
+    expect(plain.text).not.toContain("ALT MOB");
+  });
+
   it("another account keeps Seller + Pickup / Return Address — also in one bulk download with an AK shipment; the normal label is unchanged for AK", async () => {
     const ak = await akShip(SECOND, "wh_ak_2");
     const other = await ship({ mode: "B2C", provider: "bluedart" });
