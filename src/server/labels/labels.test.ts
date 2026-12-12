@@ -773,9 +773,37 @@ describe("courier-service-provider account (AK Superfast): Seller = the shipment
       expect(awb(withIt).str).toBe(awb(without).str);
       expect(awb(withIt).transform).toEqual(awb(without).transform);
       // nothing else moved: all text outside the two blocks is identical
-      const rest = (p: typeof withIt) => { const top = p.items.find((i) => /^Seller:/.test(i.str))!.transform[5]; return p.items.filter((i) => i.transform[5] > top + 2).map((i) => `${i.str}@${i.transform[4].toFixed(1)},${i.transform[5].toFixed(1)}`); };
+      // (the weight / box cell next to Ship to is the one other part that differs: AK labels print each box's size and weight)
+      const boxCell = /^(Date:|Weight:|Box \d+ of \d+|Box wt:|Charged wt:|[\d.]+ x [\d.]+ x [\d.]+ cm$|B2C \|)|^$/;
+      const rest = (p: typeof withIt) => { const top = p.items.find((i) => /^Seller:/.test(i.str))!.transform[5]; return p.items.filter((i) => i.transform[5] > top + 2 && !boxCell.test(i.str)).map((i) => `${i.str}@${i.transform[4].toFixed(1)},${i.transform[5].toFixed(1)}`); };
       expect(rest(withIt)).toEqual(rest(without));
     }
+  });
+
+  it("each box's label prints that box's size (cm) and weight: one box, and two boxes of different sizes", async () => {
+    const one = await akShip(SECOND, "wh_ak_2");
+    for (const f of ["full_4x6", "full_a4_4up"] as const) {
+      const [p] = await pdfPages((await renderLabels(AK, [one], f)).pdf!);
+      expect(p.text).toContain("Box 1 of 1");
+      expect(p.text).toContain("50 x 40 x 40 cm");
+      expect(p.text).toContain("Box wt: 20.00 kg");
+    }
+    const two = await akShip(SECOND, "wh_ak_2");
+    const oid = `o${two.slice(1)}`;
+    await db.delete(schema.packages).where(eq(schema.packages.orderId, oid));
+    await db.insert(schema.packages).values([
+      { id: `${oid}_a`, orderId: oid, count: 1, lengthMm: 350, breadthMm: 300, heightMm: 100, actualWeightGrams: 2_000 },
+      { id: `${oid}_b`, orderId: oid, count: 1, lengthMm: 255, breadthMm: 220, heightMm: 125, actualWeightGrams: 1_500 },
+    ]);
+    const r = await renderLabels(AK, [two], "full_4x6");
+    await save("ak_two_boxes_full_4x6", r.pdf!);
+    const pages = await pdfPages(r.pdf!);
+    expect(pages).toHaveLength(2);
+    const sizes = pages.map((p) => p.text.match(/[\d.]+ x [\d.]+ x [\d.]+ cm/)?.[0]).sort();
+    expect(sizes).toEqual(["25.5 x 22 x 12.5 cm", "35 x 30 x 10 cm"]);
+    expect(pages[0].text).toContain("Box 1 of 2");
+    expect(pages[1].text).toContain("Box 2 of 2");
+    expect(pages.map((p) => p.text.match(/Box wt: [\d.]+ kg/)?.[0]).sort()).toEqual(["Box wt: 1.50 kg", "Box wt: 2.00 kg"]);
   });
 
   it("another account keeps Seller + Pickup / Return Address — also in one bulk download with an AK shipment; the normal label is unchanged for AK", async () => {
@@ -789,6 +817,7 @@ describe("courier-service-provider account (AK Superfast): Seller = the shipment
     expect(pages[1].text).toContain("Seller: PENVISH BATH FITTINGS LLP");
     expect(pages[1].text).toContain("Pickup / Return Address:");
     expect(pages[1].text).not.toContain("Courier Service Provider");
+    expect(pages[1].text).not.toContain("Box wt:"); // box size / weight lines are for AK only
     const sheet = await pdfPages((await renderLabels(null, [ak, other], "full_a4_4up")).pdf!);
     expect(sheet).toHaveLength(1);
     expect(sheet[0].items.filter((i) => i.str === "Courier Service Provider:")).toHaveLength(1);

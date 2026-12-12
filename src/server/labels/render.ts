@@ -131,7 +131,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       phone: dw?.mobile ?? "",
     });
   }
-  const fullOf = (o: { products: unknown; paymentType: string; codAmountPaise: number | null }, oid: string, pickup: Addr | null): { full?: FullExtras } => {
+  type Pkg = { count: number; lengthMm: number; breadthMm: number; heightMm: number; actualWeightGrams: number };
+  const fullOf = (o: { products: unknown; paymentType: string; codAmountPaise: number | null }, oid: string, pickup: Addr | null, pkgs: Pkg[]): { full?: FullExtras } => {
     if (!wantFull) return {};
     type P = { name?: string; qty?: number; unitPrice?: number; discount?: number; lineTotal?: number };
     const items = ((o.products ?? []) as P[]).filter((p) => p?.name).map((p) => {
@@ -146,6 +147,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       // only this label prints the amount to collect (owner 2026-12-09); the normal label never does
       codPaise: collectsCod(o.paymentType, o.codAmountPaise) ? Number(o.codAmountPaise) || 0 : 0,
       provider: providerBlock.get(oid) ?? null,
+      // provider accounts: one entry per box (a package row of count 3 = three boxes of that size)
+      boxes: providerBlock.has(oid) ? pkgs.flatMap((p) => Array.from({ length: Math.max(1, p.count) }, () => ({ l: p.lengthMm / 10, b: p.breadthMm / 10, h: p.heightMm / 10, kg: p.actualWeightGrams / 1000 }))) : undefined,
     } };
   };
   const orgOfShipment = new Map(rows.map((r) => [r.s.id, r.org.id]));
@@ -223,7 +226,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
           date: bookedOn, masterId: isB2B && cartons > 1 && pieceIds[0] ? pieceIds[0] : null,
-          ...fullOf(o, org.id, pickup),
+          ...fullOf(o, org.id, pickup, pkgs),
         };
         branded.push(l); brandedOf.set(l, s.id);
       }
@@ -285,7 +288,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
           date: bookedOn, masterId: isLR && scans.length > 1 ? main(scans[0]) : null, // as the courier prints it (also on its document label)
-          ...(i === docIndex ? { kind: "document" as const, ewayBill: o.ewayBill ?? null } : fullOf(o, org.id, pickup)),
+          ...(i === docIndex ? { kind: "document" as const, ewayBill: o.ewayBill ?? null } : fullOf(o, org.id, pickup, pkgs)),
         };
         branded.push(l); brandedOf.set(l, s.id);
       });

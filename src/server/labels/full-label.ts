@@ -28,6 +28,11 @@ export type FullExtras = {
    * "Courier Service Provider" with these details. Address / phone are empty when the account has no default warehouse.
    */
   provider?: { name: string; address: string; phone: string } | null;
+  /**
+   * Courier-service-provider accounts only: every box of the order in carton order (one entry per box, sizes in cm,
+   * weight in kg per box). Label N prints box N's size and weight (owner 2026-12-12, AK Superfast).
+   */
+  boxes?: Array<{ l: number; b: number; h: number; kg: number }>;
 };
 
 const MIN_FONT = 5, MIN_MODULE_MM = 0.19;
@@ -183,7 +188,20 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     { t: `Invoice Value: ${d.full.codPaise > 0 ? rupees(d.invoicePaise) : ""}`.trim(), size: small },
     ...(d.full.codPaise > 0 ? [] : [{ t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 }]),
   ], true);
-  block(x0 + leftW, y - payH, rightW, sH - payH, () => [
+  // provider accounts: this box's own size (cm) and weight, so the courier office sees what it is handing over
+  const bx = d.full.provider && d.carton > 0 ? d.full.boxes?.[d.carton - 1] : undefined;
+  const cm = (v: number) => String(Math.round(v * 10) / 10);
+  const boxLines = (withDate: boolean, withService: boolean): Part[] => [
+    ...(withDate ? [{ t: `Date: ${d.date}`, size: fs }] : []),
+    { t: `Box ${d.carton} of ${Math.max(d.cartons, 1)}`, font: f.b, size: fs },
+    ...(bx ? [{ t: `${cm(bx.l)} x ${cm(bx.b)} x ${cm(bx.h)} cm`, font: f.b, size: fs }, { t: `Box wt: ${bx.kg.toFixed(2)} kg`, size: fs }] : []),
+    { t: `Charged wt: ${d.weightKg.toFixed(2)} kg`, size: small },
+    ...(withService ? [{ t: [d.mode, d.service].filter(Boolean).join(" | "), size: small }] : []),
+  ];
+  if (bx) {
+    const cell = (make: () => Part[]) => block(x0 + leftW, y - payH, rightW, sH - payH, make, false);
+    if (!cell(() => boxLines(true, true)) && !cell(() => boxLines(true, false))) cell(() => boxLines(false, false));
+  } else block(x0 + leftW, y - payH, rightW, sH - payH, () => [
     { t: `Date: ${d.date}`, size: fs },
     { t: `Weight: ${d.weightKg.toFixed(2)} kg`, size: fs },
     ...(d.cartons > 1 ? [{ t: `Box ${d.carton} of ${d.cartons}`, font: f.b, size: fs }] : []),
