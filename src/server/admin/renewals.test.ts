@@ -29,3 +29,12 @@ describe("renewals", () => {
     await expect(domainExpiry("x.in", bad)).rejects.toThrow("404");
   });
 });
+
+describe("rdapUrl", () => {
+  it("asks the registry directly for .com and .in", async () => {
+    const { rdapUrl } = await import("./renewals");
+    expect(rdapUrl("vishwaship.com")).toBe("https://rdap.verisign.com/com/v1/domain/vishwaship.com");
+    expect(rdapUrl("vishwaship.in")).toBe("https://rdap.nixiregistry.in/rdap/domain/vishwaship.in");
+    expect(rdapUrl("brand.store")).toBe("https://rdap.org/domain/brand.store");
+  });
+});

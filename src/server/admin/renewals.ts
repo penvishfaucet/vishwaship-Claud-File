@@ -81,9 +81,17 @@ export async function renewalAlerts(): Promise<RenewalAlert[]> {
 // ---------- automatic dates ----------
 type Fetch = typeof fetch;
 
-/** Domain expiry from the public RDAP registry (rdap.org finds the right registry for .in / .com). */
+/** Domain expiry from the public RDAP registry. */
+/** The registry's own RDAP server for the common endings (rdap.org answers 403 to the hosting server); others via rdap.org. */
+export function rdapUrl(host: string): string {
+  const h = encodeURIComponent(host.toLowerCase());
+  if (/\.(com|net)$/.test(host)) return `https://rdap.verisign.com/${host.endsWith(".net") ? "net" : "com"}/v1/domain/${h}`;
+  if (/\.in$/.test(host)) return `https://rdap.nixiregistry.in/rdap/domain/${h}`;
+  return `https://rdap.org/domain/${h}`;
+}
+
 export async function domainExpiry(host: string, f: Fetch = fetch): Promise<string> {
-  const r = await f(`https://rdap.org/domain/${encodeURIComponent(host)}`, { headers: { accept: "application/rdap+json" }, redirect: "follow", signal: AbortSignal.timeout(20_000) });
+  const r = await f(rdapUrl(host), { headers: { accept: "application/rdap+json", "user-agent": "VishwashipRenewals/1.0" }, redirect: "follow", signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`registry answered ${r.status}`);
   const j = (await r.json()) as { events?: Array<{ eventAction?: string; eventDate?: string }> };
   const ev = j.events?.find((e) => e.eventAction === "expiration")?.eventDate;
