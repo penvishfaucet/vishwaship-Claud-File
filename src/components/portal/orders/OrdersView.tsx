@@ -22,6 +22,8 @@ import { DailyManifest, openManifest } from "@/components/portal/ManifestActions
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
 import { openSupportChat } from "@/components/support-chat/PortalChat";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
+import { AdminCost } from "@/components/portal/AdminCost";
+import type { OrderCost } from "@/server/finance/admin-view-costs";
 
 interface Props {
   filters: OrderFilters;
@@ -36,10 +38,14 @@ interface Props {
   walletPaise: number;
   /** Admin → Orders: every customer's orders, a Customer column, staff-only links (no customer actions). */
   admin?: { customers: Array<{ id: string; name: string }>; exportHref: string };
+  /** Admin view of this customer (staff "Login as customer") only: courier cost + profit per shipment id. Never sent to a customer. */
+  costs?: Record<string, OrderCost>;
 }
 
 /** True inside Admin → Orders. Rows / menus switch links and hide customer-only actions. */
 const AdminMode = createContext(false);
+/** Admin view only: courier cost + profit per shipment id (empty for a customer's own session). */
+const CostCtx = createContext<Record<string, OrderCost> | null>(null);
 const adminHref = (r: OrderRow) => (r.shipment ? `/admin/shipments/${r.shipment.id}/` : `/admin/customers/${r.customer.id}/`);
 
 type DialogState = null | { kind: "track"; shipmentId: string } | { kind: "cod" | "breakdown" | "pickup"; row: OrderRow };
@@ -47,6 +53,23 @@ type Toast = null | { text: string; bad?: boolean; retry?: { ids: string[]; form
 
 const SOURCE: Record<string, string> = { manual: "Custom", bulk: "Bulk Import", api: "API", shopify: "Shopify", woocommerce: "WooCommerce", cscart: "CS-Cart", amazon: "Amazon", flipkart: "Flipkart", meesho: "Meesho", custom: "Custom", online_store: "Online Store" };
 const SHIP_STATUSES = ["not_booked", "booked", "pickup_pending", "picked_up", "in_transit", "at_delivery_center", "out_for_delivery", "delivered", "ndr", "rto_initiated", "rto_in_transit", "rto_delivered", "cancelled", "lost"];
+
+/** Admin view only: what the shipments on this page charged, cost and earned. */
+function CostSummary({ costs }: { costs: Record<string, OrderCost> }) {
+  const v = Object.values(costs);
+  const t = v.reduce((a, c) => ({ ch: a.ch + c.charged, co: a.co + c.cost, pr: a.pr + c.profit, loss: a.loss + (c.profit < 0 ? 1 : 0) }), { ch: 0, co: 0, pr: 0, loss: 0 });
+  return (
+    <div className="adm-sum" style={{ margin: "0 0 12px" }} role="note">
+      <span className="adm-tag">Admin view · this page</span>
+      <span>{v.length} shipments</span>
+      <span>Charged <b>{inr(t.ch)}</b></span>
+      <span>Courier cost <b>{inr(t.co)}</b></span>
+      <span style={{ color: t.pr < 0 ? "#b91c1c" : "#166534" }}>{t.pr < 0 ? "Loss" : "Profit"} <b>{inr(Math.abs(t.pr))}</b></span>
+      {t.loss > 0 && <span style={{ color: "#b91c1c" }}>{t.loss} in loss</span>}
+      <span className="tiny muted">incl. GST · profit after GST payable, as in Admin → Profit &amp; Loss</span>
+    </div>
+  );
+}
 
 /** Booking badge in "Order Details" (shared with Admin: lib/order-view bookingStage). */
 const bookingBadge = (r: OrderRow) => bookingStage(r);
@@ -152,7 +175,7 @@ export function OrdersView(p: Props) {
   const admin = !!p.admin;
 
   return (
-    <AdminMode.Provider value={admin}>
+    <AdminMode.Provider value={admin}><CostCtx.Provider value={p.costs ?? null}>
     <div className={`ov ovt${admin ? " ovt-admin" : ""}`}>
       {/* desktop (≥1100px): direction tabs · region switch · Sync / Bulk Import / Add Order */}
       <div className="ovt-bar ovt-d">
@@ -241,6 +264,7 @@ export function OrdersView(p: Props) {
       </nav>
 
       {/* row 3: filters + table */}
+      {p.costs && <CostSummary costs={p.costs} />}
       <section className="ov-card" aria-label="Orders list">
         <div className={`ovt-filters${tools ? " open" : ""}`}><FilterBar p={p} go={go} exportHref={exportHref} onRefresh={refresh} lastRefresh={lastRefresh} hidden={hidden} setHidden={setHidden} setToast={setToast} onMenu={(o) => { menuOpen.current = o; }} /></div>
 
@@ -330,7 +354,7 @@ export function OrdersView(p: Props) {
       {dialog?.kind === "pickup" && <PickupDialog row={dialog.row} onClose={() => setDialog(null)} admin={admin} />}
       {toast && <div className={`ov-toast${toast.bad ? " bad" : ""}`} role={toast.bad ? "alert" : "status"}><span>{toast.text}{toast.sub?.map((x) => <small key={x} style={{ display: "block", opacity: 0.85, marginTop: 4 }}>{x}</small>)}</span>{toast.retry && <button type="button" className="ov-btn sm ghost" onClick={() => { const t = toast.retry!; setToast(null); void downloadLabels(t.ids, t.format); }}>Retry {toast.retry.ids.length > 1 ? `${toast.retry.ids.length} ` : ""}failed</button>}<button type="button" onClick={() => setToast(null)} aria-label="Dismiss">✕</button></div>}
     </div>
-    </AdminMode.Provider>
+    </CostCtx.Provider></AdminMode.Provider>
   );
 }
 
@@ -634,6 +658,7 @@ function CodBadge({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) 
 }
 
 function PaymentCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
+  const costs = useContext(CostCtx);
   return (
     <div>
       <div>Invoice: {inr(r.invoicePaise)}</div>
@@ -641,6 +666,7 @@ function PaymentCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void 
       {r.payment === "fod" && <div>Receiver pays freight: {inr(r.receiverFreightPaise)}</div>}{r.payment === "fod" && r.codPaise > 0 && <div>COD to collect: {inr(r.codPaise)}</div>}
       <span className={`ov-badge ${r.payment === "cod" ? "navy" : r.payment === "fod" ? "orange" : "green"}`}>{paymentLabel(r.payment, r.codPaise)}</span>
       {r.chargedPaise != null && <div style={{ marginTop: 4 }}>Shipping:<br /><button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })} aria-label={`Shipping charge ${inr(r.chargedPaise)} — show breakdown`}>{inr(r.chargedPaise)}</button></div>}
+      {costs && r.shipment && <AdminCost c={costs[r.shipment.id]} />}
     </div>
   );
 }
@@ -766,6 +792,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
 }) {
   const s = r.shipment;
   const admin = useContext(AdminMode);
+  const costs = useContext(CostCtx);
   const b = bookingBadge(r);
   const fmt = s?.labelFormats.find((x) => x.key === defaultLabel && x.ok) ?? s?.labelFormats.find((x) => x.ok);
   const canCancel = s ? s.cancellable : r.cancellableOrder;
@@ -786,7 +813,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       <div className="grid2">
         <div><span>Recipient</span>{r.consignee.name}</div>
         <div><span>{r.payment === "cod" ? "COD value" : "Payment"}</span>{r.payment === "cod" ? inr(r.codPaise) : r.payment === "fod" ? `FOD · ${inr(r.receiverFreightPaise)}${r.codPaise > 0 ? ` + COD ${inr(r.codPaise)}` : ""}` : "Prepaid"}</div>
-        <div><span>Shipping charged</span>{r.chargedPaise != null ? <button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })}>{inr(r.chargedPaise)}</button> : "—"}</div>
+        <div><span>Shipping charged</span>{r.chargedPaise != null ? <button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })}>{inr(r.chargedPaise)}</button> : "—"}{costs && s && <AdminCost c={costs[s.id]} compact />}</div>
         <div><span>{codLabel}</span>{(() => { const c = codDisplay(r.cod); return c.buyer === "setup_required" ? <Link className="ov-link" href="/portal/notifications/cod/">Setup</Link> : <button type="button" className="ov-codbtn" style={{ padding: 0 }} onClick={() => open({ kind: "cod", row: r })}><CodStatusText s={c.buyer} />{c.cancellation ? <> · <CodStatusText s={c.cancellation} /></> : null}</button>; })()}</div>
       </div>
       <div className="btns">
@@ -894,6 +921,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
   const status = orderStatusText(r);
   const amount = r.payment === "cod" ? r.codPaise : r.payment === "fod" ? r.receiverFreightPaise : r.invoicePaise;
   const admin = useContext(AdminMode);
+  const costs = useContext(CostCtx);
   const detail = admin ? adminHref(r) : orderHref(r);
   return (
     <article className={`oc${r.weight ? " has-wd" : ""}`} aria-label={`Order ${r.orderNumber}`} data-selected={selected || undefined}>
@@ -926,6 +954,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
         <span className={`oc-pay ${r.payment}`}>{paymentLabel(r.payment, r.codPaise)}</span>
         <b className="oc-amt">{inr(amount)}</b>
       </div>
+      {costs && s && costs[s.id] && <div className="oc-cost"><span className="tiny muted">Shipping {inr(costs[s.id].charged)}</span><AdminCost c={costs[s.id]} /></div>}
       <footer className="oc-foot">
         <div className="small">Order Date: {istDate(r.createdAt)} | {istTime(r.createdAt)}<br />Channel: <span className="oc-chan">{SOURCE[r.source] ?? r.source}</span></div>
         {sellerBoxes && <SellerBoxes r={r} />}

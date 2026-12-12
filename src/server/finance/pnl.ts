@@ -91,12 +91,12 @@ async function settings() {
 }
 
 /** Every booked shipment in the period with what it was charged and what it cost. Newest first. */
-export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number, shipmentId?: string): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
+export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number, shipmentId?: string, /** only these shipments (Admin view of a customer's orders) */ shipmentIds?: string[]): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
   const db = await getDb();
   const { gstBps, costs, price, pre } = await settings();
   const sw = range ? sql`and created_at >= ${range.from} and created_at <= ${range.to}` : sql``;
   const org = orgId ? sql`and org_id = ${orgId}` : sql``;
-  const one = shipmentId ? sql`and id = ${shipmentId}` : sql``;
+  const one = shipmentId ? sql`and id = ${shipmentId}` : shipmentIds ? (shipmentIds.length ? sql`and id in (${sql.join(shipmentIds.map((i) => sql`${i}`), sql`, `)})` : sql`and false`) : sql``;
   const lim = limit ? sql`limit ${limit}` : sql``;
   const res = await db.execute(sql`
     with s as (

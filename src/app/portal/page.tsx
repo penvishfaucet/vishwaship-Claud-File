@@ -36,6 +36,8 @@ import { clientChecklist, clientDailyWorkOn, clientToday } from "@/server/portal
 import { TodayStrip } from "@/components/portal/daily/TodayStrip";
 import { FirstRunChecklist } from "@/components/portal/daily/FirstRunChecklist";
 import { HelpTip } from "@/components/portal/daily/HelpTip";
+import { AdminCost } from "@/components/portal/AdminCost";
+import { costsForShipments, isAdminView, type OrderCost } from "@/server/finance/admin-view-costs";
 
 const CARDS: Array<{ key: BucketKey; icon: typeof Boxes; tone: string }> = [
   { key: "new", icon: PackagePlus, tone: "blue" },
@@ -158,15 +160,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Suspense fallback={<span className="small muted">{r.fromStr} to {r.toStr}</span>}><DateRangePicker from={r.fromStr} to={r.toStr} /></Suspense>
       </div>
 
-      {tab === "analytics" ? <Analytics orgId={ctx.org.id} hasStore={hasStore} walletId={ctx.walletId} counts={counts} href={href} r={r} rq={rq} promos={<div className="dash-desk"><FreeTrialBanner orgId={ctx.org.id} /><PartnerCard orgId={ctx.org.id} /><div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div></div>} /> : <OrderStatus orgId={ctx.org.id} counts={counts} stage={isBucket(sp.stage) ? sp.stage : "new"} r={r} rq={rq} />}
+      {tab === "analytics" ? <Analytics adminView={isAdminView(ctx.session)} orgId={ctx.org.id} hasStore={hasStore} walletId={ctx.walletId} counts={counts} href={href} r={r} rq={rq} promos={<div className="dash-desk"><FreeTrialBanner orgId={ctx.org.id} /><PartnerCard orgId={ctx.org.id} /><div className="mb12"><OfferStrip offers={offers} where="dashboard" variant="compact" /></div></div>} /> : <OrderStatus adminView={isAdminView(ctx.session)} orgId={ctx.org.id} counts={counts} stage={isBucket(sp.stage) ? sp.stage : "new"} r={r} rq={rq} />}
     </>
   );
 }
 
-async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promos }: { promos?: React.ReactNode; orgId: string; hasStore: boolean; walletId: string | null; counts: Record<BucketKey, number>; href: (b: BucketKey) => string; r: ReturnType<typeof dashRange>; rq: string }) {
+async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r, rq, promos }: { adminView?: boolean; promos?: React.ReactNode; orgId: string; hasStore: boolean; walletId: string | null; counts: Record<BucketKey, number>; href: (b: BucketKey) => string; r: ReturnType<typeof dashRange>; rq: string }) {
   const db = await getDb();
   const txns = walletId ? await db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, walletId), gte(schema.ledgerEntries.createdAt, r.from), lte(schema.ledgerEntries.createdAt, r.to))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(7) : [];
   const recent = await listOrders(orgId, { from: r.fromStr, to: r.toStr, pageSize: 8 });
+  // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost + profit per order and for the period
+  const costs = adminView ? await costsForShipments(orgId, recent.rows.map((o) => o.shipmentId)).catch(() => ({} as Record<string, OrderCost>)) : null;
+  const period = adminView ? await periodProfit(orgId, r).catch(() => null) : null;
   const donutTotal = DONUT.reduce((t, d) => t + counts[d.key], 0);
   // donut geometry
   const R = 70, C = 2 * Math.PI * R;
@@ -184,6 +189,7 @@ async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promo
           </Link>
         ))}
       </section>
+      {period && <AdminPeriod p={period} />}
       {promos}
 
       {/* desktop: store dispatch work below the analytics icons, above Wallet Transactions (owner request) */}
@@ -233,13 +239,13 @@ async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promo
               return (
                 <li key={o.orderId}><Link href={`/portal/orders/${o.orderId}/`}>
                   <span className="ro-l"><b>{o.orderNumber}</b><span className="tiny muted">{c.name}{c.city ? ` · ${c.city}` : ""}{o.awb ? ` · AWB ${o.awb}` : ""}</span></span>
-                  <span className="ro-r">{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}<span className="tiny">{o.paymentType === "cod" ? `COD ${formatINR(o.codAmount)}` : o.paymentType === "fod" ? "FOD" : "Prepaid"} · {dt(o.createdAt)}</span></span>
+                  <span className="ro-r">{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}<span className="tiny">{o.paymentType === "cod" ? `COD ${formatINR(o.codAmount)}` : o.paymentType === "fod" ? "FOD" : "Prepaid"} · {dt(o.createdAt)}</span>{costs && o.shipmentId && <AdminCost c={costs[o.shipmentId]} compact />}</span>
                 </Link></li>
               );
             })}
           </ul>
           <div className="tbl-wrap ro-table"><table className="tbl">
-            <thead><tr><th>Order ID</th><th>AWB / LR</th><th>Recipient</th><th>Courier</th><th>Payment</th><th>Status</th><th>Order date</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Order ID</th><th>AWB / LR</th><th>Recipient</th><th>Courier</th><th>Payment</th><th>Status</th><th>Order date</th>{costs && <th>Cost / Profit <span className="tiny muted">(Admin)</span></th>}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{recent.rows.map((o) => {
               const c = o.consignee as { name: string; city: string };
               const logo = o.carrierCode ? carrierLogo(o.carrierCode) : null;
@@ -252,6 +258,7 @@ async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promo
                   <td><span className={`chip ${o.paymentType === "cod" ? "c-cod" : "c-prepaid"}`}>{o.paymentType === "cod" ? `COD ${formatINR(o.codAmount)}` : o.paymentType === "fod" ? "FOD" : "Prepaid"}</span></td>
                   <td>{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}</td>
                   <td className="small">{dt(o.createdAt)}</td>
+                  {costs && <td>{o.shipmentId && costs[o.shipmentId] ? <AdminCost c={costs[o.shipmentId]} compact /> : <span className="tiny muted">—</span>}</td>}
                   <td><span className="row" style={{ gap: 4 }}>
                     {o.awb && <Link className="btn btn-sm btn-outline" href={`/portal/track/?q=${encodeURIComponent(o.awb)}`} title="Track"><Truck size={14} /></Link>}
                     {o.shipmentId && o.awb && <a className="btn btn-sm btn-outline" href={`/api/portal/shipments/${o.shipmentId}/label`} title="Download label"><Download size={14} /></a>}
@@ -267,8 +274,9 @@ async function Analytics({ orgId, hasStore, walletId, counts, href, r, rq, promo
   );
 }
 
-async function OrderStatus({ orgId, counts, stage, r, rq }: { orgId: string; counts: Record<BucketKey, number>; stage: BucketKey; r: ReturnType<typeof dashRange>; rq: string }) {
+async function OrderStatus({ adminView, orgId, counts, stage, r, rq }: { adminView?: boolean; orgId: string; counts: Record<BucketKey, number>; stage: BucketKey; r: ReturnType<typeof dashRange>; rq: string }) {
   const list = await listOrders(orgId, { bucket: stage, from: r.fromStr, to: r.toStr, pageSize: 20 });
+  const costs = adminView ? await costsForShipments(orgId, list.rows.map((o) => o.shipmentId)).catch(() => ({} as Record<string, OrderCost>)) : null;
   return (
     <>
       <nav className="pipeline mb16" aria-label="Order pipeline">
@@ -282,12 +290,34 @@ async function OrderStatus({ orgId, counts, stage, r, rq }: { orgId: string; cou
         <div className="row between card-h"><h2 className="b" style={{ fontSize: 16, margin: 0 }}>{BUCKETS[stage].label} <span className="small muted">· {BUCKETS[stage].desc}</span></h2><Link className="btn btn-sm btn-soft" href={`/portal/orders/?bucket=${stage}&${rq}`}>Open in Orders</Link></div>
         {list.rows.length === 0 ? <div className="empty"><p className="muted small">No orders at this stage in the selected dates.</p></div> : (
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Order ID</th><th>AWB / LR</th><th>Recipient</th><th>Courier</th><th>Status</th><th>Date</th></tr></thead>
-            <tbody>{list.rows.map((o) => <tr key={o.orderId}><td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link></td><td className="mono small">{o.awb ?? o.lr ?? "—"}</td><td className="small">{(o.consignee as { name: string }).name}</td><td className="small">{o.carrierName ?? "—"}</td><td>{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}</td><td className="small">{dt(o.createdAt)}</td></tr>)}</tbody>
+            <thead><tr><th>Order ID</th><th>AWB / LR</th><th>Recipient</th><th>Courier</th><th>Status</th><th>Date</th>{costs && <th>Cost / Profit <span className="tiny muted">(Admin)</span></th>}</tr></thead>
+            <tbody>{list.rows.map((o) => <tr key={o.orderId}><td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link></td><td className="mono small">{o.awb ?? o.lr ?? "—"}</td><td className="small">{(o.consignee as { name: string }).name}</td><td className="small">{o.carrierName ?? "—"}</td><td>{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}</td><td className="small">{dt(o.createdAt)}</td>{costs && <td>{o.shipmentId && costs[o.shipmentId] ? <AdminCost c={costs[o.shipmentId]} compact /> : <span className="tiny muted">—</span>}</td>}</tr>)}</tbody>
           </table></div>
         )}
         {list.total > list.rows.length && <p className="small" style={{ padding: "8px 16px" }}><Link className="link" href={`/portal/orders/?bucket=${stage}&${rq}`}>View all {list.total} →</Link></p>}
       </section>
     </>
+  );
+}
+
+/** Admin view only: every shipment booked in the dashboard dates — charged, courier cost, profit (as in Admin → Profit & Loss). */
+async function periodProfit(orgId: string, r: { from: Date; to: Date }) {
+  const { pnlShipments } = await import("@/server/finance/pnl");
+  const { rows } = await pnlShipments({ from: r.from, to: r.to }, orgId);
+  return rows.reduce((a, x) => ({ n: a.n + 1, charged: a.charged + x.charged, cost: a.cost + x.cost, profit: a.profit + x.profit, loss: a.loss + (x.profit < 0 ? 1 : 0) }), { n: 0, charged: 0, cost: 0, profit: 0, loss: 0 });
+}
+
+function AdminPeriod({ p }: { p: { n: number; charged: number; cost: number; profit: number; loss: number } }) {
+  const pct = p.charged > 0 ? Math.round((p.profit / p.charged) * 1000) / 10 : null;
+  return (
+    <div className="adm-sum mb16" role="note">
+      <span className="adm-tag">Admin view · these dates</span>
+      <span>{p.n.toLocaleString("en-IN")} shipments booked</span>
+      <span>Charged <b>{formatINR(p.charged)}</b></span>
+      <span>Courier cost <b>{formatINR(p.cost)}</b></span>
+      <span style={{ color: p.profit < 0 ? "#b91c1c" : "#166534" }}>{p.profit < 0 ? "Loss" : "Profit"} <b>{formatINR(Math.abs(p.profit))}</b>{pct != null ? ` (${pct}%)` : ""}</span>
+      {p.loss > 0 && <span style={{ color: "#b91c1c" }}>{p.loss} in loss</span>}
+      <span className="tiny muted">incl. GST · profit after GST payable</span>
+    </div>
   );
 }

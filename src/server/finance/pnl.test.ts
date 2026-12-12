@@ -97,6 +97,14 @@ describe("profit & loss (per shipment, amounts incl. GST, GST box apart)", () =>
     expect(s.gstNet).toBe(2_247 - 1_681);
     expect(s.profit).toBe(14_735 - 11_021 - 566); // = ₹31.48, the margin before GST
   });
+  it("Admin view of a customer's orders: only the shipments asked for, same figures", async () => {
+    const all = (await pnlShipments(null, "good")).rows;
+    const one = (await pnlShipments(null, "good", undefined, undefined, ["s_good_1"])).rows;
+    expect(one.map((x) => x.id)).toEqual(["s_good_1"]);
+    expect(one[0]).toEqual(all.find((x) => x.id === "s_good_1"));
+    expect((await pnlShipments(null, "good", undefined, undefined, [])).rows).toEqual([]);
+    expect((await pnlShipments(null, "bad", undefined, undefined, ["s_good_1"])).rows).toEqual([]); // other customer's shipment: nothing
+  });
   it("shipment 2: the courier bill gives the actual cost (forward less credit note, RTO separate)", async () => {
     const s = (await pnlShipments(null, "good")).rows.find((x) => x.id === "s_good_2")!;
     expect(s.billed).toBe(true);

@@ -8,6 +8,7 @@ import { orgSetting } from "@/server/couriers";
 import { hasFeature } from "@/server/features";
 import { filterOptions, listOrderRows, parseOrderFilters, tabCounts } from "@/server/orders/view";
 import { portalContext } from "@/server/portal/context";
+import { costsForShipments, isAdminView } from "@/server/finance/admin-view-costs";
 import { getSetting } from "@/server/quotes/service";
 import { OPTIONAL_COLUMNS, type OptionalColumn, type PrintFormat, PRINT_FORMATS, TAB_GROUPS } from "@/lib/order-view";
 
@@ -34,6 +35,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const own = (await orgSetting<{ format?: string }>(ctx.org.id, "label_settings"))?.format;
   const adminDefault = (await getSetting<PrintFormat>("orders_label_default", "a4_fit")).value;
   const defaultLabel = customerLabelFormat(PRINT_FORMATS.some((p) => p.key === own) ? own : adminDefault);
+  // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost + profit on every order
+  const costs = isAdminView(ctx.session) ? await costsForShipments(ctx.org.id, data.rows.map((r) => r.shipment?.id)).catch(() => ({})) : undefined;
   const hidden = (prefs.ordersHidden ?? []).filter((k): k is OptionalColumn => OPTIONAL_COLUMNS.some((c) => c.key === k));
   return (
     <OrdersView
@@ -47,6 +50,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       features={{ storeSync, tracking, international: false, sellerBoxes }}
       defaultLabel={defaultLabel}
       walletPaise={ctx.walletAvailable}
+      costs={costs}
     />
   );
 }

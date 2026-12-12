@@ -19,6 +19,8 @@ import { ShipmentTracking } from "@/components/tracking/ShipmentTracking";
 import { trackingForOrder } from "@/server/tracking/view";
 import { OrderSummary } from "@/components/orders/OrderSummary";
 import { orderSummary } from "@/server/orders/summary";
+import { isAdminView } from "@/server/finance/admin-view-costs";
+import { AdminOrderCost } from "@/components/portal/AdminOrderCost";
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,6 +35,10 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     ? await (await getDbTags()).select({ id: schemaTags.codConfirmations.id, status: schemaTags.codConfirmations.status, cancellationStatus: schemaTags.codConfirmations.cancellationStatus }).from(schemaTags.codConfirmations).where(eqTags(schemaTags.codConfirmations.orderId, order.id))
     : [];
   const sellerConfirmId = codConf && !codConf.cancellationStatus && ["pending", "needs_review", "send_failed", "no_response", "expired", "confirmed"].includes(codConf.status) ? codConf.id : null;
+
+  // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost and profit on this order
+  const pnl = shipment && isAdminView(ctx.session)
+    ? (await (await import("@/server/finance/pnl")).pnlShipments(null, ctx.org.id, undefined, shipment.id).catch(() => null))?.rows[0] ?? null : null;
 
   const actions = <>
     {shipment
@@ -55,6 +61,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         trackHref={trackHref}
         awbHref={trackHref}
         left={<>
+          {pnl && <AdminOrderCost x={pnl} />}
           {shipment?.awb && shipment.status !== "cancelled" && <section className="card" style={{ padding: 14 }} aria-label="Label and manifest"><ShipmentDocs shipmentId={shipment.id} awb={shipment.awb} formats={labelFormatsFor(shipment.provider, { customer: true })} /></section>}
           <section className="card" style={{ padding: 14 }}><span className="small b" style={{ marginRight: 8 }}>Tags</span><OrderTagsEditor orderId={order.id} all={tagList} initial={(await tagsForOrders([order.id])).get(order.id)?.map((t) => t.id) ?? []} /></section>
           {shipment && (
