@@ -230,6 +230,8 @@ export const priceLists = pgTable("price_lists", {
   name: text("name").notNull(),
   margins: jsonb("margins").notNull(), // { "*": 1000, "velocity": 1800, ... } in bps
   isDefault: boolean("is_default").notNull().default(false),
+  /** zone (zone-wise rates) | flat (all-India Flat rate plan, owner 2026-12-13). Migration 0106. */
+  kind: text("kind").notNull().default("zone"),
   version: integer("version").notNull().default(1),
   createdBy: text("created_by"),
   createdAt: created(),

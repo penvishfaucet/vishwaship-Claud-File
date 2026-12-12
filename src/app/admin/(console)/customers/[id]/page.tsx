@@ -81,7 +81,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     const st = await requireStaff("pricing.write");
     const listId = String(fd.get("list") ?? "");
     let msg: string;
-    try { const r = await activatePriceList(id, listId, st.userId); msg = `Price list "${r.name}" is active for this customer — calculator, booking and rate PDF use it now.`; }
+    try { const r = await activatePriceList(id, listId, st.userId); msg = r.kind === "flat" ? `Flat rate plan "${r.name}" is active for this customer — B2C forward bookings, the calculator and rate PDF use its Flat rates now.` : `Price list "${r.name}" is active for this customer — calculator, booking and rate PDF use it now.`; }
     catch (e) { msg = (e as Error).message; }
     revalidatePath(`/admin/customers/${id}/`);
     redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(msg)}`);
@@ -310,14 +310,15 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <section className="card mb16" style={{ padding: 18 }} id="price-list">
           <div className="row between wrap" style={{ gap: 12, alignItems: "end" }}>
             <div style={{ maxWidth: 640 }}>
-              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Price list: {onList ? <span className="chip c-active">{onList.name}{onList.isDefault ? " (default)" : ""}</span> : <span className="chip c-draft">Own margins</span>}</h2>
-              <p className="small muted" style={{ margin: "6px 0 0" }}>Pick one of your price lists (Admin → Pricing → Price lists) and press Activate. This customer's calculator, booking and rate PDF use it at once; later changes to the list apply to them too. The default list = no own margins. Typing margins below by hand makes them “own margins”.</p>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Price list: {onList ? <span className="chip c-active">{onList.name}{onList.isDefault ? " (default)" : onList.kind === "flat" ? " · Flat rates" : ""}</span> : <span className="chip c-draft">Own margins</span>}</h2>
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Pick one of your price lists (Admin → Pricing → Price lists) and press Activate. This customer's calculator, booking and rate PDF use it at once; later changes to the list apply to them too. The default list = no own margins. A <b>Flat rate plan</b> switches this customer to Flat (all-India) rates — the same Flat rates as that plan&apos;s link PDF and calculator. Typing margins below by hand makes them “own margins”.</p>
             </div>
             {can(s.role, "pricing.write") && allLists.length > 0 && (
               <form action={activateList} className="row" style={{ gap: 8, alignItems: "end" }}>
                 <div className="field"><label htmlFor="pl-pick">Price list</label>
                   <select id="pl-pick" name="list" className="input" defaultValue={onList?.id ?? allLists.find((l) => l.isDefault)?.id}>
-                    {allLists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (default)" : ""}</option>)}
+                    <optgroup label="Zone-wise price lists">{allLists.filter((l) => l.kind !== "flat").map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (default)" : ""}</option>)}</optgroup>
+                    {allLists.some((l) => l.kind === "flat") && <optgroup label="Flat rate plans">{allLists.filter((l) => l.kind === "flat").map((l) => <option key={l.id} value={l.id}>{l.name} · Flat</option>)}</optgroup>}
                   </select></div>
                 <button className="btn btn-orange">Activate</button>
               </form>

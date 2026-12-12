@@ -1803,5 +1803,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1799946000000,
   "hash": "0dd53943fa6da8a852088e062525d28104550d0d8aa551c84d85b0717ea1f9d0"
+ },
+ {
+  "tag": "0106_price_list_kind",
+  "sql": [
+   "-- Flat rate plans (owner 2026-12-13): a price list is either zone-wise (the default kind, every list so far) or Flat\n-- (the all-India Flat rate built from the same margins, as on the link PDF and calculator). Flat lists are never the\n-- default. Additive only. Rollback: migrations/rollback/0106_price_list_kind.down.sql\nALTER TABLE \"price_lists\" ADD COLUMN IF NOT EXISTS \"kind\" text DEFAULT 'zone' NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800036000000,
+  "hash": "aebf84aaef4acd53595756961b2c04404435c2eb9ab908202d7a1ed83b1c2c14"
  }
 ];

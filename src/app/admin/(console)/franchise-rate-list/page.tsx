@@ -118,7 +118,7 @@ async function addCustomerLink(fd: FormData) {
   if (brand.length < 2 || brand.length > 80) redirect("/admin/franchise-rate-list/?err=brand#custom");
   const origin = String(fd.get("origin") ?? "").trim();
   if (!/^[1-9]\d{5}$/.test(origin)) redirect("/admin/franchise-rate-list/?err=pin#custom");
-  const plan = String(fd.get("plan") ?? "zone");
+  let plan = String(fd.get("plan") ?? "zone") as "zone" | "flat" | "net";
   if (plan !== "zone" && plan !== "flat" && plan !== "net") redirect("/admin/franchise-rate-list/?err=plan#custom");
   const pts = Number(String(fd.get("adj") ?? "0").trim() || "0");
   if (!Number.isFinite(pts) || Math.abs(pts) > 50) redirect("/admin/franchise-rate-list/?err=adj#custom");
@@ -127,6 +127,8 @@ async function addCustomerLink(fd: FormData) {
   const listId = String(fd.get("list") ?? "");
   const list = listId ? lists.find((l) => l.id === listId) : lists.find((l) => l.isDefault);
   if (!list) redirect("/admin/franchise-rate-list/?err=list#custom");
+  // a Flat rate plan always sends Flat rates (owner 2026-12-13)
+  if (list.kind === "flat") plan = "flat";
   const rto = Number(String(fd.get("rto") ?? "20").trim() || "20");
   if (plan === "net" && (!Number.isFinite(rto) || rto < 2 || rto > 60)) redirect("/admin/franchise-rate-list/?err=rto#custom");
   const link = await createCustomerRateLink({ brand, origin, plan, adjBps: Math.round(pts * 100), coverBps: Math.round(rto * 100), list }, s.userId);
@@ -200,7 +202,8 @@ export default async function FranchiseRateListAdmin({ searchParams }: { searchP
             <div className="field" style={{ flex: "0 1 130px" }}><label htmlFor="cr-origin">Pickup PIN</label><input id="cr-origin" name="origin" className="input" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} defaultValue={defaultPin} /></div>
             <div className="field" style={{ flex: "0 1 190px" }}><label htmlFor="cr-list">Price list to activate</label>
               <select id="cr-list" name="list" className="select" defaultValue={lists.find((l) => l.isDefault)?.id}>
-                {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (default)" : ""}</option>)}
+                <optgroup label="Zone-wise price lists">{lists.filter((l) => l.kind !== "flat").map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (default)" : ""}</option>)}</optgroup>
+                {lists.some((l) => l.kind === "flat") && <optgroup label="Flat rate plans (always sends Flat rates)">{lists.filter((l) => l.kind === "flat").map((l) => <option key={l.id} value={l.id}>{l.name} · Flat</option>)}</optgroup>}
               </select></div>
             <div className="field" style={{ flex: "0 1 230px" }}><label htmlFor="cr-plan">Rates to send</label>
               <select id="cr-plan" name="plan" className="select" defaultValue="zone">

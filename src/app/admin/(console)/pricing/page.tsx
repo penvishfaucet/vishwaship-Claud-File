@@ -55,6 +55,14 @@ async function priceListAction(fd: FormData) {
         await createPriceList(newName, m, s.userId);
         changed++;
       }
+      // a new Flat rate plan (owner 2026-12-13), typed in the Flat rate plans table
+      const flatName = String(fd.get("fname") ?? "").trim();
+      if (flatName) {
+        const m = listMarginsFrom(fd, "fnew");
+        if (!m) redirect(`${PL}?plerr=range#price-lists`);
+        await createPriceList(flatName, m, s.userId, "flat");
+        changed++;
+      }
       msg = `all-${changed}-${updated}-${kept}`;
     } else if (op === "create") {
       const m = listMarginsFrom(fd, "new");
@@ -194,6 +202,40 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
     const ov = byKey.size ? { bps: 0, effectiveFrom: [...byKey.values()].sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0].effectiveFrom, text: [...byKey.entries()].map(([k, r]) => `${k === GLOBAL_MARKUP_KEY ? "All" : CARRIER_SPECS[k]?.name ?? SERVICE_KEYS.find((x) => x.key === k)?.label ?? k} ${r.bps / 100}%`).join(" · ") } : null;
     return { o, ov };
   }).sort((a, b) => Number(!!b.ov) - Number(!!a.ov));
+  const defaults = lists.find((x) => x.isDefault);
+  // one table per kind (zone-wise lists, Flat rate plans), all inputs in the one "pl-all" form (one Save & apply)
+  const listTable = (ls: typeof lists, kind: "zone" | "flat") => {
+    const pre = kind === "flat" ? "pl-fnew" : "pl-new", np = kind === "flat" ? "fnew" : "new";
+    return (
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th>
+          {ls.map((l) => (
+            <th key={l.id} style={{ minWidth: 130 }}>
+              <label className="sr-only" htmlFor={`${l.id}-name`}>List name</label>
+              <input id={`${l.id}-name`} name={`${l.id}-name`} form="pl-all" className="input" defaultValue={l.name} maxLength={60} disabled={!canWrite} style={{ maxWidth: 140 }} />
+              <div className="tiny muted" style={{ marginTop: 4 }}>{l.isDefault ? <span className="chip c-active">Default</span> : <>{l.kind === "flat" && <span className="chip c-prepaid" style={{ marginRight: 4 }}>Flat</span>}{`${listCounts[l.id] ?? 0} customer(s)`}</>}</div>
+            </th>
+          ))}
+          {canWrite && <th style={{ minWidth: 130 }}><label className="sr-only" htmlFor={`${pre}-name`}>New list name</label><input id={`${pre}-name`} name={kind === "flat" ? "fname" : "name"} form="pl-all" className="input" placeholder={kind === "flat" ? "New Flat plan name" : "New list name"} maxLength={60} style={{ maxWidth: 140 }} /></th>}
+        </tr></thead>
+          <tbody>{LIST_KEYS.map(({ key, label }) => (
+            <tr key={key}>
+              <td className="small b">{label}</td>
+              {ls.map((l) => <td key={l.id}><label className="sr-only" htmlFor={`${l.id}-${key}`}>{l.name} {label} %</label><input id={`${l.id}-${key}`} name={`${l.id}-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(l.margins[key] ?? 0) / 100} disabled={!canWrite} readOnly={l.isDefault} title={l.isDefault ? "The default list's % are fixed — create a new list and press Make default" : undefined} required /></td>)}
+              {canWrite && <td><label className="sr-only" htmlFor={`${np}-${key}`}>New list {label} %</label><input id={`${np}-${key}`} name={`${np}-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(defaults?.margins[key] ?? 0) / 100} required /></td>}
+            </tr>
+          ))}
+          {canWrite && <tr><td className="small muted">Actions</td>
+            {ls.map((l) => (
+              <td key={l.id}><div className="col" style={{ gap: 6, alignItems: "start" }}>
+                {!l.isDefault && l.kind !== "flat" && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`default:${l.id}`} formNoValidate title="Unsaved changes in the table are not saved by this button">Make default</button>}
+                {!l.isDefault && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`delete:${l.id}`} formNoValidate>Delete</button>}
+              </div></td>
+            ))}
+            <td className="tiny muted">{kind === "flat" ? "Type a name to add this Flat plan with Save & apply" : "Type a name to add this list with Save & apply"}</td>
+          </tr>}
+          </tbody></table></div>
+    );
+  };
   return (
     <>
       <div className="page-h"><div><h1>Pricing</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customer price = verified provider rate × (1 + markup ÷ 100), rounded to the paisa. One markup per quote, chosen in this order: <b>KYC not approved</b> (if switched on) → <b>customer's own %</b> (Customers → customer → Pricing, per courier partner) → <b>provider / service default</b> → <b>global default</b>. <b>Velocity:</b> its rate gets {PROVIDER_BASE_UPLIFT_BPS.velocity / 100}% added first, then the margin — ₹100 → ₹110 → ₹110 + margin %. <b>Shypfy B2B:</b> {PROVIDER_BASE_UPLIFT_BPS["shypfy:B2B"] / 100}% safety buffer on the rate card first, the same way (Shypfy bills the real courier and weight later).</p></div></div>
@@ -203,33 +245,10 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
         {sp.pl && <p className="small t-credit" role="status">{sp.pl.startsWith("all-") ? (Number(sp.pl.split("-")[1]) ? `Saved and applied: ${sp.pl.split("-")[1]} list(s) changed, ${sp.pl.split("-")[2] ?? 0} customer account(s) updated${Number(sp.pl.split("-")[3] ?? 0) ? `; ${sp.pl.split("-")[3]} kept their hand-set margins` : ""}. Rate links on these lists show the new name and prices.` : "Nothing changed.") : sp.pl === "created" ? "Price list created." : sp.pl.startsWith("default") ? `Default list changed. New customers, the calculators, booking and the default rate PDF use it now. ${sp.pl.split("-")[1] ?? 0} existing customer account(s) stay on the previous list, with the same rates as before.` : sp.pl === "deleted" ? "Price list deleted. Customers who were on it keep their current margins." : sp.pl.startsWith("saved") ? `Price list saved. ${sp.pl.split("-")[1] ?? 0} customer account(s) on it updated${Number(sp.pl.split("-")[2] ?? 0) ? `; ${sp.pl.split("-")[2]} kept their hand-set margins` : ""}.` : "Saved."}</p>}
         {sp.plerr && <p className="small err" role="alert">{sp.plerr === "range" ? "Fill every box with a % between 0 and 500." : sp.plerr}</p>}
         <form id="pl-all" action={priceListAction} />
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Courier partner</th>
-          {lists.map((l) => (
-            <th key={l.id} style={{ minWidth: 130 }}>
-              <label className="sr-only" htmlFor={`${l.id}-name`}>List name</label>
-              <input id={`${l.id}-name`} name={`${l.id}-name`} form="pl-all" className="input" defaultValue={l.name} maxLength={60} disabled={!canWrite} style={{ maxWidth: 140 }} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>{l.isDefault ? <span className="chip c-active">Default</span> : `${listCounts[l.id] ?? 0} customer(s)`}</div>
-            </th>
-          ))}
-          {canWrite && <th style={{ minWidth: 130 }}><label className="sr-only" htmlFor="pl-new-name">New list name</label><input id="pl-new-name" name="name" form="pl-all" className="input" placeholder="New list name" maxLength={60} style={{ maxWidth: 140 }} /></th>}
-        </tr></thead>
-          <tbody>{LIST_KEYS.map(({ key, label }) => (
-            <tr key={key}>
-              <td className="small b">{label}</td>
-              {lists.map((l) => <td key={l.id}><label className="sr-only" htmlFor={`${l.id}-${key}`}>{l.name} {label} %</label><input id={`${l.id}-${key}`} name={`${l.id}-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(l.margins[key] ?? 0) / 100} disabled={!canWrite} readOnly={l.isDefault} title={l.isDefault ? "The default list's % are fixed — create a new list and press Make default" : undefined} required /></td>)}
-              {canWrite && <td><label className="sr-only" htmlFor={`new-${key}`}>New list {label} %</label><input id={`new-${key}`} name={`new-${key}`} form="pl-all" type="number" step="0.01" min="0" max="500" className="input" style={{ maxWidth: 100 }} defaultValue={(lists.find((x) => x.isDefault)?.margins[key] ?? 0) / 100} required /></td>}
-            </tr>
-          ))}
-          {canWrite && <tr><td className="small muted">Actions</td>
-            {lists.map((l) => (
-              <td key={l.id}><div className="col" style={{ gap: 6, alignItems: "start" }}>
-                {!l.isDefault && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`default:${l.id}`} formNoValidate title="Unsaved changes in the table are not saved by this button">Make default</button>}
-                {!l.isDefault && <button className="btn btn-sm btn-outline" form="pl-all" name="op" value={`delete:${l.id}`} formNoValidate>Delete</button>}
-              </div></td>
-            ))}
-            <td className="tiny muted">Type a name to add this list with Save &amp; apply</td>
-          </tr>}
-          </tbody></table></div>
+        {listTable(lists.filter((l) => l.kind !== "flat"), "zone")}
+        <h3 className="b" style={{ fontSize: 14, margin: "18px 0 4px" }} id="flat-plans">Flat rate plans</h3>
+        <p className="small muted" style={{ marginTop: 0 }}>Plans for <b>Flat (all-India) rates</b> — one price per courier and weight, wherever the parcel goes. Each plan is a margin % per courier partner, like the lists above; its Flat rate = that list&apos;s zone prices averaged over the default zone mix, never below the average courier cost + the safety margin. Choose it when you create a customised rate link (Franchise Rate List) and the link PDF and calculator show its Flat rates. <b>Activate</b> it on a customer (Customers → customer → Pricing → Price list) and the same Flat rates apply to that account&apos;s B2C forward bookings (COD charge extra, never below the courier cost of the shipment). A Flat plan can never be the default.</p>
+        {listTable(lists.filter((l) => l.kind === "flat"), "flat")}
         {canWrite && <div className="row mt12" style={{ gap: 10, alignItems: "center" }}>
           <button className="btn btn-orange" form="pl-all" name="op" value="saveAll">Save &amp; apply</button>
           <span className="tiny muted">One button for every change in the table: list names, each list&apos;s %, and a new list. Customers on a list and rate links made with it get the new prices and name.</span>

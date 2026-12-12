@@ -20,9 +20,16 @@ import { saveClientMargins, setMarkup } from "@/server/pricing/rules";
  *    remembers the list (org setting "price_list"). Saving a list later re-applies it to every account still on it
  *    whose margins were not changed by hand since — so list edits flow to its accounts, hand edits are never lost.
  * Margins are 0–500% (never negative); the booking floor (sellsBelowCost) is unchanged. Every change is audited.
+ *
+ * Flat rate plans (owner 2026-12-13): a list of kind "flat" holds margins in the same way, but stands for the all-India
+ * Flat rate built from them (flatRate: zone prices averaged over the admin's default zone mix, never below average
+ * cost + the safety margin) — exactly the Flat rates its link PDF and link calculator show. Activating it on an account
+ * copies its margins, switches the Flat plan on with the default zone mix (flat_plan.mix = "default", so the account
+ * pays what the PDF showed) and builds the account's Rate Chart at once. Flat lists are never the default.
  */
 export type ListMargins = Record<string, number>;
-export interface PriceList { id: string; name: string; margins: ListMargins; isDefault: boolean; version: number; updatedAt: Date }
+export type ListKind = "zone" | "flat";
+export interface PriceList { id: string; name: string; margins: ListMargins; isDefault: boolean; kind: ListKind; version: number; updatedAt: Date }
 
 /** The keys a list sets, in display order ("*" last = all other couriers). */
 export const LIST_KEYS: Array<{ key: string; label: string }> = [
@@ -42,7 +49,7 @@ export function cleanMargins(m: Record<string, unknown>): ListMargins {
   return out;
 }
 
-const view = (r: typeof schema.priceLists.$inferSelect): PriceList => ({ id: r.id, name: r.name, margins: r.margins as ListMargins, isDefault: r.isDefault, version: r.version, updatedAt: r.updatedAt });
+const view = (r: typeof schema.priceLists.$inferSelect): PriceList => ({ id: r.id, name: r.name, margins: r.margins as ListMargins, isDefault: r.isDefault, kind: r.kind === "flat" ? "flat" : "zone", version: r.version, updatedAt: r.updatedAt });
 
 /**
  * Today's provider-default margin per list key, read with the same lookup booking uses
@@ -124,15 +131,15 @@ async function applyToOrg(orgId: string, margins: ListMargins, actorUserId: stri
   return saveClientMargins(orgId, [...Object.entries(margins).map(([key, bps]) => ({ key, bps })), ...stale.map((key) => ({ key, bps: null }))], actorUserId);
 }
 
-export async function createPriceList(name: string, margins: Record<string, unknown>, actorUserId: string) {
+export async function createPriceList(name: string, margins: Record<string, unknown>, actorUserId: string, kind: ListKind = "zone") {
   const n = name.trim().slice(0, 60);
   if (!n) throw new Error("Give the price list a name");
   const m = cleanMargins(margins);
   await priceLists(); // the default list exists first
   const db = await getDb();
   const id = newId("pl");
-  await db.insert(schema.priceLists).values({ id, name: n, margins: m, createdBy: actorUserId });
-  await audit({ actorUserId, actorKind: "staff", action: "price_list.created", targetType: "price_list", targetId: id, details: { name: n, margins: m } });
+  await db.insert(schema.priceLists).values({ id, name: n, margins: m, kind: kind === "flat" ? "flat" : "zone", createdBy: actorUserId });
+  await audit({ actorUserId, actorKind: "staff", action: "price_list.created", targetType: "price_list", targetId: id, details: { name: n, margins: m, kind } });
   return id;
 }
 
@@ -155,6 +162,8 @@ export async function savePriceList(id: string, name: string, margins: Record<st
     if (!sameAs(await ownMargins(orgId), l.margins)) { kept.push(orgId); continue; }
     await applyToOrg(orgId, m, actorUserId);
     await (await import("@/server/couriers")).saveOrgSetting(orgId, "price_list_cache", {});
+    // Flat plan accounts book at their Rate Chart's Flat rates: rebuild it now, not on the next visit
+    if (l.kind === "flat") await rebuildFlatChart(orgId);
     updated++;
   }
   await audit({ actorUserId, actorKind: "staff", action: "price_list.saved", targetType: "price_list", targetId: id, details: { name: n, old: l.margins, margins: m, isDefault: l.isDefault, accountsUpdated: updated, accountsKeptOwn: kept } });
@@ -165,6 +174,7 @@ export async function savePriceList(id: string, name: string, margins: Record<st
 export async function setDefaultPriceList(id: string, actorUserId: string) {
   const l = await getList(id);
   if (l.isDefault) return;
+  if (l.kind === "flat") throw new Error("A Flat rate plan cannot be the default — activate it on accounts or links instead");
   const old = await defaultPriceList();
   const pinned = await pinDefaultFollowers(old, actorUserId);
   const db = await getDb();
@@ -218,18 +228,36 @@ export async function deletePriceList(id: string, actorUserId: string) {
 
 /**
  * Activate a list on one account. The default list = the account's own margins are cleared (it follows the
- * defaults); any other list = its margins become the account's own margins. Flat / Forward + RTO plans are untouched.
+ * defaults); any other list = its margins become the account's own margins.
+ * A Flat list also switches the Flat plan on (default zone mix, Forward + RTO plan off) and builds the Rate Chart now,
+ * so bookings pay the Flat rates its PDF shows. A zone-wise list switches off a Flat plan that came from a Flat list;
+ * a Flat plan switched on by hand (Rate Studio) and the Forward + RTO plan are untouched.
  */
 export async function activatePriceList(orgId: string, id: string, actorUserId: string) {
   const l = await getList(id);
   const changed = l.isDefault
     ? await saveClientMargins(orgId, Object.keys(await ownMargins(orgId)).map((key) => ({ key, bps: null })), actorUserId)
     : await applyToOrg(orgId, l.margins, actorUserId);
-  const { saveOrgSetting } = await import("@/server/couriers");
-  await saveOrgSetting(orgId, "price_list", { id, at: new Date().toISOString(), by: actorUserId }, actorUserId);
+  const { orgSetting, saveOrgSetting } = await import("@/server/couriers");
+  const at = new Date().toISOString();
+  await saveOrgSetting(orgId, "price_list", { id, at, by: actorUserId }, actorUserId);
+  const fp = await orgSetting<{ enabled?: boolean; listId?: string }>(orgId, "flat_plan");
+  if (l.kind === "flat") {
+    await saveOrgSetting(orgId, "flat_plan", { enabled: true, at, listId: l.id, mix: "default" }, actorUserId);
+    if ((await orgSetting<{ enabled?: boolean }>(orgId, "rto_cover"))?.enabled) await saveOrgSetting(orgId, "rto_cover", { enabled: false, at }, actorUserId);
+  } else if (fp?.enabled && fp.listId) {
+    await saveOrgSetting(orgId, "flat_plan", { enabled: false, at }, actorUserId);
+  }
   await saveOrgSetting(orgId, "price_list_cache", {});
-  await audit({ actorUserId, actorKind: "staff", orgId, action: "price_list.activated", targetType: "price_list", targetId: id, details: { name: l.name, margins: l.margins, isDefault: l.isDefault, changed } });
-  return { name: l.name, changed };
+  if (l.kind === "flat") await rebuildFlatChart(orgId);
+  await audit({ actorUserId, actorKind: "staff", orgId, action: "price_list.activated", targetType: "price_list", targetId: id, details: { name: l.name, kind: l.kind, margins: l.margins, isDefault: l.isDefault, changed } });
+  return { name: l.name, kind: l.kind, changed };
+}
+
+/** Build the account's B2C Rate Chart now (its Flat rates are what a Flat plan account books at). Errors are logged. */
+async function rebuildFlatChart(orgId: string) {
+  const r = await (await import("@/server/price-list")).priceList(orgId, true, "B2C").catch((e: Error) => ({ error: e.message }));
+  if ("error" in r) console.error("[price-lists] flat chart", orgId, r.error);
 }
 
 /** Which list an account is on: the list it was activated with while its margins still match, the default when it has none, else null (own margins). */

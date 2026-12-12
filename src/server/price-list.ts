@@ -56,7 +56,9 @@ export async function zoneMix(orgId: string, fallbackOrigin: string): Promise<{ 
   const orders = await db.select({ consignee: schema.orders.consignee, pickup: schema.orders.pickupSnapshot }).from(schema.orders)
     .where(and(eq(schema.orders.orgId, orgId), gte(schema.orders.createdAt, since), inArray(schema.orders.status, ["booked", "ready", "cod_hold", "booking"]))).limit(5000);
   const lanes = orders.map((o) => ({ origin: String((o.pickup as { pincode?: string } | null)?.pincode ?? fallbackOrigin), dest: String((o.consignee as { pincode?: string }).pincode ?? "") }));
-  const own = zoneMixFrom(lanes);
+  // a Flat rate plan from Admin → Pricing (owner 2026-12-13): the same default mix as its PDF and link calculator
+  const fp = await orgSetting<{ enabled?: boolean; mix?: string }>(orgId, "flat_plan");
+  const own = fp?.enabled && fp.mix === "default" ? null : zoneMixFrom(lanes);
   if (own) return { mix: own, fromOrders: true };
   return { mix: (await getSetting<Record<Zone, number>>("price_list_zone_mix", DEFAULT_ZONE_MIX)).value, fromOrders: false };
 }

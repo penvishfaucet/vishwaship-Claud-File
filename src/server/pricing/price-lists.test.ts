@@ -13,6 +13,7 @@ vi.mock("@/server/audit", () => ({ audit: async (e: { action: string }) => { aud
 const L = await import("./price-lists");
 const Q = await import("@/server/quotes/service");
 const R = await import("./rules");
+const C2 = await import("@/server/couriers");
 
 const A = "o_a", B = "o_b", C = "o_c";
 const pct = (m: Record<string, number>, over: Record<string, number> = {}) => ({ ...m, ...over });
@@ -106,5 +107,36 @@ describe("price lists (owner 2026-12-11)", () => {
     await R.setMarkup("velocity:B2C", null, 1900, "u");
     await L.syncDefaultListFromRules("u");
     expect((await L.defaultPriceList()).margins.velocity).toBe(1900);
+  });
+});
+
+describe("Flat rate plans (owner 2026-12-13)", () => {
+  it("a Flat plan is a list of kind flat; it can never be the default", async () => {
+    const d = await L.defaultPriceList();
+    const id = await L.createPriceList("Flat Gold", pct(d.margins, { velocity: 1300 }), "u", "flat");
+    const fl = (await L.priceLists()).find((l) => l.id === id)!;
+    expect(fl).toMatchObject({ kind: "flat", isDefault: false });
+    expect(d.kind).toBe("zone");
+    await expect(L.setDefaultPriceList(id, "u")).rejects.toThrow(/cannot be the default/);
+  });
+
+  it("activating it gives the account its margins and the Flat plan on the default zone mix (as on its PDF); Forward + RTO goes off", async () => {
+    const fl = (await L.priceLists()).find((l) => l.name === "Flat Gold")!;
+    await C2.saveOrgSetting(B, "rto_cover", { enabled: true, coverBps: 2000, marginBps: 500 }, "u");
+    const r = await L.activatePriceList(B, fl.id, "u");
+    expect(r.kind).toBe("flat");
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1300, source: "customer_override" });
+    expect(await C2.orgSetting(B, "flat_plan")).toMatchObject({ enabled: true, listId: fl.id, mix: "default" });
+    expect(await C2.orgSetting(B, "rto_cover")).toMatchObject({ enabled: false });
+    expect((await L.accountPriceList(B))?.id).toBe(fl.id);
+  });
+
+  it("a zone-wise list afterwards switches that Flat plan off; a Flat plan set by hand is left alone", async () => {
+    const d = await L.defaultPriceList();
+    await L.activatePriceList(B, d.id, "u");
+    expect(await C2.orgSetting(B, "flat_plan")).toMatchObject({ enabled: false });
+    await C2.saveOrgSetting(C, "flat_plan", { enabled: true }, "u"); // Rate Studio, by hand
+    await L.activatePriceList(C, d.id, "u");
+    expect(await C2.orgSetting(C, "flat_plan")).toMatchObject({ enabled: true });
   });
 });
