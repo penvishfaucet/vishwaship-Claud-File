@@ -164,7 +164,7 @@ export interface ShippingAdapter {
   book(ctx: ProviderContext, req: BookRequest): Promise<Result<BookResult>>;
   lookupBooking(ctx: ProviderContext, ref: { vishwashipOrderId: string; providerOrderRef?: string }): Promise<Result<BookResult | null>>;
   label(ctx: ProviderContext, ref: { providerOrderRef: string; awb: string }, format: LabelFormat): Promise<Result<{ url?: string; pdf?: Uint8Array; images?: string[]; /** carrier label as an HTML page (served sandboxed) */ html?: string; formatsAvailable: LabelFormat[] }>>;
-  schedulePickup(ctx: ProviderContext, ref: { providerOrderRef: string; awb: string; pickupLocation?: string; packageCount?: number }, date: string): Promise<Result<{ pickupRef?: string; scheduledFor: string; agentName?: string; agentPhone?: string }>>;
+  schedulePickup(ctx: ProviderContext, ref: { providerOrderRef: string; awb: string; pickupLocation?: string; packageCount?: number }, date: string): Promise<Result<{ pickupRef?: string; scheduledFor: string; agentName?: string; agentPhone?: string; /** the courier already had a request for this location + date; pickupRef is that one */ existing?: boolean }>>;
   /** "warehouse": one pickup request per pickup address + date covers every shipment (Delhivery); "shipment": one per order (Shipmozo). */
   pickupScope?: "warehouse" | "shipment";
   /** Register a pickup warehouse with the carrier (once per warehouse+account); returns the carrier reference. */

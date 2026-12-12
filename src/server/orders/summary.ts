@@ -110,7 +110,11 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     details: {
       orderDate: meta.orderDate ? new Date(meta.orderDate) : order.createdAt, channel: order.source,
       dims: dims || "—", boxes, enteredGrams: entered, volumetricGrams: volumetric, chargeableGrams: shipment?.chargeableWeightGrams ?? null, courierGrams: shipment?.carrierWeightGrams ?? null,
-      courier: shipment ? { name: shipment.carrierName, service: shipment.serviceName, awb: shipment.awb, lr: shipment.lrNumber, status: shipment.status } : null,
+      courier: shipment ? {
+        name: shipment.carrierName, service: shipment.serviceName, awb: shipment.awb, lr: shipment.lrNumber, status: shipment.status,
+        // courier pickup request ID (Delhivery PUR); an AWB copied into pickup_ref by an aggregator reply is not one
+        pickupRef: shipment.pickupRef && shipment.pickupRef !== shipment.awb && shipment.pickupRef !== shipment.lrNumber ? shipment.pickupRef : null,
+      } : null,
       orderValue: order.declaredValuePaise, paymentType: order.paymentType, codAmount: order.codAmountPaise, mode: order.mode,
       packageType: meta.packageType ?? (order.mode === "B2B" ? "B2B (multi-box)" : boxes > 1 ? "Multi-box" : "Single box"),
       docs: {

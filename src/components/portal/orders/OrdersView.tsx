@@ -23,6 +23,7 @@ import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } fr
 import { openSupportChat } from "@/components/support-chat/PortalChat";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 import { AdminCost } from "@/components/portal/AdminCost";
+import { PickupId } from "@/components/portal/PickupId";
 import type { OrderCost } from "@/server/finance/admin-view-costs";
 
 interface Props {
@@ -580,6 +581,7 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
         ? <><button type="button" className="ov-amt" style={{ textDecoration: "none" }} onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></>
         : <span className="ov-badge orange">AWB Pending</span>}</div>
       {s.lr && <div className="ov-awb">LR Number: <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
+      <PurLine s={s} />
       <div>Status: <b>{statusLabel(s.status)}</b></div>
       {(s.lastLocation || s.lastEventAt) && <div className="tiny muted">{s.lastLocation ? <b className="ovt-loc">{placeName(s.lastLocation)}</b> : "—"}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}
       <EtaLine s={s} />
@@ -593,6 +595,14 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
 }
 
 /** Admin only: the courier partner this order was booked through (e.g. Shipmozo B2B · VISM002B2B). */
+/** Courier pickup request ID (Delhivery PUR) with copy; customers waiting for pickup get "Get pickup ID". */
+function PurLine({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
+  const admin = useContext(AdminMode);
+  const waiting = s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && !!s.awb;
+  if (!s.pickupRef && (admin || !waiting)) return null;
+  return <div className="ov-awb small"><PickupId compact shipmentId={s.id} pickupRef={s.pickupRef} canFetch={!admin && waiting} /></div>;
+}
+
 function PartnerBtn({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
   const admin = useContext(AdminMode);
   const p = s.partner;
@@ -808,6 +818,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
         {s ? <><span className="muted small">AWB</span> {s.awb ? <><b className="mono">{s.awb}</b><CopyBtn value={s.awb} label="AWB" /></> : <span className="ov-badge orange">AWB Pending</span>}</> : <span className="muted small">Not shipped yet</span>}
       </div>
       {s?.lr && <div className="ov-awb small"><span className="muted">LR</span> <span className="mono">{s.lr}</span><CopyBtn value={s.lr} label="LR number" /></div>}
+      {s && <PurLine s={s} />}
       {s && <div className="r small"><span>{s.carrierName}</span><b>{statusLabel(s.status)}</b></div>}
       {s && <PartnerBtn s={s} />}
       <div className="grid2">
@@ -943,6 +954,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
             {s.awb ? <><button type="button" className="oc-link" onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></> : <span className="muted">Pending</span>}
           </div>
         )}
+        {s && <PurLine s={s} />}
         <div>Status: <span className={`oc-st ${status.tone}`}>{status.text}</span></div>
         <CodBadge r={r} open={open} />
         {s?.lastLocation && <div className="tiny muted">{placeName(s.lastLocation)}{s.lastEventAt ? ` · ${istDate(s.lastEventAt)} ${istTime(s.lastEventAt)}` : ""}</div>}

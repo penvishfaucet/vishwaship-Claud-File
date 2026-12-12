@@ -114,6 +114,15 @@ export async function requestPickup(shipmentId: string, date: string, actor: { u
   await audit({ actorUserId: actor.userId, actorKind: actor.kind, orgId: sh.orgId, action: r.ok ? "pickup.requested" : "pickup.failed", targetType: "order", targetId: row.o.id, details: { date, auto: actor.kind === "system", error: r.ok ? undefined : r.error.message } });
   if (!r.ok) return { ok: false, retry: r.error.retryable, message: r.error.message };
   await noteCapability(acct.id, "pickup", true, { evidence: `pickup ${r.value.pickupRef ?? date}` });
+  // The courier already had a request for this address + date (raised on its panel, or by another of our rows): join it.
+  if (r.value.pickupRef) {
+    const [same] = await db.select().from(schema.pickupRequests).where(and(eq(schema.pickupRequests.providerAccountId, acct.id), eq(schema.pickupRequests.providerRef, r.value.pickupRef), eq(schema.pickupRequests.orgId, sh.orgId)));
+    if (same) {
+      await db.update(schema.pickupRequests).set({ shipmentIds: Array.from(new Set([...(same.shipmentIds as string[]), sh.id])), status: "requested" }).where(eq(schema.pickupRequests.id, same.id));
+      await markShipment(sh, same.pickupDate, same.providerRef, same.id, same.agentName, same.agentPhone);
+      return { ok: true, pickupRef: same.providerRef, date: same.pickupDate, requestId: same.id };
+    }
+  }
   const prId = newId("pr");
   await db.insert(schema.pickupRequests).values({ id: prId, orgId: sh.orgId, warehouseId: whId, providerAccountId: acct.id, pickupDate: date, providerRef: r.value.pickupRef ?? null, status: "requested", shipmentIds: [sh.id], packageCount: boxes || 1, agentName: r.value.agentName ?? null, agentPhone: r.value.agentPhone ?? null, createdBy: actor.userId ?? actor.kind });
   await markShipment(sh, date, r.value.pickupRef ?? null, prId, r.value.agentName ?? null, r.value.agentPhone ?? null);
@@ -155,4 +164,74 @@ export async function generatePickupRequest(a: { orgId: string; warehouseId: str
     }
   }
   return results;
+}
+
+const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+/**
+ * Ask the courier again for a recorded pickup request whose ID never came back. Delhivery allows one request per
+ * pickup location + date, so asking again for the same location + date returns the existing request's PUR ID
+ * (or raises it, if the first attempt never reached them). The ID is saved on the request and all its shipments.
+ */
+async function refreshPickupRequestId(pr: InferSelectModel<typeof schema.pickupRequests>, sh: InferSelectModel<typeof schema.shipments>): Promise<string | null> {
+  const db = await getDb();
+  if (pr.pickupDate < istToday()) return null;
+  const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, pr.providerAccountId));
+  const ad = acct && adapterFor(acct);
+  if (!ad || !ad.implemented.includes("pickup")) return null;
+  const [sync] = await db.select().from(schema.warehouseProviderSync).where(and(eq(schema.warehouseProviderSync.warehouseId, pr.warehouseId), eq(schema.warehouseProviderSync.providerAccountId, acct.id)));
+  let r;
+  try { r = await ad.schedulePickup(await providerContext(acct), { providerOrderRef: sh.providerOrderRef ?? sh.id, awb: sh.awb ?? "", pickupLocation: sync?.providerWarehouseRef ?? undefined, packageCount: pr.packageCount || 1 }, pr.pickupDate); }
+  catch (e) { r = { ok: false as const, error: { category: "upstream" as const, message: (e as Error).message, retryable: true } }; }
+  if (!r.ok) { await db.update(schema.pickupRequests).set({ lastError: r.error.message.slice(0, 300) }).where(eq(schema.pickupRequests.id, pr.id)); return null; }
+  const ref = r.value.pickupRef ?? null;
+  if (!ref) return null;
+  await db.update(schema.pickupRequests).set({ providerRef: ref, lastError: null, agentName: pr.agentName ?? r.value.agentName ?? null, agentPhone: pr.agentPhone ?? r.value.agentPhone ?? null }).where(eq(schema.pickupRequests.id, pr.id));
+  await db.update(schema.shipments).set({ pickupRef: ref }).where(eq(schema.shipments.pickupRequestId, pr.id));
+  return ref;
+}
+
+export type PickupIdOutcome = { ok: true; pickupRef: string | null; date: string | null; created: boolean; message: string } | { ok: false; message: string };
+
+/**
+ * Customer "Get pickup ID" (one click): show the courier's pickup request ID (Delhivery PUR) for a shipment.
+ * - a current request (today or later) with an ID: return it;
+ * - a current request without an ID: ask the courier for it (see refreshPickupRequestId);
+ * - no current request: raise one for the next pickup slot through requestPickup, which keeps the courier rules
+ *   (one request per pickup address + date + courier account, COD-confirmation hold, couriers that self-schedule).
+ */
+export async function fetchPickupId(shipmentId: string, actor: { userId?: string; kind: "customer" | "staff" | "system" }): Promise<PickupIdOutcome> {
+  const db = await getDb();
+  const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
+  if (!sh) return { ok: false, message: "Shipment not found" };
+  const today = istToday();
+  const prDate = sh.pickupDate ? istDay(sh.pickupDate) : null;
+  const realRef = (ref: string | null) => (ref && ref !== sh.awb && ref !== sh.lrNumber ? ref : null);
+  if (prDate && prDate >= today) {
+    const [pr] = sh.pickupRequestId ? await db.select().from(schema.pickupRequests).where(eq(schema.pickupRequests.id, sh.pickupRequestId)) : [];
+    if (pr?.providerRef) {
+      if (sh.pickupRef !== pr.providerRef) await db.update(schema.shipments).set({ pickupRef: pr.providerRef }).where(eq(schema.shipments.id, sh.id));
+      return { ok: true, pickupRef: pr.providerRef, date: pr.pickupDate, created: false, message: "Pickup ID found" };
+    }
+    if (realRef(sh.pickupRef)) return { ok: true, pickupRef: sh.pickupRef, date: prDate, created: false, message: "Pickup ID found" };
+    if (pr && pr.status === "requested") {
+      const ref = await refreshPickupRequestId(pr, sh);
+      return ref ? { ok: true, pickupRef: ref, date: pr.pickupDate, created: false, message: "Pickup ID received from the courier" }
+        : { ok: true, pickupRef: null, date: pr.pickupDate, created: false, message: "Pickup is requested; the courier has not shared its pickup ID yet. Try again in a few minutes." };
+    }
+  } else if (!prDate && realRef(sh.pickupRef)) {
+    return { ok: true, pickupRef: sh.pickupRef, date: null, created: false, message: "Pickup ID found" };
+  }
+  if (sh.bookingStatus !== "confirmed") return { ok: false, message: "The courier has not confirmed this booking yet" };
+  if (!["booked", "pickup_pending"].includes(sh.status)) return { ok: false, message: `Shipment is already ${sh.status.replace(/_/g, " ")}` };
+  const out = await requestPickup(sh.id, nextPickupDate(), actor);
+  if (!out.ok) return { ok: false, message: out.message };
+  let ref = out.pickupRef;
+  if (!ref && out.requestId) {
+    const [pr] = await db.select().from(schema.pickupRequests).where(eq(schema.pickupRequests.id, out.requestId));
+    const [fresh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, sh.id));
+    if (pr && fresh) ref = await refreshPickupRequestId(pr, fresh);
+  }
+  return { ok: true, pickupRef: ref, date: out.date, created: !out.duplicate, message: ref ? "Pickup requested — pickup ID received" : "Pickup requested; the courier has not shared its pickup ID yet. Try again in a few minutes." };
 }

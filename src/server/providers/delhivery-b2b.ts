@@ -5,7 +5,7 @@ import {
 } from "./types";
 import { labelStrings } from "@/server/labels/strings";
 import { collectsCod } from "@/lib/payment";
-import { pickupAgent, amountToPaise, b2bCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, providerError, rupees } from "./delhivery-common";
+import { pickupReply, amountToPaise, b2bCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, providerError, rupees } from "./delhivery-common";
 
 /**
  * Delhivery Direct B2B (LTL). Endpoints from the Delhivery developer portal (docs/DELHIVERY-API-NOTES.md).
@@ -31,7 +31,7 @@ async function login(ctx: ProviderContext): Promise<Result<string>> {
   return { ok: true, value: token };
 }
 
-async function call(ctx: ProviderContext, path: string, init: RequestInit & { timeoutMs?: number } = {}, retried = false): Promise<Result<{ status: number; json: unknown }>> {
+async function call(ctx: ProviderContext, path: string, init: RequestInit & { timeoutMs?: number; keep4xx?: boolean } = {}, retried = false): Promise<Result<{ status: number; json: unknown }>> {
   const t = await login(ctx);
   if (!t.ok) return t;
   let r: Response;
@@ -42,7 +42,7 @@ async function call(ctx: ProviderContext, path: string, init: RequestInit & { ti
   const json = await jsonOrNull(r);
   if (r.status === 429) return { ok: false, error: { category: "rate_limited", message: "Delhivery rate limit reached — try again shortly", retryable: true } };
   if (r.status >= 500) return { ok: false, error: { category: "upstream", message: `Delhivery B2B error HTTP ${r.status}`, retryable: true } };
-  if (!r.ok) return { ok: false, error: { category: r.status === 404 ? "not_found" : "validation", message: providerError(json, `Delhivery B2B rejected the request (HTTP ${r.status})`), retryable: false } };
+  if (!r.ok && !init.keep4xx) return { ok: false, error: { category: r.status === 404 ? "not_found" : "validation", message: providerError(json, `Delhivery B2B rejected the request (HTTP ${r.status})`), retryable: false } };
   return { ok: true, value: { status: r.status, json } };
 }
 
@@ -375,11 +375,10 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
   async schedulePickup(ctx, ref, date) {
     if (!ref.pickupLocation) return { ok: false, error: { category: "validation", message: "Pickup warehouse is not registered with Delhivery", retryable: false } };
     const r = await call(ctx, "/pickup_requests/", {
-      method: "POST", headers: { "x-request-id": `${ref.providerOrderRef}:${date}` },
+      keep4xx: true, method: "POST", headers: { "x-request-id": `${ref.providerOrderRef}:${date}` },
       body: JSON.stringify({ client_warehouse: ref.pickupLocation, pickup_date: date, start_time: String(ctx.config.pickupStartTime ?? "11:00:00"), expected_package_count: ref.packageCount ?? 1 }),
     });
-    if (!r.ok) return r;
-    return { ok: true, value: { pickupRef: firstString(r.value.json, ["pickup_id", "data.pickup_id", "pr_id", "data.pr_id", "id", "data.id"]) ?? undefined, scheduledFor: date, ...pickupAgent(r.value.json) } };
+    return pickupReply(r, date, "Delhivery B2B");
   },
 
   /** Actual freight of an LR after Delhivery's re-weigh (GET /lrn/freight-breakup, documented for reconciliation). */

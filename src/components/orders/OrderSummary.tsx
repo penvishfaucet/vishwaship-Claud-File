@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatINR } from "@/lib/money";
 import { paymentLabel } from "@/lib/payment";
+import { PickupId } from "@/components/portal/PickupId";
 import { StatusChip } from "@/lib/status";
 import type { Addr, OrderSummaryData } from "@/server/orders/summary";
 import { SummaryTabs } from "./SummaryTabs";
@@ -32,9 +33,11 @@ function Party({ title, a, action }: { title: string; a: Addr; action?: ReactNod
  * details on the left; what was charged and the activity / tracking timeline on the right. Pages add their own
  * buttons (`actions`, `orderActions`) and extra cards (`left`, `right`).
  */
-export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHref, left, right, receiverAction }: {
+export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHref, left, right, receiverAction, pickupId }: {
   s: OrderSummaryData; back?: ReactNode; actions?: ReactNode; orderActions?: ReactNode; trackHref?: string | null; awbHref?: string | null;
   left?: ReactNode; right?: ReactNode; receiverAction?: ReactNode;
+  /** Pickup ID (PUR) slot: the portal passes one with "Get pickup ID"; by default the saved ID with a copy button. */
+  pickupId?: ReactNode;
 }) {
   const d = s.details;
   const steps = (xs: OrderSummaryData["activity"]) => xs.map((x) => ({ label: x.label, at: dt(x.at), note: x.note }));
@@ -52,7 +55,7 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
             <dl className="os-grid os-4">
               <Field label="Order Date & Channel">{day(d.orderDate)}<div className="os-accent">{d.channel === "manual" ? "Custom" : d.channel.replace(/_/g, " ")}</div></Field>
               <Field label="Dimension & Weight">{d.dims} (cm)<div>Entered weight: {kg(d.enteredGrams)}</div><div>Volumetric weight: {kg(d.volumetricGrams)}</div>{d.chargeableGrams ? <div>Chargeable: {kg(d.chargeableGrams)}</div> : null}{d.courierGrams && d.chargeableGrams && d.courierGrams > d.chargeableGrams ? <div className="t-bad">Courier weight: {kg(d.courierGrams)}</div> : null}</Field>
-              <Field label="Shipment Details">{d.courier ? <><div>Courier: {d.courier.name}{d.courier.service ? ` · ${d.courier.service}` : ""}</div><div>{d.mode === "B2B" ? "LR / AWB" : "AWB"}: {d.courier.awb ? (awbHref ? <a className="link" href={awbHref}>{d.courier.awb}</a> : <span className="mono">{d.courier.awb}</span>) : "pending"}</div><div>Status: <StatusChip status={d.courier.status} /></div></> : <span className="muted">Not booked yet</span>}</Field>
+              <Field label="Shipment Details">{d.courier ? <><div>Courier: {d.courier.name}{d.courier.service ? ` · ${d.courier.service}` : ""}</div><div>{d.mode === "B2B" ? "LR / AWB" : "AWB"}: {d.courier.awb ? (awbHref ? <a className="link" href={awbHref}>{d.courier.awb}</a> : <span className="mono">{d.courier.awb}</span>) : "pending"}</div><div>Status: <StatusChip status={d.courier.status} /></div>{pickupId ?? (d.courier.pickupRef ? <div><PickupId pickupRef={d.courier.pickupRef} /></div> : null)}</> : <span className="muted">Not booked yet</span>}</Field>
               <Field label="Order Value & Mode"><b>{formatINR(d.orderValue)}</b><div><span className={`chip ${d.paymentType === "cod" ? "c-cod" : d.paymentType === "fod" ? "c-pending" : "c-active"}`}>{paymentLabel(d.paymentType, d.codAmount)}</span></div>{d.codAmount > 0 && <div className="tiny muted">COD to collect: {formatINR(d.codAmount)}</div>}</Field>
               <Field label="Package Type">{d.packageType}{d.boxes ? <div className="tiny muted">{d.boxes} box{d.boxes === 1 ? "" : "es"}</div> : null}</Field>
               <Field label="GST e-way bill number">{d.ewayBill || "—"}{d.docs.eway ? <div><a className="link" href={d.docs.eway} target="_blank" rel="noopener">View E-Way Bill copy</a></div> : d.ewayBill ? <div className="tiny muted">Copy not uploaded</div> : null}</Field>

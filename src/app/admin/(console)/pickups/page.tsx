@@ -63,7 +63,7 @@ export default async function Pickups({ searchParams }: { searchParams: Promise<
       <section className="card p0 mt16">
         <h2 className="b small card-h" style={{ margin: 0 }}>Pickup requests</h2>
         {prs.length === 0 ? <p className="small muted" style={{ padding: 16 }}>None yet.</p> : (
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>PR ID</th><th>Date</th><th>Customer</th><th>Pickup address</th><th>Courier account</th><th>Shipments</th><th>Pickup agent</th><th>Status</th></tr></thead>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Pickup ID (PUR)</th><th>Date</th><th>Customer</th><th>Pickup address</th><th>Courier account</th><th>Shipments</th><th>Pickup agent</th><th>Status</th></tr></thead>
             <tbody>{prs.map(({ p, o, w, a }) => (
               <tr key={p.id}><td className="mono small b">{p.providerRef ?? "—"}</td><td className="small">{p.pickupDate}</td><td className="small">{o.businessName}</td><td className="small">{w.label} · {w.pincode}</td><td className="small">{a?.label ?? p.providerAccountId}</td>
                 <td className="small">{(p.shipmentIds as string[]).length} · {p.packageCount} box(es)</td>
