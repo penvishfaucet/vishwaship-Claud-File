@@ -9,6 +9,8 @@ import { markStaffAlertsSeen, staffBell } from "@/server/admin/alerts";
 import { weightCounts } from "@/server/weight/courier-dispute";
 import { pendingSummary } from "@/server/support/notify";
 import { PendingTicketsPopup } from "@/components/admin/PendingTicketsPopup";
+import { RenewalAlerts } from "@/components/admin/RenewalAlerts";
+import { renewalAlerts } from "@/server/admin/renewals";
 import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
 import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
 import { staffUnread } from "@/server/support/chat";
@@ -25,6 +27,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const crm = can(s.role, "crm.read") ? await crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 };
   const tk = can(s.role, "tickets.read") ? await pendingSummary().catch(() => null) : null;
   const chats = can(s.role, "tickets.read") ? await staffUnread().catch(() => null) : null;
+  // plans / domains / SSL about to run out (Admin → Plans & Renewals): strip from 7 days, popup from 2 days before
+  const renewals = can(s.role, "integrations.read") ? await renewalAlerts().catch(() => []) : [];
   const navBadges = {
     ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
     ...(tk?.count ? { "/admin/tickets/": { n: tk.count, tone: "red" as const, title: `${tk.count} ticket(s) pending · ${tk.waiting} waiting for our reply` } } : {}),
@@ -33,6 +37,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   };
   return (
     <AdminShell user={{ name: s.name, role: s.role }} allowed={ROLE_PERMISSIONS[s.role]} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>
+      <RenewalAlerts alerts={renewals} />
       {children}
       {!s.impersonatorId && <StaffHeartbeat />}
       {can(s.role, "tickets.read") && <SupportChatWatcher />}

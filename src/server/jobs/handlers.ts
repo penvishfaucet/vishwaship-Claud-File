@@ -242,6 +242,13 @@ registerHandler("store.sync", async (p): Promise<JobResult> => {
 });
 
 /** store.domains.check — re-check merchant custom domains that are not live yet (DNS, then SSL on the edge). */
+/** admin.renewals — domain and SSL expiry dates for Admin → Plans & renewals (every 6 hours). */
+registerHandler("admin.renewals", async (): Promise<JobResult> => {
+  const { refreshRenewals } = await import("@/server/admin/renewals");
+  await refreshRenewals();
+  return { done: true };
+});
+
 registerHandler("store.domains.check", async (): Promise<JobResult> => {
   const { sweepPendingDomains } = await import("@/server/store/domains");
   await sweepPendingDomains();
@@ -284,6 +291,9 @@ export async function scheduleSweeps() {
   // CRM Leads: a lead whose mobile has signed up as a customer becomes "Signed up"
   if (minute % 5 === 0) { try { const { sweepSignedUp } = await import("@/server/crm/leads"); await sweepSignedUp(); } catch (e) { console.error("[crm]", (e as Error).message); } }
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }
+  // Admin → Plans & renewals: domain / SSL expiry dates every 6 hours (alerts on admin pages 7 and 2 days before)
+  try { await enqueue("admin.renewals", {}, { dedupeKey: `admin.renewals:${Math.floor((minute + 90) / 360)}` }); }
+  catch (e) { console.error("[renewals]", (e as Error).message); }
   // Online Store custom domains not live yet: re-check DNS / SSL every 10 minutes (merchants need not keep pressing Check)
   if (minute % 10 === 6) { try { await enqueue("store.domains.check", {}, { dedupeKey: `store.domains.check:${minute}` }); } catch (e) { console.error("[store domains]", (e as Error).message); } }
   // Online Store abandoned carts: first / second WhatsApp reminder when due (every 5 minutes)
