@@ -1,4 +1,3 @@
-import { realPickupId } from "@/lib/pickup-id";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -66,7 +65,7 @@ export default async function Pickups({ searchParams }: { searchParams: Promise<
         {prs.length === 0 ? <p className="small muted" style={{ padding: 16 }}>None yet.</p> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Pickup ID (PUR)</th><th>Date</th><th>Customer</th><th>Pickup address</th><th>Courier account</th><th>Shipments</th><th>Pickup agent</th><th>Status</th></tr></thead>
             <tbody>{prs.map(({ p, o, w, a }) => (
-              <tr key={p.id}><td className="mono small b">{realPickupId(p.providerRef) ?? "—"}</td><td className="small">{p.pickupDate}</td><td className="small">{o.businessName}</td><td className="small">{w.label} · {w.pincode}</td><td className="small">{a?.label ?? p.providerAccountId}</td>
+              <tr key={p.id}><td className="mono small b">{p.providerRef ?? "—"}</td><td className="small">{p.pickupDate}</td><td className="small">{o.businessName}</td><td className="small">{w.label} · {w.pincode}</td><td className="small">{a?.label ?? p.providerAccountId}</td>
                 <td className="small">{(p.shipmentIds as string[]).length} · {p.packageCount} box(es)</td>
                 <td className="small">{p.agentName ?? "—"}{p.agentPhone && <> · <a className="link-navy" href={`tel:+91${p.agentPhone}`}>{p.agentPhone}</a></>}</td>
                 <td><span className={`chip ${STATUS[p.status] ?? "c-draft"}`}>{p.status}</span>{p.lastError ? <div className="tiny t-debit">{p.lastError}</div> : null}</td></tr>

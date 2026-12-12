@@ -4,7 +4,7 @@ import { PickupId } from "@/components/portal/PickupId";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
-type Row = { id: string; warehouseId: string; orderNumber: string; awb: string | null; carrier: string; code: string | null; boxes: number; pickup: string; auto: boolean; pickupRef?: string | null; fetchable?: boolean };
+type Row = { id: string; warehouseId: string; orderNumber: string; awb: string | null; carrier: string; code: string | null; boxes: number; pickup: string; auto: boolean; pickupRef?: string | null };
 type WH = { id: string; label: string; pincode: string };
 
 /** Customer: choose a pickup address and date, tick shipments, and generate the courier pickup request (PR). */
@@ -47,7 +47,7 @@ export function PickupRequestForm({ warehouses, rows, today }: { warehouses: WH[
               <td className="small">{r.orderNumber}</td><td className="tiny"><AwbLink value={r.awb} href={portalTrackHref(r.awb)} /></td>
               <td className="small">{r.carrier}{r.code ? <span className="tiny muted"> · {r.code}</span> : null}</td><td className="small">{r.boxes}</td>
               <td className="small">{r.pickup === "scheduled" ? "Requested" : r.auto ? "Courier schedules automatically" : "Not requested"}</td>
-              <td>{r.pickupRef || (!r.auto && r.fetchable) ? <PickupId compact shipmentId={r.id} pickupRef={r.pickupRef ?? null} canFetch={!r.auto && !!r.fetchable} /> : <span className="tiny muted">{r.auto || r.pickup === "scheduled" ? "Courier partner schedules pickup — no pickup ID" : "—"}</span>}</td>
+              <td>{r.pickupRef || !r.auto ? <PickupId compact shipmentId={r.id} pickupRef={r.pickupRef ?? null} canFetch={!r.auto} /> : <span className="tiny muted">—</span>}</td>
             </tr>
           ))}</tbody></table></div>
       )}

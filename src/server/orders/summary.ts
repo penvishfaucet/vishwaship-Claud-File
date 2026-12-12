@@ -1,5 +1,4 @@
 import "server-only";
-import { realPickupId } from "@/lib/pickup-id";
 import { asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { statusLabel } from "@/lib/status";
@@ -114,7 +113,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
       courier: shipment ? {
         name: shipment.carrierName, service: shipment.serviceName, awb: shipment.awb, lr: shipment.lrNumber, status: shipment.status,
         // courier pickup request ID (Delhivery PUR); an AWB copied into pickup_ref by an aggregator reply is not one
-        pickupRef: realPickupId(shipment.pickupRef, shipment.awb, shipment.lrNumber),
+        pickupRef: shipment.pickupRef && shipment.pickupRef !== shipment.awb && shipment.pickupRef !== shipment.lrNumber ? shipment.pickupRef : null,
       } : null,
       orderValue: order.declaredValuePaise, paymentType: order.paymentType, codAmount: order.codAmountPaise, mode: order.mode,
       packageType: meta.packageType ?? (order.mode === "B2B" ? "B2B (multi-box)" : boxes > 1 ? "Multi-box" : "Single box"),

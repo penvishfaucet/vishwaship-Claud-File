@@ -369,7 +369,7 @@ export const shipmozoAdapter: ShippingAdapter = {
   async schedulePickup(ctx, ref, date) {
     const r = await call(ctx, "/schedule-pickup", { method: "POST", body: JSON.stringify({ order_id: ref.providerOrderRef }) });
     if (!r.ok) return r;
-    return { ok: true, value: { pickupRef: firstString(r.value.data, ["pickup_id", "pickup_reference"]) ?? undefined, scheduledFor: date } };
+    return { ok: true, value: { pickupRef: firstString(r.value.data, ["pickup_id", "pickup_reference", "awb_number"]) ?? undefined, scheduledFor: date } };
   },
 
   async orderWeight(ctx, ref) {

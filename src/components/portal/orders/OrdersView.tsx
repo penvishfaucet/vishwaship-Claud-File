@@ -598,7 +598,7 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
 /** Courier pickup request ID (Delhivery PUR) with copy; customers waiting for pickup get "Get pickup ID". */
 function PurLine({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
   const admin = useContext(AdminMode);
-  const waiting = s.pickupFetchable;
+  const waiting = s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && !!s.awb;
   if (!s.pickupRef && (admin || !waiting)) return null;
   return <div className="ov-awb small"><PickupId compact shipmentId={s.id} pickupRef={s.pickupRef} canFetch={!admin && waiting} /></div>;
 }
