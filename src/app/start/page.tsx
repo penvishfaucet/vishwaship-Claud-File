@@ -1,9 +1,8 @@
 import { CookieConsent } from "@/components/site/CookieConsent";
 import { LeadStartForm } from "@/components/lead-start/LeadStartForm";
-import { DEFAULTS } from "@/lib/site-content";
 import { activeService } from "@/server/integrations/services";
-import { getSiteContent } from "@/server/site/content";
 import "@/styles/lead-start.css";
+import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +20,14 @@ export const metadata = {
 };
 
 export default async function StartPage() {
-  let phone = DEFAULTS.footer.phone, pixelId: string | null = null;
+  let pixelId: string | null = null;
   try {
-    phone = (await getSiteContent()).footer.phone || phone;
     pixelId = (await activeService("meta_pixel"))?.pixelId ?? null;
   } catch (e) {
-    console.error("[start] content unavailable, using defaults:", (e as Error).message);
+    console.error("[start] pixel unavailable:", (e as Error).message);
   }
-  const waNumber = phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
+  // chats go to the Cloud API number (Sales360 inbox + AI salesman), not the footer's calling number
+  const waNumber = SITE.leadWhatsApp.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
   return (
     <main className="ls">
       <div className="ls-wrap">

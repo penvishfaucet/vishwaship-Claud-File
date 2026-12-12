@@ -1,6 +1,11 @@
 export const SITE = {
   name: "Vishwaship.com",
   phone: "+91 9997404427",
+  /**
+   * Business WhatsApp on Meta's Cloud API (owner 2026-12-13): ad leads chat here after the /start form, so their
+   * messages reach the Sales360 inbox and the AI salesman. 99974 04427 stays the calling number (phone app only).
+   */
+  leadWhatsApp: "+91 8532032394",
   email: "support@vishwaship.com",
   hours: "Mon–Sat, 10 AM – 7 PM",
 };
