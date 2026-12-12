@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "cod_remittance_paid" | "gst_invoice_issued"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -369,6 +369,19 @@ Open Tickets: {{link}}
 
 Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "renewal_alert", label: "Plans & renewals: a paid service is about to run out (to the owner)", audience: "signup",
+    placeholders: ["count", "renewal_list", "link"],
+    subject: "Renew now: {{count}} Vishwaship service(s) about to run out",
+    body: `Hello,
+
+These services the website needs are about to run out:
+
+{{renewal_list}}
+
+Renew them before the date, otherwise the website or email may stop. After renewing, update the date on Plans & Renewals: {{link}}
+
+Vishwaship Admin`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
 ];
 export const eventDef = (k: string) => EMAIL_EVENTS.find((e) => e.key === k);
 export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.status === status || (e.key === "shipment_rto" && /^rto_/.test(status) && status !== "rto_delivered"));
@@ -380,7 +393,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   booked_weight: "30.00 kg", courier_weight: "41.00 kg", dispute_by: "29 Nov 2026", lr_number: "323198958", claimed_weight: "30.00 kg",
   reason: "Box was 34 × 26 × 11 cm, 30 kg on our scale.", photo_links: "https://example.com/photo-1.jpg",
   payout_ref: "4F7K2Q9X", utr: "HDFCH01439112646", paid_on: "02 Dec 2026", orders: "50", gross_amount: "₹42,500.00", fees: "₹0.00", wallet_dues: "₹1,250.00", net_amount: "₹41,250.00", deduction_details: "Wallet dues cleared (₹1250.00)", bank_account: "Asha Traders · XXXX1234 · HDFC0001234",
-  ticket_number: "VT10042", category: "Shipment Related Issue", reference_line: "AWB: 1234567890123", message: "My parcel has not moved for 4 days.", reply_block: "", reopen_line: "", reply: "Dear Asha ji,\n\nThank you for your patience. Your shipment is with Delhivery at the Jaipur hub and is expected to be delivered by 6 Dec.\n\nWarm regards,\nVishwaship Support Team", title: "New ticket VT10042 from Asha Traders", ai_line: "AI has already replied to the customer.", ticket_list: "• VT10042 · Asha Traders · Shipment Related Issue · waiting 5 hours", count: "1", date: "05 Dec 2026", link: "https://vishwaship.in/admin/tickets/",
+  ticket_number: "VT10042", category: "Shipment Related Issue", reference_line: "AWB: 1234567890123", message: "My parcel has not moved for 4 days.", reply_block: "", reopen_line: "", reply: "Dear Asha ji,\n\nThank you for your patience. Your shipment is with Delhivery at the Jaipur hub and is expected to be delivered by 6 Dec.\n\nWarm regards,\nVishwaship Support Team", title: "New ticket VT10042 from Asha Traders", ai_line: "AI has already replied to the customer.", ticket_list: "• VT10042 · Asha Traders · Shipment Related Issue · waiting 5 hours", count: "1", renewal_list: "• Hostinger web hosting runs out in 2 days (15 Dec 2026)", date: "05 Dec 2026", link: "https://vishwaship.in/admin/tickets/",
   charge_details: "Extra shipping charge for you: ₹177.87 (incl. GST). It will be debited from your Vishwaship wallet on 29 Nov 2026 unless you raise a dispute before then.\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before 29 Nov 2026 using the button below.",
 };
 

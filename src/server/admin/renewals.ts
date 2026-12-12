@@ -1,6 +1,6 @@
 import "server-only";
 import tls from "node:tls";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /**
@@ -29,6 +29,8 @@ export type Renewal = {
   note?: string;
   checkedAt?: string;
   error?: string;
+  /** Emails already sent, as "<renewsOn>:<days>", so each reminder goes out once. */
+  emailed?: string[];
 };
 
 const DEFAULTS: Renewal[] = [
@@ -127,6 +129,50 @@ export async function refreshRenewals(f: Fetch = fetch): Promise<Renewal[]> {
     }
     r.checkedAt = now;
   }
+  await emailRenewals(items);
   await writeRenewals(items);
   return items;
+}
+
+/** Days before the date on which the owner gets an email (and every day once the date has passed). */
+export const EMAIL_DAYS = [7, 2, 1, 0];
+
+/** Which items are due an email now (marks them; the caller saves). */
+export function dueEmails(items: Renewal[], now = new Date()): Array<{ r: Renewal; days: number }> {
+  const out: Array<{ r: Renewal; days: number }> = [];
+  for (const r of items) {
+    const d = daysLeft(r.renewsOn, now);
+    if (d === null || d > EMAIL_DAYS[0]) continue;
+    // the reminder of the nearest step reached (7, 2, 1, 0), or one a day after the date
+    const step = d < 0 ? d : EMAIL_DAYS.filter((x) => x >= d).pop()!;
+    const key = `${r.renewsOn}:${step}`;
+    if (r.emailed?.includes(key)) continue;
+    r.emailed = [...(r.emailed ?? []).filter((k) => k.startsWith(r.renewsOn + ":")), key].slice(-20);
+    out.push({ r, days: d });
+  }
+  return out;
+}
+
+const whenText = (d: number) => (d < 0 ? `ran out ${-d} day(s) ago` : d === 0 ? "runs out TODAY" : d === 1 ? "runs out TOMORROW" : `runs out in ${d} days`);
+
+/** One email to every active owner listing the services due a reminder. Never throws. */
+async function emailRenewals(items: Renewal[]) {
+  try {
+    const due = dueEmails(items);
+    if (!due.length) return;
+    const db = await getDb();
+    const owners = await db.select({ id: schema.users.id, email: schema.users.email }).from(schema.users)
+      .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true), eq(schema.users.staffRole, "owner")));
+    const { sendEmail } = await import("@/server/email/service");
+    const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+    const list = due.map(({ r, days }) => `• ${r.name} ${whenText(days)} (${r.renewsOn})${r.url ? ` — renew: ${r.url}` : ""}`).join("\n");
+    const tag = due.map(({ r }) => r.emailed?.at(-1)).join("|");
+    for (const o of owners) {
+      if (!o.email) continue;
+      await sendEmail({ event: "renewal_alert", to: o.email, toKind: "client", dedupeKey: `renewal:${o.id}:${tag}`.slice(0, 190),
+        vars: { count: String(due.length), renewal_list: list, link: `${base}/admin/renewals/` } });
+    }
+  } catch (e) {
+    console.error("[renewals email]", (e as Error).message);
+  }
 }

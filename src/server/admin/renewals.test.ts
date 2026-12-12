@@ -38,3 +38,22 @@ describe("rdapUrl", () => {
     expect(rdapUrl("brand.store")).toBe("https://rdap.org/domain/brand.store");
   });
 });
+
+describe("reminder emails", () => {
+  it("one email at 7, 2, 1 and 0 days, then every day after the date; a new date starts over", async () => {
+    const { dueEmails } = await import("./renewals");
+    const r = item("h", "2026-12-15");
+    const at = (d: string) => dueEmails([r], new Date(d + "T04:30:00Z")).map((x) => x.days);
+    expect(at("2026-12-01")).toEqual([]); // 14 days
+    expect(at("2026-12-12")).toEqual([3]); // inside 7 days: the 7-day email
+    expect(at("2026-12-12")).toEqual([]); // not twice
+    expect(at("2026-12-13")).toEqual([2]);
+    expect(at("2026-12-14")).toEqual([1]);
+    expect(at("2026-12-15")).toEqual([0]);
+    expect(at("2026-12-16")).toEqual([-1]);
+    expect(at("2026-12-17")).toEqual([-2]);
+    r.renewsOn = "2027-12-15";
+    expect(at("2026-12-17")).toEqual([]);
+    expect(at("2027-12-10")).toEqual([5]);
+  });
+});

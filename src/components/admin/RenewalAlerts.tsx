@@ -8,19 +8,35 @@ type Alert = { id: string; name: string; renewsOn: string; days: number; url?: s
 
 const when = (d: number) => (d < 0 ? `ran out ${-d} day${d === -1 ? "" : "s"} ago` : d === 0 ? "runs out TODAY" : d === 1 ? "runs out TOMORROW" : `runs out in ${d} days`);
 const HIDE_KEY = "vs-renewals-popup-hidden-until";
+const DISMISSED_KEY = "vs-renewals-dismissed";
+/** An alert hidden with "Hide" stays hidden in this browser until its date changes or it turns more urgent (strip → popup). */
+const alertKey = (a: Alert) => `${a.id}:${a.renewsOn}:${a.level}`;
+const readDismissed = (): string[] => { try { const v = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 
 /**
  * Admin: plan / renewal warnings (src/server/admin/renewals.ts). From 7 days before: a red strip on top of every admin page.
  * From 2 days before (and after the date): a popup in the middle of the screen on every page. "Remind me in 1 hour" hides
- * it for one hour only, so it keeps coming back until the service is renewed and its date is updated.
+ * it for one hour; "Hide" removes the alert from this browser until its date changes or it becomes more urgent (strip → popup).
+ * The owner keeps getting the emails either way (src/server/admin/renewals.ts).
  */
-export function RenewalAlerts({ alerts }: { alerts: Alert[] }) {
+export function RenewalAlerts({ alerts: all }: { alerts: Alert[] }) {
   const path = usePathname();
   const [popupHidden, setPopupHidden] = useState(true);
-  const urgent = alerts.filter((a) => a.level === "popup");
+  const [dismissed, setDismissed] = useState<string[] | null>(null);
   useEffect(() => {
     setPopupHidden(Number(localStorage.getItem(HIDE_KEY) ?? 0) > Date.now());
+    setDismissed(readDismissed());
   }, [path]);
+  if (dismissed === null) return null;
+  const alerts = all.filter((a) => !dismissed.includes(alertKey(a)));
+  const urgent = alerts.filter((a) => a.level === "popup");
+  const hide = (list: Alert[]) => {
+    // keep only keys of alerts still shown somewhere, so the list does not grow forever
+    const live = new Set(all.map(alertKey));
+    const next = [...new Set([...dismissed.filter((k) => live.has(k)), ...list.map(alertKey)])];
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+    setDismissed(next);
+  };
   if (!alerts.length) return null;
   const onPage = path?.startsWith("/admin/renewals");
   return (
@@ -29,6 +45,7 @@ export function RenewalAlerts({ alerts }: { alerts: Alert[] }) {
         <AlertTriangle size={18} aria-hidden />
         <b>{alerts.map((a) => `${a.name} ${when(a.days)}`).join(" · ")}</b>
         {!onPage && <Link href="/admin/renewals/" style={{ color: "inherit", textDecoration: "underline", fontWeight: 700 }}>Renew / update date →</Link>}
+        <button type="button" onClick={() => hide(alerts)} title="Hide these alerts on this computer (emails still come)" style={{ marginLeft: "auto", display: "inline-flex", gap: 4, alignItems: "center", background: "rgba(255,255,255,.18)", color: "inherit", border: "1px solid currentColor", borderRadius: 8, padding: "3px 10px", cursor: "pointer", fontWeight: 700 }}><X size={14} aria-hidden /> Hide</button>
       </div>
       {urgent.length > 0 && !popupHidden && !onPage && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="ren-h" style={{ position: "fixed", inset: 0, zIndex: 2147481000, background: "rgba(5,28,70,.45)", display: "grid", placeItems: "center", padding: 16 }}>
@@ -43,10 +60,11 @@ export function RenewalAlerts({ alerts }: { alerts: Alert[] }) {
                 </li>
               ))}
             </ul>
-            <p className="small muted" style={{ marginTop: 0 }}>After renewing, update the date on Plans &amp; Renewals (domain and SSL dates update by themselves).</p>
+            <p className="small muted" style={{ marginTop: 0 }}>After renewing, update the date on Plans &amp; Renewals (domain and SSL dates update by themselves). Hide removes this alert from the screen; the reminder emails still come.</p>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               <Link href="/admin/renewals/" className="btn btn-orange">Open Plans &amp; Renewals</Link>
               <button type="button" className="btn" onClick={() => { localStorage.setItem(HIDE_KEY, String(Date.now() + 3600_000)); setPopupHidden(true); }}>Remind me in 1 hour</button>
+              <button type="button" className="btn" onClick={() => hide(urgent)}>Hide this alert</button>
             </div>
           </div>
         </div>
