@@ -65,7 +65,7 @@ export function WaApp({ me, rows, tab, q, counts, aiMode, aiName, chat }: {
     const u = new URLSearchParams();
     for (const [k, v] of Object.entries({ tab: tab === "all" ? undefined : tab, q: q || undefined, ...p })) if (v) u.set(k, v);
     const s = u.toString();
-    return `/admin/whatsapp/${s ? `?${s}` : ""}`;
+    return `/admin/chats/${s ? `?${s}` : ""}`;
   };
   // live: new messages and ticks every 8 s while the window is visible
   useEffect(() => {
@@ -82,7 +82,7 @@ export function WaApp({ me, rows, tab, q, counts, aiMode, aiName, chat }: {
           <button className="wa-ic" onClick={() => router.refresh()} aria-label="Refresh" title="Refresh"><RefreshCw size={20} /></button>
           <Link className="wa-ic" href="/admin/sales360/" aria-label="Back to Sales360" title="Back to Sales360"><ArrowLeft size={20} /></Link>
         </header>
-        <form className="wa-search" action="/admin/whatsapp/" role="search">
+        <form className="wa-search" action="/admin/chats/" role="search">
           {tab !== "all" && <input type="hidden" name="tab" value={tab} />}
           <Search size={18} aria-hidden />
           <input name="q" defaultValue={q} placeholder="Search name, business or number" aria-label="Search chats" />

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CrmWaChat } from "@/components/admin/CrmWaChat";
 import { SalesAiCard } from "@/components/sales360/SalesAiCard";
 import { draftView, latestDraft, pendingDraftLeads, salesAiSettings } from "@/server/sales-ai/agent";
@@ -15,6 +16,12 @@ export const dynamic = "force-dynamic";
 export default async function Inbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const a = await pageActor();
   const sp = await searchParams;
+  // owner 2026-12-13: the team replies in the WhatsApp-style screen; ?classic=1 keeps this older view
+  if (sp.classic !== "1") {
+    const u = new URLSearchParams();
+    for (const k of ["tab", "q", "lead"]) if (sp[k]) u.set(k, sp[k]!);
+    redirect(`/admin/chats/${u.size ? `?${u}` : ""}`);
+  }
   const tab = INBOX_TABS.some((t) => t.key === sp.tab) ? sp.tab! : "reply";
   const q = (sp.q ?? "").slice(0, 80);
   const [rows, counts] = await Promise.all([listInbox(a, tab, q), inboxCounts(a)]);
