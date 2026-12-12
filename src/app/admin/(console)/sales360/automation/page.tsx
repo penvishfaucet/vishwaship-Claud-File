@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AutomationForm } from "@/components/sales360/S360Client";
+import { SalesAiSettingsForm } from "@/components/sales360/SalesAiCard";
+import { SALES_AI_MODES } from "@/lib/sales-ai";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr } from "@/server/sales360/core";
 import { approvedNames, autoSettings, autoStats, recentRuns } from "@/server/sales360/automation";
@@ -16,7 +18,8 @@ export default async function Automation() {
   const a = await pageActor();
   if (!isMgr(a)) redirect("/admin/sales360/");
   const { autoIntroSettings } = await import("@/server/crm/whatsapp");
-  const [s, intro, ap, runs, stats] = await Promise.all([autoSettings(), autoIntroSettings(), approvedNames(), recentRuns(a), autoStats()]);
+  const { draftUsage, salesAiSettings } = await import("@/server/sales-ai/agent");
+  const [s, intro, ap, runs, stats, ai, aiUse] = await Promise.all([autoSettings(), autoIntroSettings(), approvedNames(), recentRuns(a), autoStats(), salesAiSettings(), draftUsage(new Date(Date.now() - 30 * 86400_000))]);
   const ruleName = (id: string) => s.rules.find((r) => r.id === id)?.name ?? id;
   const sent = stats.byRule.filter((r) => r.status === "sent").reduce((t, r) => t + r.n, 0);
   const failed = stats.byRule.filter((r) => r.status === "failed").reduce((t, r) => t + r.n, 0);
@@ -32,6 +35,12 @@ export default async function Automation() {
         <div className={`s3-kpi ${failed ? "warn" : ""}`}><b>{failed}</b><span>Failed</span></div>
         <div className="s3-kpi"><b>{stats.optOuts}</b><span>Leads who sent STOP (30 days)</span></div>
       </div>
+      <section className="s3-card" aria-label="AI salesman">
+        <h2>🤖 AI salesman</h2>
+        <p className="s3-muted" style={{ marginTop: -6 }}>When a lead writes on WhatsApp, Claude writes the next reply in the lead's own language and suggests the step, tag and follow-up. Training mode: nothing is sent until staff click Send in the inbox or on the lead page.</p>
+        <SalesAiSettingsForm v={ai} modes={SALES_AI_MODES.map((m) => ({ key: m.key, label: m.label }))}
+          usage={`Last 30 days: ${aiUse.drafts} suggestions for ${aiUse.leads} leads, ${aiUse.sent} sent by staff · Claude cost about ₹${aiUse.rupees.toLocaleString("en-IN")}.`} />
+      </section>
       <section className="s3-card" aria-label="Workflow">
         <h2>Workflow builder</h2>
         <AutomationForm initial={s} intro={intro} templates={ap.names ?? []} connected={!!ap.names}

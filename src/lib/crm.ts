@@ -15,7 +15,7 @@ export const SOURCE_LABEL: Record<string, string> = {
 
 export const ACTIVITY_LABEL: Record<string, string> = {
   created: "Lead added", note: "Note", call: "Call", whatsapp: "WhatsApp", status: "Status", assign: "Assigned", follow_up: "Follow-up", form: "Ad form",
-  wa_out: "WhatsApp sent", wa_in: "WhatsApp reply",
+  wa_out: "WhatsApp sent", wa_in: "WhatsApp reply", ai_draft: "🤖 AI suggestion",
 };
 
 /**

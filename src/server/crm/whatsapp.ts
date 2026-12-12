@@ -328,6 +328,11 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
         auto ??= { s: await autoReplySettings(), cfg: (await crmWaConfig()) as Cfg | null };
         if (auto.s.enabled) await maybeAutoReply(auto.cfg, auto.s, leadId, m, profile);
       } catch { /* the reply is a courtesy: never fail the webhook over it */ }
+      // AI salesman: draft the next reply ~30 s later (training mode: staff send it)
+      if (m.type !== "reaction") {
+        try { await (await import("@/server/sales-ai/agent")).queueDraft(leadId); }
+        catch (e) { console.error("[sales ai queue]", (e as Error).message); }
+      }
     }
     for (const st of v.statuses ?? []) {
       if (!st.id || !st.status) continue;

@@ -119,6 +119,19 @@ registerHandler("crm.auto_intro", async (p, attempt): Promise<JobResult> => {
   if (r && !r.ok && attempt < 3 && /reach|timeout|HTTP 5|rate|80008/i.test(r.message)) return { retryInSec: 120 * (attempt + 1), error: r.message };
   return { done: true };
 });
+/** sales.ai_draft — the AI salesman drafts the next WhatsApp reply for a lead that just wrote (training mode). */
+registerHandler("sales.ai_draft", async (p, attempt): Promise<JobResult> => {
+  const { draftForLead, SalesAiError } = await import("@/server/sales-ai/agent");
+  try {
+    await draftForLead((p as { leadId: string }).leadId);
+    return { done: true };
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (attempt < 3 && /busy|rate|timeout|reach|5\d\d/i.test(msg)) return { retryInSec: 60 * attempt, error: msg };
+    if (e instanceof SalesAiError) return { dead: msg };
+    throw e;
+  }
+});
 registerHandler("metaleads.lead", async (p, attempt): Promise<JobResult> => {
   const { deliverLead } = await import("@/server/marketing/meta-leads");
   try {

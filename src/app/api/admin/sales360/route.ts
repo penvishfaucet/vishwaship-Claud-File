@@ -47,6 +47,11 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("meta_retry") }),
   z.object({ op: z.literal("rep_manager"), userId: id, on: z.boolean() }),
   z.object({ op: z.literal("rep_auto"), userId: id, on: z.boolean() }),
+  z.object({ op: z.literal("ai_suggest"), id }),
+  z.object({ op: z.literal("ai_send"), id, draftId: id, text: z.string().min(1).max(4096) }),
+  z.object({ op: z.literal("ai_apply"), id, draftId: id }),
+  z.object({ op: z.literal("ai_dismiss"), id, draftId: id }),
+  z.object({ op: z.literal("ai_settings"), mode: z.enum(["off", "draft"]), persona: z.string().max(30), knowledge: z.string().max(8000) }),
 ]);
 
 /** When: a quick preset (30 min, tomorrow 11 AM …) or a typed IST date-time; empty = none. */
@@ -191,8 +196,44 @@ export async function POST(req: Request) {
         await s360.setRepAuto(a, b.userId, b.on);
         return NextResponse.json({ ok: true, message: b.on ? "Gets new leads automatically" : "Automatic leads off" });
       }
+      case "ai_suggest": {
+        if (a.s360 === "finance") return apiError(403, "forbidden", "Finance cannot message leads");
+        const l = await s360.leadFor(a, b.id);
+        const { draftForLead } = await import("@/server/sales-ai/agent");
+        const r = await draftForLead(l.id, { force: true });
+        return r.ok ? NextResponse.json({ ok: true, message: "New AI suggestion ready" }) : apiError(422, "validation_error", r.skipped);
+      }
+      case "ai_send": {
+        const { latestDraft, setDraftStatus } = await import("@/server/sales-ai/agent");
+        const l = await s360.leadFor(a, b.id);
+        const d = await latestDraft(l.id);
+        if (!d || d.id !== b.draftId) return apiError(409, "conflict", "A newer AI suggestion exists — refresh the page");
+        const r = await inbox.sendFromInbox(a, l.id, { text: b.text });
+        if (!r.ok) return apiError(422, "validation_error", r.message);
+        await setDraftStatus(l.id, d.id, "sent", { sentBy: a.userId, edited: b.text.trim() !== d.meta.reply.trim() });
+        return NextResponse.json({ ok: true, message: r.message });
+      }
+      case "ai_apply": {
+        if (a.s360 === "finance") return apiError(403, "forbidden", "Finance cannot change leads");
+        const { applyDraft } = await import("@/server/sales-ai/apply");
+        const done = await applyDraft(a, b.id, b.draftId);
+        return NextResponse.json({ ok: true, message: done.length ? `Applied: ${done.join(" · ")}` : "Nothing to change" });
+      }
+      case "ai_dismiss": {
+        const { setDraftStatus } = await import("@/server/sales-ai/agent");
+        const l = await s360.leadFor(a, b.id);
+        await setDraftStatus(l.id, b.draftId, "dismissed", { dismissedBy: a.userId });
+        return NextResponse.json({ ok: true, message: "Suggestion dismissed" });
+      }
+      case "ai_settings": {
+        if (!s360.isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can change the AI salesman");
+        const { saveSalesAiSettings } = await import("@/server/sales-ai/agent");
+        const v = await saveSalesAiSettings({ mode: b.mode, persona: b.persona, knowledge: b.knowledge }, a.userId);
+        return NextResponse.json({ ok: true, message: v.mode === "off" ? "AI salesman is OFF" : `AI salesman ON in training mode as “${v.persona}”` });
+      }
     }
   } catch (e) {
+    if (e instanceof Error && e.name === "SalesAiError") return apiError(422, "validation_error", e.message);
     if (e instanceof s360.S360Error) return apiError(e.code === "forbidden" ? 403 : e.code === "not_found" ? 404 : e.code === "conflict" ? 409 : 422, e.code, e.message);
     throw e;
   }

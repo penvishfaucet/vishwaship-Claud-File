@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AssignBox, ProfileForm, Workspace } from "@/components/sales360/S360Client";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
+import { SalesAiCard } from "@/components/sales360/SalesAiCard";
+import { draftView, latestDraft, salesAiSettings } from "@/server/sales-ai/agent";
 import { QuoteActions, QuoteForm, ScheduleForm } from "@/components/sales360/S360Phase4";
 import { customerLinkPath } from "@/server/customer-rate-links";
 import { windowOpen } from "@/server/crm/whatsapp";
@@ -40,6 +42,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
   const myLimit = a.s360 === "owner" ? null : a.s360 === "manager" ? qset.mgrMaxBps : qset.execMaxBps;
   const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
   const steps = ["interested", "recharge_pending", "converted"].includes(l.stage) || l.orgId ? await milestones(l) : null;
+  const [aiSet, aiDraft] = await Promise.all([salesAiSettings(), latestDraft(l.id).then(draftView)]);
   const qrows = await Promise.all(qs.map(async (r) => ({ r, text: r.q.linkId ? await shareText(r.q, l.name) : "" })));
   return (
     <>
@@ -105,6 +108,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
             outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label }))} qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
             stages={STAGES.map((s) => ({ key: s.key, label: s.label }))} stage={l.stage} stageSystem={l.stage === "converted" && !mgr}
             lostReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))} presets={FOLLOW_UP_PRESETS.map((p) => ({ key: p.key, label: p.label }))} />
+          {l.mobile && a.s360 !== "finance" && <SalesAiCard key={aiDraft?.id ?? "none"} leadId={l.id} draft={aiDraft} windowOpen={windowOpen(l.lastWaInAt)} canWork={canWork} mode={aiSet.mode} />}
           {lastTalk && (
             <section className="s3-card" aria-label="Last conversation">
               <h2>Last conversation</h2>

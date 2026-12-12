@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { CrmWaChat } from "@/components/admin/CrmWaChat";
+import { SalesAiCard } from "@/components/sales360/SalesAiCard";
+import { draftView, latestDraft, pendingDraftLeads, salesAiSettings } from "@/server/sales-ai/agent";
 import { pageActor } from "@/server/sales360/actor";
 import { S360Error, namesOf } from "@/server/sales360/core";
 import { INBOX_TABS, chatFor, inboxCounts, listInbox } from "@/server/sales360/inbox";
@@ -19,6 +21,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Re
   const pick = sp.lead ?? rows[0]?.id;
   const open = pick ? await chatFor(a, pick).catch((e) => { if (e instanceof S360Error) return null; throw e; }) : null;
   const owner = open?.lead.assignedTo ? (await namesOf([open.lead.assignedTo])).get(open.lead.assignedTo) : null;
+  const [aiSet, aiPending, aiDraft] = await Promise.all([salesAiSettings(), pendingDraftLeads(rows.map((r) => r.id)), open ? latestDraft(open.lead.id).then(draftView) : Promise.resolve(null)]);
   const href = (p: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
     const all = { tab, q: q || undefined, ...p };
@@ -45,7 +48,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Re
               <li key={r.id}><Link className={r.id === pick ? "on" : ""} href={href({ lead: r.id })}>
                 <span className="s3-av">{initials(r.name)}</span>
                 <span className="t"><b><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>{r.waUnread > 0 ? <span className="s3-unread">{r.waUnread}</span> : r.at ? <small className="s3-muted">{istShort(r.at)}</small> : null}</b>
-                  <span>{r.waOptOutAt ? "⛔ STOP · " : r.needsReply ? "↩ " : ""}{r.preview || (r.company ?? "")}</span></span>
+                  <span>{aiPending.has(r.id) ? "🤖 " : ""}{r.waOptOutAt ? "⛔ STOP · " : r.needsReply ? "↩ " : ""}{r.preview || (r.company ?? "")}</span></span>
               </Link></li>
             ))}
             {!rows.length && <li className="s3-muted" style={{ padding: 14 }}>{tab === "reply" ? "Nobody is waiting for a reply." : "No chats here."}</li>}
@@ -59,6 +62,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Re
             : (
               <>
                 <h2 style={{ marginBottom: 4 }}>{open.lead.name}</h2>
+                {a.s360 !== "finance" && <SalesAiCard key={aiDraft?.id ?? "none"} leadId={open.lead.id} draft={aiDraft} windowOpen={open.windowOpen} canWork mode={aiSet.mode} />}
                 {open.lead.waOptOutAt && <p className="s3-note" style={{ color: "#b91c1c" }}>Replied STOP on {istShort(open.lead.waOptOutAt)} — templates and automatic messages are blocked. You may still answer if they write to you.</p>}
                 <CrmWaChat id={open.lead.id} mobile={open.lead.mobile} name={open.lead.name} chat={open.chat} templates={open.templates} templatesError={open.templatesError}
                   windowOpen={open.windowOpen} windowEndsAt={open.windowEndsAt} apiPath="/api/admin/sales360" />
