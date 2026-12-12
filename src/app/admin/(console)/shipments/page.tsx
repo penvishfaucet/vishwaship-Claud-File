@@ -9,6 +9,8 @@ import { getSetting } from "@/server/quotes/service";
 import { findSupportShipments } from "@/server/admin/awb-lookup";
 import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
 import { type PrintFormat, TAB_GROUPS } from "@/lib/order-view";
+import { can } from "@/server/auth/rbac";
+import { costsForShipments } from "@/server/finance/admin-view-costs";
 
 export const dynamic = "force-dynamic";
 type SP = Record<string, string | undefined>;
@@ -20,9 +22,11 @@ type SP = Record<string, string | undefined>;
  */
 export default async function AdminShipments({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  await requireStaff("shipments.read");
+  const staff = await requireStaff("shipments.read");
   const f = parseOrderFilters(sp);
   const [list, counts, opts, found] = await Promise.all([listOrderRows(null, f), tabCounts(null, f), adminFilterOptions(), sp.q ? findSupportShipments(sp.q, 3) : Promise.resolve([])]);
+  // Courier cost + profit on every order (owner 2026-12-12): staff who may see Profit & Loss only
+  const costs = can(staff.role, "finance.adjust") ? await costsForShipments(null, list.rows.map((r) => r.shipment?.id)).catch(() => ({})) : undefined;
   const keys = [
     ...TAB_GROUPS.flatMap((g) => g.tabs).map((t) => `portal.orders.tab.${t.key}`),
     ...TAB_GROUPS.filter((g) => g.title).map((_, i) => `portal.orders.group.${i}`),
@@ -73,6 +77,7 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
         defaultLabel={defaultLabel}
         walletPaise={0}
         admin={{ customers: opts.customers, exportHref }}
+        costs={costs}
       />
     </>
   );

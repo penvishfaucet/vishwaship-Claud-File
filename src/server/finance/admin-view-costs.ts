@@ -12,11 +12,12 @@ export type OrderCost = { charged: number; cost: number; profit: number; gstNet:
 export const isAdminView = (s: { impersonatorId?: string | null; impersonatorKind?: string | null } | null | undefined) =>
   !!s?.impersonatorId && s.impersonatorKind === "staff";
 
-/** Cost and profit per shipment id (incl. GST, paise). Shipments not booked / cancelled are left out. */
-export async function costsForShipments(orgId: string, shipmentIds: Array<string | null | undefined>): Promise<Record<string, OrderCost>> {
+/** Cost and profit per shipment id (incl. GST, paise). Shipments not booked / cancelled are left out.
+ * orgId null = any customer (Admin → All Orders). */
+export async function costsForShipments(orgId: string | null, shipmentIds: Array<string | null | undefined>): Promise<Record<string, OrderCost>> {
   const ids = [...new Set(shipmentIds.filter((x): x is string => !!x))];
   if (!ids.length) return {};
   const { pnlShipments } = await import("@/server/finance/pnl");
-  const { rows } = await pnlShipments(null, orgId, undefined, undefined, ids);
+  const { rows } = await pnlShipments(null, orgId ?? undefined, undefined, undefined, ids);
   return Object.fromEntries(rows.map((r) => [r.id, { charged: r.charged, cost: r.cost, profit: r.profit, gstNet: r.gstNet, billed: r.billed }]));
 }
