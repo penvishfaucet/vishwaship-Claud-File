@@ -12,6 +12,7 @@ import { shiprocketAdapter } from "./shiprocket";
 import { velocityAdapter } from "./velocity";
 import { shypfyAdapter } from "./shypfy";
 import { indiaPostAdapter } from "./indiapost";
+import { ekartAdapter } from "./ekart";
 import type { ProviderContext, ShippingAdapter } from "./types";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 
@@ -25,6 +26,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
   velocity: velocityAdapter,
   shypfy: shypfyAdapter,
   indiapost: indiaPostAdapter,
+  ekart: ekartAdapter,
 };
 
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
@@ -37,7 +39,7 @@ export const PROVIDER_CATALOG = [
   { adapter: "velocity", category: "shipping", name: "Velocity (B2C)", status: "implemented" },
   { adapter: "shypfy", category: "shipping", name: "Shypfy (B2C / B2B)", status: "implemented" },
   { adapter: "indiapost", category: "shipping", name: "India Post (Speed Post / Business Parcel)", status: "implemented" },
-  { adapter: "ekart", category: "shipping", name: "Ekart", status: "adapter_required" },
+  { adapter: "ekart", category: "shipping", name: "Ekart Direct (B2C)", status: "implemented" },
   { adapter: "tci", category: "shipping", name: "TCI Express", status: "adapter_required" },
   { adapter: "bluedart", category: "shipping", name: "Blue Dart", status: "adapter_required" },
   { adapter: "demo", category: "shipping", name: "Demo network (fixtures)", status: "demo" },

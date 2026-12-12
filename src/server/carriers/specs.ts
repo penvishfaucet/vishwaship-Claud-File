@@ -198,17 +198,26 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     serviceNotes: { B2C: "One article per order, up to 35 kg (Speed Post document products up to 500 g). Speed Post below 500 g: L 1–42, W 1–29, H 1–2 cm." },
   },
   ekart: {
-    adapter: "ekart", name: "Ekart", route: "direct", services: ["B2C"], build: "documentation_required",
-    hosts: { test: [], live: [] }, baseUrlEditable: true,
-    fields: [{ key: "clientId", label: "Client ID", secret: true }, { key: "clientSecret", label: "Client secret / password", secret: true }, { key: "merchantCode", label: "Merchant code" }],
-    sandbox: true, webhooks: "Unknown until the API contract is supplied.",
-    docs: "Not supplied yet (Ekart issues the integration guide with the merchant account).",
+    adapter: "ekart", name: "Ekart Direct", logo: "ekart", route: "direct", services: ["B2C"], build: "implemented",
+    hosts: { test: ["app.elite.ekartlogistics.in"], live: ["app.elite.ekartlogistics.in"] },
+    defaultBaseUrl: { test: "https://app.elite.ekartlogistics.in", live: "https://app.elite.ekartlogistics.in" },
+    fields: [
+      { key: "clientId", label: "Client ID", secret: true, help: "Given by Ekart at onboarding (ask your Ekart account manager)" },
+      { key: "username", label: "API username", secret: true },
+      { key: "password", label: "API password", secret: true },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in the Ekart panel → Webhooks (topic track_updated; Ekart also asks for a secret of 6–30 characters — any text)" },
+    ],
+    sandbox: false,
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in the Ekart panel (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 30 minutes.",
+    docs: "Ekart API Docs v3.8.10 (OpenAPI file from the owner, 2026-12-13; app.elite.ekartlogistics.in): auth token, v3 serviceability with rates, package create / cancel / label, track, NDR v2, address v2, manifest v2, webhooks v2.",
     missing: {
-      general: "Ekart Logistics API guide for your merchant account, sandbox + production base URLs and auth method.",
-      quote: "Rate API access or your contracted rate card (zones, slabs, COD, fuel, GST).",
-      book: "Shipment creation payload, tracking-ID allocation and duplicate behaviour.",
-      label: "Label API / format.", track: "Tracking API and status code list.", pickup: "Pickup / manifest process.",
+      general: "No sandbox: every call runs on the live Ekart account. Ekart runs on the same platform as Shypfy, so this adapter shares Shypfy's tested client.",
+      quote: "Live rates from /data/v3/serviceability, one per service switched on below (Surface by default, Express optional). GST is shown separately in the reply. Confirm one Rate check against the Ekart panel before activation.",
+      book: "package/create with service SURFACE / EXPRESS, one package, COD up to ₹49,999. The first live booking verifies the reply, label and pickup.",
+      pickup: "No pickup API: Ekart schedules the pickup when the shipment is created.",
+      reverse: "Reverse pickups (payment_mode Pickup, QC) and multi-package (MPS) shipments are not connected yet.",
     },
+    serviceNotes: { B2C: "Single-package parcels booked directly with Ekart (Surface and, if switched on, Express)." },
   },
   tci: {
     adapter: "tci", name: "TCI Express", route: "direct", services: ["B2B"], build: "documentation_required",
@@ -276,6 +285,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "velocity:B2C": "VIVL001B2C",
   "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
   "indiapost:B2C": "VIIP001B2C",
+  "ekart:B2C": "VIEK001B2C",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

@@ -33,6 +33,7 @@ export const CARRIER_NATIVE: Record<string, LabelFormat[]> = {
   shiprocket: ["thermal_4x6"],
   velocity: ["thermal_4x6"],
   shypfy: ["thermal_4x6"],
+  ekart: ["thermal_4x6"],
 };
 
 /** Carrier rules for the drawn Vishwaship label (couriers without a label API). */

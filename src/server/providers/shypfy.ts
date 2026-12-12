@@ -6,7 +6,7 @@ import { lookupPincode } from "@/server/pincode";
 import { odaStatus } from "./oda-check";
 import {
   type BookRequest, type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result,
-  type ShippingAdapter, type TrackingEvent, chargeableWeight, unsupported,
+  type ShippingAdapter, type TrackingEvent, type WarehouseInput, chargeableWeight, unsupported,
 } from "./types";
 
 /**
@@ -51,65 +51,74 @@ const sErr = (j: unknown): string | null => {
   return (firstString(j, ["description", "message", "remark", "error", "errors.0.message", "raw"]) ?? null)?.slice(0, 240) ?? null;
 };
 
-async function token(ctx: ProviderContext, fresh = false): Promise<Result<string>> {
-  const clientId = ctx.secrets.clientId?.trim(), username = ctx.secrets.username?.trim(), password = ctx.secrets.password ?? "";
-  if (!clientId || !username || !password) return fail("auth", "Courier partner Client ID, username and password are not configured");
-  const key = `${clientId}|${username}|${password.length}|${password.slice(-2)}`;
-  const have = tokens.get(ctx.accountId);
-  if (!fresh && have && have.key === key && have.until > Date.now()) return { ok: true, value: have.token };
-  let r: Response;
-  try {
-    r = await ctx.fetch(`${SHYPFY_BASE}/integrations/v2/auth/token/${encodeURIComponent(clientId)}`, {
-      method: "POST", timeoutMs: 12_000, headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ username, password }),
-    });
-  } catch (e) { return fail("timeout", `Courier partner did not respond: ${(e as Error).message}`, true); }
-  const j = (await jsonOrNull(r)) as Record<string, unknown> | null;
-  if (r.status >= 500) return fail("upstream", `Courier partner login error HTTP ${r.status}`, true);
-  const t = typeof j?.access_token === "string" ? j.access_token : "";
-  if (r.status >= 400 || !t) { tokens.delete(ctx.accountId); return fail("auth", `Courier partner rejected the Client ID / username / password: ${sErr(j) ?? `HTTP ${r.status}`}`); }
-  const secs = Number(j?.expires_in);
-  tokens.set(ctx.accountId, { key, token: `${typeof j?.token_type === "string" && j.token_type ? j.token_type : "Bearer"} ${t}`, until: Date.now() + Math.max(60, (Number.isFinite(secs) && secs > 0 ? secs : 86_400) - 300) * 1000 });
-  return { ok: true, value: tokens.get(ctx.accountId)!.token };
-}
+export type Reply = { status: number; json: unknown; bytes?: Uint8Array; contentType: string };
 
-type Reply = { status: number; json: unknown; bytes?: Uint8Array; contentType: string };
-
-/** One authorised call; a 401 fetches a new token once. `open` = the open tracking API (no token needed). */
-async function call(ctx: ProviderContext, method: string, path: string, body?: unknown, opts: { timeoutMs?: number; open?: boolean; binary?: boolean } = {}): Promise<Result<Reply>> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let auth: string | null = null;
-    if (!opts.open) { const t = await token(ctx, attempt > 0); if (!t.ok) return t; auth = t.value; }
+/**
+ * Login + one authorised call against a GoSwift-platform host. Shypfy (app.shypfy.com) and Ekart Direct
+ * (app.elite.ekartlogistics.in) run the same API, so both use this client with their own base URL.
+ */
+export function goswiftClient(base: string) {
+  async function token(ctx: ProviderContext, fresh = false): Promise<Result<string>> {
+    const clientId = ctx.secrets.clientId?.trim(), username = ctx.secrets.username?.trim(), password = ctx.secrets.password ?? "";
+    if (!clientId || !username || !password) return fail("auth", "Courier partner Client ID, username and password are not configured");
+    const key = `${clientId}|${username}|${password.length}|${password.slice(-2)}`;
+    const have = tokens.get(ctx.accountId);
+    if (!fresh && have && have.key === key && have.until > Date.now()) return { ok: true, value: have.token };
     let r: Response;
     try {
-      r = await ctx.fetch(`${SHYPFY_BASE}${path}`, {
-        method, timeoutMs: opts.timeoutMs ?? 15_000,
-        headers: { accept: opts.binary ? "application/pdf, application/octet-stream, application/json" : "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(auth ? { authorization: auth } : {}) },
-        body: body === undefined ? undefined : JSON.stringify(body),
+      r = await ctx.fetch(`${base}/integrations/v2/auth/token/${encodeURIComponent(clientId)}`, {
+        method: "POST", timeoutMs: 12_000, headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ username, password }),
       });
     } catch (e) { return fail("timeout", `Courier partner did not respond: ${(e as Error).message}`, true); }
-    if (r.status === 401 && !opts.open && attempt === 0) { tokens.delete(ctx.accountId); continue; }
-    const contentType = r.headers.get("content-type") ?? "";
-    if (opts.binary && r.ok && !/json/i.test(contentType)) return { ok: true, value: { status: r.status, json: null, bytes: new Uint8Array(await r.arrayBuffer()), contentType } };
-    const json = await jsonOrNull(r);
-    if (r.status === 401 || r.status === 403) { tokens.delete(ctx.accountId); return fail("auth", `Courier partner refused the login: ${sErr(json) ?? `HTTP ${r.status}`}`); }
-    if (r.status === 429) return fail("rate_limited", "Courier partner rate limit reached — try again shortly", true);
-    if (r.status >= 500) return fail("upstream", `Courier partner error HTTP ${r.status}${sErr(json) ? `: ${sErr(json)}` : ""}`, true);
-    if (r.status === 404) return fail("not_found", sErr(json) ?? "Not found");
-    if (r.status >= 400) return fail("validation", sErr(json) ?? `HTTP ${r.status}`);
-    // acknowledgements: { status: true | false, remark }
-    if (json && typeof json === "object" && !Array.isArray(json) && (json as Record<string, unknown>).status === false) return fail("validation", sErr(json) ?? "Courier partner refused the request");
-    return { ok: true, value: { status: r.status, json, contentType } };
+    const j = (await jsonOrNull(r)) as Record<string, unknown> | null;
+    if (r.status >= 500) return fail("upstream", `Courier partner login error HTTP ${r.status}`, true);
+    const t = typeof j?.access_token === "string" ? j.access_token : "";
+    if (r.status >= 400 || !t) { tokens.delete(ctx.accountId); return fail("auth", `Courier partner rejected the Client ID / username / password: ${sErr(j) ?? `HTTP ${r.status}`}`); }
+    const secs = Number(j?.expires_in);
+    tokens.set(ctx.accountId, { key, token: `${typeof j?.token_type === "string" && j.token_type ? j.token_type : "Bearer"} ${t}`, until: Date.now() + Math.max(60, (Number.isFinite(secs) && secs > 0 ? secs : 86_400) - 300) * 1000 });
+    return { ok: true, value: tokens.get(ctx.accountId)!.token };
   }
-  return fail("auth", "Courier partner refused the login");
+
+  /** One authorised call; a 401 fetches a new token once. `open` = the open tracking API (no token needed). */
+  async function call(ctx: ProviderContext, method: string, path: string, body?: unknown, opts: { timeoutMs?: number; open?: boolean; binary?: boolean } = {}): Promise<Result<Reply>> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let auth: string | null = null;
+      if (!opts.open) { const t = await token(ctx, attempt > 0); if (!t.ok) return t; auth = t.value; }
+      let r: Response;
+      try {
+        r = await ctx.fetch(`${base}${path}`, {
+          method, timeoutMs: opts.timeoutMs ?? 15_000,
+          headers: { accept: opts.binary ? "application/pdf, application/octet-stream, application/json" : "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(auth ? { authorization: auth } : {}) },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (e) { return fail("timeout", `Courier partner did not respond: ${(e as Error).message}`, true); }
+      if (r.status === 401 && !opts.open && attempt === 0) { tokens.delete(ctx.accountId); continue; }
+      const contentType = r.headers.get("content-type") ?? "";
+      if (opts.binary && r.ok && !/json/i.test(contentType)) return { ok: true, value: { status: r.status, json: null, bytes: new Uint8Array(await r.arrayBuffer()), contentType } };
+      const json = await jsonOrNull(r);
+      if (r.status === 401 || r.status === 403) { tokens.delete(ctx.accountId); return fail("auth", `Courier partner refused the login: ${sErr(json) ?? `HTTP ${r.status}`}`); }
+      if (r.status === 429) return fail("rate_limited", "Courier partner rate limit reached — try again shortly", true);
+      if (r.status >= 500) return fail("upstream", `Courier partner error HTTP ${r.status}${sErr(json) ? `: ${sErr(json)}` : ""}`, true);
+      if (r.status === 404) return fail("not_found", sErr(json) ?? "Not found");
+      if (r.status >= 400) return fail("validation", sErr(json) ?? `HTTP ${r.status}`);
+      // acknowledgements: { status: true | false, remark }
+      if (json && typeof json === "object" && !Array.isArray(json) && (json as Record<string, unknown>).status === false) return fail("validation", sErr(json) ?? "Courier partner refused the request");
+      return { ok: true, value: { status: r.status, json, contentType } };
+    }
+    return fail("auth", "Courier partner refused the login");
+  }
+  return { token, call };
 }
 
+const { token, call } = goswiftClient(SHYPFY_BASE);
+
 const num = (v: unknown) => { const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[,₹\s]/g, "")) : NaN; return Number.isFinite(n) ? n : NaN; };
-const rupees = (paise: number) => Math.round(paise) / 100;
-const cm = (mm: number) => Math.max(1, Math.ceil(mm / 10));
-const digits10 = (s: string) => s.replace(/\D/g, "").slice(-10);
-const phoneNum = (s: string) => { const d = digits10(s); return d.length === 10 ? Number(d) : null; };
-const clean = (s: string | null | undefined, max = 190) => String(s ?? "").replace(/[<>"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
-const istDate = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+export const rupees = (paise: number) => Math.round(paise) / 100;
+export const cm = (mm: number) => Math.max(1, Math.ceil(mm / 10));
+export const digits10 = (s: string) => s.replace(/\D/g, "").slice(-10);
+export const phoneNum = (s: string) => { const d = digits10(s); return d.length === 10 ? Number(d) : null; };
+export const clean = (s: string | null | undefined, max = 190) => String(s ?? "").replace(/[<>"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+export const istDate = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const msIso = (v: unknown) => { const n = num(v); return n > 1e11 ? new Date(n).toISOString() : null; };
 export const sfRef = (mode: "B2C" | "B2B", trackingId: string) => `${mode}:${trackingId}`;
 export const parseSfRef = (ref: string, fallback: "B2C" | "B2B" = "B2C") => {
@@ -422,6 +431,45 @@ export function b2cVendorOk(group: string, vendor: string | null): boolean {
   return a === b;
 }
 
+type GoswiftCall = ReturnType<typeof goswiftClient>["call"];
+
+/** Pickup address → POST /api/v2/address (alias VS-<code>; an existing alias is reused). */
+export async function goswiftRegisterWarehouse(call: GoswiftCall, ctx: ProviderContext, w: WarehouseInput): Promise<Result<{ ref: string }>> {
+  const alias = `VS-${w.code}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 50);
+  const phone = phoneNum(w.mobile);
+  if (!phone) return fail("validation", "The pickup address needs a 10-digit mobile number");
+  const r = await call(ctx, "POST", "/api/v2/address", {
+    alias, phone, address_line1: clean(w.line1, 200), ...(w.line2 ? { address_line2: clean(w.line2, 200) } : {}),
+    pincode: Number(w.pincode), city: clean(w.city, 60), state: clean(w.state, 60), country: "India",
+  });
+  if (!r.ok && !/already|exist|duplicate/i.test(r.error.message)) return r;
+  return { ok: true, value: { ref: (r.ok ? firstString(r.value.json, ["alias"]) : null) ?? alias } };
+}
+
+/** NDR → POST /api/v2/package/ndr (RTO, or Re-Attempt within the next 7 days with new address / phone). */
+export async function goswiftNdrAction(call: GoswiftCall, ctx: ProviderContext, ref: { awb: string | null }, action: { kind: string; payload?: Record<string, unknown> }): Promise<Result<{ acknowledged: boolean }>> {
+  if (action.kind === "rto") {
+    const r = await call(ctx, "POST", "/api/v2/package/ndr", { action: "RTO", wbn: ref.awb });
+    return r.ok ? { ok: true, value: { acknowledged: true } } : r;
+  }
+  const pl = action.payload ?? {};
+  // re-attempt date: the one asked for if it is 1–7 days ahead, else tomorrow (noon IST)
+  const tomorrow = new Date(`${istDate(new Date(Date.now() + 86_400_000))}T12:00:00+05:30`).getTime();
+  const asked = typeof pl.date === "string" || typeof pl.date === "number" ? new Date(`${String(pl.date).slice(0, 10)}T12:00:00+05:30`).getTime() : NaN;
+  const date = Number.isFinite(asked) && asked >= tomorrow && asked <= tomorrow + 6 * 86_400_000 ? asked : tomorrow;
+  const address = clean(String(pl.address ?? pl.line1 ?? pl.address_line ?? ""), 300);
+  const landmark = clean(String(pl.landmark ?? pl.line2 ?? ""), 100);
+  const phone = digits10(String(pl.phone ?? pl.mobile ?? ""));
+  const instructions = clean(String(pl.comments ?? pl.buyerSaid ?? pl.remark ?? ""), 200);
+  const r = await call(ctx, "POST", "/api/v2/package/ndr", {
+    action: "Re-Attempt", wbn: ref.awb, date,
+    ...(address ? { address: landmark ? `${address}, ${landmark}` : address } : {}),
+    ...(phone.length === 10 ? { phone } : {}),
+    ...(instructions ? { instructions } : {}),
+  });
+  return r.ok ? { ok: true, value: { acknowledged: true } } : r;
+}
+
 const ambiguous = (e: Fail["error"] | { category: string; message: string; retryable: boolean }, note: string): Fail =>
   e.category === "timeout" || e.category === "upstream" ? fail("ambiguous", `${e.message} — ${note}`, true) : { ok: false, error: e as Fail["error"] };
 
@@ -449,17 +497,7 @@ export const shypfyAdapter: ShippingAdapter = {
     return quoteB2bCard(ctx, req);
   },
 
-  async registerWarehouse(ctx, w) {
-    const alias = `VS-${w.code}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 50);
-    const phone = phoneNum(w.mobile);
-    if (!phone) return fail("validation", "The pickup address needs a 10-digit mobile number");
-    const r = await call(ctx, "POST", "/api/v2/address", {
-      alias, phone, address_line1: clean(w.line1, 200), ...(w.line2 ? { address_line2: clean(w.line2, 200) } : {}),
-      pincode: Number(w.pincode), city: clean(w.city, 60), state: clean(w.state, 60), country: "India",
-    });
-    if (!r.ok && !/already|exist|duplicate/i.test(r.error.message)) return r;
-    return { ok: true, value: { ref: (r.ok ? firstString(r.value.json, ["alias"]) : null) ?? alias } };
-  },
+  registerWarehouse: (ctx, w) => goswiftRegisterWarehouse(call, ctx, w),
 
   async book(ctx, req) {
     if (!req.pickup.providerWarehouseRef) return fail("validation", "Pickup address is not registered with the courier partner");
@@ -526,28 +564,7 @@ export const shypfyAdapter: ShippingAdapter = {
 
   parseTrackingWebhook: parseShypfyWebhook,
 
-  async ndrAction(ctx, ref, action) {
-    if (action.kind === "rto") {
-      const r = await call(ctx, "POST", "/api/v2/package/ndr", { action: "RTO", wbn: ref.awb });
-      return r.ok ? { ok: true, value: { acknowledged: true } } : r;
-    }
-    const pl = action.payload ?? {};
-    // re-attempt date: the one asked for if it is 1–7 days ahead, else tomorrow (noon IST)
-    const tomorrow = new Date(`${istDate(new Date(Date.now() + 86_400_000))}T12:00:00+05:30`).getTime();
-    const asked = typeof pl.date === "string" || typeof pl.date === "number" ? new Date(`${String(pl.date).slice(0, 10)}T12:00:00+05:30`).getTime() : NaN;
-    const date = Number.isFinite(asked) && asked >= tomorrow && asked <= tomorrow + 6 * 86_400_000 ? asked : tomorrow;
-    const address = clean(String(pl.address ?? pl.line1 ?? pl.address_line ?? ""), 300);
-    const landmark = clean(String(pl.landmark ?? pl.line2 ?? ""), 100);
-    const phone = digits10(String(pl.phone ?? pl.mobile ?? ""));
-    const instructions = clean(String(pl.comments ?? pl.buyerSaid ?? pl.remark ?? ""), 200);
-    const r = await call(ctx, "POST", "/api/v2/package/ndr", {
-      action: "Re-Attempt", wbn: ref.awb, date,
-      ...(address ? { address: landmark ? `${address}, ${landmark}` : address } : {}),
-      ...(phone.length === 10 ? { phone } : {}),
-      ...(instructions ? { instructions } : {}),
-    });
-    return r.ok ? { ok: true, value: { acknowledged: true } } : r;
-  },
+  ndrAction: (ctx, ref, action) => goswiftNdrAction(call, ctx, ref, action),
 };
 
 /** Raw serviceability reply for Admin → Rate check (the token travels only in the header). */

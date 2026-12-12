@@ -271,6 +271,7 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "shypfy:B2B", label: "Shypfy B2B", adapter: "shypfy", mode: "B2B" },
   { key: "shiprocket", label: "Shiprocket", adapter: "shiprocket", mode: "B2C" },
   { key: "indiapost", label: "India Post", adapter: "indiapost", mode: "B2C" },
+  { key: "ekart", label: "Ekart Direct", adapter: "ekart", mode: "B2C" },
 ];
 
 /**

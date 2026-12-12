@@ -82,6 +82,13 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Label PDF (B2C `/api/v1/package/label`, B2B `/data/v2/b2b/shipment/label`), cancel `DELETE /api/v1/package/cancel` (B2B: same call tried; no B2B cancel in the doc), NDR v2 Re-Attempt (next day by default) / RTO, track `GET /api/v1/track/{id}` (open), webhook `track_updated` via `/api/webhooks/tracking/<account>?token=`.
 - Not connected yet: reverse pickups, manifest button (`shypfyManifest` helper exists), B2B appointments / invoice update / customer master, `shipment_recreated` (new tracking id) handling, COD remittance sync (no API in the docs).
 
+## Ekart Direct (implemented, `src/server/providers/ekart.ts`, 2026-12-13)
+- Ekart's own Elite panel, `https://app.elite.ekartlogistics.in` (Ekart API Docs v3.8.10 from the owner). No sandbox: every call runs on the live account.
+- Same platform as Shypfy, so it shares Shypfy's client (`goswiftClient` in shypfy.ts): token `/integrations/v2/auth/token/{client_id}`, rates `/data/v3/serviceability`, booking `PUT /api/v1/package/create`, label, open tracking, cancel, NDR v2, address v2, webhook `track_updated`.
+- Differences: `service` SURFACE / EXPRESS is required (one rate per service ticked in Service settings, Surface by default); `consignee_alternate_phone` is required (the consignee's mobile is sent). Ekart is the courier itself, so rates show as "Ekart Surface" / "Ekart Express".
+- Credentials: Client ID, API username, API password (from Ekart onboarding) + a webhook token of your choice. Partner code VIEK001B2C. Per-client margin key `ekart`.
+- Not connected yet: reverse pickups (Pickup + QC), multi-package (MPS), delayed dispatch / dispatch date, EWBN update after booking.
+
 ## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
 Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
 - **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.
@@ -105,7 +112,7 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 | Delhivery Direct B2B | B2B API username, password | Sandbox + production |
 | Shipora X B2C | API key (`X-Api-Key`), webhook token (your own random text) | Production (https://shiporax.com) |
 | Velocity B2C | API key (dashboard → Settings → API Keys), webhook token (your own random text) | Production only (no sandbox) |
-| Ekart B2C | Client ID, client secret / password, merchant code | Sandbox + production |
+| Ekart Direct B2C | Client ID, API username, API password, webhook token | Production only (no sandbox) |
 | TCI Express B2B | API username, password, customer code | Sandbox + production |
 | Blue Dart B2C | Login ID, licence key, customer code, area code | Sandbox + production |
 | India Post | API username, password, bulk customer id, contract ids, barcode series, webhook token | UAT (test.cept.gov.in) + production (address issued after sign-off) |
@@ -119,7 +126,7 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 | **Delhivery Direct B2B** | Adapter built earlier; not run (no credentials) | Not run | B2B API username/password (dev + production); confirm Freight Estimator access or supply the rate card; billing address (GST/PAN). Then rate check + pilot booking. |
 | **Shipora X B2C** | No sandbox | ✅ API key accepted (40 couriers). ✅ calc-rate returned 39 live rates (122001 → 110001, 0.5 kg); request fields confirmed (`weight` kg, `pickup_pincode`, `delivery_pincode`, `length`/`breadth`/`height` cm). ✅ Tracking webhook parsed and token-checked locally. | GST basis of `total` (set in Service settings — no rates until chosen); how COD charges are quoted (COD off until then); full body + response of `POST /api/orders/webhook/import`, `PATCH /api/orders/:id/ship` response (AWB field), label response, track-by-awb response and full status list, correct cancel route, webhook signing. Customers see Shipora X rates only after booking is built. |
 | **Velocity B2C** (2026-12-03) | No sandbox | Not run — no key saved yet | Owner saves the API key in Admin → Courier Integrations → Velocity → Credentials, then Test authentication, Rate check (GST basis) and one pilot booking. Tests: `src/server/carriers/velocity.test.ts`, `src/server/cod/velocity-cod.test.ts`. **Not activated.** |
-| **Ekart B2C** | Documentation required | — | Ekart merchant API guide, sandbox + production URLs and auth, rate API or contracted rate card, shipment creation, label, tracking codes, pickup/manifest. |
+| **Ekart Direct B2C** | Implemented 2026-12-13 | — | Owner enters credentials, runs Test login + Rate check against the Ekart panel, then the first live booking verifies booking, label and tracking. |
 | **TCI Express B2B** | Documentation required | — | TCI API document for your customer code, rate API or contracted B2B rate card, docket/LR creation with package IDs, label, tracking, pickup. |
 | **Blue Dart B2C** | Documentation required | — | API gateway access for your customer code + area, contracted rate card, waybill API version + product codes, label, tracking, pickup registration. |
 

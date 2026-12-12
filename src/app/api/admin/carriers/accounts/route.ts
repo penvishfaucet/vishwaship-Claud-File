@@ -15,6 +15,7 @@ import { shipmozoRaw } from "@/server/providers/shipmozo";
 import { shiprocketRaw } from "@/server/providers/shiprocket";
 import { velocityRaw } from "@/server/providers/velocity";
 import { shypfyRaw } from "@/server/providers/shypfy";
+import { ekartRaw } from "@/server/providers/ekart";
 import { indiaPostRaw } from "@/server/providers/indiapost";
 import { delhiveryB2bRaw } from "@/server/providers/delhivery-b2b";
 import { refreshFromCarrier } from "@/server/tracking/service";
@@ -36,7 +37,7 @@ const Ops = z.discriminatedUnion("op", [
     typeOfPackage: z.string().trim().max(20).default(""), rovType: z.string().trim().max(30).default(""), gstTreatment: z.enum(["auto", "inclusive", "exclusive"]).default("auto"),
     courierIds: z.string().trim().max(500).default(""), skipManualPickup: bool.default(false), useAppliedWeight: bool.default(false), mpsBookingVerified: bool.default(false), noAutoPickup: bool.default(false),
     courierGroups: z.string().trim().max(1000).default(""), courierSelection: bool.default(false), sellerGstin: z.string().trim().max(15).regex(/^[0-9A-Za-z]*$/, "GSTIN: letters and numbers only").default(""),
-    b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"),
+    b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"), ekartSurface: bool.default(false), ekartExpress: bool.default(false),
     group_delhivery: z.string().trim().max(80).default(""), group_xpressbees: z.string().trim().max(80).default(""), group_movin: z.string().trim().max(80).default(""),
     webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
   z.object({ op: z.literal("test_auth"), id }),
@@ -185,6 +186,13 @@ export async function POST(req: Request) {
           patch.b2bGroups = { delhivery: g(b.group_delhivery), xpressbees: g(b.group_xpressbees), movin: g(b.group_movin) };
         }
       }
+      if (acct.adapter === "ekart") {
+        patch.gstTreatment = b.gstTreatment === "inclusive" ? "inclusive" : "exclusive";
+        patch.sellerGstin = b.sellerGstin ? b.sellerGstin.toUpperCase() : null;
+        // SURFACE / EXPRESS: one rate each; at least one (Surface when both are unticked)
+        const svcs = [...(b.ekartSurface ? ["SURFACE"] : []), ...(b.ekartExpress ? ["EXPRESS"] : [])];
+        patch.ekartServices = svcs.length ? svcs : ["SURFACE"];
+      }
       if (acct.adapter === "shiporax") {
         patch.gstTreatment = b.gstTreatment === "auto" ? null : b.gstTreatment;
         patch.courierIds = b.courierIds.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
@@ -235,6 +243,7 @@ export async function POST(req: Request) {
         : acct.adapter === "shiprocket" ? await shiprocketRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "velocity" ? await velocityRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shypfy" ? await shypfyRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "ekart" ? await ekartRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "indiapost" ? await indiaPostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "delhivery_b2b" ? await delhiveryB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message })) : null;
       const r = await adapter!.quote(pctx, req);
@@ -249,7 +258,7 @@ export async function POST(req: Request) {
       const rows = r.value.map((q) => {
         const pre = q.components.reduce((t, c) => t + (q.taxInclusive ? Math.round((c.amount * 10000) / (10000 + q.taxRateBps)) : c.amount), 0);
         const withGst = pre + Math.round((pre * q.taxRateBps) / 10000);
-        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : null;
+        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : null;
         const key = [courierId, q.serviceName.toLowerCase(), q.carrierName.toLowerCase()].find((k) => k && panel.has(k)) ?? null;
         const panelPaise = key ? Math.round(panel.get(key)! * 100) : null;
         const cmp = b.panelIncludesGst ? withGst : pre;

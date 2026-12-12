@@ -190,6 +190,12 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
                 ...(["delhivery", "xpressbees", "movin"] as const).map((k) => ({ name: `group_${k}`, label: `Shypfy courier_group name for ${k === "delhivery" ? "Delhivery" : k === "xpressbees" ? "Xpressbees" : "Movin"} (used only with courier selection)`, value: String((cfg.b2bGroups as Record<string, string> | undefined)?.[k] ?? ""), placeholder: k === "delhivery" ? "Delhivery B2B" : k === "xpressbees" ? "Xpressbees B2B" : "Movin" })),
               ] : []),
             ] : []),
+            ...(a.adapter === "ekart" ? [
+              { name: "gstTreatment", label: "When Ekart's rate shows no GST, its rates are", type: "select" as const, value: String(cfg.gstTreatment ?? "exclusive"), options: [["exclusive", "Excluding GST (Vishwaship adds 18%)"], ["inclusive", "Including GST"]] as Array<[string, string]> },
+              { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },
+              { name: "ekartSurface", label: "Offer Ekart Surface", type: "checkbox" as const, value: !Array.isArray(cfg.ekartServices) || (cfg.ekartServices as string[]).includes("SURFACE") },
+              { name: "ekartExpress", label: "Offer Ekart Express (only if your Ekart account has Express)", type: "checkbox" as const, value: Array.isArray(cfg.ekartServices) && (cfg.ekartServices as string[]).includes("EXPRESS") },
+            ] : []),
             ...(a.adapter === "shipmozo" ? [
               { name: "typeOfPackage", label: "type_of_package", value: String(cfg.typeOfPackage ?? (service === "B2B" ? "MPS" : "SPS")) },
               { name: "rovType", label: "rov_type", value: String(cfg.rovType ?? "ROV_OWNER") },
