@@ -14,6 +14,7 @@ import { renewalAlerts } from "@/server/admin/renewals";
 import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
 import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
 import { staffUnread } from "@/server/support/chat";
+import { s360Role, stageCounts } from "@/server/sales360/core";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin — Vishwaship" };
@@ -25,6 +26,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const bell = await staffBell().catch(() => ({ items: [], unseen: 0, pendingRecharges: 0 }));
   const wc = await weightCounts().catch(() => ({ open: 0, disputed: 0 }));
   const crm = can(s.role, "crm.read") ? await crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 };
+  // Sales360 → Leads: green count of new leads not worked yet (owner 2026-12-13: instead of the reminders on the Dashboard)
+  const s360 = await s360Role(s).catch(() => null);
+  const newLeads = s360 ? ((await stageCounts({ userId: s.userId, role: s.role, s360 }, { view: "all" }).catch(() => ({} as Record<string, number>))).new ?? 0) : 0;
   const tk = can(s.role, "tickets.read") ? await pendingSummary().catch(() => null) : null;
   const chats = can(s.role, "tickets.read") ? await staffUnread().catch(() => null) : null;
   // plans / domains / SSL about to run out (Admin → Plans & Renewals): strip from 7 days, popup from 2 days before
@@ -33,6 +37,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
     ...(tk?.count ? { "/admin/tickets/": { n: tk.count, tone: "red" as const, title: `${tk.count} ticket(s) pending · ${tk.waiting} waiting for our reply` } } : {}),
     "/admin/disputes/": wc.disputed ? { n: wc.disputed, tone: "red" as const, title: `${wc.disputed} client dispute(s) to review` } : { n: wc.open, tone: "green" as const, title: `${wc.open} open weight discrepancies` },
+    ...(newLeads ? { "/admin/sales360/leads/": { n: newLeads, tone: "green" as const, title: `${newLeads} new lead(s) waiting` } } : {}),
     "/admin/sales360/tasks/": { n: crm.dueCount + crm.waCount, tone: "red" as const, title: `${crm.dueCount} follow-up(s) due today · ${crm.waCount} lead(s) with new WhatsApp replies` },
   };
   return (
