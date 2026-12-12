@@ -34,13 +34,14 @@ export async function listInbox(a: Actor, tab: string, q = "") {
     .from(L).where(and(...c)).orderBy(desc(sql`greatest(coalesce(${L.lastWaInAt}, 'epoch'::timestamptz), coalesce(${L.lastWaOutAt}, 'epoch'::timestamptz))`)).limit(100);
   const ids = rows.map((r) => r.id);
   const A = schema.crmActivities;
-  const last = ids.length ? await db.selectDistinctOn([A.leadId], { leadId: A.leadId, body: A.body, kind: A.kind }).from(A)
+  const last = ids.length ? await db.selectDistinctOn([A.leadId], { leadId: A.leadId, body: A.body, kind: A.kind, meta: A.meta }).from(A)
     .where(and(inArray(A.leadId, ids), inArray(A.kind, ["wa_in", "wa_out"]), sql`coalesce(${A.meta}->>'autoReply', 'false') <> 'true'`)).orderBy(A.leadId, desc(A.createdAt)) : [];
   const names = await namesOf(rows.map((r) => r.assignedTo));
   return rows.map((r) => {
     const m = last.find((x) => x.leadId === r.id);
     const at = [r.lastWaInAt, r.lastWaOutAt].filter(Boolean).sort((x, y) => y!.getTime() - x!.getTime())[0] ?? null;
     return { ...r, at, owner: r.assignedTo ? names.get(r.assignedTo) ?? "Staff" : null, preview: m ? `${m.kind === "wa_out" ? "You: " : ""}${m.body ?? ""}`.slice(0, 90) : "",
+      lastText: (m?.body ?? "").slice(0, 120), lastOut: m?.kind === "wa_out", lastStatus: m?.kind === "wa_out" ? (((m.meta as Record<string, unknown>) ?? {}).status as string | undefined) ?? null : null,
       needsReply: !!r.lastWaInAt && (!r.lastWaOutAt || r.lastWaInAt > r.lastWaOutAt) };
   });
 }
