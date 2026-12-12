@@ -1,7 +1,6 @@
 import { ShipmentDocs } from "@/components/portal/ManifestActions";
 import { portalTrackHref } from "@/components/IdLinks";
 import { SchedulePickup } from "@/components/portal/SchedulePickup";
-import { PickupId } from "@/components/portal/PickupId";
 import { OrderTagsEditor } from "@/components/portal/OrderTagsEditor";
 import { tagsForOrders } from "@/server/orders/extras";
 import { asc as ascTags, eq as eqTags } from "drizzle-orm";
@@ -59,8 +58,6 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         s={s}
         back={<Link className="btn btn-sm btn-soft" href="/portal/orders/" aria-label="Back to orders"><ArrowLeft size={15} /></Link>}
         actions={actions}
-        pickupId={shipment && (s.details.courier?.pickupRef || (shipment.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(shipment.status) && shipment.awb))
-          ? <div><PickupId shipmentId={shipment.id} pickupRef={s.details.courier?.pickupRef ?? null} canFetch={shipment.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(shipment.status)} /></div> : undefined}
         trackHref={trackHref}
         awbHref={trackHref}
         left={<>

@@ -1,10 +1,9 @@
 "use client";
 import { AwbLink, portalTrackHref } from "@/components/IdLinks";
-import { PickupId } from "@/components/portal/PickupId";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
-type Row = { id: string; warehouseId: string; orderNumber: string; awb: string | null; carrier: string; code: string | null; boxes: number; pickup: string; auto: boolean; pickupRef?: string | null };
+type Row = { id: string; warehouseId: string; orderNumber: string; awb: string | null; carrier: string; code: string | null; boxes: number; pickup: string; auto: boolean };
 type WH = { id: string; label: string; pincode: string };
 
 /** Customer: choose a pickup address and date, tick shipments, and generate the courier pickup request (PR). */
@@ -24,7 +23,7 @@ export function PickupRequestForm({ warehouses, rows, today }: { warehouses: WH[
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setMsg({ ok: false, lines: [j.error?.message ?? "Could not create the pickup request"] }); return; }
     const res = j.results as Array<{ orderNumber: string; ok: boolean; message: string; pickupRef?: string | null }>;
-    setMsg({ ok: res.every((x) => x.ok), lines: res.map((x) => `${x.orderNumber}: ${x.message}${x.pickupRef ? ` · Pickup ID (PUR) ${x.pickupRef}` : ""}`) });
+    setMsg({ ok: res.every((x) => x.ok), lines: res.map((x) => `${x.orderNumber}: ${x.message}${x.pickupRef ? ` · PR ${x.pickupRef}` : ""}`) });
     router.refresh();
   }
 
@@ -40,19 +39,18 @@ export function PickupRequestForm({ warehouses, rows, today }: { warehouses: WH[
         <button type="button" className="btn btn-orange" disabled={busy || !sel.length} onClick={submit}>{busy ? "Requesting…" : `Generate pickup request (${sel.length})`}</button>
       </div>
       {list.length === 0 ? <p className="small muted mt12">No booked shipments waiting for pickup at this address.</p> : (
-        <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th /><th>Order</th><th>AWB / LR</th><th>Courier</th><th>Boxes</th><th>Pickup</th><th>Pickup ID (PUR)</th></tr></thead>
+        <div className="tbl-wrap mt12"><table className="tbl"><thead><tr><th /><th>Order</th><th>AWB / LR</th><th>Courier</th><th>Boxes</th><th>Pickup</th></tr></thead>
           <tbody>{list.map((r) => (
             <tr key={r.id}>
               <td><input type="checkbox" aria-label={`Include ${r.orderNumber}`} checked={sel.includes(r.id)} onChange={() => toggle(r.id)} /></td>
               <td className="small">{r.orderNumber}</td><td className="tiny"><AwbLink value={r.awb} href={portalTrackHref(r.awb)} /></td>
               <td className="small">{r.carrier}{r.code ? <span className="tiny muted"> · {r.code}</span> : null}</td><td className="small">{r.boxes}</td>
               <td className="small">{r.pickup === "scheduled" ? "Requested" : r.auto ? "Courier schedules automatically" : "Not requested"}</td>
-              <td>{r.pickupRef || !r.auto ? <PickupId compact shipmentId={r.id} pickupRef={r.pickupRef ?? null} canFetch={!r.auto} /> : <span className="tiny muted">—</span>}</td>
             </tr>
           ))}</tbody></table></div>
       )}
       {msg && <div className={`${msg.ok ? "note" : "err-box"} small mt12`} role="status">{msg.lines.map((l) => <div key={l}>{l}</div>)}</div>}
-      <p className="tiny muted mt8">One request per pickup address and date: the courier gives a pickup request ID (Delhivery: 9-digit PUR) and sends a pickup agent. Quote the PUR ID when you call the courier about a pickup; "Get pickup ID" fetches it, or raises the request if there is none. Shipments already in a request are not requested twice.</p>
+      <p className="tiny muted mt8">One request per pickup address and date: the courier gets a pickup request ID (PR) and sends a pickup agent. Shipments already in a request are not requested twice.</p>
     </section>
   );
 }

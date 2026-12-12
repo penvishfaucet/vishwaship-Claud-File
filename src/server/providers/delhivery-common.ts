@@ -1,5 +1,4 @@
 import type { ComponentCode, ProviderQuoteComponent } from "@/server/pricing/engine";
-import type { Result } from "./types";
 import { deliveryModeFromText } from "@/lib/tracking-timeline";
 
 /**
@@ -117,36 +116,6 @@ export function b2cCharges(j: unknown): ProviderQuoteComponent[] | null {
     if (gross > 0) components = [{ code: "freight", label: "Base freight", amount: amountToPaise(gross) - components.reduce((t, c) => t + c.amount, 0) }, ...components];
   }
   return components.some((c) => c.code === "freight" && c.amount > 0) ? components : null;
-}
-
-const PICKUP_ID_PATHS = ["pickup_id", "data.pickup_id", "pr_id", "data.pr_id", "pickup_request_id", "data.pickup_request_id", "request_id", "data.request_id", "id", "data.id"];
-
-/**
- * The courier's pickup request ID (Delhivery "PUR", 9 digits) from a pickup-request reply. Delhivery allows ONE
- * request per pickup location + date: asking again is refused with "pickup request already exists ... <id>"
- * (pr_exist). That refusal still names the request, so it is read as the existing ID instead of a failure.
- * Returns { id, existing } or null when the reply carries no ID.
- */
-export function pickupRequestId(j: unknown): { id: string; existing: boolean } | null {
-  const text = JSON.stringify(j ?? "");
-  const existing = /pr_exist"\s*:\s*true|already\s+(?:exist|been\s+(?:raised|created|scheduled)|scheduled|raised|created)|duplicate\s+pickup/i.test(text);
-  const direct = firstString(j, PICKUP_ID_PATHS);
-  if (direct && /^[A-Za-z0-9-]{3,40}$/.test(direct) && direct !== "0") return { id: direct, existing };
-  if (!existing) return null;
-  // The ID is only inside the message text: "... PR ID : 123456789", "pickup_id 123456789", or just a long number.
-  const named = text.match(/(?:pickup[\s_-]*(?:request)?[\s_-]*id|pr[\s_-]*id|pur[\s_-]*id|request[\s_-]*id)\D{0,6}(\d{5,12})/i) ?? text.match(/(?<![\w-])(\d{9})(?![\w-])/);
-  return named ? { id: named[1], existing } : null;
-}
-
-/**
- * Turn a pickup-request reply (the call was made with keep4xx) into the adapter result: a new or already-existing
- * request with its PUR ID is success; any other 4xx is the courier's refusal message.
- */
-export function pickupReply(r: Result<{ status: number; json: unknown }>, date: string, who: string): Result<{ pickupRef?: string; scheduledFor: string; agentName?: string; agentPhone?: string; existing?: boolean }> {
-  if (!r.ok) return r;
-  const pid = pickupRequestId(r.value.json);
-  if (r.value.status >= 400 && !pid) return { ok: false, error: { category: "validation", message: providerError(r.value.json, `${who} rejected the pickup request (HTTP ${r.value.status})`), retryable: false } };
-  return { ok: true, value: { pickupRef: pid?.id, scheduledFor: date, ...(pid?.existing ? { existing: true } : {}), ...pickupAgent(r.value.json) } };
 }
 
 /** Pickup executive details, when the courier returns them with a pickup request (field names vary by API). */

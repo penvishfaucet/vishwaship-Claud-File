@@ -247,8 +247,6 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
         id: s.id, provider: s.provider, carrierCode: s.carrierCode, carrierName: s.carrierName, serviceName: s.serviceName,
         awb: s.awb, lr: s.lrNumber && s.lrNumber !== s.awb ? s.lrNumber : null, pieces: Array.isArray(s.pieceIds) ? (s.pieceIds as string[]).length : 0,
         bookingStatus: s.bookingStatus, status: s.status, pickupStatus: s.pickupStatus,
-        // courier pickup request ID (Delhivery PUR); an AWB copied into pickup_ref by an old aggregator reply is not one
-        pickupRef: s.pickupRef && s.pickupRef !== s.awb && s.pickupRef !== s.lrNumber ? s.pickupRef : null,
         lastLocation: s.lastLocation ?? ev?.location ?? null, lastEventAt: (s.lastEventAt ?? ev?.at)?.toISOString() ?? null, lastRaw: ev?.raw ?? null,
         lastSyncAt: s.lastSyncAt?.toISOString() ?? null, lastSyncError: s.lastSyncError, syncFailures: s.syncFailures,
         etaDate: s.etaDate?.toISOString() ?? null, deliveredAt: s.deliveredAt?.toISOString() ?? null,

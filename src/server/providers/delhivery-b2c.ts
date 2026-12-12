@@ -1,7 +1,7 @@
 import "server-only";
 import type { ProviderQuote } from "@/server/pricing/engine";
 import { type LabelFormat, type NormalizedStatus, type PodResult, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
-import { b2cCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, pickupReply, providerError, rupees } from "./delhivery-common";
+import { b2cCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, pickupAgent, providerError, rupees } from "./delhivery-common";
 
 /**
  * Delhivery Direct B2C (Express). Endpoints from the Delhivery developer portal (docs/DELHIVERY-API-NOTES.md).
@@ -10,7 +10,7 @@ import { b2cCharges, documentLinks, documentMeta, documentReply, firstString, js
  */
 const base = (ctx: ProviderContext) => (ctx.mode === "live" ? "https://track.delhivery.com" : "https://staging-express.delhivery.com");
 
-async function call(ctx: ProviderContext, path: string, init: RequestInit & { timeoutMs?: number; keep4xx?: boolean } = {}): Promise<Result<{ status: number; json: unknown }>> {
+async function call(ctx: ProviderContext, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Result<{ status: number; json: unknown }>> {
   if (!ctx.secrets.apiToken) return { ok: false, error: { category: "auth", message: "Delhivery B2C API token not configured", retryable: false } };
   let r: Response;
   try {
@@ -20,7 +20,7 @@ async function call(ctx: ProviderContext, path: string, init: RequestInit & { ti
   if (r.status === 401 || r.status === 403) return { ok: false, error: { category: "auth", message: "Delhivery rejected the API token", retryable: false } };
   if (r.status === 429) return { ok: false, error: { category: "rate_limited", message: "Delhivery rate limit reached — try again shortly", retryable: true } };
   if (r.status >= 500) return { ok: false, error: { category: "upstream", message: `Delhivery B2C error HTTP ${r.status}`, retryable: true } };
-  if (!r.ok && !init.keep4xx) return { ok: false, error: { category: "validation", message: providerError(json, `Delhivery B2C rejected the request (HTTP ${r.status})`), retryable: false } };
+  if (!r.ok) return { ok: false, error: { category: "validation", message: providerError(json, `Delhivery B2C rejected the request (HTTP ${r.status})`), retryable: false } };
   return { ok: true, value: { status: r.status, json } };
 }
 
@@ -155,9 +155,9 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
 
   async schedulePickup(ctx, ref, date) {
     if (!ref.pickupLocation) return { ok: false, error: { category: "validation", message: "Pickup warehouse is not registered with Delhivery", retryable: false } };
-    // keep4xx: a "pickup request already exists" refusal (one per location + date) still carries the PUR ID
-    const r = await call(ctx, "/fm/request/new/", { keep4xx: true, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pickup_time: String(ctx.config.pickupStartTime ?? "11:00:00"), pickup_date: date, pickup_location: ref.pickupLocation, expected_package_count: ref.packageCount ?? 1 }) });
-    return pickupReply(r, date, "Delhivery B2C");
+    const r = await call(ctx, "/fm/request/new/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pickup_time: String(ctx.config.pickupStartTime ?? "11:00:00"), pickup_date: date, pickup_location: ref.pickupLocation, expected_package_count: ref.packageCount ?? 1 }) });
+    if (!r.ok) return r;
+    return { ok: true, value: { pickupRef: firstString(r.value.json, ["pickup_id", "data.pickup_id", "id"]) ?? undefined, scheduledFor: date, ...pickupAgent(r.value.json) } };
   },
 
   async track(ctx, awb) {
