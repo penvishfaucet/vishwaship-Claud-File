@@ -13,6 +13,8 @@ import { desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { KycReminder } from "@/components/portal/KycReminder";
 import { KycRunBar } from "@/components/portal/KycRunBar";
+import { ChristmasGreeting } from "@/components/portal/ChristmasGreeting";
+import { isChristmasSeason } from "@/lib/festive";
 import { onboardingState } from "@/server/onboarding";
 import { sha256 } from "@/server/security/crypto";
 import { weightCounts } from "@/server/weight/courier-dispute";
@@ -92,6 +94,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
+      {isChristmasSeason() && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
