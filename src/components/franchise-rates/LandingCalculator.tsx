@@ -72,7 +72,7 @@ const STORE = "vs-check-rates";
  * Check Shipping Rates: pickup PIN, delivery PIN, weight and payment (Prepaid / COD / FOD) → every courier partner's
  * price, the courier's own COD / FOD charges included. ≤15 kg B2C, above B2B; FOD only above 15 kg.
  */
-export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; /** pickup PIN filled in at the start */ defaultOrigin?: string; logos: Record<string, string>; signUpHref: string }) {
+export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, signUpHref }: { link?: string; /** customised rate list link: that account's own prices */ custom?: string; /** "signup": the sign-up page's Gold Plus prices */ plan?: "signup"; /** pickup PIN filled in at the start */ defaultOrigin?: string; logos: Record<string, string>; signUpHref: string }) {
   const [origin, setOrigin] = useState(defaultOrigin ?? "");
   const [dest, setDest] = useState("");
   const [boxes, setBoxes] = useState<BoxRow[]>([{ ...BLANK }]);
@@ -95,7 +95,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
     const t = setTimeout(async () => {
       setRoute({ s: "checking" });
       try {
-        const r = await fetch(`/api/franchise-rate-list/check/${custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
+        const r = await fetch(`/api/franchise-rate-list/check/${plan ? `?plan=${plan}` : custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ origin, dest, weightKg: 0.5, pay: "prepaid" }),
         });
         const j = await r.json().catch(() => ({}));
@@ -106,7 +106,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
       } catch { if (live) setRoute({ s: "idle" }); }
     }, 350);
     return () => { live = false; clearTimeout(t); };
-  }, [oPin.s, dPin.s, origin, dest, custom, link]);
+  }, [oPin.s, dPin.s, origin, dest, custom, link, plan]);
 
   useEffect(() => {
     try {
@@ -150,7 +150,7 @@ export function LandingCalculator({ link, custom, defaultOrigin, logos, signUpHr
     try { sessionStorage.setItem(STORE, JSON.stringify({ origin, dest, boxes, pay, cod })); } catch { /* ignore */ }
     const a: Asked = { kg, boxes: sum.count, pay, cod: pay === "cod" ? codRs : 0 };
     try {
-      const r = await fetch(`/api/franchise-rate-list/check/${custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
+      const r = await fetch(`/api/franchise-rate-list/check/${plan ? `?plan=${plan}` : custom ? `?custom=${encodeURIComponent(custom)}` : link ? `?link=${encodeURIComponent(link)}` : ""}`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ origin, dest, boxes: asBoxes(boxes), pay, ...(pay === "cod" ? { codAmount: codRs } : {}) }),
       });

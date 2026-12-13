@@ -54,6 +54,8 @@ export function RouteTransition() {
   const [overlay, setOverlay] = useState<{ rect: Rect | null; leaving: boolean } | null>(null);
   const [store, setStore] = useState<StoreLook | null>(null);
   const t = useRef({ show: 0, give: 0, hide: 0, bar: 0, shownAt: 0, active: false });
+  /** the page on screen (path + query), to tell a real back/forward from a hash link */
+  const here = useRef("");
 
   useEffect(() => {
     const clear = () => { clearTimeout(t.current.show); clearTimeout(t.current.give); clearTimeout(t.current.hide); clearTimeout(t.current.bar); };
@@ -70,7 +72,9 @@ export function RouteTransition() {
       t.current.give = window.setTimeout(() => finish(false), GIVE_UP);
     };
     const onClick = (e: MouseEvent) => { if (isInternalNav(e)) start(); };
-    const onPop = () => start();
+    // a hash link (#calculator) fires popstate too, without a new page: only a change of page starts the transition,
+    // else the buffering card covered the page until GIVE_UP (seen on /signup/ 2026-12-14)
+    const onPop = () => { if (location.pathname + location.search !== here.current) start(); };
     // capture phase: Next's <Link> calls preventDefault() in its own onClick (it navigates client-side), so a bubble
     // listener would see every Link click as cancelled. Links that open something in place (a drawer, a modal) instead
     // of navigating carry data-no-transition.
@@ -95,6 +99,7 @@ export function RouteTransition() {
 
   // new page committed → finish
   useEffect(() => {
+    here.current = location.pathname + location.search;
     (window as unknown as { __vsFinish?: (animate: boolean) => void }).__vsFinish?.(true);
   }, [pathname, search]);
 

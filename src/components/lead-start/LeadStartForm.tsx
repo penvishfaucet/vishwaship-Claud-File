@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
-import { START_BUSINESS, START_CHANNEL, START_VOLUME, START_WEIGHT, startWhatsAppText } from "@/lib/lead-start";
+import { START_BUSINESS, START_CHANNEL, START_VOLUME, START_WEIGHT } from "@/lib/lead-start";
 
 const KEY = "vs-wa-lead"; // shared with the Check Shipping Rates page, so a returning visitor's name is already there
 type Field = "business" | "weight" | "channel" | "volume";
@@ -14,18 +14,21 @@ const STEPS: Array<{ f: Field; title: string; list: ReadonlyArray<{ k: string; l
 ];
 const TOTAL = STEPS.length + 1; // screen 0 = name + WhatsApp number, then one question per screen
 
+/** Where the last answer takes the visitor (owner 2026-12-14): sign-up, with the Gold Plus calculator below it. */
+const SIGNUP_URL = "/signup/";
+
 /**
  * The short ad form (owner 2026-12-10): name + WhatsApp number first (the phone's autofill offers both), then one
  * question per screen where a tap picks the answer and moves on. The tap on the last answer saves a CRM lead with the
- * ad it came from, tells Meta Pixel "Lead", and opens WhatsApp by itself with the answers already typed — no extra button.
+ * ad it came from, tells Meta Pixel "Lead", and goes straight to the sign-up page (owner 2026-12-14; before: WhatsApp).
+ * Staff still reach the lead from Sales360 with every answer.
  */
-export function LeadStartForm({ waNumber }: { waNumber: string }) {
+export function LeadStartForm() {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [a, setA] = useState<Answers>({ business: "", weight: "", channel: "", volume: "" });
   const [busy, setBusy] = useState(false);
-  const [sentUrl, setSentUrl] = useState<string | null>(null); // WhatsApp was opened: thank-you screen with the same link
   const [err, setErr] = useState<Record<string, string>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -52,13 +55,11 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
     if (step < TOTAL - 1) { timer.current = setTimeout(() => setStep((s) => s + 1), 220); return; } // the option lights up, then the next question
     const missing = STEPS.findIndex((s) => !next[s.f]);
     if (missing >= 0) { setStep(missing + 1); return; }
-    void send(next); // last answer: straight to WhatsApp, inside this tap
+    void send(next); // last answer: straight to sign-up, inside this tap
   }
 
   async function send(ans: Answers) {
     const m = cleanMobile();
-    // phones: WhatsApp opens in the app from this tab; desktop: a new tab opened inside the tap (pop-up blockers)
-    const win = window.matchMedia("(pointer: coarse)").matches ? null : window.open("about:blank", "_blank");
     setBusy(true);
     const q = new URLSearchParams(window.location.search);
     // one id for the browser pixel event and the server event, so Meta counts the lead once
@@ -66,7 +67,7 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
     const cookie = (k: string) => document.cookie.split("; ").find((c) => c.startsWith(`${k}=`))?.slice(k.length + 1) ?? null;
     try {
       localStorage.setItem(KEY, JSON.stringify({ name: name.trim(), mobile: m }));
-      // keepalive: the save finishes even after the page leaves for WhatsApp; never keep the visitor waiting > 1.5 s
+      // keepalive: the save finishes even after the page leaves for sign-up; never keep the visitor waiting > 1.5 s
       const save = fetch("/api/start/lead/", {
         method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
         body: JSON.stringify({
@@ -79,23 +80,10 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
       await Promise.race([save, new Promise((r) => setTimeout(r, 1500))]);
       const fbq = (window as unknown as { fbq?: (...x: unknown[]) => void }).fbq;
       fbq?.("track", "Lead", { content_name: "Short lead form", content_category: ans.business, shipments: ans.volume }, { eventID: eventId });
-    } catch { /* the chat still opens; staff see the answers on WhatsApp */ }
-    const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(startWhatsAppText({ name, ...ans }))}`;
-    if (win && !win.closed) win.location.href = url; else window.location.href = url;
-    setBusy(false); setSentUrl(url);
+    } catch { /* sign-up still opens; the lead is retried by nobody, but the visitor is not stuck */ }
+    window.location.href = SIGNUP_URL;
   }
 
-  const wa = <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor"><path d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.9-1.7l-.4-.3-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 9.9 9.9 5.2 16 5.2s11 4.7 11 10.6-4.9 10.6-11 10.6zm6-7.9c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2l-1 1.3c-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.7-1.7-1-.9-1.7-2-1.9-2.3-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.5 0-.6l-1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.3 1.4 3.6c.2.2 2.4 3.7 5.9 5.1 2.9 1.1 3.5.9 4.1.9.6-.1 2-.8 2.3-1.6.3-.8.3-1.5.2-1.6-.1-.2-.3-.3-.6-.4z" /></svg>;
-  if (sentUrl) {
-    return (
-      <div className="ls-form ls-done" role="status">
-        <span className="ls-tick" aria-hidden="true">✓</span>
-        <p className="ls-h">Thank you, {name.trim().split(" ")[0]}!</p>
-        <p className="ls-sub">WhatsApp is opening - just tap <b>Send</b>, your details are already typed. Our team will share your rates right away.</p>
-        <a className="ls-go" href={sentUrl} target="_blank" rel="noopener noreferrer">{wa} Open WhatsApp</a>
-      </div>
-    );
-  }
   const q = step > 0 ? STEPS[step - 1] : null;
   return (
     <form className="ls-form" onSubmit={contactNext} noValidate>
@@ -112,8 +100,8 @@ export function LeadStartForm({ waNumber }: { waNumber: string }) {
               <button key={o.k} type="button" className={a[q.f] === o.k ? "on" : ""} aria-pressed={a[q.f] === o.k} onClick={() => pick(q.f, o.k)}>{o.label}</button>
             ))}
           </div>
-          {busy && <p className="ls-opening"><Loader2 size={18} className="ls-spin" /> Opening WhatsApp...</p>}
-          {step === TOTAL - 1 && !busy && <small className="ls-safe">{wa} WhatsApp opens automatically after this answer.</small>}
+          {busy && <p className="ls-opening"><Loader2 size={18} className="ls-spin" /> Opening sign-up...</p>}
+          {step === TOTAL - 1 && !busy && <small className="ls-safe"><ArrowRight size={13} aria-hidden="true" /> Your free account sign-up opens after this answer.</small>}
         </fieldset>
       ) : (
         <div className="ls-q" key="contact">

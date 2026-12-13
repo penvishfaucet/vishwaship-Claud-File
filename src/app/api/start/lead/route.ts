@@ -21,7 +21,7 @@ const Input = z.object({
 
 /**
  * The short ad form (/start/): saves the visitor as a CRM lead (source "website") with the four answers and the ad
- * they came from, before the page opens WhatsApp. The same open mobile again → a timeline entry, never a second lead.
+ * they came from, before the page opens sign-up (owner 2026-12-14; before: WhatsApp). The same open mobile again → a timeline entry, never a second lead.
  */
 export async function POST(req: Request) {
   const rl = await rateLimit(`startlead:${clientIp(req)}`, 6, 600);

@@ -5,6 +5,7 @@ import { MSG, pinView, publicRates } from "@/server/quotes/public-rates";
 import { getRateLink } from "@/server/franchise-rates/links";
 import { getCustomerRateLink } from "@/server/customer-rate-links";
 import { linkPricing } from "@/server/customer-rate-view";
+import { signupPlanLink } from "@/server/signup-plan";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
 import { FOD_RULE_TEXT, chargeableKg, fodAllowed } from "@/lib/payment";
 import { DEFAULT_INVOICE_RUPEES, checkPackages, modeForKg } from "@/lib/landing-rates";
@@ -61,7 +62,8 @@ export async function POST(req: Request) {
   try {
     const qs = new URL(req.url).searchParams;
     // a customised rate list link (owner 2026-12-08): that customer account's own prices — the same as its booking
-    const custom = await getCustomerRateLink(qs.get("custom"));
+    // the sign-up page (owner 2026-12-14): the "Gold Plus" price list, as a link with no account would price it
+    const custom = qs.get("plan") === "signup" ? await signupPlanLink() : await getCustomerRateLink(qs.get("custom"));
     const link = custom ? null : await getRateLink(qs.get("link"));
     const input = { originPincode: origin, destinationPincode: dest, paymentType: pay, codAmountRupees: cod, declaredValueRupees: Math.max(DEFAULT_INVOICE_RUPEES, cod), packages };
     // a link with no account (owner 2026-12-08): the default rates ± its points at its plan — the same as its page and PDF

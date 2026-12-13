@@ -1,4 +1,4 @@
-import { Award, Bot, CheckCheck, LayoutDashboard, MessageCircle, Package, Scale, Store, Ticket } from "lucide-react";
+import { Award, Bell, Bot, CheckCheck, LayoutDashboard, MessageCircle, Package, Scale, Store, Ticket } from "lucide-react";
 import { CARRIERS } from "@/lib/site";
 import { BrandSiteDemo, CodConfirmDemo, NdrAiDemo } from "./FeatureShowcase";
 
@@ -24,6 +24,26 @@ function WaNdrDemo() {
         </div>
         <div className="wa-out cod-a2">📅 Tomorrow<span className="wa-time">18:06 <CheckCheck size={12} /></span></div>
         <div className="wa-in cod-a3"><p>Done ✅ Re-attempt booked for tomorrow. Your parcel is on its way!</p><span className="wa-time">18:06</span></div>
+      </div>
+      <div className="wa-input"><span>Message</span></div>
+    </div>
+  );
+}
+
+/* WhatsApp updates: the buyer hears from your brand at every step — shipped, out for delivery, delivered. */
+function WaUpdatesDemo() {
+  return (
+    <div className="fr-phone" aria-hidden="true">
+      <div className="fr-notch" />
+      <div className="wa-top">
+        <span className="wa-av"><img src="/brand/logo-icon.png" alt="" /></span>
+        <div><b>Your Brand <CheckCheck size={12} className="wa-tick" /></b><small>Business account</small></div>
+      </div>
+      <div className="wa-body">
+        <div className="wa-day">TODAY</div>
+        <div className="wa-in cod-a1"><b>Order shipped 📦</b><p>Hi Priya, your order <b>#YB20911</b> is on its way. Track it: vishwaship.in/track</p><span className="wa-time">10:12</span></div>
+        <div className="wa-in cod-a2"><b>Out for delivery 🚚</b><p>Your parcel arrives today. Please keep your phone handy.</p><span className="wa-time">09:40</span></div>
+        <div className="wa-in cod-a3"><b>Delivered ✅</b><p>Your order was delivered. Thank you for shopping with us!</p><span className="wa-time">14:05</span></div>
       </div>
       <div className="wa-input"><span>Message</span></div>
     </div>
@@ -80,10 +100,18 @@ const TILES = [
   { Icon: Ticket, h: "Auto ticket raise", p: "Delays and stuck shipments raise a ticket automatically — we chase the courier for you.", Viz: TicketTile },
 ];
 
-export function LandingFeatures() {
+/** The sign-up page order (owner 2026-12-14): own store first, then WhatsApp COD confirmation, WhatsApp updates, NDR calling. */
+const SIGNUP_ROWS = [
+  ROWS[3],
+  { ...ROWS[0], pill: "WhatsApp security confirmation" },
+  { pill: "WhatsApp updates", Icon: Bell, h: "Your buyer gets every update on WhatsApp.", p: "Shipped, out for delivery, delivered — and if a delivery fails, the buyer picks a new day on WhatsApp. Fewer \"where is my order?\" calls for you.", ticks: ["Automatic for every order", "Failed delivery? Buyer reschedules on WhatsApp"], Demo: WaUpdatesDemo },
+  ROWS[2],
+];
+
+export function LandingFeatures({ storeFirst }: { /** sign-up page order */ storeFirst?: boolean } = {}) {
   return (
     <>
-      {ROWS.map(({ pill, Icon, h, p, ticks, Demo }, i) => (
+      {(storeFirst ? SIGNUP_ROWS : ROWS).map(({ pill, Icon, h, p, ticks, Demo }, i) => (
         <div key={pill} className={`fr-feat lf-row${i % 2 ? " rev" : ""}`} data-reveal>
           <div className="fr-feat-txt">
             <span className="fr-pill"><Icon size={14} /> {pill}</span>

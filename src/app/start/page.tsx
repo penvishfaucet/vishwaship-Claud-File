@@ -2,7 +2,6 @@ import { CookieConsent } from "@/components/site/CookieConsent";
 import { LeadStartForm } from "@/components/lead-start/LeadStartForm";
 import { activeService } from "@/server/integrations/services";
 import "@/styles/lead-start.css";
-import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +14,7 @@ const FLEET: Array<{ id: string; bike?: boolean }> = [
 // The short form Meta ads open (owner 2026-12-10): no site menu, nothing to wander off to. Hidden from search.
 export const metadata = {
   title: "Get your shipping rates — Vishwaship",
-  description: "Answer 4 quick questions and get your shipping rates on WhatsApp. 20+ courier partners, COD payout twice a week.",
+  description: "Answer 4 quick questions, create your free account and see your shipping rates. 20+ courier partners, COD payout twice a week.",
   robots: { index: false, follow: false },
 };
 
@@ -26,16 +25,14 @@ export default async function StartPage() {
   } catch (e) {
     console.error("[start] pixel unavailable:", (e as Error).message);
   }
-  // chats go to the Cloud API number (Sales360 inbox + AI salesman), not the footer's calling number
-  const waNumber = SITE.leadWhatsApp.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
   return (
     <main className="ls">
       <div className="ls-wrap">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <div className="ls-logo"><img src="/brand/vishwaship-logo-on-dark.png" alt="Vishwaship" width={190} height={62} /></div>
         <div className="ls-head">
-          <h1><span>Get your <b>shipping rates</b></span> <span>on WhatsApp</span></h1>
-          <p>Takes 30 seconds - a few taps and WhatsApp opens with our team.</p>
+          <h1><span>Get your <b>shipping rates</b></span> <span>in 30 seconds</span></h1>
+          <p>A few taps, then create your free account and check your rates.</p>
         </div>
         {/* partner trucks drive across, one after another (decorative) */}
         <div className="ls-lane" aria-hidden="true">
@@ -57,7 +54,7 @@ export default async function StartPage() {
             </div>
           ))}
         </div>
-        <LeadStartForm waNumber={waNumber} />
+        <LeadStartForm />
         <ul className="ls-trust">
           <li>20+ courier partners</li>
           <li>COD payout twice a week</li>
