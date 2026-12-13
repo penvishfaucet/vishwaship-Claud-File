@@ -235,5 +235,7 @@ describe("courier partner's actual bill", () => {
     expect(b.preTaxPaise).toBe(365_60);
     expect(b.lines.map((l) => l.paise)).toEqual([244_00, 55_00, 36_60, 30_00, 65_81, 431_41]);
     expect(parseCourierBill({ rov_charge_type: "ROV_CARRIER", total_charges: 100 }).rov).toBe("carrier");
+    // live shape without charges: nothing is read as money
+    expect(parseCourierBill({ order_total: 5000, awb_number: "110001804397", child_awb_numbers: "11000180439700", order_status: "Scheduled" }).lines).toEqual([]);
   });
 });

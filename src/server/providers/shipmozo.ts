@@ -184,8 +184,9 @@ export type CourierBill = { lines: Array<{ key: string; label: string; paise: nu
 export function parseCourierBill(data: unknown): CourierBill {
   const lines: CourierBill["lines"] = [];
   let rov: CourierBill["rov"] = null;
-  const skip = /(cod_amount|invoice|order_amount|order_value|declared|product|unit_price|weight|length|width|height|pincode|phone|_id$|^id$|discount|wallet|balance|remit)/i;
-  const money = /(charge|rov|fov|surcharge|fuel|awb|fee|gst|tax|total|freight|docket|handling|oda|green|risk)/i;
+  // live 2026-12-14 (VSMXMABJL7): get-order-detail had no charges, only order_total and AWB numbers — never money
+  const skip = /(number|order_total|cod_amount|invoice|order_amount|order_value|declared|product|unit_price|weight|length|width|height|pincode|phone|_id$|^id$|discount|wallet|balance|remit|date|status|gstin)/i;
+  const money = /(charge|rov|fov|surcharge|fuel|fee|gst|tax|total|freight|docket|handling|oda|green|risk)/i;
   const walk = (o: unknown, path: string, depth: number) => {
     if (!o || typeof o !== "object" || depth > 4) return;
     for (const [k, v] of Object.entries(o as Record<string, unknown>)) {

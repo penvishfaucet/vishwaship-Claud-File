@@ -100,6 +100,7 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
           {"error" in cb ? <p className="small t-bad">Could not read the bill: {cb.error}</p> : (() => {
             const b = cb.bill, quoted = x.costPaise, diff = b.preTaxPaise != null ? b.preTaxPaise - quoted : null;
             const secure = !!secureFee;
+            if (!b.lines.length) return <p className="small muted" style={{ margin: 0 }}>The courier partner&apos;s API does not return the charges for this order. Check the order in the courier partner&apos;s panel (Billing → Shipping Charges); the courier cost here stays as quoted ({formatINR(quoted)} before GST) until a courier bill is imported.</p>;
             return <>
               <table className="tbl small"><tbody>
                 {b.lines.map((l) => <tr key={l.key}><td>{l.label}{/rov/i.test(l.key) ? <span className="tiny b" style={{ marginLeft: 6, color: /owner/i.test(l.key) && secure ? "#b91c1c" : "#166534" }}>{/owner/i.test(l.key) ? "ROV Owner" : "ROV Carrier"}</span> : null}</td><td style={{ textAlign: "right" }}>{formatINR(l.paise)}</td></tr>)}
