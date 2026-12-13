@@ -160,7 +160,7 @@ export function explain(kind: string, amount: number, memo: string | null, x: { 
   switch (kind) {
     case "recharge_credit": return { reason: `Money you added to your wallet${x.rc ? ` by ${METHOD_LABEL[x.rc.method] ?? x.rc.method}` : ""}.`, breakdown: [] };
     case "reserve_settle": {
-      const reason = sh ? `Shipping charge for ${ref}: ${sh.carrier} ${sh.service}, chargeable weight ${kg(sh.grams)}. The amount was held when you booked and charged once the courier accepted the shipment.` : "Shipping charge for a shipment you booked.";
+      const reason = sh ? `Shipping charge for ${ref}: ${sh.carrier} ${sh.service}, chargeable weight ${kg(sh.grams)}. The amount was held when you booked and charged once the courier accepted the shipment.${p?.secure ? ` Includes Vishwaship Secure (carrier's risk) ₹${(p.secure.feePrePaise / 100).toLocaleString("en-IN")} + GST on invoice value ₹${(p.secure.invoicePaise / 100).toLocaleString("en-IN")}.` : ""}` : "Shipping charge for a shipment you booked.";
       // the price saved at booking, only when it is exactly what was charged
       if (p && p.total === amount) return { reason, breakdown: [...p.lines.filter((l) => l.sellPreTax).map((l) => ({ label: l.label, paise: l.sellPreTax })), { label: `GST ${p.gstBps / 100}%`, paise: p.gst }, { label: "Total", paise: p.total }] };
       return { reason, breakdown: [] };

@@ -160,3 +160,33 @@ describe("booking and claims", () => {
     expect(t1.status).toBe("resolved");
   });
 });
+
+describe("Shipmozo booking at carrier's risk", () => {
+  it("re-rates the pushed order with its Shipmozo order id and ROV_CARRIER before assigning the courier", async () => {
+    const { shipmozoAdapter } = await import("@/server/providers/shipmozo");
+    const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fake = async (url: string, init: RequestInit) => {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
+      seen.push({ url, body });
+      const ok = (data: unknown) => new Response(JSON.stringify({ result: "1", data }), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.endsWith("/push-order")) return ok({ order_id: "61041APX1", refrence_id: body.order_id });
+      if (url.endsWith("/rate-calculator")) return ok([{ courier_id: 407, name: "DTDC B2B LTL", before_tax_total_charges: 500, gst: 90, total_charges: 590 }]);
+      if (url.endsWith("/assign-courier")) return ok({ awb_number: "110001804396" });
+      return ok({});
+    };
+    const ctx = { accountId: "x", mode: "live" as const, config: { service: "B2B", baseUrl: { live: "https://shipping-api.com/app/api/v1" } }, secrets: { publicKey: "pk", privateKey: "sk" }, fetch: fake } as never;
+    const book = (rov?: "carrier") => shipmozoAdapter.book!(ctx, {
+      vishwashipOrderId: "ord_x1", orderNumber: "X1", quote: { carrierCode: "dtdc", serviceName: "DTDC B2B LTL", providerQuoteRef: "shipmozo_api:407:auto:ltl" }, mode: "B2B", paymentType: "prepaid", codAmount: 0, declaredValue: 5_000_00,
+      pickup: { name: "R", mobile: "9876543210", line1: "Plot 1", pincode: "249402", city: "Haridwar", state: "Uttarakhand", providerWarehouseRef: "9001" },
+      consignee: { name: "A", mobile: "9123456780", line1: "Sector 1", pincode: "249402", city: "Haridwar", state: "Uttarakhand" },
+      packages: [{ count: 1, lengthMm: 200, breadthMm: 150, heightMm: 100, actualWeightGrams: 40_000 }], products: [{ name: "Cloth", qty: 1, unitPrice: 5_000_00 }], ...(rov ? { rov } : {}),
+    });
+    const r = await book("carrier");
+    expect(r.ok).toBe(true);
+    expect(seen.map((c) => c.url.split("/").pop())).toEqual(["push-order", "rate-calculator", "assign-courier", ...seen.slice(3).map((c) => c.url.split("/").pop())]);
+    expect(seen[1].body).toMatchObject({ order_id: "61041APX1", rov_type: "ROV_CARRIER", type_of_package: "B2B", order_amount: 5000 });
+    seen.length = 0;
+    await book();
+    expect(seen.some((c) => c.url.endsWith("/rate-calculator"))).toBe(false); // owner's risk: unchanged flow
+  });
+});

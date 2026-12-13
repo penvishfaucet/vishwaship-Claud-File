@@ -306,8 +306,6 @@ export const shipmozoAdapter: ShippingAdapter = {
         weight: req.packages.reduce((t, p) => t + p.actualWeightGrams * p.count, 0),
         length: Math.ceil(big.lengthMm / 10), width: Math.ceil(big.breadthMm / 10), height: Math.ceil(big.heightMm / 10),
         warehouse_id: req.pickup.providerWarehouseRef, gst_ewaybill_number: req.ewayBill ?? "", gstin_number: "",
-        // Vishwaship Secure: carrier's risk (the courier_id comes from a rate asked with ROV_CARRIER)
-        ...(req.rov === "carrier" ? { rov_type: "ROV_CARRIER" } : {}),
         // LTL cargo: the box list as rate-calculator takes it (the push-order reference lists one size only). Checked on the
         // first live booking that Shipmozo shows every box; extra fields are ignored if Shipmozo does not use them.
         ...(ltl ? {
@@ -321,6 +319,17 @@ export const shipmozoAdapter: ShippingAdapter = {
     // call (assign-courier, schedule-pickup, get-order-detail, cancel) needs Shipmozo's id. push-order is not
     // idempotent (a second push creates a second order), so the id is carried in every result from here on.
     const smId = firstString(push.value.data, ["order_id"]) ?? orderId;
+
+    // Vishwaship Secure: push-order has no ROV field — Shipmozo sets an order's ROV only from rate-calculator called WITH
+    // its order id (Swagger, checked 2026-12-14; live VSMXM96YPR stayed "ROV Owner" without it). Re-rate this order at
+    // carrier's risk before assigning, and never assign a Secure booking that Shipmozo did not rate at carrier's risk.
+    if (req.rov === "carrier") {
+      const qreq = { mode: req.mode, originPincode: req.pickup.pincode, destinationPincode: req.consignee.pincode, paymentType: req.paymentType, codAmount: req.codAmount, declaredValue: req.declaredValue, packages: req.packages, rov: "carrier" as const };
+      const rb = { ...shipmozoQuoteBodies(ctx, qreq).rates, order_id: smId, ...(ltl ? { type_of_package: "B2B" } : {}) };
+      const rr = await call(ctx, "/rate-calculator", { method: "POST", timeoutMs: 25_000, body: JSON.stringify(rb) });
+      const listed = rr.ok && dataRows(rr.value.data).some((row) => firstString(row, ["courier_id", "id", "courier_company_id", "service_id"]) === String(courierId));
+      if (!listed) return { ok: false, error: { category: "validation", message: `The courier could not take this order at carrier's risk (Vishwaship Secure)${rr.ok ? "" : ` — ${rr.error.message}`}. Nothing was booked or charged; try again or choose Owner's Risk.`, retryable: false } };
+    }
 
     const assign = await call(ctx, "/assign-courier", { method: "POST", timeoutMs: 25_000, body: JSON.stringify({ order_id: smId, courier_id: Number(courierId) || courierId }) });
     if (!assign.ok && !/already/i.test(assign.error.message)) {
