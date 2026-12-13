@@ -4,7 +4,7 @@ import { isNszError, isServiceabilityError, nszMessage, rejectedPin, rememberNsz
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 import type { PaymentMode } from "@/server/providers/types";
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { InsufficientBalanceError, release, reserve, settle } from "@/server/ledger/wallet";
@@ -149,7 +149,11 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   if (!claimed.length) return { ok: false, code: "already_booked", message: "This order is already being booked" };
 
   // FOD with the full rate collected from the receiver: nothing is held from the sender's wallet.
-  const reservationId = senderPays > 0 ? `res_${order.id}_${quote.id}` : null;
+  // An order booked again after its shipment was cancelled (wallet-negative auto-cancel) must get a NEW reservation:
+  // the old one is settled, and reusing its id would replay the old ledger entries and book the shipment free.
+  const [{ n: cancelledBefore }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.shipments).where(and(eq(schema.shipments.orderId, order.id), eq(schema.shipments.bookingStatus, "cancelled")));
+  const rebook = cancelledBefore ? `_r${cancelledBefore}` : ""; // also keeps reconcile / store-push jobs of the new attempt from being deduped away
+  const reservationId = senderPays > 0 ? `res_${order.id}_${quote.id}${rebook}` : null;
   try {
     if (reservationId) await withLedger((s) => reserve(s, { walletId: wallet.id, amount: senderPays, reservationId, idempotencyKey: `reserve:${reservationId}`, refType: "order", refId: order.id, memo: `Hold for ${order.orderNumber}` }));
   } catch (e) {
@@ -162,7 +166,8 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   const priced = quote.priced as { providerQuoteRef?: string; carrierName: string; costPreTax: number; chargeableWeightGrams: number; etaDays?: number };
   const ctx = await providerContext(acct);
   const req: BookRequest = {
-    vishwashipOrderId: order.id, orderNumber: order.orderNumber,
+    // booked again after a cancel: a new reference, so the courier never hands back (or refuses as duplicate) the old booking
+    vishwashipOrderId: `${order.id}${rebook}`, orderNumber: order.orderNumber,
     quote: { carrierCode: quote.carrierCode, serviceName: quote.serviceName, providerQuoteRef: priced.providerQuoteRef },
     mode: order.mode as "B2C" | "B2B", paymentType: order.paymentType as PaymentMode, codAmount: order.codAmountPaise,
     declaredValue: order.declaredValuePaise,
@@ -182,7 +187,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     const ambiguous = res.error.category === "timeout" || res.error.category === "ambiguous" || res.error.category === "upstream";
     if (ambiguous) {
       await db.update(schema.orders).set({ status: "needs_reconcile" }).where(eq(schema.orders.id, order.id));
-      await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId }, dedupeKey: `reconcile:${order.id}:${quote.id}` }).onConflictDoNothing();
+      await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${rebook}` }).onConflictDoNothing();
       await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.ambiguous", targetType: "order", targetId: order.id, details: { provider: acct.adapter, message: res.error.message } });
       return { ok: false, code: "ambiguous", message: "The courier did not confirm in time. Funds stay on hold while we check with the courier — no duplicate booking will be made." };
     }
@@ -220,12 +225,12 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     if (reservationId) await withLedger((s) => settle(s, { walletId: wallet.id, reservationId, idempotencyKey: `settle:${reservationId}`, refType: "shipment", refId: shipmentId, memo: `Shipping charge ${order.orderNumber}${b.awb ? ` · ${b.awb}` : ""}` }));
   } else {
     // Async manifestation (e.g. Delhivery B2B): keep the hold until lookup confirms.
-    await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, shipmentId }, dedupeKey: `reconcile:${order.id}:${quote.id}` }).onConflictDoNothing();
+    await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, shipmentId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${rebook}` }).onConflictDoNothing();
   }
   await db.update(schema.orders).set({ status: "booked" }).where(eq(schema.orders.id, order.id));
   await (await import("@/server/wallet-hold")).clearHold(order.id);
   if (order.externalStoreId && b.awb && acct.adapter !== "demo") {
-    await db.insert(schema.jobs).values({ id: newId("job"), queue: "store.push_tracking", payload: { orderId: order.id }, dedupeKey: `push:${order.id}` }).onConflictDoNothing();
+    await db.insert(schema.jobs).values({ id: newId("job"), queue: "store.push_tracking", payload: { orderId: order.id }, dedupeKey: `push:${order.id}${rebook}` }).onConflictDoNothing();
   }
   await db.insert(schema.shipmentEvents).values({ id: newId("ev"), shipmentId, dedupeKey: `booked:${shipmentId}`, status: "booked", rawStatus: "BOOKED", occurredAt: new Date(), source: "manual" });
   // buyer WhatsApp: order placed (and pickup scheduled when the courier already took the pickup) — each only when switched on

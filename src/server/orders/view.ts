@@ -68,7 +68,7 @@ export function tabSql(): SQL<string> {
     when ${O.archivedAt} is not null then 'archive'
     when ${O.status} = 'cancelled' then 'other'
     when ${S.id} is null and ${O.status} = 'draft' then 'drafts'
-    when ${S.id} is null or ${S.bookingStatus} = 'failed' then 'new'
+    when ${S.id} is null or ${S.bookingStatus} = 'failed' or (${S.bookingStatus} = 'cancelled' and ${O.status} <> 'cancelled') then 'new'
     when ${S.status} = 'cancelled' then 'other'
     when ${S.status} = 'booked' then case when ${S.pickupStatus} = 'not_scheduled' then 'courier_assigned' else 'pickups' end
     ${sql.join(byStatus, sql` `)}
@@ -203,7 +203,9 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
   const risks = await orderRtoRisks(base.filter(({ o, s }) => o.direction === "forward" && o.status !== "cancelled" && !(s && DONE.includes(s.status)))
     .map(({ o }) => { const c = (o.consignee ?? {}) as Addr; return { id: o.id, mobile: c.mobile, pincode: c.pincode, cod: o.paymentType === "cod" || o.codAmountPaise > 0 }; })).catch((e) => { console.error("[rto risk]", (e as Error).message); return new Map<string, RtoRisk>(); });
 
-  const rows = base.map(({ o, s, org }) => {
+  const rows = base.map(({ o, s: raw0, org }) => {
+    // cancelled shipment on an order that is open again (wallet-negative auto-cancel → on hold): shown as not booked
+    const s = raw0?.bookingStatus === "cancelled" && o.status !== "cancelled" ? null : raw0;
     const toggle = toggles.find((t) => t.orgId === o.orgId);
     const p = pkgs.filter((x) => x.orderId === o.id);
     const boxes = p.reduce((t, x) => t + x.count, 0);
@@ -280,7 +282,7 @@ export async function adminOrderRows(f: OrderFilters) {
   const ids = base.map((r) => r.o.id);
   const boxes = ids.length ? await db.select({ orderId: schema.packages.orderId, n: sql<number>`sum(${schema.packages.count})::int` }).from(schema.packages).where(inArray(schema.packages.orderId, ids)).groupBy(schema.packages.orderId) : [];
   const rows = base.map(({ o, s: raw, org }) => {
-    const s = raw?.bookingStatus === "failed" ? null : raw;
+    const s = raw?.bookingStatus === "failed" || (raw?.bookingStatus === "cancelled" && o.status !== "cancelled") ? null : raw;
     const n = boxes.find((b) => b.orderId === o.id)?.n ?? 1;
     return {
       id: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt, customer: org,

@@ -18,7 +18,7 @@ import { type JobResult, enqueue, registerHandler } from "./runner";
  * Still unknown -> back off. Never invents an AWB.
  */
 registerHandler("booking.reconcile", async (p, attempt): Promise<JobResult> => {
-  const { orderId, quoteId, reservationId, shipmentId: jobShipmentId } = p as { orderId: string; quoteId: string; reservationId: string | null; shipmentId?: string };
+  const { orderId, quoteId, reservationId, shipmentId: jobShipmentId, bookingRef } = p as { orderId: string; quoteId: string; reservationId: string | null; shipmentId?: string; bookingRef?: string };
   const db = await getDb();
   const [order] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId));
   const [quote] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, quoteId));
@@ -32,9 +32,9 @@ registerHandler("booking.reconcile", async (p, attempt): Promise<JobResult> => {
   // booking's wallet hold and marked the order failed.)
   const [existing] = jobShipmentId
     ? await db.select().from(schema.shipments).where(and(eq(schema.shipments.id, jobShipmentId), eq(schema.shipments.orderId, orderId)))
-    : await db.select().from(schema.shipments).where(and(eq(schema.shipments.orderId, orderId), eq(schema.shipments.quoteId, quoteId)));
+    : await db.select().from(schema.shipments).where(and(eq(schema.shipments.orderId, orderId), eq(schema.shipments.quoteId, quoteId), ne(schema.shipments.bookingStatus, "cancelled")));
   // async carriers (Delhivery B2B) need the job / LR reference returned at booking
-  const r = await ad.lookupBooking(await providerContext(acct), { vishwashipOrderId: orderId, providerOrderRef: existing?.providerOrderRef ?? undefined });
+  const r = await ad.lookupBooking(await providerContext(acct), { vishwashipOrderId: bookingRef ?? orderId, providerOrderRef: existing?.providerOrderRef ?? undefined });
   if (!r.ok) return { retryInSec: Math.min(3600, 60 * 2 ** attempt), error: r.error.message };
   if (r.value && r.value.state === "confirmed") {
     const priced = quote.priced as { carrierName: string; costPreTax: number; chargeableWeightGrams: number };
@@ -379,6 +379,9 @@ export async function scheduleSweeps() {
   // weight discrepancies not disputed within their window: debit the client wallet (once per discrepancy)
   try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
+  // Owner 2026-12-13: wallet below zero → cancel its shipments not picked up yet (refund covers the dues), every 5 minutes
+  try { await enqueue("wallet.negative_cancel", {}, { dedupeKey: `wallet.negative_cancel:${Math.floor(minute / 5)}` }); }
+  catch (e) { console.error("[wallet.negative_cancel]", (e as Error).message); }
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
@@ -672,6 +675,11 @@ registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: tr
 
 // ---------- Internal Management Portal ----------
 /** team.automation — one round of the automation engine. team.notify — retry of one portal notification. */
+registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
+  await (await import("@/server/wallet-hold")).sweepNegativeWallets();
+  return { done: true };
+});
+
 registerHandler("client.reminders", async (): Promise<JobResult> => {
   await (await import("@/server/portal/daily")).runClientReminders();
   return { done: true };

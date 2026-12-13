@@ -91,7 +91,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <form action={exitCustomerView}><button className="btn btn-sm btn-navy">{viewingAsFranchise ? "Exit to Franchise" : "Exit to Admin"}</button></form>
         </div>
       )}
-      {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise })) }} />}
+      {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}

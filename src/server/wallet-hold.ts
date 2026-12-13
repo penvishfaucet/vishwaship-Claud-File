@@ -10,13 +10,18 @@ import { formatINR } from "@/lib/money";
  * API, store / auto-assign, prepaid, COD and FoD alike (FoD reserves nothing, so the old balance check never stopped it).
  * The order is not failed silently: it is marked "on hold" in orders.meta.walletHold with the reason, shown in the
  * portal, and "Book held orders" books them once the wallet is back to ₹0 or more.
- * Already-booked shipments are left alone (their freight is already paid; pickups go on) and the negative balance is
- * still recovered from COD payouts (src/server/cod/payouts.ts).
+ * Owner 2026-12-13 (second step): shipments already booked but NOT picked up yet (booked / pickup_pending) are cancelled
+ * with the courier automatically (cancelForNegativeWallet, every 5 minutes and before each COD payout run); the normal
+ * cancel refund goes back into the wallet and covers the loss. Those orders go back on hold ("Cancelled: wallet was
+ * negative — recharge and book again") and "Book held orders" books them again once the wallet is ≥ ₹0. Picked-up
+ * shipments are never touched. What is still negative after that is recovered from COD payouts (src/server/cod/payouts.ts).
  * Owner switch: module "negative_wallet_credit" (Admin → Customers → customer → Features), off by default, lets one
  * trusted account keep booking on credit.
  */
 
-export type WalletHold = { at: string; balancePaise: number; quoteId?: string | null; totalPaise?: number | null };
+export type WalletHold = { at: string; balancePaise: number; quoteId?: string | null; totalPaise?: number | null;
+  /** set when a booked shipment was cancelled automatically because the wallet was negative */
+  cancelled?: { awb: string | null; at: string; refundedPaise: number } };
 export type WalletGate =
   | { blocked: false; balancePaise: number; credit: boolean }
   | { blocked: true; balancePaise: number; duePaise: number; message: string };
@@ -59,7 +64,7 @@ export async function clearHold(orderId: string) {
     .where(and(eq(schema.orders.id, orderId), sql`${schema.orders.meta} ? 'walletHold'`));
 }
 
-export type HeldOrder = { id: string; orderNumber: string; status: string; paymentType: string; heldAt: string; quoteId: string | null; totalPaise: number | null };
+export type HeldOrder = { id: string; orderNumber: string; status: string; paymentType: string; heldAt: string; quoteId: string | null; totalPaise: number | null; cancelledAwb: string | null; cancelled: boolean };
 
 /** Orders of one account still waiting because of the negative wallet (not booked, not cancelled). */
 export async function heldOrders(orgId: string): Promise<HeldOrder[]> {
@@ -69,7 +74,7 @@ export async function heldOrders(orgId: string): Promise<HeldOrder[]> {
     .where(and(eq(schema.orders.orgId, orgId), sql`${schema.orders.meta} ? 'walletHold'`, inArray(schema.orders.status, ["draft", "ready", "cod_hold", "booking_failed"])));
   return rows.map((r) => {
     const h = (r.meta as { walletHold: WalletHold }).walletHold;
-    return { id: r.id, orderNumber: r.orderNumber, status: r.status, paymentType: r.paymentType, heldAt: h.at, quoteId: h.quoteId ?? null, totalPaise: h.totalPaise ?? null };
+    return { id: r.id, orderNumber: r.orderNumber, status: r.status, paymentType: r.paymentType, heldAt: h.at, quoteId: h.quoteId ?? null, totalPaise: h.totalPaise ?? null, cancelled: !!h.cancelled, cancelledAwb: h.cancelled?.awb ?? null };
   }).sort((a, b) => a.heldAt.localeCompare(b.heldAt));
 }
 
@@ -106,16 +111,106 @@ export async function bookHeldOrders(orgId: string, actorUserId: string): Promis
   return { ok: n > 0 || !results.length, message: results.length ? `${n} of ${results.length} held order(s) booked` : "No held orders", results };
 }
 
-/** Admin: every account below zero, with how many orders are held and whether credit is allowed. */
+/** Admin: every account below zero, plus accounts that still have held orders, with whether credit is allowed. */
 export async function negativeWalletAccounts() {
   const db = await getDb();
   const rows = await db.select({ orgId: schema.wallets.orgId, posted: schema.wallets.postedPaise, name: schema.orgs.businessName })
     .from(schema.wallets).innerJoin(schema.orgs, eq(schema.orgs.id, schema.wallets.orgId))
-    .where(lt(schema.wallets.postedPaise, 0)).orderBy(schema.wallets.postedPaise);
+    .where(sql`${schema.wallets.postedPaise} < 0 or exists (select 1 from orders o where o.org_id = ${schema.wallets.orgId} and o.meta ? 'walletHold' and o.status in ('draft', 'ready', 'cod_hold', 'booking_failed'))`)
+    .orderBy(schema.wallets.postedPaise);
   const out = [];
   for (const r of rows) {
     const held = await heldOrders(r.orgId);
-    out.push({ orgId: r.orgId, name: r.name, balancePaise: r.posted, held: held.length, credit: await hasFeature(r.orgId, "negative_wallet_credit") });
+    out.push({ orgId: r.orgId, name: r.name, balancePaise: r.posted, held: held.length, cancelled: held.filter((h) => h.cancelled).length, credit: await hasFeature(r.orgId, "negative_wallet_credit") });
+  }
+  return out;
+}
+
+export type AutoCancelResult = { orgId: string; cancelled: Array<{ orderId: string; orderNumber: string; awb: string | null; refundedPaise: number }>; failed: Array<{ orderId: string; orderNumber: string; awb: string | null; message: string }>; balanceBefore: number; balanceAfter: number };
+
+const RETRY_FAILED_AFTER_MS = 6 * 3600_000;
+
+/**
+ * Wallet below zero (and no credit switch): cancel every shipment of the account that the courier has not picked up yet,
+ * through the normal cancel flow (refund to wallet), and put its order back on hold to be booked again after a recharge.
+ * A shipment the courier refuses to cancel (e.g. already picked up) is left as it is, logged, and tried again only after 6 h.
+ */
+export async function cancelForNegativeWallet(orgId: string): Promise<AutoCancelResult | null> {
+  const gate = await walletGate(orgId);
+  if (!gate.blocked) return null; // ≥ ₹0, or the owner allowed credit for this account
+  const db = await getDb();
+  const ships = await db.select({ id: schema.shipments.id, orderId: schema.shipments.orderId, awb: schema.shipments.awb, quoteId: schema.shipments.quoteId, sellPaise: schema.shipments.sellPaise,
+    orderNumber: schema.orders.orderNumber, meta: schema.orders.meta })
+    .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
+    .where(and(eq(schema.shipments.orgId, orgId), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, ["booked", "pickup_pending"]), eq(schema.orders.status, "booked")))
+    .orderBy(schema.shipments.createdAt);
+  const out: AutoCancelResult = { orgId, cancelled: [], failed: [], balanceBefore: gate.balancePaise, balanceAfter: gate.balancePaise };
+  if (!ships.length) return out;
+  const { cancelOrder } = await import("@/server/shipments/cancel");
+  const { audit } = await import("@/server/audit");
+  const reason = "Wallet negative: not picked up yet, cancelled automatically (refund covers the dues)";
+  for (const sh of ships) {
+    const meta = (sh.meta ?? {}) as Record<string, unknown>;
+    const lastFail = typeof meta.walletCancelFailedAt === "string" ? Date.parse(meta.walletCancelFailedAt) : 0;
+    if (lastFail && Date.now() - lastFail < RETRY_FAILED_AFTER_MS) continue;
+    const r = await cancelOrder({ orgId, orderId: sh.orderId, actorUserId: null, actorKind: "system", reason, notifyBuyer: false });
+    if (!r.ok) {
+      out.failed.push({ orderId: sh.orderId, orderNumber: sh.orderNumber, awb: sh.awb, message: r.message });
+      await db.update(schema.orders).set({ meta: { ...meta, walletCancelFailedAt: new Date().toISOString() } }).where(eq(schema.orders.id, sh.orderId));
+      continue;
+    }
+    // back on hold (bookable again after a recharge) instead of staying cancelled
+    const [w] = await db.select({ posted: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+    const [cur] = await db.select({ meta: schema.orders.meta }).from(schema.orders).where(eq(schema.orders.id, sh.orderId));
+    const m = { ...((cur?.meta ?? {}) as Record<string, unknown>) };
+    delete m.walletCancelFailedAt;
+    const hold: WalletHold = { at: new Date().toISOString(), balancePaise: w?.posted ?? 0, quoteId: sh.quoteId, totalPaise: sh.sellPaise || null, cancelled: { awb: sh.awb, at: new Date().toISOString(), refundedPaise: r.refundedPaise } };
+    await db.update(schema.orders).set({ status: "ready", meta: { ...m, walletHold: hold } }).where(and(eq(schema.orders.id, sh.orderId), eq(schema.orders.status, "cancelled")));
+    out.cancelled.push({ orderId: sh.orderId, orderNumber: sh.orderNumber, awb: sh.awb, refundedPaise: r.refundedPaise });
+  }
+  const [w] = await db.select({ posted: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
+  out.balanceAfter = w?.posted ?? 0;
+  if (out.cancelled.length || out.failed.length) {
+    await audit({ actorKind: "system", orgId, action: "wallet.negative_auto_cancel", details: out as unknown as Record<string, unknown> });
+    await notifyAutoCancel(out).catch((e) => console.error("[wallet auto-cancel notice]", (e as Error).message));
+  }
+  return out;
+}
+
+/** Customer: bell (+ app push) and email. Owner: staff alert. */
+async function notifyAutoCancel(r: AutoCancelResult) {
+  const db = await getDb();
+  const { newId } = await import("@/server/util/ids");
+  const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, r.orgId));
+  const refunded = r.cancelled.reduce((t, c) => t + c.refundedPaise, 0);
+  const list = r.cancelled.map((c) => `${c.orderNumber}${c.awb ? ` (AWB ${c.awb})` : ""}`).join(", ");
+  if (r.cancelled.length) {
+    const after = r.balanceAfter < 0 ? `still −${formatINR(-r.balanceAfter)}: recharge to book them again` : `now ${formatINR(r.balanceAfter)}: book them again`;
+    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "billing",
+      title: `${r.cancelled.length} shipment(s) not picked up yet were cancelled because your wallet was negative (−${formatINR(-r.balanceBefore)}). ${formatINR(refunded)} refunded; wallet ${after}.`.slice(0, 250), href: "/portal/orders/" });
+    try {
+      const { clientEmail } = await import("@/server/client-email");
+      const to = await clientEmail(r.orgId);
+      if (to) {
+        const { sendEmail } = await import("@/server/email/service");
+        await sendEmail({ event: "wallet_negative_cancel", to, toKind: "client", orgId: r.orgId, dedupeKey: `wallet_negative_cancel:${r.orgId}:${r.cancelled.map((c) => c.orderId).sort().join(",")}`.slice(0, 250),
+          vars: { customer_name: org?.name ?? "", balance_before: `−${formatINR(-r.balanceBefore)}`, refunded: formatINR(refunded), balance_after: r.balanceAfter < 0 ? `−${formatINR(-r.balanceAfter)}` : formatINR(r.balanceAfter),
+            shipment_list: r.cancelled.map((c) => `• ${c.orderNumber}${c.awb ? ` — AWB ${c.awb}` : ""}`).join("\n"), tracking_link: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "")}/portal/billing/passbook/?recharge=1` } });
+      }
+    } catch (e) { console.error("[wallet auto-cancel email]", (e as Error).message); }
+  }
+  await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "wallet_negative", href: `/admin/customers/${r.orgId}/`, perm: "finance.read",
+    title: `Negative wallet ${org?.name ?? r.orgId} (−${formatINR(-r.balanceBefore)}): ${r.cancelled.length} pickup-pending shipment(s) cancelled, ${formatINR(refunded)} refunded${list ? ` [${list}]` : ""}${r.failed.length ? `; ${r.failed.length} could not be cancelled` : ""}`.slice(0, 200) });
+}
+
+/** Sweep: every account below zero (credit-switch accounts are skipped inside). */
+export async function sweepNegativeWallets() {
+  const db = await getDb();
+  const rows = await db.select({ orgId: schema.wallets.orgId }).from(schema.wallets).where(lt(schema.wallets.postedPaise, 0));
+  const out: AutoCancelResult[] = [];
+  for (const r of rows) {
+    try { const x = await cancelForNegativeWallet(r.orgId); if (x) out.push(x); }
+    catch (e) { console.error("[wallet auto-cancel]", r.orgId, (e as Error).message); }
   }
   return out;
 }

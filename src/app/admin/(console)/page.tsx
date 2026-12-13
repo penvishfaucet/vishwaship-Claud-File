@@ -34,14 +34,14 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
 async function NegativeWallets() {
   const rows = await negativeWalletAccounts().catch(() => []);
   if (!rows.length) return null;
-  const total = rows.reduce((t, r) => t + -r.balancePaise, 0);
+  const total = rows.reduce((t, r) => t + Math.max(0, -r.balancePaise), 0);
   return (
     <section className="card mb12 bl-red" style={{ padding: "10px 14px" }} aria-label="Negative wallets">
-      <div className="small"><b>Negative wallets: {rows.length} account(s), −{formatINR(total)} owed.</b> New bookings are held until they recharge (recovered from COD too).</div>
+      <div className="small"><b>Negative wallets / held orders: {rows.length} account(s), −{formatINR(total)} owed.</b> New bookings are held and shipments not picked up yet are cancelled automatically (refund covers the dues) until they recharge; the rest is recovered from COD.</div>
       <div className="small mt8 row wrap" style={{ gap: "4px 14px" }}>
         {rows.map((r) => (
           <Link key={r.orgId} className="link-navy" href={`/admin/customers/${r.orgId}/`}>
-            {r.name}: −{formatINR(-r.balancePaise)}{r.held ? ` · ${r.held} held` : ""}{r.credit ? " · credit ON" : ""}
+            {r.name}: {r.balancePaise < 0 ? `−${formatINR(-r.balancePaise)}` : formatINR(r.balancePaise)}{r.held ? ` · ${r.held} held` : ""}{r.cancelled ? ` (${r.cancelled} auto-cancelled)` : ""}{r.credit ? " · credit ON" : ""}
           </Link>
         ))}
       </div>

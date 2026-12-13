@@ -14,7 +14,9 @@ export type CancelResult = { ok: true; state: "cancelled"; refundedPaise: number
  * Not booked → cancelled immediately. Booked & before pickup → courier cancellation; on acknowledgement
  * the shipping charge is refunded once (idempotent ledger key). After pickup → not allowed (use RTO).
  */
-export async function cancelOrder(a: { orgId: string; orderId: string; actorUserId: string; actorKind: "customer" | "staff"; reason?: string }): Promise<CancelResult> {
+export async function cancelOrder(a: { orgId: string; orderId: string; actorUserId: string | null; actorKind: "customer" | "staff" | "system"; reason?: string;
+  /** false = no "cancelled" WhatsApp to the buyer (e.g. the automatic negative-wallet cancel: the order is booked again later) */
+  notifyBuyer?: boolean }): Promise<CancelResult> {
   const db = await getDb();
   const [order] = await db.select().from(schema.orders).where(and(eq(schema.orders.id, a.orderId), eq(schema.orders.orgId, a.orgId)));
   if (!order) return { ok: false, state: "not_found", message: "Order not found" };
@@ -39,7 +41,7 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
   if (!r.ok) return { ok: false, state: "failed", message: `Courier did not cancel: ${r.error.message}` };
   if (!r.value.acknowledged) return { ok: false, state: "failed", message: "Courier did not acknowledge the cancellation. Contact support." };
   await db.update(schema.shipments).set({ bookingStatus: "cancelled", status: "cancelled", pickupStatus: "cancelled" }).where(eq(schema.shipments.id, ship.id));
-  await (await import("@/server/whatsapp/service")).queueShipmentEvent("cancelled", ship.id, a.orgId).catch(() => null);
+  if (a.notifyBuyer !== false) await (await import("@/server/whatsapp/service")).queueShipmentEvent("cancelled", ship.id, a.orgId).catch(() => null);
   // Take it out of its pickup request; a request with nothing left is closed so no pickup is expected for it.
   if (ship.pickupRequestId) {
     const [pr] = await db.select().from(schema.pickupRequests).where(eq(schema.pickupRequests.id, ship.pickupRequestId));

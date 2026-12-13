@@ -7,7 +7,7 @@ import { formatINR } from "@/lib/money";
 
 export type WalletHoldView = {
   blocked: boolean; balancePaise: number; duePaise: number; rechargeRupees: number; message: string | null;
-  held: Array<{ id: string; orderNumber: string; totalPaise: number | null }>;
+  held: Array<{ id: string; orderNumber: string; totalPaise: number | null; cancelledAwb?: string | null; cancelled?: boolean }>;
 };
 
 /**
@@ -29,6 +29,7 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
     router.refresh();
   }
   const list = v.held.slice(0, 8);
+  const cancelled = v.held.filter((h) => h.cancelled);
   return (
     <div className={`card mb12 ${v.blocked ? "bl-red" : "bl-green"}`} role="alert" style={{ padding: "12px 16px" }}>
       {v.blocked ? (
@@ -40,7 +41,7 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
               <span className="small" style={{ display: "block" }}>
                 Your wallet went below zero because of a weight discrepancy / charges. Recharge at least <b>{formatINR(v.duePaise)}</b> to book new shipments
                 {v.held.length > 0 && <> — recharge <b>₹{v.rechargeRupees.toLocaleString("en-IN")}</b> to also book your {v.held.length} held order(s)</>}.
-                Shipments already booked are not affected.
+                Shipments already picked up are not affected.
               </span>
             </span>
           </span>
@@ -55,9 +56,15 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
           <button type="button" className="btn btn-orange btn-sm" disabled={busy} onClick={bookAll}>{busy ? "Booking…" : `Book held orders (${v.held.length})`}</button>
         </div>
       )}
+      {cancelled.length > 0 && (
+        <div className="small" style={{ marginTop: 6 }}>
+          <b>Cancelled: wallet was negative — recharge and book again.</b> {cancelled.length} booked shipment(s) not picked up yet were cancelled with the courier and their charge was refunded to your wallet to cover the dues
+          ({cancelled.slice(0, 6).map((h) => h.cancelledAwb ? `AWB ${h.cancelledAwb}` : h.orderNumber).join(", ")}{cancelled.length > 6 ? "…" : ""}).
+        </div>
+      )}
       {list.length > 0 && (
         <div className="small muted" style={{ marginTop: 6 }}>
-          On hold: {list.map((h, i) => <span key={h.id}>{i ? ", " : ""}<Link className="link-navy" href={`/portal/orders/${h.id}/`}>{h.orderNumber}</Link>{h.totalPaise ? ` (${formatINR(h.totalPaise)})` : ""}</span>)}
+          On hold: {list.map((h, i) => <span key={h.id}>{i ? ", " : ""}<Link className="link-navy" href={`/portal/orders/${h.id}/`}>{h.orderNumber}</Link>{h.totalPaise ? ` (${formatINR(h.totalPaise)})` : ""}{h.cancelled ? " · cancelled" : ""}</span>)}
           {v.held.length > list.length && ` and ${v.held.length - list.length} more`}
         </div>
       )}

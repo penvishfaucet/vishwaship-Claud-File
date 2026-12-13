@@ -19,7 +19,9 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
   if (!order || (opts.orgId && order.orgId !== opts.orgId)) return null;
   const [org] = await db.select().from(schema.orgs).where(eq(schema.orgs.id, order.orgId));
   const pkgs = await db.select().from(schema.packages).where(eq(schema.packages.orderId, orderId));
-  const [shipment] = await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, orderId)).orderBy(desc(schema.shipments.createdAt)).limit(1);
+  const [latest] = await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, orderId)).orderBy(desc(schema.shipments.createdAt)).limit(1);
+  // a shipment cancelled while the order is open again (wallet-negative auto-cancel → on hold, to be booked again) is not the order's shipment any more
+  const shipment = latest && latest.bookingStatus === "cancelled" && order.status !== "cancelled" ? undefined : latest;
   const [quote] = shipment ? await db.select().from(schema.quotes).where(eq(schema.quotes.id, shipment.quoteId)) : [];
   const [warehouse] = order.warehouseId ? await db.select().from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
   const events = shipment ? await db.select().from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, shipment.id)).orderBy(desc(schema.shipmentEvents.occurredAt)) : [];

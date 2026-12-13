@@ -41,6 +41,7 @@ export function tabOf(o: { archived: boolean; orderStatus: string; shipment: nul
   if (o.orderStatus === "cancelled") return "other";
   if (!s && o.orderStatus === "draft") return "drafts"; // saved as draft: not ready for a courier yet
   if (!s || s.bookingStatus === "failed") return "new"; // a failed booking can be booked again
+  if (s.bookingStatus === "cancelled") return "new"; // cancelled shipment, order open again (wallet-negative auto-cancel)
   if (s.status === "cancelled") return "other";
   if (s.status === "booked") return s.pickupStatus === "not_scheduled" ? "courier_assigned" : "pickups";
   return STATUS_TAB[s.status] ?? "other";

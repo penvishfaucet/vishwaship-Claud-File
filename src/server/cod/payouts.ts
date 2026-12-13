@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, gt } from "drizzle-orm";
+import { and, eq, inArray, isNull, gt, lt } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { dbLedgerStore } from "@/server/ledger/db-store";
 import { credit, debit } from "@/server/ledger/wallet";
@@ -177,6 +177,13 @@ export async function createPayoutRun(actorUserId: string | null, orgIds?: strin
   const rates = await feeRatesOnce();
   const made: Array<{ id: string; orgId: string; name: string; netPaise: number; shipments: number }> = [];
   const skipped: Array<{ orgId: string; name: string; reason: string }> = [];
+  // Owner 2026-12-13: a negative wallet first gets its not-picked-up shipments cancelled (refund to wallet), so the COD
+  // payout only recovers what is still owed after that
+  try {
+    const { cancelForNegativeWallet } = await import("@/server/wallet-hold");
+    const neg = await db.select({ orgId: schema.wallets.orgId }).from(schema.wallets).where(lt(schema.wallets.postedPaise, 0));
+    for (const n of neg) if (!orgIds || orgIds.includes(n.orgId)) await cancelForNegativeWallet(n.orgId).catch((e) => console.error("[payout auto-cancel]", (e as Error).message));
+  } catch (e) { console.error("[payout auto-cancel]", (e as Error).message); }
   for (const p of await payoutPreview(now, orgIds)) {
     if (p.blocked) { if (p.shipments.length) skipped.push({ orgId: p.orgId, name: p.name, reason: p.blocked }); continue; }
     const id = newId("rem");

@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -183,6 +183,19 @@ Your Vishwaship GST tax invoice for {{period}} is ready: one invoice for all {{a
 {{services}}
 
 The charges were already paid from your Vishwaship wallet, so nothing is due. Share this email with your CA: the attached Excel has the AWB-wise charges and a "For your CA" sheet with everything needed for GSTR-2B matching and the input tax credit claim in GSTR-3B.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "wallet_negative_cancel", label: "Wallet negative: shipments not picked up yet were cancelled automatically (to the client)", audience: "shipment", button: "Recharge wallet",
+    placeholders: ["customer_name", "balance_before", "refunded", "balance_after", "shipment_list", "tracking_link"],
+    subject: "Shipments cancelled: your Vishwaship wallet was negative ({{balance_before}})",
+    body: `Hello {{customer_name}},
+
+Your Vishwaship wallet went negative ({{balance_before}}) because of a weight discrepancy / charges. As per our policy, the shipments below were not picked up yet, so they were cancelled with the courier and their shipping charge ({{refunded}}) was refunded to your wallet to cover the dues:
+
+{{shipment_list}}
+
+Your wallet is now {{balance_after}}. The orders are kept "on hold" in your account: recharge your wallet (to ₹0 or more) and press "Book held orders" to ship them again. New shipments cannot be booked while the wallet is negative.
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
@@ -395,6 +408,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   payout_ref: "4F7K2Q9X", utr: "HDFCH01439112646", paid_on: "02 Dec 2026", orders: "50", gross_amount: "₹42,500.00", fees: "₹0.00", wallet_dues: "₹1,250.00", net_amount: "₹41,250.00", deduction_details: "Wallet dues cleared (₹1250.00)", bank_account: "Asha Traders · XXXX1234 · HDFC0001234",
   ticket_number: "VT10042", category: "Shipment Related Issue", reference_line: "AWB: 1234567890123", message: "My parcel has not moved for 4 days.", reply_block: "", reopen_line: "", reply: "Dear Asha ji,\n\nThank you for your patience. Your shipment is with Delhivery at the Jaipur hub and is expected to be delivered by 6 Dec.\n\nWarm regards,\nVishwaship Support Team", title: "New ticket VT10042 from Asha Traders", ai_line: "AI has already replied to the customer.", ticket_list: "• VT10042 · Asha Traders · Shipment Related Issue · waiting 5 hours", count: "1", renewal_list: "• Hostinger web hosting runs out in 2 days (15 Dec 2026)", date: "05 Dec 2026", link: "https://vishwaship.in/admin/tickets/",
   charge_details: "Extra shipping charge for you: ₹177.87 (incl. GST). It will be debited from your Vishwaship wallet on 29 Nov 2026 unless you raise a dispute before then.\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before 29 Nov 2026 using the button below.",
+  balance_before: "−₹755.95", refunded: "₹931.96", balance_after: "₹176.01", shipment_list: "• VSMXIWR81L — AWB 1234567890123"
 };
 
 /** Replace {{placeholders}}; unknown ones become empty. */
