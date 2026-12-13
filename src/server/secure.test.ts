@@ -224,3 +224,16 @@ describe("Secure terms PDF and fund", () => {
     expect(rows[0].secureFund).toBe(800_00);
   });
 });
+
+describe("courier partner's actual bill", () => {
+  it("reads every charge, the ROV type, and the pre-GST total (VSMXMABJL7: ₹365.60 + ₹65.81 = ₹431.41)", async () => {
+    const { parseCourierBill } = await import("@/server/providers/shipmozo");
+    const b = parseCourierBill([{ order_id: "61041AP240946966248", cod_amount: 0, order_amount: 5000, charges: { shipping_charges: 244, rov_owner_charges: 55, fuel_surcharge: 36.6, awb_charges: 30, gst_charges: 65.81, total_charges: 431.41 } }]);
+    expect(b.rov).toBe("owner");
+    expect(b.totalPaise).toBe(431_41);
+    expect(b.gstPaise).toBe(65_81);
+    expect(b.preTaxPaise).toBe(365_60);
+    expect(b.lines.map((l) => l.paise)).toEqual([244_00, 55_00, 36_60, 30_00, 65_81, 431_41]);
+    expect(parseCourierBill({ rov_charge_type: "ROV_CARRIER", total_charges: 100 }).rov).toBe("carrier");
+  });
+});

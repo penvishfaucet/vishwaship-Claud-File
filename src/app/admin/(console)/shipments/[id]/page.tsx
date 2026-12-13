@@ -39,6 +39,8 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
   const qreq = q?.request as { originPincode?: string; destinationPincode?: string; paymentType?: string; packages?: Array<{ count: number; lengthMm: number; breadthMm: number; heightMm: number; actualWeightGrams: number }> } | undefined;
   const showCost = can(s.role, "shipments.cost.read");
   // live charged vs actual courier cost (weight discrepancy, RTO, courier bill), the same figures as the P&L
+  // the courier partner's own bill, live (saves the actual charge first, so the profit below uses it)
+  const cb = showCost ? await (await import("@/server/admin/courier-bill")).courierBillFor(x) : null;
   const pl = showCost ? (await pnlShipments(null, x.orgId, 1, x.id)).rows[0] ?? null : null;
   const [cu] = await db.select({ email: schema.users.email }).from(schema.users).where(and(eq(schema.users.orgId, org.id), eq(schema.users.kind, "customer"))).orderBy(asc(schema.users.createdAt)).limit(1);
   const clientEmail = cu?.email ?? null;
@@ -92,6 +94,26 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
           </dl>
         </section>
       </div>
+      {showCost && cb && (
+        <section className="card mt16" style={{ padding: 16, borderColor: "#0ea5e9" }} aria-labelledby="cb-h">
+          <h2 id="cb-h" className="b small" style={{ marginTop: 0 }}>Courier partner&apos;s actual bill (live from {partner ?? x.provider})</h2>
+          {"error" in cb ? <p className="small t-bad">Could not read the bill: {cb.error}</p> : (() => {
+            const b = cb.bill, quoted = x.costPaise, diff = b.preTaxPaise != null ? b.preTaxPaise - quoted : null;
+            const secure = !!secureFee;
+            return <>
+              <table className="tbl small"><tbody>
+                {b.lines.map((l) => <tr key={l.key}><td>{l.label}{/rov/i.test(l.key) ? <span className="tiny b" style={{ marginLeft: 6, color: /owner/i.test(l.key) && secure ? "#b91c1c" : "#166534" }}>{/owner/i.test(l.key) ? "ROV Owner" : "ROV Carrier"}</span> : null}</td><td style={{ textAlign: "right" }}>{formatINR(l.paise)}</td></tr>)}
+                <tr><td className="b">Before GST (actual)</td><td className="b" style={{ textAlign: "right" }}>{b.preTaxPaise != null ? formatINR(b.preTaxPaise) : "—"}</td></tr>
+                <tr><td>Quoted courier cost before GST (at booking)</td><td style={{ textAlign: "right" }}>{formatINR(quoted)}</td></tr>
+                {diff != null && <tr><td className="b">Difference (actual − quoted)</td><td className={diff > 0 ? "b t-bad" : "b"} style={{ textAlign: "right", color: diff < 0 ? "#166534" : undefined }}>{diff === 0 ? "₹0.00 — matches" : `${diff > 0 ? "+" : "−"}${formatINR(Math.abs(diff))} (${diff > 0 ? "+" : "−"}${formatINR(Math.round(Math.abs(diff) * 1.18))} incl. GST)`}</td></tr>}
+              </tbody></table>
+              {secure && b.rov === "owner" && <p className="small" style={{ color: "#b91c1c", margin: "8px 0 0" }}><b>Booked at ROV Owner, but the customer paid for Vishwaship Secure (carrier&apos;s risk).</b> The quote included the courier&apos;s ROV Carrier charge, so the actual bill is lower by that difference. The courier does not cover this shipment at carrier&apos;s risk.</p>}
+              {secure && b.rov === "carrier" && <p className="small" style={{ color: "#166534", margin: "8px 0 0" }}>✓ Booked at ROV Carrier (carrier&apos;s risk), as the customer chose.</p>}
+              <p className="tiny muted" style={{ margin: "6px 0 0" }}>The quote&apos;s &quot;Overhead charges&quot; is one figure from the courier partner&apos;s rate API (ROV + fuel + AWB + others); this bill shows them one by one.{cb.savedNow ? " The actual charge was saved just now; cost and profit on this page use it." : ""}</p>
+            </>;
+          })()}
+        </section>
+      )}
       {showCost && q && (
         <section className="card mt16" style={{ padding: 16 }} aria-labelledby="qb-h">
           <h2 id="qb-h" className="b small" style={{ marginTop: 0 }}>Quote used for this booking — exactly as the courier returned it</h2>

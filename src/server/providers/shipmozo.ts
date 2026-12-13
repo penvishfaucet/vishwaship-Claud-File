@@ -175,6 +175,44 @@ export function parseOrderDetail(env: Envelope, orderId: string): BookResult | n
   return null; // pushed but no courier assigned: nothing will move, safe to treat as not booked
 }
 
+/**
+ * The courier partner's own bill for one order, from get-order-detail (owner 2026-12-14: Admin must show exactly what
+ * the courier partner charged — VSMXMABJL7: ₹244 shipping + ₹55 ROV Owner + ₹36.60 fuel + ₹30 AWB + GST = ₹431.41).
+ * The response's field names are not documented, so every money field about charges is read, wherever it sits.
+ */
+export type CourierBill = { lines: Array<{ key: string; label: string; paise: number }>; preTaxPaise: number | null; gstPaise: number | null; totalPaise: number | null; rov: "owner" | "carrier" | null };
+export function parseCourierBill(data: unknown): CourierBill {
+  const lines: CourierBill["lines"] = [];
+  let rov: CourierBill["rov"] = null;
+  const skip = /(cod_amount|invoice|order_amount|order_value|declared|product|unit_price|weight|length|width|height|pincode|phone|_id$|^id$|discount|wallet|balance|remit)/i;
+  const money = /(charge|rov|fov|surcharge|fuel|awb|fee|gst|tax|total|freight|docket|handling|oda|green|risk)/i;
+  const walk = (o: unknown, path: string, depth: number) => {
+    if (!o || typeof o !== "object" || depth > 4) return;
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      const key = path ? `${path}.${k}` : k;
+      if (/^rov_?(charge_)?type$/i.test(k) && typeof v === "string") { if (/carrier/i.test(v)) rov = "carrier"; else if (/owner/i.test(v)) rov = "owner"; continue; }
+      if (v && typeof v === "object") { walk(v, key, depth + 1); continue; }
+      if (skip.test(k) || !money.test(k)) continue;
+      const n = asNum(v);
+      if (!Number.isFinite(n) || n === 0) continue;
+      if (/rov_?carrier|carrier_?risk/i.test(k)) rov = "carrier"; else if (/rov_?owner|owner_?risk/i.test(k) && !rov) rov = "owner";
+      lines.push({ key, label: k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), paise: Math.round(n * 100) });
+    }
+  };
+  walk(Array.isArray(data) ? data[0] : data, "", 0);
+  const find = (re: RegExp) => lines.find((l) => re.test(l.key.split(".").pop()!))?.paise ?? null;
+  const totalPaise = find(/^(total_charges?|total_amount|grand_total|total)$/i);
+  const gstPaise = find(/^(gst|gst_charges?|gst_amount|tax|tax_amount)$/i);
+  const pre = find(/^(before_tax_total_charges|before_tax_total|total_before_tax|sub_?total|taxable_amount)$/i);
+  return { lines, preTaxPaise: pre ?? (totalPaise != null && gstPaise != null ? totalPaise - gstPaise : null), gstPaise, totalPaise, rov };
+}
+
+/** Admin: the courier partner's bill for a booked order (live). */
+export async function shipmozoCourierBill(ctx: ProviderContext, smId: string): Promise<Result<CourierBill>> {
+  const r = await call(ctx, `/get-order-detail/${encodeURIComponent(smId)}`, { timeoutMs: 15_000 });
+  return r.ok ? { ok: true, value: parseCourierBill(r.value.data) } : r;
+}
+
 export function parseTrack(env: Envelope, awb: string) {
   const d = (detailRow(env.data) ?? {}) as Record<string, unknown>;
   const scansRaw = (d.scan_detail ?? d.scan_details ?? d.scans ?? d.tracking_history ?? []) as unknown;
@@ -346,13 +384,14 @@ export const shipmozoAdapter: ShippingAdapter = {
       const pk = await call(ctx, "/schedule-pickup", { method: "POST", timeoutMs: 20_000, body: JSON.stringify({ order_id: smId }) });
       if (pk.ok) { awb = firstString(pk.value.data, ["awb_number"]) ?? awb; lr = firstString(pk.value.data, ["lr_number"]); pickupRef = firstString(pk.value.data, ["pickup_id", "pickup_reference", "reference_id"]) ?? undefined; }
     }
-    if (!awb) {
-      const det = await call(ctx, `/get-order-detail/${encodeURIComponent(smId)}`, { timeoutMs: 15_000 });
-      if (det.ok) { const d = parseOrderDetail(det.value, smId); awb = d?.awb ?? null; lr = d?.lrNumber ?? lr; }
-    }
+    // the order as the courier partner now has it: the AWB when assign did not return one, and what it actually charged
+    const det = await call(ctx, `/get-order-detail/${encodeURIComponent(smId)}`, { timeoutMs: 15_000 });
+    if (!awb && det.ok) { const d = parseOrderDetail(det.value, smId); awb = d?.awb ?? null; lr = d?.lrNumber ?? lr; }
+    const bill = det.ok ? parseCourierBill(det.value.data) : null;
     const res: BookResult = {
       providerOrderRef: smId, awb, lrNumber: lr && lr !== awb ? lr : null, state: awb ? "confirmed" : "pending_async", labelAvailable: !!awb,
       pickupRef, pickupScheduled: pickupMode === "auto" || !!pickupRef,
+      ...(bill?.preTaxPaise != null && bill.preTaxPaise > 0 ? { carrierChargePaise: bill.preTaxPaise } : {}),
     };
     return { ok: true, value: res };
   },
