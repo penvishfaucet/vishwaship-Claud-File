@@ -260,7 +260,7 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
     // Live B2B validation (2026-11-18): dimensions need length / width / height (cm) per box group.
     fd.set("dimensions", JSON.stringify(req.packages.map((p) => ({ box_count: p.count, length: p.lengthMm / 10, width: p.breadthMm / 10, height: p.heightMm / 10 }))));
     fd.set("invoices", JSON.stringify([{ ewaybill: req.ewayBill ?? "", inv_num: req.invoiceNumber ?? req.orderNumber, inv_amt: rupees(req.declaredValue), inv_qr_code: "" }]));
-    fd.set("rov_insurance", ctx.config.rovInsurance ? "True" : "False");
+    fd.set("rov_insurance", ctx.config.rovInsurance || req.rov === "carrier" ? "True" : "False");
     const fm = freightMode(ctx, req.paymentType).freight_mode;
     if (fm) fd.set("freight_mode", fm);
     fd.set("fm_pickup", "True");
@@ -283,7 +283,7 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
         shipment_details: shipments,
         dimensions: req.packages.map((p) => ({ box_count: p.count, length: p.lengthMm / 10, width: p.breadthMm / 10, height: p.heightMm / 10 })),
         invoices: [{ ewaybill: req.ewayBill ?? "", inv_num: req.invoiceNumber ?? req.orderNumber, inv_amt: rupees(req.declaredValue), inv_qr_code: "" }],
-        rov_insurance: !!ctx.config.rovInsurance, fm_pickup: true, ...(fm ? { freight_mode: fm } : {}),
+        rov_insurance: !!ctx.config.rovInsurance || req.rov === "carrier", fm_pickup: true, ...(fm ? { freight_mode: fm } : {}),
         ...(billing ? { billing_address: billing } : {}),
       };
       const rj = await call(ctx, "/manifest", { method: "POST", body: JSON.stringify(json), timeoutMs: 30_000 });
@@ -465,7 +465,7 @@ function estimateBody(ctx: ProviderContext, req: import("./types").QuoteRequest)
     dimensions: req.packages.map((p) => ({ length_cm: p.lengthMm / 10, width_cm: p.breadthMm / 10, height_cm: p.heightMm / 10, box_count: p.count })),
     weight_g: totalG, cheque_payment: false, source_pin: req.originPincode, consignee_pin: req.destinationPincode,
     payment_mode: collectsCod(req.paymentType, req.codAmount) ? "cod" : "prepaid", ...(collectsCod(req.paymentType, req.codAmount) ? { cod_amount: rupees(req.codAmount ?? 0) } : {}),
-    inv_amount: rupees(req.declaredValue ?? 0), ...freightMode(ctx, req.paymentType), rov_insurance: !!ctx.config.rovInsurance,
+    inv_amount: rupees(req.declaredValue ?? 0), ...freightMode(ctx, req.paymentType), rov_insurance: !!ctx.config.rovInsurance || req.rov === "carrier",
   };
 }
 

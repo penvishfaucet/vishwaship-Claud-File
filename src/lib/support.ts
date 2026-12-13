@@ -11,6 +11,7 @@ export const TICKET_CATEGORIES = [
   { key: "pod", label: "Proof of Delivery", needsRef: true },
   { key: "recharge", label: "Recharge issue", needsRef: false },
   { key: "lost_damage", label: "Lost/Damage/Wrong", needsRef: true },
+  { key: "secure_claim", label: "Vishwaship Secure claim (B2B)", needsRef: true },
   { key: "account", label: "Panel/Account Related", needsRef: false },
 ] as const;
 export type TicketCategory = (typeof TICKET_CATEGORIES)[number]["key"];

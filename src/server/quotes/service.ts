@@ -1,3 +1,4 @@
+import { applySecure, secureAdapter, secureAllowed } from "@/lib/secure";
 import { modeAllowed, paymentConfig, payerSplit, type PayerSplit } from "@/server/payment-modes";
 import { shipmozoB2cTakesB2b } from "@/server/providers/shipmozo-rules";
 import { FOD_COD_ADAPTERS } from "@/lib/payment";
@@ -225,6 +226,15 @@ export function tableMarkup(table: Record<string, number>, adapter: string, mode
 }
 const TABLE_ORG = "__margin_table__";
 
+/** Account can book at carrier's risk with a live rate that includes it (Delhivery's offline rate card has no carrier-risk FOV). */
+function secureOn(acct: Account) {
+  if (!secureAdapter(acct.adapter)) return false;
+  const cfg = (acct.configPublic ?? {}) as Record<string, unknown>;
+  if (acct.adapter === "delhivery_b2b" && cfg.rateSource === "rate_card") return false;
+  if (acct.adapter === "shipmozo" && cfg.service !== "B2B") return false;
+  return true;
+}
+
 export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing; /** false = cost lookups (Rate Studio, zone check): every partner's service, not only the most profitable one. */ partnerPick?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
@@ -248,6 +258,9 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   // Forward + RTO plan (Admin → Rate Charts → activate): B2C forward bookings carry the RTO cover premium
   const cover = lp ? (b2cForward ? lp.cover ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
   const now = new Date();
+  // Vishwaship Secure: B2B forward only, invoice value up to ₹5 lakh
+  const secureReq = req.mode === "B2B" && req.rov === "carrier";
+  if (secureReq && !secureAllowed(req.declaredValue ?? 0)) return { offers: [], errors: [`Vishwaship Secure covers invoice values up to ₹5,00,000 per docket. Choose Owner's Risk for this shipment.`], statuses: [] };
 
   const results = await Promise.all(accounts.map(async (acct) => {
     const offers: QuoteOffer[] = [];
@@ -257,6 +270,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const adapter = adapterFor(acct);
     const st = (status: ServiceStatus["status"], message?: string, category?: string): ServiceStatus => ({ accountId: acct.id, adapter: acct.adapter, mode: req.mode, status, message: message ? hideProviders(message) : undefined, category, count: offers.length });
     if (!adapter) return { offers, error: `${label}: integration pending`, status: st("failed", "integration pending", "unsupported") };
+    // Vishwaship Secure (B2B, carrier's risk): only couriers we can book at carrier's risk whose live rate includes it
+    if (secureReq && !secureOn(acct)) return { offers, error: null, status: st("skipped", "Vishwaship Secure is not available with this courier", "secure") };
     const pay = paymentConfig(acct, adapter);
     const allowedMode = modeAllowed(pay, req.paymentType);
     if (!allowedMode.ok) return { offers, error: pay.fodStatus === "not_supported" && req.paymentType === "fod" ? null : `${label}: ${allowedMode.reason}`, status: st("skipped", allowedMode.reason, "payment_mode") };
@@ -309,6 +324,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         if (f) priced = { ...applyFlatPlan(priced, f.flat), flatPlan: { slabGrams: slab!, flatPaise: f.flat } };
       }
       if (cover) priced = applyRtoCover(priced, cover);
+      if (secureReq) priced = applySecure(priced, req.declaredValue ?? 0);
       const payer = payerSplit(priced, req.paymentType, pay.fodBasis, gst.value);
       const pricingSource = q.providerQuoteRef?.split(":")[0] ?? acct.adapter;
       const quoteId = newId("qt");
@@ -331,7 +347,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         for (const k of plansMod.PLAN_KEYS) {
           const mk = withBaseUplift(acct.adapter, pickMarkup(markupRows, acct.adapter, req.mode, null, now, { plan: k, margins: plansMod.planMargins(planCfg.value, k), version: planCfg.version }), req.mode);
           if (k === onPlan) { offer.plans[k] = offer; continue; }
-          const pk = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
+          const pk0 = priceQuote(q, mk, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
+          const pk = secureReq ? applySecure(pk0, req.declaredValue ?? 0) : pk0;
           const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);
           const idk = orgId ? newId("qt") : `${quoteId}-${k}`;
           offer.plans[k] = { ...pk, quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
@@ -371,6 +388,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   for (const o of offers) if (!o.scores && scoreOf.has(carrierKey(o.carrierCode))) o.scores = scoreOf.get(carrierKey(o.carrierCode));
   const errors = results.map((r) => r.error).filter((e): e is string => !!e).map(hideProviders);
   // Say so instead of an empty list when no courier service is switched on for this shipment type.
+  if (secureReq && !offers.length && !opts.onlyAccountId) errors.push("No courier offers Vishwaship Secure (carrier's risk) on this route right now. Choose Owner's Risk to see every courier.");
   if (!offers.length && !errors.length && !opts.onlyAccountId) errors.push(`${req.mode} rates are not available right now — no ${req.mode} courier service is active yet. Please try again later.`);
   return { offers, errors, statuses: results.map((r) => r.status) };
 }

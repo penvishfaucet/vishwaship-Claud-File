@@ -8,7 +8,7 @@ import { OrderInput, createOrder } from "@/server/orders/create";
 export async function POST(req: Request) {
   const s = await apiCustomer();
   if (!s) return apiError(401, "unauthorized", "Please log in");
-  const extra = (await req.clone().json().catch(() => ({}))) as { tagIds?: unknown; saveBuyer?: unknown; orderDate?: unknown; referenceId?: unknown };
+  const extra = (await req.clone().json().catch(() => ({}))) as { tagIds?: unknown; saveBuyer?: unknown; orderDate?: unknown; referenceId?: unknown; rovType?: unknown };
   const p = await parseJson(req, OrderInput);
   if (!p.ok) return p.res;
   const r = await createOrder(s.orgId, p.data);

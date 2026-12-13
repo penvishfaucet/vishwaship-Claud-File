@@ -21,6 +21,8 @@ export const QuoteInput = z.object({
   })).min(1).max(50),
   /** forward (default) = to the buyer; reverse = return pickup from the buyer, prepaid only */
   direction: z.enum(["forward", "reverse"]).optional(),
+  /** B2B only: "carrier" = Vishwaship Secure (carrier's risk). */
+  rov: z.enum(["owner", "carrier"]).optional(),
 }).refine((v) => v.paymentType !== "cod" || (v.codAmountRupees ?? 0) > 0, { message: "COD amount is required for COD", path: ["codAmountRupees"] })
   .refine((v) => v.direction !== "reverse" || v.paymentType === "prepaid", { message: "Reverse pickup is prepaid only", path: ["paymentType"] })
   .refine((v) => v.paymentType !== "fod" || v.mode === "B2B", { message: "FOD is only for B2B orders", path: ["paymentType"] })
@@ -33,6 +35,7 @@ export function toQuoteRequest(v: z.infer<typeof QuoteInput>): QuoteRequest {
     originPincode: v.originPincode,
     destinationPincode: v.destinationPincode,
     paymentType: v.paymentType,
+    ...(v.mode === "B2B" && v.rov === "carrier" ? { rov: "carrier" as const } : {}),
     codAmount: v.paymentType === "cod" || v.paymentType === "fod" ? rupeesToPaise(v.codAmountRupees ?? 0) : 0, // FOD + COD keeps its amount
     declaredValue: rupeesToPaise(v.declaredValueRupees ?? v.codAmountRupees ?? 0),
     packages: v.packages.map((p) => ({

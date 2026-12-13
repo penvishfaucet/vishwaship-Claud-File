@@ -70,6 +70,7 @@ const ROUTES: Record<string, { team: SupportTeam; priority: TicketPriority; hour
   edit_order: { team: "operations", priority: "high", hours: 4 },
   pod: { team: "operations", priority: "normal", hours: 24 },
   lost_damage: { team: "operations", priority: "urgent", hours: 4 },
+  secure_claim: { team: "operations", priority: "urgent", hours: 4 },
   billing: { team: "finance", priority: "normal", hours: 24 },
   recharge: { team: "finance", priority: "urgent", hours: 2 },
   tech: { team: "tech", priority: "normal", hours: 8 },

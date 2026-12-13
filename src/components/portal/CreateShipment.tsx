@@ -15,6 +15,7 @@ import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
 import { ewayRequired, validEway } from "@/lib/order-form";
+import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS, secureAllowed, secureFeeText } from "@/lib/secure";
 import { featuredRank } from "@/lib/featured";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
@@ -38,7 +39,7 @@ const STEPS = ["Addresses", "Packages", "Courier & Payment"] as const;
 
 /** A saved draft / unbooked order loaded back into the form (Orders → Drafts → Edit draft). */
 export type DraftOrder = {
-  id: string; orderNumber: string; warehouseId: string; mode: "B2C" | "B2B"; payment: "prepaid" | "cod" | "fod"; cod: string; declared: string; invoice: string; eway: string; orderDate?: string; referenceId?: string;
+  id: string; orderNumber: string; warehouseId: string; mode: "B2C" | "B2B"; payment: "prepaid" | "cod" | "fod"; cod: string; declared: string; invoice: string; eway: string; orderDate?: string; referenceId?: string; rov?: "owner" | "carrier";
   consignee: { name: string; mobile: string; altMobile?: string; email: string; line1: string; line2: string; pincode: string; city: string; state: string };
   products: Prod[]; pkgs: Pkg[];
 };
@@ -84,6 +85,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [declared, setDeclared] = useState(dr?.declared ?? "");
   const [invoice, setInvoice] = useState(dr?.invoice ?? "");
   const [eway, setEway] = useState(dr?.eway ?? "");
+  // B2B: Owner's Risk (default) or Vishwaship Secure — carrier's risk, 1% of invoice value (min ₹300) + GST
+  const [rov, setRov] = useState<"owner" | "carrier">(dr?.rov ?? "owner");
   // E-Way Bill copy + invoice copy (owner 2026-12-08): uploaded to the order right after it is saved
   const [docFiles, setDocFiles] = useState<{ eway: File | null; invoice: File | null }>({ eway: null, invoice: null });
   const [docsSent, setDocsSent] = useState<{ eway?: string; invoice?: string }>({});
@@ -251,6 +254,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       if (!(declaredValue > 0)) return "Enter the declared (invoice) value.";
       if (codOn && !(Number(cod) > 0)) return "Enter the COD amount to collect.";
       if (freight === "fod" && !fodOk) return `FOD is ${FOD_RULE_TEXT.toLowerCase()}.`;
+      if (mode === "B2B" && rov === "carrier" && !secureAllowed(Math.round(declaredValue * 100))) return "Vishwaship Secure covers invoice values up to ₹5,00,000 per docket. Choose Owner's Risk for this shipment.";
       if (ewayNeed && !validEway(eway)) return "E-Way Bill needed: invoice value is ₹50,000 or more — enter the 12-digit E-Way Bill number. Couriers do not ship without it.";
     }
     return null;
@@ -273,7 +277,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     try {
       const r = await fetch("/api/portal/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         mode, originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: payment,
-        codAmountRupees: codOn ? Number(cod) : 0, declaredValueRupees: declaredValue,
+        codAmountRupees: codOn ? Number(cod) : 0, declaredValueRupees: declaredValue, rov: mode === "B2B" ? rov : undefined,
         packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
       }) });
       const j = await r.json();
@@ -332,6 +336,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
         .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined })),
       packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
       orderDate, referenceId: referenceId.trim(), invoiceNumber: invoice || undefined, ewayBill: ewayNeed ? eway || undefined : undefined, tagIds, saveBuyer,
+      rovType: mode === "B2B" ? rov : "owner",
     };
     const r = await fetch(orderId ? `/api/portal/orders/${orderId}` : "/api/portal/orders", { method: orderId ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json();
@@ -631,6 +636,29 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   </div>
                 )}
               </section>
+
+              {mode === "B2B" && (
+                <section className="card" style={{ padding: 18 }} aria-labelledby="rov-h">
+                  <h2 id="rov-h" className="b" style={{ fontSize: 15, marginTop: 0 }}>Shipment protection (B2B)</h2>
+                  <div className="stack" style={{ gap: 8 }} role="radiogroup" aria-labelledby="rov-h">
+                    <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+                      <input type="radio" name="rov" checked={rov === "owner"} onChange={() => setRov("owner")} style={{ marginTop: 3 }} />
+                      <span><b>{OWNER_LABEL}</b> <span className="tiny muted">— courier&apos;s FOV only. On loss only the courier&apos;s own small liability applies (usually up to ₹5,000 or a Certificate of Facts).</span></span>
+                    </label>
+                    <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+                      <input type="radio" name="rov" checked={rov === "carrier"} onChange={() => setRov("carrier")} style={{ marginTop: 3 }} />
+                      <span><b>{SECURE_LABEL}</b> <span className="tiny muted">— {secureFeeText(Math.round(declaredValue * 100))}. Loss or damage in transit paid to your wallet, up to ₹5,00,000.</span></span>
+                    </label>
+                  </div>
+                  {rov === "carrier" && (
+                    <details className="mt8">
+                      <summary className="small b" style={{ cursor: "pointer" }}>Claim terms</summary>
+                      <ul className="tiny muted" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{SECURE_TERMS.map((t) => <li key={t}>{t}</li>)}</ul>
+                    </details>
+                  )}
+                  {rov === "carrier" && <p className="tiny muted" style={{ margin: "6px 0 0" }}>Only couriers that accept carrier&apos;s risk are shown in the next step.</p>}
+                </section>
+              )}
 
               <section className="card" style={{ padding: 18 }}>
                 <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Payment</h2>

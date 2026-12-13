@@ -1,4 +1,5 @@
 import "server-only";
+import { orderRov } from "@/lib/secure";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { courierPrefs } from "@/server/couriers";
@@ -75,7 +76,7 @@ export async function offersForOrder(orgId: string, orderId: string) {
   const c = o.consignee as { pincode: string };
   const { offers } = await getQuotes({
     mode: o.mode as "B2C" | "B2B", originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: o.paymentType as "prepaid" | "cod" | "fod",
-    codAmount: o.codAmountPaise, declaredValue: o.declaredValuePaise, direction: o.direction as "forward" | "reverse",
+    codAmount: o.codAmountPaise, declaredValue: o.declaredValuePaise, direction: o.direction as "forward" | "reverse", rov: orderRov(o),
     packages: pk.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
   }, orgId);
   const grams = pk.reduce((t, p) => t + p.actualWeightGrams * p.count, 0);

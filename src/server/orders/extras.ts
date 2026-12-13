@@ -35,15 +35,18 @@ export async function tagsForOrders(orderIds: string[]) {
 }
 
 /** Create Shipment: Order Date + Reference ID, kept in orders.meta (same keys the Create Order form uses; other meta keys stay). */
-export async function setOrderRefs(orgId: string, orderId: string, v: { orderDate?: unknown; referenceId?: unknown }) {
+export async function setOrderRefs(orgId: string, orderId: string, v: { orderDate?: unknown; referenceId?: unknown; rovType?: unknown }) {
   const date = typeof v.orderDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.orderDate) && !Number.isNaN(Date.parse(v.orderDate)) ? v.orderDate : undefined;
   const ref = typeof v.referenceId === "string" ? v.referenceId.trim().slice(0, 60) : undefined;
-  if (date === undefined && ref === undefined) return;
+  // B2B: Owner's Risk or Vishwaship Secure (carrier's risk), chosen on the order form
+  const rov = v.rovType === "carrier" || v.rovType === "owner" ? v.rovType : undefined;
+  if (date === undefined && ref === undefined && rov === undefined) return;
   const db = await getDb();
   const [o] = await db.select({ meta: schema.orders.meta }).from(schema.orders).where(and(eq(schema.orders.id, orderId), eq(schema.orders.orgId, orgId)));
   if (!o) return;
   const meta = { ...((o.meta ?? {}) as Record<string, unknown>) };
   if (date !== undefined) meta.orderDate = date;
   if (ref !== undefined) { if (ref) meta.referenceId = ref; else delete meta.referenceId; }
+  if (rov !== undefined) meta.rovType = rov;
   await db.update(schema.orders).set({ meta }).where(and(eq(schema.orders.id, orderId), eq(schema.orders.orgId, orgId)));
 }

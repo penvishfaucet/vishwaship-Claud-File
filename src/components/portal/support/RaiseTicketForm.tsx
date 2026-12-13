@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Save, UploadCloud, X } from "lucide-react";
+import { SECURE_TERMS } from "@/lib/secure";
 import { COMMENT_MAX, FILE_ACCEPT, FILE_HINT, TICKET_CATEGORIES, categoryNeedsRef, checkFileClient } from "@/lib/support";
 
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "");
@@ -61,6 +62,13 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
         <span className="rt-label" id="rt-cat-l"><i aria-hidden>*</i> Select Category</span>
         <CategoryPicker value={category} onPick={(k) => { setCategory(k); setErrs((e) => ({ ...e, category: "", ref: "" })); }} invalid={!!errs.category} />
         {errs.category && <p className="rt-err" role="alert">{errs.category}</p>}
+        {category === "secure_claim" && (
+          <details className="rt-hint" style={{ display: "block", marginTop: 6 }} open>
+            <summary className="b" style={{ cursor: "pointer" }}>Vishwaship Secure claim terms and documents</summary>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{SECURE_TERMS.map((t) => <li key={t}>{t}</li>)}</ul>
+            <p style={{ margin: "6px 0 0" }}>Attach one file now; add the remaining documents as replies in this ticket.</p>
+          </details>
+        )}
       </div>
       <div className="rt-field">
         <label className="rt-label" htmlFor="rt-ref">{needsRef && <i aria-hidden>*</i>} Order id or awb number{!needsRef && category ? <span className="muted"> (optional)</span> : null}</label>

@@ -140,6 +140,11 @@ export async function createTicket(a: { orgId: string; userId: string; category:
   if (categoryNeedsRef(a.category) && !refText) throw new TicketError(400, `Enter the Order ID or AWB number for “${categoryLabel(a.category)}”.`);
   const ref = refText ? await resolveRef(a.orgId, refText) : null;
   if (refText && !ref) throw new TicketError(400, `We could not find “${refText}” in your orders. Check the Order ID or AWB number.`);
+  // Vishwaship Secure claim: only on a shipment booked with Secure, within the claim time limits
+  if (a.category === "secure_claim") {
+    const block = await (await import("@/server/secure-claims")).secureClaimBlock(a.orgId, ref?.shipmentId);
+    if (block) throw new TicketError(400, block);
+  }
 
   const id = newId("tkt");
   const route = routeTicket(a.category, new Date());

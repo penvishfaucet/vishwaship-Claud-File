@@ -93,7 +93,7 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
               <Field label="Order Created On">{dt(s.other.createdAt)}</Field>
               <Field label="Payment Type">{paymentLabel(d.paymentType, d.codAmount)}</Field>
               <Field label="COD Amount">{d.codAmount ? formatINR(d.codAmount) : "—"}</Field>
-              <Field label="ROV Type">{s.other.rovType ? (s.other.rovType === "carrier" ? "Carrier risk" : "Owner risk") : "—"}</Field>
+              <Field label="Protection">{s.other.rovType ? (s.other.rovType === "carrier" ? "Vishwaship Secure (Carrier's Risk)" : "Owner's Risk") : "—"}</Field>
               <Field label="Freight paid by">{s.other.freightPayer === "receiver" ? `Receiver (FoD) · ${formatINR(s.other.receiverFreight)}` : "Sender"}</Field>
               <Field label="Seller Name">{s.other.reseller || "—"}</Field>
               <Field label="GSTIN"><span className="mono">{s.other.gstin || "—"}</span></Field>

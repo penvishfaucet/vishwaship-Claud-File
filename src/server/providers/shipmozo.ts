@@ -306,6 +306,8 @@ export const shipmozoAdapter: ShippingAdapter = {
         weight: req.packages.reduce((t, p) => t + p.actualWeightGrams * p.count, 0),
         length: Math.ceil(big.lengthMm / 10), width: Math.ceil(big.breadthMm / 10), height: Math.ceil(big.heightMm / 10),
         warehouse_id: req.pickup.providerWarehouseRef, gst_ewaybill_number: req.ewayBill ?? "", gstin_number: "",
+        // Vishwaship Secure: carrier's risk (the courier_id comes from a rate asked with ROV_CARRIER)
+        ...(req.rov === "carrier" ? { rov_type: "ROV_CARRIER" } : {}),
         // LTL cargo: the box list as rate-calculator takes it (the push-order reference lists one size only). Checked on the
         // first live booking that Shipmozo shows every box; extra fields are ignored if Shipmozo does not use them.
         ...(ltl ? {
@@ -408,7 +410,7 @@ export function shipmozoQuoteBodies(ctx: ProviderContext, req: import("./types")
       // Shipmozo rejects order_amount 0 ("The selected order amount is invalid"); calculators without a declared value send ₹100.
       // Booking re-quotes with the real declared value, so any ROV difference is shown to the customer before charging.
       order_amount: rupees(req.declaredValue || req.codAmount || 10_000), type_of_package: String(ctx.config.typeOfPackage ?? (service === "B2B" || req.packages.reduce((t, p) => t + p.count, 0) > 1 ? "MPS" : "SPS")),
-      rov_type: String(ctx.config.rovType ?? "ROV_OWNER"), cod_amount: req.paymentType === "cod" ? String(rupees(req.codAmount ?? 0)) : "",
+      rov_type: req.rov === "carrier" ? "ROV_CARRIER" : String(ctx.config.rovType ?? "ROV_OWNER"), cod_amount: req.paymentType === "cod" ? String(rupees(req.codAmount ?? 0)) : "",
       weight: actualGrams,
       dimensions: req.packages.map((p) => ({ no_of_box: String(p.count), length: String(Math.ceil(p.lengthMm / 10)), width: String(Math.ceil(p.breadthMm / 10)), height: String(Math.ceil(p.heightMm / 10)) })),
     },

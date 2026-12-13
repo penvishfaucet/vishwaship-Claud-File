@@ -8,6 +8,8 @@ import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
+import { SecureClaimPanel } from "@/components/admin/SecureClaimPanel";
+import { secureOfShipment } from "@/server/secure-claims";
 import { findSupportShipments, supportShipmentById } from "@/server/admin/awb-lookup";
 
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -34,6 +36,9 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   const found = q ? await findSupportShipments(q, 5) : [];
   const ticketShip = openRow?.t.shipmentId && !found.some((f) => f.shipmentId === openRow.t.shipmentId) ? await supportShipmentById(openRow.t.shipmentId)
     : openRow?.t.awb && !openRow.t.shipmentId ? (await findSupportShipments(openRow.t.awb, 1))[0] ?? null : null;
+  // Vishwaship Secure claim: insured value and the settle panel
+  const secureClaim = openRow && openRow.t.category === "secure_claim" && openRow.t.shipmentId ? await secureOfShipment(openRow.t.orgId, openRow.t.shipmentId) : null;
+  const secureSettled = secureClaim ? (await db.select({ id: schema.ledgerEntries.id }).from(schema.ledgerEntries).where(eq(schema.ledgerEntries.idempotencyKey, `secure_claim:${openRow!.t.id}`))).length > 0 : false;
   const [linkedRc] = openRow && openRow.t.category === "wallet_recharge" ? await db.select({ id: schema.recharges.id, n: schema.recharges.requestNumber }).from(schema.recharges).where(eq(schema.recharges.ticketId, openRow.t.id)) : [];
   const qs = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}), ...(sp.open ? { open: sp.open } : {}) });
@@ -100,6 +105,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
             {openRow.t.rating != null && <p className="note small" style={{ margin: 0 }}>Customer's rating: <b>{"★".repeat(openRow.t.rating)}{"☆".repeat(5 - openRow.t.rating)}</b> ({openRow.t.rating}/5){openRow.t.feedback ? <> — “{openRow.t.feedback}”</> : null}</p>}
             {ticketShip && <SupportShipmentCard x={ticketShip} />}
             {openRow.t.awb && can(s.role, "tickets.write") && <a className="small link" href={`/admin/support-agent/?tab=complaint&awb=${encodeURIComponent(openRow.t.awb)}`}>Raise a complaint with the courier partner (AI drafts the mail) →</a>}
+            {secureClaim && <SecureClaimPanel ticketId={openRow.t.id} invoicePaise={secureClaim.secure.invoicePaise} feePaise={secureClaim.secure.feePrePaise} canSettle={can(s.role, "finance.adjust")} settled={secureSettled} />}
             {linkedRc && <a className="note" href={`/admin/recharges/?id=${linkedRc.id}`}>Manual recharge <b>{linkedRc.n}</b> — open to review the screenshot and approve / reject →</a>}
             <ol className="chat-thread" style={{ padding: 0 }}>
               {msgs.map((m) => {

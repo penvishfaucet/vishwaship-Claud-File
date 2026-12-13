@@ -10,7 +10,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const s = await apiCustomer();
   if (!s) return apiError(401, "unauthorized", "Please log in");
   const { id } = await params;
-  const extra = (await req.clone().json().catch(() => ({}))) as { tagIds?: unknown; orderDate?: unknown; referenceId?: unknown };
+  const extra = (await req.clone().json().catch(() => ({}))) as { tagIds?: unknown; orderDate?: unknown; referenceId?: unknown; rovType?: unknown };
   const p = await parseJson(req, OrderInput);
   if (!p.ok) return p.res;
   const r = await updateOrder(s.orgId, id, p.data);
