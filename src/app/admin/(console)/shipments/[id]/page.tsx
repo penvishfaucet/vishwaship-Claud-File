@@ -30,6 +30,7 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
   const events = await db.select().from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, id)).orderBy(desc(schema.shipmentEvents.occurredAt));
   const pkgs = await db.select().from(schema.packages).where(eq(schema.packages.orderId, o.id));
   const [q] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, x.quoteId));
+  const secureFee = Number((q?.priced as { secure?: { feePrePaise?: number } } | undefined)?.secure?.feePrePaise ?? 0);
   const priced = q?.priced as {
     markup?: { bps: number; source: string; ruleVersion: number }; costPreTax?: number; sellingSubtotal?: number; gst?: number; total?: number; pending?: string;
     providerComponents?: Array<{ code: string; label: string; amount: number }>; providerTaxInclusive?: boolean; providerQuoteRef?: string; chargeableWeightGrams?: number;
@@ -76,7 +77,8 @@ export default async function AdminShipment({ params }: { params: Promise<{ id: 
             {showCost ? <>
               <dt>Carrier cost (pre-tax)</dt><dd>{formatINR(x.costPaise)}</dd>
               <dt>Markup applied</dt><dd>{priced?.markup ? `${priced.markup.bps / 100}% (${priced.markup.source}, v${priced.markup.ruleVersion})` : "—"}</dd>
-              <dt>Margin (pre-tax)</dt><dd>{priced?.sellingSubtotal !== undefined ? formatINR(priced.sellingSubtotal - x.costPaise) : "—"}</dd>
+              {secureFee > 0 && <><dt>Vishwaship Secure fee (pre-tax)</dt><dd>{formatINR(secureFee)} <a className="tiny link" href="/admin/secure-fund/">→ Secure Fund</a></dd></>}
+              <dt>Margin (pre-tax){secureFee > 0 ? ", without Secure fee" : ""}</dt><dd>{priced?.sellingSubtotal !== undefined ? formatINR(priced.sellingSubtotal - secureFee - x.costPaise) : "—"}</dd>
             </> : <><dt>Cost &amp; margin</dt><dd className="muted">Restricted</dd></>}
             <dt>Vishwaship Client Email</dt><dd>{clientEmail ?? "—"}</dd>
             <dt>Recipient Email (Optional)</dt><dd>{(o.consignee as { email?: string }).email || "—"}</dd>

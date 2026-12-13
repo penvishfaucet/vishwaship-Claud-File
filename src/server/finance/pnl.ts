@@ -40,6 +40,8 @@ export type ShipPnl = {
   coCourier: number; coWeight: number; coRto: number; coMessages: number; coAiCalls: number; cost: number;
   /** GST collected from the customer (output), GST paid on the costs (input credit), GST payable = output − input. */
   gst: number; gstIn: number; gstNet: number;
+  /** Vishwaship Secure fee (pre-tax) collected on this shipment: it goes to the Secure Fund, so it is NOT in charged / gst / profit. */
+  secureFund: number;
   /** Input GST on FoD weight-discrepancy charges (the receiver pays the courier; owner: the GST is claimed). Inside gstIn. */
   gstInFod: number;
   /** charged − cost − GST payable. */
@@ -102,7 +104,8 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     with s as (
       select id, org_id, order_id, awb, carrier_name, service_name, created_at, freight_payer = 'receiver' as fod,
         sell_paise + case when freight_payer = 'receiver' then receiver_freight_paise else 0 end as sell, cost_paise, carrier_charge_paise,
-        receiver_freight_paise as recv, (select q.priced->'payer'->>'basis' from quotes q where q.id = shipments.quote_id) as fod_basis
+        receiver_freight_paise as recv, (select q.priced->'payer'->>'basis' from quotes q where q.id = shipments.quote_id) as fod_basis,
+        coalesce((select (q.priced->'secure'->>'feePrePaise')::numeric from quotes q where q.id = shipments.quote_id), 0) as secure_pre
       from shipments where booking_status = 'confirmed' and status <> 'cancelled' ${sw} ${org} ${one}
       order by created_at desc ${lim}),
     bl as (
@@ -158,7 +161,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     return price.gstInclusive ? { base: pre(gross), gst: gross - pre(gross) } : { base: gross, gst: Math.round((gross * gstBps) / 10_000) };
   };
   const rows = rowsOf(res).map((x): ShipPnl => {
-    const sell = n(x.sell), wdCharged = n(x.wd_charged), rtoCharged = n(x.rto_charged);
+    // Vishwaship Secure (owner 2026-12-14): its fee + GST on it belong to the Secure Fund, not to this shipment's profit
+    const securePre = n(x.secure_pre), secureIncl = securePre + Math.round((securePre * gstBps) / 10_000);
+    const sell = n(x.sell) - secureIncl, wdCharged = n(x.wd_charged), rtoCharged = n(x.rto_charged);
     const msg = creditsCharge(n(x.wa_credits)), ai = creditsCharge(Math.max(n(x.ai_credits), 0));
     // charged, incl. GST, and the GST inside it
     const chFreight = sell, chWeight = wdCharged, chRto = rtoCharged, chMessages = msg.base + msg.gst, chAiCalls = ai.base + ai.gst;
@@ -187,7 +192,7 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
       chFreight, chWeight, chRto, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coMessages, coAiCalls, cost,
-      gst, gstIn, gstInFod, gstNet: gst - gstIn, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
+      gst, gstIn, gstInFod, gstNet: gst - gstIn, secureFund: securePre, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
       pendingRecovery: n(x.wd_pending),
     };
   });

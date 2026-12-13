@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     const p = q?.priced as { sellingSubtotal?: number; markup?: { bps: number; ruleVersion: number } } | undefined;
     tSell += x.sellPaise; tCost += x.costPaise; tSub += p?.sellingSubtotal ?? 0;
     return [x.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }), org.businessName, o.orderNumber, x.awb, x.provider, x.carrierName, o.mode, o.paymentType, x.status, (x.chargeableWeightGrams / 1000).toFixed(2), r2(x.sellPaise),
-      ...(cost ? [r2(x.costPaise), p?.sellingSubtotal !== undefined ? r2(p.sellingSubtotal) : "", p?.sellingSubtotal !== undefined ? r2(p.sellingSubtotal - x.costPaise) : "", p?.markup ? p.markup.bps / 100 : "", p?.markup?.ruleVersion ?? ""] : [])];
+      ...(cost ? [r2(x.costPaise), p?.sellingSubtotal !== undefined ? r2(p.sellingSubtotal) : "", p?.sellingSubtotal !== undefined ? r2(p.sellingSubtotal - Number((p as { secure?: { feePrePaise?: number } }).secure?.feePrePaise ?? 0) - x.costPaise) : "", p?.markup ? p.markup.bps / 100 : "", p?.markup?.ruleVersion ?? ""] : [])];
   });
   data.push(["TOTAL", "", "", "", "", "", "", "", "", "", r2(tSell), ...(cost ? [r2(tCost), r2(tSub), r2(tSub - tCost), "", ""] : [])]);
   await audit({ actorUserId: s.userId, actorKind: "staff", action: "export.admin_shipments", details: { rows: rows.length, filters: Object.fromEntries(u.searchParams) } });

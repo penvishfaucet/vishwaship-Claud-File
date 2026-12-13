@@ -1,4 +1,4 @@
-import { orderRov } from "@/lib/secure";
+import { orderRov, secureTermsAccepted } from "@/lib/secure";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { modeAllowed, paymentConfig } from "@/server/payment-modes";
 import { isNszError, isServiceabilityError, nszMessage, rejectedPin, rememberNsz, rememberUnserviceable, serviceabilityMessage } from "@/server/carriers/nsz";
@@ -122,6 +122,8 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   }
   const adapter = adapterFor(acct);
   if (!adapter) return { ok: false, code: "unsupported", message: "Adapter required" };
+  // Vishwaship Secure: never booked unless the customer accepted the current claim terms (owner 2026-12-14)
+  if ((quote.priced as { secure?: unknown }).secure && !secureTermsAccepted(order.meta)) return { ok: false, code: "unsupported", message: "Accept the Vishwaship Secure terms & conditions on the order (Packages step) before booking, or choose Owner's Risk." };
 
   const [wallet] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, args.orgId));
   const [wh] = order.warehouseId ? await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.id, order.warehouseId), eq(schema.warehouses.orgId, args.orgId))) : [];

@@ -1,3 +1,4 @@
+import { SECURE_TERMS_VERSION } from "@/lib/secure";
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
@@ -35,7 +36,7 @@ export async function tagsForOrders(orderIds: string[]) {
 }
 
 /** Create Shipment: Order Date + Reference ID, kept in orders.meta (same keys the Create Order form uses; other meta keys stay). */
-export async function setOrderRefs(orgId: string, orderId: string, v: { orderDate?: unknown; referenceId?: unknown; rovType?: unknown }) {
+export async function setOrderRefs(orgId: string, orderId: string, v: { orderDate?: unknown; referenceId?: unknown; rovType?: unknown; secureTermsVersion?: unknown }, by?: { userId?: string; ip?: string | null }) {
   const date = typeof v.orderDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.orderDate) && !Number.isNaN(Date.parse(v.orderDate)) ? v.orderDate : undefined;
   const ref = typeof v.referenceId === "string" ? v.referenceId.trim().slice(0, 60) : undefined;
   // B2B: Owner's Risk or Vishwaship Secure (carrier's risk), chosen on the order form
@@ -48,5 +49,10 @@ export async function setOrderRefs(orgId: string, orderId: string, v: { orderDat
   if (date !== undefined) meta.orderDate = date;
   if (ref !== undefined) { if (ref) meta.referenceId = ref; else delete meta.referenceId; }
   if (rov !== undefined) meta.rovType = rov;
+  // Vishwaship Secure terms accepted in the pop-up: the version, when and by whom (proof for a later claim)
+  if (rov === "carrier" && v.secureTermsVersion === SECURE_TERMS_VERSION) {
+    const prev = meta.secureTerms as { version?: string } | undefined;
+    if (prev?.version !== SECURE_TERMS_VERSION) meta.secureTerms = { version: SECURE_TERMS_VERSION, acceptedAt: new Date().toISOString(), userId: by?.userId ?? null, ip: by?.ip ?? null };
+  }
   await db.update(schema.orders).set({ meta }).where(and(eq(schema.orders.id, orderId), eq(schema.orders.orgId, orgId)));
 }

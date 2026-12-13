@@ -21,6 +21,7 @@ export function AdminOrderCost({ x }: { x: ShipPnl }) {
           <tr><td className="b">Total cost</td><td className="b" style={{ textAlign: "right" }}>{formatINR(x.cost)}</td></tr>
           <tr><td>GST payable (collected {formatINR(x.gst)} − input {formatINR(x.gstIn)})</td><td style={{ textAlign: "right" }}>{formatINR(x.gstNet)}</td></tr>
           <tr><td className="b" style={{ color: x.profit < 0 ? "#b91c1c" : "#166534" }}>{x.profit < 0 ? "Loss" : "Profit"}{pct != null ? ` (${pct}%)` : ""}</td><td className="b" style={{ textAlign: "right", color: x.profit < 0 ? "#b91c1c" : "#166534" }}>{formatINR(Math.abs(x.profit))}</td></tr>
+          {x.secureFund > 0 && <tr><td className="tiny" colSpan={2}>Vishwaship Secure fee <b>{formatINR(x.secureFund)}</b> + GST is not in this profit — it went to the <a className="link" href="/admin/secure-fund/">Secure Fund</a>.</td></tr>}
           {x.pendingRecovery > 0 && <tr><td className="tiny muted" colSpan={2}>Weight charge waiting for your approval: {formatINR(x.pendingRecovery)}</td></tr>}
         </tbody>
       </table>

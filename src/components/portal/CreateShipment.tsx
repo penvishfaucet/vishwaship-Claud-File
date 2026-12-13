@@ -15,7 +15,7 @@ import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
 import { ewayRequired, validEway } from "@/lib/order-form";
-import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS, secureAllowed, secureFeeText } from "@/lib/secure";
+import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
 import { featuredRank } from "@/lib/featured";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
@@ -85,8 +85,11 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [declared, setDeclared] = useState(dr?.declared ?? "");
   const [invoice, setInvoice] = useState(dr?.invoice ?? "");
   const [eway, setEway] = useState(dr?.eway ?? "");
-  // B2B: Owner's Risk (default) or Vishwaship Secure — carrier's risk, 1% of invoice value (min ₹300) + GST
+  // B2B: Owner's Risk (default) or Vishwaship Secure — carrier's risk, 2% of invoice value (min ₹300) + GST
   const [rov, setRov] = useState<"owner" | "carrier">(dr?.rov ?? "owner");
+  // Secure terms pop-up: choosing carrier's risk opens it; only "I accept" sets it (owner 2026-12-14)
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [termsTick, setTermsTick] = useState(false);
   // E-Way Bill copy + invoice copy (owner 2026-12-08): uploaded to the order right after it is saved
   const [docFiles, setDocFiles] = useState<{ eway: File | null; invoice: File | null }>({ eway: null, invoice: null });
   const [docsSent, setDocsSent] = useState<{ eway?: string; invoice?: string }>({});
@@ -336,7 +339,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
         .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined })),
       packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
       orderDate, referenceId: referenceId.trim(), invoiceNumber: invoice || undefined, ewayBill: ewayNeed ? eway || undefined : undefined, tagIds, saveBuyer,
-      rovType: mode === "B2B" ? rov : "owner",
+      rovType: mode === "B2B" ? rov : "owner", secureTermsVersion: mode === "B2B" && rov === "carrier" ? SECURE_TERMS_VERSION : undefined,
     };
     const r = await fetch(orderId ? `/api/portal/orders/${orderId}` : "/api/portal/orders", { method: orderId ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json();
@@ -638,26 +641,53 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               </section>
 
               {mode === "B2B" && (
-                <section className="card" style={{ padding: 18 }} aria-labelledby="rov-h">
-                  <h2 id="rov-h" className="b" style={{ fontSize: 15, marginTop: 0 }}>Shipment protection (B2B)</h2>
-                  <div className="stack" style={{ gap: 8 }} role="radiogroup" aria-labelledby="rov-h">
-                    <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+                <section className="card" style={{ padding: 18, border: "2px solid #dc2626", background: "linear-gradient(180deg,#fef2f2,#fff 70%)", boxShadow: "0 0 0 4px rgba(220,38,38,.08)" }} aria-labelledby="rov-h">
+                  {/* owner 2026-12-14: shown for every B2B order, in red so it is noticed */}
+                  <div className="row between wrap" style={{ gap: 8, marginBottom: 10 }}>
+                    <h2 id="rov-h" className="b" style={{ fontSize: 16, margin: 0, color: "#b91c1c" }}>🛡️ Protect this B2B shipment</h2>
+                    <span className="tiny b" style={{ background: "#dc2626", color: "#fff", borderRadius: 999, padding: "3px 10px" }}>Choose one</span>
+                  </div>
+                  <div className="stack" style={{ gap: 10 }} role="radiogroup" aria-labelledby="rov-h">
+                    <label className="row" style={{ gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 10, cursor: "pointer", border: rov === "owner" ? "2px solid #64748b" : "1px solid #e5e7eb", background: "#fff" }}>
                       <input type="radio" name="rov" checked={rov === "owner"} onChange={() => setRov("owner")} style={{ marginTop: 3 }} />
-                      <span><b>{OWNER_LABEL}</b> <span className="tiny muted">— courier&apos;s FOV only. On loss only the courier&apos;s own small liability applies (usually up to ₹5,000 or a Certificate of Facts).</span></span>
+                      <span><b>{OWNER_LABEL}</b> <span className="tiny muted">(no extra charge)</span><br /><span className="tiny muted">On loss or damage only the courier&apos;s own small liability applies — usually up to ₹5,000 or a Certificate of Facts.</span></span>
                     </label>
-                    <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
-                      <input type="radio" name="rov" checked={rov === "carrier"} onChange={() => setRov("carrier")} style={{ marginTop: 3 }} />
-                      <span><b>{SECURE_LABEL}</b> <span className="tiny muted">— {secureFeeText(Math.round(declaredValue * 100))}. Loss or damage in transit paid to your wallet, up to ₹5,00,000.</span></span>
+                    <label className="row" style={{ gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 10, cursor: "pointer", border: rov === "carrier" ? "2px solid #dc2626" : "1px solid #fca5a5", background: rov === "carrier" ? "#fee2e2" : "#fff" }}>
+                      <input type="radio" name="rov" checked={rov === "carrier"} onChange={() => { if (rov !== "carrier") { setTermsTick(false); setTermsOpen(true); } }} style={{ marginTop: 3, accentColor: "#dc2626" }} />
+                      <span><b style={{ color: "#b91c1c" }}>{SECURE_LABEL}</b> <span className="tiny b" style={{ color: "#b91c1c" }}>Recommended</span><br />
+                        <span className="small b">{secureFeeText(Math.round(declaredValue * 100))}</span><br />
+                        <span className="tiny muted">Loss or transit damage paid to your wallet, invoice value up to ₹5,00,000. Charged separately from shipping.</span></span>
                     </label>
                   </div>
                   {rov === "carrier" && (
-                    <details className="mt8">
-                      <summary className="small b" style={{ cursor: "pointer" }}>Claim terms</summary>
-                      <ul className="tiny muted" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{SECURE_TERMS.map((t) => <li key={t}>{t}</li>)}</ul>
-                    </details>
+                    <p className="tiny" style={{ margin: "8px 0 0", color: "#166534" }}>✓ Terms &amp; conditions accepted (version {SECURE_TERMS_VERSION}). <a className="link" href="/api/public/secure-terms" target="_blank" rel="noreferrer">View PDF</a> · Only couriers that accept carrier&apos;s risk are shown in the next step.</p>
                   )}
-                  {rov === "carrier" && <p className="tiny muted" style={{ margin: "6px 0 0" }}>Only couriers that accept carrier&apos;s risk are shown in the next step.</p>}
                 </section>
+              )}
+              {termsOpen && (
+                <div className="modal-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setTermsOpen(false); }}>
+                  <div className="modal" role="dialog" aria-modal="true" aria-labelledby="sec-dlg-h" style={{ maxWidth: 720 }} onKeyDown={(ev) => { if (ev.key === "Escape") setTermsOpen(false); }}>
+                    <div className="row between" style={{ marginBottom: 8 }}>
+                      <h2 id="sec-dlg-h" className="b" style={{ fontSize: 16, margin: 0, color: "#b91c1c" }}>{SECURE_LABEL} — Terms &amp; Conditions</h2>
+                      <button type="button" className="icon-btn" aria-label="Close" onClick={() => setTermsOpen(false)} autoFocus><X size={18} /></button>
+                    </div>
+                    <p className="small" style={{ margin: "0 0 8px" }}>Charge for this order: <b>{secureFeeText(Math.round(declaredValue * 100))}</b>. Read how a claim is made and which documents and proof are needed. <a className="link b" href="/api/public/secure-terms" target="_blank" rel="noreferrer">Open / download PDF</a></p>
+                    <div style={{ maxHeight: "50vh", overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 8, padding: "4px 12px", background: "#fafafa" }}>
+                      {SECURE_TERMS_DOC.map((sec) => (
+                        <div key={sec.h}><h3 className="small b" style={{ margin: "10px 0 4px", color: "#b91c1c" }}>{sec.h}</h3>
+                          <ul className="tiny" style={{ margin: 0, paddingLeft: 18 }}>{sec.items.map((t) => <li key={t} style={{ marginBottom: 3 }}>{t}</li>)}</ul></div>
+                      ))}
+                    </div>
+                    <label className="row small" style={{ gap: 8, alignItems: "flex-start", marginTop: 10 }}>
+                      <input type="checkbox" checked={termsTick} onChange={(ev) => setTermsTick(ev.target.checked)} style={{ marginTop: 3, accentColor: "#dc2626" }} />
+                      <span>I have read the Vishwaship Secure terms &amp; conditions (version {SECURE_TERMS_VERSION}), including the claim process and the documents required, and I accept them.</span>
+                    </label>
+                    <div className="row" style={{ gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+                      <button type="button" className="btn" onClick={() => setTermsOpen(false)}>Cancel — keep Owner&apos;s Risk</button>
+                      <button type="button" className="btn primary" disabled={!termsTick} style={{ background: termsTick ? "#dc2626" : undefined, borderColor: termsTick ? "#dc2626" : undefined }} onClick={() => { setRov("carrier"); setTermsOpen(false); }}>I accept — add Secure</button>
+                    </div>
+                  </div>
+                </div>
               )}
 
               <section className="card" style={{ padding: 18 }}>
@@ -784,6 +814,13 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                           <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
+                        {(() => {
+                          // Vishwaship Secure (owner 2026-12-14): shipping and the Secure charge shown apart
+                          const sec = shown.lines.filter((l) => l.label === SECURE_LABEL).reduce((t, l) => t + l.sellPreTax, 0);
+                          if (!sec) return null;
+                          const secIncl = withGst(sec);
+                          return <span className="rate-extra"><span className="chip-x">Shipping {formatINR(shown.total - secIncl)}</span><span className="chip-x">{SECURE_LABEL} {formatINR(secIncl)} <small>incl. GST</small></span></span>;
+                        })()}
                         {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
                         {(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={bestCarrier === carrierKey(o.carrierCode)} scores={o.scores} />}
                         {(codOn || freight === "fod") && (

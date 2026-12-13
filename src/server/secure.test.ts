@@ -56,10 +56,10 @@ beforeAll(async () => {
 });
 
 describe("Secure fee and payout rules", () => {
-  it("1% of the invoice value, minimum ₹300", () => {
-    expect(S.secureFeePaise(10_000_00)).toBe(300_00); // 1% = ₹100 → minimum ₹300
-    expect(S.secureFeePaise(40_000_00)).toBe(400_00);
-    expect(S.secureFeePaise(1_23_456_78)).toBe(1_235_00); // rounded up to the rupee
+  it("2% of the invoice value, minimum ₹300", () => {
+    expect(S.secureFeePaise(10_000_00)).toBe(300_00); // 2% = ₹200 → minimum ₹300
+    expect(S.secureFeePaise(40_000_00)).toBe(800_00);
+    expect(S.secureFeePaise(1_23_456_78)).toBe(2_470_00); // rounded up to the rupee
   });
   it("100% of the loss up to a ₹25,000 invoice, 80% above; never more than the invoice value", () => {
     expect(S.secureMaxPayoutPaise(20_000_00, 25_000_00)).toBe(20_000_00);
@@ -78,11 +78,11 @@ describe("quotes with Vishwaship Secure", () => {
     const o = owner.offers.find((x) => x.provider === "demo")!;
     const s = sec.offers.find((x) => x.provider === "demo" && x.serviceName === o.serviceName)!;
     expect(o.lines.some((l) => l.label === S.SECURE_LABEL)).toBe(false);
-    expect(s.lines.find((l) => l.label === S.SECURE_LABEL)).toMatchObject({ costPreTax: 0, sellPreTax: 400_00 });
-    expect(s.sellingSubtotal - (s.costPreTax - o.costPreTax) * (o.sellingSubtotal / o.costPreTax)).toBeCloseTo(o.sellingSubtotal + 400_00, -2);
+    expect(s.lines.find((l) => l.label === S.SECURE_LABEL)).toMatchObject({ costPreTax: 0, sellPreTax: 800_00 });
+    expect(s.sellingSubtotal - (s.costPreTax - o.costPreTax) * (o.sellingSubtotal / o.costPreTax)).toBeCloseTo(o.sellingSubtotal + 800_00, -2);
     expect(s.total).toBe(s.sellingSubtotal + Math.round((s.sellingSubtotal * 1800) / 10_000));
     expect(s.costPreTax).toBeGreaterThan(o.costPreTax); // the courier's own carrier-risk FOV passes through at cost; the Secure fee is not a cost
-    expect(s.secure).toEqual({ feePrePaise: 400_00, invoicePaise: 40_000_00, rateBps: 100 });
+    expect(s.secure).toEqual({ feePrePaise: 800_00, invoicePaise: 40_000_00, rateBps: 200 });
     const { shipmozoQuoteBodies } = await import("@/server/providers/shipmozo");
     const ctx = { accountId: "x", mode: "live" as const, config: { service: "B2B" }, secrets: {}, fetch: fetch } as unknown as Parameters<typeof shipmozoQuoteBodies>[0];
     expect(JSON.stringify(shipmozoQuoteBodies(ctx, req({ rov: "carrier" })))).toContain('"rov_type":"ROV_CARRIER"');
@@ -108,9 +108,9 @@ describe("quotes with Vishwaship Secure", () => {
   });
 });
 
-async function newOrder(id: string, rovType: "owner" | "carrier") {
+async function newOrder(id: string, rovType: "owner" | "carrier", terms = rovType === "carrier") {
   await db.insert(schema.orders).values({ id, orgId: ORG, orderNumber: id, status: "ready", mode: "B2B", paymentType: "prepaid", declaredValuePaise: 40_000_00, warehouseId: "wh_s",
-    consignee: { name: "Asha", mobile: "9123456780", line1: "Sector 1", pincode: "110001", city: "Delhi", state: "Delhi" }, products: [{ name: "Tiles", qty: 1, unitPrice: 40_000_00 }], meta: { rovType } });
+    consignee: { name: "Asha", mobile: "9123456780", line1: "Sector 1", pincode: "110001", city: "Delhi", state: "Delhi" }, products: [{ name: "Tiles", qty: 1, unitPrice: 40_000_00 }], meta: { rovType, ...(terms ? { secureTerms: { version: S.SECURE_TERMS_VERSION, acceptedAt: new Date().toISOString() } } : {}) } });
   await db.insert(schema.packages).values({ id: `pk_${id}`, orderId: id, count: 1, lengthMm: 500, breadthMm: 400, heightMm: 400, actualWeightGrams: 25_000 });
 }
 const demoQuote = async (rov?: "carrier") => (await getQuotes(req(rov ? { rov } : {}), ORG)).offers.find((o) => o.provider === "demo")!;
@@ -126,7 +126,16 @@ describe("booking and claims", () => {
     securedShipment = r.shipmentId;
     const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, r.shipmentId));
     expect(sh.sellPaise).toBe(q.total);
-    expect(q.secure?.feePrePaise).toBe(400_00);
+    expect(q.secure?.feePrePaise).toBe(800_00);
+  });
+
+  it("a Secure booking is refused until the customer accepts the current terms", async () => {
+    await newOrder("ord_sec0", "carrier", false);
+    const q = await demoQuote("carrier");
+    const r = await bookOrder({ orgId: ORG, orderId: "ord_sec0", quoteId: q.quoteId, actorUserId: "usr_s" });
+    expect(r).toMatchObject({ ok: false, code: "unsupported" });
+    expect(S.secureTermsAccepted({ secureTerms: { version: S.SECURE_TERMS_VERSION } })).toBe(true);
+    expect(S.secureTermsAccepted({ secureTerms: { version: "2020-01-01" } })).toBe(false);
   });
 
   it("an owner's-risk quote cannot be used to book an order that asks for Secure (re-priced first)", async () => {
@@ -188,5 +197,27 @@ describe("Shipmozo booking at carrier's risk", () => {
     seen.length = 0;
     await book();
     expect(seen.some((c) => c.url.endsWith("/rate-calculator"))).toBe(false); // owner's risk: unchanged flow
+  });
+});
+
+describe("Secure terms PDF and fund", () => {
+  it("serves the terms as a PDF", async () => {
+    const { GET } = await import("@/app/api/public/secure-terms/route");
+    const r = await GET();
+    expect(r.headers.get("content-type")).toBe("application/pdf");
+    expect(new TextDecoder().decode((await r.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+  });
+
+  it("the fund counts Secure fees in and claims out, and the fee is left out of shipment profit", async () => {
+    const { secureFund } = await import("@/server/secure-fund");
+    const f = await secureFund();
+    expect(f.shipments).toBeGreaterThanOrEqual(1);
+    expect(f.collectedPaise).toBe(f.rows.reduce((t, r) => t + r.feePaise, 0));
+    expect(f.claimsPaidPaise).toBe(8_000_00);
+    expect(f.balancePaise).toBe(f.collectedPaise - 8_000_00);
+    const { pnlShipments } = await import("@/server/finance/pnl");
+    const sec = f.rows[f.rows.length - 1];
+    const { rows } = await pnlShipments(null, undefined, undefined, sec.shipmentId);
+    expect(rows[0].secureFund).toBe(800_00);
   });
 });

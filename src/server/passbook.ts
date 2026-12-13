@@ -114,6 +114,22 @@ export async function passbookHistory(orgId: string, o: { from: Date; to: Date; 
     // A weight charge (owner 2026-12-10): the shipping amount charged so far is shown returned in full, then the new
     // actual amount deducted. The wallet moved once, by the difference; the two lines add up to exactly that, and the
     // balance after the second line is the wallet's real balance.
+    // Vishwaship Secure (owner 2026-12-14): the shipping charge and the Secure (carrier's risk) charge are shown as two
+    // lines per order — on booking and on a cancel refund. One wallet movement; the newer line carries the real balance.
+    const pq = quotes.find((q) => q.id === sh?.quoteId)?.priced as PricedQuote | undefined;
+    if (sh && pq?.secure && (e.kind === "reserve_settle" || e.kind === "refund_credit") && amount === pq.total) {
+      const secPre = pq.secure.feePrePaise, secIncl = secPre + Math.round((secPre * pq.gstBps) / 10_000), ship = amount - secIncl;
+      const debit = e.kind === "reserve_settle";
+      const ref = `order ${sh.orderNumber}${sh.awb ? ` (AWB ${sh.awb})` : sh.lr ? ` (LR ${sh.lr})` : ""}`;
+      const shipLines = pq.lines.filter((l) => l.sellPreTax && l.label !== "Vishwaship Secure (Carrier's Risk)").map((l) => ({ label: l.label, paise: l.sellPreTax }));
+      return [
+        { ...item, id: `${e.id}:secure`, title: debit ? "Vishwaship Secure (Carrier's Risk)" : "Vishwaship Secure Refund", narration: debit ? "Order Secure (carrier's risk) amount Deducted" : "Order Secure amount Received back", amountPaise: secIncl,
+          reason: debit ? `Carrier's-risk cover for ${ref}: ${pq.secure.rateBps / 100}% of invoice value ₹${(pq.secure.invoicePaise / 100).toLocaleString("en-IN")} (minimum ₹300) + GST. Claims on this shipment are paid to your wallet.` : `${ref} was cancelled; its Vishwaship Secure charge was returned to your wallet.`,
+          breakdown: [{ label: "Vishwaship Secure", paise: secPre }, { label: `GST ${pq.gstBps / 100}%`, paise: secIncl - secPre }, { label: "Total", paise: secIncl }] },
+        { ...item, title: debit ? "Shipment Charge" : "Refund", amountPaise: ship, balanceAfterPaise: e.balanceAfterPaise + (debit ? secIncl : -secIncl),
+          reason: debit ? reason.replace(/ Includes Vishwaship Secure[^.]*\.[^.]*\./, "") : reason, breakdown: debit ? [...shipLines, { label: "GST", paise: ship - shipLines.reduce((t, l) => t + l.paise, 0) }, { label: "Total", paise: ship }] : [] },
+      ];
+    }
     const old = e.kind === "weight_charge" && e.amountPaise < 0 && wd && sh ? paidBefore(wd.shipmentId, e) : 0;
     if (old <= 0) return [item];
     const ref = `order ${sh!.orderNumber}${sh!.awb ? ` (AWB ${sh!.awb})` : sh!.lr ? ` (LR ${sh!.lr})` : ""}`;

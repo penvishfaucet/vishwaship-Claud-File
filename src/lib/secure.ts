@@ -3,14 +3,14 @@
  *
  * Owner's Risk (default): the courier's own FOV is charged at cost; on loss the courier pays only its small liability or a
  * Certificate of Facts. Vishwaship Secure (Carrier's Risk): the courier is booked at carrier's risk (its FOV passes through
- * at cost as before) and Vishwaship adds its own Secure fee — 1% of the invoice value, minimum ₹300, + GST — and settles a
+ * at cost as before) and Vishwaship adds its own Secure fee — 2% of the invoice value, minimum ₹300, + GST — and settles a
  * valid claim to the wallet. Terms follow the market (Shiprocket Secure, Safexpress, Gati, Shipmozo B2B), see
  * memory b2b-insurance-plan. Shared by the order form (shown before booking) and the server (charged and enforced).
  * All money in paise.
  */
 
 export const SECURE = {
-  rateBps: 100, // 1% of the invoice value
+  rateBps: 200, // 2% of the invoice value (owner 2026-12-14; was 1%)
   minFeePaise: 300_00, // ₹300
   maxInvoicePaise: 5_00_000_00, // ₹5,00,000 per docket
   fullCoverUptoPaise: 25_000_00, // 100% of the loss up to ₹25,000 …
@@ -27,7 +27,7 @@ export const secureAdapter = (adapter: string) => (SECURE_ADAPTERS as readonly s
 
 export type RovType = "owner" | "carrier";
 
-/** Secure fee before GST: 1% of the invoice value, minimum ₹300 (rounded up to the rupee). */
+/** Secure fee before GST: 2% of the invoice value, minimum ₹300 (rounded up to the rupee). */
 export function secureFeePaise(invoicePaise: number): number {
   const pct = Math.ceil((Math.max(0, invoicePaise) * SECURE.rateBps) / 10_000 / 100) * 100;
   return Math.max(SECURE.minFeePaise, pct);
@@ -53,7 +53,7 @@ export const OWNER_LABEL = "Owner's Risk";
 
 /** Short line under the choice on the order form. */
 export const secureFeeText = (invoicePaise: number) =>
-  `₹${(secureFeePaise(invoicePaise) / 100).toLocaleString("en-IN")} + GST (1% of invoice value, minimum ₹300)`;
+  `₹${(secureFeePaise(invoicePaise) / 100).toLocaleString("en-IN")} + GST (${SECURE.rateBps / 100}% of invoice value, minimum ₹300)`;
 
 /** Claim terms, shown on the order form and on the claim ticket. */
 export const SECURE_TERMS: string[] = [
@@ -91,3 +91,75 @@ export function applySecure<T extends Priced>(p: T, invoicePaise: number): T & {
 export function orderRov(o: { mode: string; meta?: unknown }): RovType | undefined {
   return o.mode === "B2B" && (o.meta as { rovType?: string } | null | undefined)?.rovType === "carrier" ? "carrier" : undefined;
 }
+
+/**
+ * Terms & conditions the customer accepts in the pop-up before a Secure booking (owner 2026-12-14). Change the version
+ * whenever the text changes: an order accepted under an older version must accept again before it can be booked.
+ */
+export const SECURE_TERMS_VERSION = "2026-12-14";
+
+/** The customer accepted the current terms on this order (orders.meta.secureTerms, saved by setOrderRefs). */
+export const secureTermsAccepted = (meta: unknown) =>
+  ((meta as { secureTerms?: { version?: string } } | null)?.secureTerms?.version ?? "") === SECURE_TERMS_VERSION;
+
+const rs = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+
+/** Full terms: the pop-up and the PDF (/api/public/secure-terms) are made from this one list. */
+export const SECURE_TERMS_DOC: Array<{ h: string; items: string[] }> = [
+  { h: "1. What Vishwaship Secure is", items: [
+    `Vishwaship Secure (Carrier's Risk) is optional transit protection for B2B shipments booked on Vishwaship. It is a protection service of Vishwaship, not an insurance policy.`,
+    `It can be chosen only at booking. It cannot be added after the shipment is booked or picked up.`,
+    `Owner's Risk is the default. With Owner's Risk only the courier's own limited liability applies (usually up to ${rs(5_000_00)} per docket, or a Certificate of Facts for your own insurer).`,
+  ] },
+  { h: "2. Charge", items: [
+    `${SECURE.rateBps / 100}% of the invoice value declared on the order, minimum ${rs(SECURE.minFeePaise)}, plus 18% GST. It is shown separately from the shipping charge and deducted from your wallet with the booking.`,
+    `Invoice value up to ${rs(SECURE.maxInvoicePaise)} per docket. Higher values cannot be booked with Secure.`,
+    `The charge is refunded only if the booking is cancelled before pickup. It is not refunded once the shipment is picked up.`,
+  ] },
+  { h: "3. What is covered", items: [
+    "Loss of the complete shipment or of complete boxes in transit, and physical damage in transit, from pickup by the courier until delivery to the receiver.",
+    "On RTO, until the shipment is delivered back to your pickup address.",
+  ] },
+  { h: "4. What is not covered", items: [
+    "Poor, unsuitable or second-hand packing; goods not packed to the courier's packing guidelines.",
+    "Glass, ceramic, marble, granite, tiles, sanitary ware, idols and other fragile goods, unless packed in a wooden crate.",
+    "Liquids, oils, paints, chemicals, food and perishables, plants, live animals.",
+    "Jewellery, gold, silver, precious stones, cash, cheques, documents, gift cards, mobile phones and laptops above the invoice value.",
+    "Used, refurbished or second-hand goods; goods without a valid GST invoice.",
+    "Hazardous, restricted or banned goods, and goods not declared correctly.",
+    "Shortage from a box delivered with its seal and tape intact; internal or mechanical defects; scratches, dents or leakage that do not stop use.",
+    "Delay, loss of market, loss of profit, or any indirect loss.",
+    "Delivery at another address or to another person at your or the receiver's request; delivery accepted without remarks on the POD.",
+    "Shipments held, seized or destroyed by government or tax authorities (including for a missing or wrong E-Way Bill).",
+  ] },
+  { h: "5. How a claim is made", items: [
+    "Damage or shortage: the receiver must write a clear remark (for example \"box damaged\", \"2 of 5 boxes short\") on the courier's POD / delivery copy before signing, and take photos at the time of delivery.",
+    `Raise the claim on the Vishwaship portal: Support → Raise a ticket → "Vishwaship Secure claim (B2B)", with the order number or AWB.`,
+    `Damage or shortage: within ${SECURE.damageReportHours} hours of delivery. Lost: within ${SECURE.lostReportDays} days of the courier marking the shipment lost. No claim is accepted after ${SECURE.claimWindowDays} days from pickup.`,
+    "Upload all documents listed in section 6 within 7 days of raising the claim. A claim with missing documents stays on hold and is closed after 30 days.",
+    "Vishwaship takes up the claim with the courier and may ask for a survey, more photos, or the damaged goods to be inspected.",
+  ] },
+  { h: "6. Documents and proof required", items: [
+    "Copy of the GST tax invoice of the goods (the invoice number and value must match the order).",
+    "E-Way Bill for invoices of ₹50,000 and above.",
+    "Photos or video of the goods and the packing before dispatch (at the time of packing).",
+    "Photos of the outer box / packing as received, and of the damaged goods (damage claims).",
+    "POD / delivery copy with the receiver's remark (damage and shortage claims).",
+    "Receiver's written statement / letter on letterhead describing the loss or damage.",
+    "Receiver's GSTIN and, where the receiver is not registered, a copy of their ID.",
+    "Claim letter on your letterhead with the claimed amount and your bank or wallet details; a debit note or credit note if issued.",
+    "Repair estimate or bill where the goods can be repaired; the damaged goods and packing must be kept until the claim is closed.",
+    "For lost shipments: the courier's non-delivery / lost confirmation (Vishwaship obtains this from the courier).",
+  ] },
+  { h: "7. How much is paid", items: [
+    "The value of the lost or damaged goods as shown on the invoice (without GST, freight or discount), never more than the invoice value declared at booking.",
+    `Invoice value up to ${rs(SECURE.fullCoverUptoPaise)}: 100% of the assessed loss. Above ${rs(SECURE.fullCoverUptoPaise)}: ${SECURE.aboveShareBps / 100}% of the assessed loss.`,
+    "Partial damage: the repair cost or the reduced value, whichever is lower. Salvage of damaged goods may be retained by Vishwaship or the courier.",
+    `Settled within ${SECURE.settleDays} days of complete documents, as a credit to your Vishwaship wallet.`,
+  ] },
+  { h: "8. General", items: [
+    "A wrong, higher or fake invoice value, false documents or a fraudulent claim voids the cover, and Vishwaship may recover any amount paid and suspend the account.",
+    "Vishwaship's decision on a claim, made on the documents and the courier's findings, is final. One claim per docket.",
+    "These terms apply together with Vishwaship's general terms of service. Disputes are subject to the courts of Haridwar, Uttarakhand.",
+  ] },
+];
