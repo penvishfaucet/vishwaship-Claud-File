@@ -14,7 +14,8 @@ import { getDb, schema } from "@/server/db/client";
 import { KycReminder } from "@/components/portal/KycReminder";
 import { KycRunBar } from "@/components/portal/KycRunBar";
 import { ChristmasGreeting } from "@/components/portal/ChristmasGreeting";
-import { isChristmasSeason } from "@/lib/festive";
+import { NewYearGreeting } from "@/components/portal/NewYearGreeting";
+import { currentFestival } from "@/lib/festive";
 import { onboardingState } from "@/server/onboarding";
 import { sha256 } from "@/server/security/crypto";
 import { weightCounts } from "@/server/weight/courier-dispute";
@@ -70,6 +71,7 @@ export default async function PortalLayout({ children }: { children: React.React
   const shippingOnly = !(await storeForOrg(ctx.org.id).catch(() => null));
   // Owner 2026-12-13: wallet below zero → new bookings on hold; banner with the amount, Recharge and the held orders
   const hold = await walletHoldSummary(ctx.org.id).catch(() => null);
+  const festival = currentFestival();
   const support = { label: await t("portal.support.phone_label"), phone: await t("portal.support.phone"), hours: await t("portal.support.hours") };
   return (
     <PortalShell
@@ -94,7 +96,8 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
-      {isChristmasSeason() && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
+      {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
+      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}

@@ -128,7 +128,7 @@ export function ChristmasGreeting({ name, sessionKey, showScene }: { name: strin
         <div className="xm-strip" role="status">
           <Snow n={18} />
           <span className="xm-strip-tree" aria-hidden>🎄</span>
-          <span className="xm-strip-txt"><b>Merry Christmas{first ? `, ${first}` : ""}!</b> Vishwaship parivaar ki taraf se aapko aur aapke parivaar ko Christmas ki dher saari shubhkamnayein 🎁</span>
+          <span className="xm-strip-txt"><b>Merry Christmas{first ? `, ${first}` : ""}!</b> Warm wishes to you and your family from everyone at Vishwaship 🎁</span>
           <span className="xm-strip-sleigh" aria-hidden>🛷🦌</span>
           <button type="button" className="xm-strip-x" aria-label="Close Christmas greeting" onClick={closeStrip}><X size={16} /></button>
         </div>
@@ -146,8 +146,8 @@ export function ChristmasGreeting({ name, sessionKey, showScene }: { name: strin
             <button type="button" className="xm-x" aria-label="Close" onClick={closeScene}><X size={18} /></button>
             <div className="xm-bells" aria-hidden>🔔✨🔔</div>
             <h2 id="xm-h" className="xm-title">Merry Christmas</h2>
-            <p className="xm-sub">{first ? <>Dear <b>{first}</b>, </> : null}Vishwaship parivaar ki taraf se aapko Christmas aur aane wale Naye Saal ki hardik shubhkamnayein!</p>
-            <p className="xm-sub2">Aapka har parcel samay par pahunche aur business khoob tarakki kare. 🎁</p>
+            <p className="xm-sub">{first ? <>Dear <b>{first}</b>,<br /></> : null}Wishing you a joyful Christmas and a happy New Year from the whole Vishwaship family!</p>
+            <p className="xm-sub2">May every parcel reach on time and your business keep growing. 🎁</p>
             <button type="button" className="btn btn-orange xm-btn" onClick={closeScene}>Thank you! 🎅</button>
           </div>
         </div>

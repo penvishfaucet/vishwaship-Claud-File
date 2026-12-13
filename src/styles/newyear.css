@@ -1,0 +1,82 @@
+/* New Year greeting on the customer portal (see NewYearGreeting.tsx) */
+
+/* ---------- confetti ---------- */
+.ny-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ny-confetti i { position: absolute; top: -16px; border-radius: 2px; animation-name: ny-fall; animation-timing-function: linear; animation-iteration-count: infinite; }
+@keyframes ny-fall { from { transform: translate(0, -16px) rotate(0); } to { transform: translate(var(--drift, 0), 110vh) rotate(var(--spin, 540deg)); } }
+.ny-confetti-s i { animation-name: ny-fall-s; opacity: .8; }
+@keyframes ny-fall-s { from { transform: translate(0, -14px) rotate(0); } to { transform: translate(var(--drift, 0), 90px) rotate(var(--spin, 540deg)); } }
+
+/* ---------- top strip ---------- */
+.ny-strip { position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 40px 10px 14px; border-radius: 12px; color: #fff;
+  background: linear-gradient(100deg, #0B1A3A 0%, #2A1B5E 50%, #6A1B6E 100%); box-shadow: 0 4px 14px rgba(42,27,94,.3); border: 1px solid rgba(255,213,74,.45); }
+.ny-strip-ico, .ny-strip-ico2 { position: relative; font-size: 22px; animation: ny-pulse 1.6s ease-in-out infinite; }
+.ny-strip-ico2 { animation-delay: .8s; }
+.ny-strip-txt { position: relative; font-size: 14px; line-height: 1.4; flex: 1; }
+.ny-strip-txt b { font-size: 15px; color: #FFD54A; }
+.ny-strip-x { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); border: 0; background: rgba(255,255,255,.15); color: #fff; border-radius: 8px; padding: 5px; cursor: pointer; display: grid; place-items: center; }
+.ny-strip-x:hover { background: rgba(255,255,255,.3); }
+@keyframes ny-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.2); } }
+
+/* ---------- full scene (once per login) ---------- */
+.ny-scene { position: fixed; inset: 0; z-index: 1100; overflow: hidden; outline: none; display: grid; place-items: center; padding: 16px;
+  background: radial-gradient(ellipse at 50% 110%, #2A1B5E 0%, #0B1235 50%, #04071A 100%); animation: ny-in .5s ease-out; }
+@keyframes ny-in { from { opacity: 0; } to { opacity: 1; } }
+.ny-stars { position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(1.5px 1.5px at 10% 15%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 25% 35%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 40% 6%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 55% 28%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 72% 8%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 85% 22%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 5% 45%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 33% 50%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 78% 52%, #fff 50%, transparent 51%);
+  animation: ny-twinkle 3s ease-in-out infinite alternate; }
+@keyframes ny-twinkle { from { opacity: .5; } to { opacity: 1; } }
+
+/* fireworks: rocket rises, then 16 sparks fly out in a ring */
+.ny-fireworks { position: absolute; inset: 0; pointer-events: none; }
+.ny-fw { position: absolute; width: 0; height: 0; transform: scale(var(--s, 1)); }
+.ny-rocket { position: absolute; left: -2px; top: 0; width: 4px; height: 14px; border-radius: 2px; background: linear-gradient(var(--c), transparent); opacity: 0;
+  animation: ny-rise 3.2s ease-out infinite; animation-delay: var(--d); }
+@keyframes ny-rise { 0% { transform: translateY(260px); opacity: 0; } 5% { opacity: 1; } 30% { transform: translateY(0); opacity: 1; } 32%, 100% { opacity: 0; transform: translateY(0); } }
+.ny-fw i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px 2px var(--c); opacity: 0;
+  animation: ny-spark 3.2s ease-out infinite; animation-delay: var(--d); }
+@keyframes ny-spark {
+  0%, 30% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 0; }
+  32% { opacity: 1; }
+  70% { transform: rotate(var(--a)) translateY(-90px) scale(.8); opacity: .9; }
+  90%, 100% { transform: rotate(var(--a)) translateY(-104px) scale(.3); opacity: 0; } }
+
+/* city skyline */
+.ny-city { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 160px; pointer-events: none; }
+.ny-win { fill: #FFD98A; opacity: .9; }
+.ny-win-blink { animation: ny-blink 2.5s steps(2) infinite; }
+@keyframes ny-blink { 50% { opacity: .2; } }
+.ny-van { animation: ny-drive 9s linear infinite; }
+@keyframes ny-drive { from { transform: translateX(-60px); } to { transform: translateX(1060px); } }
+
+/* greeting card */
+.ny-card { position: relative; z-index: 2; max-width: 470px; width: 100%; text-align: center; padding: 24px 24px 22px; border-radius: 20px; color: #fff;
+  background: linear-gradient(160deg, rgba(20,28,70,.94), rgba(52,24,96,.94)); border: 2px solid #FFD54A; box-shadow: 0 20px 60px rgba(0,0,0,.55), 0 0 40px rgba(255,213,74,.25);
+  animation: ny-pop .7s cubic-bezier(.2,1.4,.4,1) .3s both; margin-bottom: 6vh; }
+@keyframes ny-pop { from { opacity: 0; transform: scale(.6) translateY(30px); } to { opacity: 1; transform: none; } }
+.ny-x { position: absolute; top: 10px; right: 10px; border: 0; background: rgba(255,255,255,.15); color: #fff; padding: 6px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
+.ny-top { font-size: 24px; animation: ny-pulse 1.4s ease-in-out infinite; display: inline-block; }
+.ny-scene .ny-card .ny-title { margin: 6px 0 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: clamp(30px, 6.5vw, 42px); font-weight: 700; color: #fff; letter-spacing: .5px; text-shadow: 0 0 16px rgba(255,255,255,.35); }
+.ny-year { display: flex; justify-content: center; gap: 4px; margin: 2px 0 10px; }
+.ny-year span { display: inline-block; font-size: clamp(52px, 13vw, 76px); font-weight: 900; line-height: 1.05;
+  background: linear-gradient(180deg, #FFF3B0 0%, #FFD54A 45%, #E0A000 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(120,70,0,.6)) drop-shadow(0 0 14px rgba(255,213,74,.45)); animation: ny-drop .6s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes ny-drop { from { opacity: 0; transform: translateY(-40px) scale(.5); } to { opacity: 1; transform: none; } }
+.ny-scene .ny-sub { font-size: 15.5px; line-height: 1.55; margin: 0 0 6px; }
+.ny-scene .ny-sub b { color: #FFD54A; }
+.ny-scene .ny-sub2 { font-size: 14px; line-height: 1.5; margin: 0 0 16px; opacity: .9; }
+.ny-btn { min-width: 160px; }
+
+@media (max-width: 600px) {
+  .ny-strip { padding: 9px 36px 9px 10px; }
+  .ny-strip-txt { font-size: 13px; }
+  .ny-strip-ico2 { display: none; }
+  .ny-city { height: 110px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-confetti, .ny-fireworks { display: none; }
+  .ny-strip-ico, .ny-strip-ico2, .ny-top, .ny-stars, .ny-card, .ny-year span, .ny-van, .ny-win-blink { animation: none; }
+}
