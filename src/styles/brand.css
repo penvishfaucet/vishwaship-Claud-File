@@ -234,6 +234,8 @@ button.btn-google:disabled{opacity:.7;cursor:wait}
 .rate-extra { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-x { font-size: 12px; font-weight: 700; color: #b3261e; background: #FDECEA; border-radius: 999px; padding: 2px 8px; }
 .chip-x.soft { color: #6b2a00; background: #FFF1E8; font-weight: 600; }
+/* Vishwaship Secure on the courier list: green (owner 2026-12-14: green builds trust) */
+.chip-x.ok { color: #15803d; background: #dcfce7; }
 .rate-pending { font-size: 12px; color: #a83a00; font-weight: 600; }
 .rate-break summary { font-size: 12px; color: #0057B8; cursor: pointer; list-style: none; }
 .rate-break summary::-webkit-details-marker { display: none; }

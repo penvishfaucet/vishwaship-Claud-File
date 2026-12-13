@@ -819,7 +819,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                           const sec = shown.lines.filter((l) => l.label === SECURE_LABEL).reduce((t, l) => t + l.sellPreTax, 0);
                           if (!sec) return null;
                           const secIncl = withGst(sec);
-                          return <span className="rate-extra"><span className="chip-x">Shipping {formatINR(shown.total - secIncl)}</span><span className="chip-x">{SECURE_LABEL} {formatINR(secIncl)} <small>incl. GST</small></span></span>;
+                          return <span className="rate-extra"><span className="chip-x ok">Shipping {formatINR(shown.total - secIncl)}</span><span className="chip-x ok">🛡️ {SECURE_LABEL} {formatINR(secIncl)} <small>incl. GST</small></span></span>;
                         })()}
                         {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
                         {(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={bestCarrier === carrierKey(o.carrierCode)} scores={o.scores} />}
