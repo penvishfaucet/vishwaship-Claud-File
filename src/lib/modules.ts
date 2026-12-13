@@ -18,6 +18,8 @@ export const MODULES = [
   { key: "edd_widget", label: "EDD widget", default: true, needsPlan: false },
   { key: "online_store", label: "Online Store (website builder)", default: true, needsPlan: false },
   // AK Superfast Courier Service only (courier business): seller name + carton sizes on every order card. Turn on per customer, never globally.
+  // Owner 2026-12-13: a wallet below zero blocks new bookings; ON for one trusted account = it may keep booking on credit.
+  { key: "negative_wallet_credit", label: "Credit: keep booking while the wallet is negative (owner approval only)", default: false, needsPlan: true },
   { key: "order_card_seller_boxes", label: "Order card: seller (warehouse) name + box sizes in cm (AK Superfast only)", default: false, needsPlan: true },
 ] as const;
 

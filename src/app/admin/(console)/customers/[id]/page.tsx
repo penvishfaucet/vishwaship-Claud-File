@@ -270,6 +270,8 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <Link className="cu-fig" href={shipLink({ tab: "ndr" })}><span>NDR / RTO</span><b>{(sc.ndr + sc.rto_in_transit + sc.rto_delivered).toLocaleString("en-IN")}</b><small>{Number(cancelled)} cancelled</small></Link>
         {perms.wallet && <Link className="cu-fig" href={`/admin/recharges/?org=${id}`}><span>Recharges</span><b>{Number(rc.n).toLocaleString("en-IN")}</b><small>{formatINR(Number(rc.credited))} credited</small></Link>}
       </div>
+      {/* Owner 2026-12-13: wallet below zero → new bookings held until the customer recharges (src/server/wallet-hold.ts) */}
+      {(wallet?.postedPaise ?? 0) < 0 && <NegativeWalletStrip orgId={id} postedPaise={wallet!.postedPaise} write={can(s.role, "modules.manage")} />}
       <nav className="tabs">{TABS.filter((t) => (t !== "wallet" || perms.wallet) && (t !== "pnl" || can(s.role, "shipments.cost.read"))).map((t) => <Link key={t} href={`/admin/customers/${id}/?tab=${t}`} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined}>{TAB_LABEL[t]}</Link>)}</nav>
       {sp.msg && <p className={sp.msg === "saved" || sp.msg === "adjusted" || sp.msg.includes(" ") ? "small t-credit mb12" : "small err mb12"} role="status">{{ nouser: "This customer has no active login user to open.", saved: "Pricing saved.", adjusted: "Wallet adjusted.", range: "Enter 0–500%.", invalid: "Enter an amount and a reason (5+ chars).", insufficient: "Insufficient balance for that debit." }[sp.msg] ?? ""}</p>}
 
@@ -659,5 +661,24 @@ async function FeaturesTab({ orgId, write }: { orgId: string; write: boolean }) 
         {history.length > 0 && <ul className="plain-list mt12">{history.map(({ s: h, p }) => <li key={h.id} className="small row between"><span>{p.name} · {h.startsAt.toLocaleDateString("en-IN")}{h.expiresAt ? ` → ${h.expiresAt.toLocaleDateString("en-IN")}` : ""}</span><span className={`chip ${h.status === "active" ? "c-active" : "c-draft"}`}>{h.status}</span></li>)}</ul>}
       </section>
     </div>
+  );
+}
+
+async function NegativeWalletStrip({ orgId, postedPaise, write }: { orgId: string; postedPaise: number; write: boolean }) {
+  const { heldOrders } = await import("@/server/wallet-hold");
+  const held = await heldOrders(orgId);
+  const f = await resolveFeatures(orgId);
+  const credit = f.modules.negative_wallet_credit;
+  return (
+    <section className={`card mb12 ${credit.enabled ? "bl-orange" : "bl-red"}`} style={{ padding: "10px 14px" }} aria-label="Negative wallet">
+      <div className="row wrap between" style={{ gap: 10 }}>
+        <span className="small">
+          <b>Wallet negative: −{formatINR(-postedPaise)}.</b>{" "}
+          {credit.enabled ? "Credit is ON: this account may keep booking while negative." : "New bookings are on hold until the customer recharges to ₹0 or more (the amount is also recovered from COD payouts)."}
+          {" "}{held.length ? <>Held orders: {held.map((h, i) => <span key={h.id}>{i ? ", " : ""}<span className="mono">{h.orderNumber}</span>{h.totalPaise ? ` (${formatINR(h.totalPaise)})` : ""}</span>)}.</> : "No order held yet."}
+        </span>
+        {write && <span className="row tiny" style={{ gap: 6 }}>Allow booking on credit: <FeatureButtons orgId={orgId} module="negative_wallet_credit" label="Booking on credit" current={credit.source === "customer" ? (credit.enabled ? "on" : "off") : "inherit"} /></span>}
+      </div>
+    </section>
   );
 }

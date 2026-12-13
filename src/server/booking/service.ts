@@ -28,7 +28,7 @@ import { newId } from "@/server/util/ids";
 
 export type BookOutcome =
   | { ok: true; shipmentId: string; awb: string | null; state: "confirmed" | "pending_async" }
-  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "cod_hold" | "already_booked" | "provider_failed" | "not_serviceable" | "ambiguous" | "unsupported"; message: string }
+  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "wallet_negative" | "cod_hold" | "already_booked" | "provider_failed" | "not_serviceable" | "ambiguous" | "unsupported"; message: string }
   | { ok: false; code: "price_changed"; message: string; newQuoteId: string; oldTotal: number; newTotal: number };
 
 /**
@@ -55,6 +55,15 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   if (order.status === "cod_hold") return { ok: false, code: "cod_hold", message: "Waiting for buyer COD confirmation on WhatsApp" };
   if (["booked", "booking"].includes(order.status)) return { ok: false, code: "already_booked", message: "This order is already booked or being booked" };
   if (order.status === "needs_reconcile") return { ok: false, code: "ambiguous", message: "A previous booking attempt is being reconciled with the courier. Please wait." };
+  // Owner 2026-12-13: a wallet below zero blocks EVERY new booking (prepaid, COD and FoD; manual, bulk, API, store,
+  // auto-assign) until it is recharged; the order is put on hold with the reason (src/server/wallet-hold.ts).
+  const { walletGate, holdOrder } = await import("@/server/wallet-hold");
+  const wg = await walletGate(args.orgId);
+  if (wg.blocked) {
+    await holdOrder(order.id, wg.balancePaise, args.quoteId);
+    await audit({ actorUserId: args.actorUserId, actorKind: args.actorUserId.startsWith("api:") ? "api_key" : "customer", orgId: args.orgId, action: "booking.wallet_negative_hold", targetType: "order", targetId: order.id, details: { balancePaise: wg.balancePaise } });
+    return { ok: false, code: "wallet_negative", message: wg.message };
+  }
   // Owner 2026-11-28: the account must be Active (profile complete + KYC approved by Admin) before any booking,
   // so the first shipment needs approved KYC. Rates can be activated before that; quotes still work.
   const ob = await onboardingState(args.orgId);
@@ -214,6 +223,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, shipmentId }, dedupeKey: `reconcile:${order.id}:${quote.id}` }).onConflictDoNothing();
   }
   await db.update(schema.orders).set({ status: "booked" }).where(eq(schema.orders.id, order.id));
+  await (await import("@/server/wallet-hold")).clearHold(order.id);
   if (order.externalStoreId && b.awb && acct.adapter !== "demo") {
     await db.insert(schema.jobs).values({ id: newId("job"), queue: "store.push_tracking", payload: { orderId: order.id }, dedupeKey: `push:${order.id}` }).onConflictDoNothing();
   }

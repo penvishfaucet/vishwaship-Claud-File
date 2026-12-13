@@ -53,6 +53,11 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     <>
       {(order.status === "booking" || order.status === "needs_reconcile" || (shipment && !["delivered", "rto_delivered", "cancelled", "lost"].includes(shipment.status))) && <AutoRefresh active everyMs={60_000} />}
       {!shipment && order.status === "draft" && <section className="card mb12 row between wrap" style={{ padding: 16, gap: 8 }}><span><b>Draft</b> <span className="small muted">— finish the details, then save it to assign a courier.</span></span><Link className="btn btn-orange btn-sm" href={`/portal/orders/new/?draft=${order.id}`}>Edit draft</Link></section>}
+      {!shipment && !!(order.meta as { walletHold?: unknown } | null)?.walletHold && !["booked", "cancelled"].includes(order.status) && (
+        <section className="card mb12 bl-red" role="status" style={{ padding: "10px 14px" }}>
+          <b>On hold: wallet negative.</b> <span className="small">This order was not booked because your wallet balance was below zero (weight discrepancy / charges). Recharge your wallet to ₹0 or more, then book it here or use &quot;Book held orders&quot; at the top.</span>
+        </section>
+      )}
       {!shipment && ["ready", "booking_failed", "cod_hold"].includes(order.status) && <div className="mb12"><BookExisting orderId={order.id} pin={String((order.consignee as { pincode?: string })?.pincode ?? "")} mobile={String((order.consignee as { mobile?: string })?.mobile ?? "")} cod={order.paymentType === "cod" || order.codAmountPaise > 0} held={order.status === "cod_hold"} sellerConfirmId={sellerConfirmId} storeName={ctx.org.businessName} autoAssign={await hasFeature(ctx.org.id, "auto_assign")} /></div>}
       <OrderSummary
         s={s}

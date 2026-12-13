@@ -3,6 +3,9 @@ import { CustomerOverview } from "@/components/admin/CustomerOverview";
 import { ownAccountIds } from "@/server/finance/own-accounts";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
+import Link from "next/link";
+import { formatINR } from "@/lib/money";
+import { negativeWalletAccounts } from "@/server/wallet-hold";
 
 /**
  * Admin Dashboard: the customer shipments overview only. The Operations tiles, exception queues and recent activity
@@ -21,7 +24,27 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
     <>
       {sp.denied && <p className="err mb12" role="alert">Your role doesn’t have access to that section ({sp.denied}).</p>}
       <div className="page-h"><h1>Dashboard</h1></div>
+      {can(s.role, "finance.read") && <NegativeWallets />}
       <CustomerOverview sp={sp} contacts={can(s.role, "customers.read")} own={own} />
     </>
+  );
+}
+
+/** Owner 2026-12-13: accounts whose wallet is below zero — their new bookings are on hold until they recharge. */
+async function NegativeWallets() {
+  const rows = await negativeWalletAccounts().catch(() => []);
+  if (!rows.length) return null;
+  const total = rows.reduce((t, r) => t + -r.balancePaise, 0);
+  return (
+    <section className="card mb12 bl-red" style={{ padding: "10px 14px" }} aria-label="Negative wallets">
+      <div className="small"><b>Negative wallets: {rows.length} account(s), −{formatINR(total)} owed.</b> New bookings are held until they recharge (recovered from COD too).</div>
+      <div className="small mt8 row wrap" style={{ gap: "4px 14px" }}>
+        {rows.map((r) => (
+          <Link key={r.orgId} className="link-navy" href={`/admin/customers/${r.orgId}/`}>
+            {r.name}: −{formatINR(-r.balancePaise)}{r.held ? ` · ${r.held} held` : ""}{r.credit ? " · credit ON" : ""}
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

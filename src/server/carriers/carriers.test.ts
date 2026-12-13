@@ -309,6 +309,47 @@ describe("booking through Shipmozo", () => {
     expect(await debits("ord_1")).toBe(1);
     expect((await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, "ord_1"))).length).toBe(1);
   });
+  it("wallet below zero (owner 2026-12-13): prepaid and FoD orders are held with the reason, nothing sent or charged; credit switch and recharge release them", async () => {
+    const wh = await import("@/server/wallet-hold");
+    const [w0] = await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a"));
+    await db.update(schema.wallets).set({ postedPaise: -700_00 }).where(eq(schema.wallets.id, "wal_a")); // e.g. after a weight-discrepancy debit
+    const quoteId = await newOrder("ord_neg");
+    const fodQuote = await newOrder("ord_neg_fod");
+    await db.update(schema.orders).set({ paymentType: "fod" }).where(eq(schema.orders.id, "ord_neg_fod")); // FoD reserves nothing: must still be stopped
+    const before = calls.length;
+    for (const [id, q] of [["ord_neg", quoteId], ["ord_neg_fod", fodQuote]]) {
+      const r = await bookOrder({ orgId: ORG, orderId: id, quoteId: q, actorUserId: "usr_c" });
+      expect(r).toMatchObject({ ok: false, code: "wallet_negative", message: expect.stringMatching(/negative \(−₹700\.00\).*recharge at least ₹700\.00/) });
+    }
+    expect(calls.length).toBe(before);
+    expect(await debits("ord_neg")).toBe(0);
+    const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_neg"));
+    expect(o.status).toBe("ready"); // still bookable, just held
+    expect((o.meta as { walletHold?: { quoteId: string } }).walletHold?.quoteId).toBe(quoteId);
+    const sum = await wh.walletHoldSummary(ORG);
+    expect(sum).toMatchObject({ blocked: true, duePaise: 700_00 });
+    expect(sum!.held.map((h) => h.orderNumber).sort()).toEqual(["ord_neg", "ord_neg_fod"]);
+    expect(sum!.rechargeRupees).toBe(Math.ceil((700_00 + sum!.heldPaise) / 100)); // negative amount + held orders' charges
+    expect(sum!.heldPaise).toBeGreaterThan(0);
+    expect(await wh.bookHeldOrders(ORG, "usr_c")).toMatchObject({ ok: false, results: [] }); // still negative: nothing booked
+    expect((await wh.negativeWalletAccounts()).find((a) => a.orgId === ORG)).toMatchObject({ balancePaise: -700_00, held: 2, credit: false });
+    // owner switch: credit for this one account (Admin → Customers → Features), off by default
+    await db.insert(schema.featureOverrides).values({ id: "fo_neg", orgId: ORG, module: "negative_wallet_credit", enabled: true });
+    expect(await wh.walletGate(ORG)).toMatchObject({ blocked: false, credit: true });
+    await db.delete(schema.featureOverrides).where(eq(schema.featureOverrides.id, "fo_neg"));
+    expect(await wh.walletGate(OTHER)).toMatchObject({ blocked: false });
+    // recharge back above zero → "Book held orders" books the held prepaid order on its saved courier and clears the hold
+    await db.update(schema.orders).set({ status: "cancelled" }).where(eq(schema.orders.id, "ord_neg_fod"));
+    await db.update(schema.wallets).set({ postedPaise: w0.postedPaise }).where(eq(schema.wallets.id, "wal_a"));
+    const res = await wh.bookHeldOrders(ORG, "usr_c");
+    expect(res.results).toEqual([expect.objectContaining({ orderNumber: "ord_neg", ok: true })]);
+    expect(await debits("ord_neg")).toBe(1);
+    const [o2] = await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_neg"));
+    expect(o2.status).toBe("booked");
+    expect((o2.meta as { walletHold?: unknown }).walletHold).toBeUndefined();
+    expect(await wh.heldOrders(ORG)).toEqual([]);
+    expect(await wh.walletHoldSummary(ORG)).toBeNull();
+  });
   it("a timeout keeps the hold and reconciles by order reference instead of re-booking", async () => {
     const quoteId = await newOrder("ord_2");
     script = (url, body) => (url.endsWith("/push-order") ? Promise.reject(new Error("socket hang up")) : shipmozoHappy(url, body));

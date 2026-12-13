@@ -24,6 +24,8 @@ import { storeForOrg } from "@/server/store/service";
 import { GrowthRunBar } from "@/components/site/Growth";
 import { redirect } from "next/navigation";
 import { needsSignupDetails } from "@/server/auth/signup-details";
+import { WalletHoldBanner } from "@/components/portal/WalletHoldBanner";
+import { walletHoldSummary } from "@/server/wallet-hold";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +66,8 @@ export default async function PortalLayout({ children }: { children: React.React
   const navBadges = { "store.dispatch": { n: toPrint, tone: "red" as const, title: `${toPrint} store order(s) waiting for a label` }, "store.inventory": { n: storeLow, tone: "red" as const, title: `${storeLow} store item(s) running low on stock` }, "store.orders": { n: storePending, tone: "red" as const, title: `${storePending} store order(s) waiting for you to accept` }, "tools.weight": wc.open ? { n: wc.open, tone: "red" as const, title: `${wc.open} weight discrepancy(ies) — check and dispute if wrong` } : { n: wc.disputed, tone: "green" as const, title: `${wc.disputed} dispute(s) under review` } };
   // shipping-only accounts (no online store yet): a running bar promoting the Growth Package
   const shippingOnly = !(await storeForOrg(ctx.org.id).catch(() => null));
+  // Owner 2026-12-13: wallet below zero → new bookings on hold; banner with the amount, Recharge and the held orders
+  const hold = await walletHoldSummary(ctx.org.id).catch(() => null);
   const support = { label: await t("portal.support.phone_label"), phone: await t("portal.support.phone"), hours: await t("portal.support.hours") };
   return (
     <PortalShell
@@ -87,6 +91,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <form action={exitCustomerView}><button className="btn btn-sm btn-navy">{viewingAsFranchise ? "Exit to Franchise" : "Exit to Admin"}</button></form>
         </div>
       )}
+      {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise })) }} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
