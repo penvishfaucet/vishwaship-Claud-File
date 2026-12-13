@@ -27,12 +27,12 @@ export async function GET() {
     for (const l of wrap(plain(t), f, size, width - ind)) { need(size + 4); page.drawText(l, { x: M + ind, y: y - size, size, font: f, color: rgb(...(o.color ?? [0.1, 0.1, 0.12])) }); y -= size + 4; }
     y -= o.gap ?? 0;
   };
-  text("Vishwaship Secure (Carrier's Risk)", { f: bold, size: 18, color: [0.72, 0.11, 0.11] });
+  text("Vishwaship Secure (Carrier's Risk)", { f: bold, size: 18, color: [0.08, 0.5, 0.24] });
   text("Terms & Conditions - B2B shipment protection", { f: bold, size: 12, gap: 2 });
   text(`Version ${SECURE_TERMS_VERSION} - Vishwaship, Haridwar, Uttarakhand - vishwaship.in`, { size: 9, color: [0.4, 0.4, 0.45], gap: 10 });
   for (const s of SECURE_TERMS_DOC) {
     need(30); y -= 4;
-    text(s.h, { f: bold, size: 12, color: [0.72, 0.11, 0.11], gap: 2 });
+    text(s.h, { f: bold, size: 12, color: [0.08, 0.5, 0.24], gap: 2 });
     for (const it of s.items) {
       need(14); page.drawText("-", { x: M + 4, y: y - 10, size: 10, font });
       text(it, { indent: 16, gap: 2 });

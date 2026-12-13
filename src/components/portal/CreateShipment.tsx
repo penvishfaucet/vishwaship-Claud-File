@@ -641,20 +641,20 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               </section>
 
               {mode === "B2B" && (
-                <section className="card" style={{ padding: 18, border: "2px solid #dc2626", background: "linear-gradient(180deg,#fef2f2,#fff 70%)", boxShadow: "0 0 0 4px rgba(220,38,38,.08)" }} aria-labelledby="rov-h">
-                  {/* owner 2026-12-14: shown for every B2B order, in red so it is noticed */}
+                <section className="card" style={{ padding: 18, border: "2px solid #16a34a", background: "linear-gradient(180deg,#f0fdf4,#fff 70%)", boxShadow: "0 0 0 4px rgba(22,163,74,.10)" }} aria-labelledby="rov-h">
+                  {/* owner 2026-12-14: shown for every B2B order, in green (owner 2026-12-14: green builds trust; was red) */}
                   <div className="row between wrap" style={{ gap: 8, marginBottom: 10 }}>
-                    <h2 id="rov-h" className="b" style={{ fontSize: 16, margin: 0, color: "#b91c1c" }}>🛡️ Protect this B2B shipment</h2>
-                    <span className="tiny b" style={{ background: "#dc2626", color: "#fff", borderRadius: 999, padding: "3px 10px" }}>Choose one</span>
+                    <h2 id="rov-h" className="b" style={{ fontSize: 16, margin: 0, color: "#15803d" }}>🛡️ Protect this B2B shipment</h2>
+                    <span className="tiny b" style={{ background: "#16a34a", color: "#fff", borderRadius: 999, padding: "3px 10px" }}>Choose one</span>
                   </div>
                   <div className="stack" style={{ gap: 10 }} role="radiogroup" aria-labelledby="rov-h">
                     <label className="row" style={{ gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 10, cursor: "pointer", border: rov === "owner" ? "2px solid #64748b" : "1px solid #e5e7eb", background: "#fff" }}>
                       <input type="radio" name="rov" checked={rov === "owner"} onChange={() => setRov("owner")} style={{ marginTop: 3 }} />
                       <span><b>{OWNER_LABEL}</b> <span className="tiny muted">(no extra charge)</span><br /><span className="tiny muted">On loss or damage only the courier&apos;s own small liability applies — usually up to ₹5,000 or a Certificate of Facts.</span></span>
                     </label>
-                    <label className="row" style={{ gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 10, cursor: "pointer", border: rov === "carrier" ? "2px solid #dc2626" : "1px solid #fca5a5", background: rov === "carrier" ? "#fee2e2" : "#fff" }}>
-                      <input type="radio" name="rov" checked={rov === "carrier"} onChange={() => { if (rov !== "carrier") { setTermsTick(false); setTermsOpen(true); } }} style={{ marginTop: 3, accentColor: "#dc2626" }} />
-                      <span><b style={{ color: "#b91c1c" }}>{SECURE_LABEL}</b> <span className="tiny b" style={{ color: "#b91c1c" }}>Recommended</span><br />
+                    <label className="row" style={{ gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 10, cursor: "pointer", border: rov === "carrier" ? "2px solid #16a34a" : "1px solid #86efac", background: rov === "carrier" ? "#dcfce7" : "#fff" }}>
+                      <input type="radio" name="rov" checked={rov === "carrier"} onChange={() => { if (rov !== "carrier") { setTermsTick(false); setTermsOpen(true); } }} style={{ marginTop: 3, accentColor: "#16a34a" }} />
+                      <span><b style={{ color: "#15803d" }}>{SECURE_LABEL}</b> <span className="tiny b" style={{ color: "#15803d" }}>Recommended</span><br />
                         <span className="small b">{secureFeeText(Math.round(declaredValue * 100))}</span><br />
                         <span className="tiny muted">Loss or transit damage paid to your wallet, invoice value up to ₹5,00,000. Charged separately from shipping.</span></span>
                     </label>
@@ -668,23 +668,23 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                 <div className="modal-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setTermsOpen(false); }}>
                   <div className="modal" role="dialog" aria-modal="true" aria-labelledby="sec-dlg-h" style={{ maxWidth: 720 }} onKeyDown={(ev) => { if (ev.key === "Escape") setTermsOpen(false); }}>
                     <div className="row between" style={{ marginBottom: 8 }}>
-                      <h2 id="sec-dlg-h" className="b" style={{ fontSize: 16, margin: 0, color: "#b91c1c" }}>{SECURE_LABEL} — Terms &amp; Conditions</h2>
+                      <h2 id="sec-dlg-h" className="b" style={{ fontSize: 16, margin: 0, color: "#15803d" }}>{SECURE_LABEL} — Terms &amp; Conditions</h2>
                       <button type="button" className="icon-btn" aria-label="Close" onClick={() => setTermsOpen(false)} autoFocus><X size={18} /></button>
                     </div>
                     <p className="small" style={{ margin: "0 0 8px" }}>Charge for this order: <b>{secureFeeText(Math.round(declaredValue * 100))}</b>. Read how a claim is made and which documents and proof are needed. <a className="link b" href="/api/public/secure-terms" target="_blank" rel="noreferrer">Open / download PDF</a></p>
                     <div style={{ maxHeight: "50vh", overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 8, padding: "4px 12px", background: "#fafafa" }}>
                       {SECURE_TERMS_DOC.map((sec) => (
-                        <div key={sec.h}><h3 className="small b" style={{ margin: "10px 0 4px", color: "#b91c1c" }}>{sec.h}</h3>
+                        <div key={sec.h}><h3 className="small b" style={{ margin: "10px 0 4px", color: "#15803d" }}>{sec.h}</h3>
                           <ul className="tiny" style={{ margin: 0, paddingLeft: 18 }}>{sec.items.map((t) => <li key={t} style={{ marginBottom: 3 }}>{t}</li>)}</ul></div>
                       ))}
                     </div>
                     <label className="row small" style={{ gap: 8, alignItems: "flex-start", marginTop: 10 }}>
-                      <input type="checkbox" checked={termsTick} onChange={(ev) => setTermsTick(ev.target.checked)} style={{ marginTop: 3, accentColor: "#dc2626" }} />
+                      <input type="checkbox" checked={termsTick} onChange={(ev) => setTermsTick(ev.target.checked)} style={{ marginTop: 3, accentColor: "#16a34a" }} />
                       <span>I have read the Vishwaship Secure terms &amp; conditions (version {SECURE_TERMS_VERSION}), including the claim process and the documents required, and I accept them.</span>
                     </label>
                     <div className="row" style={{ gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
                       <button type="button" className="btn" onClick={() => setTermsOpen(false)}>Cancel — keep Owner&apos;s Risk</button>
-                      <button type="button" className="btn primary" disabled={!termsTick} style={{ background: termsTick ? "#dc2626" : undefined, borderColor: termsTick ? "#dc2626" : undefined }} onClick={() => { setRov("carrier"); setTermsOpen(false); }}>I accept — add Secure</button>
+                      <button type="button" className="btn primary" disabled={!termsTick} style={{ background: termsTick ? "#16a34a" : undefined, borderColor: termsTick ? "#16a34a" : undefined }} onClick={() => { setRov("carrier"); setTermsOpen(false); }}>I accept — add Secure</button>
                     </div>
                   </div>
                 </div>
