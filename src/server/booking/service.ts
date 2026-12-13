@@ -1,3 +1,4 @@
+import { orderRov } from "@/lib/secure";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { modeAllowed, paymentConfig } from "@/server/payment-modes";
 import { isNszError, isServiceabilityError, nszMessage, rejectedPin, rememberNsz, rememberUnserviceable, serviceabilityMessage } from "@/server/carriers/nsz";
@@ -21,7 +22,7 @@ import { sellsBelowCost } from "@/server/pricing/engine";
 
 /** Comparable view of a quote request (field order and optional defaults normalised). */
 function normReq(r: QuoteRequest) {
-  return { m: r.mode, o: r.originPincode, d: r.destinationPincode, p: r.paymentType, c: r.codAmount ?? 0, v: r.declaredValue ?? 0, r: r.direction ?? "forward",
+  return { m: r.mode, o: r.originPincode, d: r.destinationPincode, p: r.paymentType, c: r.codAmount ?? 0, v: r.declaredValue ?? 0, r: r.direction ?? "forward", s: r.rov ?? "owner",
     k: r.packages.map((x) => [x.count, x.lengthMm, x.breadthMm, x.heightMm, x.actualWeightGrams]) };
 }
 import { newId } from "@/server/util/ids";
@@ -103,7 +104,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   const pkgNow = await db.select().from(schema.packages).where(eq(schema.packages.orderId, order.id));
   const reqNow: QuoteRequest = {
     mode: order.mode as "B2C" | "B2B", originPincode: whNow?.pincode ?? qreq.originPincode, destinationPincode: consignee.pincode, paymentType: order.paymentType as PaymentMode,
-    codAmount: order.codAmountPaise, declaredValue: order.declaredValuePaise, direction: order.direction as "forward" | "reverse",
+    codAmount: order.codAmountPaise, declaredValue: order.declaredValuePaise, direction: order.direction as "forward" | "reverse", rov: orderRov(order),
     packages: pkgNow.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
   };
   const changed = JSON.stringify(normReq(qreq)) !== JSON.stringify(normReq(reqNow));
@@ -170,7 +171,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     vishwashipOrderId: `${order.id}${rebook}`, orderNumber: order.orderNumber,
     quote: { carrierCode: quote.carrierCode, serviceName: quote.serviceName, providerQuoteRef: priced.providerQuoteRef },
     mode: order.mode as "B2C" | "B2B", paymentType: order.paymentType as PaymentMode, codAmount: order.codAmountPaise,
-    declaredValue: order.declaredValuePaise,
+    declaredValue: order.declaredValuePaise, ...((priced as { secure?: unknown }).secure ? { rov: "carrier" as const } : {}),
     pickup: { name: wh.contactName, mobile: wh.mobile, line1: wh.line1, line2: wh.line2 ?? undefined, pincode: wh.pincode, city: wh.city, state: wh.state, providerWarehouseRef },
     consignee, packages: pkgs.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
     products: (order.products as BookRequest["products"]) ?? [], invoiceNumber: order.invoiceNumber ?? undefined, ewayBill: order.ewayBill ?? undefined,

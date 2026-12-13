@@ -110,6 +110,8 @@ export interface PricedQuote {
   flatPlan?: { slabGrams: number; flatPaise: number };
   /** Set when the client is on the Forward + RTO plan: the RTO cover premium in this price (src/lib/rate-studio.ts). */
   rtoCover?: import("@/lib/rate-studio").RtoCoverStamp;
+  /** Set when the B2B shipment is booked with Vishwaship Secure (carrier's risk): its fee is in this price (src/lib/secure.ts). */
+  secure?: import("@/lib/secure").SecureStamp;
 }
 
 /** Remove tax from a tax-inclusive amount: amount * 10000 / (10000 + rate). */

@@ -86,7 +86,9 @@ export const demoAdapter: ShippingAdapter = {
           { code: "freight", label: "Freight", amount: freight },
           { code: "fuel", label: "Fuel surcharge", amount: Math.round(freight * 0.15) },
           { code: "docket", label: "Docket charge", amount: s.docket },
-          { code: "fov", label: "FOV (owner's risk)", amount: Math.max(10000, Math.round((req.declaredValue ?? 0) * 0.001)) },
+          req.rov === "carrier"
+            ? { code: "fov", label: "FOV (carrier's risk)", amount: Math.max(20000, Math.round((req.declaredValue ?? 0) * 0.002)) }
+            : { code: "fov", label: "FOV (owner's risk)", amount: Math.max(10000, Math.round((req.declaredValue ?? 0) * 0.001)) },
         ];
         if (zone === "E") comps.push({ code: "oda", label: "ODA charge", amount: 75000 });
         if (req.paymentType === "cod") comps.push({ code: "cod_fee", label: "COD fee", amount: Math.max(15000, Math.round((req.codAmount ?? 0) * 0.02)) });

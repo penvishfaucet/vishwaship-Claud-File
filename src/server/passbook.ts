@@ -96,7 +96,8 @@ export async function passbookHistory(orgId: string, o: { from: Date; to: Date; 
   const payRef = (r: typeof schema.recharges.$inferSelect | undefined) => r ? r.razorpayPaymentId ?? r.providerPaymentId ?? r.utr ?? r.requestNumber ?? r.razorpayOrderId ?? null : null;
 
   const items: PassbookItem[] = entries.flatMap((e): PassbookItem[] => {
-    const k = KIND[e.kind] ?? { type: "other" as const, title: e.kind.replace(/_/g, " "), narration: e.kind.replace(/_/g, " ") };
+    const k = e.refType === "secure_claim" ? { type: "refund" as const, title: "Vishwaship Secure Claim", narration: "Secure claim amount Received" }
+      : KIND[e.kind] ?? { type: "other" as const, title: e.kind.replace(/_/g, " "), narration: e.kind.replace(/_/g, " ") };
     const wd = e.refType === "weight_dispute" ? disputes.find((x) => x.id === e.refId) : undefined;
     const sh = e.refType === "shipment" ? ships.find((x) => x.id === e.refId) : wd ? ships.find((x) => x.id === wd.shipmentId) : undefined;
     const od = e.refType === "order" ? orders.find((x) => x.id === e.refId) : undefined;

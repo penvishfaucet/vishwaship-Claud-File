@@ -48,6 +48,8 @@ export interface QuoteRequest {
   declaredValue?: Paise;
   packages: PackageInput[];
   direction?: "forward" | "reverse";
+  /** B2B: "carrier" = Vishwaship Secure, booked at the courier's carrier risk. Default owner's risk. */
+  rov?: "owner" | "carrier";
 }
 
 export interface WarehouseInput { code: string; label: string; contactName: string; mobile: string; email?: string | null; line1: string; line2?: string | null; pincode: string; city: string; state: string }
@@ -66,6 +68,8 @@ export interface BookRequest {
   products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string }>;
   invoiceNumber?: string;
   ewayBill?: string;
+  /** B2B: "carrier" = Vishwaship Secure, book at carrier's risk. */
+  rov?: "owner" | "carrier";
 }
 
 export interface BookResult {
