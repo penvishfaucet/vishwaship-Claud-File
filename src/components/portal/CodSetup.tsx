@@ -42,10 +42,10 @@ export function CodSetup(p: {
   const values = {
     ...COD_SAMPLE,
     store_name: m.storeName || p.businessName,
-    store_note: m.note || (m.language === "hi" ? "हम आपके ऑर्डर का ध्यान रखेंगे।" : "We will keep you updated on your order."),
+    store_note: m.note || "We will keep you updated on your order.",
     support_phone: m.supportPhone || p.defaultPhone || COD_SAMPLE.support_phone,
   };
-  const text = fillTemplate(COD_TEMPLATE[m.language], values).replace(/\n{3,}/g, "\n\n");
+  const text = fillTemplate(COD_TEMPLATE.en, values).replace(/\n{3,}/g, "\n\n");
 
   return (
     <div className="cod-setup">
@@ -82,7 +82,6 @@ export function CodSetup(p: {
             <div className="field"><label htmlFor="cm-store">Store name shown to the buyer</label><input id="cm-store" className="input" maxLength={40} placeholder={p.businessName} value={m.storeName} onChange={(e) => setM({ ...m, storeName: e.target.value })} /></div>
             <div className="field"><label htmlFor="cm-phone">Help number for buyers</label><input id="cm-phone" className="input" maxLength={20} inputMode="tel" placeholder={p.defaultPhone || "+91 …"} value={m.supportPhone} onChange={(e) => setM({ ...m, supportPhone: e.target.value })} /></div>
             <div className="field full"><label htmlFor="cm-note">Your note (optional)</label><input id="cm-note" className="input" maxLength={120} placeholder="e.g. Free returns within 7 days." value={m.note} onChange={(e) => setM({ ...m, note: e.target.value })} /><span className="tiny muted">{m.note.length}/120</span></div>
-            <div className="field"><label htmlFor="cm-lang">Language</label><select id="cm-lang" className="select" value={m.language} onChange={(e) => setM({ ...m, language: e.target.value as Msg["language"] })}><option value="en">English</option><option value="hi">हिंदी (Hindi)</option></select>{m.language === "hi" && <span className="tiny muted">Hindi goes out once Vishwaship has an approved Hindi template; until then English is used.</span>}</div>
             <div className="field" style={{ alignSelf: "end" }}><button type="button" className="btn btn-navy" onClick={save} disabled={busy}>Save message</button></div>
           </div>
           {saved && <p className="small t-credit" role="status">{saved}</p>}

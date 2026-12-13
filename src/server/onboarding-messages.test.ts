@@ -23,7 +23,9 @@ describe("onboarding WhatsApp templates", async () => {
       expect(t.footer.length).toBeLessThanOrEqual(60);
       expect(t.button.text.length).toBeLessThanOrEqual(25);
       expect(t.button.url).toMatch(/^https:\/\//);
-      expect(t.legacy).not.toBe(t.name);
+      expect(t.fallbacks).not.toContain(t.name);
+      // formal English (owner 2026-12-14): no Hinglish words, no Devanagari
+      expect(t.body).not.toMatch(/[\u0900-\u097F]|\b(aap|aapka|kijiye|hai|ho gayi|dhanyavaad|badhai)\b/i);
       const c = onboardingComponents(kind as "signup", "4::aGFuZGxl");
       expect(c.map((x) => x.type)).toEqual(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
       expect(c[0]).toMatchObject({ format: "IMAGE", example: { header_handle: ["4::aGFuZGxl"] } });
@@ -36,6 +38,14 @@ describe("onboarding WhatsApp templates", async () => {
 describe("KYC reminder and offer templates", async () => {
   const { CRM_EXTRA_TEMPLATES, ONBOARDING_TEMPLATES, onboardingComponents, builtinTemplatePhoto } = await import("./crm/onboarding-wa");
   const { existsSync } = await import("node:fs");
+  it("old names lead to the English template first, then the older ones", async () => {
+    const { templateChain } = await import("./crm/onboarding-wa");
+    expect(templateChain("vishwaship_kyc_reminder_v1")).toEqual(["vishwaship_kyc_reminder_v2", "vishwaship_kyc_reminder_v1"]);
+    expect(templateChain("vishwaship_kyc_approved")).toEqual(["vishwaship_kyc_active_v3", "vishwaship_kyc_active_v2", "vishwaship_kyc_approved"]);
+    expect(templateChain("vs_intro")).toEqual(["vs_intro"]);
+    expect(builtinTemplatePhoto("vishwaship_welcome_v2")).toBe(builtinTemplatePhoto("vishwaship_welcome_v3"));
+    for (const t of Object.values(CRM_EXTRA_TEMPLATES)) expect(t.body, t.name).not.toMatch(/[\u0900-\u097F]|\b(aap|aapka|kijiye|hai|dhanyavaad)\b/i);
+  });
   it("photo, emojis, Meta limits, unique names, no promised price", () => {
     const names = new Set([...Object.values(ONBOARDING_TEMPLATES), ...Object.values(CRM_EXTRA_TEMPLATES)].map((t) => t.name));
     expect(names.size).toBe(Object.keys(ONBOARDING_TEMPLATES).length + Object.keys(CRM_EXTRA_TEMPLATES).length);

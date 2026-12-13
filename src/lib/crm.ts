@@ -61,14 +61,29 @@ export function waLink(mobile: string, text = "") {
 }
 export const telLink = (mobile: string) => { const m = normMobile(mobile); return `tel:${/^[6-9]\d{9}$/.test(m) ? `+91${m}` : m}`; };
 
-/** Ready WhatsApp messages; {name} becomes the lead's first name. */
+/** Ready WhatsApp messages; {name} becomes the lead's first name. Formal English since 2026-12-14 (owner). */
 export const WA_TEMPLATES: Array<{ key: string; label: string; text: string }> = [
-  { key: "intro", label: "Pehla message", text: "Hi {name}! 👋\nVishwaShip se contact karne ke liye thank you so much 🚚\nHum poore India mein fast aur affordable courier service dete hain.\n\nBest rates share karne ke liye bas ye batayein:\n\n1️⃣ Aapke parcel ka weight 10 kg se kam hai ya 10 kg se zyada?\n2️⃣ Aapka pickup pincode kya hai?\n3️⃣ Aap daily kitne parcels ship karte hain?\n\nDetails milte hi hum aapko jaldi se best rates bhej denge! 😊" },
-  { key: "b2b", label: "B2B cargo", text: "Namaste {name} ji 🙏\nVishwaship se — aapne B2B cargo ke liye enquiry ki thi. Cargo ₹8/kg se* shuru hota hai, poore India me, godown se pickup.\nPickup PIN code, approx weight aur delivery city bata dijiye, main aapko exact rate bhejta hoon." },
-  { key: "signup", label: "Signup link", text: "{name} ji, free account yahan 2 minute me ban jayega 👉 https://vishwaship.in/signup/\nKoi dikkat aaye to isi number pe message kar dijiye, hum help karenge." },
-  { key: "followup", label: "Follow-up", text: "Namaste {name} ji, Vishwaship se follow-up 🙏 Aapse shipping ke baare me baat hui thi — kya aaj 5 minute baat ho sakti hai? Aapke liye sahi time bata dijiye." },
+  { key: "intro", label: "Pehla message", text: "Hello {name} 👋\nThank you for contacting Vishwaship! 🚚\nWe provide fast and affordable courier services across India.\n\nTo share our best rates with you, please let us know:\n\n1️⃣ Is your parcel weight below or above 10 kg?\n2️⃣ What is your pickup PIN code?\n3️⃣ How many parcels do you ship per day?\n\nAs soon as we have these details, we will send you our best rates 😊" },
+  { key: "b2b", label: "B2B cargo", text: "Hello {name} 👋\nThis is Vishwaship. Thank you for your B2B cargo enquiry 🚛\nOur cargo rates start from ₹8/kg*, across India, with pickup from your warehouse.\n\nPlease share your pickup PIN code, approximate weight and delivery city, and I will send you the exact rate 📋" },
+  { key: "signup", label: "Signup link", text: "Hello {name} 👋\nYou can create your free Vishwaship account in just 2 minutes here 👉 https://vishwaship.in/signup/\n\nIf you face any difficulty, simply message us on this number and we will be happy to help 🙏" },
+  { key: "followup", label: "Follow-up", text: "Hello {name} 👋\nThis is a follow-up from Vishwaship 🙏 We spoke earlier about your shipping needs. Could we have a quick 5-minute call today? Please let us know a time that suits you 📞" },
   { key: "blank", label: "Khaali (apna message)", text: "" },
 ];
+/** The Hinglish texts these had before 2026-12-14: a saved list that still holds one gets the English text instead. */
+export const OLD_WA_TEMPLATE_TEXT: Record<string, string> = {
+  intro: "Hi {name}! 👋\nVishwaShip se contact karne ke liye thank you so much 🚚\nHum poore India mein fast aur affordable courier service dete hain.\n\nBest rates share karne ke liye bas ye batayein:\n\n1️⃣ Aapke parcel ka weight 10 kg se kam hai ya 10 kg se zyada?\n2️⃣ Aapka pickup pincode kya hai?\n3️⃣ Aap daily kitne parcels ship karte hain?\n\nDetails milte hi hum aapko jaldi se best rates bhej denge! 😊",
+  b2b: "Namaste {name} ji 🙏\nVishwaship se — aapne B2B cargo ke liye enquiry ki thi. Cargo ₹8/kg se* shuru hota hai, poore India me, godown se pickup.\nPickup PIN code, approx weight aur delivery city bata dijiye, main aapko exact rate bhejta hoon.",
+  signup: "{name} ji, free account yahan 2 minute me ban jayega 👉 https://vishwaship.in/signup/\nKoi dikkat aaye to isi number pe message kar dijiye, hum help karenge.",
+  followup: "Namaste {name} ji, Vishwaship se follow-up 🙏 Aapse shipping ke baare me baat hui thi — kya aaj 5 minute baat ho sakti hai? Aapke liye sahi time bata dijiye.",
+};
+/** Saved quick messages, with any built-in one still on its old Hinglish text moved to the English text. */
+export function upgradeQuickMessages<T extends { key: string; text: string }>(list: T[]): T[] {
+  return list.map((m) => {
+    const old = OLD_WA_TEMPLATE_TEXT[m.key];
+    const now = WA_TEMPLATES.find((t) => t.key === m.key);
+    return old && now && m.text.trim() === old.trim() ? { ...m, text: now.text } : m;
+  });
+}
 export const fillTemplate = (t: string, name: string) => t.replace(/\{name\}/g, (name || "").trim().split(/\s+/)[0] || "");
 
 /** "28 Nov, 7:30 PM" in IST. */

@@ -194,7 +194,7 @@ export async function sendEvent(a: {
   const own = await (await import("@/server/own-providers")).ownWhatsapp(a.orgId, a.event);
   const mode = own ? "live" : await whatsappMode();
   if (mode === "unconfigured") return finish("failed", { error: "WhatsApp provider not configured" });
-  // the client's chosen language first (when an approved template exists in it), else any approved one
+  // English (every buyer message is in English since 2026-12-14), else any approved one
   const msgCfg = ORG_SETTING_SCHEMAS.cod_message.parse((await orgSetting(a.orgId, "cod_message")) ?? {});
   const tpl = await chooseTemplate(a.event, msgCfg.language);
   if (!own && mode === "live" && !tpl?.providerTemplateName) return finish("failed", { error: "No approved WhatsApp template mapped for this event" });
@@ -222,7 +222,7 @@ export async function sendEvent(a: {
     params.store_name = (msgCfg.storeName || org?.businessName || "our store").slice(0, 60);
     params.delivery_address = [consignee.line1, consignee.line2, consignee.city, consignee.state, consignee.pincode].filter((x) => x && String(x).trim()).join(", ").slice(0, 250) || "as given in your order";
     params.expected_delivery = eta.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short" });
-    params.store_note = msgCfg.note || (msgCfg.language === "hi" ? "हम आपके ऑर्डर का ध्यान रखेंगे।" : "We will keep you updated on your order.");
+    params.store_note = msgCfg.note || "We will keep you updated on your order.";
     params.support_phone = msgCfg.supportPhone || snap?.mobile || wh?.mobile || "reply to this message";
   }
   if (ship && !storeEvent) {

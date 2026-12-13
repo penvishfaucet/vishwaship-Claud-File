@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { newId } from "@/server/util/ids";
-import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, type QuickMessage } from "@/lib/crm";
+import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, upgradeQuickMessages, type QuickMessage } from "@/lib/crm";
 import { normEmail, parseMonthlyOrders } from "@/lib/sales360";
 import { businessFrom, channelFrom, classify } from "@/lib/sales360-class";
 import { META_MAPPING_SETTING, type MetaMapping, fieldFor, segmentFrom } from "@/lib/sales360-meta";
@@ -227,7 +227,7 @@ export async function quickMessages(): Promise<QuickMessage[]> {
   const { getSetting } = await import("@/server/quotes/service");
   const v = (await getSetting<QuickMessage[] | null>(QUICK_MESSAGES_SETTING, null)).value;
   const list = Array.isArray(v) ? v.filter((m) => m && typeof m.key === "string" && typeof m.text === "string") : [];
-  return list.length ? list : WA_TEMPLATES;
+  return list.length ? upgradeQuickMessages(list) : WA_TEMPLATES;
 }
 
 /**

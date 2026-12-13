@@ -100,8 +100,8 @@ describe("CRM WhatsApp (Cloud API)", () => {
     expect(W.officeOpen(new Date("2026-12-07T13:45:00Z"))).toBe(false); // 19:15 IST
     expect(W.officeOpen(new Date("2026-12-07T04:00:00Z"))).toBe(false); // 09:30 IST
     expect(W.officeOpen(new Date("2026-12-13T06:00:00Z"))).toBe(false); // Sunday
-    expect(W.autoReplyText(s, "Ramesh Kumar", new Date("2026-12-07T05:30:00Z"))).toMatch(/^Namaste Ramesh 🙏/);
-    expect(W.autoReplyText(s, "", new Date("2026-12-13T06:00:00Z"))).toMatch(/^Namaste 🙏[\s\S]*office band/);
+    expect(W.autoReplyText(s, "Ramesh Kumar", new Date("2026-12-07T05:30:00Z"))).toMatch(/^Hello Ramesh 👋/);
+    expect(W.autoReplyText(s, "", new Date("2026-12-13T06:00:00Z"))).toMatch(/^Hello 👋[\s\S]*office is closed/);
     expect(s.openText + s.closedText).not.toMatch(/₹|%|free shipping|discount/i);
   });
 
@@ -120,7 +120,7 @@ describe("CRM WhatsApp (Cloud API)", () => {
     const replies = sent.slice(before).filter((x) => x.body?.type === "text");
     expect(replies).toHaveLength(1);
     expect(replies[0].body).toMatchObject({ to: "919822200011", type: "text" });
-    expect(String((replies[0].body!.text as { body: string }).body)).toContain("Namaste Mohan");
+    expect(String((replies[0].body!.text as { body: string }).body)).toContain("Hello Mohan");
     const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.mobile, "9822200011"));
     expect(l.waUnread).toBe(1);
     const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, l.id));

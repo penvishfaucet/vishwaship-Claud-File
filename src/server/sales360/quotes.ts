@@ -120,8 +120,8 @@ export async function decideQuotation(a: Actor, id: string, approve: boolean, re
 export async function shareText(q: Pick<Quote, "linkId" | "validUntil" | "plan">, name: string) {
   const { customerLinkPath } = await import("@/server/customer-rate-links");
   const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
-  const first = name.trim().split(/\s+/)[0] || "ji";
-  return `Namaste ${first} ji 🙏\nAapke liye Vishwaship ke customised rates (${planLabel(q.plan)}):\n${base}${customerLinkPath(q.linkId!)}\n\nIs page par rate calculator aur PDF bhi hai.${q.validUntil ? ` Ye rates ${q.validUntil} tak valid hain.` : ""}`;
+  const first = name.trim().split(/\s+/)[0];
+  return `Hello${first ? ` ${first}` : ""} 👋\nHere are your customised Vishwaship rates (${planLabel(q.plan)}) 📦:\n${base}${customerLinkPath(q.linkId!)}\n\n🧮 This page also has a rate calculator and a PDF rate list.${q.validUntil ? `\n📅 These rates are valid until ${q.validUntil}.` : ""}\n\nThank you for choosing Vishwaship 🙏`;
 }
 
 export async function sendQuotation(a: Actor, id: string, via: "whatsapp_business" | "shared") {

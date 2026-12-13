@@ -78,12 +78,12 @@ export async function approvedTemplates(cfg?: Cfg | null): Promise<{ ok: true; t
 
 /** The value for each body variable: name / first_name / {{1}} → the lead's first name; city / company when asked for. */
 export function fillVars(t: Pick<CrmWaTemplate, "vars">, lead: { name: string; city?: string | null; company?: string | null }) {
-  const first = (lead.name || "").trim().split(/\s+/)[0] || "ji";
+  const first = (lead.name || "").trim().split(/\s+/)[0] || "there";
   return t.vars.map((v) => {
     const k = v.toLowerCase();
     if (k === "1" || /name/.test(k)) return first;
-    if (/city/.test(k)) return lead.city || "aapke shehar";
-    if (/company|business|brand/.test(k)) return lead.company || "aapka business";
+    if (/city/.test(k)) return lead.city || "your city";
+    if (/company|business|brand/.test(k)) return lead.company || "your business";
     return first;
   });
 }
@@ -124,7 +124,9 @@ export async function sendTemplate(leadId: string, templateName: string, by: str
   if (lead.waOptOutAt) return { ok: false, message: "This lead replied STOP on WhatsApp — no template messages to them (they can still write to you)" };
   const list = await approvedTemplates(cfg);
   if (!list.ok) return list;
-  const t = list.templates.find((x) => x.name === templateName);
+  // our built-in messages: the formal English version once Meta approves it, else the newest older one still approved
+  const chain = (await import("./onboarding-wa")).templateChain(templateName);
+  const t = chain.map((n) => list.templates.find((x) => x.name === n)).find((x) => !!x);
   if (!t) return { ok: false, message: "That template is not approved on WhatsApp (yet)" };
   let mediaUrl: string | undefined;
   if (t.header === "IMAGE" || t.header === "VIDEO" || t.header === "DOCUMENT") {
@@ -247,15 +249,19 @@ export const AUTO_REPLY_SETTING = "wa_auto_reply";
 export const AUTO_REPLY_GAP_MS = 12 * 3600_000;
 /** Staff wrote to them this recently: a live chat, no automatic reply. */
 export const AUTO_REPLY_STAFF_QUIET_MS = 2 * 3600_000;
-const LINKS = "📦 Parcel track karein: https://vishwaship.com/track\n💰 Courier rates dekhein: https://vishwaship.com/shipping-rate-calculator\n📝 Free account banayein: https://vishwaship.com/signup";
+const LINKS = "📦 Track a parcel: https://vishwaship.com/track\n💰 Check courier rates: https://vishwaship.com/shipping-rate-calculator\n📝 Create a free account: https://vishwaship.com/signup";
+/** Formal English (owner 2026-12-14: every default WhatsApp message in formal English with emojis). */
 export const DEFAULT_AUTO_REPLY: AutoReply = {
   enabled: true,
-  openText: `Namaste {name} 🙏\n*Vishwaship* ko message karne ke liye dhanyavaad! 🚚\n\n✅ Aapka message mil gaya hai — humari team thodi der me aapko reply karegi.\n\nTab tak:\n${LINKS}\n\n🕙 Timing: ${SITE.hours}\n📞 Call: ${SITE.phone}`,
-  closedText: `Namaste {name} 🙏\n*Vishwaship* ko message karne ke liye dhanyavaad! 🚚\n\n🌙 Abhi office band hai. Humari timing: *${SITE.hours}*.\n✅ Aapka message mil gaya hai — office khulte hi team sabse pehle aapko reply karegi.\n\nTab tak:\n${LINKS}\n\n📧 ${SITE.email}`,
+  openText: `Hello {name} 👋\nThank you for contacting *Vishwaship*! 🚚\n\n✅ We have received your message, and our team will reply to you shortly.\n\nIn the meantime:\n${LINKS}\n\n🕙 Office hours: ${SITE.hours}\n📞 Call us: ${SITE.phone}`,
+  closedText: `Hello {name} 👋\nThank you for contacting *Vishwaship*! 🚚\n\n🌙 Our office is closed right now. Our hours are *${SITE.hours}*.\n✅ We have received your message, and our team will reply to you first thing when the office opens.\n\nIn the meantime:\n${LINKS}\n\n📧 ${SITE.email}`,
 };
+/** A saved text that is still the old Hinglish default ("Namaste {name} 🙏 … dhanyavaad"): the English default replaces it. */
+const OLD_DEFAULT_REPLY = /^Namaste \{name\} 🙏\n\*Vishwaship\* ko message karne ke liye dhanyavaad/;
+const savedText = (v: string | undefined) => (v?.trim() && !OLD_DEFAULT_REPLY.test(v.trim()) ? v.trim() : "");
 export async function autoReplySettings(): Promise<AutoReply> {
   const v = (await getSetting<Partial<AutoReply>>(AUTO_REPLY_SETTING, {})).value;
-  return { enabled: v.enabled ?? DEFAULT_AUTO_REPLY.enabled, openText: v.openText?.trim() || DEFAULT_AUTO_REPLY.openText, closedText: v.closedText?.trim() || DEFAULT_AUTO_REPLY.closedText };
+  return { enabled: v.enabled ?? DEFAULT_AUTO_REPLY.enabled, openText: savedText(v.openText) || DEFAULT_AUTO_REPLY.openText, closedText: savedText(v.closedText) || DEFAULT_AUTO_REPLY.closedText };
 }
 /** Office hours in India: Monday–Saturday, 10 AM – 7 PM IST. */
 export function officeOpen(now = new Date()): boolean {

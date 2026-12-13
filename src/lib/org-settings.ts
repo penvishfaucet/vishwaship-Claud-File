@@ -61,7 +61,8 @@ export const ORG_SETTING_SCHEMAS = {
     storeName: z.string().trim().max(40).default(""),
     supportPhone: z.string().trim().max(20).regex(/^$|^[+\d][\d\s-]{6,19}$/, "Enter a phone number").default(""),
     note: z.string().trim().max(120).default(""),
-    language: z.enum(["en", "hi"]).default("en"),
+    /** Always English since 2026-12-14 (owner: every buyer WhatsApp in formal English); an old saved "hi" reads as "en". */
+    language: z.enum(["en", "hi"]).default("en").transform((): "en" => "en"),
   }),
   oms: z.object({
     provider: z.enum(["unicommerce", "easyecom", "vinculum", "browntape", "custom"]), accountName: z.string().trim().min(2).max(80),

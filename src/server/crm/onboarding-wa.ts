@@ -20,71 +20,75 @@ import { crmWaConfig, sendTemplate, type SendResult } from "./whatsapp";
  */
 export const ONBOARDING_TEMPLATES = {
   signup: {
-    name: "vishwaship_welcome_v2",
-    /** The plain-text one approved before 2026-12-05: still used until Meta approves the new one. */
-    legacy: "vishwaship_welcome_kyc",
+    name: "vishwaship_welcome_v3",
+    /**
+     * Older names of this message, newest first: still sent while Meta reviews the new one. _v3 (2026-12-14) is formal
+     * English (owner: "all default templates in formal English with emojis"); _v2 was Hinglish with a photo; the first was plain.
+     */
+    fallbacks: ["vishwaship_welcome_v2", "vishwaship_welcome_kyc"],
     label: "On sign-up: complete KYC + shipping questions",
     image: "/wa/onboarding-welcome.jpg",
     vars: ["name"],
     sample: { name: "Ravi" },
     body: [
       "Hello {{name}} 👋",
-      "*Vishwaship me aapka swagat hai!* 🎉",
+      "*Welcome to Vishwaship!* 🎉",
       "",
-      "Aapka account ban gaya hai ✅ Ab bas ek step baaki hai:",
+      "Your account has been created successfully ✅ Only one step remains:",
       "",
-      "📝 *KYC complete kijiye* (PAN, Aadhaar aur cancelled cheque) — aur apne best courier rates unlock kijiye 🚀",
+      "📝 *Please complete your KYC* (PAN, Aadhaar and a cancelled cheque) to unlock our best courier rates 🚀",
       "",
-      "Sahi rates set karne ke liye, is message ka reply karke bataiye:",
-      "1️⃣ Roz kitne parcel bhejte hain? 📦",
-      "2️⃣ Parcel ka usual weight? ⚖️ (jaise 0.5 kg / 2 kg)",
-      "3️⃣ Box size cm me? 📏 (L x W x H)",
-      "4️⃣ Zyada Prepaid ya COD? 💰",
-      "5️⃣ Pickup city aur PIN code? 📍",
+      "To help us set the right rates for you, please reply to this message with:",
+      "1️⃣ How many parcels do you ship per day? 📦",
+      "2️⃣ The usual weight of a parcel? ⚖️ (e.g. 0.5 kg / 2 kg)",
+      "3️⃣ Box size in cm? 📏 (L x W x H)",
+      "4️⃣ Mostly Prepaid or COD? 💰",
+      "5️⃣ Your pickup city and PIN code? 📍",
       "",
-      "Hamari team aapki KYC check karke rates turant activate kar degi 🤝",
+      "Our team will verify your KYC and activate your rates right away 🤝",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Complete KYC", url: "https://vishwaship.in/portal/kyc/" },
   },
   kycApproved: {
-    name: "vishwaship_kyc_active_v2",
-    legacy: "vishwaship_kyc_approved",
+    name: "vishwaship_kyc_active_v3",
+    fallbacks: ["vishwaship_kyc_active_v2", "vishwaship_kyc_approved"],
     label: "On KYC approval: rates activated",
     image: "/wa/onboarding-kyc-approved.jpg",
     vars: ["name", "business"],
     sample: { name: "Ravi", business: "Ravi Traders" },
     body: [
-      "Badhai ho {{name}} ji! 🎉",
+      "Congratulations, {{name}}! 🎉",
       "",
-      "✅ *{{business}}* ki KYC approve ho gayi hai.",
-      "🚚 Aapke Vishwaship shipping rates ab *ACTIVE* hain.",
+      "✅ The KYC for *{{business}}* has been approved.",
+      "🚚 Your Vishwaship shipping rates are now *ACTIVE*.",
       "",
-      "Ab aap:",
-      "📦 Order book kar sakte hain",
-      "🏷️ Label print kar sakte hain",
-      "🛵 Pickup schedule kar sakte hain",
-      "💰 COD ka paisa wallet me paa sakte hain",
+      "You can now:",
+      "📦 Book orders",
+      "🏷️ Print shipping labels",
+      "🛵 Schedule pickups",
+      "💰 Receive your COD payments in your wallet",
       "",
-      "Koi bhi madad chahiye to bas is message ka reply kijiye 🙏",
-      "Vishwaship chunne ke liye dhanyavaad! 💙",
+      "If you need any help, simply reply to this message 🙏",
+      "Thank you for choosing Vishwaship! 💙",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
   },
 } as const;
 export type OnboardingKind = keyof typeof ONBOARDING_TEMPLATES;
 
-type PhotoTemplate = { name: string; label: string; image: string; vars: readonly string[]; sample: Record<string, string>; body: string; footer: string; button: { text: string; url: string }; category?: "UTILITY" | "MARKETING" };
+type PhotoTemplate = { name: string; fallbacks?: readonly string[]; label: string; image: string; vars: readonly string[]; sample: Record<string, string>; body: string; footer: string; button: { text: string; url: string }; category?: "UTILITY" | "MARKETING" };
 
 /**
  * More photo templates for Vishwaship's own customers (owner 2026-12-06): a KYC reminder and offers. Staff send them
  * from a CRM lead (CRM Leads → WhatsApp); the photo goes with them automatically. No discount or price is promised in
- * the text, so the team quotes rates per customer.
+ * the text, so the team quotes rates per customer. _v2 (2026-12-14) is formal English; the Hinglish _v1 is the fallback.
  */
 export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
   kycReminder: {
-    name: "vishwaship_kyc_reminder_v1",
+    name: "vishwaship_kyc_reminder_v2",
+    fallbacks: ["vishwaship_kyc_reminder_v1"],
     label: "KYC reminder (customer signed up, KYC not done)",
     image: "/wa/crm-kyc-reminder.jpg",
     vars: ["name"],
@@ -93,22 +97,23 @@ export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
     body: [
       "Hello {{name}} 👋",
       "",
-      "⏳ *Aapki Vishwaship KYC abhi pending hai.*",
-      "KYC complete hote hi aapke *best courier rates* active ho jaayenge 🚀",
+      "⏳ *Your Vishwaship KYC is still pending.*",
+      "As soon as your KYC is complete, your *best courier rates* will be activated 🚀",
       "",
-      "📝 Bas 3 cheezein chahiye:",
+      "📝 We only need 3 documents:",
       "🪪 PAN card",
       "🆔 Aadhaar",
       "🧾 Cancelled cheque",
       "",
-      "⏱️ Sirf 2 minute lagte hain!",
-      "Koi dikkat ho to is message ka reply kijiye, hamari team madad karegi 🙏",
+      "⏱️ It takes just 2 minutes!",
+      "If you face any difficulty, please reply to this message and our team will assist you 🙏",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Complete KYC", url: "https://vishwaship.in/portal/kyc/" },
   },
   offerRates: {
-    name: "vishwaship_offer_rates_v1",
+    name: "vishwaship_offer_rates_v2",
+    fallbacks: ["vishwaship_offer_rates_v1"],
     label: "Offer: special rates for your volume",
     image: "/wa/crm-offer-rates.jpg",
     vars: ["name"],
@@ -117,20 +122,21 @@ export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
     body: [
       "Hello {{name}} 👋",
       "",
-      "🎯 *Aapke business ke liye special shipping rates!*",
+      "🎯 *Special shipping rates for your business!*",
       "",
-      "📦 Jitne zyada parcel, utne kam rates",
-      "🚚 Top couriers, ek hi dashboard",
-      "💰 COD ka paisa seedha aapke wallet me",
-      "📉 Kam RTO, COD confirm WhatsApp par",
+      "📦 The more you ship, the lower your rates",
+      "🚚 Top courier partners on one dashboard",
+      "💰 COD payments straight to your wallet",
+      "📉 Fewer RTOs with COD confirmation on WhatsApp",
       "",
-      "👉 Is message ka reply karke bataiye roz kitne parcel bhejte hain, hum aapke liye *custom rate* bhejenge 🤝",
+      "👉 Simply reply with how many parcels you ship per day, and we will send you a *custom rate* 🤝",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Check Rates", url: "https://vishwaship.in/" },
   },
   offerFestive: {
-    name: "vishwaship_offer_season_v1",
+    name: "vishwaship_offer_season_v2",
+    fallbacks: ["vishwaship_offer_season_v1"],
     label: "Offer: sale season shipping",
     image: "/wa/crm-offer-festive.jpg",
     vars: ["name"],
@@ -139,21 +145,22 @@ export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
     body: [
       "Hello {{name}} 👋",
       "",
-      "🎉 *Sale season ki taiyari ho gayi?*",
-      "Orders badhne wale hain, shipping hum sambhal lenge 💪",
+      "🎉 *Are you ready for the sale season?*",
+      "Your orders are about to grow, and we will take care of the shipping 💪",
       "",
-      "✅ Top couriers, sabse kam rates",
-      "✅ COD + Prepaid dono",
+      "✅ Top courier partners at the best rates",
+      "✅ Both COD and Prepaid",
       "✅ Live tracking + WhatsApp updates",
-      "✅ COD confirm on WhatsApp, kam RTO",
+      "✅ COD confirmation on WhatsApp for fewer RTOs",
       "",
-      "🚀 Aaj hi shipment book kijiye aur bina tension ke deliver kijiye!",
+      "🚀 Book your shipment today and deliver without worry!",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
   },
   offerComeback: {
-    name: "vishwaship_offer_comeback_v1",
+    name: "vishwaship_offer_comeback_v2",
+    fallbacks: ["vishwaship_offer_comeback_v1"],
     label: "Offer: come back (no shipment for a while)",
     image: "/wa/crm-offer-comeback.jpg",
     vars: ["name"],
@@ -162,22 +169,36 @@ export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
     body: [
       "Hello {{name}} 👋",
       "",
-      "😊 Kaafi din se aapka koi shipment nahi aaya, hum aapko miss kar rahe hain!",
+      "😊 We have not seen a shipment from you in a while, and we miss you!",
       "",
-      "✅ Aapka account aur rates abhi bhi *active* hain",
-      "📦 Order book karna sirf 2 minute ka kaam",
-      "🛵 Pickup aapke address se",
+      "✅ Your account and rates are still *active*",
+      "📦 Booking an order takes just 2 minutes",
+      "🛵 Pickup right from your address",
       "",
-      "Koi problem thi to is message ka reply karke zaroor bataiye, hum turant theek karenge 🙏",
+      "If something was not right, please reply to this message and let us know. We will fix it right away 🙏",
     ].join("\n"),
-    footer: "Vishwaship · Sasta shipping, kam RTO",
+    footer: "Vishwaship · Affordable shipping, fewer RTOs",
     button: { text: "Book Shipment", url: "https://vishwaship.in/portal/" },
   },
 };
 
+const BUILTIN: readonly PhotoTemplate[] = [...Object.values(ONBOARDING_TEMPLATES), ...Object.values(CRM_EXTRA_TEMPLATES)];
+/** Our built-in template that has this name, as its current name or an older one. */
+const builtinByName = (name: string) => BUILTIN.find((t) => t.name === name || (t.fallbacks ?? []).includes(name));
+
+/**
+ * Names to try for a template, newest first: a built-in one (asked for by its current or an older name) → its current
+ * English name, then its older names (used while Meta still reviews the new one); any other template → just itself.
+ * So CRM automation rules saved with an old name move to the English one as soon as Meta approves it.
+ */
+export function templateChain(name: string): string[] {
+  const t = builtinByName(name);
+  return t ? [t.name, ...(t.fallbacks ?? [])] : [name];
+}
+
 /** Built-in photo of our own templates (by Meta template name), so CRM sends need no saved photo link. */
 export function builtinTemplatePhoto(name: string): string | undefined {
-  const t = [...Object.values(ONBOARDING_TEMPLATES), ...Object.values(CRM_EXTRA_TEMPLATES)].find((x) => x.name === name);
+  const t = builtinByName(name);
   return t ? `${siteUrl()}${t.image}` : undefined;
 }
 
@@ -309,11 +330,9 @@ async function alreadySent(leadId: string, template: string) {
 
 async function sendOnce(leadId: string, kind: OnboardingKind): Promise<SendResult | null> {
   const t = ONBOARDING_TEMPLATES[kind];
-  if ((await alreadySent(leadId, t.name)) || (await alreadySent(leadId, t.legacy))) return null;
-  const r = await sendTemplate(leadId, t.name, "", onboardingImageUrl(kind));
-  // the new one (with photo) is still in Meta's review: the plain approved one goes instead
-  if (!r.ok && /not approved/i.test(r.message)) return sendTemplate(leadId, t.legacy, "");
-  return r;
+  for (const n of templateChain(t.name)) if (await alreadySent(leadId, n)) return null;
+  // sendTemplate takes the English one once Meta approves it, else the newest older one that is approved
+  return sendTemplate(leadId, t.name, "", onboardingImageUrl(kind));
 }
 
 /** Sign-up welcome to the customer's lead (called from the sign-up flow). Never throws. */

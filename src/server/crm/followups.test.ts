@@ -133,10 +133,10 @@ describe("waiting-lead email", () => {
 });
 
 describe("first message, connected, hot / potential / cold", () => {
-  it("first WhatsApp is the intro with Hi + name; after it the follow-up; labels move New → Not connected → Connected", async () => {
+  it("first WhatsApp is the intro with Hello + name; after it the follow-up; labels move New → Not connected → Connected", async () => {
     const { WA_TEMPLATES, fillTemplate, leadConnection, leadTemp, messageKeyFor } = await import("@/lib/crm");
     const intro = WA_TEMPLATES.find((m) => m.key === "intro")!;
-    expect(fillTemplate(intro.text, "Ravi Kumar").startsWith("Hi Ravi! 👋\nVishwaShip se contact karne ke liye thank you so much")).toBe(true);
+    expect(fillTemplate(intro.text, "Ravi Kumar").startsWith("Hello Ravi 👋\nThank you for contacting Vishwaship!")).toBe(true);
     const { id } = await leads.createLead({ name: "Meera", mobile: "9811111120", volume: "0 - 50 orders" }, null);
     let l = (await leads.getLead(id))!;
     expect([leadConnection(l), messageKeyFor(l), leadTemp(l)]).toEqual(["new", "intro", "potential"]);

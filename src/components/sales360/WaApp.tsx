@@ -180,7 +180,7 @@ function ChatPane({ c, back, aiName }: { c: WaChatHead; back: string; aiName: st
   const t = c.templates.find((x) => x.name === tpl);
   const tplNeedsMedia = !!t && ["IMAGE", "VIDEO", "DOCUMENT"].includes(t.header);
   const tplShownMedia = tplMedia.trim() || t?.mediaUrl || "";
-  const tplText = t ? t.vars.reduce((s, v) => s.replace(new RegExp(`\\{\\{\\s*${v}\\s*\\}\\}`, "g"), (c.name.split(/\s+/)[0] || "ji")), t.body) : "";
+  const tplText = t ? t.vars.reduce((s, v) => s.replace(new RegExp(`\\{\\{\\s*${v}\\s*\\}\\}`, "g"), (c.name.split(/\s+/)[0] || "there")), t.body) : "";
 
   return (
     <div className="wa-chat">
