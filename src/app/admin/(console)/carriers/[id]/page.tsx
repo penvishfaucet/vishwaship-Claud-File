@@ -190,6 +190,12 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
                 ...(["delhivery", "xpressbees", "movin"] as const).map((k) => ({ name: `group_${k}`, label: `Shypfy courier_group name for ${k === "delhivery" ? "Delhivery" : k === "xpressbees" ? "Xpressbees" : "Movin"} (used only with courier selection)`, value: String((cfg.b2bGroups as Record<string, string> | undefined)?.[k] ?? ""), placeholder: k === "delhivery" ? "Delhivery B2B" : k === "xpressbees" ? "Xpressbees B2B" : "Movin" })),
               ] : []),
             ] : []),
+            ...(a.adapter === "quickpost" ? [
+              { name: "qpUserId", label: "QuickPost user id (needed for tracking — ask QuickPost)", value: String(cfg.userId ?? "") },
+              { name: "probeQuotes", label: "Live rates by rate-check order: each new shipment shape creates one sample order in QuickPost (status new, never booked) to read its rates. Without this, QuickPost gives no rates.", type: "checkbox" as const, value: cfg.probeQuotes === true, wide: true },
+              { name: "probePhone", label: "Phone used on rate-check orders (optional, 10 digits)", value: String(cfg.probePhone ?? "") },
+              { name: "courierIds", label: "Offer only these courier services or courierIds (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },
+            ] : []),
             ...(a.adapter === "ekart" ? [
               { name: "gstTreatment", label: "When Ekart's rate shows no GST, its rates are", type: "select" as const, value: String(cfg.gstTreatment ?? "exclusive"), options: [["exclusive", "Excluding GST (Vishwaship adds 18%)"], ["inclusive", "Including GST"]] as Array<[string, string]> },
               { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },

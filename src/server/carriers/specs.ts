@@ -219,6 +219,27 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels booked directly with Ekart (Surface and, if switched on, Express)." },
   },
+  quickpost: {
+    adapter: "quickpost", name: "QuickPost", route: "aggregator", services: ["B2C"], build: "implemented",
+    hosts: { test: ["api.shipexindia.com"], live: ["api.shipexindia.com"] },
+    defaultBaseUrl: { test: "https://api.shipexindia.com/v1/api/external", live: "https://api.shipexindia.com/v1/api/external" },
+    fields: [
+      { key: "email", label: "Panel login email", secret: true, help: "The email you log in to app.quickpost.in with" },
+      { key: "password", label: "Panel password", secret: true },
+    ],
+    sandbox: false,
+    webhooks: "No webhook in the API document — tracking is polled every 30 minutes (trackOrder needs your QuickPost user id, set below).",
+    docs: "QuickPost B2C API (Postman collection from the owner, 2026-12-13; base https://api.shipexindia.com/v1/api/external): generateToken, createOrder, serviceableCourierServices/rate, orderBooking, generateLabel, cancelledOrder, trackOrder, exceptionList, ndr/create, createPickupAddress, generateManifest.",
+    missing: {
+      general: "No sandbox: every call runs on the live QuickPost account and bookings spend its wallet. Ask QuickPost for the userId used by trackOrder and how long a token lasts.",
+      quote: "QuickPost has no pincode-based rate API: rates exist only for a created order. With \"Live rates by rate-check order\" on, each new shipment shape creates one sample order (status new, never booked, cached 30 min). Ask QuickPost whether that is fine, or for a rate API by pincode / their rate card. Whether forward.charges includes the COD charge is not documented — COD rates add codCharges on top (verify with one COD Rate check).",
+      book: "createOrder → rates for that order → orderBooking with the quoted courier. Booking stops (nothing booked) if the courier now costs more than quoted. The first live booking verifies the AWB, label and pickup.",
+      pickup: "No pickup API: the courier partner schedules the pickup on booking.",
+      cancel: "Only orders in Ready To Ship can be cancelled.",
+      reverse: "Reverse pickups are not in the API document.",
+    },
+    serviceNotes: { B2C: "Single-package parcels. Courier services (e.g. Delhivery Surface 1KG, Dtdc Surface, Amazon Shipping) come from the rate reply; restrict them below if needed." },
+  },
   tci: {
     adapter: "tci", name: "TCI Express", route: "direct", services: ["B2B"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -286,6 +307,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
   "indiapost:B2C": "VIIP001B2C",
   "ekart:B2C": "VIEK001B2C",
+  "quickpost:B2C": "VIQP001B2C",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

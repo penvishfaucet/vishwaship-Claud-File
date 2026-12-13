@@ -86,7 +86,7 @@ export async function requestNdrAction(a: { caseId: string; orgId?: string; kind
   const adapter = acct ? adapterFor(acct) : null;
   let r: Awaited<ReturnType<NonNullable<typeof adapter>["ndrAction"]>> | null = null;
   if (adapter && row.sh.awb) {
-    try { r = await adapter.ndrAction(await providerContext(acct!), { awb: row.sh.awb }, { kind: a.kind, payload: a.payload }); } catch (e) { r = { ok: false, error: { category: "upstream", message: (e as Error).message, retryable: true } }; }
+    try { r = await adapter.ndrAction(await providerContext(acct!), { awb: row.sh.awb, providerOrderRef: row.sh.providerOrderRef }, { kind: a.kind, payload: a.payload }); } catch (e) { r = { ok: false, error: { category: "upstream", message: (e as Error).message, retryable: true } }; }
   }
   await audit({ actorUserId: a.actorUserId, actorKind: a.source === "client" ? "customer" : a.source === "admin" ? "staff" : "system", orgId: row.c.orgId, action: `ndr.${a.kind}`, targetType: "ndr_case", targetId: a.caseId, details: { source: a.source, api: r ? r.ok : null } });
   if (r?.ok && r.value.acknowledged) {

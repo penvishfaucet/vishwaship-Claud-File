@@ -60,6 +60,7 @@ export const EXPECTED_SERVICES = [
   { key: "shypfy_b2b", adapter: "shypfy", mode: "B2B", name: "Partner network B2B (2)" },
   { key: "indiapost", adapter: "indiapost", mode: "B2C", name: "India Post" },
   { key: "ekart", adapter: "ekart", mode: "B2C", name: "Ekart Direct" },
+  { key: "quickpost_b2c", adapter: "quickpost", mode: "B2C", name: "Partner network B2C (5)" },
 ] as const;
 
 export type PublicServiceState = {

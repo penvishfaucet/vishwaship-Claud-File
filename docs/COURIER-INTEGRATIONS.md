@@ -89,6 +89,14 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Credentials: Client ID, API username, API password (from Ekart onboarding) + a webhook token of your choice. Partner code VIEK001B2C. Per-client margin key `ekart`.
 - Not connected yet: reverse pickups (Pickup + QC), multi-package (MPS), delayed dispatch / dispatch date, EWBN update after booking.
 
+## QuickPost (implemented, `src/server/providers/quickpost.ts`, 2026-12-13)
+- Aggregator (hidden from customers), B2C only. Postman collection "QuickPost B2C API"; base `https://api.shipexindia.com/v1/api/external` (panel app.quickpost.in). No sandbox.
+- Login: panel email + password → JWT (`/generateToken`). Tracking (`/trackOrder`) also needs the QuickPost **user id** (Service settings).
+- **Rates exist only for a created order** (`/serviceableCourierServices/rate { orderId }`). Customer quotes therefore need the switch "Live rates by rate-check order": one sample order per shipment shape (never booked, cached 30 min). Off = no QuickPost rates. Ask QuickPost for a pincode rate API or their rate card to avoid sample orders.
+- Booking: createOrder (real addresses) → rates for that order → `orderBooking` with the quoted courier, only if it costs no more than the quote (+₹1); otherwise nothing is booked. providerOrderRef `QP:<orderId>:<courierId>` (the courier id is needed for NDR).
+- Label link from `/generateLabel/{awb}`, cancel `/cancelledOrder/{awb}` (Ready To Ship only), NDR `/ndr/create`, pickup address `/createPickupAddress` (409 = exists). No webhook: polled.
+- Partner code VIQP001B2C, client margin key `quickpost`.
+
 ## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
 Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
 - **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.

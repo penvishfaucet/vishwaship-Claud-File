@@ -182,7 +182,7 @@ export interface ShippingAdapter {
   cancel(ctx: ProviderContext, ref: { providerOrderRef: string; awb: string | null }): Promise<Result<{ acknowledged: boolean }>>;
   /** Parse a verified tracking webhook body. Absent = provider has no documented push; we poll instead. */
   parseTrackingWebhook?(body: unknown): Result<PushedUpdate[]>;
-  ndrAction(ctx: ProviderContext, ref: { awb: string }, action: { kind: "reattempt" | "update_address" | "rto"; payload?: Record<string, unknown> }): Promise<Result<{ acknowledged: boolean }>>;
+  ndrAction(ctx: ProviderContext, ref: { awb: string; providerOrderRef?: string | null }, action: { kind: "reattempt" | "update_address" | "rto"; payload?: Record<string, unknown> }): Promise<Result<{ acknowledged: boolean }>>;
 }
 
 /** Volumetric weight per provider: L x B x H (cm) / divisor, in grams, rounded up to `roundToGrams`. */
