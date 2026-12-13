@@ -1,5 +1,5 @@
 // Builds the header photos of the buyer WhatsApp templates (public/wa/<event>.jpg, 1200×628) in the same style
-// as the onboarding photos. Run: node scripts/build-wa-images.mjs  (needs sharp, already a Next.js dependency)
+// as the onboarding photos. All text in formal English (owner 2026-12-14). Run: node scripts/build-wa-images.mjs  (needs sharp, already a Next.js dependency)
 import sharp from "sharp";
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -24,24 +24,26 @@ const ICONS = {
 const STEPS = ["Booked", "Picked up", "In transit", "Out for delivery", "Delivered"];
 
 const IMAGES = {
-  cod_confirmation: { title: "Confirm your order", sub: "Cash on Delivery · bas ek tap mein confirm karein", icon: "cash", accent: GREEN, chips: [["✓", "Confirm Order", GREEN], ["✕", "Cancel Order", RED]] },
-  ndr_confirmation: { title: "Delivery missed", sub: "Courier aapse mil nahi paaya — dobara bhejein?", icon: "phone", accent: RED, chips: [["↻", "Deliver again", GREEN], ["↩", "Return the order", NAVY]] },
-  order_placed: { title: "Order booked!", sub: "Aapka order courier ke saath book ho gaya hai", icon: "box", step: 0 },
-  pickup_pending: { title: "Packed & ready", sub: "Courier pickup schedule ho gaya hai", icon: "clock", step: 0 },
-  picked_up: { title: "Picked up!", sub: "Aapka parcel raste mein hai", icon: "truck", step: 1 },
-  in_transit: { title: "On the way", sub: "Live tracking link message mein hai", icon: "pin", step: 2 },
-  out_for_delivery: { title: "Out for delivery", sub: "Aaj delivery — phone chalu rakhein", icon: "truck", step: 3 },
-  delivered: { title: "Delivered!", sub: "Umeed hai aapko pasand aayega", icon: "check", step: 4, accent: GREEN },
-  cancelled: { title: "Order cancelled", sub: "Koi sawaal ho to isi message ka jawab dein", icon: "cross", accent: RED },
-  review_request: { title: "How was your order?", sub: "30 second mein rating dein — bahut madad milegi", icon: "star", stars: true },
-  store_order_accepted: { title: "Order confirmed!", sub: "Seller ne aapka order confirm kar diya hai", icon: "check", accent: GREEN, step: 0 },
-  store_order_dispatched: { title: "Dispatched!", sub: "Aapka order courier ke saath nikal gaya hai", icon: "truck", step: 1 },
-  store_order_cancelled: { title: "Order cancelled", sub: "Refund / jaankari message mein hai", icon: "cross", accent: RED },
+  cod_confirmation: { title: "Confirm your order", sub: "Cash on Delivery · confirm with a single tap", icon: "cash", accent: GREEN, chips: [["✓", "Confirm Order", GREEN], ["✕", "Cancel Order", RED]] },
+  ndr_confirmation: { title: "Delivery missed", sub: "Our courier could not reach you. Try again?", icon: "phone", accent: RED, chips: [["↻", "Deliver again", GREEN], ["↩", "Return the order", NAVY]] },
+  order_placed: { title: "Order booked!", sub: "Your order has been booked with the courier", icon: "box", step: 0 },
+  pickup_pending: { title: "Packed & ready", sub: "Courier pickup has been scheduled", icon: "clock", step: 0 },
+  picked_up: { title: "Picked up!", sub: "Your parcel is on its way", icon: "truck", step: 1 },
+  in_transit: { title: "On the way", sub: "The live tracking link is in the message", icon: "pin", step: 2 },
+  out_for_delivery: { title: "Out for delivery", sub: "Arriving today. Please keep your phone on", icon: "truck", step: 3 },
+  delivered: { title: "Delivered!", sub: "We hope you love it", icon: "check", step: 4, accent: GREEN },
+  cancelled: { title: "Order cancelled", sub: "Any questions? Simply reply to this message", icon: "cross", accent: RED },
+  review_request: { title: "How was your order?", sub: "Rate it in 30 seconds. It helps us a lot", icon: "star", stars: true },
+  store_order_accepted: { title: "Order confirmed!", sub: "The seller has confirmed your order", icon: "check", accent: GREEN, step: 0 },
+  store_order_dispatched: { title: "Dispatched!", sub: "Your order has left with the courier", icon: "truck", step: 1 },
+  store_order_cancelled: { title: "Order cancelled", sub: "Refund details are in the message", icon: "cross", accent: RED },
   // Vishwaship's own customers (CRM / onboarding): KYC reminder and offers
-  "crm-kyc-reminder": { title: "KYC pending", sub: "2 minute mein complete karein — best rates unlock", icon: "clock", cards: [["1", "PAN card", "Business / owner", ORANGE], ["2", "Aadhaar", "Owner ka", NAVY], ["3", "Cheque", "Cancelled cheque", GREEN]] },
-  "crm-offer-rates": { title: "Special rates for you", sub: "Jitne zyada parcel, utne kam rates", icon: "box", accent: GREEN, cards: [["1", "Custom quote", "Aapke volume par", ORANGE], ["2", "COD in wallet", "Seedha aapke paas", NAVY], ["3", "Kam RTO", "WhatsApp COD confirm", GREEN]] },
-  "crm-offer-festive": { title: "Sale season ready?", sub: "Orders badhenge — shipping hum sambhalenge", icon: "truck", cards: [["1", "Top couriers", "Ek dashboard", ORANGE], ["2", "COD + Prepaid", "Dono available", NAVY], ["3", "Live tracking", "WhatsApp updates", GREEN]] },
-  "crm-offer-comeback": { title: "We miss you!", sub: "Aapke rates abhi bhi active hain", icon: "star", accent: ORANGE, cards: [["1", "Book order", "2 minute mein", ORANGE], ["2", "Pickup", "Aapke address se", NAVY], ["3", "Delivery", "Poore India mein", GREEN]] },
+  "crm-kyc-reminder": { title: "KYC pending", sub: "Complete it in 2 minutes to unlock the best rates", icon: "clock", cards: [["1", "PAN card", "Business / owner", ORANGE], ["2", "Aadhaar", "Of the owner", NAVY], ["3", "Cheque", "Cancelled cheque", GREEN]] },
+  "crm-offer-rates": { title: "Special rates for you", sub: "The more you ship, the lower your rates", icon: "box", accent: GREEN, cards: [["1", "Custom quote", "Based on your volume", ORANGE], ["2", "COD in wallet", "Straight to you", NAVY], ["3", "Fewer RTOs", "WhatsApp COD confirm", GREEN]] },
+  "crm-offer-festive": { title: "Sale season ready?", sub: "Orders will grow. We will handle the shipping", icon: "truck", cards: [["1", "Top couriers", "One dashboard", ORANGE], ["2", "COD + Prepaid", "Both available", NAVY], ["3", "Live tracking", "WhatsApp updates", GREEN]] },
+  "onboarding-welcome": { title: "Welcome aboard!", sub: "Just one step left: complete your KYC", icon: "check", accent: GREEN, cards: [["1", "Complete KYC", "PAN, Aadhaar, cheque", ORANGE], ["2", "Share details", "Parcels, weight, city", NAVY], ["3", "Best rates", "Activated by our team", GREEN]] },
+  "onboarding-kyc-approved": { title: "KYC approved!", sub: "Your shipping rates are now active", icon: "check", accent: GREEN, cards: [["1", "Book orders", "In 2 minutes", ORANGE], ["2", "Print labels", "And schedule pickups", NAVY], ["3", "COD payments", "Straight to your wallet", GREEN]] },
+  "crm-offer-comeback": { title: "We miss you!", sub: "Your rates are still active", icon: "star", accent: ORANGE, cards: [["1", "Book order", "In 2 minutes", ORANGE], ["2", "Pickup", "From your address", NAVY], ["3", "Delivery", "Across India", GREEN]] },
 };
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -95,7 +97,7 @@ function svg(k) {
     parts.push(`<g filter="url(#sh)"><rect x="56" y="400" width="760" height="110" rx="24" fill="#fff"/></g>`);
     parts.push(`<text x="96" y="468" font-family="${FONT}" font-size="34" font-weight="800" fill="${NAVY}">Reply to this message for help</text>`);
   }
-  parts.push(`<text x="56" y="596" font-family="${FONT}" font-size="26" font-weight="700" fill="#fff">${k.startsWith("crm-") ? "Sasta shipping • Kam RTO • COD confirm on WhatsApp" : "Fast delivery • Live tracking • WhatsApp updates"}</text>`);
+  parts.push(`<text x="56" y="596" font-family="${FONT}" font-size="26" font-weight="700" fill="#fff">${k.startsWith("crm-") || k.startsWith("onboarding-") ? "Affordable shipping • Fewer RTOs • COD confirmation on WhatsApp" : "Fast delivery • Live tracking • WhatsApp updates"}</text>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="628" viewBox="0 0 1200 628">${parts.join("")}</svg>`;
 }
 

@@ -196,10 +196,13 @@ export function templateChain(name: string): string[] {
   return t ? [t.name, ...(t.fallbacks ?? [])] : [name];
 }
 
+/** The photos were redrawn in English on 2026-12-14: a new link so WhatsApp does not show a cached old photo. */
+const PHOTO_VERSION = "en";
+
 /** Built-in photo of our own templates (by Meta template name), so CRM sends need no saved photo link. */
 export function builtinTemplatePhoto(name: string): string | undefined {
   const t = builtinByName(name);
-  return t ? `${siteUrl()}${t.image}` : undefined;
+  return t ? `${siteUrl()}${t.image}?v=${PHOTO_VERSION}` : undefined;
 }
 
 export type OnboardingSettings = { signup: boolean; kycApproved: boolean };
@@ -241,7 +244,7 @@ export async function extraTemplateStates(): Promise<{ ok: true; states: Record<
 }
 
 /** Public link of a template's header photo (served from /public/wa on the main site). */
-export const onboardingImageUrl = (kind: OnboardingKind) => `${siteUrl()}${ONBOARDING_TEMPLATES[kind].image}`;
+export const onboardingImageUrl = (kind: OnboardingKind) => `${siteUrl()}${ONBOARDING_TEMPLATES[kind].image}?v=${PHOTO_VERSION}`;
 
 /**
  * Meta wants a sample of the header photo when a template is created: upload it with the Resumable Upload API

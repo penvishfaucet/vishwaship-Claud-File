@@ -11,7 +11,9 @@ import { metaUploadMedia } from "./meta";
  * Meta keeps uploaded media for 30 days, so it is uploaded again after 25.
  */
 const KEEP_MS = 25 * 86_400_000;
-const key = (phoneId: string, path: string) => `wa_media:${phoneId}:${path}`;
+/** "en": the photos were redrawn with English text (2026-12-14), so IDs saved before that are not reused. */
+const PHOTO_VERSION = "en";
+const key = (phoneId: string, path: string) => `wa_media:${phoneId}:${path}#${PHOTO_VERSION}`;
 
 /** A file under public/ (e.g. /wa/cod_confirmation.jpg); over HTTP from our own site when the build has no public folder. */
 export async function readPublicFile(path: string): Promise<Uint8Array | undefined> {

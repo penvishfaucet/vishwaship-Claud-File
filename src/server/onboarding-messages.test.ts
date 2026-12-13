@@ -58,7 +58,7 @@ describe("KYC reminder and offer templates", async () => {
       expect(t.body).not.toMatch(/₹|%|\bfree\b|discount/i);
       for (const v of t.vars) expect(t.sample[v]).toBeTruthy();
       expect(onboardingComponents(t, "h").map((x) => x.type)).toEqual(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
-      expect(builtinTemplatePhoto(t.name)?.endsWith(t.image)).toBe(true);
+      expect(builtinTemplatePhoto(t.name)?.split("?")[0].endsWith(t.image)).toBe(true);
     }
     expect(builtinTemplatePhoto("someone_elses_template")).toBeUndefined();
   });
