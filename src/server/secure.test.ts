@@ -194,9 +194,12 @@ describe("Shipmozo booking at carrier's risk", () => {
     expect(r.ok).toBe(true);
     expect(seen.map((c) => c.url.split("/").pop())).toEqual(["push-order", "rate-calculator", "assign-courier", ...seen.slice(3).map((c) => c.url.split("/").pop())]);
     expect(seen[1].body).toMatchObject({ order_id: "61041APX1", rov_type: "ROV_CARRIER", type_of_package: "B2B", order_amount: 5000 });
+    expect(seen[0].body).toMatchObject({ rov_charge_type: "ROV_CARRIER" }); // push-order, as Shipmozo's panel sends it
+    expect(seen[2].body).toMatchObject({ order_id: "61041APX1", courier_id: 407, rov_charge_type: "ROV_CARRIER" }); // assign-courier
     seen.length = 0;
     await book();
     expect(seen.some((c) => c.url.endsWith("/rate-calculator"))).toBe(false); // owner's risk: unchanged flow
+    expect(seen.some((c) => "rov_charge_type" in c.body)).toBe(false);
   });
 });
 
