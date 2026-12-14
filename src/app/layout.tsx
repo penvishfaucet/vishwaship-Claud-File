@@ -57,7 +57,8 @@ export const viewport: Viewport = { themeColor: "#13214a", width: "device-width"
  * Marks <html class="app-mode"> before the first paint when the site runs as the
  * installed app (Android app, Add to Home Screen, desktop app window), so app-only styles never flash; then registers
  * the service worker (/sw.js: install, offline page, notifications).
- * Also remembers the Android app's version (vs-appv): the app opens /portal/?source=app&appv=<versionCode>; app 2.1.0
+ * Also remembers the Android app's version: app 2.2.1+ opens /api/app/open/?appv=<code>, which sets the vs_appv cookie;
+ * 2.2.0 opened /portal/?source=app&appv=12 (vs-appv here); app 2.1.0
  * (code 11) sent no appv, so an Android-app visit without one counts as 11. AppUpdate compares it with the APK on the site.
  */
 const APP_MODE = `(function(){try{if(document.referrer.indexOf("android-app://in.vishwaship.app")===0&&location.pathname==="/"){location.replace("/portal/?source=app");return}}catch(e){}try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);

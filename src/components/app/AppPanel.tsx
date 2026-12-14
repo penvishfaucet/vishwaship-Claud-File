@@ -170,7 +170,9 @@ export function AppUpdate() {
     if (!ANDROID_RELEASE.apkReady || !isAppMode() || !isAndroid()) return;
     let have = 0;
     try {
-      have = Number(localStorage.getItem("vs-appv") || 0);
+      // the cookie is set by /api/app/open/ (the app's start address), so it is known even before login
+      const cookie = /(?:^|; )vs_appv=(\d+)/.exec(document.cookie)?.[1];
+      have = Number(cookie || localStorage.getItem("vs-appv") || 0);
       if (Date.now() - Number(localStorage.getItem(UPDATE_SNOOZE_KEY) || 0) < 86400_000) return;
     } catch { return; }
     if (!have || have >= ANDROID_RELEASE.versionCode) return;

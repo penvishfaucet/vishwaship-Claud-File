@@ -6,12 +6,10 @@ import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.ComponentName;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
-import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.browser.customtabs.CustomTabsClient;
@@ -98,19 +96,13 @@ public class AppLauncherActivity extends LauncherActivity {
     }
 
     private void play() {
-        View icon = findViewById(R.id.icon);
-        ImageView logo = findViewById(R.id.logo);
+        WaveLogoView logo = findViewById(R.id.logo);
         View line = findViewById(R.id.line);
         View tagline = findViewById(R.id.tagline);
         View tagline2 = findViewById(R.id.tagline2);
         View secure = findViewById(R.id.secure);
-        Drawable clip = logo.getDrawable();
 
-        icon.setAlpha(0f);
-        icon.setScaleX(0.2f);
-        icon.setScaleY(0.2f);
-        icon.setRotation(-28f);
-        clip.setLevel(0);
+        logo.setProgress(0f);
         line.setPivotX(0f);
         line.setScaleX(0f);
         tagline.setAlpha(0f);
@@ -119,46 +111,32 @@ public class AppLauncherActivity extends LauncherActivity {
         tagline2.setTranslationY(36f);
         secure.setAlpha(0f);
 
-        // 1. The box icon pops in with a little bounce and turn.
-        AnimatorSet pop = new AnimatorSet();
-        pop.playTogether(
-                ObjectAnimator.ofFloat(icon, View.ALPHA, 0f, 1f).setDuration(220),
-                ObjectAnimator.ofFloat(icon, View.SCALE_X, 0.2f, 1f).setDuration(520),
-                ObjectAnimator.ofFloat(icon, View.SCALE_Y, 0.2f, 1f).setDuration(520),
-                ObjectAnimator.ofFloat(icon, View.ROTATION, -28f, 0f).setDuration(560));
-        pop.setInterpolator(new OvershootInterpolator(2.2f));
+        // 1. The whole logo runs in like a wave, ripples, then settles.
+        ValueAnimator wave = ValueAnimator.ofFloat(0f, 1f).setDuration(1700);
+        wave.setInterpolator(new DecelerateInterpolator(1.1f));
+        wave.addUpdateListener(a -> logo.setProgress((float) a.getAnimatedValue()));
 
-        // 2. The full logo sweeps open from the icon; the orange line and the tagline follow.
-        ValueAnimator reveal = ValueAnimator.ofFloat(0f, 1f).setDuration(520);
-        reveal.setInterpolator(new DecelerateInterpolator(1.6f));
-        reveal.addUpdateListener(a -> {
-            float r = (float) a.getAnimatedValue();
-            clip.setLevel((int) (10000 * (0.23f + 0.77f * r)));
-            icon.setAlpha(1f - r);
-        });
+        // 2. The orange line, "BIG & SMALL" and "We Ship It All." follow while the wave calms down.
         ObjectAnimator grow = ObjectAnimator.ofFloat(line, View.SCALE_X, 0f, 1f).setDuration(520);
-        grow.setStartDelay(180);
+        grow.setStartDelay(900);
         grow.setInterpolator(new DecelerateInterpolator(1.6f));
-        // "BIG & SMALL" rises in, then "We Ship It All." follows.
         AnimatorSet tag = new AnimatorSet();
         tag.playTogether(
                 ObjectAnimator.ofFloat(tagline, View.ALPHA, 0f, 1f).setDuration(380),
                 ObjectAnimator.ofFloat(tagline, View.TRANSLATION_Y, 24f, 0f).setDuration(420));
         tag.setInterpolator(new DecelerateInterpolator(1.8f));
-        tag.setStartDelay(360);
+        tag.setStartDelay(1100);
         AnimatorSet tag2 = new AnimatorSet();
         tag2.playTogether(
                 ObjectAnimator.ofFloat(tagline2, View.ALPHA, 0f, 1f).setDuration(420),
                 ObjectAnimator.ofFloat(tagline2, View.TRANSLATION_Y, 36f, 0f).setDuration(520));
         tag2.setInterpolator(new OvershootInterpolator(1.4f));
-        tag2.setStartDelay(560);
+        tag2.setStartDelay(1300);
         ObjectAnimator sec = ObjectAnimator.ofFloat(secure, View.ALPHA, 0f, 1f).setDuration(360);
-        sec.setStartDelay(700);
-        AnimatorSet open = new AnimatorSet();
-        open.playTogether(reveal, grow, tag, tag2, sec);
+        sec.setStartDelay(1400);
 
         AnimatorSet all = new AnimatorSet();
-        all.playSequentially(pop, open);
+        all.playTogether(wave, grow, tag, tag2, sec);
         all.setStartDelay(120);
         all.addListener(new AnimatorListenerAdapter() {
             @Override

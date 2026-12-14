@@ -17,9 +17,10 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-// Raise for every new APK. The portal is opened with &appv=<this>, so the site can offer "New version available".
-val appVersionCode = 12
-val appVersionName = "2.2.0"
+// Raise for every new APK. The app opens /api/app/open/?appv=<this> (remembers the version, then the portal), so the
+// site can offer "New version available".
+val appVersionCode = 13
+val appVersionName = "2.2.1"
 
 android {
     namespace = "in.vishwaship.app"
@@ -42,13 +43,13 @@ android {
             val url = (project.findProperty("vishwaship.stagingUrl") as String?) ?: "http://10.0.2.2:3000"
             resValue("string", "app_name", "Vishwaship Staging")
             manifestPlaceholders["webHost"] = (project.findProperty("vishwaship.stagingHost") as String?) ?: "staging.vishwaship.in"
-            manifestPlaceholders["twaUrl"] = "$url/portal/?source=app&appv=$appVersionCode"
+            manifestPlaceholders["twaUrl"] = "$url/api/app/open/?appv=$appVersionCode"
         }
         create("production") {
             dimension = "env"
             resValue("string", "app_name", "Vishwaship")
             manifestPlaceholders["webHost"] = "vishwaship.in"
-            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/portal/?source=app&appv=$appVersionCode"
+            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/api/app/open/?appv=$appVersionCode"
         }
     }
 

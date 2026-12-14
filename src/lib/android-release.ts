@@ -3,11 +3,11 @@
  * Update these values whenever a new signed APK is published (versionCode must always go up).
  */
 export const ANDROID_RELEASE = {
-  versionName: "2.2.0",
-  versionCode: 12,
-  file: "/downloads/vishwaship-2.2.0.apk",
+  versionName: "2.2.1",
+  versionCode: 13,
+  file: "/downloads/vishwaship-2.2.1.apk",
   sizeMb: 0.5,
-  sha256: "ecef9e5ebf4f535d78af0621beeed2f2344dd220bb11b79e8e352a1b786775e4",
+  sha256: "b104a91d7914da19e5e45a63b9c040e3cd9ee3b2ba863a6c919ed9739d3474e6",
   releasedOn: "2026-12-15",
   minAndroid: "Android 6.0",
   /**

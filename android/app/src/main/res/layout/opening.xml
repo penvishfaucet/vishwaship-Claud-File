@@ -12,33 +12,16 @@
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
-        <FrameLayout
+        <!-- The full logo, running in like a wave (WaveLogoView). -->
+        <in.vishwaship.app.WaveLogoView
+            android:id="@+id/logo"
             android:layout_width="300dp"
-            android:layout_height="100dp">
-
-            <ImageView
-                android:id="@+id/logo"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="Vishwaship"
-                android:scaleType="fitCenter"
-                android:src="@drawable/vs_logo_clip" />
-
-            <ImageView
-                android:id="@+id/icon"
-                android:layout_width="55dp"
-                android:layout_height="55dp"
-                android:layout_gravity="center_vertical"
-                android:layout_marginStart="11dp"
-                android:importantForAccessibility="no"
-                android:scaleType="fitCenter"
-                android:src="@drawable/vs_logo_icon" />
-        </FrameLayout>
+            android:layout_height="100dp" />
 
         <FrameLayout
             android:layout_width="220dp"
             android:layout_height="4dp"
-            android:layout_marginTop="6dp">
+            android:layout_marginTop="10dp">
 
             <View
                 android:id="@+id/line"
@@ -64,7 +47,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:fontFamily="@font/archivo_extrabold_italic"
+            android:fontFamily="@font/archivo_extrabold"
             android:letterSpacing="-0.01"
             android:text="We Ship It All."
             android:textColor="#FFFE6519"
