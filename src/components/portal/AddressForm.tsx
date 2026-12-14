@@ -29,7 +29,8 @@ export function AddressForm({ verifyId, mobile, editing, onDone, onSaved, onVeri
   const [fbStep, setFbStep] = useState(false);
   const [fbMobile, setFbMobile] = useState("");
   const digits = (m: string) => m.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
-  const needsFbOtp = () => !!fb && (!editing || digits(f.mobile) !== digits(editing.mobile));
+  // No OTP when a pickup address is added or edited (owner, 2026-12-14): the address is saved and usable at once.
+  const needsFbOtp = () => false;
 
   async function fbSend(m: string) {
     setBusy(true); setErr(null);
@@ -120,12 +121,12 @@ export function AddressForm({ verifyId, mobile, editing, onDone, onSaved, onVeri
   return (
     <form className="card mb16" style={{ padding: 16 }} onSubmit={save}>
       <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>{editing ? `Edit “${editing.label}”` : "New pickup address"}</h2>
-      {editing && <p className="tiny muted">Changes apply to new shipments only — existing shipments keep the address they were booked with. Changing the mobile number needs OTP verification again.</p>}
+      {editing && <p className="tiny muted">Changes apply to new shipments only — existing shipments keep the address they were booked with.</p>}
       <div className="grid3" style={{ gap: 10 }}>
         <div className="field"><label htmlFor="a-l">Label</label><input id="a-l" className="input" required value={f.label} onChange={set("label")} placeholder="Main warehouse" /></div>
         <div className="field"><label htmlFor="a-c">Contact name</label><input id="a-c" className="input" required value={f.contactName} onChange={set("contactName")} /></div>
         <div className="field"><label htmlFor="a-e">Email (optional)</label><input id="a-e" className="input" type="email" value={f.email} onChange={set("email")} /></div>
-        <div className="field"><label htmlFor="a-m">Pickup mobile</label><input id="a-m" className="input" required inputMode="tel" value={f.mobile} onChange={(e) => { setFbStep(false); setF({ ...f, mobile: e.target.value }); }} />{fb && <span className="tiny muted">An OTP is sent to this number to verify it</span>}</div>
+        <div className="field"><label htmlFor="a-m">Pickup mobile</label><input id="a-m" className="input" required inputMode="tel" value={f.mobile} onChange={(e) => { setFbStep(false); setF({ ...f, mobile: e.target.value }); }} /></div>
         <div className="field" style={{ gridColumn: "span 2" }}><label htmlFor="a-1">Address</label><input id="a-1" className="input" required value={f.line1} onChange={set("line1")} aria-describedby="a-1-h" /><span id="a-1-h" className="tiny muted">Only letters, numbers, spaces and commas — courier partners reject &amp; - _ / # . ( )</span></div>
         <div className="field"><label htmlFor="a-p">PIN code</label><input id="a-p" className="input" required inputMode="numeric" maxLength={6} value={f.pincode} onChange={(e) => {
           const v = e.target.value.replace(/\D/g, "").slice(0, 6);
@@ -155,7 +156,7 @@ export function AddressForm({ verifyId, mobile, editing, onDone, onSaved, onVeri
         </div>
       )}
       {err && <p className="err small" role="alert">{err}</p>}
-      <div className="row mt12" style={{ gap: 8 }}>{!fbStep && <button className="btn btn-orange" disabled={busy || fb === undefined}>{busy ? "Please wait…" : editing ? "Save changes" : "Save & verify mobile"}</button>}{editing ? <button type="button" className="btn btn-outline" onClick={() => onDone?.()}>Cancel</button> : onCancel ? <button type="button" className="btn btn-outline" onClick={onCancel}>Cancel</button> : <a className="btn btn-outline" href="/portal/addresses/">Cancel</a>}</div>
+      <div className="row mt12" style={{ gap: 8 }}>{!fbStep && <button className="btn btn-orange" disabled={busy}>{busy ? "Please wait…" : editing ? "Save changes" : "Save address"}</button>}{editing ? <button type="button" className="btn btn-outline" onClick={() => onDone?.()}>Cancel</button> : onCancel ? <button type="button" className="btn btn-outline" onClick={onCancel}>Cancel</button> : <a className="btn btn-outline" href="/portal/addresses/">Cancel</a>}</div>
     </form>
   );
 }

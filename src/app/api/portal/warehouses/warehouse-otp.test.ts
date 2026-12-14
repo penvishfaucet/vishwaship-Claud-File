@@ -38,59 +38,34 @@ beforeAll(async () => {
   await db.insert(schema.orgs).values({ id: "org_w", name: "W", businessName: "W Traders" });
 });
 
-describe("pickup mobile OTP when adding a warehouse (Firebase ON)", () => {
-  it("is not saved without an OTP, or with an OTP for another number", async () => {
-    const before = (await db.select().from(schema.warehouses)).length;
-    const a = await create.POST(req(addr));
-    expect(a.status).toBe(422);
-    expect((await a.json()).error.message).toMatch(/Verify the pickup mobile/);
-    expect((await create.POST(req({ ...addr, mobileToken: tok("9999999999") }))).status).toBe(422);
-    expect((await create.POST(req({ ...addr, mobileToken: "forged-xxxxxxxxxxxxxxxxxxxxxxxxx" }))).status).toBe(422);
-    expect((await db.select().from(schema.warehouses)).length).toBe(before);
-  });
-
-  it("is saved already verified with an OTP for the same number (+91 written either way)", async () => {
-    const r = await create.POST(req({ ...addr, mobile: "+91 98765 43210", mobileToken: tok("9876543210") }));
+describe("pickup address needs no OTP (owner, 2026-12-14), even with Firebase ON", () => {
+  it("is saved straight away and marked verified, without any OTP", async () => {
+    const r = await create.POST(req(addr));
     expect(r.status).toBe(201);
     const j = await r.json();
-    expect(j.verified).toBe(true);
+    expect(j).toMatchObject({ verified: true, otpRequired: false });
     expect((await wh(j.id)).mobileVerifiedAt).not.toBeNull();
   });
 
-  it("editing: same mobile needs no OTP; a new mobile needs an OTP for that new number", async () => {
-    const id = (await (await create.POST(req({ ...addr, label: "Second", mobileToken: tok("9876543210") }))).json()).id;
+  it("editing: a new mobile is saved and stays verified without an OTP", async () => {
+    const id = (await (await create.POST(req({ ...addr, label: "Second" }))).json()).id;
     expect((await one.PUT(req({ ...addr, label: "Second renamed" }, "PUT"), ctx(id))).status).toBe(200);
-    expect((await wh(id)).mobileVerifiedAt).not.toBeNull();
-    expect((await one.PUT(req({ ...addr, mobile: "9000000001" }, "PUT"), ctx(id))).status).toBe(422);
-    expect((await wh(id)).mobile).toBe("9876543210"); // unchanged
-    const ok = await one.PUT(req({ ...addr, mobile: "9000000001", mobileToken: tok("9000000001") }, "PUT"), ctx(id));
+    const ok = await one.PUT(req({ ...addr, mobile: "9000000001" }, "PUT"), ctx(id));
     expect(await ok.json()).toMatchObject({ ok: true, mobileChanged: true, verified: true });
     expect(await wh(id)).toMatchObject({ mobile: "9000000001" });
     expect((await wh(id)).mobileVerifiedAt).not.toBeNull();
   });
 
-  it("an older unverified address is verified with a Firebase token for its own number only", async () => {
+  it("an older unverified address becomes verified when it is saved again", async () => {
     await db.insert(schema.warehouses).values({ id: "wh_old", orgId: "org_w", code: "W9999", label: "Old", contactName: "Old", mobile: "9000000002", line1: "Old street 1", pincode: "110001", city: "Delhi", state: "Delhi" });
-    expect(await (await otp.POST(req({}), ctx("wh_old"))).json()).toEqual({ firebase: true, mobile: "9000000002" });
-    expect((await otp.PUT(req({ idToken: tok("9876543210") }, "PUT"), ctx("wh_old"))).status).toBe(400);
-    expect((await wh("wh_old")).mobileVerifiedAt).toBeNull();
-    expect((await otp.PUT(req({ idToken: tok("9000000002") }, "PUT"), ctx("wh_old"))).status).toBe(200);
+    expect((await one.PUT(req({ ...addr, mobile: "9000000002", label: "Old" }, "PUT"), ctx("wh_old"))).status).toBe(200);
     expect((await wh("wh_old")).mobileVerifiedAt).not.toBeNull();
   });
 
-  it("Vishwaship staff adding for a customer may save without an OTP (left unverified)", async () => {
-    session = { ...session, impersonatorId: "usr_staff" };
-    const r = await create.POST(req({ ...addr, label: "By staff" }));
-    expect(r.status).toBe(201);
-    expect((await wh((await r.json()).id)).mobileVerifiedAt).toBeNull();
-    session = { ...session, impersonatorId: null };
-  });
-
-  it("with Firebase OFF the older flow is unchanged (saved, then verified separately)", async () => {
+  it("with Firebase OFF it is also saved verified", async () => {
     firebaseOn = false;
     const r = await create.POST(req({ ...addr, label: "Firebase off" }));
-    expect(r.status).toBe(201);
-    expect(await r.json()).toMatchObject({ verified: false });
+    expect(await r.json()).toMatchObject({ verified: true });
     firebaseOn = true;
   });
 });
