@@ -47,16 +47,28 @@
                 android:background="@drawable/vs_line" />
         </FrameLayout>
 
+        <!-- Tagline (same as the website hero), in Archivo like the site: small spaced capitals, then the promise. -->
         <TextView
             android:id="@+id/tagline"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:letterSpacing="0.1"
-            android:text="Courier Aggregator"
-            android:textColor="#BF051C46"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="22dp"
+            android:fontFamily="@font/archivo_semibold"
+            android:letterSpacing="0.32"
+            android:text="BIG &amp; SMALL"
+            android:textColor="#FF051C46"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tagline2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="@font/archivo_extrabold_italic"
+            android:letterSpacing="-0.01"
+            android:text="We Ship It All."
+            android:textColor="#FFFE6519"
+            android:textSize="28sp" />
     </LinearLayout>
 
     <TextView

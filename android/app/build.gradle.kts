@@ -17,6 +17,10 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Raise for every new APK. The portal is opened with &appv=<this>, so the site can offer "New version available".
+val appVersionCode = 12
+val appVersionName = "2.2.0"
+
 android {
     namespace = "in.vishwaship.app"
     compileSdk = 35
@@ -25,8 +29,8 @@ android {
         applicationId = "in.vishwaship.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     flavorDimensions += "env"
@@ -38,13 +42,13 @@ android {
             val url = (project.findProperty("vishwaship.stagingUrl") as String?) ?: "http://10.0.2.2:3000"
             resValue("string", "app_name", "Vishwaship Staging")
             manifestPlaceholders["webHost"] = (project.findProperty("vishwaship.stagingHost") as String?) ?: "staging.vishwaship.in"
-            manifestPlaceholders["twaUrl"] = "$url/portal/?source=app"
+            manifestPlaceholders["twaUrl"] = "$url/portal/?source=app&appv=$appVersionCode"
         }
         create("production") {
             dimension = "env"
             resValue("string", "app_name", "Vishwaship")
             manifestPlaceholders["webHost"] = "vishwaship.in"
-            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/portal/?source=app"
+            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/portal/?source=app&appv=$appVersionCode"
         }
     }
 

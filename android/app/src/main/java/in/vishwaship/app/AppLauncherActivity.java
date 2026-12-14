@@ -102,6 +102,7 @@ public class AppLauncherActivity extends LauncherActivity {
         ImageView logo = findViewById(R.id.logo);
         View line = findViewById(R.id.line);
         View tagline = findViewById(R.id.tagline);
+        View tagline2 = findViewById(R.id.tagline2);
         View secure = findViewById(R.id.secure);
         Drawable clip = logo.getDrawable();
 
@@ -113,6 +114,9 @@ public class AppLauncherActivity extends LauncherActivity {
         line.setPivotX(0f);
         line.setScaleX(0f);
         tagline.setAlpha(0f);
+        tagline.setTranslationY(24f);
+        tagline2.setAlpha(0f);
+        tagline2.setTranslationY(36f);
         secure.setAlpha(0f);
 
         // 1. The box icon pops in with a little bounce and turn.
@@ -135,12 +139,23 @@ public class AppLauncherActivity extends LauncherActivity {
         ObjectAnimator grow = ObjectAnimator.ofFloat(line, View.SCALE_X, 0f, 1f).setDuration(520);
         grow.setStartDelay(180);
         grow.setInterpolator(new DecelerateInterpolator(1.6f));
-        ObjectAnimator tag = ObjectAnimator.ofFloat(tagline, View.ALPHA, 0f, 1f).setDuration(360);
-        tag.setStartDelay(380);
+        // "BIG & SMALL" rises in, then "We Ship It All." follows.
+        AnimatorSet tag = new AnimatorSet();
+        tag.playTogether(
+                ObjectAnimator.ofFloat(tagline, View.ALPHA, 0f, 1f).setDuration(380),
+                ObjectAnimator.ofFloat(tagline, View.TRANSLATION_Y, 24f, 0f).setDuration(420));
+        tag.setInterpolator(new DecelerateInterpolator(1.8f));
+        tag.setStartDelay(360);
+        AnimatorSet tag2 = new AnimatorSet();
+        tag2.playTogether(
+                ObjectAnimator.ofFloat(tagline2, View.ALPHA, 0f, 1f).setDuration(420),
+                ObjectAnimator.ofFloat(tagline2, View.TRANSLATION_Y, 36f, 0f).setDuration(520));
+        tag2.setInterpolator(new OvershootInterpolator(1.4f));
+        tag2.setStartDelay(560);
         ObjectAnimator sec = ObjectAnimator.ofFloat(secure, View.ALPHA, 0f, 1f).setDuration(360);
-        sec.setStartDelay(380);
+        sec.setStartDelay(700);
         AnimatorSet open = new AnimatorSet();
-        open.playTogether(reveal, grow, tag, sec);
+        open.playTogether(reveal, grow, tag, tag2, sec);
 
         AnimatorSet all = new AnimatorSet();
         all.playSequentially(pop, open);
@@ -148,7 +163,7 @@ public class AppLauncherActivity extends LauncherActivity {
         all.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                getWindow().getDecorView().postDelayed(AppLauncherActivity.this::openPortal, 450);
+                getWindow().getDecorView().postDelayed(AppLauncherActivity.this::openPortal, 650);
             }
         });
         all.start();

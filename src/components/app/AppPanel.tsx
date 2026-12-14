@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, BellOff, BellRing, Check, Download, Share, Smartphone, SquarePlus, X } from "lucide-react";
+import { ANDROID_RELEASE } from "@/lib/android-release";
 import { type PushState, canPromptInstall, disablePush, enablePush, isAndroid, isAppMode, isIos, keepSignedIn, promptInstall, pushState } from "./app-client";
 
 /** APK for phones without the Play Store listing (src/lib/android-release.ts). */
@@ -151,6 +152,44 @@ export function AppNudge() {
           </>
         )}
         <button type="button" className="appn-later" onClick={close}>Not now</button>
+      </section>
+    </div>
+  );
+}
+
+const UPDATE_SNOOZE_KEY = "vs-app-update-later";
+
+/**
+ * Android app only: "A new version of the Vishwaship app is available" with an Update button (downloads the new APK,
+ * which installs over the old one). Shows when the app's version (vs-appv, see the APP_MODE script in the root layout)
+ * is older than the APK on the site; "Later" hides it for a day.
+ */
+export function AppUpdate() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!ANDROID_RELEASE.apkReady || !isAppMode() || !isAndroid()) return;
+    let have = 0;
+    try {
+      have = Number(localStorage.getItem("vs-appv") || 0);
+      if (Date.now() - Number(localStorage.getItem(UPDATE_SNOOZE_KEY) || 0) < 86400_000) return;
+    } catch { return; }
+    if (!have || have >= ANDROID_RELEASE.versionCode) return;
+    const t = setTimeout(() => setShow(true), 2500);
+    return () => clearTimeout(t);
+  }, []);
+  const later = () => { setShow(false); try { localStorage.setItem(UPDATE_SNOOZE_KEY, String(Date.now())); } catch { /* ignore */ } };
+  if (!show) return null;
+  return (
+    <div className="sc-backdrop appn-bd" onClick={later}>
+      <section className="sc-sheet appn" role="dialog" aria-modal="true" aria-labelledby="appu-h" onClick={(e) => e.stopPropagation()}>
+        <span className="sc-grip" aria-hidden />
+        <button type="button" className="appn-x" aria-label="Close" onClick={later}><X size={20} /></button>
+        <img src="/icon-192.png" alt="" width={64} height={64} className="appn-logo" />
+        <h2 id="appu-h">New version available</h2>
+        <p>Vishwaship app <b>v{ANDROID_RELEASE.versionName}</b> is ready. Update in one tap: it installs over this app, your login and data stay as they are.</p>
+        <p className="appu-hi">नया वर्ज़न आ गया है। <b>Update</b> दबाएँ, फिर <b>Install / Update</b> — लॉगिन वैसे ही रहेगा।</p>
+        <a className="btn btn-orange appn-go" href={ANDROID_RELEASE.file} download onClick={() => setShow(false)}><Download size={18} aria-hidden /> Update ({ANDROID_RELEASE.sizeMb} MB)</a>
+        <button type="button" className="appn-later" onClick={later}>Later</button>
       </section>
     </div>
   );
