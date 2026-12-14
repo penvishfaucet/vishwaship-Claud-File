@@ -25,6 +25,7 @@ import { readAvatar } from "@/server/portal/avatar";
 import { accountPlanBadge } from "@/server/plans";
 import { storeForOrg } from "@/server/store/service";
 import { GrowthRunBar } from "@/components/site/Growth";
+import { AppBeta } from "@/components/app/AppBeta";
 import { redirect } from "next/navigation";
 import { needsSignupDetails } from "@/server/auth/signup-details";
 import { WalletHoldBanner } from "@/components/portal/WalletHoldBanner";
@@ -101,6 +102,7 @@ export default async function PortalLayout({ children }: { children: React.React
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
+      {!viewingAsAdmin && <AppBeta where="portal" />}
       {children}
     </PortalShell>
   );

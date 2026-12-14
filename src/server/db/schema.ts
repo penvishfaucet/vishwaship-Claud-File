@@ -1471,6 +1471,20 @@ export const webPushSubscriptions = pgTable("web_push_subscriptions", {
   createdAt: created(),
 }, (t) => [uniqueIndex("web_push_subscriptions_endpoint").on(t.endpoint), index("web_push_subscriptions_org").on(t.orgId)]);
 
+/** App beta feedback from /download-app/ (owner 2026-12-14, migration 0111). */
+export const appFeedback = pgTable("app_feedback", {
+  id: id(),
+  rating: integer("rating").notNull(),
+  message: text("message").notNull(),
+  name: text("name"),
+  contact: text("contact"),
+  phoneOs: text("phone_os"),
+  userId: text("user_id"),
+  orgId: text("org_id"),
+  ip: text("ip"),
+  createdAt: created(),
+});
+
 /** In-app / web "Delete my account" requests (Google Play account-deletion requirement). Staff process them in Admin. */
 export const accountDeletionRequests = pgTable("account_deletion_requests", {
   id: id(),

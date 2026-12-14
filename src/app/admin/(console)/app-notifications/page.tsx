@@ -65,6 +65,9 @@ export default async function AppNotifications({ searchParams }: { searchParams:
     .where(and(eq(w.kind, "customer"), isNull(w.revokedAt), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, new Date())));
   const recent = await db.select({ createdAt: schema.auditLog.createdAt, details: schema.auditLog.details }).from(schema.auditLog)
     .where(eq(schema.auditLog.action, "app_notification.sent")).orderBy(sql`${schema.auditLog.createdAt} desc`).limit(10);
+  const feedback = await db.select({ f: schema.appFeedback, org: schema.orgs.businessName }).from(schema.appFeedback)
+    .leftJoin(schema.orgs, eq(schema.orgs.id, schema.appFeedback.orgId)).orderBy(sql`${schema.appFeedback.createdAt} desc`).limit(50);
+  const [fbStats] = await db.select({ n: sql<number>`count(*)::int`, avg: sql<number | null>`round(avg(${schema.appFeedback.rating})::numeric, 1)::float` }).from(schema.appFeedback);
   return (
     <>
       <div className="page-h"><h1>App Notifications</h1></div>
@@ -91,6 +94,21 @@ export default async function AppNotifications({ searchParams }: { searchParams:
         ) : <p className="small muted">Your role cannot send notifications.</p>}
         {sp.ok && <p className="small t-credit mt8" role="status">✓ {sp.ok}</p>}
         {sp.err && <p className="small err mt8" role="alert">{sp.err}</p>}
+      </section>
+      <section className="card mt16" style={{ padding: 18 }} id="feedback">
+        <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>App feedback (Beta) — {fbStats.n} received{fbStats.avg ? ` · average ${fbStats.avg} ★` : ""}</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>From the Download App page (vishwaship.in/download-app/#feedback). Customers who were signed in show their business name.</p>
+        {feedback.length === 0 ? <p className="small muted">No feedback yet.</p> : (
+          <div className="table-wrap"><table className="tbl"><thead><tr><th>When</th><th>Rating</th><th>Feedback</th><th>From</th><th>Phone</th></tr></thead><tbody>
+            {feedback.map(({ f, org }) => (
+              <tr key={f.id}><td className="small">{new Date(f.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                <td className="small" style={{ color: "#f5a524", whiteSpace: "nowrap" }}>{"★".repeat(f.rating)}<span style={{ color: "#c3cad8" }}>{"★".repeat(5 - f.rating)}</span></td>
+                <td className="small" style={{ whiteSpace: "pre-wrap", maxWidth: 480 }}>{f.message}</td>
+                <td className="small">{org ? <b>{org}</b> : null}{org && <br />}{f.name}{f.contact ? <><br /><span className="muted">{f.contact}</span></> : null}</td>
+                <td className="small">{f.phoneOs === "ios" ? "iPhone" : f.phoneOs === "android" ? "Android" : "Other"}</td></tr>
+            ))}
+          </tbody></table></div>
+        )}
       </section>
       {recent.length > 0 && (
         <section className="card mt16" style={{ padding: 18 }}>

@@ -114,7 +114,8 @@ export function AppNudge() {
     if (push === null) return;
     if (!window.matchMedia("(max-width: 900px)").matches) return;
     try { if (Date.now() - Number(localStorage.getItem(NUDGE_KEY) || 0) < NUDGE_EVERY_MS) return; } catch { return; }
-    const want = app ? push === "off" : (isIos() || canInstall || isAndroid());
+    // in the browser the "Download App — Beta" popup (AppBetaPromo) invites the install; this sheet is for the app
+    const want = app && push === "off";
     if (!want) return;
     timer.current = setTimeout(() => setShow(true), 12_000);
     return () => { if (timer.current) clearTimeout(timer.current); };

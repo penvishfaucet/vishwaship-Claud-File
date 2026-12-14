@@ -12,6 +12,7 @@ import { type SiteAuth, siteAuth } from "@/server/site/auth";
 import { getSiteContent } from "@/server/site/content";
 import { type OfficeInfo, ldJson, structuredData } from "@/lib/seo";
 import { CookieConsent } from "@/components/site/CookieConsent";
+import { AppBeta } from "@/components/app/AppBeta";
 import { activeService } from "@/server/integrations/services";
 
 // Header/footer links come from Admin → Website Content and the account menu from the session, so public pages render per request.
@@ -51,6 +52,7 @@ export default async function PublicLayout({ children }: { children: React.React
       <MobileTabBar accountHref={acct} signedIn={signedIn} />
       <Reveal />
       <CookieConsent gaId={gaId} pixelId={pixelId} />
+      <AppBeta where="site" />
     </div>
   );
 }

@@ -61,3 +61,110 @@ html.app-mode .shell .bnav a,html.app-mode .qa-fab,html.app-mode .shell .side a{
   /* the web "Get the app" promotions make no sense inside the app */
   html.app-mode .hide-in-app{display:none!important}
 }
+
+/* ---------- Download App — Beta (owner 2026-12-14): side button + popup on the website and the portal ---------- */
+.abp-side{position:fixed;right:0;top:42%;z-index:80;display:flex;align-items:center;gap:7px;writing-mode:vertical-rl;transform:rotate(180deg);padding:14px 8px;border:0;border-radius:0 12px 12px 0;background:linear-gradient(180deg,#C94A0A,#e8590c);color:#fff;font:inherit;font-size:13px;font-weight:700;letter-spacing:.3px;cursor:pointer;box-shadow:-4px 6px 18px rgba(201,74,10,.35);animation:abpIn .6s 1s both cubic-bezier(.2,.9,.3,1.3)}
+.abp-side svg{transform:rotate(90deg)}
+.abp-side i{font-style:normal;font-size:9.5px;background:#fff;color:#C94A0A;border-radius:6px;padding:4px 2px;letter-spacing:.5px}
+.abp-side:hover{padding-left:11px}
+.abp-side:focus-visible{outline:3px solid #051C46;outline-offset:2px}
+@keyframes abpIn{from{opacity:0;translate:40px 0}to{opacity:1;translate:0 0}}
+@media (max-width:900px){.abp-side{top:34%;font-size:12px;padding:11px 6px}}
+html.app-mode .abp-side{display:none}
+@media print{.abp-side,.abp-bd{display:none!important}}
+
+.abp-bd{position:fixed;inset:0;z-index:300;background:rgba(5,28,70,.55);display:grid;place-items:center;padding:16px;animation:abpFade .2s ease both}
+@keyframes abpFade{from{opacity:0}to{opacity:1}}
+.abp{position:relative;width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#13214a;border-radius:22px;padding:22px 20px 16px;box-shadow:0 24px 60px rgba(5,28,70,.35);animation:abpUp .3s cubic-bezier(.2,.8,.2,1) both;font-size:14px;line-height:1.45;text-align:left}
+@keyframes abpUp{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}
+@media (max-width:560px){.abp-bd{place-items:end center;padding:0}.abp{border-radius:22px 22px 0 0;max-height:92vh;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
+.abp-x{position:absolute;right:10px;top:10px;background:#f1f4f9;border:0;border-radius:50%;width:34px;height:34px;display:grid;place-items:center;color:#56607a;cursor:pointer}
+.abp-top{display:flex;align-items:center;gap:14px;padding-right:30px}
+.abp-top img{border-radius:16px;box-shadow:0 6px 18px rgba(5,28,70,.18);flex:none}
+.abp-badge{display:inline-block;background:#fff4ec;color:#C94A0A;border:1px solid #ffd0b0;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:3px 9px}
+.abp h2{margin:6px 0 0;font-size:21px;line-height:1.2;color:#051C46;font-weight:800}
+.abp-lead{margin:14px 0 10px;color:#3d4661}
+.abp-pts{list-style:none;margin:0 0 14px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.abp-pts li{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;background:#f6f8fc;border-radius:10px;padding:8px 9px;color:#13214a}
+.abp-pts svg{flex:none;color:#C94A0A;margin-top:1px}
+@media (max-width:380px){.abp-pts{grid-template-columns:1fr}}
+.abp-go{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;background:#C94A0A;color:#fff!important;text-decoration:none;border-radius:14px;padding:14px;font-weight:700;font-size:16px;box-shadow:0 8px 20px rgba(201,74,10,.3)}
+.abp-go small{font-weight:500;font-size:12px;opacity:.85;width:100%;text-align:center;margin-top:-4px}
+.abp-ios{background:#f6f8fc;border-radius:14px;padding:12px 14px}
+.abp-ios ol{margin:6px 0 0;padding-left:20px;display:grid;gap:6px}
+.abp-ios svg{vertical-align:-3px;color:#2453d6}
+.abp-qr{display:flex;align-items:center;gap:14px;background:#f6f8fc;border-radius:14px;padding:12px}
+.abp-qr img{border-radius:10px;background:#fff;flex:none}
+.abp-qr div{display:flex;flex-direction:column;gap:4px}
+.abp-qr span{font-size:12.5px;color:#56607a}
+.abp-trust{display:flex;gap:6px;align-items:flex-start;margin:12px 0 8px;font-size:12px;color:#1e7b3a}
+.abp-trust svg{flex:none;margin-top:2px}
+.abp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #edf1f8;padding-top:10px;flex-wrap:wrap}
+.abp-row a,.abp-row button{display:inline-flex;align-items:center;gap:5px;background:none;border:0;font:inherit;font-size:13px;color:#2453d6;text-decoration:none;cursor:pointer;padding:6px 4px}
+.abp-row button{color:#6b7183}
+html.dark .abp{background:#101a33;color:#e6ebf5}
+html.dark .abp h2{color:#fff}
+html.dark .abp-lead{color:#c2cbe0}
+html.dark :is(.abp-pts li,.abp-ios,.abp-qr){background:#18244a;color:#e6ebf5}
+
+/* ---------- /download-app/ page (Beta) ---------- */
+.abd{color:#13214a;font-size:15px;line-height:1.55}
+.abd-wrap{max-width:1100px;margin:0 auto;padding:0 18px}
+.abd-hero{background:linear-gradient(135deg,#051C46 0%,#0b2c6a 60%,#123a80 100%);color:#fff;padding:44px 0 50px}
+.abd-hero-in{display:grid;grid-template-columns:1fr 240px;gap:36px;align-items:center}
+.abd-hero h1{font-size:40px;line-height:1.1;margin:12px 0 12px;color:#fff;font-weight:800;letter-spacing:-.02em}
+.abd-lead{font-size:16.5px;color:#dbe4f5;margin:0 0 10px;max-width:640px}
+.abd-lead b{color:#fff}
+.abd-hi{font-size:14px;color:#b9c6e2;margin:0 0 18px}
+.abd-cta{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.abd-cta .abp-go{min-width:250px}
+.abd-ghost{display:inline-flex;align-items:center;gap:8px;border:1.5px solid rgba(255,255,255,.55);color:#fff!important;border-radius:14px;padding:12px 18px;font-weight:700;text-decoration:none}
+.abd-ghost:hover{background:rgba(255,255,255,.08)}
+.abd-trust{display:flex;gap:7px;align-items:flex-start;color:#9ee6b4;font-size:13px;margin:16px 0 0}
+.abd-trust svg{flex:none;margin-top:2px}
+.abd-qr{background:#fff;color:#13214a;border-radius:20px;padding:18px;text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center;box-shadow:0 18px 40px rgba(0,0,0,.25)}
+.abd-qr span{font-size:12.5px;color:#56607a}
+.abd-feat{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:-26px;position:relative}
+.abd-fc{background:#fff;border:1px solid #e3e8f2;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px rgba(11,44,106,.06)}
+.abd-fc svg{color:#C94A0A}
+.abd-fc b{font-size:16px;color:#051C46}
+.abd-fc span{font-size:13.5px;color:#56607a}
+.abd-steps,.abd-fb{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px}
+.abd-fb{margin-bottom:50px}
+.abd-card{background:#fff;border:1px solid #e3e8f2;border-radius:20px;padding:22px}
+.abd-card h2{display:flex;align-items:center;gap:8px;font-size:19px;margin:0 0 12px;color:#051C46;font-weight:800}
+.abd-card h2 svg{color:#C94A0A}
+.abd-card ol{margin:0 0 12px;padding-left:20px;display:grid;gap:8px}
+.abd-card ol svg{vertical-align:-3px;color:#2453d6}
+.abd-card .abd-hi{color:#56607a;background:#f6f8fc;border-radius:12px;padding:10px 12px;margin:0 0 8px}
+.abd-small{font-size:13px;color:#6b7183;margin:8px 0 0}
+.abd-small a{color:#2453d6}
+.abd-faq details{border-top:1px solid #edf1f8;padding:10px 0}
+.abd-faq summary{font-weight:700;cursor:pointer;color:#051C46}
+.abd-faq details p{margin:6px 0 0;color:#56607a;font-size:14px}
+@media (max-width:900px){
+  .abd-hero{padding:28px 0 44px}
+  .abd-hero-in{grid-template-columns:1fr}
+  .abd-hero h1{font-size:30px}
+  .abd-qr{display:none}
+  .abd-feat{grid-template-columns:1fr 1fr;gap:10px}
+  .abd-fc{padding:14px}
+  .abd-steps,.abd-fb{grid-template-columns:1fr}
+  .abd-cta .abp-go{width:100%;min-width:0}
+  .abd-ghost{width:100%;justify-content:center}
+}
+
+/* feedback form */
+.abf{display:grid;gap:12px}
+.abf-stars{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.abf-stars button{background:none;border:0;padding:3px;cursor:pointer;line-height:0}
+.abf-lbl{margin-left:8px;font-size:13px;color:#6b7183}
+.abf-f{display:grid;gap:5px;font-size:13px;font-weight:600;color:#13214a}
+.abf-f textarea,.abf-f input{width:100%;box-sizing:border-box;border:1px solid #d5dcea;border-radius:12px;padding:11px 12px;font:inherit;font-size:15px;font-weight:400;background:#fff;color:#13214a}
+.abf-f :is(textarea,input):focus{outline:0;border-color:#C94A0A;box-shadow:0 0 0 3px #ffe6d5}
+.abf-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:560px){.abf-2{grid-template-columns:1fr}}
+.abf-err{margin:0;color:#c62828;font-size:13.5px}
+.abf-send{border:0;cursor:pointer;font:inherit;font-weight:700;font-size:16px;width:100%}
+.abf-send:disabled{opacity:.7}
+.abf-done{display:grid;gap:4px;background:#e3f4e8;color:#1e7b3a;border-radius:14px;padding:16px}
