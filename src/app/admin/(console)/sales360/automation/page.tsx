@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AutomationForm } from "@/components/sales360/S360Client";
+import { AutomationForm, CadenceForm } from "@/components/sales360/S360Client";
 import { SalesAiSettingsForm } from "@/components/sales360/SalesAiCard";
 import { SALES_AI_MODES } from "@/lib/sales-ai";
 import { pageActor } from "@/server/sales360/actor";
-import { isMgr } from "@/server/sales360/core";
+import { cadenceSettings, isMgr } from "@/server/sales360/core";
 import { approvedNames, autoSettings, autoStats, recentRuns } from "@/server/sales360/automation";
 import { istShort } from "@/lib/crm";
 import { OPEN_STAGES, leadRef, stageLabel } from "@/lib/sales360";
@@ -20,6 +20,7 @@ export default async function Automation() {
   const { autoIntroSettings } = await import("@/server/crm/whatsapp");
   const { draftUsage, salesAiSettings } = await import("@/server/sales-ai/agent");
   const [s, intro, ap, runs, stats, ai, aiUse] = await Promise.all([autoSettings(), autoIntroSettings(), approvedNames(), recentRuns(a), autoStats(), salesAiSettings(), draftUsage(new Date(Date.now() - 30 * 86400_000))]);
+  const plan = await cadenceSettings();
   const ruleName = (id: string) => s.rules.find((r) => r.id === id)?.name ?? id;
   const sent = stats.byRule.filter((r) => r.status === "sent").reduce((t, r) => t + r.n, 0);
   const failed = stats.byRule.filter((r) => r.status === "failed").reduce((t, r) => t + r.n, 0);
@@ -35,6 +36,11 @@ export default async function Automation() {
         <div className={`s3-kpi ${failed ? "warn" : ""}`}><b>{failed}</b><span>Failed</span></div>
         <div className="s3-kpi"><b>{stats.optOuts}</b><span>Leads who sent STOP (30 days)</span></div>
       </div>
+      <section className="s3-card" id="plan" aria-label="Contact plan">
+        <h2>📋 Contact plan for every lead — 5 messages + 5 calls</h2>
+        <p className="s3-muted" style={{ marginTop: -6 }}>After a lead is assigned, the salesman sends Message 1 first, then makes Call 1, then Message 2, Call 2 … up to Message 5 and Call 5. Each step shows in his My tasks when it is due, and the lead card shows Msg 2/5 · Call 1/5. Messages open in the salesman&apos;s WhatsApp with this text typed in. The plan stops when the lead reaches Interested, Converted or Closed.</p>
+        <CadenceForm initial={plan} />
+      </section>
       <section className="s3-card" aria-label="AI salesman">
         <h2>🤖 AI salesman</h2>
         <p className="s3-muted" style={{ marginTop: -6 }}>When a lead writes on WhatsApp, Claude writes the next reply in the lead's own language and suggests the step, tag and follow-up. Training mode: nothing is sent until staff click Send in the inbox or on the lead page.</p>

@@ -18,11 +18,16 @@ export type WCard = {
   id: string; ref: string; name: string; company: string; mobile: string; tel: string; wa: string; stage: string; stageLabel: string;
   business: string; channel: string; ship: string; priority: string; priorityLabel: string; priorityTone: string; volume: string;
   last: string; lastAt: string; next: string; nextAt: string | null; overdue: boolean; owner: string; canWork: boolean; closeReason: string | null; account: Account | null;
+  ownerId: string; inPlan: boolean; msgs: number; calls: number; planNext: string; planNextKey: string; planDue: string; planOverdue: boolean;
 };
 type Msg = { key: string; label: string; text: string };
 type Props = {
-  cards: WCard[]; stages: Opt[]; closeReasons: Opt[]; outcomes: Opt[]; presets: Opt[]; messages: Msg[]; priorities: Opt[]; showOwner: boolean; total: number;
+  cards: WCard[]; stages: Opt[]; closeReasons: Opt[]; outcomes: Array<Opt & { connected?: boolean }>; presets: Opt[]; messages: Msg[]; priorities: Opt[]; showOwner: boolean; total: number;
+  /** Managers: the sales team, for Assign / bulk assign (empty for executives). */ people?: Opt[];
+  /** Contact plan Message 1–5; {name} = lead, {me} = the lead's salesman (else the viewer, `me`). */ planMessages?: string[]; me?: string;
 };
+const OPEN = ["new", "potential", "follow_up", "interested", "recharge_pending"];
+const needsOwner = (c: WCard) => !c.ownerId && OPEN.includes(c.stage);
 type SheetKind = "call" | "wa" | "follow" | "note" | "move" | "more";
 
 const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -68,11 +73,46 @@ const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0
 const AV = ["#14294A", "#0f766e", "#7c3aed", "#c2410c", "#0369a1", "#15803d"];
 const avColor = (n: string) => AV[[...n].reduce((t, ch) => t + ch.charCodeAt(0), 0) % AV.length];
 
-function CardView({ c, open, showOwner }: { c: WCard; open: (k: SheetKind) => void; showOwner: boolean }) {
-  const a = c.account;
+/** Manager: pick a salesman for this lead right on the card. */
+function AssignInline({ c, people, done }: { c: WCard; people: Opt[]; done: (text: string) => void }) {
+  const [to, setTo] = useState(c.ownerId);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   return (
-    <article className={`s3w-card st-${c.stage}`} aria-label={c.name}>
+    <div className="s3w-assign">
+      <select className="select" value={to} onChange={(e) => setTo(e.target.value)} aria-label={`Assign ${c.name} to`}>
+        <option value="">{c.ownerId ? "— Unassign —" : "Assign to salesman…"}</option>{people.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+      </select>
+      <button className="s3-btn sm pri" disabled={busy || to === c.ownerId || (!c.ownerId && !to)} onClick={async () => {
+        setBusy(true); setErr("");
+        const r = await s3post({ op: "assign", id: c.id, to });
+        setBusy(false);
+        if (r.ok) done(r.message); else setErr(r.message);
+      }}>{c.ownerId ? "Reassign" : "Assign"}</button>
+      {err && <span className="s3-msg err" role="alert">{err}</span>}
+    </div>
+  );
+}
+
+function PlanLine({ c }: { c: WCard }) {
+  if (!c.inPlan) return null;
+  return (
+    <div className="s3w-plan" aria-label="Contact plan">
+      <span className={`s3w-cnt ${c.msgs >= 5 ? "ok" : ""}`}>💬 Msg {c.msgs}/5</span>
+      <span className={`s3w-cnt ${c.calls >= 5 ? "ok" : ""}`}>📞 Call {c.calls}/5</span>
+      {c.planNext ? <span className={c.planOverdue ? "s3w-over" : "s3-muted"}>Next: <b>{c.planNext}</b> {c.planOverdue ? "· due now" : c.planDue ? `· ${c.planDue}` : ""}</span> : <span className="s3-muted">Plan complete ✓</span>}
+    </div>
+  );
+}
+
+function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { c: WCard; open: (k: SheetKind) => void; showOwner: boolean; people?: Opt[]; selected?: boolean; toggle?: () => void; assigned?: (t: string) => void }) {
+  const a = c.account;
+  const unassigned = showOwner && needsOwner(c);
+  return (
+    <article className={`s3w-card st-${c.stage} ${unassigned ? "s3w-noowner" : ""} ${selected ? "s3w-sel" : ""}`} aria-label={c.name}>
+      {unassigned && <div className="s3w-noowner-tag">⚠ Not assigned — assign a salesman first</div>}
       <header>
+        {toggle && <input type="checkbox" className="s3w-check" checked={!!selected} onChange={toggle} aria-label={`Select ${c.name}`} />}
         <span className="s3w-av" style={{ background: avColor(c.name) }} aria-hidden>{initials(c.name)}</span>
         <div style={{ minWidth: 0, flex: 1 }}>
           <b className="s3w-name">{c.name}</b>
@@ -103,13 +143,14 @@ function CardView({ c, open, showOwner }: { c: WCard; open: (k: SheetKind) => vo
           </>}
         </dl>
       )}
+      <PlanLine c={c} />
       <p className="s3w-last">{c.last ? <>“{c.last}” <span className="s3-muted">{c.lastAt}</span></> : <span className="s3-muted">No conversation yet</span>}</p>
       <div className="s3w-meta">
         <span className={c.overdue ? "s3w-over" : c.next ? "s3w-next" : "s3-muted"}>{I.clock} {c.next ? `${c.overdue ? "Overdue · " : "Next: "}${c.next}` : "No follow-up set"}</span>
-        {showOwner && <span className="s3-muted">{c.owner}</span>}
+        {showOwner && <span className={unassigned ? "s3w-over" : "s3-muted"}>{c.owner}</span>}
         <Link href={`/admin/sales360/lead/${c.id}/`} className="link">View details</Link>
       </div>
-      {c.canWork ? (
+      {unassigned && people && assigned ? <AssignInline c={c} people={people} done={assigned} /> : c.canWork ? (
         <div className="s3w-acts">
           {c.tel ? <a className="s3w-act call" href={c.tel} onClick={() => open("call")}>{I.call}<span>Call</span></a> : <button className="s3w-act call" disabled>{I.call}<span>Call</span></button>}
           <button className="s3w-act wa" disabled={!c.wa} onClick={() => open("wa")}>{I.wa}<span>WhatsApp</span></button>
@@ -153,6 +194,9 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
   const [note, setNote, clearNote] = useDraft(c.id, "note");
   const [outcome, setOutcome] = useState("");
   const [nextStage, setNextStage] = useState("");
+  const [afterNew, setAfterNew] = useState("");
+  const [moreSteps, setMoreSteps] = useState(false);
+  const [step, setStep] = useState<number | null>(null);
   const [closeReason, setCloseReason] = useState("");
   const [preset, setPreset] = useState("");
   const [at, setAt] = useState("");
@@ -175,34 +219,56 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
     </div>
   );
   const errLine = err ? <p className="s3-msg err" role="alert">{err}</p> : null;
+  const connected = !!p.outcomes.find((o) => o.key === outcome)?.connected;
+  // New lead + we spoke: it must leave New — Follow-up, or Closed as Junk / Not interested (owner 2026-12-14)
+  const firstTalk = c.stage === "new" && connected;
+  const AFTER_NEW = [{ key: "follow_up", label: "➜ Follow-up" }, { key: "closed:junk", label: "✕ Junk lead" }, { key: "closed:not_interested", label: "✕ Not interested" }];
+  const pickAfterNew = (k: string) => { setAfterNew(k); const [st, why] = k.split(":"); setNextStage(st ?? ""); setCloseReason(why ?? ""); };
   if (kind === "call") return (
-    <Sheet title={`Call · ${c.name}`} onClose={close}>
-      <Chips opts={p.outcomes} v={outcome} set={setOutcome} label="Call outcome" />
-      <textarea className="input" rows={3} value={callNote} onChange={(e) => setCallNote(e.target.value)} maxLength={2000} placeholder="What did they say?" style={{ marginTop: 10 }} aria-label="Call note" />
-      {outcome !== "wrong_number" && <>
-        <div className="s3-muted" style={{ margin: "10px 0 6px" }}>Next step (optional)</div>
+    <Sheet title={`Call ${Math.min(5, c.calls + 1)}${c.inPlan ? "/5" : ""} · ${c.name}`} onClose={close}>
+      <Chips opts={p.outcomes} v={outcome} set={(k) => { setOutcome(k); if (!(p.outcomes.find((o) => o.key === k)?.connected) && c.stage === "new") { setAfterNew(""); setNextStage(""); setCloseReason(""); } }} label="Call outcome" />
+      <textarea className="input" rows={3} value={callNote} onChange={(e) => setCallNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say?"} style={{ marginTop: 10 }} aria-label="Call note" />
+      {firstTalk && !moreSteps && <>
+        <div className="s3-muted" style={{ margin: "10px 0 6px" }}><b>Move this lead to (required)</b></div>
+        <Chips opts={AFTER_NEW} v={afterNew} set={pickAfterNew} label="After the first call" />
+        <button type="button" className="link" style={{ marginTop: 6, background: "none", border: 0, padding: 0 }} onClick={() => { setMoreSteps(true); setAfterNew(""); setNextStage(""); setCloseReason(""); }}>Other step (Potential / Interested…)</button>
+      </>}
+      {outcome !== "wrong_number" && (!firstTalk || moreSteps) && <>
+        <div className="s3-muted" style={{ margin: "10px 0 6px" }}>Next step{firstTalk ? " (required)" : " (optional)"}</div>
         <Chips opts={[...p.stages.filter((s) => s.key !== c.stage && s.key !== "converted"), { key: "closed", label: "Close lead" }]} v={nextStage} set={setNextStage} label="Next step" />
         {nextStage === "closed" && <div style={{ marginTop: 8 }}><Chips opts={p.closeReasons.filter((r) => r.key !== "invalid")} v={closeReason} set={setCloseReason} label="Close reason" /></div>}
       </>}
+      {c.inPlan && <p className="s3-muted" style={{ margin: "8px 0 0" }}>Contact plan: Msg {c.msgs}/5 · Call {c.calls}/5 — this call will be Call {Math.min(5, c.calls + 1)}.</p>}
       {nextStage !== "closed" && outcome !== "wrong_number" && when}
       {errLine}
-      <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !outcome || (nextStage === "closed" && !closeReason)}
+      <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !outcome || (nextStage === "closed" && !closeReason) || (connected && callNote.trim().length < 3) || (firstTalk && (!nextStage || nextStage === "new"))}
         onClick={() => send({ op: "call", outcome, note: callNote, preset, at: at.trim(), stage: nextStage, closeReason }, !!nextStage || outcome === "wrong_number", clearCall)}>Save call</button>
     </Sheet>
   );
   if (kind === "wa") return (
     <Sheet title={`WhatsApp · ${c.name}`} onClose={close}>
-      <div className="s3-muted" style={{ marginBottom: 4 }}>1. Pick a message (or write your own)</div>
+      {(p.planMessages?.length ?? 0) > 0 && <>
+        <div className="s3-muted" style={{ marginBottom: 4 }}>1. Contact plan — send the next message in order {c.inPlan ? `(Msg ${c.msgs}/5 sent)` : ""}</div>
+        <div className="s3-chips" style={{ marginBottom: 8 }}>
+          {p.planMessages!.map((t, i) => {
+            const n = i + 1, sent = n <= c.msgs, next = n === c.msgs + 1;
+            return <button key={n} type="button" className={`s3-chip ${step === n ? "on" : ""} ${next ? "s3-chip-next" : ""}`} onClick={() => { setStep(n); setCustom(fill(t, c.name).replace(/\{me\}/g, (c.ownerId ? c.owner : p.me ?? "").split(" ")[0] || "Vishwaship team")); }}>{sent ? "✓ " : ""}Message {n}{next ? " · next" : ""}</button>;
+          })}
+        </div>
+        <div className="s3-muted" style={{ marginBottom: 4 }}>Other ready messages</div>
+      </>}
+      {!(p.planMessages?.length) && <div className="s3-muted" style={{ marginBottom: 4 }}>1. Pick a message (or write your own)</div>}
       <div className="s3-chips">
-        {p.messages.map((m) => <button key={m.key} type="button" className={`s3-chip ${custom === fill(m.text, c.name) ? "on" : ""}`} onClick={() => setCustom(fill(m.text, c.name))}>{m.label}</button>)}
-        <button type="button" className="s3-chip" onClick={() => setCustom("")}>Write my own</button>
+        {p.messages.map((m) => <button key={m.key} type="button" className={`s3-chip ${step === null && custom === fill(m.text, c.name) ? "on" : ""}`} onClick={() => { setStep(null); setCustom(fill(m.text, c.name)); }}>{m.label}</button>)}
+        <button type="button" className="s3-chip" onClick={() => { setStep(null); setCustom(""); }}>Write my own</button>
       </div>
       <div className="s3-muted" style={{ margin: "10px 0 4px" }}>2. Edit it if you want</div>
       <textarea className="input" rows={7} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={1500} placeholder="Type the message…" aria-label="Message to send" />
       <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-        <a className="s3-btn wa" style={{ flex: 1, textAlign: "center" }} href={waUrl(c.wa, custom.trim())} target="_blank" rel="noopener noreferrer" onClick={() => send({ op: "wa_opened" }, false)}>3. Open {c.name.split(" ")[0]}&apos;s chat</a>
+        <a className="s3-btn wa" style={{ flex: 1, textAlign: "center" }} href={waUrl(c.wa, custom.trim())} target="_blank" rel="noopener noreferrer" onClick={() => send({ op: "wa_opened", ...(step && step === c.msgs + 1 ? { step } : {}) }, false)}>3. Open {c.name.split(" ")[0]}&apos;s chat{step && step === c.msgs + 1 ? ` (counts as Message ${step})` : ""}</a>
         <Link className="s3-btn" href={`/admin/sales360/lead/${c.id}/#wa`}>Previous conversations</Link>
       </div>
+      {step && step !== c.msgs + 1 && <p className="s3-muted" style={{ margin: "6px 0 0" }}>{step <= c.msgs ? `Message ${step} was already sent.` : `Send Message ${c.msgs + 1} first — messages count in order.`}</p>}
       <p className="s3-muted" style={{ marginTop: 8 }}>WhatsApp opens this customer&apos;s chat with the message typed in — press send there. Your edits here do not change the saved message.</p>
       {errLine}
     </Sheet>
@@ -245,6 +311,10 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
       <div className="s3-chips">
         {p.priorities.map((q) => <button key={q.key} type="button" className={`s3-chip ${(c.priority || "unrated") === q.key ? "on" : ""}`} disabled={busy} onClick={() => send({ op: "quality", quality: q.key }, false)}>{q.label}</button>)}
       </div>
+      {p.people && p.people.length > 0 && <>
+        <div className="s3-muted" style={{ margin: "12px 0 6px" }}>Salesman ({c.owner})</div>
+        <AssignInline c={c} people={p.people} done={(t) => done(false, t)} />
+      </>}
       <div className="s3w-list" style={{ marginTop: 12 }}>
         <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/`}><b>View details</b><span>Profile, timeline, quotations, account</span></Link>
         <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/#profile`}><b>Correct business / shipping type</b><span>If the form answer was wrong</span></Link>
@@ -259,7 +329,20 @@ export function LeadWorkspace(p: Props) {
   const [sheet, setSheet] = useState<{ id: string; kind: SheetKind } | null>(null);
   const [seq, setSeq] = useState<{ list: WCard[]; i: number } | null>(null);
   const [msg, setMsg] = useState("");
-  const workable = p.cards.filter((c) => c.canWork);
+  const [sel, setSel] = useState<string[]>([]);
+  const [bulkTo, setBulkTo] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const mgr = !!p.people?.length;
+  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const assigned = (text: string) => { setMsg(text); router.refresh(); };
+  const bulk = async () => {
+    setBulkBusy(true);
+    const r = await s3post({ op: "bulk_assign", ids: sel, to: bulkTo, mode: "manual" });
+    setBulkBusy(false); setMsg(r.message);
+    if (r.ok) { setSel([]); router.refresh(); }
+  };
+  const unassignedIds = p.cards.filter(needsOwner).map((c) => c.id);
+  const workable = p.cards.filter((c) => c.canWork && !(mgr && needsOwner(c)));
   const current = seq ? seq.list[seq.i] : null;
   const byId = (id: string) => (seq?.list.find((c) => c.id === id) ?? p.cards.find((c) => c.id === id))!;
   const go = (d: number) => setSeq((s) => (s ? { ...s, i: Math.max(0, Math.min(s.list.length - 1, s.i + d)) } : s));
@@ -279,19 +362,64 @@ export function LeadWorkspace(p: Props) {
             <b>Lead {seq.i + 1} of {seq.list.length}</b>
             <button className="s3-btn sm" onClick={() => go(1)} disabled={seq.i >= seq.list.length - 1}>Next ›</button>
           </div>
-          <CardView c={current} open={(k) => setSheet({ id: current.id, kind: k })} showOwner={p.showOwner} />
+          <CardView c={current} open={(k) => setSheet({ id: current.id, kind: k })} showOwner={p.showOwner} people={p.people} assigned={assigned} />
           <button className="s3-btn" style={{ width: "100%", marginTop: 8 }} onClick={() => setSeq(null)}>Stop working · back to list</button>
         </section>
       ) : (
         <>
+          {mgr && (sel.length > 0 || unassignedIds.length > 0) && (
+            <div className={sel.length > 0 ? "s3-bulk s3w-bulk" : "s3w-unassigned-bar"} role="region" aria-label="Assign leads">
+              {sel.length > 0 ? <>
+                <b>{sel.length} selected</b>
+                <select className="select" value={bulkTo} onChange={(e) => setBulkTo(e.target.value)} aria-label="Assign selected leads to"><option value="">Assign to salesman…</option>{p.people!.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+                <button className="s3-btn pri sm" disabled={bulkBusy || !bulkTo} onClick={bulk}>Assign {sel.length}</button>
+                <button className="s3-btn sm" onClick={() => setSel([])}>Clear</button>
+              </> : <>
+                <b>⚠ {unassignedIds.length} lead{unassignedIds.length === 1 ? "" : "s"} here {unassignedIds.length === 1 ? "has" : "have"} no salesman</b>
+                <button className="s3-btn pri sm" onClick={() => setSel(unassignedIds)}>Select all unassigned</button>
+              </>}
+            </div>
+          )}
           {workable.length > 0 && <button className="s3-btn pri s3w-start" onClick={() => setSeq({ list: workable, i: 0 })}>▶ Start Working ({workable.length} lead{workable.length === 1 ? "" : "s"})</button>}
           <div className="s3w-grid">
-            {p.cards.map((c) => <CardView key={c.id} c={c} open={(k) => setSheet({ id: c.id, kind: k })} showOwner={p.showOwner} />)}
+            {p.cards.map((c) => <CardView key={c.id} c={c} open={(k) => setSheet({ id: c.id, kind: k })} showOwner={p.showOwner} people={p.people} assigned={assigned}
+              selected={sel.includes(c.id)} toggle={mgr && c.stage !== "converted" ? () => toggle(c.id) : undefined} />)}
           </div>
           {!p.cards.length && <p className="s3-muted" style={{ textAlign: "center", padding: 24 }}>No leads here with these filters.</p>}
         </>
       )}
       {sheet && <Sheets key={`${sheet.id}-${sheet.kind}`} c={byId(sheet.id)} kind={sheet.kind} p={p} close={() => setSheet(null)} done={done} />}
     </>
+  );
+}
+
+/** Lead page: the contact plan step by step — each message (send in order) and each call with its outcome and notes. */
+export type PlanRow = { kind: "msg" | "call"; n: number; due: string; done: boolean; dueNow: boolean; next: boolean; detail: string; text: string };
+export function PlanPanel({ id, wa, rows, msgs, calls, canWork }: { id: string; wa: string; rows: PlanRow[]; msgs: number; calls: number; canWork: boolean }) {
+  const router = useRouter();
+  const [msg, setMsg] = useState("");
+  return (
+    <section className="s3-card" aria-label="Contact plan" id="plan">
+      <h2>Contact plan · 💬 Msg {msgs}/5 · 📞 Call {calls}/5</h2>
+      <ol className="s3-plan">
+        {rows.map((r) => (
+          <li key={`${r.kind}${r.n}`} className={`${r.done ? "done" : ""} ${r.dueNow ? "due" : ""} ${r.next ? "next" : ""}`}>
+            <span className="ic" aria-hidden>{r.done ? "✓" : r.kind === "msg" ? "💬" : "📞"}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b>{r.kind === "msg" ? "Message" : "Call"} {r.n}</b>
+              <span className="s3-muted"> · {r.done ? "done" : r.dueNow ? `due since ${r.due}` : `due ${r.due}`}</span>
+              {r.detail && <div className="s3-plan-detail">{r.detail}</div>}
+            </div>
+            {canWork && r.kind === "msg" && r.next && wa && (
+              <a className="s3-btn sm wa" href={waUrl(wa, r.text)} target="_blank" rel="noopener noreferrer"
+                onClick={async () => { const x = await s3post({ id, op: "wa_opened", step: r.n }); setMsg(x.message); router.refresh(); }}>Send Message {r.n}</a>
+            )}
+            {canWork && r.kind === "call" && r.next && <a className="s3-btn sm" href="#s3-note">Log Call {r.n}</a>}
+          </li>
+        ))}
+      </ol>
+      {msg && <p className="s3-msg ok" role="status">{msg}</p>}
+      <p className="s3-muted" style={{ margin: "6px 0 0" }}>Messages open in your WhatsApp with the text typed in — press send there. Calls count when you log them below with what was discussed.</p>
+    </section>
   );
 }

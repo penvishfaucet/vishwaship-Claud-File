@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { BUCKET_LABEL, kpis, namesOf, workQueue } from "@/server/sales360/core";
+import { bucketText, kpis, namesOf, workQueue } from "@/server/sales360/core";
 import { initials, links, ordersText } from "@/server/sales360/view";
 import { istShort } from "@/lib/crm";
 import { qualityLabel, stageLabel } from "@/lib/sales360";
@@ -21,7 +21,7 @@ export default async function Tasks() {
         <div><h2 style={{ margin: 0 }}>Today&apos;s work queue</h2><p className="s3-sub">{k.callsToday} call(s) logged today · {queue.length} waiting</p></div>
         {queue[0] && <Link className="s3-btn pri" href={`/admin/sales360/lead/${queue[0].id}/`}>Start: next task ›</Link>}
       </div>
-      {mineEmpty && <p className="s3-note">You have nothing due, so this shows unassigned leads. Assign them first from <Link className="link" href="/admin/sales360/leads/?view=unassigned">Unassigned</Link>.</p>}
+      {mineEmpty && <p className="s3-note">You have nothing due, so this shows unassigned leads. Assign them first from <Link className="link" href="/admin/sales360/leads/?stage=new&owner=none">Unassigned</Link>.</p>}
       <section className="s3-card">
         <h2>Priority tasks</h2>
         {!queue.length && <p className="s3-muted">All done — nothing due right now. 🎉</p>}
@@ -33,10 +33,11 @@ export default async function Tasks() {
                 <span className="s3-av">{initials(l.name)}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Link href={`/admin/sales360/lead/${l.id}/`}><b>{l.name}</b>{l.company ? ` · ${l.company}` : ""}</Link>
-                  <div className="s3-muted">{BUCKET_LABEL[l.bucket]} · {qualityLabel(l.quality)} · {stageLabel(l.stage)} · {ordersText(l)}/mo{l.assignedTo !== a.userId ? ` · ${l.assignedTo ? names.get(l.assignedTo) : "Unassigned"}` : ""}</div>
+                  <div className="s3-muted"><b style={l.bucket === 3 ? { color: "#c2410c" } : undefined}>{bucketText(l)}</b> · {qualityLabel(l.quality)} · {stageLabel(l.stage)} · {ordersText(l)}/mo{l.assignedTo !== a.userId ? ` · ${l.assignedTo ? names.get(l.assignedTo) : "Unassigned"}` : ""}</div>
                 </div>
-                <span className="s3-muted" style={{ whiteSpace: "nowrap", color: l.bucket <= 2 ? "#b91c1c" : undefined }}>{l.nextFollowUpAt ? istShort(l.nextFollowUpAt) : l.slaDueAt ? `due ${istShort(l.slaDueAt)}` : ""}</span>
+                <span className="s3-muted" style={{ whiteSpace: "nowrap", color: l.bucket <= 2 ? "#b91c1c" : undefined }}>{l.bucket === 3 && l.cadenceNextAt ? istShort(l.cadenceNextAt) : l.nextFollowUpAt ? istShort(l.nextFollowUpAt) : l.slaDueAt ? `due ${istShort(l.slaDueAt)}` : ""}{l.cadenceStartAt ? <div>Msg {Math.min(5, l.waSteps)}/5 · Call {Math.min(5, l.callAttempts)}/5</div> : null}</span>
                 {lk.tel && <a className="s3-btn sm" href={lk.tel}>Call</a>}
+                {l.cadenceNext?.startsWith("msg") && <Link className="s3-btn sm wa" href={`/admin/sales360/leads/?stage=${l.stage}&q=${encodeURIComponent(l.mobile ?? l.name)}`}>Message</Link>}
               </li>
             );
           })}

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { AssignBox, ProfileForm, Workspace } from "@/components/sales360/S360Client";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
 import { SalesAiCard } from "@/components/sales360/SalesAiCard";
+import { PlanPanel, type PlanRow } from "@/components/sales360/S360Work";
+import { cadencePlan, fillMessage, inCadence } from "@/lib/sales360-cadence";
 import { draftView, latestDraft, salesAiSettings } from "@/server/sales-ai/agent";
 import { QuoteActions, QuoteForm, ScheduleForm } from "@/components/sales360/S360Phase4";
 import { customerLinkPath } from "@/server/customer-rate-links";
@@ -12,7 +14,7 @@ import { milestones } from "@/server/sales360/conversion";
 import { EVENT_KINDS, PLANS, pctText, pts, quoteStatus } from "@/lib/sales360-quote";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { S360Error, isMgr, leadForView, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
+import { S360Error, cadenceSettings, isMgr, leadForView, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
 import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
 import { platformLabel } from "@/lib/sales360-meta";
 import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor, waLink } from "@/lib/crm";
@@ -44,6 +46,18 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
   const steps = ["interested", "recharge_pending", "converted"].includes(l.stage) || l.orgId ? await milestones(l) : null;
   const [aiSet, aiDraft] = await Promise.all([salesAiSettings(), latestDraft(l.id).then(draftView)]);
   const qrows = await Promise.all(qs.map(async (r) => ({ r, text: r.q.linkId ? await shareText(r.q, l.name) : "" })));
+  // contact plan: 5 messages + 5 calls in order, with each call's outcome and what was discussed
+  const plan = await cadenceSettings();
+  const ownerName = l.assignedTo ? names.get(l.assignedTo) ?? a.name : a.name;
+  const calls = acts.filter((x) => x.kind === "call").reverse();
+  const sentMsgs = acts.filter((x) => x.kind === "whatsapp" && (x.meta as { step?: number } | null)?.step);
+  const planRows: PlanRow[] | null = l.cadenceStartAt ? cadencePlan(plan, { msgs: l.waSteps, calls: l.callAttempts }, l.cadenceStartAt).map((r) => {
+    const call = r.kind === "call" ? calls[r.n - 1] : undefined;
+    const sm = r.kind === "msg" ? sentMsgs.find((x) => (x.meta as { step?: number }).step === r.n) : undefined;
+    return { kind: r.kind, n: r.n, due: istShort(r.dueAt), done: r.done, dueNow: r.due && inCadence(l.stage), next: inCadence(l.stage) && l.cadenceNext === `${r.kind}:${r.n}`,
+      detail: call ? `${istShort(call.createdAt)}${call.byUserId ? ` · ${names.get(call.byUserId) ?? ""}` : ""} — ${(call.body ?? "").replace(/^Call \d+(\/5)?: /, "")}` : sm ? `Sent ${istShort(sm.createdAt)}${sm.byUserId ? ` · ${names.get(sm.byUserId) ?? ""}` : ""}` : "",
+      text: r.kind === "msg" ? fillMessage(plan.messages[r.n - 1].text, l.name, ownerName) : "" };
+  }) : null;
   return (
     <>
       <div className="s3-top">
@@ -78,9 +92,10 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
               {fact("Monthly orders", ordersText(l))}
               {fact("Requirement", requirementText(l))}
               {fact("Ships", l.interest)}
-              {fact("Assigned to", l.assignedTo ? names.get(l.assignedTo) : "Unassigned")}
+              {fact("Assigned to", l.assignedTo ? names.get(l.assignedTo) : <b style={{ color: "#b91c1c" }}>Unassigned</b>)}
               {fact("Next follow-up", l.nextFollowUpAt ? `${istShort(l.nextFollowUpAt)}${l.nextFollowUpAt < new Date() ? " (overdue)" : ""}` : null)}
-              {fact("Calls", `${l.callAttempts}${l.lastCallAt ? ` · last ${istShort(l.lastCallAt)}` : ""}`)}
+              {fact("Calls", `${l.callAttempts}${l.cadenceStartAt ? "/5" : ""}${l.lastCallAt ? ` · last ${istShort(l.lastCallAt)}` : ""}`)}
+              {l.cadenceStartAt ? fact("Messages (plan)", `${Math.min(5, l.waSteps)}/5`) : null}
               {fact("First response", l.firstContactAt ? istShort(l.firstContactAt) : l.slaDueAt ? `due ${istShort(l.slaDueAt)}${l.slaDueAt < new Date() ? " — overdue" : ""}` : null)}
             </dl>
             {reasons.length > 0 && (
@@ -105,9 +120,11 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
         </div>
         <div>
           <Workspace id={l.id} name={l.name} tel={lk.tel} wa={lk.wa} canWork={canWork} nextHref={null}
-            outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label }))} qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
+            outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label, connected: o.connected }))} qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
             stages={STAGES.map((s) => ({ key: s.key, label: s.label }))} stage={l.stage} stageSystem={l.stage === "converted" && !mgr}
             lostReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))} presets={FOLLOW_UP_PRESETS.map((p) => ({ key: p.key, label: p.label }))} />
+          {planRows && <PlanPanel id={l.id} wa={lk.wa} rows={planRows} msgs={Math.min(5, l.waSteps)} calls={Math.min(5, l.callAttempts)} canWork={canWork} />}
+          {!l.assignedTo && mgr && l.stage !== "closed" && l.stage !== "converted" && <p className="s3-note">⚠ This lead has no salesman yet. Assign it first (Owner box on the left) — the contact plan (5 messages + 5 calls) starts then.</p>}
           {l.mobile && a.s360 !== "finance" && <SalesAiCard key={aiDraft?.id ?? "none"} leadId={l.id} draft={aiDraft} windowOpen={windowOpen(l.lastWaInAt)} canWork={canWork} mode={aiSet.mode} />}
           {lastTalk && (
             <section className="s3-card" aria-label="Last conversation">

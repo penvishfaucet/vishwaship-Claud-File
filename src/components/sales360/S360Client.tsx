@@ -16,7 +16,7 @@ function Msg({ m }: { m: { ok: boolean; text: string } | null }) {
 }
 
 // ---------------- lead list with bulk actions ----------------
-export type Row = { id: string; ref: string; name: string; company: string; mobile: string; tel: string; wa: string; source: string; orders: string; quality: string; qualityTone: string; stage: string; score: number; owner: string; next: string; overdue: boolean; created: string };
+export type Row = { id: string; ref: string; name: string; company: string; mobile: string; tel: string; wa: string; source: string; orders: string; quality: string; qualityTone: string; stage: string; score: number; owner: string; next: string; overdue: boolean; created: string; unassigned?: boolean; plan?: string };
 export function LeadTable({ rows, people, manager, stages, lostReasons }: { rows: Row[]; people: Opt[]; manager: boolean; stages: Opt[]; lostReasons: Opt[] }) {
   const [sel, setSel] = useState<string[]>([]);
   const [to, setTo] = useState("");
@@ -49,6 +49,10 @@ export function LeadTable({ rows, people, manager, stages, lostReasons }: { rows
           <button className="s3-btn sm" onClick={() => setSel([])}>Clear</button>
         </div>
       )}
+      {manager && !sel.length && rows.some((r) => r.unassigned) && (
+        <p className="s3w-unassigned-bar" role="status">⚠ {rows.filter((r) => r.unassigned).length} lead(s) on this page have no salesman.{" "}
+          <button className="s3-btn sm pri" onClick={() => setSel(rows.filter((r) => r.unassigned).map((r) => r.id))}>Select all unassigned</button></p>
+      )}
       <Msg m={m} />
       <div className="s3-wrap">
         <table className="s3-tbl">
@@ -58,15 +62,15 @@ export function LeadTable({ rows, people, manager, stages, lostReasons }: { rows
           </tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className={sel.includes(r.id) ? "sel" : ""}>
+              <tr key={r.id} className={`${sel.includes(r.id) ? "sel" : ""} ${r.unassigned ? "s3-unassigned" : ""}`}>
                 {manager && <td><input type="checkbox" aria-label={`Select ${r.name}`} checked={sel.includes(r.id)} onChange={() => setSel((s) => (s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id]))} /></td>}
                 <td><Link href={`/admin/sales360/lead/${r.id}/`}><b>{r.name}</b>{r.company ? ` / ${r.company}` : ""}</Link><div className="s3-muted">{r.ref} · {r.created}</div></td>
                 <td>{r.source}</td>
                 <td>{r.orders}</td>
                 <td><span className={`s3-pill ${r.qualityTone}`}>{r.quality}</span></td>
-                <td>{r.stage}</td>
+                <td>{r.stage}{r.plan ? <div className="s3-muted">{r.plan}</div> : null}</td>
                 <td><span className={`s3-score ${r.score >= 60 ? "hi" : r.score >= 30 ? "mid" : ""}`}>{r.score}</span></td>
-                <td>{r.owner}</td>
+                <td>{r.unassigned ? <b style={{ color: "#b91c1c" }}>Unassigned</b> : r.owner}</td>
                 <td style={r.overdue ? { color: "#b91c1c", fontWeight: 600 } : undefined}>{r.next}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   {r.tel ? <><a className="s3-btn sm" href={r.tel}>Call</a> <a className="s3-btn sm wa" href={r.wa} target="_blank" rel="noopener noreferrer" onClick={() => s3post({ op: "wa_opened", id: r.id })}>WA</a></> : <Link className="s3-btn sm" href={`/admin/sales360/lead/${r.id}/`}>Open</Link>}
@@ -131,10 +135,11 @@ export function Board({ columns, cards, movable, lostReasons }: { columns: Array
 
 // ---------------- workspace ----------------
 export function Workspace(p: {
-  id: string; name: string; tel: string; wa: string; outcomes: Opt[]; qualities: Array<Opt & { tone: string }>; quality: string;
+  id: string; name: string; tel: string; wa: string; outcomes: Array<Opt & { connected?: boolean }>; qualities: Array<Opt & { tone: string }>; quality: string;
   stages: Opt[]; stage: string; stageSystem: boolean; lostReasons: Opt[]; presets: Opt[]; canWork: boolean; nextHref: string | null;
 }) {
   const [outcome, setOutcome] = useState("");
+  const [after, setAfter] = useState("");
   const [note, setNote] = useState("");
   const [preset, setPreset] = useState("");
   const [at, setAt] = useState("");
@@ -156,10 +161,15 @@ export function Workspace(p: {
     const r = await s3post({ op: "next", id: p.id });
     if (r.nextId) router.push(`/admin/sales360/lead/${r.nextId}/`); else setM({ ok: true, text: "Queue is empty — nothing more due right now." });
   };
+  const connected = !!p.outcomes.find((o) => o.key === outcome)?.connected;
+  const firstTalk = p.stage === "new" && connected;
   const saveCall = (andNext: boolean) => {
     if (!outcome) { setM({ ok: false, text: "Pick what happened on the call" }); return; }
-    run({ op: "call", outcome, note, preset, at, next: andNext }, (r) => {
-      setOutcome(""); setNote(""); setPreset(""); setAt("");
+    if (connected && note.trim().length < 3) { setM({ ok: false, text: "Write what was discussed on the call" }); return; }
+    if (firstTalk && !after) { setM({ ok: false, text: "Move the lead to Follow-up, or close it as Junk / Not interested" }); return; }
+    const [st, why] = firstTalk ? after.split(":") : ["", ""];
+    run({ op: "call", outcome, note, preset, at, next: andNext, stage: st ?? "", closeReason: why ?? "" }, (r) => {
+      setOutcome(""); setNote(""); setPreset(""); setAt(""); setAfter("");
       if (andNext && r.nextId) router.push(`/admin/sales360/lead/${r.nextId}/`); else router.refresh();
     });
   };
@@ -197,8 +207,17 @@ export function Workspace(p: {
         </div>
         <div className="field" style={{ marginTop: 10 }}>
           <label htmlFor="s3-note">Discussion summary / note</label>
-          <textarea id="s3-note" ref={noteRef} className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="What did they say? What do they need?" />
+          <textarea id="s3-note" ref={noteRef} className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say? What do they need?"} />
         </div>
+        {firstTalk && (
+          <div style={{ marginTop: 10 }}>
+            <div className="s3-muted" style={{ marginBottom: 6 }}><b>After this first talk, move the lead to (required)</b></div>
+            <div className="s3-chips" role="radiogroup" aria-label="After the first call">
+              {[{ key: "follow_up", label: "➜ Follow-up" }, { key: "closed:junk", label: "✕ Junk lead" }, { key: "closed:not_interested", label: "✕ Not interested" }, { key: "potential", label: "Potential" }, { key: "interested", label: "Interested" }].map((o) =>
+                <button key={o.key} type="button" role="radio" aria-checked={after === o.key} className={`s3-chip ${after === o.key ? "on" : ""}`} onClick={() => setAfter(o.key)}>{o.label}</button>)}
+            </div>
+          </div>
+        )}
         <div id="s3-follow" style={{ marginTop: 10 }}>
           <div className="s3-muted" style={{ marginBottom: 6 }}>Next follow-up (IST)</div>
           <div className="s3-chips">
@@ -279,41 +298,126 @@ export function ProfileForm({ id, v, segments, cods, businesses = [], channels =
   );
 }
 
-/** Manager settings and team switches. */
-export function TeamControls({ settings, people, owner }: { settings: { assignMode: string; slaMinutes: number; slaReassign?: boolean; teamVisible?: boolean }; people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean }) {
-  const [mode, setMode] = useState(settings.assignMode);
+/**
+ * Manager settings: assignment rules (owner 2026-12-14). Automatic assignment is OFF by default — a manager assigns
+ * every new lead. Switched on, round robin / smart pick from the ticked people (share + daily cap) and routes.
+ */
+type RulePerson = { userId: string; share: number; dailyCap: number | null };
+type RuleRoute = { field: string; value: string; to: string[] };
+export function TeamControls({ settings, people, owner, routeOptions }: {
+  settings: { assignMode: string; slaMinutes: number; slaReassign?: boolean; teamVisible?: boolean; rules?: { people: RulePerson[]; routes: RuleRoute[] } };
+  people: Array<{ id: string; name: string; autoAssign: boolean; isManager: boolean; canAuto: boolean; canMgr: boolean }>; owner: boolean;
+  routeOptions: Record<string, Opt[]>;
+}) {
+  const [on, setOn] = useState(settings.assignMode !== "manual");
+  const [mode, setMode] = useState(settings.assignMode === "manual" ? "round_robin" : settings.assignMode);
   const [sla, setSla] = useState(String(settings.slaMinutes));
   const [re, setRe] = useState(!!settings.slaReassign);
   const [tv, setTv] = useState(!!settings.teamVisible);
+  const saved = settings.rules?.people ?? [];
+  const [pool, setPool] = useState<Record<string, { in: boolean; share: string; cap: string }>>(() => Object.fromEntries(people.map((p) => {
+    const r = saved.find((x) => x.userId === p.id);
+    return [p.id, { in: saved.length ? !!r : p.autoAssign && p.canAuto, share: String(r?.share ?? 1), cap: r?.dailyCap ? String(r.dailyCap) : "" }];
+  })));
+  const [routes, setRoutes] = useState<RuleRoute[]>(settings.rules?.routes ?? []);
   const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   const router = useRouter();
-  const run = async (b: Record<string, unknown>) => { const r = await s3post(b); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); };
+  const run = async (b: Record<string, unknown>) => { setBusy(true); const r = await s3post(b); setBusy(false); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); };
+  const setP = (id: string, patch: Partial<{ in: boolean; share: string; cap: string }>) => setPool((x) => ({ ...x, [id]: { ...x[id], ...patch } }));
+  const fields = [{ key: "business", label: "Business type" }, { key: "source", label: "Lead source" }, { key: "ship", label: "Shipping type" }];
+  const save = () => run({
+    op: "settings", assignMode: on ? mode : "manual", slaMinutes: Number(sla), slaReassign: re, teamVisible: tv,
+    rules: {
+      people: people.filter((p) => pool[p.id]?.in).map((p) => ({ userId: p.id, share: Number(pool[p.id].share) || 1, dailyCap: pool[p.id].cap.trim() ? Number(pool[p.id].cap) : null })),
+      routes: routes.filter((r) => r.value && r.to.length),
+    },
+  });
   return (
     <>
-      <div className="row wrap" style={{ gap: 8, alignItems: "end" }}>
-        <div className="field"><label htmlFor="s3-mode">New leads go to</label>
-          <select id="s3-mode" className="select" value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="manual">Nobody — manager assigns (manual)</option><option value="round_robin">Round robin (in turn)</option><option value="smart">Smart (fewest open leads)</option>
-          </select></div>
-        <div className="field"><label htmlFor="s3-sla">First response within (minutes)</label><input id="s3-sla" className="input" type="number" min={5} max={1440} value={sla} onChange={(e) => setSla(e.target.value)} /></div>
-        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={re} onChange={(e) => setRe(e.target.checked)} disabled={mode === "manual"} /> When the first response time is missed, give the lead to the next person {mode === "manual" ? "(needs round robin or smart)" : ""}</label>
-        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={tv} onChange={(e) => setTv(e.target.checked)} /> Executives can see the whole team&apos;s leads (view only — they still work only their own)</label>
-        <button className="s3-btn pri" onClick={() => run({ op: "settings", assignMode: mode, slaMinutes: Number(sla), slaReassign: re, teamVisible: tv })}>Save</button>
+      <div className={`s3-autobox ${on ? "on" : ""}`}>
+        <label className="check" style={{ fontWeight: 700 }}>
+          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Automatic assignment {on ? "ON" : "OFF"}
+        </label>
+        <p className="s3-muted" style={{ margin: "4px 0 0" }}>{on ? "Every new lead goes to a salesman at once, by the rules below." : "OFF: every new lead waits in New Leads as “Unassigned” until a manager assigns it (card → Assign, or select many → Assign)."}</p>
       </div>
-      <Msg m={m} />
+      {on && (
+        <div className="field" style={{ marginTop: 10, maxWidth: 360 }}><label htmlFor="s3-mode">How to share leads</label>
+          <select id="s3-mode" className="select" value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="round_robin">Round robin — in turn, by share</option><option value="smart">Smart — fewest open leads first</option>
+          </select></div>
+      )}
       <div className="s3-wrap" style={{ marginTop: 12 }}>
         <table className="s3-tbl">
-          <thead><tr><th>Person</th><th>Gets new leads automatically</th><th>Sales manager</th></tr></thead>
+          <thead><tr><th>Person</th><th>Gets new leads automatically</th><th>Share</th><th>Daily cap</th><th>Sales manager</th></tr></thead>
           <tbody>{people.map((p) => (
             <tr key={p.id}>
               <td>{p.name}</td>
-              <td>{p.canAuto ? <label className="check small"><input type="checkbox" checked={p.autoAssign} onChange={(e) => run({ op: "rep_auto", userId: p.id, on: e.target.checked })} /> {p.autoAssign ? "Yes" : "No"}</label> : <span className="s3-muted">Sales role only</span>}</td>
+              <td><label className="check small"><input type="checkbox" checked={!!pool[p.id]?.in} onChange={(e) => setP(p.id, { in: e.target.checked })} /> {pool[p.id]?.in ? "Yes" : "No"}</label></td>
+              <td><input className="input" type="number" min={1} max={10} style={{ width: 70 }} value={pool[p.id]?.share ?? "1"} disabled={!pool[p.id]?.in} onChange={(e) => setP(p.id, { share: e.target.value })} aria-label={`Share for ${p.name}`} /></td>
+              <td><input className="input" type="number" min={1} max={1000} placeholder="No cap" style={{ width: 90 }} value={pool[p.id]?.cap ?? ""} disabled={!pool[p.id]?.in} onChange={(e) => setP(p.id, { cap: e.target.value })} aria-label={`Daily cap for ${p.name}`} /></td>
               <td>{p.canMgr && owner ? <label className="check small"><input type="checkbox" checked={p.isManager} onChange={(e) => run({ op: "rep_manager", userId: p.id, on: e.target.checked })} /> {p.isManager ? "Manager" : "Executive"}</label> : <span className="s3-muted">{p.isManager ? "Manager" : "Executive"}</span>}</td>
             </tr>
           ))}</tbody>
         </table>
       </div>
+      <p className="s3-muted">Share 2 = gets twice as many leads as share 1. Daily cap = most new leads a person gets in a day (blank = no cap); when everyone is full, the lead waits as Unassigned.</p>
+      <h3 style={{ margin: "14px 0 6px" }}>Special routes (optional)</h3>
+      <p className="s3-muted" style={{ marginTop: 0 }}>A lead that matches a route goes to its people first (e.g. B2B cargo → your cargo salesman). Others use the table above.</p>
+      {routes.map((r, i) => (
+        <div key={i} className="row wrap" style={{ gap: 6, alignItems: "center", marginBottom: 6 }}>
+          <span>If</span>
+          <select className="select" value={r.field} onChange={(e) => setRoutes((x) => x.map((y, j) => (j === i ? { ...y, field: e.target.value, value: "" } : y)))} aria-label="Route field">{fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select>
+          <span>is</span>
+          <select className="select" value={r.value} onChange={(e) => setRoutes((x) => x.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} aria-label="Route value"><option value="">— pick —</option>{(routeOptions[r.field] ?? []).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
+          <span>→ give to</span>
+          {people.map((p) => <label key={p.id} className="check small"><input type="checkbox" checked={r.to.includes(p.id)} onChange={(e) => setRoutes((x) => x.map((y, j) => (j === i ? { ...y, to: e.target.checked ? [...y.to, p.id] : y.to.filter((u) => u !== p.id) } : y)))} /> {p.name}</label>)}
+          <button className="s3-btn sm" onClick={() => setRoutes((x) => x.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <button className="s3-btn sm" onClick={() => setRoutes((x) => [...x, { field: "business", value: "", to: [] }])}>+ Add route</button>
+      <div className="row wrap" style={{ gap: 8, alignItems: "end", marginTop: 14 }}>
+        <div className="field"><label htmlFor="s3-sla">First response within (minutes)</label><input id="s3-sla" className="input" type="number" min={5} max={1440} value={sla} onChange={(e) => setSla(e.target.value)} /></div>
+        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={re} onChange={(e) => setRe(e.target.checked)} disabled={!on} /> When the first response time is missed, give the lead to the next person {!on ? "(needs automatic assignment ON)" : ""}</label>
+        <label className="check small" style={{ flexBasis: "100%" }}><input type="checkbox" checked={tv} onChange={(e) => setTv(e.target.checked)} /> Executives can see the whole team&apos;s leads (view only — they still work only their own)</label>
+        <button className="s3-btn pri" disabled={busy} onClick={save}>Save assignment rules</button>
+      </div>
+      <Msg m={m} />
     </>
+  );
+}
+
+/** Contact plan editor (manager): 5 messages + 5 calls, each due N hours after the lead is assigned. */
+export function CadenceForm({ initial }: { initial: { messages: Array<{ text: string; afterHours: number }>; calls: Array<{ afterHours: number }> } }) {
+  const [msgs, setMsgs] = useState(initial.messages.map((x) => ({ text: x.text, afterHours: String(x.afterHours) })));
+  const [calls, setCalls] = useState(initial.calls.map((x) => String(x.afterHours)));
+  const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const when = (h: string) => { const n = Number(h) || 0; return n === 0 ? "right after assignment" : n % 24 === 0 ? `day ${n / 24 + 1} (${n} h)` : `${n} h after assignment`; };
+  return (
+    <div>
+      {msgs.map((x, i) => (
+        <div key={i} className="s3-cad-row">
+          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+            <b>💬 Message {i + 1}</b>
+            <label className="small">due after <input className="input" type="number" min={0} max={720} style={{ width: 80 }} value={x.afterHours} onChange={(e) => setMsgs((v) => v.map((y, j) => (j === i ? { ...y, afterHours: e.target.value } : y)))} aria-label={`Message ${i + 1} hours`} /> hours</label>
+            <span className="s3-muted">({when(x.afterHours)})</span>
+            <span style={{ flex: 1 }} />
+            <b>📞 Call {i + 1}</b>
+            <label className="small">due after <input className="input" type="number" min={0} max={720} style={{ width: 80 }} value={calls[i]} onChange={(e) => setCalls((v) => v.map((y, j) => (j === i ? e.target.value : y)))} aria-label={`Call ${i + 1} hours`} /> hours</label>
+          </div>
+          <textarea className="input" rows={5} maxLength={1000} value={x.text} onChange={(e) => setMsgs((v) => v.map((y, j) => (j === i ? { ...y, text: e.target.value } : y)))} aria-label={`Message ${i + 1} text`} style={{ marginTop: 6 }} />
+        </div>
+      ))}
+      <p className="s3-muted">{"{name}"} = the lead&apos;s first name · {"{me}"} = the salesman&apos;s first name. Keep messages in formal English with a few emojis.</p>
+      <button className="s3-btn pri" disabled={busy} onClick={async () => {
+        setBusy(true);
+        const r = await s3post({ op: "cadence", messages: msgs.map((x) => ({ text: x.text, afterHours: Number(x.afterHours) || 0 })), calls: calls.map((h) => ({ afterHours: Number(h) || 0 })) });
+        setBusy(false); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh();
+      }}>Save contact plan</button>
+      <Msg m={m} />
+    </div>
   );
 }
 

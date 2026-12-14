@@ -4,6 +4,8 @@ import { TeamControls } from "@/components/sales360/S360Client";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, s360Settings, teamTable } from "@/server/sales360/core";
 import { can, type StaffRole } from "@/server/auth/rbac";
+import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
+import { BUSINESS_TYPES, SHIP_TYPES } from "@/lib/sales360-class";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +19,11 @@ export default async function Team() {
       <section className="s3-card">
         <h2>Lead assignment</h2>
         <TeamControls owner={a.s360 === "owner"} settings={st}
+          routeOptions={{ business: BUSINESS_TYPES.map((b) => ({ key: b.key, label: b.label })), source: LEAD_SOURCES.map((k) => ({ key: k, label: SOURCE_LABEL[k] ?? k })), ship: SHIP_TYPES.filter((x) => x.key !== "none").map((x) => ({ key: x.key, label: x.label })) }}
           people={team.map((t) => ({ id: t.id, name: t.name, autoAssign: t.autoAssign, isManager: t.isManager, canAuto: t.role === "sales", canMgr: t.role === "sales" && !can(t.role as StaffRole, "crm.manage") }))} />
         <p className="s3-muted" style={{ marginTop: 8 }}>
-          {st.saved ? "" : "Until you save here, the old CRM switch (Sales Team → auto-assign) decides. "}
-          Round robin gives each new lead to whoever got one longest ago; smart gives it to whoever has the fewest open leads. Only people with “Gets new leads automatically” are in the pool.
-          A lead nobody calls or messages within the response time shows as “First response overdue” for the manager.
+          A salesman sees a lead in his New Leads only after it is assigned to him. Round robin gives each new lead to whoever has had the fewest today (by share), then whoever got one longest ago; smart gives it to whoever has the fewest open leads.
+          A lead nobody calls or messages within the response time shows as “First response overdue” for the manager. The 5 messages + 5 calls plan is set in <Link className="link" href="/admin/sales360/automation/#plan">Automation → Contact plan</Link>.
         </p>
       </section>
       <section className="s3-card">

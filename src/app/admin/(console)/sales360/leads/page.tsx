@@ -3,7 +3,7 @@ import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { LeadTable } from "@/components/sales360/S360Client";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { PAGE_SIZE, VIEWS, isMgr, listLeads, namesOf, salesPeople } from "@/server/sales360/core";
+import { PAGE_SIZE, VIEWS, cadenceSettings, isMgr, listLeads, namesOf, salesPeople } from "@/server/sales360/core";
 import { toRow } from "@/server/sales360/view";
 import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
 import { BOARD_STAGES, CLOSE_REASONS, FOLLOW_UP_PRESETS, QUALITIES, S360_OUTCOMES, STAGES, isStage, stageLabel } from "@/lib/sales360";
@@ -29,7 +29,10 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
   const stage = isStage(sp.stage) ? sp.stage! : "new";
   const f = { stage, biz: sp.biz, ship: sp.ship, fu: stage === "follow_up" ? sp.fu : undefined, reason: stage === "closed" ? sp.reason : undefined, q: sp.q,
     owner: mgr ? sp.owner : undefined, view: "all", page: Number(sp.page) || 1, sort: stage === "follow_up" ? "followup" : sp.sort };
-  const [{ rows, total, page, pages }, counts, msgs, people] = await Promise.all([listLeads(a, f), stageCounts(a, f), quickMessages(), mgr ? salesPeople() : Promise.resolve([])]);
+  const [{ rows, total, page, pages }, counts, msgs, people, plan, noOwner] = await Promise.all([listLeads(a, f), stageCounts(a, f), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), cadenceSettings(),
+    mgr ? stageCounts(a, { ...f, owner: "none" }) : Promise.resolve({} as Record<string, number>)]);
+  const me = (a.name ?? "").trim().split(/\s+/)[0] || "Vishwaship team";
+  const unassignedNew = noOwner.new ?? 0;
   const names = await namesOf(rows.map((r) => r.assignedTo));
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
   const cards = await workCards(a, rows, names, intro);
@@ -85,9 +88,14 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
           <a className="s3-btn sm pri" href="/admin/sales360/leads/?table=1#add">+ Lead</a>
         </span>
       </div>
-      <LeadWorkspace cards={cards} total={total} showOwner={mgr}
+      {mgr && unassignedNew > 0 && stage !== "new" && (
+        <p className="s3w-unassigned-bar" role="status">⚠ <b>{unassignedNew} new lead{unassignedNew === 1 ? "" : "s"} not assigned yet.</b> Assign each new lead to a salesman first — he sees it only after that.{" "}
+          <Link className="s3-btn sm pri" href={href({ stage: "new", owner: "none", fu: undefined, reason: undefined, page: undefined })}>Show unassigned</Link></p>
+      )}
+      <LeadWorkspace cards={cards} total={total} showOwner={mgr} people={mgr ? people.map((x) => ({ key: x.id, label: `${x.name} (${x.openLeads} open)` })) : []}
+        planMessages={plan.messages.map((m) => m.text)} me={me}
         stages={STAGES.filter((s) => s.key !== "closed").map((s) => ({ key: s.key, label: s.label }))} closeReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))}
-        outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label }))} presets={FOLLOW_UP_PRESETS.map((x) => ({ key: x.key, label: x.label }))}
+        outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label, connected: o.connected }))} presets={FOLLOW_UP_PRESETS.map((x) => ({ key: x.key, label: x.label }))}
         messages={messages} priorities={QUALITIES.map((q) => ({ key: q.key, label: q.label }))} />
       {pages > 1 && (
         <div className="row" style={{ justifyContent: "center", padding: 8, gap: 6 }}>

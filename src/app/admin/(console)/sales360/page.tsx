@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { BUCKET_LABEL, isMgr, kpis, namesOf, teamTable, workQueue } from "@/server/sales360/core";
+import { bucketText, isMgr, kpis, namesOf, teamTable, workQueue } from "@/server/sales360/core";
 import { initials, links, ordersText } from "@/server/sales360/view";
 import { BOARD_STAGES, qualityLabel, stageLabel } from "@/lib/sales360";
 
@@ -36,7 +36,7 @@ export default async function Overview() {
               <span className="s3-av">{initials(top.name)}</span>
               <div style={{ flex: 1, minWidth: 160 }}>
                 <b>{top.name}</b>{top.company ? ` · ${top.company}` : ""}
-                <div className="s3-muted">{BUCKET_LABEL[top.bucket]} · {ordersText(top)} orders/mo · {qualityLabel(top.quality)}{mgr && top.assignedTo !== a.userId ? ` · ${top.assignedTo ? names.get(top.assignedTo) : "Unassigned"}` : ""}</div>
+                <div className="s3-muted">{bucketText(top)} · {ordersText(top)} orders/mo · {qualityLabel(top.quality)}{mgr && top.assignedTo !== a.userId ? ` · ${top.assignedTo ? names.get(top.assignedTo) : "Unassigned"}` : ""}</div>
               </div>
               {links(top, intro).tel && <a className="s3-btn pri" href={links(top, intro).tel}>Call now</a>}
               <Link className="s3-btn" href={`/admin/sales360/lead/${top.id}/`}>Open</Link>

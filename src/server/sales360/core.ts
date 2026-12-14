@@ -10,6 +10,10 @@ import {
   legacyStatus, normEmail, parseMonthlyOrders, SEGMENTS, COD_NEEDS, qualityToTemp, s360Outcome, stageFromLegacy, stageIndex, stageLabel, qualityLabel, lostReasonLabel,
 } from "@/lib/sales360";
 import { isBusiness, isChannel, isShipFilter, parseBizFilter } from "@/lib/sales360-class";
+import {
+  type AssignRules, type CadenceSettings, type RouteLead, CADENCE_KEY, CADENCE_STAGES, EMPTY_RULES, chooseOwner, cleanCadence, cleanRules, inCadence, matchRoute,
+  nextCadenceStep, stepKey, stepLabel,
+} from "@/lib/sales360-cadence";
 
 /**
  * Sales360 server rules (phase 1). Works on the existing CRM leads (crm_leads); every write also sets the old
@@ -60,19 +64,24 @@ export async function leadFor(a: Actor, id: string): Promise<Lead> {
 
 // ---------------- settings ----------------
 export type S360Settings = { assignMode: AssignMode; slaMinutes: number; /** Missed first response → give the lead to the next person (round robin / smart only). */ slaReassign?: boolean;
-  /** Executives may see (read only) leads owned by other executives; off = own leads only (default). */ teamVisible?: boolean };
+  /** Executives may see (read only) leads owned by other executives; off = own leads only (default). */ teamVisible?: boolean;
+  /** Who is in the automatic pool, their share / daily cap, and routes by business type / source / shipping type. */ rules?: AssignRules };
 export const S360_SETTINGS_KEY = "sales360_settings";
-const DEFAULT_SETTINGS: S360Settings = { assignMode: "manual", slaMinutes: 30, slaReassign: false, teamVisible: false };
+const DEFAULT_SETTINGS: S360Settings = { assignMode: "manual", slaMinutes: 30, slaReassign: false, teamVisible: false, rules: EMPTY_RULES };
 export async function s360Settings(): Promise<S360Settings & { saved: boolean }> {
   const { getSetting } = await import("@/server/quotes/service");
   const r = await getSetting<Partial<S360Settings> | null>(S360_SETTINGS_KEY, null);
-  return { ...DEFAULT_SETTINGS, ...(r.value ?? {}), saved: !!r.value };
+  return { ...DEFAULT_SETTINGS, ...(r.value ?? {}), rules: cleanRules(r.value?.rules), saved: !!r.value };
 }
 export async function saveS360Settings(a: Actor, v: S360Settings) {
   needMgr(a);
   if (!["manual", "round_robin", "smart"].includes(v.assignMode)) throw new S360Error("Unknown assignment mode");
   if (!Number.isInteger(v.slaMinutes) || v.slaMinutes < 5 || v.slaMinutes > 24 * 60) throw new S360Error("First response time: 5 to 1440 minutes");
-  v = { assignMode: v.assignMode, slaMinutes: v.slaMinutes, slaReassign: !!v.slaReassign, teamVisible: !!v.teamVisible };
+  const rules = cleanRules(v.rules ?? (await s360Settings()).rules);
+  const staff = new Set((await salesPeople()).map((p) => p.id));
+  if (rules.people.some((p) => !staff.has(p.userId)) || rules.routes.some((r) => r.to.some((u) => !staff.has(u)))) throw new S360Error("Pick only staff members with CRM access");
+  if (v.assignMode !== "manual" && !rules.people.length && v.rules) throw new S360Error("Automatic assignment needs at least one salesman — tick who gets new leads");
+  v = { assignMode: v.assignMode, slaMinutes: v.slaMinutes, slaReassign: !!v.slaReassign, teamVisible: !!v.teamVisible, rules };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: S360_SETTINGS_KEY, value: v }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: v, updatedAt: new Date() } });
   await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.settings", targetType: "setting", targetId: S360_SETTINGS_KEY, details: v });
@@ -101,24 +110,38 @@ export async function namesOf(ids: Array<string | null | undefined>) {
   return new Map(r.map((u) => [u.id, u.name]));
 }
 
-/** Who gets the next lead: round robin = longest since last lead; smart = fewest open leads (then round robin). */
-export async function pickOwner(mode: AssignMode, exclude?: string | null): Promise<string | null> {
+/**
+ * Who gets the next lead (assignment rules, lib/sales360-cadence.ts): the people ticked in the rules (else everyone
+ * with "Gets new leads automatically"), or a route's people when the lead matches one; nobody past their daily cap.
+ * Round robin = fewest leads today for their share, then longest since the last lead; smart = fewest open leads.
+ */
+export async function pickOwner(mode: AssignMode, exclude?: string | null, lead?: RouteLead | null): Promise<string | null> {
   if (mode === "manual") return null;
-  const { autoAssignPool } = await import("@/server/crm/sales");
-  const pool = (await autoAssignPool()).filter((u) => u !== exclude);
-  if (!pool.length) return null;
+  const st = await s360Settings();
+  const rules = st.rules ?? EMPTY_RULES;
+  const staff = new Set((await salesPeople()).map((p) => p.id));
+  const general = rules.people.length ? rules.people.map((p) => p.userId) : await (await import("@/server/crm/sales")).autoAssignPool();
+  const route = lead ? matchRoute(rules, lead) : null;
+  const fromRoute = route ? route.to.filter((u) => staff.has(u) && u !== exclude) : [];
+  const base = general.filter((u) => staff.has(u) && u !== exclude);
   const db = await getDb();
-  const L = schema.crmLeads;
-  const last = await db.select({ u: schema.crmLeadAssignments.toUserId, at: sql<Date | null>`max(${schema.crmLeadAssignments.createdAt})` }).from(schema.crmLeadAssignments)
-    .where(inArray(schema.crmLeadAssignments.toUserId, pool)).groupBy(schema.crmLeadAssignments.toUserId);
-  const legacyLast = await db.select({ u: L.assignedTo, at: sql<Date | null>`max(${L.createdAt})` }).from(L).where(inArray(L.assignedTo, pool)).groupBy(L.assignedTo);
-  const at = (id: string) => Math.max(...[...last, ...legacyLast].filter((x) => x.u === id).map((x) => (x.at ? new Date(x.at).getTime() : 0)), 0);
-  if (mode === "smart") {
-    const open = await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, pool), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo);
-    const n = (id: string) => Number(open.find((o) => o.u === id)?.n ?? 0);
-    return [...pool].sort((a, b) => n(a) - n(b) || at(a) - at(b) || a.localeCompare(b))[0];
-  }
-  return [...pool].sort((a, b) => at(a) - at(b) || a.localeCompare(b))[0];
+  const L = schema.crmLeads, A = schema.crmLeadAssignments;
+  const pick = async (pool: string[]) => {
+    if (!pool.length) return null;
+    const today = startOfTodayIst();
+    const [last, legacyLast, todays, open] = await Promise.all([
+      db.select({ u: A.toUserId, at: sql<Date | null>`max(${A.createdAt})` }).from(A).where(inArray(A.toUserId, pool)).groupBy(A.toUserId),
+      db.select({ u: L.assignedTo, at: sql<Date | null>`max(${L.createdAt})` }).from(L).where(inArray(L.assignedTo, pool)).groupBy(L.assignedTo),
+      db.select({ u: A.toUserId, n: sql<number>`count(distinct ${A.leadId})::int` }).from(A).where(and(inArray(A.toUserId, pool), gte(A.createdAt, today))).groupBy(A.toUserId),
+      db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, pool), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo),
+    ]);
+    const at = (id: string) => Math.max(...[...last, ...legacyLast].filter((x) => x.u === id).map((x) => (x.at ? new Date(x.at).getTime() : 0)), 0);
+    return chooseOwner(pool.map((id) => {
+      const p = rules.people.find((x) => x.userId === id);
+      return { id, share: p?.share ?? 1, dailyCap: p?.dailyCap ?? null, today: Number(todays.find((x) => x.u === id)?.n ?? 0), open: Number(open.find((x) => x.u === id)?.n ?? 0), lastAt: at(id) };
+    }), mode);
+  };
+  return (await pick(fromRoute)) ?? (await pick(base));
 }
 
 // ---------------- derived fields ----------------
@@ -129,7 +152,9 @@ export async function recompute(id: string, now = new Date()) {
   if (!l) return;
   const monthlyShipments = l.monthlyShipments ?? parseMonthlyOrders(l.volume);
   const { score, reasons } = leadScore({ ...l, monthlyOrders: monthlyShipments }, now);
+  const step = l.cadenceStartAt && inCadence(l.stage) ? nextCadenceStep(await cadenceSettings(), { msgs: l.waSteps, calls: l.callAttempts }, l.cadenceStartAt) : null;
   await db.update(schema.crmLeads).set({
+    cadenceNext: l.cadenceStartAt && inCadence(l.stage) ? stepKey(step) : l.cadenceStartAt ? "done" : null, cadenceNextAt: step?.dueAt ?? null,
     score, scoreReasons: reasons, monthlyShipments, emailNorm: normEmail(l.email), status: legacyStatus(l.stage, l.lostReason),
     ...(qualityToTemp(l.quality) ? { temperature: qualityToTemp(l.quality) } : {}),
   }).where(eq(schema.crmLeads.id, id));
@@ -148,21 +173,22 @@ export async function afterLeadCreated(id: string, by: string | null, auto?: { t
   const st = await s360Settings();
   const now = new Date();
   await db.update(schema.crmLeads).set({
-    stage: "new", stageChangedAt: now, assignedAt: l.assignedTo ? now : null,
+    stage: "new", stageChangedAt: now, assignedAt: l.assignedTo ? now : null, cadenceStartAt: l.assignedTo ? now : null,
     slaDueAt: new Date(now.getTime() + st.slaMinutes * 60_000),
   }).where(eq(schema.crmLeads.id, id));
   if (l.assignedTo) await db.insert(schema.crmLeadAssignments).values({ id: newId("cla"), leadId: id, fromUserId: null, toUserId: l.assignedTo, byUserId: by, mode: auto?.mode ?? "manual", reason: auto ? "New lead, automatic" : "Added by staff" });
   await recompute(id, now);
 }
 
-/** Owner for a lead that came in on its own: the Sales360 mode when set, else the old round-robin switch. */
-export async function autoOwnerForNewLead(): Promise<{ to: string; mode: string } | null> {
+/**
+ * Owner for a lead that came in on its own: only when the automatic assignment rules are switched on (Sales360 →
+ * Sales team & assignment). Off (the default, owner 2026-12-14) = the lead waits as "Unassigned" for a manager.
+ */
+export async function autoOwnerForNewLead(lead?: RouteLead | null): Promise<{ to: string; mode: string } | null> {
   const st = await s360Settings();
-  if (st.saved && st.assignMode !== "manual") { const to = await pickOwner(st.assignMode); return to ? { to, mode: st.assignMode } : null; }
-  if (st.saved) return null;
-  const { nextSalesman } = await import("@/server/crm/sales");
-  const to = await nextSalesman();
-  return to ? { to, mode: "round_robin" } : null;
+  if (st.assignMode === "manual") return null;
+  const to = await pickOwner(st.assignMode, null, lead);
+  return to ? { to, mode: st.assignMode } : null;
 }
 
 // ---------------- assignment ----------------
@@ -170,7 +196,7 @@ export async function assignLead(a: Actor, leadId: string, to: string | null, op
   needMgr(a);
   const l = await leadFor(a, leadId);
   const mode = opts.mode ?? "manual";
-  const target = mode === "manual" ? to : await pickOwner(mode);
+  const target = mode === "manual" ? to : await pickOwner(mode, null, l);
   if (mode !== "manual" && !target) throw new S360Error("Nobody is in the automatic pool — turn on 'Gets leads automatically' for a sales executive");
   if (target && !(await salesPeople()).some((u) => u.id === target)) throw new S360Error("Pick a staff member with CRM access");
   if (target === l.assignedTo) return { changed: false, to: target };
@@ -185,6 +211,8 @@ async function moveOwner(l: Lead, target: string | null, by: string | null, mode
   const st = await s360Settings();
   await db.update(schema.crmLeads).set({
     assignedTo: target, assignedAt: target ? now : null,
+    // the contact plan starts at the first assignment; a reassigned lead keeps its place in it
+    ...(target && !l.cadenceStartAt && inCadence(l.stage) ? { cadenceStartAt: now } : {}),
     // a reassigned lead nobody has contacted gets a fresh first-response time
     slaDueAt: target && !l.firstContactAt ? new Date(now.getTime() + st.slaMinutes * 60_000) : l.slaDueAt, updatedAt: now,
   }).where(eq(schema.crmLeads.id, l.id));
@@ -214,7 +242,7 @@ export async function sweepSla(now = new Date()) {
     const mins = Math.round((now.getTime() - (l.assignedAt ?? l.createdAt).getTime()) / 60_000);
     await activity(l.id, "status", `First response time missed — nobody called or messaged in ${mins} min${l.assignedTo ? ` (${names.get(l.assignedTo) ?? "owner"})` : " (no owner)"}. Escalated to the sales manager.`, null, { sla: "missed" });
     if (st.slaReassign && st.assignMode !== "manual") {
-      const to = await pickOwner(st.assignMode, l.assignedTo);
+      const to = await pickOwner(st.assignMode, l.assignedTo, l);
       if (to) { await moveOwner(l, to, null, st.assignMode, "first response time missed"); reassigned++; }
     }
   }
@@ -336,12 +364,16 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
  * Log a call: outcome, note, next follow-up, and (same screen) the next step. A call never moves the step by
  * itself, except Invalid number → Closed (Invalid). Unanswered calls are never closed automatically.
  */
-export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null }) {
+export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean }) {
   needWorker(a);
   const l = await leadFor(a, leadId);
   const o = s360Outcome(outcome);
   if (!o) throw new S360Error("Pick what happened on the call");
   if (move?.stage && !isStage(move.stage)) throw new S360Error("Unknown step");
+  // Sales360 screens (owner 2026-12-14): a call where we spoke needs what was discussed, and a New lead must leave
+  // New after that talk — to Follow-up, or Closed as Junk / Not interested (or a later step)
+  if (move?.strict && o.connected && (note ?? "").trim().length < 3) throw new S360Error("Write what was discussed on the call");
+  if (move?.strict && o.connected && l.stage === "new" && (!move.stage || move.stage === "new")) throw new S360Error("After talking to a new lead, move it to Follow-up, or close it as Junk / Not interested");
   const attempts = (l.callAttempts ?? 0) + 1;
   const connectedAt = o.connected ? (l.connectedAt ?? now) : l.connectedAt;
   let next: Date | null = followUp;
@@ -350,7 +382,7 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
   await db.update(schema.crmLeads).set({
     callAttempts: attempts, lastCallAt: now, lastCallOutcome: outcome, connectedAt, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, nextFollowUpAt: next, updatedAt: now,
   }).where(eq(schema.crmLeads.id, l.id));
-  await activity(l.id, "call", `Call ${attempts}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null });
+  await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null });
   let stage = l.stage;
   const to = outcome === "wrong_number" ? "closed" : move?.stage || null;
   if (to && to !== l.stage) {
@@ -367,16 +399,49 @@ export async function addNote(a: Actor, leadId: string, body: string) {
   await activity(l.id, "note", body.trim().slice(0, 2000), a.userId);
 }
 
-/** Opening WhatsApp (staff's own app) counts as the first touch for the SLA. Sent / delivered is never assumed. */
-export async function markWhatsAppOpened(a: Actor, leadId: string) {
+/**
+ * Opening WhatsApp (staff's own app) counts as the first touch for the SLA. Sent / delivered is never assumed.
+ * With `step` (contact plan Message N, in order) the lead's message count goes up: Msg N/5.
+ */
+export async function markWhatsAppOpened(a: Actor, leadId: string, step?: number | null) {
   needWorker(a);
   const l = await leadFor(a, leadId);
   const db = await getDb();
   const now = new Date();
-  await db.update(schema.crmLeads).set({ firstMessagedAt: l.firstMessagedAt ?? now, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, updatedAt: now }).where(eq(schema.crmLeads.id, l.id));
-  await activity(l.id, "whatsapp", "WhatsApp chat opened from Sales360 (sent from the staff member's WhatsApp — not confirmed by WhatsApp)", a.userId, {});
+  const counts = !!step && step === l.waSteps + 1 && step <= 5;
+  await db.update(schema.crmLeads).set({ firstMessagedAt: l.firstMessagedAt ?? now, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, updatedAt: now,
+    ...(counts ? { waSteps: step, cadenceStartAt: l.cadenceStartAt ?? (inCadence(l.stage) ? now : null) } : {}) }).where(eq(schema.crmLeads.id, l.id));
+  await activity(l.id, "whatsapp", counts ? `Message ${step}/5 sent from the staff member's WhatsApp (contact plan)` : "WhatsApp chat opened from Sales360 (sent from the staff member's WhatsApp — not confirmed by WhatsApp)", a.userId, counts ? { step } : {});
   await recompute(l.id, now);
+  return counts;
 }
+
+// ---------------- contact plan (5 messages + 5 calls) ----------------
+export async function cadenceSettings(): Promise<CadenceSettings> {
+  const { getSetting } = await import("@/server/quotes/service");
+  return cleanCadence((await getSetting<unknown>(CADENCE_KEY, null)).value);
+}
+export async function saveCadence(a: Actor, v: unknown) {
+  needMgr(a);
+  const c = cleanCadence(v);
+  for (let i = 1; i < 5; i++) {
+    if (c.messages[i].afterHours < c.messages[i - 1].afterHours || c.calls[i].afterHours < c.calls[i - 1].afterHours) throw new S360Error("Each message and call must be due at or after the one before it");
+  }
+  const db = await getDb();
+  await db.insert(schema.pricingSettings).values({ key: CADENCE_KEY, value: c }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: c, updatedAt: new Date() } });
+  await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.cadence", targetType: "setting", targetId: CADENCE_KEY, details: c });
+  await refreshCadence(5000, true);
+  return c;
+}
+/** Works out the next step for leads in the plan whose next step is not known yet (all of them after a settings change). */
+export async function refreshCadence(limit = 500, all = false) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const rows = await db.select({ id: L.id }).from(L).where(and(isNotNull(L.cadenceStartAt), inArray(L.stage, [...CADENCE_STAGES]), all ? undefined : isNull(L.cadenceNext))).limit(limit);
+  for (const r of rows) await recompute(r.id);
+  return rows.length;
+}
+export const cadenceText = (l: Pick<Lead, "cadenceNext">) => stepLabel(l.cadenceNext);
 
 export type ProfileInput = { name: string; mobile: string; email: string; company: string; city: string; salesChannel: string; segment: string; codNeed: string; interest: string; volume: string; monthlyOrders: string; dailyOrders: string; businessType?: string; sellChannel?: string };
 export async function updateProfile(a: Actor, leadId: string, p: ProfileInput) {
@@ -446,7 +511,8 @@ export async function reconcile() {
     }
   }
   const classified = await classifyOld();
-  return { drift: drift.length, moved, classified };
+  const cadence = await refreshCadence();
+  return { drift: drift.length, moved, classified, cadence };
 }
 
 /**
@@ -569,16 +635,19 @@ export async function workQueue(a: Actor, limit = 30, now = new Date()) {
   const bucket = sql<number>`case
     when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${now} then 1
     when ${L.firstContactAt} is null and ${L.slaDueAt} is not null and ${L.slaDueAt} <= ${now} then 2
-    when ${L.firstContactAt} is null and ${L.nextFollowUpAt} is null then 3
-    when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${endOfTodayIst(now)} then 4
+    when ${L.cadenceNextAt} is not null and ${L.cadenceNextAt} <= ${now} then 3
+    when ${L.firstContactAt} is null and ${L.nextFollowUpAt} is null then 4
+    when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${endOfTodayIst(now)} then 5
     else 9 end`;
   const q = (scope: SQL | undefined) => db.select({ lead: L, bucket }).from(L).where(and(scope, open, sql`${bucket} < 9`))
-    .orderBy(asc(bucket), sql`case when ${bucket} in (1,4) then extract(epoch from ${L.nextFollowUpAt}) else 0 end`, desc(L.score), asc(L.createdAt)).limit(limit);
+    .orderBy(asc(bucket), sql`case when ${bucket} in (1,5) then extract(epoch from ${L.nextFollowUpAt}) when ${bucket} = 3 then extract(epoch from ${L.cadenceNextAt}) else 0 end`, desc(L.score), asc(L.createdAt)).limit(limit);
   let rows = a.s360 === "finance" ? [] : await q(mine);
   if (!rows.length && isMgr(a)) rows = await q(isNull(L.assignedTo));
   return rows.map((r) => ({ ...r.lead, bucket: Number(r.bucket) }));
 }
-export const BUCKET_LABEL: Record<number, string> = { 1: "Follow-up due", 2: "Response overdue", 3: "New — first call", 4: "Later today" };
+export const BUCKET_LABEL: Record<number, string> = { 1: "Follow-up due", 2: "Response overdue", 3: "Contact plan due", 4: "New — first contact", 5: "Later today" };
+/** "Message 2 due" for a contact-plan task, else the bucket's label. */
+export const bucketText = (l: { bucket: number; cadenceNext: string | null }) => (l.bucket === 3 && cadenceText(l) ? `${cadenceText(l)} due` : BUCKET_LABEL[l.bucket]);
 
 /** The next lead after `currentId` in the person's queue (Save & next lead). */
 export async function nextLeadId(a: Actor, currentId?: string) {

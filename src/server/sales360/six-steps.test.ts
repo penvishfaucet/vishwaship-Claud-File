@@ -93,7 +93,7 @@ describe("Sales360 six steps — acceptance (10 form leads)", () => {
     // call + next step on the same screen, follow-up tomorrow
     await s360.logCall(me, lead.id, "info_sent", "Needs B2B rates from Surat", null, now, { stage: "potential" });
     await s360.setStage(me, lead.id, "follow_up");
-    const tomorrow = new Date(Date.now() + 30 * 3600_000);
+    const tomorrow = (await import("@/lib/sales360")).presetTime("tomorrow")!; // 11 AM IST tomorrow, whatever the clock says now
     await s360.setFollowUp(me, lead.id, tomorrow);
     expect((await s360.listLeads(owner, { stage: "follow_up", fu: "tomorrow" })).rows.map((r) => r.id)).toEqual([lead.id]);
     expect((await s360.listLeads(owner, { stage: "follow_up", fu: "overdue" })).total).toBe(0);

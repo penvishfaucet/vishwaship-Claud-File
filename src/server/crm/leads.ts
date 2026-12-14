@@ -69,12 +69,13 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   if (dupByEmail) return { id: dupByEmail.id, existing: true };
   const db = await getDb();
   const id = newId("lead", 12);
-  // leads that come in on their own (ads, WhatsApp, website) go to the sales team (Sales360 mode, else the old round robin)
+  const cls = classify({ answers: input.answers, interest: input.interest, salesChannel: input.salesChannel, segment: input.segment, businessType: input.businessType, sellChannel: input.sellChannel });
+  // leads that come in on their own (ads, WhatsApp, website) go to a salesman only when Sales360's automatic
+  // assignment rules are on; otherwise they wait as "Unassigned" for a manager (owner 2026-12-14)
   let auto: { to: string; mode: string } | null = null;
-  if (!input.assignedTo && by == null) { try { auto = await s360.autoOwnerForNewLead(); } catch { auto = null; } }
+  if (!input.assignedTo && by == null) { try { auto = await s360.autoOwnerForNewLead({ businessType: cls.businessType, segment: cls.segment, source: input.source ?? "manual" }); } catch { auto = null; } }
   const autoTo = auto?.to ?? null;
   if (autoTo) input = { ...input, assignedTo: autoTo };
-  const cls = classify({ answers: input.answers, interest: input.interest, salesChannel: input.salesChannel, segment: input.segment, businessType: input.businessType, sellChannel: input.sellChannel });
   await db.insert(schema.crmLeads).values({
     id, name: input.name.trim().slice(0, 120) || "Unknown", mobile, email: input.email?.trim() || null, city: input.city?.trim() || null,
     company: input.company?.trim() || null, source: input.source ?? "manual", campaign: input.campaign ?? null, adName: input.adName ?? null,
@@ -88,7 +89,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
   }).onConflictDoNothing();
   await addActivity(id, "created", null, by, { source: input.source ?? "manual" });
-  if (autoTo) await addActivity(id, "assign", "Given to the sales team automatically (in turn)", null, { to: autoTo, auto: true });
+  if (autoTo) await addActivity(id, "assign", "Given to a salesman automatically (assignment rules)", null, { to: autoTo, auto: true });
   if (input.note?.trim()) await addActivity(id, "note", input.note.trim(), by);
   await s360.afterLeadCreated(id, by, auto);
   return { id, existing: false };

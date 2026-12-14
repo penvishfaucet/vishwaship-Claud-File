@@ -24,10 +24,13 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("call"), id, outcome: z.string().max(30), note: str(2000), preset: str(20), at: str(20), next: z.boolean().optional(), stage: str(20), closeReason: str(40) }),
   z.object({ op: z.literal("note"), id, body: z.string().min(1).max(2000) }),
   z.object({ op: z.literal("followup"), id, preset: str(20), at: str(20), note: str(1000) }),
-  z.object({ op: z.literal("wa_opened"), id }),
+  z.object({ op: z.literal("wa_opened"), id, step: z.coerce.number().int().min(1).max(5).optional() }),
+  z.object({ op: z.literal("cadence"), messages: z.array(z.object({ text: z.string().min(1).max(1000), afterHours: z.coerce.number() })).length(5), calls: z.array(z.object({ afterHours: z.coerce.number() })).length(5) }),
   z.object({ op: z.literal("profile"), id, name: z.string().min(1).max(120), mobile: str(20), email: str(120), company: str(120), city: str(80), salesChannel: str(120), segment: str(10), codNeed: str(10), interest: str(300), volume: str(80), monthlyOrders: str(12), dailyOrders: str(12), businessType: z.string().max(20).optional(), sellChannel: z.string().max(20).optional() }),
   z.object({ op: z.literal("next"), id: str(40) }),
-  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false), teamVisible: z.boolean().optional().default(false) }),
+  z.object({ op: z.literal("settings"), assignMode: z.enum(["manual", "round_robin", "smart"]), slaMinutes: z.coerce.number().int(), slaReassign: z.boolean().optional().default(false), teamVisible: z.boolean().optional().default(false),
+    rules: z.object({ people: z.array(z.object({ userId: id, share: z.coerce.number(), dailyCap: z.coerce.number().nullable().optional() })).max(100),
+      routes: z.array(z.object({ field: z.enum(["business", "source", "ship"]), value: z.string().max(40), to: z.array(id).max(50) })).max(20) }).optional() }),
   z.object({ op: z.literal("meta_mapping"), mapping: z.record(z.string().max(80), z.string().max(30)) }),
   z.object({ op: z.literal("meta_sync") }),
   z.object({ op: z.literal("retention_task"), orgId: id }),
@@ -96,7 +99,7 @@ export async function POST(req: Request) {
       case "call": {
         const at = when(b.preset, b.at);
         if (at === "bad") return apiError(422, "validation_error", "Pick a valid follow-up time");
-        const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at, new Date(), { stage: b.stage || null, closeReason: b.closeReason || null });
+        const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at, new Date(), { stage: b.stage || null, closeReason: b.closeReason || null, strict: true });
         const next = b.next ? await s360.nextLeadId(a, b.id) : null;
         return NextResponse.json({ ok: true, message: r.stage !== "closed" && b.stage ? `Call saved · ${stageLabel(r.stage)}` : r.stage === "closed" ? "Call saved · lead closed" : "Call saved", stage: r.stage, nextId: next });
       }
@@ -111,8 +114,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, message: at ? "Follow-up scheduled" : "Follow-up cleared" });
       }
       case "wa_opened": {
-        await s360.markWhatsAppOpened(a, b.id);
-        return NextResponse.json({ ok: true, message: "Logged" });
+        const counted = await s360.markWhatsAppOpened(a, b.id, b.step ?? null);
+        return NextResponse.json({ ok: true, message: counted ? `Message ${b.step}/5 marked as sent` : "Logged" });
+      }
+      case "cadence": {
+        await s360.saveCadence(a, { messages: b.messages, calls: b.calls });
+        return NextResponse.json({ ok: true, message: "Contact plan saved — every lead's next step is updated" });
       }
       case "profile": {
         await s360.updateProfile(a, b.id, b);
@@ -122,7 +129,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, nextId: await s360.nextLeadId(a, b.id || undefined) });
       }
       case "settings": {
-        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes, slaReassign: b.slaReassign, teamVisible: b.teamVisible });
+        await s360.saveS360Settings(a, { assignMode: b.assignMode, slaMinutes: b.slaMinutes, slaReassign: b.slaReassign, teamVisible: b.teamVisible,
+          rules: b.rules ? { people: b.rules.people.map((p) => ({ userId: p.userId, share: p.share, dailyCap: p.dailyCap ?? null })), routes: b.rules.routes } : undefined });
         return NextResponse.json({ ok: true, message: "Settings saved" });
       }
       case "meta_mapping": {

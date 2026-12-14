@@ -750,6 +750,13 @@
       "when": 1800036000000,
       "tag": "0106_price_list_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1800126000000,
+      "tag": "0107_lead_cadence",
+      "breakpoints": true
     }
   ]
 }

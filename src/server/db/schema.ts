@@ -2345,9 +2345,15 @@ export const crmLeads = pgTable("crm_leads", {
   classifiedAt: ts("classified_at"),
   convertedAt: ts("converted_at"), // first verified recharge
   firstRechargePaise: bigint("first_recharge_paise", { mode: "number" }),
+  // ---- contact plan (migration 0107): 5 messages + 5 calls, see lib/sales360-cadence.ts ----
+  cadenceStartAt: ts("cadence_start_at"), // first assignment; every step is due N hours after it
+  waSteps: integer("wa_steps").notNull().default(0), // plan messages sent (Msg 3/5); calls = call_attempts
+  cadenceNext: text("cadence_next"), // msg:2 | call:3 | done; null = not worked out yet
+  cadenceNextAt: ts("cadence_next_at"),
 }, (t) => [
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
   index("crm_leads_stage_class_idx").on(t.stage, t.businessType, t.sellChannel, t.segment),
+  index("crm_leads_cadence_idx").on(t.assignedTo, t.cadenceNextAt),
   index("crm_leads_stage").on(t.stage, t.updatedAt),
   index("crm_leads_email_norm").on(t.emailNorm),
   uniqueIndex("crm_leads_lead_no").on(t.leadNo),
