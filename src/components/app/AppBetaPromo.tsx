@@ -2,8 +2,9 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BellRing, Download, LogIn, MessageSquareHeart, Share, ShieldCheck, Smartphone, SquarePlus, X, Zap } from "lucide-react";
-import { isAndroid, isAppMode, isIos } from "./app-client";
+import { isAndroid, isAppMode } from "./app-client";
 import { ChromeInstall } from "./ChromeInstall";
+import { IosInstallButton, isAppleMobile } from "./IosInstall";
 
 const KEY = "vs-app-beta-popup";
 const EVERY_MS = 3 * 86400_000;
@@ -22,7 +23,7 @@ export function AppBetaPromo({ apk, version, sizeMb, qr, where, apkReady }: Prop
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
     if (isAppMode()) return;
-    setOs(isIos() ? "ios" : isAndroid() ? "android" : "other");
+    setOs(isAppleMobile() ? "ios" : isAndroid() ? "android" : "other");
     setHidden(false);
     let last = 0;
     try { last = Number(localStorage.getItem(KEY) || 0); } catch { /* ignore */ }
@@ -72,7 +73,8 @@ export function AppBetaPromo({ apk, version, sizeMb, qr, where, apkReady }: Prop
             )}
             {os === "ios" && (
               <div className="abp-ios">
-                <b>Install on iPhone (Safari):</b>
+                <IosInstallButton className="abp-go ios-g-go"><Smartphone size={18} aria-hidden /> Install on iPhone</IosInstallButton>
+                <b style={{ display: "block", marginTop: 10 }}>In 2 steps (Safari):</b>
                 <ol>
                   <li>Tap <Share size={15} aria-label="Share" /> <b>Share</b> at the bottom</li>
                   <li>Tap <SquarePlus size={15} aria-hidden /> <b>Add to Home Screen</b> → <b>Add</b></li>

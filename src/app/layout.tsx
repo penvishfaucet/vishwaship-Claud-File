@@ -53,7 +53,8 @@ export function generateMetadata(): Metadata {
 export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 /**
- * Installed app (owner 2026-12-14): an older Android app that opens the home page goes straight to the portal.
+ * Installed app (owner 2026-12-14): an older Android app that opens the home page goes straight to the portal, and so
+ * does an iPhone Home Screen icon added from the home page or /download-app (owner 2026-12-15, iPhone install).
  * Marks <html class="app-mode"> before the first paint when the site runs as the
  * installed app (Android app, Add to Home Screen, desktop app window), so app-only styles never flash; then registers
  * the service worker (/sw.js: install, offline page, notifications).
@@ -61,7 +62,7 @@ export const viewport: Viewport = { themeColor: "#13214a", width: "device-width"
  * 2.2.0 opened /portal/?source=app&appv=12 (vs-appv here); app 2.1.0
  * (code 11) sent no appv, so an Android-app visit without one counts as 11. AppUpdate compares it with the APK on the site.
  */
-const APP_MODE = `(function(){try{if(document.referrer.indexOf("android-app://in.vishwaship.app")===0&&location.pathname==="/"){location.replace("/portal/?source=app");return}}catch(e){}try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
+const APP_MODE = `(function(){try{var sa=window.matchMedia&&matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;if((document.referrer.indexOf("android-app://in.vishwaship.app")===0||sa)&&(location.pathname==="/"||location.pathname.indexOf("/download-app")===0)){location.replace("/portal/?source=app");return}}catch(e){}try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
 if(m){try{sessionStorage.setItem("vs-app","1")}catch(e){}}try{var av=(location.search.match(/[?&]appv=(\\d+)/)||[])[1];if(av)localStorage.setItem("vs-appv",av);else if(document.referrer.indexOf("android-app://in.vishwaship.app")===0&&!localStorage.getItem("vs-appv"))localStorage.setItem("vs-appv","11")}catch(e){}if(m||sessionStorage.getItem("vs-app")==="1")document.documentElement.classList.add("app-mode")}catch(e){}
 addEventListener("beforeinstallprompt",function(e){if(location.pathname.indexOf("/portal")!==0&&location.pathname.indexOf("/download-app")!==0)return;e.preventDefault();window.__vsInstall=e;dispatchEvent(new Event("vs-install-ready"))});
 if("serviceWorker" in navigator&&location.protocol==="https:"||location.hostname==="localhost"){window.addEventListener("load",function(){navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){})})}})();`;

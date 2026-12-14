@@ -1,6 +1,8 @@
 import { BellRing, CheckCircle2, Download, LogIn, MessageSquareHeart, Printer, Share, ShieldCheck, Smartphone, SquarePlus, Wallet, Zap } from "lucide-react";
 import { AppFeedbackForm } from "@/components/app/AppFeedbackForm";
 import { ChromeInstall } from "@/components/app/ChromeInstall";
+import { AppDownloadCta } from "@/components/app/AppDownloadCta";
+import { IosInstallButton } from "@/components/app/IosInstall";
 import { downloadQr } from "@/components/app/AppBeta";
 import { ANDROID_RELEASE as R } from "@/lib/android-release";
 import { SITE } from "@/lib/site";
@@ -27,10 +29,7 @@ export default async function DownloadAppPage() {
             </p>
             <p className="abd-hi">यह हमारे ऐप का टेस्ट वर्ज़न है — Play Store / App Store पर लॉन्च से पहले। कृपया इसे कुछ दिन इस्तेमाल करें और अपना फ़ीडबैक ज़रूर दें।</p>
             <div className="abd-cta">
-              {R.apkReady
-                ? <a className="abp-go" href={R.file} download><Download size={18} aria-hidden /> Download for Android <small>v{R.versionName} · {R.sizeMb} MB · {R.minAndroid}+</small></a>
-                : <a className="abp-go" href="#android"><Download size={18} aria-hidden /> Install on Android</a>}
-              <a className="abd-ghost" href="#iphone"><Smartphone size={17} aria-hidden /> Install on iPhone</a>
+              <AppDownloadCta file={R.file} versionName={R.versionName} sizeMb={R.sizeMb} minAndroid={R.minAndroid} apkReady={R.apkReady} />
             </div>
             <p className="abd-trust"><ShieldCheck size={16} aria-hidden /> Official app by Vishwaship · safe &amp; verified · no ads · same account and wallet as the website</p>
           </div>
@@ -76,13 +75,14 @@ export default async function DownloadAppPage() {
         </div>}
         <div className="abd-card" id="iphone">
           <h2><Smartphone size={20} aria-hidden /> iPhone — add to Home Screen</h2>
+          <IosInstallButton className="abp-go ios-g-go"><Smartphone size={18} aria-hidden /> Show me how (on iPhone)</IosInstallButton>
           <ol>
-            <li>Open <b>vishwaship.in/portal</b> in <b>Safari</b> and log in.</li>
+            <li>Open <b>vishwaship.in/download-app</b> in <b>Safari</b> (not inside WhatsApp / Instagram).</li>
             <li>Tap <Share size={15} aria-label="Share" /> <b>Share</b> at the bottom of the screen.</li>
             <li>Tap <SquarePlus size={15} aria-hidden /> <b>Add to Home Screen</b>, then <b>Add</b>.</li>
             <li>Open <b>Vishwaship</b> from your Home Screen and turn on <b>More → Notifications</b>.</li>
           </ol>
-          <p className="abd-hi">हिंदी: Safari में vishwaship.in/portal खोलें → नीचे <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b> → Home Screen से ऐप खोलें।</p>
+          <p className="abd-hi">हिंदी: Safari में vishwaship.in/download-app खोलें → नीचे <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b> → Home Screen से ऐप खोलें।</p>
         </div>
       </section>
 
