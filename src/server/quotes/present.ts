@@ -18,7 +18,7 @@ const presentOne = (o: QuoteOffer) => ({
   recommended: !!o.recommended, // booking's "Recommended" pick: the most profitable offer (no cost or margin shown)
   lines: o.lines.map((l) => ({ code: l.code, label: l.label, sellPreTax: l.sellPreTax })),
   sellingSubtotal: o.sellingSubtotal, gst: o.gst, total: o.total, expiresAt: o.expiresAt, isDemo: o.isDemo,
-  pending: o.pending ?? null, scores: o.scores ?? null, paymentMode: o.paymentMode, payer: { sender: o.payer.sender, receiver: o.payer.receiver },
+  pending: o.pending ?? null, warning: o.warning ?? null, scores: o.scores ?? null, paymentMode: o.paymentMode, payer: { sender: o.payer.sender, receiver: o.payer.receiver },
 });
 
 /** Reasons a service gave no rate, safe to show to the customer (no secrets; provider text trimmed). */

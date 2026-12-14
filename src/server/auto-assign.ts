@@ -43,8 +43,11 @@ export function ruleMatches(c: z.output<typeof RuleConditions>, f: OrderFacts): 
 }
 
 /** Pick the courier for an order: first matching active rule (by priority) with an eligible courier, else preference order, else cheapest. */
-export function choose(offers: QuoteOffer[], rules: Rule[], prefs: string[], f: OrderFacts): { offer: QuoteOffer; reason: string; ruleId: string | null } | null {
-  if (!offers.length) return null;
+export function choose(all: QuoteOffer[], rules: Rule[], prefs: string[], f: OrderFacts): { offer: QuoteOffer; reason: string; ruleId: string | null } | null {
+  if (!all.length) return null;
+  // never auto-pick a courier that refused this PIN at an earlier booking while another courier serves the order
+  const clean = all.filter((o) => !o.warning);
+  const offers = clean.length ? clean : all;
   const cheapestOf = (code: string) => offers.filter((o) => o.carrierCode === code).sort((a, b) => a.total - b.total)[0];
   const skipped: string[] = [];
   for (const r of rules.filter((x) => x.active).sort((a, b) => a.priority - b.priority)) {
@@ -92,7 +95,7 @@ export async function pickCourier(orgId: string, orderId: string, choice: Courie
   if (!r.ok) return r;
   if (!r.offers.length) return { ok: false as const, message: "No courier is serviceable for this order" };
   if (choice === "cheapest") {
-    const o = [...r.offers].sort((a, b) => a.total - b.total)[0];
+    const o = [...r.offers].sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || a.total - b.total)[0];
     return { ok: true as const, offer: o, ruleId: null, reason: `Cheapest serviceable courier → ${o.carrierName}` };
   }
   if (choice !== "rules") {

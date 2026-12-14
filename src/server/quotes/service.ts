@@ -12,7 +12,7 @@ import {
   type ComponentCode, type ComponentRule, type MarkupRow, type MarkupRule, type MarkupSettings, type PricedQuote,
   ALL_ELIGIBLE_COMPONENT_RULES, DEFAULT_COMPONENT_RULES, DELHIVERY_B2B_COMPONENT_RULES, GLOBAL_MARKUP_KEY, hasClientMarkup, pickMarkup, priceQuote, sellsBelowCost, withBaseUplift,
 } from "@/server/pricing/engine";
-import { mostProfitableOffer, pickMostProfitable } from "@/lib/partner-pick";
+import { mostProfitableOffer, pickMostProfitable, serviceClass } from "@/lib/partner-pick";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { canTakeBookings } from "@/server/carriers/verification";
 import { CARRIER_SPECS, partnerCodeFor } from "@/server/carriers/specs";
@@ -126,6 +126,8 @@ export interface QuoteOffer extends PricedQuote {
   plans?: Partial<Record<import("@/lib/plans").PlanKey, QuoteOffer>>;
   /** Booking's "Recommended" pick: the most profitable offer in the list (src/lib/partner-pick.ts). */
   recommended?: boolean;
+  /** This courier refused this PIN at an earlier booking: still offered (owner: every courier a partner returns is shown), listed last with this note. */
+  warning?: string;
 }
 
 /**
@@ -277,12 +279,14 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     if (!allowedMode.ok) return { offers, error: pay.fodStatus === "not_supported" && req.paymentType === "fod" ? null : `${label}: ${allowedMode.reason}`, status: st("skipped", allowedMode.reason, "payment_mode") };
     // FOD + COD: only couriers that collect cash on a FOD shipment (Delhivery B2B — Shipmozo does not)
     if (req.paymentType === "fod" && (req.codAmount ?? 0) > 0 && (!FOD_COD_ADAPTERS.includes(acct.adapter) || !pay.cod)) return { offers, error: null, status: st("skipped", "COD on FOD is not offered", "payment_mode") };
-    // a PIN this courier rejected as a non-serviceable zone (NSZ) at booking is not offered again for a while
-    if (await isNszPin(acct.adapter, req.destinationPincode).catch(() => false)) {
-      return { offers, error: `${label}: does not deliver to ${req.destinationPincode} (non-serviceable zone)`, status: st("no_service", `does not deliver to ${req.destinationPincode} (non-serviceable zone)`, "not_serviceable") };
-    }
-    // couriers of this integration that refused the pickup or delivery PIN at an earlier booking are left out
+    // Owner rule (2026-12-08, again 2026-12-14): every courier a partner returns is offered. One that refused this PIN at
+    // an earlier booking (NSZ or serviceability) is still shown, with a warning, listed after the others and never auto-picked.
+    // (Hiding it lost Mahima Handicraft every Delhivery service to 683579 although Shipmozo returned six of them.)
+    const nszPin = await isNszPin(acct.adapter, req.destinationPincode).catch(() => false);
     const refused = await unserviceableCheck(acct.adapter, req.originPincode, req.destinationPincode).catch(() => () => false);
+    const warnFor = (carrierCode: string) => nszPin
+      ? `An earlier booking to PIN ${req.destinationPincode} was refused by this courier (non-serviceable zone). Booking may fail again — nothing is charged if it does.`
+      : refused(carrierCode) ? `An earlier booking on this route was refused by this courier (PIN not serviceable). Booking may fail again — nothing is charged if it does.` : undefined;
     let res;
     // COD / FOD: the prepaid quote for the same parcel, asked at the same time, separates the COD / FOD charge
     const needBase = req.paymentType === "cod" || req.paymentType === "fod" || (req.codAmount ?? 0) > 0;
@@ -314,7 +318,6 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const baseQuotes = base && base.ok ? base.value : [];
     for (const q0 of res.value) {
       if (!allowed(q0.carrierCode)) continue; // switched off by Admin or by this customer (Manage Courier)
-      if (refused(q0.carrierCode)) continue; // refused this PIN at booking (serviceability) — never offer it there again for a while
       const q = splitPaymentCharge(q0, baseQuotes.find((b) => b.carrierCode === q0.carrierCode && b.serviceName === q0.serviceName), req);
       let priced = priceQuote(q, markup, { gstBps: gst.value, componentRules: provRules.value, componentRulesVersion: provRules.version });
       if (flat) {
@@ -339,7 +342,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           totalPaise: p.total, expiresAt,
         });
       };
-      const offer: QuoteOffer = { ...priced, ...(q.scores ? { scores: q.scores } : {}), quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
+      const warning = warnFor(q0.carrierCode);
+      const offer: QuoteOffer = { ...priced, ...(q.scores ? { scores: q.scores } : {}), ...(warning ? { warning } : {}), quoteId, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, ...(onPlan ? { plan: onPlan } : {}) };
       await save(quoteId, priced, payer, markup, onPlan);
       if (withPlans) {
         // Bronze / Silver / Gold for this service: each its own bookable quote (website: shown only, not saved)
@@ -351,7 +355,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           const pk = secureReq ? applySecure(pk0, req.declaredValue ?? 0) : pk0;
           const yk = payerSplit(pk, req.paymentType, pay.fodBasis, gst.value);
           const idk = orgId ? newId("qt") : `${quoteId}-${k}`;
-          offer.plans[k] = { ...pk, quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
+          offer.plans[k] = { ...pk, ...(warning ? { warning } : {}), quoteId: idk, expiresAt: expiresAt.toISOString(), isDemo: acct.adapter === "demo", isPilot, payer: yk, pricingSource, paymentMode: req.paymentType, providerAccountId: acct.id, partnerCode, plan: k };
           if (orgId) await save(idk, pk, yk, mk, k);
         }
       }
@@ -366,21 +370,25 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const pickOn = opts.partnerPick !== false && (await partnerPickOn(orgId));
   if (pickOn) {
     // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
-    picked = pickMostProfitable(all);
+    // (among partners without a refusal warning; a warned offer stays only when no other partner has that service)
+    const clean = pickMostProfitable(all.filter((o) => !o.warning));
+    const covered = new Set(clean.map(serviceClass));
+    picked = [...clean, ...pickMostProfitable(all.filter((o) => o.warning && !covered.has(serviceClass(o))))];
   } else {
-    // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one
+    // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one,
+    // preferring the account without a refusal warning
     const best = new Map<string, QuoteOffer>();
-    for (const o of [...all].sort((a, b) => a.total - b.total)) {
+    for (const o of [...all].sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || a.total - b.total)) {
       const k = `${o.carrierCode}|${o.serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${o.paymentMode}`;
       if (!best.has(k)) best.set(k, o);
     }
     picked = [...best.values()];
   }
-  // strictly cheapest first, what the customer pays (owner 2026-12-14, src/lib/offer-order.ts)
+  // strictly cheapest first, what the customer pays (owner 2026-12-14, src/lib/offer-order.ts); refusal warnings last
   const offers = picked.sort((await import("@/lib/offer-order")).byCustomerPrice);
   // "Recommended" (booking): the most profitable offer per rupee — on the default margins the cheapest Velocity service
   // (only where the pick is on; elsewhere "Recommended" stays the cheapest Velocity service, as before)
-  const top = pickOn ? mostProfitableOffer(offers) : null;
+  const top = pickOn ? mostProfitableOffer(offers.filter((o) => !o.warning)) : null;
   if (top) top.recommended = true;
   // a courier's scores for this PIN hold whichever partner's rate won: copy them to the same courier's other offers
   const scoreOf = new Map<string, NonNullable<QuoteOffer["scores"]>>();

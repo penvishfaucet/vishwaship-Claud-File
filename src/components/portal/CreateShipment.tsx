@@ -292,7 +292,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       setReco(suggested ? { quoteId: suggested.quoteId, reason: String(j.recommended.reason ?? "") } : null);
       // Coming from the public Rate Calculator: preselect the same service so any price change is visible.
       const same = props.initial.calc ? list.find((o) => o.carrierCode === props.initial.calc!.carrierCode && o.serviceName === props.initial.calc!.serviceName) : undefined;
-      const first = list.find((o) => !o.pending);
+      const first = list.find((o) => !o.pending && !o.warning) ?? list.find((o) => !o.pending);
       const okPlan = (p?: PlanKey) => (p && j.plans && !planCondition(j.plans[p]).blocked ? p : null);
       if (same) setSelected(same.plans?.[props.initial.calc!.plan as PlanKey] && okPlan(props.initial.calc!.plan) ? same.plans[props.initial.calc!.plan!]!.quoteId : same.quoteId);
       else if (suggested) setSelected(suggested.quoteId);
@@ -831,6 +831,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                           </span>
                         )}
                         {o.pending && <span className="rate-pending" role="note">Rate pending confirmation — {o.pending}. Not bookable yet.</span>}
+                        {o.warning && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600, marginTop: 4 }}>⚠ {o.warning}</span>}
                         <details className="rate-break" onClick={(e) => e.stopPropagation()}>
                           <summary>Price breakup</summary>
                           <span className="rate-lines">{shown.lines.map((l, i) => <span key={i}><span>{l.label}</span><span>{formatINR(l.sellPreTax)}</span></span>)}<span><span>GST</span><span>{formatINR(shown.gst)}</span></span><span className="b"><span>Total</span><span>{formatINR(shown.total)}</span></span>{o.partnerCode ? <span className="muted"><span>Partner code</span><span>{o.partnerCode}</span></span> : null}</span>

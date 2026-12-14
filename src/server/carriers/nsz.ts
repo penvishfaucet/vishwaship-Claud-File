@@ -64,7 +64,7 @@ export function rejectedPin(message: string, pickupPin: string, deliveryPin: str
 
 /** Customer-facing message for a serviceability rejection (no raw courier text). */
 export const serviceabilityMessage = (carrier: string, side: PinSide, pin: string) =>
-  `${carrier} cannot ${side === "o" ? "pick up from" : "deliver to"} PIN ${pin} right now. Nothing was charged — it is removed from the rates for this PIN. Please choose another courier.`;
+  `${carrier} cannot ${side === "o" ? "pick up from" : "deliver to"} PIN ${pin} right now. Nothing was charged — it is now marked with a warning in the rates for this PIN. Please choose another courier.`;
 
 async function loadU(adapter: string): Promise<Record<string, string>> {
   const db = await getDb();
