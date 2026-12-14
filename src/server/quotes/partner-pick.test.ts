@@ -100,8 +100,8 @@ describe("same service, two partners: only the most profitable is shown (owner 2
     expect(rec).toHaveLength(1);
     expect(rec[0]).toMatchObject({ provider: "velocity", serviceName: "Ekart Standard" });
     expect(recommendOffer(offers, "cheapest")?.offer.quoteId).toBe(rec[0].quoteId);
-    // listing order is unchanged: Velocity first, then the rest, cheapest first inside each
-    expect(offers.map((o) => o.provider)).toEqual(["velocity", "velocity", "velocity", "shipmozo", "shipmozo"]);
+    // listing order: strictly cheapest first whatever the partner (owner 2026-12-14)
+    expect(offers.map((o) => o.total)).toEqual([...offers.map((o) => o.total)].sort((x, y) => x - y));
   });
 
   it("Admin switch off → every partner's rate is listed again; cost lookups always see every partner", async () => {

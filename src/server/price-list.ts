@@ -168,9 +168,15 @@ export async function priceList(orgId: string, refresh = false, mode: ChartMode 
   const markupRows = await loadMarkupRows();
   const m = nonKyc ?? pickMarkup(markupRows, "shipmozo", mode, previewPlan ? null : orgId, new Date(), plan);
   const ov = !previewPlan && hasClientMarkup(markupRows, orgId) ? markupRows.filter((o) => o.orgId === orgId && !o.clearedAt).sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0] : undefined;
+  // a row's headline price for ordering: the first zone that has a price, at the smallest slab that has one
+  const headline = (r: PriceRow) => {
+    for (const { zone } of zones) for (const g of slabs) { const c = r.zones[zone]?.[g]; if (c) return c.fwd; }
+    return Number.MAX_SAFE_INTEGER;
+  };
   const list: PriceList = {
     mode, generatedAt: new Date().toISOString(), origin, zones: zones.map(({ zone, label, dest }) => ({ zone, label, pin: dest })), slabs,
-    rows: [...rows.values()].sort((a, b) => a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
+    // cheapest first (owner 2026-12-14): the first zone's price at the smallest slab, then by name
+    rows: [...rows.values()].sort((a, b) => headline(a) - headline(b) || a.carrierName.localeCompare(b.carrierName) || a.serviceName.localeCompare(b.serviceName)),
     markupPct: m.bps / 100, personalized: !nonKyc && !!ov, nonKyc: !!nonKyc, effectiveFrom: ov ? ov.effectiveFrom.toISOString() : null,
     gstPct: gst.value / 100, zoneMix: mix, mixFromOrders: fromOrders, v: LIST_VERSION,
     planLabel: plan ? PLAN_LABEL[plan.plan] : undefined, planTag, preview: !!previewPlan,

@@ -5,7 +5,7 @@ import { formatINR } from "@/lib/money";
 import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
-import { byFeaturedThenTotal } from "@/lib/featured";
+import { byCustomerPrice } from "@/lib/offer-order";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -246,7 +246,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   }
 
   // one list across B2C and B2B (owner rule 2026-11-23): Velocity's services first, cheapest first inside (owner 2026-12-11)
-  const groups = [{ mode: "ALL" as const, list: [...offers].sort(byFeaturedThenTotal) }];
+  const groups = [{ mode: "ALL" as const, list: [...offers].sort(byCustomerPrice) }];
   const unavailable = services.filter((s) => s.state !== "available");
 
   return (
@@ -368,7 +368,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
           <section key={mode} className="rc-group" aria-labelledby={`rc-g-${mode}`}>
             <header>
               <h3 id={`rc-g-${mode}`}>All courier services</h3>
-              <span>{list.length} option{list.length > 1 ? "s" : ""} · {list.some((o) => o.featured) ? "recommended first" : "lowest price first"}</span>
+              <span>{list.length} option{list.length > 1 ? "s" : ""} · {"lowest price first"}</span>
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
@@ -386,7 +386,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
                       <li><Clock size={15} aria-hidden="true" />{o.etaDays ? `Est. ${o.etaDays} day${o.etaDays > 1 ? "s" : ""}` : "Transit time on booking"}</li>
-                      {(list.some((x) => x.recommended) ? o.recommended : o.featured && i === 0) && <li className="best">Recommended</li>}
+                      {(list.some((x) => x.recommended) ? o.recommended : o.featured && list.find((x) => x.featured) === o) && <li className="best">Recommended</li>}
                       {lowest && <li className="best">Lowest price</li>}
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>

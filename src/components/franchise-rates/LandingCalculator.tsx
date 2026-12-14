@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Boxes, ChevronDown, Clock, IndianRupee, Loader2, MapPin, MessageCircle, Package, Plus, Search, Sparkles, Trash2, Wallet } from "lucide-react";
 import { B2B_ABOVE_KG, modeForKg } from "@/lib/landing-rates";
 import { chargeableKg } from "@/lib/payment";
+import { byCustomerPrice } from "@/lib/offer-order";
 
 type Pay = "prepaid" | "cod" | "fod";
 type Line = { code: string; label: string; sellPreTax: number };
@@ -161,7 +162,7 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
         return;
       }
       setRes(j as Result); setAsked({ ...a, kg: typeof j.chargeableKg === "number" ? j.chargeableKg : a.kg });
-      const best = [...(j as Result).offers].sort((a, b) => a.total - b.total)[0]; // the cheapest (list order: Velocity first)
+      const best = [...(j as Result).offers].sort(byCustomerPrice)[0]; // the cheapest
       window.dispatchEvent(new CustomEvent<RateCheck>(RATE_CHECK_EVENT, { detail: { origin, dest, weightKg: kg, pay, codAmount: a.cod, cheapest: best ? `${rupees(best.total)} (${best.carrierName})` : null } }));
       requestAnimationFrame(() => out.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch {
@@ -169,7 +170,7 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
     } finally { setBusy(false); }
   }
 
-  const list = res?.offers ?? [];
+  const list = [...(res?.offers ?? [])].sort(byCustomerPrice); // cheapest first (owner 2026-12-14)
   const shown = showAll ? list : list.slice(0, 6);
   const PAYS: Array<[Pay, string, string]> = [
     ["prepaid", "Prepaid", "You pay freight"],

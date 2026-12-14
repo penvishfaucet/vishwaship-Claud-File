@@ -7,7 +7,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/server/db/schema";
-import { byFeaturedThenTotal, isFeatured } from "@/lib/featured";
+import { isFeatured } from "@/lib/featured";
+import { byCustomerPrice } from "@/lib/offer-order";
 import { recommendOffer } from "@/lib/client-daily";
 
 const client = new PGlite();
@@ -55,12 +56,9 @@ const offers: O[] = [
   { quoteId: "d1", carrierCode: "delhivery", total: 3900, provider: "delhivery_b2c" },
 ];
 
-describe("Velocity listed first (owner 2026-12-11)", () => {
-  it("Velocity's services first, cheapest first inside each group; the others still listed", () => {
-    expect([...offers].sort(byFeaturedThenTotal).map((o) => o.quoteId)).toEqual(["v1", "v2", "d1", "s1", "s2"]);
-  });
-  it("no Velocity service for this PIN: the others in the usual cheapest-first order", () => {
-    expect(offers.filter((o) => o.provider !== "velocity").sort(byFeaturedThenTotal).map((o) => o.quoteId)).toEqual(["d1", "s1", "s2"]);
+describe("Velocity recommended, but lists strictly cheapest first (owner 2026-12-14)", () => {
+  it("lists are cheapest first whatever the partner (Velocity no longer pinned to the top)", () => {
+    expect([...offers].sort(byCustomerPrice).map((o) => o.quoteId)).toEqual(["d1", "v1", "s1", "s2", "v2"]);
   });
   it("the customer-facing offer carries only featured: true, never the partner's name", () => {
     const shown = P.presentOffer({ ...pq("velocity", 1), quoteId: "q", expiresAt: "", isDemo: false, payer: { sender: 1, receiver: 0 }, paymentMode: "prepaid", lines: [], sellingSubtotal: 1, gst: 0, total: 1 } as never);

@@ -4,6 +4,7 @@ import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "./PlanPriceChart";
+import { byCustomerPrice } from "@/lib/offer-order";
 
 export interface OfferView {
   quoteId: string;
@@ -110,7 +111,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
-      setOffers(j.offers);
+      setOffers([...(j.offers as OfferView[])].sort(byCustomerPrice)); // cheapest first (owner 2026-12-14)
       setPlanInfo(j.plans ?? null);
       setShowAll(false);
       setState("done");

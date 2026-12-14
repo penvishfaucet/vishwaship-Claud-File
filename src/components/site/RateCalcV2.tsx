@@ -4,6 +4,7 @@ import { formatINR } from "@/lib/money";
 import type { OfferView } from "@/components/public/RateCalculator";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView } from "@/lib/plans";
+import { byCustomerPrice } from "@/lib/offer-order";
 
 type Carton = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -142,7 +143,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
       const j = await r.json().catch(() => ({}));
       if (my !== reqNo.current) return;
       if (!r.ok) throw new Error(j?.error?.message ?? "We couldn't fetch rates right now. Please try again.");
-      const list = (j.offers ?? []) as OfferView[];
+      const list = [...((j.offers ?? []) as OfferView[])].sort(byCustomerPrice); // cheapest first (owner 2026-12-14)
       const notes = (j.notices ?? []) as string[];
       setOffers(list); setPlanInfo(j.plans ?? null); setPick({}); setState("done");
       if (!list.length) setMsg(pay === "fod" ? `FOD isn't available for this ${service} route yet. Try Prepaid or COD.${notes.length ? " " + notes.join(" · ") : ""}` : `No courier services this route for these details right now.${notes.length ? " " + notes.join(" · ") : ""}`);
@@ -266,7 +267,7 @@ export function RateCalcV2({ thresholdGrams, logos, compact = false, signedIn = 
                 <div className="price"><b>{formatINR(o.total)}</b><span>{fod ? "total freight" : "incl. GST"}</span></div>
               </div>
               <div className="w-chips">
-                {(results.some((x) => x.recommended) ? o.recommended : o.featured && i === 0) && <span className="w-chip o">Recommended</span>}
+                {(results.some((x) => x.recommended) ? o.recommended : o.featured && results.find((x) => x.featured) === o) && <span className="w-chip o">Recommended</span>}
                 {o.total === Math.min(...results.map((x) => x.total)) && <span className="w-chip o">Lowest price</span>}
                 <span className="w-chip n">{o.mode}</span>
                 <span className="w-chip">Chargeable {(o.chargeableWeightGrams / 1000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} kg</span>

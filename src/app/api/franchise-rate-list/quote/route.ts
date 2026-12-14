@@ -1,4 +1,4 @@
-import { byFeaturedThenTotal } from "@/lib/featured";
+import { byCustomerPrice } from "@/lib/offer-order";
 import { NextResponse } from "next/server";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
 import { getRateLink, linkMargin } from "@/server/franchise-rates/links";
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const link = await getRateLink(new URL(req.url).searchParams.get("link"));
   // a personal link carries its own margin (Admin → Franchise Rate List → Personal links), else the page margin
   const { offers, errors } = await getQuotes(toQuoteRequest(p.data), null, { persist: false, markupBps: linkMargin(link, marginBps), includeRestricted: !!link?.shipora });
-  const list = offers.filter((o) => !o.isDemo).sort(byFeaturedThenTotal).map(presentOffer);
+  const list = offers.filter((o) => !o.isDemo).sort(byCustomerPrice).map(presentOffer);
   // Public page: service set-up notes ("GST basis not set" etc.) are for Admin only; show them only when nothing priced.
   return NextResponse.json({ offers: list, notices: list.length ? [] : presentNotices(errors).length ? ["No courier service could price this shipment right now."] : [] });
 }

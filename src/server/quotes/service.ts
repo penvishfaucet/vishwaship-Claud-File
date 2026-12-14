@@ -376,8 +376,8 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     }
     picked = [...best.values()];
   }
-  // Velocity's services first (owner 2026-12-11, src/lib/featured.ts), cheapest first inside each group
-  const offers = picked.sort((await import("@/lib/featured")).byFeaturedThenTotal);
+  // strictly cheapest first, what the customer pays (owner 2026-12-14, src/lib/offer-order.ts)
+  const offers = picked.sort((await import("@/lib/offer-order")).byCustomerPrice);
   // "Recommended" (booking): the most profitable offer per rupee — on the default margins the cheapest Velocity service
   // (only where the pick is on; elsewhere "Recommended" stays the cheapest Velocity service, as before)
   const top = pickOn ? mostProfitableOffer(offers) : null;

@@ -205,8 +205,9 @@ describe("choosing the courier", () => {
     expect(r.considered).toBe(2);
     expect(r.cheapestTotal).toBe(50 + 60);
     expect(r.options).toEqual([
-      { key: "delhivery|Surface", carrierName: "Delhivery", serviceName: "Surface", orders: 2, totalPaise: 120, cheapestFor: 1 },
+      // cheapest first per order (owner 2026-12-14): ₹0.50 per order, then ₹0.60 per order
       { key: "xpressbees|Air", carrierName: "Xpressbees", serviceName: "Air", orders: 1, totalPaise: 50, cheapestFor: 1 },
+      { key: "delhivery|Surface", carrierName: "Delhivery", serviceName: "Surface", orders: 2, totalPaise: 120, cheapestFor: 1 },
     ]);
     expect((await dp.courierOptions(B, [a])).considered).toBe(0); // another account's orders
     // chosen courier: books only where it serves, the other order waits with a message

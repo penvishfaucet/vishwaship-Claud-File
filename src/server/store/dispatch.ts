@@ -8,7 +8,7 @@ import { hideProviders } from "@/server/customer-safe";
 import { ensureShippingOrder, type Line } from "./checkout";
 import { listStoreOrders, type StoreOrderView } from "./orders";
 import { logOrderEvent } from "./stock";
-import { featuredRank, isFeatured } from "@/lib/featured";
+import { isFeatured } from "@/lib/featured";
 
 /**
  * Packing & Dispatch. The queue is every accepted order that has not left the warehouse yet: "To pack" (no courier
@@ -270,8 +270,8 @@ export async function courierOptions(orgId: string, ids: string[]) {
       map.set(k, cur);
     }
   }
-  // Velocity's services first (owner 2026-12-11), then the usual order
-  const options = [...map.values()].sort((a, b) => featuredRank(a) - featuredRank(b) || b.orders - a.orders || a.totalPaise - b.totalPaise);
+  // cheapest first (owner 2026-12-14): average price per order, then the one that serves more orders
+  const options = [...map.values()].sort((a, b) => a.totalPaise / a.orders - b.totalPaise / b.orders || b.orders - a.orders);
   return { considered, cheapestTotal, options, skipped };
 }
 

@@ -16,7 +16,7 @@ import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } fro
 import { carrierKey } from "@/lib/carrier-key";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
-import { featuredRank } from "@/lib/featured";
+import { byCustomerPrice } from "@/lib/offer-order";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
@@ -285,9 +285,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
-      // Velocity's services first (owner 2026-12-11), then cheapest (what the customer pays); unavailable last (2026-11-30)
-      const pays = (o: OfferView) => o.payer?.sender ?? o.total;
-      const list = [...(j.offers as OfferView[])].sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || featuredRank(a) - featuredRank(b) || pays(a) - pays(b));
+      // strictly cheapest first (owner 2026-12-14, src/lib/offer-order.ts); unavailable last (2026-11-30)
+      const list = [...(j.offers as OfferView[])].sort(byCustomerPrice);
       setOffers(list); setNotices(j.notices ?? []); setPlanInfo(j.plans ?? null);
       const suggested = j.recommended ? list.find((o) => o.quoteId === j.recommended.quoteId && !o.pending) : undefined;
       setReco(suggested ? { quoteId: suggested.quoteId, reason: String(j.recommended.reason ?? "") } : null);
