@@ -1,5 +1,6 @@
 import { BellRing, CheckCircle2, Download, LogIn, MessageSquareHeart, Printer, Share, ShieldCheck, Smartphone, SquarePlus, Wallet, Zap } from "lucide-react";
 import { AppFeedbackForm } from "@/components/app/AppFeedbackForm";
+import { ChromeInstall } from "@/components/app/ChromeInstall";
 import { downloadQr } from "@/components/app/AppBeta";
 import { ANDROID_RELEASE as R } from "@/lib/android-release";
 import { SITE } from "@/lib/site";
@@ -26,7 +27,9 @@ export default async function DownloadAppPage() {
             </p>
             <p className="abd-hi">यह हमारे ऐप का टेस्ट वर्ज़न है — Play Store / App Store पर लॉन्च से पहले। कृपया इसे कुछ दिन इस्तेमाल करें और अपना फ़ीडबैक ज़रूर दें।</p>
             <div className="abd-cta">
-              <a className="abp-go" href={R.file} download><Download size={18} aria-hidden /> Download for Android <small>v{R.versionName} · {R.sizeMb} MB · {R.minAndroid}+</small></a>
+              {R.apkReady
+                ? <a className="abp-go" href={R.file} download><Download size={18} aria-hidden /> Download for Android <small>v{R.versionName} · {R.sizeMb} MB · {R.minAndroid}+</small></a>
+                : <a className="abp-go" href="#android"><Download size={18} aria-hidden /> Install on Android</a>}
               <a className="abd-ghost" href="#iphone"><Smartphone size={17} aria-hidden /> Install on iPhone</a>
             </div>
             <p className="abd-trust"><ShieldCheck size={16} aria-hidden /> Official app by Vishwaship · safe &amp; verified · no ads · same account and wallet as the website</p>
@@ -53,7 +56,14 @@ export default async function DownloadAppPage() {
       </section>
 
       <section className="abd-wrap abd-steps">
-        <div className="abd-card">
+        {!R.apkReady && (
+          <div className="abd-card" id="android">
+            <h2><Smartphone size={20} aria-hidden /> Android — install in 1 minute</h2>
+            <ChromeInstall big />
+            <p className="abd-hi" style={{ marginTop: 10 }}>हिंदी: Chrome में vishwaship.in खोलें → ऊपर ⋮ मेनू → <b>Install app</b> / <b>Add to Home screen</b> → <b>Install</b> → Home screen से Vishwaship खोलें और एक बार लॉगिन करें।</p>
+          </div>
+        )}
+        {R.apkReady && <div className="abd-card" id="android">
           <h2><Smartphone size={20} aria-hidden /> Android — install in 1 minute</h2>
           <ol>
             <li>Tap <b>Download for Android</b> on this page (open it on your phone).</li>
@@ -63,7 +73,7 @@ export default async function DownloadAppPage() {
           </ol>
           <p className="abd-hi">हिंदी: फ़ोन पर <b>Download for Android</b> दबाएँ → फ़ाइल खोलें → <b>Install</b> (Play Protect पूछे तो <b>Install anyway</b>) → ऐप खोलकर एक बार लॉगिन करें → <b>More → Notifications</b> चालू करें।</p>
           <p className="abd-small">Already have the older Vishwaship app? This version installs over it — no need to uninstall.</p>
-        </div>
+        </div>}
         <div className="abd-card" id="iphone">
           <h2><Smartphone size={20} aria-hidden /> iPhone — add to Home Screen</h2>
           <ol>

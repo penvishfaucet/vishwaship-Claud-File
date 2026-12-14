@@ -11,5 +11,5 @@ export function downloadQr() {
 
 /** Download App (Beta) side button + popup, for the public website and the customer portal. */
 export async function AppBeta({ where }: { where: "site" | "portal" }) {
-  return <AppBetaPromo where={where} apk={R.file} version={R.versionName} sizeMb={R.sizeMb} qr={await downloadQr()} />;
+  return <AppBetaPromo where={where} apk={R.file} version={R.versionName} sizeMb={R.sizeMb} apkReady={R.apkReady} qr={await downloadQr()} />;
 }

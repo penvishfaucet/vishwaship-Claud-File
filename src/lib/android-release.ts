@@ -10,4 +10,9 @@ export const ANDROID_RELEASE = {
   sha256: "328f8bd018a27698d0c67392018f6be4df0763105adb83f466e6fa7744618f01",
   releasedOn: "2026-12-14",
   minAndroid: "Android 8.0",
+  /**
+   * false = the APK is held back (owner 2026-12-15: 1.3.0 closed right after the logo on the owner's phone); Android
+   * visitors are shown "Install app" from Chrome instead (the installable web app, no APK). Set true once a fixed APK is checked.
+   */
+  apkReady: false as boolean,
 } as const;

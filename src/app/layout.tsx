@@ -58,7 +58,7 @@ export const viewport: Viewport = { themeColor: "#13214a", width: "device-width"
  */
 const APP_MODE = `(function(){try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
 if(m){try{sessionStorage.setItem("vs-app","1")}catch(e){}}if(m||sessionStorage.getItem("vs-app")==="1")document.documentElement.classList.add("app-mode")}catch(e){}
-addEventListener("beforeinstallprompt",function(e){if(location.pathname.indexOf("/portal")!==0)return;e.preventDefault();window.__vsInstall=e;dispatchEvent(new Event("vs-install-ready"))});
+addEventListener("beforeinstallprompt",function(e){if(location.pathname.indexOf("/portal")!==0&&location.pathname.indexOf("/download-app")!==0)return;e.preventDefault();window.__vsInstall=e;dispatchEvent(new Event("vs-install-ready"))});
 if("serviceWorker" in navigator&&location.protocol==="https:"||location.hostname==="localhost"){window.addEventListener("load",function(){navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){})})}})();`;
 
 /**

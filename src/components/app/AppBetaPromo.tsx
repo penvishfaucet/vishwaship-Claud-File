@@ -3,18 +3,19 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BellRing, Download, LogIn, MessageSquareHeart, Share, ShieldCheck, Smartphone, SquarePlus, X, Zap } from "lucide-react";
 import { isAndroid, isAppMode, isIos } from "./app-client";
+import { ChromeInstall } from "./ChromeInstall";
 
 const KEY = "vs-app-beta-popup";
 const EVERY_MS = 3 * 86400_000;
 
-type Props = { apk: string; version: string; sizeMb: number; qr: string; where: "site" | "portal" };
+type Props = { apk: string; version: string; sizeMb: number; qr: string; where: "site" | "portal"; apkReady: boolean };
 
 /**
  * "Download App — Beta" (owner 2026-12-14): a side button on every page plus a popup (once every 3 days) on the
  * website and in the customer portal. Explains that this is a test version before the Play Store / App Store launch
  * and asks for feedback. Hidden inside the installed app and on the Download App page itself.
  */
-export function AppBetaPromo({ apk, version, sizeMb, qr, where }: Props) {
+export function AppBetaPromo({ apk, version, sizeMb, qr, where, apkReady }: Props) {
   const path = usePathname() ?? "";
   const [os, setOs] = useState<"android" | "ios" | "other" | null>(null);
   const [open, setOpen] = useState(false);
@@ -65,7 +66,8 @@ export function AppBetaPromo({ apk, version, sizeMb, qr, where }: Props) {
               <li><ShieldCheck size={16} aria-hidden /> Same account &amp; wallet as the website</li>
             </ul>
 
-            {os === "android" && (
+            {os === "android" && !apkReady && <ChromeInstall onDone={close} />}
+            {os === "android" && apkReady && (
               <a className="abp-go" href={apk} download onClick={close}><Download size={18} aria-hidden /> Download for Android <small>v{version} · {sizeMb} MB</small></a>
             )}
             {os === "ios" && (
