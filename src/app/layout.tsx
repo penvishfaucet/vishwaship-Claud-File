@@ -52,7 +52,7 @@ export function generateMetadata(): Metadata {
 export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 /**
- * Installed app (owner 2026-12-14): the Android app opens the home page (as 1.2.0 did); it goes straight to the portal.
+ * Installed app (owner 2026-12-14): an older Android app that opens the home page goes straight to the portal.
  * Marks <html class="app-mode"> before the first paint when the site runs as the
  * installed app (Android app, Add to Home Screen, desktop app window), so app-only styles never flash; then registers
  * the service worker (/sw.js: install, offline page, notifications).

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Session keys are bound to this device's Keystore: never back them up or transfer them. -->
+<!-- Nothing of the app is backed up or transferred (the login lives in Chrome, per device). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="." />
