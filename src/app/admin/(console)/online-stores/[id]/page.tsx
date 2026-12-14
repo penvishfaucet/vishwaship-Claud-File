@@ -7,6 +7,8 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { StoreBillingAdmin } from "./billing";
 import { StoreOps } from "./ops";
+import { toggleStoreFeature } from "@/server/admin/store-feature-actions";
+import { FEATURE_KEYS, STORE_FEATURES, featureConfig, featureOn } from "@/server/store/features";
 
 const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -24,6 +26,7 @@ export default async function AdminStoreDetail({ params, searchParams }: { param
     db.select().from(schema.auditLog).where(and(eq(schema.auditLog.orgId, s.orgId), like(schema.auditLog.action, "store.%"))).orderBy(desc(schema.auditLog.createdAt)).limit(40),
     db.select({ id: schema.storeProducts.id, status: schema.storeProducts.status }).from(schema.storeProducts).where(eq(schema.storeProducts.storeId, s.id)),
   ]);
+  const fcfg = await featureConfig();
   const manage = can(staff.role, "modules.manage");
   const sslWrite = can(staff.role, "integrations.write");
   const settings = readSettings(s.settings);
@@ -107,6 +110,17 @@ export default async function AdminStoreDetail({ params, searchParams }: { param
           <button className="btn btn-orange" style={{ marginTop: 10 }}>Apply design</button>
         </form>
       )}
+      <div className="card p0" id="features" style={{ marginTop: 16 }}>
+        <div className="card-h"><b>Store Builder features</b><span className="small muted"> · <a className="link-navy" href="/admin/online-stores/?tab=features">all stores</a></span></div>
+        <table className="tbl"><tbody>{FEATURE_KEYS.map((k) => {
+          const global = fcfg.on[k], on = featureOn(fcfg, k, s.id);
+          return (
+            <tr key={k}><td className="small"><b>{STORE_FEATURES[k].name}</b><div className="tiny muted">{STORE_FEATURES[k].hint}</div></td>
+              <td className="small">{!global ? <span className="chip c-draft">Off for all stores</span> : on ? <span className="chip c-active">On</span> : <span className="chip c-failed">Off for this store</span>}</td>
+              <td>{global && can(staff.role, "customers.write") && <form action={toggleStoreFeature}><input type="hidden" name="storeId" value={s.id} /><input type="hidden" name="feature" value={k} /><input type="hidden" name="from" value="store" /><input type="hidden" name="on" value={on ? "0" : "1"} /><button className="btn btn-sm btn-outline">{on ? "Switch off" : "Switch on"}</button></form>}</td></tr>
+          );
+        })}</tbody></table>
+      </div>
       <div className="grid2" style={{ alignItems: "start", marginTop: 16 }}>
         <div className="card p0"><div className="card-h"><b>Published versions</b></div>
           {versions.length === 0 ? <p className="small muted" style={{ padding: 16 }}>Never published.</p> : <table className="tbl"><tbody>{versions.map((v) => <tr key={v.id}><td className="small">v{v.version}</td><td className="small">{v.themeKey}</td><td className="small">{v.note ?? ""}</td><td className="small">{when(v.createdAt)}</td></tr>)}</tbody></table>}

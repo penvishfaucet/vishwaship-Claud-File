@@ -13,7 +13,7 @@ export async function generateMetadata({ params, searchParams }: { params: SfPar
 export default async function Cart({ params, searchParams }: { params: SfParams; searchParams: SfSearch }) {
   const sf = await resolveSf(params, searchParams);
   return (
-    <StoreShell sf={sf}>
+    <StoreShell sf={sf} page="cart">
       <div className="sf-wrap sf-page">
         <h1>Your cart</h1>
         <CartView store={sf.slug} base={sf.base} checkout={cartCheckoutInfo(sf)} data={recData(sf)} />

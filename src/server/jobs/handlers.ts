@@ -97,6 +97,22 @@ registerHandler("store.conversion", async (p, attempt): Promise<JobResult> => {
   return { done: true };
 });
 
+/** store.catalog.sync — push a store's products / variants to its Meta catalogue (incremental, full or manual). */
+registerHandler("store.catalog.sync", async (p, attempt): Promise<JobResult> => {
+  const { syncCatalog } = await import("@/server/store/meta-catalog");
+  const x = p as { storeId: string; kind?: "full" | "incremental" | "manual" };
+  const r = await syncCatalog(String(x.storeId), x.kind ?? "incremental");
+  if (r.retry && attempt < 6) return { retryInSec: 60 * 2 ** attempt, error: r.message };
+  return { done: true };
+});
+/** store.meta.event — one storefront browser event mirrored to the Meta Conversions API (same event id as the pixel). */
+registerHandler("store.meta.event", async (p, attempt): Promise<JobResult> => {
+  const { sendMetaEvent } = await import("@/server/store/meta-events");
+  const r = await sendMetaEvent(String((p as { id: string }).id));
+  if (r.retry && attempt < 5) return { retryInSec: 60 * 2 ** attempt, error: r.message };
+  return { done: true };
+});
+
 /** store.meta.sync — daily pull of Meta ad results for one merchant. */
 registerHandler("store.meta.sync", async (p): Promise<JobResult> => {
   const { syncMetaInsights } = await import("@/server/store/meta-connect");
@@ -362,6 +378,14 @@ export async function scheduleSweeps() {
       for (const orgId of await orgsWithMetaAds()) await enqueue("store.meta.sync", { orgId }, { dedupeKey: `store.meta.sync:${orgId}:${ist.toISOString().slice(0, 10)}` });
     }
   } catch (e) { console.error("[store marketing]", (e as Error).message); }
+  // Meta product catalogues: changed items every 30 minutes, everything once a day after 4 AM IST (sale prices, stock)
+  if (minute % 30 === 13) {
+    try {
+      const { sweepCatalogs } = await import("@/server/store/meta-catalog");
+      await sweepCatalogs(false);
+      if (new Date(Date.now() + 5.5 * 3600_000).getUTCHours() >= 4) await sweepCatalogs(true);
+    } catch (e) { console.error("[store catalog]", (e as Error).message); }
+  }
   // Online Store: "your order is on its way" once the courier picks the parcel up
   try { const { sweepDispatchNotices } = await import("@/server/store/notify"); await sweepDispatchNotices(); }
   catch (e) { console.error("[store notify]", (e as Error).message); }

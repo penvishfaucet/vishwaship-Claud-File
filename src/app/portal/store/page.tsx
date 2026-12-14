@@ -7,6 +7,9 @@ import { getDb, schema } from "@/server/db/client";
 import { appUrl, storePage } from "@/server/store/portal";
 import { launchChecklist } from "@/server/store/service";
 import { tabCounts } from "@/server/store/orders";
+import { orgSetting } from "@/server/couriers";
+import { DISCOVER_KEY, storeFeatures } from "@/server/store/features";
+import { DiscoverCard } from "@/components/portal/store/DiscoverCard";
 import "@/styles/store.css";
 
 export const metadata = { title: "Online Store — Vishwaship" };
@@ -44,6 +47,13 @@ export default async function StoreOverview() {
     { k: "low", label: "Low on stock", n: low, href: "/portal/store/inventory/?view=low", hot: low > 0 },
   ];
   const [{ pendingAds }] = await db0.select({ pendingAds: sql<number>`count(*)::int` }).from(schema.storeAdChanges).where(and(eq(schema.storeAdChanges.storeId, store.id), eq(schema.storeAdChanges.status, "pending")));
+  const [seen, feat] = await Promise.all([orgSetting(ctx.org.id, DISCOVER_KEY), storeFeatures(store.id)]);
+  const discover = seen ? [] : [
+    feat.variants && { text: "Variants with their own photos, colour swatches, SKUs and box sizes — and a bulk editor with Excel import.", href: "/portal/store/variants/", cta: "Open variants" },
+    feat.announcement && { text: "Announcement bar: rotating or scrolling offers with start / end time and page rules.", href: "/portal/store/theme/#announcement-bar", cta: "Set up" },
+    feat.gallery && { text: "Product photos are no longer cut off, swipe works on phones, and you can reorder photos and add alt text.", href: "/portal/store/products/", cta: "Edit photos" },
+    feat.meta_catalog && { text: "Facebook & Instagram catalogue: a feed URL and automatic sync of products and variants.", href: "/portal/store/marketing/", cta: "Connect" },
+  ].filter((x): x is { text: string; href: string; cta: string } => !!x);
   return (
     <>
       <div className="page-h">
@@ -63,6 +73,7 @@ export default async function StoreOverview() {
       {plan.state === "expired" && <div className="err-box small mb12" role="alert"><b>Your store is unavailable to buyers.</b> Your {store.paidUntil ? "plan" : "free trial"} has ended, so buyers see a &ldquo;store unavailable&rdquo; page and cannot order. Everything here keeps working. <a className="orange" href="/portal/store/plan/">Renew</a> to reopen the same store at once.</div>}
       {plan.state === "active" && plan.until && plan.daysLeft <= 7 && <p className="note small mb12"><b>Plan ends on {plan.until.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}</b> ({plan.daysLeft} day{plan.daysLeft === 1 ? "" : "s"} left). The store stays open until then. <a className="orange" href="/portal/store/plan/">Renew now</a>: the new period starts when the current one ends.</p>}
       {plan.state === "trial" && plan.until && <p className="note small mb12">Free trial: <b>{plan.daysLeft} {plan.daysLeft === 1 ? "day" : "days"} left</b>. <a className="orange" href="/portal/store/plan/">See plans</a></p>}
+      {discover.length > 0 && <DiscoverCard items={discover} />}
       <nav className="so-kpis" aria-label="Orders at a glance">
         {kpis.map((c) => <a key={c.k} className={`card so-kpi${c.hot ? " hot" : ""}`} href={c.href}><b>{c.n}</b><span>{c.label}</span></a>)}
       </nav>

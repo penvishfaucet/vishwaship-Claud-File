@@ -38,7 +38,7 @@ function rowsOf(p: P, vs: V[]): InvRow[] {
   const mine = vs.filter((v) => v.productId === p.id && !v.archived);
   if ((p.options as string[]).length && mine.length) return mine.map((v) => ({
     ...base, key: `${p.id}|${v.id}`, variantId: v.id, variantTitle: v.title, sku: v.sku ?? p.sku, available: v.stock, reserved: v.reserved, damaged: v.damaged,
-    onHand: v.stock + v.reserved, unitCostPaise: v.unitCostPaise ?? p.unitCostPaise, low: v.stock <= p.lowStockAt,
+    onHand: v.stock + v.reserved, unitCostPaise: v.unitCostPaise ?? p.unitCostPaise, low: v.stock <= (v.lowStockAt ?? p.lowStockAt),
   }));
   return [{ ...base, key: `${p.id}|`, variantId: null, variantTitle: null, sku: p.sku, available: p.stock, reserved: p.reserved, damaged: p.damaged, onHand: p.stock + p.reserved, unitCostPaise: p.unitCostPaise, low: p.stock <= p.lowStockAt }];
 }
@@ -70,7 +70,7 @@ export async function lowStockCount(orgId: string) {
   const [{ a }] = await db.select({ a: sql<number>`count(*)::int` }).from(P)
     .where(and(eq(P.orgId, orgId), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) = 0`, sql`${P.stock} > 0`, sql`${P.stock} <= ${P.lowStockAt}`));
   const [{ b }] = await db.select({ b: sql<number>`count(*)::int` }).from(V).innerJoin(P, eq(P.id, V.productId))
-    .where(and(eq(V.orgId, orgId), eq(V.archived, false), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) > 0`, sql`${V.stock} > 0`, sql`${V.stock} <= ${P.lowStockAt}`));
+    .where(and(eq(V.orgId, orgId), eq(V.archived, false), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) > 0`, sql`${V.stock} > 0`, sql`${V.stock} <= coalesce(${V.lowStockAt}, ${P.lowStockAt})`));
   return a + b;
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AnnouncementBar } from "./store-announcement";
 
 /**
  * Online store themes. Shared by the storefront (server) and the theme editor (client), so it must stay
@@ -68,6 +69,18 @@ export const SECTION_FIELDS: Record<SectionType, SectionField[]> = {
 };
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #1a2b3c");
+
+/** Product page photo gallery (Theme Editor → Product gallery). Default: thumbnails below, whole photo visible. */
+export const GALLERY_LAYOUTS = { bottom: "Thumbnails below", left: "Thumbnails on the left", slider: "Slider with dots", grid: "Grid (all photos)", minimal: "Minimal carousel" } as const;
+export const GallerySettings = z.object({
+  layout: z.enum(["bottom", "left", "slider", "grid", "minimal"]).default("bottom"),
+  /** contain = the whole photo is visible (best for jewellery); cover = fills the box (may crop edges). */
+  fit: z.enum(["contain", "cover"]).default("contain"),
+  ratio: z.enum(["square", "portrait", "landscape"]).default("square"),
+  hoverZoom: z.boolean().default(true),
+});
+export type GallerySettings = z.infer<typeof GallerySettings>;
+export const readGallery = (g: unknown): GallerySettings => { const p = GallerySettings.safeParse(g ?? {}); return p.success ? p.data : GallerySettings.parse({}); };
 const mediaId = z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/);
 
 export const StoreSection = z.object({
@@ -88,6 +101,10 @@ export const ThemeConfig = z.object({
   /** Page-change animation buyers see on this store (none of them show Vishwaship branding). */
   loader: z.enum(["bar", "spinner", "dots", "logo", "none"]).default("bar"),
   sections: z.array(StoreSection).max(20),
+  /** Advanced announcement bar (rotating, scheduled, page rules). Unset = the simple "announcement" section is used. */
+  announcementBar: AnnouncementBar.optional(),
+  /** Product page gallery; unset = defaults (read it with readGallery). */
+  gallery: GallerySettings.optional(),
 });
 export type ThemeConfig = z.infer<typeof ThemeConfig>;
 
@@ -146,7 +163,15 @@ export const defaultTheme = (key = "bazaar"): ThemeConfig => structuredClone(the
 /** Parse stored config; falls back to the theme defaults when the stored value is empty or invalid. */
 export function readTheme(raw: unknown, themeKey: string): ThemeConfig {
   const p = ThemeConfig.safeParse(raw);
-  return p.success ? p.data : defaultTheme(themeKey);
+  if (p.success) return p.data;
+  // a broken optional add-on (announcement bar, gallery) must never reset the whole design to the default theme
+  if (raw && typeof raw === "object") {
+    const { announcementBar: _a, gallery: _g, ...rest } = raw as Record<string, unknown>;
+    void _a; void _g;
+    const q = ThemeConfig.safeParse(rest);
+    if (q.success) return q.data;
+  }
+  return defaultTheme(themeKey);
 }
 
 /** Page-change animations a merchant can pick (Theme → Brand). */

@@ -2,6 +2,8 @@ import { ORDERS_PAUSED_TEXT } from "@/lib/store-plan";
 import { BadgeCheck, Facebook, Instagram, MessageCircle, RotateCcw, ShieldCheck, Star, Truck, Youtube } from "lucide-react";
 import { POLICY_KINDS, RADIUS_PX, type StoreSection, fontsHref, heroSlides, rupees } from "@/lib/store-themes";
 import { HeroSlider } from "./HeroSlider";
+import { AnnouncementBar } from "./AnnouncementBar";
+import { type AnnPage, activeAnnouncements } from "@/lib/store-announcement";
 import type { Storefront } from "@/server/store/public";
 import { bestSellers, cartCheckoutInfo, faviconUrl, logoUrl, recData, sectionImage } from "@/server/store/public";
 import { CartDrawer } from "./CartDrawer";
@@ -11,13 +13,18 @@ import type { SfProduct } from "./types";
 import "@/styles/store.css";
 
 /** Store chrome: theme variables, announcement, header, footer. Used by every storefront page. */
-export function StoreShell({ sf, children }: { sf: Storefront; children: React.ReactNode }) {
+export function StoreShell({ sf, children, page = "other" }: { sf: Storefront; children: React.ReactNode; page?: AnnPage | "checkout" }) {
   const c = sf.theme;
   const style = {
     "--sf-primary": c.colors.primary, "--sf-accent": c.colors.accent, "--sf-bg": c.colors.background, "--sf-text": c.colors.text,
     "--sf-radius": RADIUS_PX[c.radius], "--sf-hfont": `"${c.fonts.heading}"`, "--sf-bfont": `"${c.fonts.body}"`,
   } as React.CSSProperties;
-  const ann = c.sections.find((s) => s.type === "announcement" && s.enabled && s.settings.text);
+  // advanced bar (Theme Editor → Announcement bar) when the merchant set it up; else the simple announcement section
+  const bar = sf.features.announcement && c.announcementBar ? c.announcementBar : null;
+  const barItems = bar && page !== "checkout" ? activeAnnouncements(bar, page).map((a) => ({
+    id: a.id, text: a.text, icon: a.icon, code: a.code, devices: a.devices, ctaText: a.ctaText, ctaHref: a.ctaHref.startsWith("/") ? `${sf.base}${a.ctaHref}` : a.ctaHref,
+  })) : [];
+  const ann = !bar && page !== "checkout" ? c.sections.find((s) => s.type === "announcement" && s.enabled && s.settings.text) : undefined;
   const logo = logoUrl(sf);
   const links = [
     { href: `${sf.base}/`, label: "Home" }, { href: `${sf.base}/shop/`, label: "Shop" },
@@ -39,12 +46,15 @@ export function StoreShell({ sf, children }: { sf: Storefront; children: React.R
       {!sf.ordersOpen && !sf.preview && <div className="sf-bar" role="status">{ORDERS_PAUSED_TEXT}</div>}
       {sf.sale && sf.ordersOpen && <SaleBar text={sf.sale.text} endsAt={sf.sale.endsAt} />}
       {ann && <div className="sf-bar">{ann.settings.text}</div>}
-      <header className="sf-head">
-        <div className="sf-wrap">
-          <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={logo} alt={sf.name} /> : sf.name}</a>
-          <HeaderNav store={sf.slug} base={sf.base} keep={keep} links={links.map((l) => ({ ...l, href: l.href + keep }))} />
-        </div>
-      </header>
+      <div className={bar?.sticky && barItems.length ? "sf-topstick" : undefined}>
+        {bar && barItems.length > 0 && <AnnouncementBar store={sf.slug} items={barItems} look={{ mode: bar.mode, interval: bar.interval, speed: bar.speed, transitionMs: bar.transitionMs, pauseOnHover: bar.pauseOnHover, sticky: bar.sticky, closable: bar.closable, style: bar.style }} />}
+        <header className="sf-head">
+          <div className="sf-wrap">
+            <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={logo} alt={sf.name} /> : sf.name}</a>
+            <HeaderNav store={sf.slug} base={sf.base} keep={keep} links={links.map((l) => ({ ...l, href: l.href + keep }))} />
+          </div>
+        </header>
+      </div>
       {!sf.demo && !sf.preview && <><AttributionCapture store={sf.slug} /><StoreTracking store={sf.slug} tags={sf.tags} policyHref={`${sf.base}/policies/privacy/`} /></>}
       <main className="sf-main" id="main">{children}</main>
       <CartDrawer store={sf.slug} base={sf.base} checkout={cartCheckoutInfo(sf)} data={recData(sf)} />
@@ -82,6 +92,8 @@ export function StoreShell({ sf, children }: { sf: Storefront; children: React.R
 const pct = (p: SfProduct) => (p.comparePaise && p.comparePaise > p.pricePaise ? Math.round((1 - p.pricePaise / p.comparePaise) * 100) : 0);
 
 export function Price({ p }: { p: SfProduct }) {
+  // variants at different prices: "₹399 – ₹599" (the exact price shows once a variant is chosen)
+  if (p.priceMaxPaise && p.priceMaxPaise > p.pricePaise) return <div className="sf-price"><b>{rupees(p.pricePaise)} – {rupees(p.priceMaxPaise)}</b></div>;
   return (
     <div className="sf-price">
       <b>{rupees(p.pricePaise)}</b>
@@ -103,7 +115,7 @@ export function ProductCard({ p, base, q = "" }: { p: SfProduct; base: string; q
   return (
     <a className="sf-card" href={`${base}/products/${p.slug}/${q}`}>
       {p.sale && <span className="sale">{p.sale.percentOff}% OFF</span>}
-      <div className="img">{p.images[0] ? <img src={p.images[0]} alt={p.title} loading="lazy" /> : null}</div>
+      <div className="img">{p.images[0] ? <img src={p.images[0]} alt={p.imageAlts?.[p.images[0]] || p.title} loading="lazy" decoding="async" /> : null}</div>
       <span className="t">{p.title}</span>
       {p.rating && <Stars avg={p.rating.avg} count={p.rating.count} />}
       <Price p={p} />

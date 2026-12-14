@@ -9,5 +9,5 @@ export async function generateMetadata({ params, searchParams }: { params: SfPar
 
 export default async function StoreHome({ params, searchParams }: { params: SfParams; searchParams: SfSearch }) {
   const sf = await resolveSf(params, searchParams);
-  return <StoreShell sf={sf}><Sections sf={sf} /></StoreShell>;
+  return <StoreShell sf={sf} page="home"><Sections sf={sf} /></StoreShell>;
 }

@@ -4,12 +4,20 @@ import { ThemeConfig } from "@/lib/store-themes";
 import { parseJson } from "@/server/http";
 import { fail, run, storeAudit, storeGuard } from "@/server/store/api";
 import { markStep, publishStore, restoreVersion, saveDraftTheme, unpublishStore } from "@/server/store/service";
+import { featureConfig } from "@/server/store/features";
 
 /** Save the draft theme (the live store does not change until Publish). */
 export async function PUT(req: Request) {
   const g = await storeGuard(); if (g.err) return g.err;
   const p = await parseJson(req, z.object({ themeKey: z.string().max(30), config: ThemeConfig, completeStep: z.boolean().optional() })); if (!p.ok) return p.res;
   return run(async () => {
+    const bar = p.data.config.announcementBar;
+    if (bar) {
+      const { limits } = await featureConfig();
+      if (bar.items.length > limits.maxAnnouncements) throw new (await import("@/server/store/catalog")).StoreError(`Up to ${limits.maxAnnouncements} announcements`);
+      const bad = bar.items.find((a) => a.startsAt && a.endsAt && a.endsAt <= a.startsAt);
+      if (bad) throw new (await import("@/server/store/catalog")).StoreError(`"${bad.text.slice(0, 40)}" ends before it starts`);
+    }
     const r = await saveDraftTheme(g.s.orgId, p.data.themeKey, p.data.config);
     if (!r.ok) throw new (await import("@/server/store/catalog")).StoreError(r.message);
     if (p.data.completeStep) await markStep(g.s.orgId, 2);

@@ -1,9 +1,9 @@
 "use client";
-import { CheckCircle2, ChevronLeft, ChevronRight, Menu, Minus, Plus, Search, ShoppingBag, Star, Trash2, Truck, User, X, ZoomIn } from "lucide-react";
+import { CheckCircle2, Menu, Minus, Plus, Search, ShoppingBag, Star, Trash2, Truck, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BUY_ACTIVE, MAX_QTY, addToCart, captureAttribution, cartCount, clearBuyNow, clearCart, openCart, readCart, setBuyNow, useCartState, writeCart } from "./cart";
 import { MiniRow, type RecData, bestMinis, pickAddons } from "./CartDrawer";
-import type { SfVariant } from "./types";
+import type { SfOptionStyles, SfVariant } from "./types";
 export { useCartState };
 
 import { rupees } from "@/lib/store-themes";
@@ -80,74 +80,7 @@ function SearchBox({ store, base, keep, onClose }: { store: string; base: string
   );
 }
 
-export function ProductGallery({ images, title }: { images: string[]; title: string }) {
-  const [i, setI] = useState(0);
-  const [zoom, setZoom] = useState(false);
-  const strip = useRef<HTMLDivElement>(null);
-  const go = (k: number) => {
-    const n = (k + images.length) % images.length;
-    setI(n);
-    const el = strip.current;
-    if (el) el.scrollTo({ left: n * el.clientWidth, behavior: "smooth" });
-  };
-  useEffect(() => {
-    const el = strip.current; if (!el) return;
-    const on = () => { const k = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); if (k >= 0 && k < images.length) setI(k); };
-    el.addEventListener("scroll", on, { passive: true });
-    return () => el.removeEventListener("scroll", on);
-  }, [images.length]);
-  // the chosen size / colour has its own photo: show it
-  useEffect(() => {
-    const on = (e: Event) => { const src = (e as CustomEvent<string>).detail; const k = images.indexOf(src); if (k >= 0) go(k); };
-    window.addEventListener("sf-variant-image", on);
-    return () => window.removeEventListener("sf-variant-image", on);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!zoom) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setZoom(false);
-      if (e.key === "ArrowRight") setI((k) => (k + 1) % images.length);
-      if (e.key === "ArrowLeft") setI((k) => (k - 1 + images.length) % images.length);
-    };
-    window.addEventListener("keydown", key); document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", key); document.body.style.overflow = ""; };
-  }, [zoom, images.length]);
-  if (!images.length) return <div className="main" />;
-  return (
-    <div className="sf-gal">
-      <div className="sf-gal-box">
-        <div className="main sf-gal-track" ref={strip} aria-roledescription="carousel" aria-label={`${title} photos`}>
-          {images.map((src, k) => (
-            <button key={src} type="button" className="sf-gal-slide" onClick={() => { setI(k); setZoom(true); }} aria-label={`Zoom photo ${k + 1} of ${images.length}`}>
-              <img src={src} alt={k === 0 ? title : `${title}, photo ${k + 1}`} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : undefined} width={800} height={800} />
-            </button>
-          ))}
-        </div>
-        <span className="sf-gal-zoomhint" aria-hidden><ZoomIn size={16} /></span>
-        {images.length > 1 && <>
-          <button type="button" className="sf-gal-arrow l" onClick={() => go(i - 1)} aria-label="Previous photo"><ChevronLeft size={20} /></button>
-          <button type="button" className="sf-gal-arrow r" onClick={() => go(i + 1)} aria-label="Next photo"><ChevronRight size={20} /></button>
-          <div className="sf-gal-dots" aria-hidden>{images.map((src, k) => <span key={src} className={k === i ? "on" : ""} />)}</div>
-        </>}
-      </div>
-      {images.length > 1 && (
-        <div className="sf-thumbs">
-          {images.map((src, k) => <button key={src} type="button" className={k === i ? "on" : ""} onClick={() => go(k)} aria-label={`Show photo ${k + 1}`} aria-current={k === i}><img src={src} alt="" loading="lazy" /></button>)}
-        </div>
-      )}
-      {zoom && (
-        <div className="sf-zoom" role="dialog" aria-modal="true" aria-label={`${title} photo ${i + 1} of ${images.length}`} onClick={() => setZoom(false)}>
-          <img src={images[i]} alt={title} onClick={(e) => e.stopPropagation()} />
-          <button type="button" className="sf-zoom-x" onClick={() => setZoom(false)} aria-label="Close" autoFocus><X size={22} /></button>
-          {images.length > 1 && <>
-            <button type="button" className="sf-gal-arrow l" onClick={(e) => { e.stopPropagation(); setI((i - 1 + images.length) % images.length); }} aria-label="Previous photo"><ChevronLeft size={24} /></button>
-            <button type="button" className="sf-gal-arrow r" onClick={(e) => { e.stopPropagation(); setI((i + 1) % images.length); }} aria-label="Next photo"><ChevronRight size={24} /></button>
-          </>}
-        </div>
-      )}
-    </div>
-  );
-}
+export { ProductGallery } from "./ProductGallery";
 
 /** Records UTM / click ids from the landing URL once per visit (for ad attribution at checkout). */
 export function AttributionCapture({ store }: { store: string }) {
@@ -155,7 +88,17 @@ export function AttributionCapture({ store }: { store: string }) {
   return null;
 }
 
-export function AddToCart({ store, base, product }: { store: string; base: string; product: { id: string; slug: string; title: string; image: string | null; pricePaise: number; comparePaise: number | null; inStock: boolean; options: string[]; variants: SfVariant[] } }) {
+type AddProduct = { id: string; slug: string; title: string; image: string | null; images?: string[]; pricePaise: number; comparePaise: number | null; inStock: boolean; options: string[]; variants: SfVariant[]; optionStyles?: SfOptionStyles; sku?: string | null };
+const offPct = (price: number, compare: number | null) => (compare && compare > price ? Math.round((1 - price / compare) * 100) : 0);
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Buy box: variant picker (buttons, colour swatches, photo thumbnails or dropdown, as the merchant chose), live price /
+ * MRP / % off / SKU / stock message, quantity, Add to cart and Buy now. Combinations that do not exist are disabled;
+ * out-of-stock ones can be picked (to see them) but not bought. ?variant=<id> in the link pre-selects that variant
+ * (Meta catalogue ads link to it). The server re-checks price and stock at checkout, so nothing here is trusted.
+ */
+export function AddToCart({ store, base, product }: { store: string; base: string; product: AddProduct }) {
   const [qty, setQty] = useState(1);
   const [toast, setToast] = useState("");
   const hasVariants = product.options.length > 0;
@@ -163,18 +106,31 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
   const [sel, setSel] = useState<string[]>(firstAvail?.values ?? []);
   const buyRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  // a link to one variant (catalogue ads, shared links) opens with it chosen
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("variant");
+    const v = id ? product.variants.find((x) => x.id === id) : null;
+    if (v) setSel(v.values);
+  }, [product.variants]);
   // phones: once the buy buttons scroll away, a slim bar with price + buttons stays at the bottom
   useEffect(() => {
     const el = buyRef.current; if (!el || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < 0), { threshold: 0 });
     io.observe(el); return () => io.disconnect();
   }, []);
-  const variant = hasVariants ? product.variants.find((v) => v.values.join("|") === sel.join("|")) ?? null : null;
-  const vImage = variant?.image ?? null;
-  useEffect(() => { if (vImage) window.dispatchEvent(new CustomEvent("sf-variant-image", { detail: vImage })); }, [vImage]);
+  const find = (vals: string[]) => product.variants.find((v) => v.values.length === vals.length && v.values.every((x, i) => same(x, vals[i] ?? "")));
+  const variant = hasVariants ? find(sel) ?? null : null;
+  // the gallery shows the chosen variant's own photos (or its one photo), else the product photos
+  const gKey = variant ? `${variant.id}` : "";
+  useEffect(() => {
+    if (!hasVariants) return;
+    window.dispatchEvent(new CustomEvent("sf-variant-gallery", { detail: { images: variant?.images?.length ? variant.images : null, image: variant?.image ?? null } }));
+  }, [gKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!product.inStock) return <p className="sf-oos" style={{ fontSize: 15, margin: "20px 0" }}>Currently out of stock</p>;
   const price = variant?.pricePaise ?? product.pricePaise;
+  const compare = variant ? variant.comparePaise : product.comparePaise;
   const canBuy = !hasVariants || !!variant?.inStock;
+  const left = variant?.left ?? null;
   function add(go: boolean) {
     if (!canBuy) { setToast(variant ? "This option is out of stock" : `Choose ${product.options.join(" / ").toLowerCase()} first`); setTimeout(() => setToast(""), 2200); return; }
     const line = { productId: product.id, variantId: variant?.id ?? null, variantTitle: variant?.title ?? null, slug: product.slug, title: product.title, image: variant?.image ?? product.image, pricePaise: price };
@@ -183,34 +139,72 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
     addToCart(store, line, qty);
     openCart(store);
   }
+  const styleOf = (opt: string) => product.optionStyles?.[opt] ?? { style: "buttons" as const, swatches: {} as Record<string, string> };
+  const pct = offPct(price, compare);
   return (
     <>
       {hasVariants && (
-        <div style={{ display: "grid", gap: 12, marginTop: 16 }}>
-          {variant && <div className="sf-price" style={{ marginTop: -8 }}><b style={{ fontSize: 24 }}>{rupees(variant.pricePaise)}</b>{variant.comparePaise && variant.comparePaise > variant.pricePaise && <s>{rupees(variant.comparePaise)}</s>}<span className="sf-note" style={{ flexBasis: "100%" }}>Inclusive of all taxes</span></div>}
+        <div className="sf-vpick">
+          <div className="sf-price" aria-live="polite">
+            <b style={{ fontSize: 24 }}>{rupees(price)}</b>
+            {pct > 0 && <><s>{rupees(compare!)}</s><span className="off">{pct}% off</span></>}
+            <span className="sf-note" style={{ flexBasis: "100%" }}>Inclusive of all taxes{variant?.sku ? <> · SKU <span className="mono">{variant.sku}</span></> : null}</span>
+          </div>
           {product.options.map((opt, oi) => {
-            const values = [...new Set(product.variants.map((v) => v.values[oi]).filter(Boolean))];
+            const values = [...new Map(product.variants.map((v) => v.values[oi]).filter(Boolean).map((v) => [v.toLowerCase(), v])).values()];
+            const st = styleOf(opt);
+            const pick = (val: string) => {
+              let next = sel.map((s, i) => (i === oi ? val : s));
+              // no such combination: switch to the closest one that has this value (prefer in stock)
+              if (!find(next)) { const alt = product.variants.filter((v) => same(v.values[oi] ?? "", val)).sort((a, b) => Number(b.inStock) - Number(a.inStock))[0]; if (alt) next = alt.values; }
+              setSel(next);
+            };
+            const info = (val: string) => { const v = find(sel.map((s, i) => (i === oi ? val : s))); return { exists: !!v || product.variants.some((x) => same(x.values[oi] ?? "", val)), inStock: !!v?.inStock, exact: v }; };
+            if (st.style === "dropdown") {
+              return (
+                <div key={opt} className="sf-vopt">
+                  <label className="sf-note" htmlFor={`vo-${oi}`}>{opt}</label>
+                  <select id={`vo-${oi}`} className="sf-select" value={values.find((v) => same(v, sel[oi] ?? "")) ?? ""} onChange={(e) => pick(e.target.value)}>
+                    {values.map((val) => { const x = info(val); return <option key={val} value={val} disabled={!x.exists}>{val}{x.exact && !x.inStock ? " — out of stock" : ""}</option>; })}
+                  </select>
+                </div>
+              );
+            }
             return (
-              <fieldset key={opt} style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="sf-note" style={{ marginBottom: 6 }}>{opt}: <b style={{ color: "var(--sf-text)" }}>{sel[oi]}</b></legend>
-                <div className="sf-filters" style={{ marginBottom: 0 }}>
+              <fieldset key={opt} className="sf-vopt">
+                <legend className="sf-note">{opt}: <b style={{ color: "var(--sf-text)" }}>{sel[oi]}</b></legend>
+                <div className={`sf-vvals ${st.style}`}>
                   {values.map((val) => {
-                    const next = sel.map((s, i) => (i === oi ? val : s));
-                    const v = product.variants.find((x) => x.values.join("|") === next.join("|"));
-                    return <button key={val} type="button" className={`sf-chip${sel[oi] === val ? " on" : ""}`} aria-pressed={sel[oi] === val} onClick={() => setSel(next)} style={{ cursor: "pointer", background: sel[oi] === val ? undefined : "transparent", opacity: v && !v.inStock ? 0.45 : 1, textDecoration: v && !v.inStock ? "line-through" : "none", font: "inherit" }}>{val}</button>;
+                    const x = info(val);
+                    const on = same(sel[oi] ?? "", val);
+                    const cls = `sf-vval${on ? " on" : ""}${x.exact && !x.inStock ? " oos" : ""}${!x.exists ? " na" : ""}`;
+                    const label = `${opt} ${val}${x.exact && !x.inStock ? ", out of stock" : ""}`;
+                    if (st.style === "swatch") {
+                      const col = st.swatches[val] ?? null;
+                      return <button key={val} type="button" className={`${cls} sw`} aria-pressed={on} aria-label={label} title={val} disabled={!x.exists} onClick={() => pick(val)}><span style={{ background: col ?? "var(--sf-soft)" }}>{col ? "" : val.slice(0, 2)}</span></button>;
+                    }
+                    if (st.style === "image") {
+                      const v = product.variants.find((y) => same(y.values[oi] ?? "", val) && (y.images?.[0] || y.image));
+                      const src = v?.images?.[0] ?? v?.image ?? product.image;
+                      return <button key={val} type="button" className={`${cls} th`} aria-pressed={on} aria-label={label} title={val} disabled={!x.exists} onClick={() => pick(val)}>{src ? <img src={src} alt="" loading="lazy" /> : <span>{val}</span>}<small>{val}</small></button>;
+                    }
+                    return <button key={val} type="button" className={cls} aria-pressed={on} aria-label={label} disabled={!x.exists} onClick={() => pick(val)}>{val}</button>;
                   })}
                 </div>
               </fieldset>
             );
           })}
-          {(!variant || !variant.inStock) && <p className="sf-oos" style={{ margin: 0 }}>{variant ? "This option is out of stock" : "This combination is not available"}</p>}
+          {!variant ? <p className="sf-oos" style={{ margin: 0 }}>This combination is not available</p>
+            : !variant.inStock ? <p className="sf-oos" style={{ margin: 0 }}>This option is out of stock. Choose another.</p>
+            : left ? <p className="sf-low" style={{ margin: 0 }}>Only {left} left</p>
+            : <p className="sf-instock" style={{ margin: 0 }}>In stock</p>}
         </div>
       )}
       <div className="sf-buy" ref={buyRef}>
         <div className="sf-qty" role="group" aria-label="Quantity">
           <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"><Minus size={16} /></button>
           <span aria-live="polite">{qty}</span>
-          <button onClick={() => setQty(Math.min(MAX_QTY, qty + 1))} aria-label="Increase quantity"><Plus size={16} /></button>
+          <button onClick={() => setQty(Math.min(MAX_QTY, left ?? MAX_QTY, qty + 1))} aria-label="Increase quantity"><Plus size={16} /></button>
         </div>
         <button className="sf-btn" onClick={() => add(false)} disabled={!canBuy}>Add to cart</button>
         <button className="sf-btn ghost" onClick={() => add(true)} disabled={!canBuy}>Buy now</button>
@@ -218,8 +212,8 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
       {toast && <div className="sf-toast" role="status">{toast}</div>}
       <div className={`sf-stickybuy${stuck ? " on" : ""}`} aria-hidden={!stuck}>
         <div className="p"><b>{rupees(price)}</b>{variant?.title && <span>{variant.title}</span>}</div>
-        <button className="sf-btn" onClick={() => add(false)} tabIndex={stuck ? 0 : -1}>Add to cart</button>
-        <button className="sf-btn ghost" onClick={() => add(true)} tabIndex={stuck ? 0 : -1}>Buy now</button>
+        <button className="sf-btn" onClick={() => add(false)} tabIndex={stuck ? 0 : -1} disabled={!canBuy}>Add to cart</button>
+        <button className="sf-btn ghost" onClick={() => add(true)} tabIndex={stuck ? 0 : -1} disabled={!canBuy}>Buy now</button>
       </div>
     </>
   );

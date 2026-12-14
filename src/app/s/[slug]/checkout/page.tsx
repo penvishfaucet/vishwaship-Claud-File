@@ -18,7 +18,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: S
   const me = open ? await currentBuyer(sf.id) : null;
   const account = me ? { name: me.name, mobile: me.mobile, email: me.email, addresses: me.addresses } : null;
   return (
-    <StoreShell sf={sf}>
+    <StoreShell sf={sf} page="checkout">
       <div className="sf-wrap sf-page">
         <h1>{buyNow ? "Buy now" : "Checkout"}</h1>
         {buyNow && open && <p className="sf-note" style={{ marginTop: -8 }}>Only the item you picked is in this order. Your cart is kept as it is. <a className="sf-link" href={`${sf.base}/checkout/`}>Check out the whole cart instead</a></p>}

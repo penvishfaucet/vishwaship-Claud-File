@@ -9,11 +9,14 @@ import { useEffect, useState } from "react";
  */
 export type Tags = { metaPixelId: string | null; ga4Id: string | null; gadsId: string | null; gadsLabel: string | null };
 type Consent = { analytics: boolean; marketing: boolean };
-type Item = { id: string; name: string; price: number; qty: number };
+/** id = variant id (or product id without variants): the same id as the Meta catalogue item. group = product with variants (product id). */
+type Item = { id: string; name: string; price: number; qty: number; group?: boolean };
 export type TrackEvent =
   | { name: "view_item"; item: Item }
   | { name: "add_to_cart"; item: Item }
   | { name: "begin_checkout"; value: number; items: Item[] }
+  | { name: "search"; term: string }
+  | { name: "add_payment_info"; value: number; method: string; items: Item[] }
   /** Recommendation shown in "Complete your purchase" / Best sellers: clicked (opened) or added straight to the cart. */
   | { name: "recommendation_click" | "recommendation_add"; list: string; item: Item }
   | { name: "purchase"; eventId: string; orderNumber: string; value: number; items: Item[] };
@@ -75,16 +78,38 @@ function startPixel(pixelId: string) {
   window.fbq("track", "PageView");
 }
 
-function send(e: TrackEvent, tags: Tags, c: Consent) {
+/** Meta name of a storefront event (Purchase is not here: it is sent by the order flow). */
+const META_NAME: Partial<Record<TrackEvent["name"], string>> = { view_item: "ViewContent", add_to_cart: "AddToCart", begin_checkout: "InitiateCheckout", search: "Search", add_payment_info: "AddPaymentInfo" };
+const newEventId = () => { try { return `ev_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`; } catch { return `ev_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`; } };
+
+/** Same event to our server: the store's funnel count always; with marketing consent also the Conversions API (same event id). */
+function beacon(store: string, e: TrackEvent, eventId: string, c: Consent | null) {
+  const name = META_NAME[e.name];
+  if (!name) return;
+  const items: Item[] = e.name === "view_item" || e.name === "add_to_cart" ? [e.item] : e.name === "begin_checkout" || e.name === "add_payment_info" ? e.items : [];
+  const value = e.name === "view_item" ? e.item.price : e.name === "add_to_cart" ? e.item.price * e.item.qty : e.name === "begin_checkout" || e.name === "add_payment_info" ? e.value : undefined;
+  const ids = c?.marketing ? browserIds(store) : {};
+  const body = JSON.stringify({
+    name, eventId, value, contentIds: items.map((i) => i.id), contents: items.map((i) => ({ id: i.id, quantity: i.qty, item_price: i.price })),
+    search: e.name === "search" ? e.term.slice(0, 100) : undefined, url: location.origin + location.pathname, fbp: ids.fbp, fbc: ids.fbc, consent: consentString(c),
+  });
+  try { if (!navigator.sendBeacon?.(`/api/store/${store}/event/`, new Blob([body], { type: "application/json" }))) throw new Error("no beacon"); }
+  catch { fetch(`/api/store/${store}/event/`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {}); }
+}
+
+function send(e: TrackEvent, tags: Tags, c: Consent, eventId: string) {
   const ga = (name: string, p: Record<string, unknown>) => { if (window.gtag && (c.analytics || c.marketing)) window.gtag("event", name, { currency: "INR", ...p }); };
-  const fb = (name: string, p: Record<string, unknown>, eventID?: string) => { if (window.fbq && c.marketing && tags.metaPixelId) window.fbq("track", name, { currency: "INR", ...p }, eventID ? { eventID } : undefined); };
+  const fb = (name: string, p: Record<string, unknown>, eventID?: string) => { if (window.fbq && c.marketing && tags.metaPixelId) window.fbq("track", name, { currency: "INR", ...p }, { eventID: eventID ?? eventId }); };
+  const ctype = (items: Item[]) => (items.length === 1 && items[0].group ? "product_group" : "product");
   const gaItems = (items: Item[]) => items.map((i) => ({ item_id: i.id, item_name: i.name, price: i.price, quantity: i.qty }));
-  if (e.name === "view_item") { ga("view_item", { value: e.item.price, items: gaItems([e.item]) }); fb("ViewContent", { value: e.item.price, content_ids: [e.item.id], content_type: "product" }); }
-  if (e.name === "add_to_cart") { ga("add_to_cart", { value: e.item.price * e.item.qty, items: gaItems([e.item]) }); fb("AddToCart", { value: e.item.price * e.item.qty, content_ids: [e.item.id], content_type: "product" }); }
+  if (e.name === "view_item") { ga("view_item", { value: e.item.price, items: gaItems([e.item]) }); fb("ViewContent", { value: e.item.price, content_ids: [e.item.id], content_type: ctype([e.item]), content_name: e.item.name }); }
+  if (e.name === "add_to_cart") { ga("add_to_cart", { value: e.item.price * e.item.qty, items: gaItems([e.item]) }); fb("AddToCart", { value: e.item.price * e.item.qty, content_ids: [e.item.id], content_type: "product", contents: [{ id: e.item.id, quantity: e.item.qty, item_price: e.item.price }] }); }
   if (e.name === "recommendation_click") ga("select_item", { item_list_name: e.list, items: gaItems([e.item]) });
   // the cart add itself is already sent as add_to_cart; this only says it came from a recommendation
   if (e.name === "recommendation_add") ga("recommendation_add", { item_list_name: e.list, items: gaItems([e.item]) });
-  if (e.name === "begin_checkout") { ga("begin_checkout", { value: e.value, items: gaItems(e.items) }); fb("InitiateCheckout", { value: e.value, num_items: e.items.reduce((n, i) => n + i.qty, 0) }); }
+  if (e.name === "begin_checkout") { ga("begin_checkout", { value: e.value, items: gaItems(e.items) }); fb("InitiateCheckout", { value: e.value, num_items: e.items.reduce((n, i) => n + i.qty, 0), content_ids: e.items.map((i) => i.id), content_type: "product", contents: e.items.map((i) => ({ id: i.id, quantity: i.qty, item_price: i.price })) }); }
+  if (e.name === "search") { ga("search", { search_term: e.term }); fb("Search", { search_string: e.term }); }
+  if (e.name === "add_payment_info") { ga("add_payment_info", { value: e.value, payment_type: e.method, items: gaItems(e.items) }); fb("AddPaymentInfo", { value: e.value, content_ids: e.items.map((i) => i.id), content_type: "product" }); }
   if (e.name === "purchase") {
     ga("purchase", { transaction_id: e.orderNumber, value: e.value, items: gaItems(e.items) });
     fb("Purchase", { value: e.value, content_ids: e.items.map((i) => i.id), content_type: "product", num_items: e.items.reduce((n, i) => n + i.qty, 0) }, e.eventId);
@@ -116,10 +141,20 @@ export function StoreTracking({ store, tags, policyHref }: { store: string; tags
     if (!consent) return;
     if (consent.marketing && tags.metaPixelId) startPixel(tags.metaPixelId);
     startGtag(tags, consent);
-    const on = (ev: Event) => send((ev as CustomEvent<TrackEvent>).detail, tags, consent);
+  }, [consent, tags]);
+
+  // every storefront event: pixel / GA (with consent) + our server (funnel count; Conversions API with consent), one event id
+  useEffect(() => {
+    if (consent === undefined) return;
+    const on = (ev: Event) => {
+      const e = (ev as CustomEvent<TrackEvent>).detail;
+      const id = e.name === "purchase" ? e.eventId : newEventId();
+      if (consent) send(e, tags, consent, id);
+      beacon(store, e, id, consent);
+    };
     window.addEventListener("sf-track", on);
     return () => window.removeEventListener("sf-track", on);
-  }, [consent, tags]);
+  }, [consent, tags, store]);
 
   function save(c: Consent) {
     try { localStorage.setItem(cKey(store), JSON.stringify({ ...c, at: new Date().toISOString() })); } catch { /* ignore */ }

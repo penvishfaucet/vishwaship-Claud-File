@@ -1578,6 +1578,12 @@ export const storeProducts = pgTable("store_products", {
   attributes: jsonb("attributes").notNull().default([]),
   /** Product page details: {highlights, specs: [{label, value}], usage, inBox, care, warranty}. */
   details: jsonb("details").notNull().default({}),
+  /** Storefront look of each option: { [optionName]: { style: buttons|swatch|image|dropdown, swatches: { [value]: "#hex" } } }. */
+  optionStyles: jsonb("option_styles").notNull().default({}),
+  /** Alt text per photo: { [store_media id]: text }. */
+  imageAlts: jsonb("image_alts").notNull().default({}),
+  /** Brand for catalogues (Meta); null = the store name. */
+  brand: text("brand"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [uniqueIndex("store_products_slug").on(t.storeId, t.slug), index("store_products_store").on(t.storeId, t.status)]);
@@ -1603,7 +1609,18 @@ export const storeProductVariants = pgTable("store_product_variants", {
   unitCostPaise: paise("unit_cost_paise"),
   /** One of the product's photos (store_media id) shown when this variant is chosen. Null = product photos. */
   image: text("image"),
+  /** Barcode (EAN / UPC / own code). */
+  barcode: text("barcode"),
+  /** This variant's own gallery (store_media ids of the product's photos, in order). Empty = the product gallery. */
+  images: jsonb("images").notNull().default([]),
+  /** Packed box size of this variant; null = the product's box. */
+  lengthMm: integer("length_mm"),
+  breadthMm: integer("breadth_mm"),
+  heightMm: integer("height_mm"),
+  /** Low-stock alert level; null = the product's. */
+  lowStockAt: integer("low_stock_at"),
   createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [index("store_variants_product").on(t.productId)]);
 
 export const storeCoupons = pgTable("store_coupons", {
@@ -1866,6 +1883,61 @@ export const storeConversions = pgTable("store_conversions", {
   sentAt: ts("sent_at"),
   createdAt: created(),
 }, (t) => [uniqueIndex("store_conversions_once").on(t.storeOrderId, t.platform)]);
+
+/** One Meta catalogue item (a product, or one variant of it) of a store and its last sync result. */
+export const storeCatalogItems = pgTable("store_catalog_items", {
+  id: id(),
+  storeId: text("store_id").notNull(),
+  orgId: text("org_id").notNull(),
+  /** Stable id sent to Meta (content_id): the variant id, or the product id for a product without variants. */
+  retailerId: text("retailer_id").notNull(),
+  productId: text("product_id").notNull(),
+  variantId: text("variant_id"),
+  status: text("status").notNull().default("pending"), // pending | synced | failed | deleted
+  lastError: text("last_error"),
+  /** Hash of the data last sent: unchanged items are skipped by incremental syncs. */
+  hash: text("hash"),
+  syncedAt: ts("synced_at"),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("store_catalog_items_rid").on(t.storeId, t.retailerId), index("store_catalog_items_status").on(t.storeId, t.status)]);
+
+/** One catalogue sync run (full, incremental or manual) with its counts. */
+export const storeCatalogRuns = pgTable("store_catalog_runs", {
+  id: id(),
+  storeId: text("store_id").notNull(),
+  orgId: text("org_id").notNull(),
+  kind: text("kind").notNull(), // full | incremental | manual
+  status: text("status").notNull().default("running"), // running | done | failed
+  total: integer("total").notNull().default(0),
+  ok: integer("ok").notNull().default(0),
+  failed: integer("failed").notNull().default(0),
+  message: text("message"),
+  startedAt: ts("started_at").notNull().default(sql`now()`),
+  finishedAt: ts("finished_at"),
+}, (t) => [index("store_catalog_runs_store").on(t.storeId, t.startedAt)]);
+
+/** Browser events (ViewContent, AddToCart, InitiateCheckout …) mirrored to the Meta Conversions API with the pixel's event id. */
+export const storeMetaEvents = pgTable("store_meta_events", {
+  id: id(),
+  storeId: text("store_id").notNull(),
+  orgId: text("org_id").notNull(),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(),
+  status: text("status").notNull().default("pending"), // pending | sent | failed | skipped
+  attempts: integer("attempts").notNull().default(0),
+  reason: text("reason"),
+  payload: jsonb("payload").notNull(),
+  sentAt: ts("sent_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("store_meta_events_once").on(t.storeId, t.eventId), index("store_meta_events_store").on(t.storeId, t.createdAt)]);
+
+/** Storefront funnel per day (product views, add to cart, checkout started, search) — counts only, no buyer data. */
+export const storeFunnelDaily = pgTable("store_funnel_daily", {
+  storeId: text("store_id").notNull(),
+  day: text("day").notNull(),
+  event: text("event").notNull(),
+  n: integer("n").notNull().default(0),
+}, (t) => [primaryKey({ name: "store_funnel_daily_pk", columns: [t.storeId, t.day, t.event] })]);
 
 /** Daily ad results per platform/campaign: from the platform API (meta) or a merchant CSV upload (google). */
 export const storeAdStats = pgTable("store_ad_stats", {

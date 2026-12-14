@@ -7,6 +7,7 @@ import {
 } from "@/lib/store-themes";
 import { StoreLoaderArt } from "@/components/StoreLoaderArt";
 import { ImageUpload, Msg, api, mediaSrc } from "./ui";
+import { AnnouncementEditor, GalleryEditor } from "./AnnouncementEditor";
 
 type Version = { id: string; version: number; themeKey: string; createdAt: string; note: string | null };
 type Props = {
@@ -19,7 +20,7 @@ type Props = {
 
 const COLOR_LABEL: Record<keyof ThemeConfig["colors"], string> = { primary: "Buttons & highlights", accent: "Accent", background: "Background", text: "Text" };
 
-export function ThemeEditor({ initial, slug, mode, status, versions = [], hiddenThemes = [] }: Props & { hiddenThemes?: string[] }) {
+export function ThemeEditor({ initial, slug, mode, status, versions = [], hiddenThemes = [], extras }: Props & { hiddenThemes?: string[]; extras?: { announcement: boolean; gallery: boolean; maxAnnouncements: number } }) {
   const router = useRouter();
   const [themeKey, setThemeKey] = useState(initial.themeKey);
   const [c, setC] = useState<ThemeConfig>(initial.config);
@@ -200,6 +201,22 @@ export function ThemeEditor({ initial, slug, mode, status, versions = [], hidden
             <summary style={{ fontWeight: 600, cursor: "pointer" }}>Logo, colours & fonts</summary>
             <div style={{ marginTop: 10 }}>{brand}</div>
           </details>
+          {extras?.announcement && (
+            <details className="card mb12" style={{ padding: 12 }} id="announcement-bar">
+              <summary style={{ fontWeight: 600, cursor: "pointer" }}>Announcement bar</summary>
+              <div style={{ marginTop: 10 }}>
+                <AnnouncementEditor value={c.announcementBar} max={extras.maxAnnouncements} slug={slug}
+                  legacyText={c.sections.find((s) => s.type === "announcement" && s.enabled)?.settings.text}
+                  onChange={(announcementBar) => upd({ ...c, announcementBar })} />
+              </div>
+            </details>
+          )}
+          {extras?.gallery && (
+            <details className="card mb12" style={{ padding: 12 }}>
+              <summary style={{ fontWeight: 600, cursor: "pointer" }}>Product photo gallery</summary>
+              <div style={{ marginTop: 10 }}><GalleryEditor value={c.gallery} onChange={(gallery) => upd({ ...c, gallery })} /></div>
+            </details>
+          )}
           <div className="card mb12" style={{ padding: 12 }}>
             <h3 style={{ fontSize: 14, marginBottom: 8 }}>Home page sections</h3>
             {c.sections.map((s, i) => (

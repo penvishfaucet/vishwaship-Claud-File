@@ -1,5 +1,6 @@
 import { ProductCard, StoreShell } from "@/components/store/Storefront";
 import { bestSellers } from "@/server/store/public";
+import { TrackOnMount } from "@/components/store/Tracking";
 import { attrKey, facetsFor } from "@/lib/store-product-details";
 
 const SORTS: Array<[string, string]> = [["", "Featured"], ["best", "Best selling"], ["new", "Newest"], ["price_asc", "Price: low to high"], ["price_desc", "Price: high to low"]];
@@ -52,7 +53,7 @@ export default async function Shop({ params, searchParams }: { params: SfParams;
   const q = (o: Record<string, string>) => { const u = new URLSearchParams(keep); for (const [k, v] of Object.entries(o)) if (v) u.set(k, v); const s = u.toString(); return s ? `?${s}` : ""; };
   const cur: Record<string, string> = { c: cat?.slug ?? "", q: term, sort, stock: inStock ? "1" : "", min: min !== null ? String(min) : "", max: max !== null ? String(max) : "", ...Object.fromEntries(picked) };
   return (
-    <StoreShell sf={sf}>
+    <StoreShell sf={sf} page="collection">
       <div className="sf-wrap sf-page">
         <h1>{term ? `Results for “${term}”` : cat ? cat.name : "All products"}</h1>
         <div className="sf-filters sf-catrow">
@@ -78,6 +79,7 @@ export default async function Shop({ params, searchParams }: { params: SfParams;
         </details>
         {catBest.length > 0 && <section className="sf-sec" style={{ paddingTop: 0 }}><h2 style={{ fontSize: 18 }}>Best sellers in {cat!.name}</h2><div className="sf-grid">{catBest.map((p) => <ProductCard key={p.id} p={p} base={sf.base} q={keep ? `?${keep}` : ""} />)}</div></section>}
         {list.length > 0 && <p className="sf-note" style={{ marginTop: -8 }}>{list.length} products{pages > 1 ? ` · page ${pageNo} of ${pages}` : ""}</p>}
+        {term && <TrackOnMount event={{ name: "search", term }} />}
         {shown.length ? <div className="sf-grid">{shown.map((p) => <ProductCard key={p.id} p={p} base={sf.base} q={keep ? `?${keep}` : ""} />)}</div> : (
           <div className="sf-empty">
             <p>{term ? `No products match “${term}”.` : filtersOn ? "No products match these filters." : "No products here yet."}</p>

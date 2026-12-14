@@ -1,8 +1,11 @@
 "use client";
-import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ImageUpload, Msg, api, mediaSrc } from "./ui";
+import { Trash2 } from "lucide-react";
+import { Msg, api } from "./ui";
+import { PhotoManager } from "./PhotoManager";
+import { type OptionStyleMap, type VariantRow, VariantEditor } from "./VariantEditor";
+export type { VariantRow } from "./VariantEditor";
 
 type Cat = { id: string; name: string };
 export type ProductFormValue = {
@@ -10,6 +13,8 @@ export type ProductFormValue = {
   stock: string; weight: string; status: "draft" | "active" | "archived"; featured: boolean; seoTitle: string; seoDescription: string;
   sku: string; hsn: string; taxPercent: string; lowStockAt: string; lengthCm: string; breadthCm: string; heightCm: string;
   options: string[]; variants: VariantRow[];
+  /** How buyers pick each option, alt text per photo, brand (optional: older callers leave them out) */
+  optionStyles?: OptionStyleMap; imageAlts?: Record<string, string>; brand?: string;
   /** cost per piece in rupees (text inputs); product = purchase cost */
   costs?: { product: string; packaging: string; labour: string; other: string; overhead: string };
   /** "Frequently bought together" add-on product ids */
@@ -22,59 +27,58 @@ const NO_DETAILS = { highlights: "", specs: [] as Array<{ label: string; value: 
 const ATTR_SUGGEST = ["Brand", "Finish", "Material", "Size", "Colour", "Shape", "Surface type", "Pack size", "Fragrance", "Fabric", "Fit", "Capacity", "Power", "Warranty"];
 export type CatalogItem = { id: string; title: string; sku: string | null; status: string };
 const NO_COSTS = { product: "", packaging: "", labour: "", other: "", overhead: "" };
-export type VariantRow = { id: string | null; values: string[]; sku: string; price: string; compare: string; stock: string; weight: string; image?: string | null };
 
 const GST = ["0", "0.25", "3", "5", "12", "18", "28"];
 
-/** Every combination of the option values (e.g. Size S,M × Colour Red,Blue → 4 variants). */
-function combos(lists: string[][]): string[][] {
-  return lists.reduce<string[][]>((acc, vals) => acc.flatMap((a) => vals.map((v) => [...a, v])), [[]]).filter((c) => c.length === lists.length);
-}
-
-export function ProductForm({ id, initial, categories, storeSlug, catalog = [] }: { id?: string; initial: ProductFormValue; categories: Cat[]; storeSlug: string; catalog?: CatalogItem[] }) {
+export function ProductForm({ id, initial, categories, storeSlug, catalog = [], limits = { maxVariants: 250, maxImages: 15 } }: { id?: string; initial: ProductFormValue; categories: Cat[]; storeSlug: string; catalog?: CatalogItem[]; limits?: { maxVariants: number; maxImages: number } }) {
   const router = useRouter();
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(null);
-  const [optValues, setOptValues] = useState<string[]>(initial.options.map((_, i) => [...new Set(initial.variants.map((v) => v.values[i]))].join(", ")));
   const set = <K extends keyof ProductFormValue>(k: K, v: ProductFormValue[K]) => setF({ ...f, [k]: v });
   const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
   const hasVariants = f.options.length > 0;
   const cs = f.costs ?? NO_COSTS;
   const setCost = (k: keyof typeof NO_COSTS, v: string) => setF({ ...f, costs: { ...cs, [k]: v.replace(/[^0-9.]/g, "") } });
   const costTotal = (hasVariants ? 0 : Number(cs.product) || 0) + (Number(cs.packaging) || 0) + (Number(cs.labour) || 0) + (Number(cs.other) || 0) + (Number(cs.overhead) || 0);
-  const priceNow = hasVariants ? Math.min(...f.variants.map((v) => Number(v.price) || Infinity)) : Number(f.price) || 0;
-
-  function buildVariants(options: string[], valueText: string[]) {
-    const lists = options.map((_, i) => [...new Set((valueText[i] ?? "").split(",").map((s) => s.trim()).filter(Boolean))].slice(0, 20));
-    if (lists.some((l) => !l.length)) return;
-    const next = combos(lists).slice(0, 100).map((values) => {
-      const old = f.variants.find((v) => v.values.join("|").toLowerCase() === values.join("|").toLowerCase());
-      return old ?? { id: null, values, sku: "", price: f.price, compare: f.compare, stock: "0", weight: "" };
-    });
-    setF((cur) => ({ ...cur, options, variants: next }));
-  }
-  const setVar = (i: number, k: keyof VariantRow, v: string) => setF({ ...f, variants: f.variants.map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
+  const priceNow = hasVariants ? Math.min(...f.variants.filter((v) => v.active !== false).map((v) => Number(v.price) || Infinity)) : Number(f.price) || 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setMsg(null);
-    const variants = f.variants.map((v) => ({ id: v.id, values: v.values, sku: v.sku, priceRupees: num(v.price), compareRupees: v.compare.trim() ? num(v.compare) : null, stock: Math.floor(num(v.stock) || 0), weightGrams: v.weight.trim() ? Math.floor(num(v.weight)) : null, image: v.image && f.images.includes(v.image) ? v.image : null }));
+    const opt = (x: string | undefined) => (x === undefined ? undefined : x.trim() === "" ? null : Number(x));
+    const variants = f.variants.map((v) => {
+      const imgs = (v.images ?? (v.image ? [v.image] : [])).filter((m) => f.images.includes(m));
+      return {
+        id: v.id, values: v.values, sku: v.sku, priceRupees: num(v.price), compareRupees: v.compare.trim() ? num(v.compare) : null, stock: Math.floor(num(v.stock) || 0),
+        weightGrams: v.weight.trim() ? Math.floor(num(v.weight)) : null, image: imgs[0] ?? null, images: imgs, active: v.active !== false,
+        ...(v.barcode !== undefined ? { barcode: v.barcode.trim() } : {}),
+        ...(v.cost !== undefined ? { costRupees: opt(v.cost) } : {}),
+        ...(v.lengthCm !== undefined ? { lengthCm: opt(v.lengthCm) } : {}), ...(v.breadthCm !== undefined ? { breadthCm: opt(v.breadthCm) } : {}), ...(v.heightCm !== undefined ? { heightCm: opt(v.heightCm) } : {}),
+        ...(v.lowStockAt !== undefined ? { lowStockAt: opt(v.lowStockAt) === null ? null : Math.floor(Number(v.lowStockAt)) } : {}),
+      };
+    });
+    const onSale = variants.filter((v) => v.active);
     const body = {
       title: f.title, slug: f.slug, description: f.description,
-      priceRupees: hasVariants ? Math.min(...variants.map((v) => v.priceRupees).filter((x) => x > 0), Infinity) : num(f.price),
+      priceRupees: hasVariants ? Math.min(...onSale.map((v) => v.priceRupees).filter((x) => x > 0), Infinity) : num(f.price),
       compareRupees: !hasVariants && f.compare.trim() ? num(f.compare) : null,
       categoryId: f.categoryId || null, images: f.images, stock: Math.floor(num(f.stock) || 0), weightGrams: Math.floor(num(f.weight) || 0),
       status: f.status, featured: f.featured, seoTitle: f.seoTitle, seoDescription: f.seoDescription,
       sku: f.sku, hsn: f.hsn, taxPercent: Number(f.taxPercent) || 0, lowStockAt: Math.floor(num(f.lowStockAt) || 0),
       lengthCm: num(f.lengthCm) || 0, breadthCm: num(f.breadthCm) || 0, heightCm: num(f.heightCm) || 0,
       options: f.options, variants: hasVariants ? variants : [],
+      ...(f.optionStyles ? { optionStyles: Object.fromEntries(Object.entries(f.optionStyles).filter(([k]) => f.options.includes(k))) } : {}),
+      ...(f.imageAlts ? { imageAlts: Object.fromEntries(Object.entries(f.imageAlts).filter(([k, v]) => f.images.includes(k) && v.trim())) } : {}),
+      ...(f.brand !== undefined ? { brand: f.brand } : {}),
       addonIds: f.addonIds ?? [],
       attributes: (f.attributes ?? []).map((a) => ({ name: a.name.trim(), value: a.value.trim() })).filter((a) => a.name && a.value),
       details: { ...(f.details ?? NO_DETAILS), specs: (f.details?.specs ?? []).map((x) => ({ label: x.label.trim(), value: x.value.trim() })).filter((x) => x.label && x.value) },
       costs: { productRupees: !hasVariants && cs.product.trim() ? Number(cs.product) || 0 : null, packagingRupees: Number(cs.packaging) || 0, labourRupees: Number(cs.labour) || 0, otherRupees: Number(cs.other) || 0, overheadRupees: Number(cs.overhead) || 0 },
     };
     if (hasVariants && variants.some((v) => !(v.priceRupees > 0))) { setBusy(false); setMsg({ err: "Enter a price for every variant" }); return; }
+    if (hasVariants && !onSale.length) { setBusy(false); setMsg({ err: "Switch on at least one variant, or remove the options" }); return; }
+    if (hasVariants && f.options.some((o, i) => !o.trim() || f.options.findIndex((x) => x.trim().toLowerCase() === o.trim().toLowerCase()) !== i)) { setBusy(false); setMsg({ err: "Give every option a different name" }); return; }
     if (!(body.priceRupees > 0) || !Number.isFinite(body.priceRupees)) { setBusy(false); setMsg({ err: "Enter a price more than 0" }); return; }
     if (!(body.weightGrams > 0)) { setBusy(false); setMsg({ err: "Enter the packed weight in grams" }); return; }
     const r = await api<{ id: string; slug: string }>(id ? "PUT" : "POST", id ? `/api/portal/store/products/${id}` : "/api/portal/store/products", body);
@@ -100,13 +104,9 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [] }
         <DetailsCard value={f} onChange={(patch) => setF((cur) => ({ ...cur, ...patch }))} />
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 8 }}>Photos</h3>
-          <div className="os-thumbs">
-            {f.images.map((m, i) => (
-              <div className="t" key={m}><img src={mediaSrc(m)} alt={`Photo ${i + 1}`} /><button type="button" onClick={() => set("images", f.images.filter((x) => x !== m))} aria-label={`Remove photo ${i + 1}`}>✕</button></div>
-            ))}
-          </div>
-          <div style={{ marginTop: 10 }}>{f.images.length < 8 && <ImageUpload label="Add photo" onDone={(mid) => setF((cur) => ({ ...cur, images: [...cur.images, mid] }))} />}</div>
-          <p className="small muted" style={{ marginTop: 6 }}>Up to 8 photos. The first one is the main photo. Square images look best.</p>
+          <PhotoManager images={f.images} alts={f.imageAlts ?? {}} max={limits.maxImages}
+            onChange={(images) => setF((cur) => ({ ...cur, images, variants: cur.variants.map((v) => ({ ...v, images: v.images?.filter((m) => images.includes(m)), image: v.image && images.includes(v.image) ? v.image : null })) }))}
+            onAlts={(imageAlts) => setF((cur) => ({ ...cur, imageAlts }))} />
         </div>
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 8 }}>Price & stock</h3>
@@ -137,38 +137,9 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [] }
         </div>
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 4 }}>Variants</h3>
-          <p className="small muted" style={{ marginTop: 0 }}>Sizes, colours or other options. Each variant has its own price and stock.</p>
-          {f.options.map((o, i) => (
-            <div className="grid2" key={i} style={{ marginBottom: 8 }}>
-              <div className="field"><label htmlFor={`on${i}`}>Option name</label><input id={`on${i}`} className="input" value={o} maxLength={30} onChange={(e) => setF({ ...f, options: f.options.map((x, j) => (j === i ? e.target.value : x)) })} placeholder="Size" /></div>
-              <div className="field"><label htmlFor={`ov${i}`}>Values (comma separated)</label>
-                <div className="row" style={{ gap: 6 }}>
-                  <input id={`ov${i}`} className="input" style={{ flex: 1, minWidth: 0 }} value={optValues[i] ?? ""} onChange={(e) => setOptValues(optValues.map((x, j) => (j === i ? e.target.value : x)))} onBlur={() => buildVariants(f.options, optValues)} placeholder="S, M, L, XL" />
-                  <button type="button" className="os-ic" aria-label={`Remove option ${o || i + 1}`} onClick={() => { const options = f.options.filter((_, j) => j !== i); const vals = optValues.filter((_, j) => j !== i); setOptValues(vals); if (!options.length) setF({ ...f, options: [], variants: [] }); else buildVariants(options, vals); }}><Trash2 size={14} /></button>
-                </div></div>
-            </div>
-          ))}
-          {f.options.length < 3 && <button type="button" className="btn btn-outline btn-sm" onClick={() => { setF({ ...f, options: [...f.options, f.options.length ? "Colour" : "Size"] }); setOptValues([...optValues, ""]); }}>+ Add option</button>}
-          {hasVariants && f.variants.length > 0 && (
-            <div style={{ overflowX: "auto", marginTop: 12 }}>
-              <table className="os-dns">
-                <thead><tr><th>Variant</th><th>Price ₹</th><th>MRP ₹</th><th>Stock</th><th>SKU</th><th>Weight g</th>{f.images.length > 1 && <th>Photo</th>}</tr></thead>
-                <tbody>{f.variants.map((v, i) => (
-                  <tr key={v.values.join("|")}>
-                    <td><b>{v.values.join(" / ")}</b></td>
-                    <td><input className="input" style={{ width: 90 }} inputMode="decimal" aria-label={`Price for ${v.values.join(" / ")}`} value={v.price} onChange={(e) => setVar(i, "price", e.target.value.replace(/[^0-9.]/g, ""))} /></td>
-                    <td><input className="input" style={{ width: 90 }} inputMode="decimal" aria-label={`MRP for ${v.values.join(" / ")}`} value={v.compare} onChange={(e) => setVar(i, "compare", e.target.value.replace(/[^0-9.]/g, ""))} /></td>
-                    <td><input className="input" style={{ width: 70 }} inputMode="numeric" aria-label={`Stock for ${v.values.join(" / ")}`} value={v.stock} onChange={(e) => setVar(i, "stock", e.target.value.replace(/\D/g, ""))} /></td>
-                    <td><input className="input" style={{ width: 110 }} aria-label={`SKU for ${v.values.join(" / ")}`} value={v.sku} maxLength={60} onChange={(e) => setVar(i, "sku", e.target.value)} /></td>
-                    <td><input className="input" style={{ width: 80 }} inputMode="numeric" aria-label={`Weight for ${v.values.join(" / ")}`} placeholder={f.weight} value={v.weight} onChange={(e) => setVar(i, "weight", e.target.value.replace(/\D/g, ""))} /></td>
-                    {f.images.length > 1 && <td><select className="input select" style={{ width: 110 }} aria-label={`Photo for ${v.values.join(" / ")}`} value={v.image ?? ""} onChange={(e) => setF({ ...f, variants: f.variants.map((x, j) => (j === i ? { ...x, image: e.target.value || null } : x)) })}>
-                      <option value="">Main photo</option>{f.images.map((m, k) => <option key={m} value={m}>Photo {k + 1}</option>)}</select></td>}
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          )}
-          {hasVariants && !f.variants.length && <p className="small muted">Type the values and click outside the box to create the variants.</p>}
+          <p className="small muted" style={{ marginTop: 0 }}>Sizes, colours or other options. Each variant has its own price, stock, SKU and photos. {id && f.variants.length > 0 && <a href={`/portal/store/variants/?product=${id}`}>Edit many variants at once →</a>}</p>
+          <VariantEditor value={{ options: f.options, variants: f.variants, optionStyles: f.optionStyles ?? {} }} onChange={(v) => setF((cur) => ({ ...cur, ...v }))}
+            photos={f.images} maxVariants={limits.maxVariants} base={{ title: f.title, sku: f.sku, price: f.price, compare: f.compare, weight: f.weight }} />
         </div>
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 8 }}>Tax & box size</h3>

@@ -11,6 +11,9 @@ import { activeSales } from "./sales";
 import { readAttributes, readDetails } from "@/lib/store-product-details";
 import { publicTags } from "./marketing";
 import { onlineMethods } from "./checkout";
+import { readOptionStyles } from "@/lib/store-variants";
+import { storeFeatures } from "./features";
+const ALL_FEATURES = { variants: true, gallery: true, announcement: true, meta_catalog: true, meta_events: true };
 
 /**
  * Buyer-facing store lookup. Only live stores are public. The owner (customer session of the same org)
@@ -36,6 +39,8 @@ export type Storefront = {
   offers: Array<{ code: string; text: string }>;
   /** Online payment (a verified gateway) is available at checkout. */
   onlinePay: boolean;
+  /** Store Builder features Vishwaship Admin has switched on for this store (all on by default). */
+  features: { variants: boolean; gallery: boolean; announcement: boolean; meta_catalog: boolean; meta_events: boolean };
   /** Browser tag ids (never secrets); empty on preview and demo. */
   tags: { metaPixelId: string | null; ga4Id: string | null; gadsId: string | null; gadsLabel: string | null; codMilestone: string };
 };
@@ -87,7 +92,13 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
       const pv = options.length ? vars.filter((v) => v.productId === p.id) : [];
       const sale = saleFor(sales, p.id, p.categoryId);
       const pct = sale?.percentOff ?? null;
-      const variants = pv.map((v) => ({ id: v.id, title: v.title, values: v.optionValues as string[], ...salePair(v.pricePaise, v.comparePaise, pct), inStock: v.stock > 0, image: v.image ? mediaUrl(v.image) : null }));
+      const variants = pv.map((v) => {
+        const own = (v.images as string[] | null)?.length ? (v.images as string[]) : v.image ? [v.image] : [];
+        return { id: v.id, title: v.title, values: v.optionValues as string[], ...salePair(v.pricePaise, v.comparePaise, pct), inStock: v.stock > 0, image: own[0] ? mediaUrl(own[0]) : null,
+          images: own.map(mediaUrl), sku: v.sku ?? p.sku ?? null, left: v.stock > 0 && v.stock <= 5 ? v.stock : null };
+      });
+      const dearest = variants.length ? Math.max(...variants.map((v) => v.pricePaise)) : null;
+      const alts = (p.imageAlts as Record<string, string> | null) ?? {};
       const cheapest = variants.length ? variants.reduce((m, v) => (v.pricePaise < m.pricePaise ? v : m)) : null;
       return {
         id: p.id, title: p.title, slug: p.slug, description: p.description ?? "",
@@ -96,6 +107,8 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
         categorySlug: p.categoryId ? catSlug.get(p.categoryId) ?? null : null,
         seo: (p.seo as { title?: string; description?: string }) ?? {},
         options, variants, sale: sale ? { name: sale.name, percentOff: sale.percentOff } : null, rating: rate.get(p.id) ?? null,
+        optionStyles: readOptionStyles(p.optionStyles), priceMaxPaise: cheapest && dearest && dearest > cheapest.pricePaise ? dearest : null,
+        imageAlts: Object.fromEntries(Object.entries(alts).map(([k, v]) => [mediaUrl(k), v])), brand: p.brand ?? null,
         sold: sold.get(p.id) ?? 0, createdAt: p.createdAt.toISOString(),
         attributes: readAttributes(p.attributes), details: readDetails(p.details),
         addons: [...new Set([...((p.addonIds as string[] | null) ?? []), ...(together.get(p.id) ?? [])])].filter((x) => x !== p.id && activeIds.has(x)).slice(0, 6),
@@ -106,6 +119,7 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
     base: `/s/${s.slug}`, preview, demo: false, indexable: !preview && s.status === "live" && planState(s).state !== "expired", ordersOpen: planState(s).ordersOpen,
     unavailable: !preview && (s.status !== "live" || planState(s).state === "expired"), comingSoon: !preview && s.status !== "live" && s.status !== "suspended", onlinePay: preview ? false : (await onlineMethods(s.orgId)).length > 0,
     tags: preview ? NO_TAGS : await publicTags(s.orgId),
+    features: await (async () => { const f = await storeFeatures(s.id); return { variants: f.variants, gallery: f.gallery, announcement: f.announcement, meta_catalog: f.meta_catalog, meta_events: f.meta_events }; })(),
   };
 });
 
@@ -216,7 +230,7 @@ function demoStore(themeKey?: string): Storefront {
   });
   return {
     id: "demo", name: "Vishwa Crafts", slug: "demo", status: "live", settings, theme, themeKey: key,
-    categories: cats, products, base: "/s/demo", preview: false, demo: true, indexable: false, tags: NO_TAGS, ordersOpen: true, unavailable: false, comingSoon: false, onlinePay: true,
+    categories: cats, products, base: "/s/demo", preview: false, demo: true, indexable: false, tags: NO_TAGS, features: ALL_FEATURES, ordersOpen: true, unavailable: false, comingSoon: false, onlinePay: true,
     sale: { name: "Festive Sale", text: "Festive Sale is on: up to 30% off", endsAt: new Date(Date.now() + 2 * 86400_000 + 5 * 3600_000).toISOString() },
     offers: [{ code: "WELCOME10", text: "10% off on orders above ₹999 (up to ₹200)" }, { code: "FREESHIP", text: "Free shipping" }],
   };

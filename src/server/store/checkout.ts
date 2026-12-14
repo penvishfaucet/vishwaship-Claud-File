@@ -95,16 +95,19 @@ export async function quoteCart(store: Store, lines: CheckoutInput["lines"], cou
     if (!p || p.status !== "active") throw new CheckoutError("A product in your cart is no longer available. Please remove it.");
     const hasVariants = (p.options as string[]).length > 0;
     let unit = p.pricePaise, stock = p.stock, weight = p.weightGrams, vTitle: string | null = null, sku = p.sku;
+    let image = (p.images as string[])[0] ?? null;
     if (hasVariants || l.variantId) {
       const v = vars.find((x) => x.id === l.variantId && x.productId === p.id && !x.archived);
       if (!v) throw new CheckoutError(`Choose an option for ${p.title}`);
       unit = v.pricePaise; stock = v.stock; weight = v.weightGrams ?? p.weightGrams; vTitle = v.title; sku = v.sku ?? p.sku;
+      // the photo of the chosen colour / design (kept on the order, so later photo changes never alter it)
+      image = (v.images as string[] | null)?.[0] ?? v.image ?? image;
     }
     const sale = saleFor(sales, p.id, p.categoryId);
     if (sale) unit = salePrice(unit, sale.percentOff);
     const same = out.filter((o) => o.productId === p.id && o.variantId === (l.variantId ?? null)).reduce((n, o) => n + o.qty, 0);
     if (stock < l.qty + same) throw new CheckoutError(stock > 0 ? `Only ${stock} left of ${p.title}${vTitle ? ` (${vTitle})` : ""}` : `${p.title}${vTitle ? ` (${vTitle})` : ""} is out of stock`);
-    out.push({ productId: p.id, variantId: l.variantId ?? null, title: p.title, variantTitle: vTitle, sku: sku ?? null, qty: l.qty, unitPaise: unit, weightGrams: weight, hsn: p.hsn, taxBps: p.taxBps, image: (p.images as string[])[0] ?? null });
+    out.push({ productId: p.id, variantId: l.variantId ?? null, title: p.title, variantTitle: vTitle, sku: sku ?? null, qty: l.qty, unitPaise: unit, weightGrams: weight, hsn: p.hsn, taxBps: p.taxBps, image });
   }
   const st = readSettings(store.settings).checkout;
   const subtotal = out.reduce((s, l) => s + l.unitPaise * l.qty, 0);
@@ -363,7 +366,16 @@ export async function ensureShippingOrder(storeOrderId: string) {
     const b = o.buyer as CheckoutInput["buyer"];
     const grams = Math.max(100, lines.reduce((s, l) => s + l.weightGrams * l.qty, 0));
     const pids = lines.map((l) => l.productId);
-    const prods = await db.select({ l: schema.storeProducts.lengthMm, b: schema.storeProducts.breadthMm, h: schema.storeProducts.heightMm }).from(schema.storeProducts).where(inArray(schema.storeProducts.id, pids));
+    const prodRows = await db.select({ id: schema.storeProducts.id, l: schema.storeProducts.lengthMm, b: schema.storeProducts.breadthMm, h: schema.storeProducts.heightMm }).from(schema.storeProducts).where(inArray(schema.storeProducts.id, pids));
+    // each line's box: the chosen variant's own box size when it has one, else the product's
+    const vids = lines.map((l) => l.variantId).filter((v): v is string => !!v);
+    const varRows = vids.length ? await db.select({ id: schema.storeProductVariants.id, l: schema.storeProductVariants.lengthMm, b: schema.storeProductVariants.breadthMm, h: schema.storeProductVariants.heightMm }).from(schema.storeProductVariants).where(inArray(schema.storeProductVariants.id, vids)) : [];
+    const prods = lines.map((ln) => {
+      const v = ln.variantId ? varRows.find((x) => x.id === ln.variantId) : null;
+      if (v?.l && v.b && v.h) return { l: v.l, b: v.b, h: v.h };
+      const p = prodRows.find((x) => x.id === ln.productId);
+      return { l: p?.l ?? 0, b: p?.b ?? 0, h: p?.h ?? 0 };
+    });
     const big = prods.reduce((m, p) => (p.l * p.b * p.h > m.l * m.b * m.h ? p : m), { l: 0, b: 0, h: 0 });
     const dims = big.l > 0 && big.b > 0 && big.h > 0 ? { lengthCm: big.l / 10, breadthCm: big.b / 10, heightCm: big.h / 10 } : { lengthCm: 20, breadthCm: 15, heightCm: 10 };
     const cod = o.paymentMethod === "cod";

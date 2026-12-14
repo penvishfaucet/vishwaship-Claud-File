@@ -30,6 +30,7 @@ export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
     { id: "store.rto_cod", href: "/portal/store/rto-cod/", label: "RTO & COD", icon: BadgeIndianRupee, module: "online_store" },
     { id: "store.theme", href: "/portal/store/theme/", label: "Theme Editor", icon: Palette, module: "online_store" },
     { id: "store.products", href: "/portal/store/products/", label: "Store Products", icon: ShoppingBag, module: "online_store" },
+    { id: "store.variants", href: "/portal/store/variants/", label: "Variants", icon: Layers, module: "online_store" },
     { id: "store.analytics", href: "/portal/store/analytics/", label: "Store Analytics", icon: FileBarChart, module: "online_store" },
     { id: "store.marketing", href: "/portal/store/marketing/", label: "Meta & Google", icon: Zap, module: "online_store" },
     { id: "store.managed_ads", href: "/portal/store/managed-ads/", label: "Managed Meta Ads", icon: Megaphone, module: "online_store" },

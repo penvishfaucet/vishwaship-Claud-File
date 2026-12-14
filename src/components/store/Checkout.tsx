@@ -138,6 +138,7 @@ export function Checkout({ store, base, storeName, buyNow = false, account = nul
     e.preventDefault();
     if (!method) { setErr({ msg: "Choose a payment method" }); return; }
     setBusy(true); setErr(null);
+    if (q) track({ name: "add_payment_info", value: q.totalPaise / 100, method: method === "online" ? "online" : "cod", items: q.lines.map((l) => ({ id: l.variantId ?? l.productId, name: l.title, price: l.unitPaise / 100, qty: l.qty })) });
     const r = await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ checkoutKey: keyRef.current, lines, buyer: b, paymentMethod: method === "online" ? q?.onlineMethod : "cod", coupon, attribution: { ...readAttribution(store), ...browserIds(store) } }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(false); setErr({ msg: j?.error?.message ?? "Could not place the order", field: j?.error?.field }); if (j?.error?.message?.includes("cancelled")) { keyRef.current = newKey(); try { sessionStorage.setItem(ckKey, keyRef.current); } catch { /* ignore */ } } return; }

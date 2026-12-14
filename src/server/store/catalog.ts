@@ -1,5 +1,8 @@
 import "server-only";
 import { ProductAttributes, ProductDetails } from "@/lib/store-product-details";
+import { OptionStyles, comboKey } from "@/lib/store-variants";
+import { featureConfig } from "./features";
+import { catalogChanged } from "./meta-catalog";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/server/db/client";
@@ -21,6 +24,18 @@ export const VariantInput = z.object({
   weightGrams: z.number().int().min(1).max(100_000).nullable().default(null),
   /** One of the product photos to show for this option (null = product photos). */
   image: z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/).nullable().default(null),
+  /** This variant's own gallery (product photos, in order). Empty = the product gallery. Undefined = keep. */
+  images: z.array(z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/)).max(30).optional(),
+  barcode: z.string().trim().max(40).regex(/^[A-Za-z0-9 ._-]*$/, "Barcode: letters and numbers only").optional(),
+  /** Box size of this variant in cm (null = the product's box). Undefined = keep. */
+  lengthCm: z.number().min(0).max(500).nullable().optional(),
+  breadthCm: z.number().min(0).max(500).nullable().optional(),
+  heightCm: z.number().min(0).max(500).nullable().optional(),
+  lowStockAt: z.number().int().min(0).max(100_000).nullable().optional(),
+  /** Purchase cost per piece of this variant (null = the product's). Undefined = keep. */
+  costRupees: z.number().min(0).max(10_00_000).nullable().optional(),
+  /** Off = hidden from buyers but kept (orders, stock history). */
+  active: z.boolean().default(true),
 });
 
 export const ProductInput = z.object({
@@ -30,7 +45,7 @@ export const ProductInput = z.object({
   priceRupees: z.number().positive("Price must be more than 0").max(10_00_000),
   compareRupees: z.number().min(0).max(10_00_000).nullable().default(null),
   categoryId: z.string().max(60).nullable().default(null),
-  images: z.array(z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/)).max(8).default([]),
+  images: z.array(z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/)).max(30).default([]),
   stock: z.number().int().min(0).max(1_000_000),
   weightGrams: z.number().int().min(1).max(100_000),
   status: z.enum(["draft", "active", "archived"]),
@@ -45,7 +60,12 @@ export const ProductInput = z.object({
   breadthCm: z.number().min(0).max(500).default(0),
   heightCm: z.number().min(0).max(500).default(0),
   options: z.array(z.string().trim().min(1, "Name every option").max(30)).max(3).default([]),
-  variants: z.array(VariantInput).max(100).default([]),
+  variants: z.array(VariantInput).max(1000).default([]),
+  /** Storefront look of each option (buttons / swatches / photos / dropdown). Undefined = keep. */
+  optionStyles: OptionStyles.optional(),
+  /** Alt text per photo (accessibility, SEO). Undefined = keep. */
+  imageAlts: z.record(z.string().regex(/^sm_[A-Za-z0-9]{8,40}$/), z.string().trim().max(200)).optional(),
+  brand: z.string().trim().max(80).optional(),
   /** "Frequently bought together" add-ons: other active products of this store (max 6). Undefined = keep as it is. */
   addonIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{4,64}$/)).max(6).optional(),
   /** Filterable attributes + product page details (undefined = keep as they are). */
@@ -64,7 +84,7 @@ export const ProductInput = z.object({
   const seen = new Set<string>();
   v.variants.forEach((x, i) => {
     if (x.values.length !== v.options.length) ctx.addIssue({ code: "custom", path: ["variants", i], message: "Each variant needs a value for every option" });
-    const k = x.values.map((s) => s.toLowerCase()).join("|");
+    const k = comboKey(x.values);
     if (seen.has(k)) ctx.addIssue({ code: "custom", path: ["variants", i], message: `Variant "${x.values.join(" / ")}" is listed twice` });
     seen.add(k);
   });
@@ -129,19 +149,27 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
       .where(and(eq(schema.storeProducts.storeId, s.id), inArray(schema.storeProducts.id, addonIds)));
     if (rows.length !== addonIds.length) throw new StoreError("An add-on product was not found in your store");
   }
+  const limits = (await featureConfig()).limits;
+  if (input.images.length > limits.maxImages) throw new StoreError(`You can add up to ${limits.maxImages} photos to a product`);
+  if (input.variants.length > limits.maxVariants) throw new StoreError(`A product can have up to ${limits.maxVariants} variants. Remove some combinations.`);
   const slug = await uniqueSlug(s.id, input.slug || input.title, id);
   for (const v of input.variants) if (v.image && !input.images.includes(v.image)) throw new StoreError(`The photo chosen for ${v.values.join(" / ")} is not one of this product's photos`);
+  for (const v of input.variants) if (v.images?.some((m) => !input.images.includes(m))) throw new StoreError(`A photo of ${v.values.join(" / ")} is not one of this product's photos`);
+  if (hasActive(input) === false) throw new StoreError("Keep at least one variant switched on, or set the product to Draft");
   for (const v of input.variants) if (v.compareRupees && v.compareRupees <= v.priceRupees) throw new StoreError(`Compare-at price of ${v.values.join(" / ")} must be more than its price`);
   const hasVariants = input.options.length > 0;
   const values = {
     title: input.title, slug, description: input.description || null,
     // with variants, the product price/stock mirror the cheapest variant / total stock (lists, sorting, SEO)
-    pricePaise: hasVariants ? Math.min(...input.variants.map((v) => toPaise(v.priceRupees))) : toPaise(input.priceRupees),
+    pricePaise: hasVariants ? Math.min(...sellable(input).map((v) => toPaise(v.priceRupees))) : toPaise(input.priceRupees),
     comparePaise: !hasVariants && input.compareRupees ? toPaise(input.compareRupees) : null, categoryId: input.categoryId, images: input.images,
-    stock: hasVariants ? input.variants.reduce((n, v) => n + v.stock, 0) : input.stock, weightGrams: input.weightGrams, status: input.status, featured: input.featured,
+    stock: hasVariants ? sellable(input).reduce((n, v) => n + v.stock, 0) : input.stock, weightGrams: input.weightGrams, status: input.status, featured: input.featured,
     seo: { title: input.seoTitle, description: input.seoDescription }, sku: input.sku || null, hsn: input.hsn || null, taxBps: Math.round(input.taxPercent * 100),
     lowStockAt: input.lowStockAt, lengthMm: Math.round(input.lengthCm * 10), breadthMm: Math.round(input.breadthCm * 10), heightMm: Math.round(input.heightCm * 10),
     options: input.options, updatedAt: new Date(),
+    ...(input.optionStyles ? { optionStyles: Object.fromEntries(Object.entries(input.optionStyles).filter(([k]) => input.options.includes(k))) } : {}),
+    ...(input.imageAlts ? { imageAlts: Object.fromEntries(Object.entries(input.imageAlts).filter(([k, v]) => input.images.includes(k) && v)) } : {}),
+    ...(input.brand !== undefined ? { brand: input.brand || null } : {}),
     ...(addonIds ? { addonIds } : {}),
     ...(input.attributes ? { attributes: input.attributes } : {}),
     ...(input.details ? { details: input.details } : {}),
@@ -166,7 +194,18 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
     const known = new Set(existing.map((e) => e.id));
     const kept = new Set<string>();
     for (const [i, v] of input.variants.entries()) {
-      const row = { title: v.values.join(" / "), optionValues: v.values, sku: v.sku || null, pricePaise: toPaise(v.priceRupees), comparePaise: v.compareRupees ? toPaise(v.compareRupees) : null, stock: v.stock, weightGrams: v.weightGrams, sort: i, archived: false, image: v.image ?? null };
+      const mm = (cm: number | null | undefined) => (cm === undefined ? undefined : cm && cm > 0 ? Math.round(cm * 10) : null);
+      const row = {
+        title: v.values.join(" / "), optionValues: v.values, sku: v.sku || null, pricePaise: toPaise(v.priceRupees), comparePaise: v.compareRupees ? toPaise(v.compareRupees) : null,
+        stock: v.stock, weightGrams: v.weightGrams, sort: i, archived: !v.active, image: v.image ?? v.images?.[0] ?? null, updatedAt: new Date(),
+        ...(v.images !== undefined ? { images: v.images } : {}),
+        ...(v.barcode !== undefined ? { barcode: v.barcode || null } : {}),
+        ...(mm(v.lengthCm) !== undefined ? { lengthMm: mm(v.lengthCm) } : {}),
+        ...(mm(v.breadthCm) !== undefined ? { breadthMm: mm(v.breadthCm) } : {}),
+        ...(mm(v.heightCm) !== undefined ? { heightMm: mm(v.heightCm) } : {}),
+        ...(v.lowStockAt !== undefined ? { lowStockAt: v.lowStockAt } : {}),
+        ...(v.costRupees !== undefined ? { unitCostPaise: v.costRupees === null ? null : toPaise(v.costRupees) } : {}),
+      };
       if (v.id && known.has(v.id)) {
         await tx.update(schema.storeProductVariants).set(row).where(eq(schema.storeProductVariants.id, v.id)); kept.add(v.id);
         const was = beforeV.find((b) => b.id === v.id)?.stock ?? 0;
@@ -182,20 +221,36 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
     if (gone.length) await tx.update(schema.storeProductVariants).set({ archived: true }).where(inArray(schema.storeProductVariants.id, gone));
   });
   if (input.status === "active") await markStep(orgId, 3);
+  await catalogChanged(s.id, pid);
   return { id: pid, slug };
 }
 
-export async function productVariants(orgId: string, productId: string) {
+export async function productVariants(orgId: string, productId: string, opts: { withInactive?: boolean } = {}) {
   const db = await getDb();
-  return db.select().from(schema.storeProductVariants)
-    .where(and(eq(schema.storeProductVariants.productId, productId), eq(schema.storeProductVariants.orgId, orgId), eq(schema.storeProductVariants.archived, false)))
+  const rows = await db.select().from(schema.storeProductVariants)
+    .where(and(eq(schema.storeProductVariants.productId, productId), eq(schema.storeProductVariants.orgId, orgId), ...(opts.withInactive ? [] : [eq(schema.storeProductVariants.archived, false)])))
     .orderBy(asc(schema.storeProductVariants.sort));
+  if (!opts.withInactive) return rows;
+  // switched-off variants: only the newest row of each combination (older removed rows stay for past orders only)
+  const live = new Set(rows.filter((r) => !r.archived).map((r) => comboKey(r.optionValues as string[])));
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const k = comboKey(r.optionValues as string[]);
+    if (!r.archived) return true;
+    if (live.has(k) || seen.has(k)) return false;
+    seen.add(k); return true;
+  });
 }
+
+/** Variants that buyers can choose (switched on). */
+const sellable = (input: ProductInput) => { const on = input.variants.filter((v) => v.active); return on.length ? on : input.variants; };
+const hasActive = (input: ProductInput) => (input.options.length && input.status === "active" ? input.variants.some((v) => v.active) : null);
 
 export async function archiveProduct(orgId: string, id: string) {
   const s = await requireStore(orgId);
   const db = await getDb();
   await db.update(schema.storeProducts).set({ status: "archived", updatedAt: new Date() }).where(and(eq(schema.storeProducts.id, id), eq(schema.storeProducts.storeId, s.id)));
+  await catalogChanged(s.id, id);
 }
 
 // ---------- categories ----------
