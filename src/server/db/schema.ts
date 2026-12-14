@@ -1453,6 +1453,24 @@ export const mobileDevices = pgTable("mobile_devices", {
   createdAt: created(),
 }, (t) => [uniqueIndex("mobile_devices_install").on(t.installId), index("mobile_devices_org").on(t.orgId)]);
 
+/** Web Push (owner 2026-12-14): a phone / browser / installed app that turned notifications on (migration 0110). */
+export const webPushSubscriptions = pgTable("web_push_subscriptions", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  orgId: text("org_id"),
+  kind: text("kind").notNull().default("customer"),
+  /** sessions.id it was turned on with; the push stops when that sign-in ends. */
+  sessionId: text("session_id"),
+  endpoint: text("endpoint").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  lastOkAt: ts("last_ok_at"),
+  failCount: integer("fail_count").notNull().default(0),
+  revokedAt: ts("revoked_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("web_push_subscriptions_endpoint").on(t.endpoint), index("web_push_subscriptions_org").on(t.orgId)]);
+
 /** In-app / web "Delete my account" requests (Google Play account-deletion requirement). Staff process them in Admin. */
 export const accountDeletionRequests = pgTable("account_deletion_requests", {
   id: id(),

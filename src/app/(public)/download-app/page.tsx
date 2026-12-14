@@ -29,13 +29,15 @@ export default function DownloadAppPage() {
         <ol style={{ lineHeight: 1.8 }}>
           <li>Open this page on your Android phone and tap <b>Download APK</b>.</li>
           <li>Open the downloaded file. If Android asks, allow your browser to <b>install unknown apps</b> (Settings → Apps → your browser → Install unknown apps).</li>
-          <li>Tap <b>Install</b>, then open <b>Vishwaship</b> and sign in.</li>
+          <li>Tap <b>Install</b>, then open <b>Vishwaship</b> and sign in once — you stay signed in.</li>
+          <li>Turn on notifications: <b>More → Notifications</b> to get delivery, NDR, wallet and COD updates.</li>
         </ol>
         <h3 className="mt16">इंस्टॉल कैसे करें</h3>
         <ol style={{ lineHeight: 1.8 }}>
           <li>यह पेज अपने Android फ़ोन पर खोलें और <b>Download APK</b> दबाएँ।</li>
           <li>डाउनलोड हुई फ़ाइल खोलें। अगर फ़ोन पूछे, तो अपने ब्राउज़र को <b>अनजान ऐप इंस्टॉल करने की अनुमति</b> दें।</li>
-          <li><b>Install</b> दबाएँ, फिर <b>Vishwaship</b> ऐप खोलकर अपने अकाउंट से लॉगिन करें।</li>
+          <li><b>Install</b> दबाएँ, फिर <b>Vishwaship</b> ऐप खोलकर एक बार लॉगिन करें — बार-बार लॉगिन नहीं करना पड़ेगा।</li>
+          <li>नोटिफिकेशन चालू करें: <b>More → Notifications</b>, ताकि डिलीवरी, NDR, वॉलेट और COD की जानकारी तुरंत मिले।</li>
         </ol>
         <p className="mt16" style={{ fontSize: 13, opacity: 0.8 }}>
           Download the app only from vishwaship.in. Questions? Email <a className="link" href={`mailto:${SITE.email}`}>{SITE.email}</a>.

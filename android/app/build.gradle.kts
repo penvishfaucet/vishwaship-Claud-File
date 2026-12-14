@@ -23,8 +23,8 @@ android {
         applicationId = "in.vishwaship.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${prop("vishwaship.firebase.projectId")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("vishwaship.firebase.appId")}\"")
@@ -54,7 +54,7 @@ android {
             resValue("string", "app_name", "Vishwaship")
             manifestPlaceholders["webHost"] = "vishwaship.in"
             manifestPlaceholders["usesCleartext"] = "false"
-            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/"
+            manifestPlaceholders["twaUrl"] = "https://vishwaship.in/portal/?source=app"
         }
     }
 

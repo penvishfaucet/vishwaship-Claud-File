@@ -93,11 +93,23 @@ export async function dispatchPush(limit = 200) {
     .where(and(isNull(schema.inAppAlerts.pushedAt), inArray(schema.inAppAlerts.id,
       db.select({ id: schema.inAppAlerts.id }).from(schema.inAppAlerts)
         .where(and(isNull(schema.inAppAlerts.pushedAt), gt(schema.inAppAlerts.createdAt, new Date(Date.now() - MAX_AGE_MS)))).limit(limit))))
-    .returning({ id: schema.inAppAlerts.id, orgId: schema.inAppAlerts.orgId, kind: schema.inAppAlerts.kind, href: schema.inAppAlerts.href });
+    .returning({ id: schema.inAppAlerts.id, orgId: schema.inAppAlerts.orgId, kind: schema.inAppAlerts.kind, href: schema.inAppAlerts.href, title: schema.inAppAlerts.title });
   // older never-pushed alerts are simply marked, never pushed late
   await db.update(schema.inAppAlerts).set({ pushedAt: new Date() }).where(and(isNull(schema.inAppAlerts.pushedAt), sql`${schema.inAppAlerts.createdAt} <= ${new Date(Date.now() - MAX_AGE_MS)}`));
+  // Web Push (owner 2026-12-14): installed app / Add to Home screen / browser, no Firebase needed
+  let webSent = 0;
+  if (claimed.length) {
+    try {
+      const { customerSubscriptions, sendToSubscriptions } = await import("@/server/push/web-push");
+      const subs = await customerSubscriptions([...new Set(claimed.map((a) => a.orgId))]);
+      for (const a of claimed) {
+        const mine = subs.filter((s) => s.orgId === a.orgId);
+        if (mine.length) webSent += await sendToSubscriptions(mine, { title: PUSH_COPY[a.kind]?.title ?? "Vishwaship update", body: a.title, url: a.href ?? "/portal/alerts/", tag: a.id });
+      }
+    } catch (e) { console.error("[web-push]", (e as Error).message); }
+  }
   const sa = serviceAccount();
-  if (!sa || !claimed.length) return { claimed: claimed.length, sent: 0 };
+  if (!sa || !claimed.length) return { claimed: claimed.length, sent: 0, webSent };
   const orgIds = [...new Set(claimed.map((a) => a.orgId))];
   const devices = await db.select({ id: schema.mobileDevices.id, orgId: schema.mobileDevices.orgId, token: schema.mobileDevices.pushToken })
     .from(schema.mobileDevices)
@@ -116,5 +128,5 @@ export async function dispatchPush(limit = 200) {
       } catch (e) { console.error("[push]", (e as Error).message); }
     }
   }
-  return { claimed: claimed.length, sent };
+  return { claimed: claimed.length, sent, webSent };
 }

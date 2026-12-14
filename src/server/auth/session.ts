@@ -39,6 +39,29 @@ export async function createSession(userId: string, kind: Kind, meta: { ip?: str
   });
 }
 
+/** Stay signed in (owner 2026-12-14, mobile app): a customer who keeps using the app is never asked to log in again. */
+export const CUSTOMER_KEEP_MS = 90 * 86400_000;
+
+/**
+ * Pushes the browser's customer sign-in out to 90 days from now (DB row + cookie). Called by the portal at most a few
+ * times a day while the customer uses it, so an active customer stays signed in; 90 days unused = log in again.
+ * Logout, "log out everywhere", password reset and admin deactivation still end it at once.
+ * Not for staff ("Login as customer") views or app bearer tokens.
+ */
+export async function extendCustomerSession(): Promise<boolean> {
+  const jar = await cookies();
+  const token = jar.get(COOKIE.customer)?.value;
+  if (!token) return false;
+  const db = await getDb();
+  const expiresAt = new Date(Date.now() + CUSTOMER_KEEP_MS);
+  const [row] = await db.update(schema.sessions).set({ expiresAt })
+    .where(and(eq(schema.sessions.id, sha256(token)), isNull(schema.sessions.revokedAt), isNull(schema.sessions.impersonatorId), gt(schema.sessions.expiresAt, new Date())))
+    .returning({ id: schema.sessions.id });
+  if (!row) return false;
+  jar.set(COOKIE.customer, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: expiresAt });
+  return true;
+}
+
 /** Mobile app tokens carry this prefix and arrive as `Authorization: Bearer vsm_…` (customer sessions only). */
 export const MOBILE_TOKEN_PREFIX = "vsm_";
 

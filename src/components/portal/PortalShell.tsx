@@ -16,6 +16,7 @@ import { type AvatarData, AvatarEditor, UserAvatar } from "./ProfileAvatar";
 import { ThemePicker } from "./ThemePicker";
 import { PlanBadge } from "@/components/PlanBadge";
 import { SupportChatHost, SupportChatIcon } from "@/components/support-chat/PortalChat";
+import { AppNudge, AppRuntime } from "@/components/app/AppPanel";
 import type { PlanKey } from "@/lib/plans";
 
 interface Props {
@@ -213,6 +214,8 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
             {sState === "error" && <span className="tiny t-debit" role="alert" style={{ position: "absolute", top: "100%" }}>Search failed — try again</span>}
           </div>
           <div className="grow" />
+          {/* phones: wallet balance always in view (tap = passbook / recharge) */}
+          <Link href="/portal/billing/passbook/" className="m-wallet show-xs" aria-label={`Wallet balance ${formatINR(walletPaise)} — open Passbook`}><Wallet size={14} aria-hidden /><span>{formatINR(walletPaise)}</span></Link>
           <Link href="/portal/billing/notification-credits/" className="hcredits hide-md" title="Notification credit history">Notification Credits: <b>{credits.toLocaleString("en-IN")}</b></Link>
           <button type="button" className="hdr-ico hide-xs" aria-label="Refresh dashboard data" title="Refresh" onClick={() => startRefresh(() => router.refresh())}><RefreshCw size={18} className={refreshing ? "spin" : undefined} /></button>
           <div className="hwallet hide-xs">
@@ -278,6 +281,8 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
         <button type="button" className="qa-fab" aria-label="Quick Actions" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}><Zap size={26} aria-hidden /></button>
         {sheet && <QaSheet items={qa} onClose={() => setSheet(false)} />}
         <SupportChatHost />
+        <AppRuntime onRefresh={() => startRefresh(() => router.refresh())} />
+        <AppNudge />
         <nav className={`bnav${modules.online_store?.enabled ? " bnav5" : ""}`} aria-label="Quick navigation">
           {[
             { href: "/portal/", label: "Home", icon: Home },

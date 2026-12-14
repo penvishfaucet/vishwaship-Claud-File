@@ -1,4 +1,4 @@
-import { Landmark, Bot, CalendarClock,
+import { Landmark, Bot, CalendarClock, BellRing,
   Activity, AlertTriangle, Contact, BadgeIndianRupee, Banknote, Bell, CreditCard, Boxes, FileSpreadsheet, Truck as TruckIcon, FileText, Layers, Mail, MapPin, MessageCircle, Palette, KeyRound, CornerUpLeft, FileDown, Handshake, Home, Package, Plug, Scale, ScrollText, ShieldCheck, Store, Tags, Ticket, Truck, Users, Wallet, TrendingUp,
 } from "lucide-react";
 import type { Permission } from "@/server/auth/rbac";
@@ -28,6 +28,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/customers/", label: "Customers", icon: Users, perm: "customers.read" },
     { href: "/admin/kyc/", label: "KYC", icon: ShieldCheck, perm: "kyc.review" },
     { href: "/admin/customer-messages/", label: "Send Rate List", icon: Mail, perm: "pricing.read" },
+    { href: "/admin/app-notifications/", label: "App Notifications", icon: BellRing, perm: "notifications.read" },
     { href: "/admin/plans/", label: "Plans & Features", icon: Layers, perm: "customers.read" },
     { href: "/admin/warehouses/", label: "Warehouses", icon: MapPin, perm: "customers.read" },
     { href: "/admin/tracking-pages/", label: "Tracking Pages", icon: Palette, perm: "customers.read" },

@@ -1,4 +1,5 @@
 "use client";
+import { AppCard } from "@/components/app/AppPanel";
 import Link from "next/link";
 import {
   BadgeCheck, ChevronDown, ChevronRight, ClipboardList, FileBarChart, Headphones, KeyRound, LifeBuoy, Lock, LogOut, type LucideIcon, Package, Phone, Receipt,
@@ -104,6 +105,7 @@ export function MoreMenu(p: {
         </div>
       )}
 
+      <AppCard />
       <section className="card mv-appear"><span className="small" style={{ fontWeight: 600 }}>Appearance</span><ThemePicker /></section>
 
       {SECTIONS(p.supportPhone).map((s) => {

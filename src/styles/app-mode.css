@@ -1,0 +1,63 @@
+/* ---------- Vishwaship app (owner 2026-12-14): install / notifications card, nudge sheet, installed-app polish ---------- */
+
+/* phones: wallet balance chip in the portal header */
+.m-wallet{grid-auto-flow:column;align-items:center;gap:5px;height:34px;padding:0 11px;border-radius:999px;background:#fff4ec;border:1px solid #ffd7bf;color:#C94A0A;font-weight:700;font-size:13px;text-decoration:none;white-space:nowrap}
+.m-wallet svg{color:#C94A0A}
+html.dark .m-wallet{background:rgba(201,74,10,.15);border-color:rgba(201,74,10,.4);color:#ffb68c}
+
+/* App card (More page) */
+.appc{background:var(--card,#fff);border:1px solid var(--line,#e3e8f2);border-radius:18px;padding:4px 14px;margin:0 0 14px}
+.appc-row{display:flex;align-items:center;gap:12px;padding:12px 0}
+.appc-row+.appc-row{border-top:1px solid var(--line-2,#edf1f8)}
+.appc-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#fff4ec;color:#C94A0A}
+.appc-ic.ok{background:#e3f4e8;color:#1e7b3a}
+.appc-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.appc-tx b{font-size:14.5px;color:var(--navy,#0b2c6a)}
+.appc-tx small{font-size:12.5px;color:var(--muted,#6b7183);line-height:1.4}
+.appc-steps{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text,#102a5c);display:grid;gap:4px}
+.appc-steps svg{vertical-align:-2px;color:#2453d6}
+.appc-steps.big{font-size:15px;gap:10px;text-align:left;margin:4px auto 14px;max-width:290px}
+.appc-ok{gap:8px;color:#1e7b3a}
+.appc-ok small{color:#1e7b3a}
+.appc-sw{flex:none;position:relative;width:50px;height:30px;border-radius:999px;border:0;background:#cfd6e3;cursor:pointer;transition:background .2s;padding:0}
+.appc-sw i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .2s}
+.appc-sw.on{background:#1e9e4a}
+.appc-sw.on i{transform:translateX(20px)}
+.appc-sw:disabled{opacity:.6}
+.appc-sw:focus-visible{outline:3px solid #C94A0A;outline-offset:2px}
+html.dark .appc{background:var(--card)}
+
+/* nudge sheet */
+.appn{position:relative;text-align:center;padding:14px 22px calc(18px + env(safe-area-inset-bottom))}
+.appn-logo{display:block;margin:10px auto 12px;border-radius:16px;box-shadow:0 8px 22px rgba(5,28,70,.18)}
+.appn h2{font-size:20px;margin:0 0 6px;color:var(--navy,#0b2c6a)}
+.appn p{margin:0 auto 16px;max-width:320px;color:var(--muted,#6b7183);font-size:14px;line-height:1.5}
+.appn-go{width:100%;max-width:340px;justify-content:center;min-height:48px;font-size:16px;border-radius:14px;display:inline-flex;align-items:center;gap:8px}
+.appn-later{display:block;margin:10px auto 0;background:none;border:0;color:var(--muted,#6b7183);font:inherit;font-size:14px;padding:8px 16px;cursor:pointer}
+.appn-x{position:absolute;right:12px;top:12px;background:none;border:0;color:var(--muted,#6b7183);cursor:pointer;padding:6px}
+
+/* iPhone app: pull to refresh indicator */
+.app-ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);z-index:200;width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 4px 14px rgba(5,28,70,.2);display:grid;place-items:center;pointer-events:none}
+.app-ptr span{font-size:20px;color:#9aa0ad;transition:transform .2s,color .2s}
+.app-ptr span.ready{color:#C94A0A;transform:rotate(180deg)}
+
+/* ---------- installed app only (html.app-mode): feels like a native app ---------- */
+html.app-mode{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+html.app-mode body{overscroll-behavior-y:none}
+html.app-mode .shell .bnav a,html.app-mode .qa-fab,html.app-mode .shell .side a{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media (max-width:900px){
+  /* notch / status bar area */
+  html.app-mode .shell .top{padding-top:env(safe-area-inset-top);height:calc(60px + env(safe-area-inset-top))!important;position:sticky;top:0;z-index:40}
+  html.app-mode .shell .side{padding-top:env(safe-area-inset-top)}
+  /* bottom tab bar above the home indicator, a little taller for thumbs */
+  html.app-mode .shell .bnav{padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  html.app-mode .shell .bnav a{transition:transform .12s}
+  html.app-mode .shell .bnav a:active{transform:scale(.92)}
+  html.app-mode .qa-fab:active{transform:scale(.94)}
+  /* tap feedback on cards and list rows */
+  html.app-mode .card:active,html.app-mode .dm-card:active,html.app-mode .qa-tile:active{transform:scale(.985);transition:transform .08s}
+  /* inputs: 16px stops iPhone zooming into fields */
+  html.app-mode input,html.app-mode select,html.app-mode textarea{font-size:16px}
+  /* the web "Get the app" promotions make no sense inside the app */
+  html.app-mode .hide-in-app{display:none!important}
+}

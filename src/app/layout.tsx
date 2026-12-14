@@ -9,9 +9,11 @@ import "@/styles/order-panels.css";
 import "@/styles/cod-remittance.css";
 import "@/styles/mobile.css";
 import "@/styles/route-transition.css";
+import "@/styles/app-mode.css";
 import { Suspense } from "react";
 import { TableScroll } from "@/components/TableScroll";
 import { RouteTransition } from "@/components/RouteTransition";
+import { AppModeMark } from "@/components/app/AppModeMark";
 import { BRAND, DEFAULT_DESCRIPTION, TAGLINE, siteUrl } from "@/lib/seo";
 /*
  * Archivo (the site font, owner reference 2026-11-23) is loaded with a plain Google Fonts stylesheet link instead of
@@ -36,14 +38,28 @@ export function generateMetadata(): Metadata {
     authors: [{ name: BRAND }],
     publisher: BRAND,
     category: "logistics",
-    icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/favicon.png", type: "image/png" }], apple: "/brand/logo-icon.png" },
+    icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/favicon.png", type: "image/png" }], apple: "/icon-192.png" },
+    // installed app on iPhone (Add to Home Screen): full screen, Vishwaship name, dark status bar text area
+    appleWebApp: { capable: true, title: "Vishwaship", statusBarStyle: "default" },
+    formatDetection: { telephone: false },
     // Open Graph / X tags are set per page (pageMeta in src/lib/seo.ts), so online stores under /s/ keep their own previews.
     robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
     verification: { ...(google ? { google } : {}), ...(bing ? { other: { "msvalidate.01": bing } } : {}) },
   };
 }
 
-export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1 };
+// viewportFit cover: the installed app uses the whole screen (notch / home bar areas are padded in CSS with safe-area insets)
+export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1, viewportFit: "cover" };
+
+/**
+ * Installed app (owner 2026-12-14): marks <html class="app-mode"> before the first paint when the site runs as the
+ * installed app (Android app, Add to Home Screen, desktop app window), so app-only styles never flash; then registers
+ * the service worker (/sw.js: install, offline page, notifications).
+ */
+const APP_MODE = `(function(){try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
+if(m){try{sessionStorage.setItem("vs-app","1")}catch(e){}}if(m||sessionStorage.getItem("vs-app")==="1")document.documentElement.classList.add("app-mode")}catch(e){}
+addEventListener("beforeinstallprompt",function(e){if(location.pathname.indexOf("/portal")!==0)return;e.preventDefault();window.__vsInstall=e;dispatchEvent(new Event("vs-install-ready"))});
+if("serviceWorker" in navigator&&location.protocol==="https:"||location.hostname==="localhost"){window.addEventListener("load",function(){navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){})})}})();`;
 
 /**
  * A tab opened before a deploy still points at the old /_next/static files, which the new build no longer has: the
@@ -56,15 +72,16 @@ window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;var m
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: STALE_RELOAD }} />
+        <script dangerouslySetInnerHTML={{ __html: APP_MODE }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800;900&display=swap" />
       </head>
-      <body>{children}<TableScroll /><Suspense fallback={null}><RouteTransition /></Suspense></body>
+      <body>{children}<AppModeMark /><TableScroll /><Suspense fallback={null}><RouteTransition /></Suspense></body>
     </html>
   );
 }
