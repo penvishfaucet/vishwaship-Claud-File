@@ -577,6 +577,30 @@ export const recharges = pgTable("recharges", {
   index("recharges_status").on(t.status),
 ]);
 
+/**
+ * Money that reached Vishwaship's own bank account, read from the bank's credit SMS (forwarded by the owner's
+ * phone) or pasted by Admin. A Manual UPI recharge with the same UTR and the exact payable amount is credited
+ * automatically. Migration 0108.
+ */
+export const bankCredits = pgTable("bank_credits", {
+  id: id(),
+  /** UPI / IMPS reference from the SMS (null when the message was not a usable credit). */
+  utr: text("utr"),
+  amountPaise: paise("amount_paise"),
+  sender: text("sender"),
+  rawText: text("raw_text").notNull(),
+  /** sms | paste */
+  source: text("source").notNull().default("sms"),
+  /** unmatched | matched | amount_mismatch | ignored */
+  status: text("status").notNull().default("unmatched"),
+  rechargeId: text("recharge_id"),
+  note: text("note"),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("bank_credits_utr").on(t.utr).where(sql`${t.utr} is not null`),
+  index("bank_credits_created").on(t.createdAt),
+]);
+
 /** Approval / payment history of a recharge (shown to Admin; customer-facing notes also go to the ticket). */
 export const rechargeEvents = pgTable("recharge_events", {
   id: id(),

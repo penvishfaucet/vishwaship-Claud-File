@@ -47,7 +47,7 @@ export function RechargeV2(p: RechargeProps) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [done, setDone] = useState<null | { id: string; requestNumber: string; ticketId: string; ticketNumber: string; message: string; paidDiffers: boolean }>(null);
+  const [done, setDone] = useState<null | { id: string; requestNumber: string; ticketId: string; ticketNumber: string; message: string; paidDiffers: boolean; autoCredited: boolean }>(null);
   const [copied, setCopied] = useState(false);
   const [utr, setUtr] = useState("");
   const [paidAt, setPaidAt] = useState(istNow());
@@ -123,7 +123,7 @@ export function RechargeV2(p: RechargeProps) {
       const r = await fetch("/api/portal/recharge/manual/", { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not submit the request");
-      setDone({ id: j.id, requestNumber: j.requestNumber, ticketId: j.ticketId, ticketNumber: j.ticketNumber, message: j.message, paidDiffers: j.paidDiffers });
+      setDone({ id: j.id, requestNumber: j.requestNumber, ticketId: j.ticketId, ticketNumber: j.ticketNumber, message: j.message, paidDiffers: j.paidDiffers, autoCredited: !!j.autoCredited });
       setStep("manual-done"); router.refresh();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
@@ -174,13 +174,13 @@ export function RechargeV2(p: RechargeProps) {
     return (
       <section className="card rc" aria-live="polite">
         <div className="rc-result ok">
-          <h2>Request submitted</h2>
+          <h2>{done.autoCredited ? "Wallet recharged" : "Request submitted"}</h2>
           <p>{done.message}</p>
           <dl className="kv-list">
             <dt>Request ID</dt><dd className="mono">{done.requestNumber}</dd>
             <dt>Ticket</dt><dd>{done.ticketNumber}</dd>
-            <dt>Status</dt><dd>Pending Verification</dd>
-            <dt>Wallet credit after approval</dt><dd>{formatINR(q.creditPaise)}</dd>
+            <dt>Status</dt><dd>{done.autoCredited ? "Credited" : "Pending Verification"}</dd>
+            <dt>{done.autoCredited ? "Wallet credit" : "Wallet credit after approval"}</dt><dd>{formatINR(q.creditPaise)}</dd>
           </dl>
           {done.paidDiffers && <p className="small t-debit">The amount you entered as paid differs from {formatINR(q.payablePaise)}. Our team will check it against the payment received.</p>}
           <div className="row wrap mt12" style={{ gap: 8 }}><Link className="btn btn-navy btn-sm" href={`/portal/billing/recharges/${done.id}/`}>Track request</Link><Link className="btn btn-outline btn-sm" href={`/portal/support/${done.ticketId}/`}>Open ticket {done.ticketNumber}</Link><button type="button" className="btn btn-outline btn-sm" onClick={reset}>New recharge</button></div>
@@ -223,7 +223,7 @@ export function RechargeV2(p: RechargeProps) {
                   <div><dt>Discount</dt><dd>{formatINR(q.discountPaise)}</dd></div>
                   <div><dt>Amount to pay</dt><dd>{formatINR(q.payablePaise)}</dd></div>
                 </dl>
-                <div className="field"><label htmlFor="rc-utr">UPI transaction reference / UTR *</label><input id="rc-utr" className="input mono" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="e.g. 431245678901" autoComplete="off" required maxLength={40} /><span className="tiny muted">12-digit UTR / UPI Ref No. from your UPI app’s payment details.</span></div>
+                <div className="field"><label htmlFor="rc-utr">UPI transaction reference / UTR *</label><input id="rc-utr" className="input mono" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="e.g. 431245678901" autoComplete="off" required maxLength={40} /><span className="tiny muted">12-digit UTR / UPI Ref No. from your UPI app’s payment details (Google Pay: “UPI transaction ID”; PhonePe: “UTR”; Paytm: “UPI Ref No”). The correct number gets your wallet credited automatically.</span></div>
                 <div className="grid2" style={{ gap: 12 }}>
                   <div className="field"><label htmlFor="rc-paid">Amount paid (₹) *</label><input id="rc-paid" className="input" inputMode="decimal" value={paidRupees} onChange={(e) => setPaidRupees(e.target.value.replace(/[^\d.]/g, ""))} required /></div>
                   <div className="field"><label htmlFor="rc-at">Payment date &amp; time *</label><input id="rc-at" className="input" type="datetime-local" value={paidAt} max={istNow()} onChange={(e) => setPaidAt(e.target.value)} required /></div>

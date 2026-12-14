@@ -145,6 +145,12 @@ export type DecisionOutcome = { ok: true; message: string } | { ok: false; messa
 
 /** Approve and credit: safe against double clicks and two admins (conditional claim + idempotent ledger key). */
 export async function approveManual(id: string, staffUserId: string, note?: string): Promise<DecisionOutcome> {
+  return approveManualAs(id, { kind: "staff", userId: staffUserId }, note);
+}
+
+/** Same as approveManual, also for the bank-SMS auto-match (actor "system"). */
+export async function approveManualAs(id: string, actor: { kind: "staff" | "system"; userId: string }, note?: string): Promise<DecisionOutcome> {
+  const staffUserId = actor.userId;
   const db = await getDb();
   const [rc] = await db.select().from(schema.recharges).where(and(eq(schema.recharges.id, id), eq(schema.recharges.method, "manual")));
   if (!rc) return { ok: false, message: "Request not found" };
@@ -170,10 +176,10 @@ export async function approveManual(id: string, staffUserId: string, note?: stri
     await db.update(schema.recharges).set({ status: rc.status, decidedBy: null, decidedAt: null }).where(eq(schema.recharges.id, id));
     return { ok: false, message: `Wallet credit failed: ${(e as Error).message}` };
   }
-  await rechargeEvent(id, "approved", "staff", staffUserId, note);
+  await rechargeEvent(id, actor.kind === "system" ? "auto_approved" : "approved", actor.kind, actor.kind === "system" ? null : staffUserId, note);
   await ticketUpdate(db, rc, staffUserId, `Payment verified. ${formatINR(rc.amountPaise)} has been credited to your wallet (you paid ${formatINR(rc.payablePaise ?? rc.amountPaise)} with a ${formatINR(rc.discountPaise)} manual payment discount).`, "resolved");
   await customerAlert(db, rc.orgId, `Recharge ${rc.requestNumber} approved — ${formatINR(rc.amountPaise)} credited`, `/portal/billing/recharges/${id}/`);
-  await audit({ actorUserId: staffUserId, actorKind: "staff", orgId: rc.orgId, action: "recharge.manual_approved", targetType: "recharge", targetId: id, details: { creditPaise: rc.amountPaise, payablePaise: rc.payablePaise, discountPaise: rc.discountPaise, utr: rc.utr } });
+  await audit({ actorUserId: actor.kind === "system" ? undefined : staffUserId, actorKind: actor.kind, orgId: rc.orgId, action: actor.kind === "system" ? "recharge.manual_auto_approved" : "recharge.manual_approved", targetType: "recharge", targetId: id, details: { creditPaise: rc.amountPaise, payablePaise: rc.payablePaise, discountPaise: rc.discountPaise, utr: rc.utr } });
   return { ok: true, message: `Approved — ${formatINR(rc.amountPaise)} credited to the customer's wallet.` };
 }
 

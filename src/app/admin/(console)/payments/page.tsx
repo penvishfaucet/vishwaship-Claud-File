@@ -1,7 +1,8 @@
+import { randomBytes } from "node:crypto";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { CheckCircle2, CircleAlert, CreditCard, QrCode } from "lucide-react";
+import { CheckCircle2, CircleAlert, CreditCard, MessageSquareText, QrCode } from "lucide-react";
 import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
@@ -9,7 +10,8 @@ import { getDb, schema } from "@/server/db/client";
 import { testCashfree } from "@/server/payments/cashfree";
 import { sniffQr } from "@/server/payments/files";
 import { testRazorpay } from "@/server/payments/razorpay";
-import { GATEWAY_SECRETS, gatewayAccount, gatewayAvailability, getPaymentSettings, savePaymentSettings, webhookUrl } from "@/server/payments/settings";
+import { GATEWAY_SECRETS, appUrl, gatewayAccount, gatewayAvailability, getPaymentSettings, savePaymentSettings, webhookUrl } from "@/server/payments/settings";
+import { ingestBankMessage, recentBankCredits } from "@/server/payments/bank-credits";
 import { pendingManualCount } from "@/server/payments/recharge";
 import { decryptJson, encryptJson, maskSecret } from "@/server/security/crypto";
 import { newKey, putPrivate } from "@/server/storage";
@@ -115,6 +117,31 @@ async function saveManual(fd: FormData) {
   redirect(`/admin/payments/?ok=${encodeURIComponent("Manual UPI settings saved and published to the Customer Portal.")}#manual`);
 }
 
+async function saveAutoVerify(fd: FormData) {
+  "use server";
+  const s = await requireStaff("integrations.write");
+  const st = await getPaymentSettings();
+  const m = { ...st.manual };
+  if (fd.get("newKey") === "1" || !m.smsKey) m.smsKey = randomBytes(24).toString("base64url");
+  m.smsSenders = String(fd.get("smsSenders") ?? m.smsSenders).replace(/[^A-Za-z0-9,\s-]/g, "").trim().slice(0, 200);
+  if (fd.has("smsSenders")) m.autoVerify = fd.get("autoVerify") === "on";
+  st.manual = m;
+  await savePaymentSettings(st);
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "payments.auto_verify_saved", targetType: "setting", targetId: "payment_settings", details: { autoVerify: m.autoVerify, newKey: fd.get("newKey") === "1", senders: m.smsSenders } });
+  redirect(`/admin/payments/?ok=${encodeURIComponent(fd.get("newKey") === "1" ? "New webhook link made — update it in the SMS forwarder app (the old link stops working)." : "Auto-verify settings saved.")}#autoverify`);
+}
+
+async function pasteBankSms(fd: FormData) {
+  "use server";
+  const s = await requireStaff("finance.adjust");
+  const lines = String(fd.get("sms") ?? "").split(/\n\s*\n|\r?\n(?=\S)/).map((x) => x.trim()).filter((x) => x.length >= 20).slice(0, 50);
+  if (!lines.length) redirect(`/admin/payments/?err=${encodeURIComponent("Paste the bank SMS text (one message per line).")}#autoverify`);
+  const out: string[] = [];
+  for (const t of lines) { const r = await ingestBankMessage({ text: t, source: "paste" }); out.push(`${r.status}: ${r.message}`); }
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "payments.bank_sms_pasted", targetType: "setting", targetId: "bank_credits", details: { count: lines.length } });
+  redirect(`/admin/payments/?ok=${encodeURIComponent(out.join(" | ").slice(0, 900))}#autoverify`);
+}
+
 export default async function PaymentSettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("integrations.read");
@@ -123,6 +150,10 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
   const accts = { razorpay: await gatewayAccount("razorpay"), cashfree: await gatewayAccount("cashfree") };
   const avail = await Promise.all((["razorpay", "cashfree"] as const).map(async (g) => { const a = await gatewayAvailability(g); return { g, usable: a.usable, reason: a.reason }; }));
   const pending = await pendingManualCount();
+  const bank = await recentBankCredits(30);
+  const financeWrite = can(s.role, "finance.adjust");
+  const smsUrl = st.manual.smsKey ? `${appUrl()}/api/webhooks/bank-sms/?key=${st.manual.smsKey}` : "";
+  const lastSms = bank.find((b) => b.source === "sms");
   const ex = manualQuote(1000_00, st.manual.discountBps);
   const card = (g: G) => {
     const a = accts[g];
@@ -248,6 +279,60 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="autoverify" className="card mt16" style={{ padding: 18 }}>
+        <div className="row between wrap" style={{ gap: 8 }}>
+          <h2 style={{ fontSize: 17, margin: 0, display: "flex", gap: 8, alignItems: "center" }}><MessageSquareText size={18} aria-hidden />Auto-verify Manual UPI with bank SMS</h2>
+          <span className={`chip ${st.manual.autoVerify && st.manual.smsKey ? "c-active" : "c-draft"}`}>{st.manual.autoVerify && st.manual.smsKey ? "On" : "Off"}</span>
+        </div>
+        <p className="small" style={{ margin: "8px 0" }}>When money reaches your bank account, the bank sends an SMS to your phone. A forwarder app sends that SMS here. If its UTR and amount match a customer&apos;s Manual UPI request exactly, the wallet is credited at once — no Admin approval needed. Anything that does not match exactly stays in <Link href="/admin/recharges/?status=open">Manual requests</Link> as today.</p>
+        <p className="small" style={{ margin: "0 0 8px" }}>{lastSms ? <span className="t-credit"><CheckCircle2 size={14} aria-hidden /> Last SMS received {lastSms.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}{lastSms.sender ? ` from ${lastSms.sender}` : ""}</span> : <span className="muted">No SMS received yet.</span>}</p>
+        {write && (
+          <form action={saveAutoVerify} className="col" style={{ gap: 10 }}>
+            <label className="check"><input type="checkbox" name="autoVerify" defaultChecked={st.manual.autoVerify} /> Credit the wallet automatically when the bank SMS matches</label>
+            <div className="field"><label htmlFor="smsSenders">Bank SMS sender IDs to trust (optional, comma separated)</label><input id="smsSenders" name="smsSenders" className="input" defaultValue={st.manual.smsSenders} placeholder="e.g. HDFCBK, SBIUPI, ICICIT" /><span className="tiny muted">Leave empty to accept any bank-style sender. SMS from a normal mobile number are always ignored.</span></div>
+            <div className="row wrap" style={{ gap: 8 }}><button className="btn btn-orange btn-sm">Save</button>{st.manual.smsKey && <button name="newKey" value="1" className="btn btn-outline btn-sm">Make a new link (old one stops)</button>}</div>
+          </form>
+        )}
+        <details className="mt12" open={!lastSms}><summary className="small b">Phone setup (one time)</summary>
+          <div className="small" style={{ marginTop: 8 }}>
+            {smsUrl ? <>
+              <p style={{ margin: "0 0 6px" }}>Webhook link (keep it secret — anyone with it could send fake SMS):</p>
+              <code className="mono tiny" style={{ display: "block", padding: 8, background: "var(--gray-soft)", borderRadius: 8, wordBreak: "break-all" }}>{smsUrl}</code>
+            </> : <p className="t-debit">Click Save once to create the webhook link.</p>}
+            <ol style={{ paddingLeft: 18, margin: "8px 0 0" }}>
+              <li>Use an Android phone that has the SIM of the mobile number linked to the bank account where the UPI money comes in.</li>
+              <li>From the Play Store install <b>“SMS to URL Forwarder”</b> (or any “SMS forwarder / webhook” app).</li>
+              <li>Add a rule: Sender = your bank&apos;s SMS ID (e.g. HDFCBK), URL = the link above, Method = POST. Default JSON body {"{\"from\":\"%from%\",\"text\":\"%text%\"}"} works.</li>
+              <li>Allow the app to read SMS, turn off battery optimisation for it, and keep the phone on internet.</li>
+              <li>Test: pay ₹1 to the business UPI ID from another phone — the SMS appears below within a minute.</li>
+            </ol>
+          </div>
+        </details>
+        {financeWrite && (
+          <form action={pasteBankSms} className="col mt12" style={{ gap: 8 }}>
+            <div className="field"><label htmlFor="sms">Or paste bank SMS here (one per line)</label><textarea id="sms" name="sms" className="textarea mono tiny" rows={3} placeholder="Rs.995.00 credited to a/c XX1234 on 14-12-26 by VPA abc@okaxis (UPI Ref No 434512345678)" /></div>
+            <button className="btn btn-outline btn-sm" style={{ alignSelf: "start" }}>Check &amp; match</button>
+          </form>
+        )}
+        <h3 className="small b mt12">Latest bank messages</h3>
+        {bank.length ? (
+          <div className="table-wrap"><table className="table small">
+            <thead><tr><th>Received</th><th>From</th><th>Amount</th><th>UTR</th><th>Result</th></tr></thead>
+            <tbody>{bank.map((b) => (
+              <tr key={b.id}>
+                <td className="tiny">{b.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td>
+                <td className="tiny">{b.source === "paste" ? "Pasted" : b.sender || "SMS"}</td>
+                <td>{b.amountPaise != null ? formatINR(b.amountPaise) : "—"}</td>
+                <td className="mono tiny">{b.utr ?? "—"}</td>
+                <td><span className={`chip ${b.status === "matched" ? "c-active" : b.status === "amount_mismatch" ? "c-failed" : b.status === "ignored" ? "c-draft" : "c-pending"}`}>{b.status === "matched" ? "Credited" : b.status === "amount_mismatch" ? "Amount differs" : b.status === "ignored" ? "Ignored" : "Waiting for request"}</span>
+                  {b.rechargeId && <> <Link className="tiny" href={`/admin/recharges/?id=${b.rechargeId}`}>request</Link></>}
+                  {b.note && <div className="tiny muted">{b.note}</div>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        ) : <p className="small muted">Nothing yet.</p>}
       </section>
     </>
   );

@@ -16,6 +16,12 @@ export interface ManualUpiSettings {
   minPaise: number;
   maxPaise: number;
   reviewMessage: string;
+  /** Semi-automatic: a bank credit SMS with the same UTR and exact amount credits the wallet without Admin. */
+  autoVerify: boolean;
+  /** Secret in the SMS-forwarder webhook URL ("" = not generated). */
+  smsKey: string;
+  /** Optional comma list of bank sender IDs to trust, e.g. "HDFCBK, SBIUPI" ("" = any bank-style sender). */
+  smsSenders: string;
 }
 export interface PaymentSettings {
   activeGateway: Gateway;
@@ -40,6 +46,7 @@ export const PAYMENT_DEFAULTS: PaymentSettings = {
     instructions: "Scan the QR code or pay to the UPI ID using any UPI app (Google Pay, PhonePe, Paytm, BHIM). Pay the exact amount shown, then submit the UTR / transaction reference and a screenshot.",
     discountBps: 50, minPaise: 500_00, maxPaise: 2_00_000_00,
     reviewMessage: "Your recharge request has been submitted. We aim to verify your payment and update your wallet within 10 minutes. You can track progress using your Request ID.",
+    autoVerify: false, smsKey: "", smsSenders: "",
   },
 };
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiCustomer } from "@/server/auth/session";
 import { apiError } from "@/server/http";
 import { sniffProof } from "@/server/payments/files";
+import { autoMatchRecharge } from "@/server/payments/bank-credits";
 import { submitManual } from "@/server/payments/recharge";
 import { getPaymentSettings } from "@/server/payments/settings";
 import { rateLimit } from "@/server/security/rate-limit";
@@ -49,9 +50,13 @@ export async function POST(req: Request) {
     orgId: s.orgId, userId: s.userId, rechargePaise, discountBps: m.discountBps, reportedPaidPaise, utr, paidAt,
     remarks: String(fd.get("remarks") ?? "").trim().slice(0, 500), proof: { key, name: file.name || `screenshot.${kind.ext}`, mime: kind.mime },
   });
+  // Semi-automatic: if the bank SMS for this UTR is already here with the exact amount, credit now.
+  const auto = await autoMatchRecharge(r.id).catch(() => ({ credited: false }));
   return NextResponse.json({
+    autoCredited: auto.credited,
     id: r.id, requestNumber: r.number, ticketId: r.ticketId, ticketNumber: r.ticketNumber,
     creditPaise: q.creditPaise, discountPaise: q.discountPaise, payablePaise: q.payablePaise, reportedPaidPaise,
-    paidDiffers: reportedPaidPaise !== q.payablePaise, message: m.reviewMessage,
+    paidDiffers: reportedPaidPaise !== q.payablePaise,
+    message: auto.credited ? `Payment confirmed by the bank — ${formatINR(q.creditPaise)} has been added to your wallet.` : m.reviewMessage,
   });
 }
