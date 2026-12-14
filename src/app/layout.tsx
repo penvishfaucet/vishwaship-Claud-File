@@ -52,11 +52,12 @@ export function generateMetadata(): Metadata {
 export const viewport: Viewport = { themeColor: "#13214a", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 /**
- * Installed app (owner 2026-12-14): marks <html class="app-mode"> before the first paint when the site runs as the
+ * Installed app (owner 2026-12-14): the Android app opens the home page (as 1.2.0 did); it goes straight to the portal.
+ * Marks <html class="app-mode"> before the first paint when the site runs as the
  * installed app (Android app, Add to Home Screen, desktop app window), so app-only styles never flash; then registers
  * the service worker (/sw.js: install, offline page, notifications).
  */
-const APP_MODE = `(function(){try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
+const APP_MODE = `(function(){try{if(document.referrer.indexOf("android-app://in.vishwaship.app")===0&&location.pathname==="/"){location.replace("/portal/?source=app");return}}catch(e){}try{var m=window.matchMedia&&(matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: minimal-ui)").matches)||navigator.standalone===true||document.referrer.indexOf("android-app://")===0||/[?&]source=app\\b/.test(location.search);
 if(m){try{sessionStorage.setItem("vs-app","1")}catch(e){}}if(m||sessionStorage.getItem("vs-app")==="1")document.documentElement.classList.add("app-mode")}catch(e){}
 addEventListener("beforeinstallprompt",function(e){if(location.pathname.indexOf("/portal")!==0&&location.pathname.indexOf("/download-app")!==0)return;e.preventDefault();window.__vsInstall=e;dispatchEvent(new Event("vs-install-ready"))});
 if("serviceWorker" in navigator&&location.protocol==="https:"||location.hostname==="localhost"){window.addEventListener("load",function(){navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){})})}})();`;
