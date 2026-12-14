@@ -1,0 +1,68 @@
+# Vishwaship CRM app and Sales Control Centre 360°
+
+Released 2026-12-15. URL: **https://vishwaship.in/crm/**. Android app: **in.vishwaship.crm** (`/downloads/vishwaship-crm.apk`).
+
+## What it is
+
+A mobile-first app for the sales team, built on the existing Sales360 CRM: the same backend, database, leads, contact plan (5 messages / 5 calls), AI salesman, commission and expense data. It does not replace `/admin/sales360/`; both work on the same records.
+
+| Who | What they see | Bottom navigation |
+| --- | --- | --- |
+| Owner (Super Admin), Sales Admin and Sales Manager (Sales360 role `owner` or `manager`) | Sales Control Centre 360° | Home · Team · Leads · Reports · More |
+| Sales Executive (Sales360 role `executive`) | Own leads and work | Home · Leads · WhatsApp · Follow-ups · More |
+
+The role comes from the existing Sales360 roles (`s360Role`). Nothing new to set up: a staff member with Sales360 access can sign in.
+
+## Audit: what already existed and was reused
+
+- **Leads, stages and quality:** Sales360 core (`src/server/sales360/core.ts`), including `leadFor`, `logCall`, `markWhatsAppOpened`, `setFollowUp`, `setStage`, `assignLead`, the cadence plan and the AI drafts.
+- **Activity history:** the `crm_activities` and `crm_events` tables.
+- **WhatsApp inbox:** the Cloud API and `sendFromInbox`.
+- **Commission and payouts:** `RepMoney` and `repLines`. These are only **read**; the rules are unchanged.
+- **Push and auth:** web push (VAPID) with `push_subscriptions`, staff sessions, and the rate limit and audit log.
+
+## Added
+
+- **Migration `0112_crm_app`:**
+  - Staff presence (status and heartbeat).
+  - Status log.
+  - CRM notifications.
+  - Admin remarks and instructions.
+  - Customer commitments.
+  - Bulk-assignment jobs.
+  - Source / verification on activities.
+  - Lead fields for demo, meetings, journey and first-response time.
+- **Server modules in `src/server/crm-app/`:**
+  - presence
+  - control centre stats
+  - accountability (SLA and escalation levels 1–4)
+  - notifications
+  - bulk jobs (10,000+ leads in batches, resumable, retry of failed rows)
+  - employee 360°
+  - lead workspace
+  - 21 reports
+  - daily report
+- **API:**
+  - `/api/crm/` (GET views, POST ops)
+  - `/api/crm/push/`
+  - `/api/crm/export/` (CSV, Excel, print-to-PDF)
+- **UI:**
+  - `/crm/` (all screens)
+  - `/crm/login/`, `/crm/forgot/`
+  - manifest and icons
+- **Background jobs** (`src/server/jobs/handlers.ts`):
+  - notification sweep every 2 minutes
+  - bulk jobs every minute
+  - daily report at the configured hour
+- **Android app** (`android/crm`): a Trusted Web Activity, with one notification channel and sound per category.
+
+## Honesty rules (spec sections on monitoring and fake data)
+
+- **Calls:** a call counts only after its post-call report is saved. Opening the dialer is logged as "dialer opened", not as a call. Calls are labelled **Staff reported** because no telephony provider is connected.
+- **WhatsApp from the CRM:** messages sent through Vishwaship WhatsApp (Cloud API) are **Verified**.
+- **WhatsApp from a personal number:** these count only when the salesperson marks them sent, and are labelled **Staff reported**.
+- **Presence:** "active" means the CRM is open and was used in the last 2 minutes. Statuses the salesperson chooses (break, meeting, field visit) are shown as **self-reported**.
+- **Never recorded:** the app never uses the microphone (except speech-to-text that the user starts on a note), camera, location, screen, contacts, call log or personal chats. Every user sees this disclosure once.
+- **Commission:** no commission percentage, eligibility or calculation was changed. The app only displays existing data.
+
+See also: [API.md](API.md), [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING.md), [THIRD-PARTY.md](THIRD-PARTY.md).

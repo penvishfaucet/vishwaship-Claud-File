@@ -15,6 +15,7 @@ export function GET() {
   const fromEnv = (process.env.ANDROID_CERT_SHA256 ?? "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => FINGERPRINT.test(s));
   const prints = [...new Set([...fromEnv, ...DEFAULT_PRINTS])];
   const pkg = process.env.ANDROID_PACKAGE ?? "in.vishwaship.app";
-  const body = [{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: pkg, sha256_cert_fingerprints: prints } }];
+  // The customer app and the Vishwaship CRM app (sales team, /crm/) are signed with the same key.
+  const body = [pkg, "in.vishwaship.crm"].map((name) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: name, sha256_cert_fingerprints: prints } }));
   return Response.json(body, { headers: { "cache-control": "public, max-age=300" } });
 }

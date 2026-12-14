@@ -77,10 +77,18 @@ self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
   const title = d.title || "Vishwaship";
-  e.waitUntil(self.registration.showNotification(title, {
-    body: d.body || "", icon: "/icon-192.png", badge: "/badge-96.png", tag: d.tag || undefined,
-    data: { url: d.url || "/portal/alerts/" }, vibrate: [120, 60, 120],
-  }));
+  // Vishwaship CRM app: tag "crm:<category>:<id>" — open CRM windows also play the category's sound
+  const crm = typeof d.tag === "string" && d.tag.indexOf("crm:") === 0;
+  e.waitUntil((async () => {
+    if (crm) {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of wins) { try { if (new URL(w.url).pathname.indexOf("/crm/") === 0) w.postMessage({ type: "crm-push", category: d.tag.split(":")[1] || "", title, body: d.body || "", url: d.url || "/crm/" }); } catch (_) {} }
+    }
+    await self.registration.showNotification(title, {
+      body: d.body || "", icon: crm ? "/crm-icon-192.png" : "/icon-192.png", badge: "/badge-96.png", tag: d.tag || undefined,
+      data: { url: d.url || (crm ? "/crm/" : "/portal/alerts/") }, vibrate: crm && /:(escalation|instruction|overdue):/.test(d.tag) ? [200, 80, 200, 80, 200] : [120, 60, 120],
+    });
+  })());
 });
 
 self.addEventListener("notificationclick", (e) => {
@@ -99,14 +107,17 @@ self.addEventListener("notificationclick", (e) => {
 // a new browser subscription (the old one expired): tell the server
 self.addEventListener("pushsubscriptionchange", (e) => {
   e.waitUntil((async () => {
-    try {
-      const r = await fetch("/api/portal/push/", { credentials: "include" }); if (!r.ok) return;
-      const { publicKey } = await r.json();
-      const pad = "=".repeat((4 - publicKey.length % 4) % 4); const raw = atob((publicKey + pad).replace(/-/g, "+").replace(/_/g, "/"));
-      const key = Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
-      const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      await fetch("/api/portal/push/", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(sub.toJSON()) });
-    } catch (_) {}
+    // customer portal and the staff CRM app share this worker: re-register with whichever is signed in
+    for (const api of ["/api/portal/push/", "/api/crm/push/"]) {
+      try {
+        const r = await fetch(api, { credentials: "include" }); if (!r.ok) continue;
+        const { publicKey } = await r.json();
+        const pad = "=".repeat((4 - publicKey.length % 4) % 4); const raw = atob((publicKey + pad).replace(/-/g, "+").replace(/_/g, "/"));
+        const key = Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+        const sub = (await self.registration.pushManager.getSubscription()) || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+        await fetch(api, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(sub.toJSON()) });
+      } catch (_) {}
+    }
   })());
 });
 `;

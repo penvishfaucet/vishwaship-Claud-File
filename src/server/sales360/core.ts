@@ -355,16 +355,22 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
   const l = await leadFor(a, leadId);
   if (at && at.getTime() < Date.now() - 5 * 60_000) throw new S360Error("Pick a time in the future");
   const db = await getDb();
-  await db.update(schema.crmLeads).set({ nextFollowUpAt: at, updatedAt: new Date() }).where(eq(schema.crmLeads.id, l.id));
+  // CRM app (migration 0112): a follow-up moved to a later time keeps its first due time and counts the move
+  const moved = !!(at && l.nextFollowUpAt && at.getTime() > l.nextFollowUpAt.getTime() + 60_000);
+  await db.update(schema.crmLeads).set({
+    nextFollowUpAt: at, updatedAt: new Date(),
+    fuFirstDueAt: at ? (moved ? (l.fuFirstDueAt ?? l.nextFollowUpAt) : l.nextFollowUpAt ? (l.fuFirstDueAt ?? l.nextFollowUpAt) : at) : null,
+    fuReschedules: at ? (moved ? l.fuReschedules + 1 : l.nextFollowUpAt ? l.fuReschedules : 0) : 0,
+  }).where(eq(schema.crmLeads.id, l.id));
   const { istShort } = await import("@/lib/crm");
-  await activity(l.id, "follow_up", at ? `Follow-up set for ${istShort(at)} IST${note ? ` — ${note}` : ""}` : "Follow-up cleared", a.userId, { at: at?.toISOString() ?? null });
+  await activity(l.id, "follow_up", at ? `Follow-up ${moved ? "moved" : "set"} for ${istShort(at)} IST${note ? ` — ${note}` : ""}` : "Follow-up cleared", a.userId, { at: at?.toISOString() ?? null, ...(moved ? { from: l.nextFollowUpAt!.toISOString(), moves: l.fuReschedules + 1 } : {}) });
 }
 
 /**
  * Log a call: outcome, note, next follow-up, and (same screen) the next step. A call never moves the step by
  * itself, except Invalid number → Closed (Invalid). Unanswered calls are never closed automatically.
  */
-export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean }) {
+export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean; extra?: Record<string, unknown> }) {
   needWorker(a);
   const l = await leadFor(a, leadId);
   const o = s360Outcome(outcome);
@@ -381,8 +387,12 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
   const db = await getDb();
   await db.update(schema.crmLeads).set({
     callAttempts: attempts, lastCallAt: now, lastCallOutcome: outcome, connectedAt, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, nextFollowUpAt: next, updatedAt: now,
+    fuFirstDueAt: next, fuReschedules: 0,
   }).where(eq(schema.crmLeads.id, l.id));
-  await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null });
+  // the follow-up this call answered (due within the next 30 min or already late) — for follow-up delay reports
+  const answered = l.nextFollowUpAt && l.nextFollowUpAt.getTime() <= now.getTime() + 30 * 60_000
+    ? { fuDue: l.nextFollowUpAt.toISOString(), fuFirst: (l.fuFirstDueAt ?? l.nextFollowUpAt).toISOString(), fuMoves: l.fuReschedules } : {};
+  await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null, ...answered, ...(move?.extra ?? {}) });
   let stage = l.stage;
   const to = outcome === "wrong_number" ? "closed" : move?.stage || null;
   if (to && to !== l.stage) {

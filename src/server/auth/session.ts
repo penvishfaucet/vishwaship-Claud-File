@@ -62,6 +62,26 @@ export async function extendCustomerSession(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Vishwaship CRM app (2026-12-15): staff who ticked "Remember me" stay signed in while they use the app (30 days
+ * sliding). Login-as-customer sessions are never extended; logout, remote logout and suspension end it at once.
+ */
+export const STAFF_KEEP_MS = 30 * 86400_000;
+export async function extendStaffSession(): Promise<boolean> {
+  const jar = await cookies();
+  const token = jar.get(COOKIE.staff)?.value;
+  if (!token) return false;
+  const db = await getDb();
+  const expiresAt = new Date(Date.now() + STAFF_KEEP_MS);
+  // only sessions that were opened with "Remember me" (they already last longer than the normal 12 hours)
+  const [row] = await db.update(schema.sessions).set({ expiresAt })
+    .where(and(eq(schema.sessions.id, sha256(token)), isNull(schema.sessions.revokedAt), isNull(schema.sessions.impersonatorId), gt(schema.sessions.expiresAt, new Date(Date.now() + TTL.staff + 3600_000))))
+    .returning({ id: schema.sessions.id });
+  if (!row) return false;
+  jar.set(COOKIE.staff, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: expiresAt });
+  return true;
+}
+
 /** Mobile app tokens carry this prefix and arrive as `Authorization: Bearer vsm_…` (customer sessions only). */
 export const MOBILE_TOKEN_PREFIX = "vsm_";
 

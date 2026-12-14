@@ -28,7 +28,9 @@ export async function getLead(id: string) {
 /** Append to the lead's timeline; notes / calls / chats also become the "last conversation" shown in the list. */
 export async function addActivity(leadId: string, kind: string, body: string | null, by: string | null, meta: Record<string, unknown> = {}) {
   const db = await getDb();
-  await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId, kind, body, meta, byUserId: by });
+  // verified = provider / system record, manual = staff reported, ai = AI suggestion (CRM app, migration 0112)
+  const source = ["wa_in", "wa_out"].includes(kind) ? "verified" : ["status", "assign", "created", "form"].includes(kind) ? "system" : kind === "ai_draft" ? "ai" : "manual";
+  await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId, kind, body, meta, byUserId: by, source });
   const talk = ["note", "call", "whatsapp", "form"].includes(kind);
   await db.update(schema.crmLeads).set({
     lastActivityAt: new Date(), updatedAt: new Date(),

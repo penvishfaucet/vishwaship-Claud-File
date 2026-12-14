@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Vishwaship"
 include(":app")
+include(":crm")

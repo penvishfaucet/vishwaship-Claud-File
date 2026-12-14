@@ -1,0 +1,21 @@
+# Deployment
+
+## Web (vishwaship.in)
+
+- **Deploy:** push to `main` on the deploy remote. Hostinger builds and deploys in about 5 minutes. Check `https://vishwaship.in/api/public/version/` for the build time.
+- **Migration:** `0112_crm_app` runs automatically on boot (embedded migrations). It only adds tables and columns. Rollback: `migrations/rollback/0112_crm_app.down.sql`.
+- **No new environment variables.** Push uses the existing VAPID keys. WhatsApp sending uses the existing Meta Cloud API account.
+- **Microphone:** `/crm/` is the only path where the microphone is allowed (`Permissions-Policy: microphone=(self)`), for voice-to-text notes that the user starts.
+
+## Android app (in.vishwaship.crm)
+
+```
+cd android
+gradle :crm:assembleRelease
+```
+
+- **Signing:** the upload key from `~/.vishwaship/upload-keystore.properties`, outside the repo. It is the same key as the customer app, SHA-256 `A2:26:26:A4:…:31:F8`.
+- **Asset links:** `/.well-known/assetlinks.json` lists both `in.vishwaship.app` and `in.vishwaship.crm`, so the CRM opens full screen with no URL bar.
+- **APK location:** copy the APK to `public/downloads/vishwaship-crm.apk`. CRM → More → Settings links to it.
+- **New version:** raise `crmVersionCode` / `crmVersionName` in `android/crm/build.gradle.kts`.
+- **Google Play:** add the Play App Signing SHA-256 to the `ANDROID_CERT_SHA256` environment variable.

@@ -2478,6 +2478,13 @@ export const crmLeads = pgTable("crm_leads", {
   waSteps: integer("wa_steps").notNull().default(0), // plan messages sent (Msg 3/5); calls = call_attempts
   cadenceNext: text("cadence_next"), // msg:2 | call:3 | done; null = not worked out yet
   cadenceNextAt: ts("cadence_next_at"),
+  // ---- Vishwaship CRM app (migration 0112) ----
+  /** Dashboard demo: not_discussed | offered | interested | declined | not_required | scheduled | completed | reschedule | pending | not_verified */
+  demoStatus: text("demo_status").notNull().default("not_discussed"),
+  demoFeatures: jsonb("demo_features").notNull().default([]),
+  /** The first due time of the current follow-up (kept when it is moved) and how often it was moved. */
+  fuFirstDueAt: ts("fu_first_due_at"),
+  fuReschedules: integer("fu_reschedules").notNull().default(0),
 }, (t) => [
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
   index("crm_leads_stage_class_idx").on(t.stage, t.businessType, t.sellChannel, t.segment),
@@ -2500,8 +2507,10 @@ export const crmActivities = pgTable("crm_activities", {
   body: text("body"),
   meta: jsonb("meta").notNull().default({}),
   byUserId: text("by_user_id"),
+  /** verified (provider event / system record) | manual (staff reported) | system | ai — null on old rows (migration 0112). */
+  source: text("source"),
   createdAt: created(),
-}, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt)]);
+}, (t) => [index("crm_activities_lead").on(t.leadId, t.createdAt), index("crm_activities_by").on(t.byUserId, t.createdAt), index("crm_activities_kind_at").on(t.kind, t.createdAt)]);
 
 /** Sales360 phase 6: Meta ad spend per campaign per day, before GST (migration 0096). */
 export const metaCampaignSpend = pgTable("meta_campaign_spend", {
@@ -2540,6 +2549,16 @@ export const crmEvents = pgTable("crm_events", {
   createdBy: text("created_by"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
+  // ---- Vishwaship CRM app meetings & demos (migration 0112) ----
+  platform: text("platform"), // google_meet | anydesk | teams | zoom | phone | in_person | other
+  purpose: text("purpose"),
+  link: text("link"),
+  actualStartAt: ts("actual_start_at"),
+  actualEndAt: ts("actual_end_at"),
+  /** manual (staff reported) | provider — never "verified" just because a link was opened. */
+  verifiedBy: text("verified_by").notNull().default("manual"),
+  feedback: text("feedback"),
+  demoFeatures: jsonb("demo_features").notNull().default([]),
 }, (t) => [index("crm_events_user_start").on(t.userId, t.startsAt), index("crm_events_lead").on(t.leadId)]);
 
 /** Sales360 phase 5: monthly targets per person (user_id) or the team default (user_id null) (migration 0095). */
@@ -2894,7 +2913,98 @@ export const staffPresence = pgTable("staff_presence", {
   lastActiveAt: ts("last_active_at"),
   activeMinutes: integer("active_minutes").notNull().default(0),
   lastPath: text("last_path"),
+  // ---- Vishwaship CRM app (migration 0112) ----
+  /** Self-reported work status: available | break | meeting | demo | away | leave (null = not set). */
+  workStatus: text("work_status"),
+  workStatusAt: ts("work_status_at"),
+  workStatusNote: text("work_status_note"),
+  /** The lead open on the person's screen (CRM app / Sales360 lead page). */
+  currentLeadId: text("current_lead_id"),
+  currentLeadAt: ts("current_lead_at"),
+  /** Last heartbeat from the CRM mobile app. */
+  appSeenAt: ts("app_seen_at"),
+  lastLogoutAt: ts("last_logout_at"),
 }, (t) => [primaryKey({ name: "staff_presence_pk", columns: [t.userId, t.day] })]);
+
+// ---------- Vishwaship CRM app (migration 0112) ----------
+/** Status periods (break, meeting, leave …) — self-reported unless source = auto. */
+export const crmStatusLog = pgTable("crm_status_log", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  status: text("status").notNull(),
+  source: text("source").notNull().default("self"),
+  note: text("note"),
+  leadId: text("lead_id"),
+  startedAt: ts("started_at").notNull().default(sql`now()`),
+  endedAt: ts("ended_at"),
+}, (t) => [index("crm_status_log_user").on(t.userId, t.startedAt)]);
+
+/** The CRM app's notification bell (one row per person); also sent as a push notification. */
+export const crmNotifications = pgTable("crm_notifications", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  category: text("category").notNull(),
+  title: text("title").notNull(),
+  body: text("body"),
+  href: text("href"),
+  dedupeKey: text("dedupe_key"),
+  readAt: ts("read_at"),
+  pushedAt: ts("pushed_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("crm_notifications_dedupe").on(t.dedupeKey), index("crm_notifications_user").on(t.userId, t.createdAt)]);
+
+/** Admin remarks / instructions to an employee (about a lead, a delay …) with the employee's answer. */
+export const crmRemarks = pgTable("crm_remarks", {
+  id: id(),
+  about: text("about").notNull().default("employee"),
+  userId: text("user_id").notNull(),
+  leadId: text("lead_id"),
+  instruction: text("instruction").notNull(),
+  priority: text("priority").notNull().default("normal"),
+  dueAt: ts("due_at"),
+  status: text("status").notNull().default("open"), // open | answered | closed
+  response: text("response"),
+  respondedAt: ts("responded_at"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: ts("reviewed_at"),
+  createdBy: text("created_by").notNull(),
+  createdAt: created(),
+}, (t) => [index("crm_remarks_user").on(t.userId, t.status)]);
+
+/** Promises made to a customer (send rates, call back, demo …). */
+export const crmCommitments = pgTable("crm_commitments", {
+  id: id(),
+  leadId: text("lead_id").notNull(),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull().default("other"),
+  details: text("details").notNull(),
+  dueAt: ts("due_at").notNull(),
+  status: text("status").notNull().default("open"), // open | done | cancelled
+  doneAt: ts("done_at"),
+  delayReason: text("delay_reason"),
+  remindedAt: ts("reminded_at"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [index("crm_commitments_user").on(t.userId, t.status, t.dueAt), index("crm_commitments_lead").on(t.leadId)]);
+
+/** Large lead assignments (10,000+), run in batches by the job worker. */
+export const crmBulkJobs = pgTable("crm_bulk_jobs", {
+  id: id(),
+  byUserId: text("by_user_id").notNull(),
+  kind: text("kind").notNull().default("assign"),
+  spec: jsonb("spec").notNull().default({}),
+  leadIds: jsonb("lead_ids").notNull().default([]),
+  plan: jsonb("plan").notNull().default([]),
+  total: integer("total").notNull().default(0),
+  done: integer("done").notNull().default(0),
+  changed: integer("changed").notNull().default(0),
+  failed: integer("failed").notNull().default(0),
+  failedIds: jsonb("failed_ids").notNull().default([]),
+  status: text("status").notNull().default("running"), // running | done | failed
+  error: text("error"),
+  createdAt: created(),
+  finishedAt: ts("finished_at"),
+});
 
 // ---------- Internal Management Portal (migrations 0083+) ----------
 export * from "./schema-team";

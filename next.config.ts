@@ -41,6 +41,8 @@ const config: NextConfig = {
       { source: "/s/:path*", headers: sameOriginFrame },
       // private documents (KYC PDFs): Admin → KYC review shows them inside the page, in a same-origin frame
       { source: "/api/files/:path*", headers: sameOriginFrame },
+      // Vishwaship CRM app: the salesperson may tap "Speak" to turn speech into note text (only on a tap; no recording is kept)
+      { source: "/crm/:path*", headers: securityHeaders.map((h) => (h.key === "Permissions-Policy" ? { key: h.key, value: "camera=(), microphone=(self), geolocation=()" } : h)) },
     ];
   },
   /**

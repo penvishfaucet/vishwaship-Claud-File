@@ -343,6 +343,10 @@ export async function scheduleSweeps() {
   if (minute % 5 === 1) { try { await (await import("@/server/sales360/capi")).sweepCapi(); } catch (e) { console.error("[sales360 capi]", (e as Error).message); } }
   // Sales360: Meta spend per campaign (for cost per lead), with the account spend sync
   if (minute % 360 === 48) { try { await (await import("@/server/sales360/capi")).syncCampaignSpend(); } catch (e) { console.error("[sales360 campaign spend]", (e as Error).message); } }
+  // Vishwaship CRM app: bell + push notifications, background bulk assignment, the automatic daily report
+  if (minute % 2 === 1) { try { await (await import("@/server/crm-app/notify")).sweepNotifications(); } catch (e) { console.error("[crm app notify]", (e as Error).message); } }
+  try { await (await import("@/server/crm-app/bulk")).sweepBulkJobs(); } catch (e) { console.error("[crm app bulk]", (e as Error).message); }
+  if (minute % 5 === 1) { try { await (await import("@/server/crm-app/reports")).sweepDailyReport(); } catch (e) { console.error("[crm app daily]", (e as Error).message); } }
   if (minute % 60 === 17) { try { await (await import("@/server/sales360/quotes")).sweepQuotes(); } catch (e) { console.error("[sales360 quotes]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
