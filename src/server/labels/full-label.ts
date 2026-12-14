@@ -98,11 +98,11 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     const s = Math.min((w - 2 * pad) / img.width, (h - 2 * pad) / img.height);
     page.drawImage(img, { x: x + (w - img.width * s) / 2, y: yTop - h + (h - img.height * s) / 2, width: img.width * s, height: img.height * s });
   };
-  /** Code 128 centred in an area; false when its bars would be too thin to scan. */
-  const bars = (value: string, x: number, yBottom: number, w: number, h: number, maxModMm = 0.42) => {
+  /** Code 128 centred in an area; false (nothing drawn) when its bars would be too thin to scan, unless forced. */
+  const bars = (value: string, x: number, yBottom: number, w: number, h: number, maxModMm = 0.42, force = false) => {
     const c = code128Bars(ansi(value));
     const bw = Math.min(w, c.modules * maxModMm * PT), mod = bw / c.modules;
-    if (mod < MIN_MODULE_MM * PT || h < 3 * PT) return false;
+    if (!force && (mod < MIN_MODULE_MM * PT || h < 3 * PT)) return false;
     const bx = x + (w - bw) / 2;
     for (const [b0, wd] of c.bars) page.drawRectangle({ x: bx + b0 * mod, y: yBottom, width: wd * mod, height: h, color: black });
     return true;
@@ -141,7 +141,8 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     for (const [rx, ry, rl] of d.matrix.runs) page.drawRectangle({ x: ox + rx * s, y: oy + sz - (ry + 1) * s, width: rl * s + s * 0.02, height: s * 1.02, color: black });
     barX = x0 + pad + sz + mm(4); barW = x0 + W - pad - barX;
   }
-  if (!bars(code, barX, barTop - barH, barW, barH, 0.5)) err ??= `The barcode for ${code} is too long to print readably`;
+  // the main barcode never blocks the label: widen it to the whole row, and on a very small label draw it as dense as it has to be
+  if (!bars(code, barX, barTop - barH, barW, barH, 0.5) && !bars(code, x0 + pad, barTop - barH, W - 2 * pad, barH, 0.5)) bars(code, x0 + pad, barTop - barH, W - 2 * pad, barH, 0.5, true);
   page.drawText(ansi(d.to.pincode ?? ""), { x: x0 + pad, y: y - aH + pad + small * 0.2, size: fs * 1.1, font: f.b, color: black });
   if (code !== d.parentId) centre(code, barX, barW, y - aH + pad + small * 0.2, small, f.r);
   y -= aH;
@@ -151,7 +152,8 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   for (const extra of extras) {
     const h = mm(ROWS.extra), textH = small * LH;
     rect(x0, y, W, h);
-    if (!bars(extra, x0 + W * 0.05, y - h + pad + textH, W * 0.9, h - 2 * pad - textH, 0.3)) err ??= `The barcode for ${extra} is too long to print readably`;
+    // the courier's extra codes (e.g. its long order reference) are secondary: when the bars would be too thin, the text alone is printed
+    if (!bars(extra, x0 + W * 0.05, y - h + pad + textH, W * 0.9, h - 2 * pad - textH, 0.3)) bars(extra, x0 + pad, y - h + pad + textH, W - 2 * pad, h - 2 * pad - textH, 0.3);
     centre(extra, x0, W, y - h + pad + small * 0.2, small, f.r);
     y -= h;
   }

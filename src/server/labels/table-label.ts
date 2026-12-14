@@ -189,9 +189,9 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   rect(x0, y - cH, W, cH);
   const code = d.cartonId || d.parentId;
   const { bars, modules } = code128Bars(ansi(code));
-  const bw = W * 0.86, mod = bw / modules;
-  if (mod < MIN_MODULE_MM * PT) err ??= `The barcode for ${code} is too long to print readably`;
-  else {
+  // the main barcode never blocks the label: it takes the whole row when it needs it
+  const bw = modules * MIN_MODULE_MM * PT > W * 0.86 ? W - 2 * pad : W * 0.86, mod = bw / modules;
+  {
     const textH = small * LH, barH = cH - 2 * pad - textH;
     const bx = x0 + (W - bw) / 2, by = y - pad - barH;
     for (const [bx0, wd] of bars) page.drawRectangle({ x: bx + bx0 * mod, y: by, width: wd * mod, height: barH, color: black });
@@ -205,9 +205,14 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
     const h = mm(9);
     rect(x0, y - h, W, h);
     const e = code128Bars(ansi(extra));
-    const ew = Math.min(W * 0.7, e.modules * 0.3 * PT), emod = ew / e.modules;
-    if (emod < MIN_MODULE_MM * PT) { err ??= `The barcode for ${extra} is too long to print readably`; y -= h; continue; }
+    const ew = Math.min(e.modules * MIN_MODULE_MM * PT > W * 0.7 ? W - 2 * pad : W * 0.7, e.modules * 0.3 * PT), emod = ew / e.modules;
     const textH = small * LH, barH = h - 2 * pad - textH;
+    if (emod < MIN_MODULE_MM * PT) {
+      // a secondary code too long for bars here: print its text only, the label still downloads
+      const tw = f.r.widthOfTextAtSize(ansi(extra), small);
+      page.drawText(ansi(extra), { x: x0 + (W - tw) / 2, y: y - h / 2 - small * 0.35, size: small, font: f.r, color: black });
+      y -= h; continue;
+    }
     const ex = x0 + (W - ew) / 2, ey = y - pad - barH;
     for (const [bx0, wd] of e.bars) page.drawRectangle({ x: ex + bx0 * emod, y: ey, width: wd * emod, height: barH, color: black });
     const tw = f.r.widthOfTextAtSize(ansi(extra), small);

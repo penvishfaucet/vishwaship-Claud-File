@@ -358,7 +358,17 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const probe = await PDFDocument.create();
       const pf = { r: await probe.embedFont(StandardFonts.Helvetica), b: await probe.embedFont(StandardFonts.HelveticaBold) };
       const page = probe.addPage([it.box.w, it.box.h]);
-      const err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h }, thermal);
+      let err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h }, thermal);
+      if (err && fmt.group === "a4") {
+        // on A4 a label never fails: one that does not fit its slot gets a sheet of its own, half A4, else the whole A4
+        for (const big of [gridBoxes(1, 2, 0, 297)[0], gridBoxes(1, 1, 0, 297)[0]]) {
+          if (big.w * big.h <= it.box.w * it.box.h) continue;
+          const pg = probe.addPage([big.w, big.h]);
+          if (drawBranded(pg, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: big.w, h: big.h }, thermal)) continue;
+          pageNo++; it.page = pageNo; it.box = big; err = null;
+          break;
+        }
+      }
       if (err) {
         failed.add(sid);
         const row = rows.find((r) => r.s.id === sid)!;
@@ -720,7 +730,7 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
       barcode: (value: string, heightMm: number) => {
         const { bars, modules } = code128Bars(value);
         const mod = col.w / modules;
-        if (mod < MIN_MODULE_MM * PT) { err ??= `The barcode for ${value} is too long to print readably`; return; }
+        // a barcode never blocks the label: when it is very long it is drawn across the whole column as dense as it has to be
         const h = heightMm * PT;
         if (!fits(h + 1.5)) return;
         y -= h + 1.5;

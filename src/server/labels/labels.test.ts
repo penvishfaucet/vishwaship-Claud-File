@@ -159,6 +159,18 @@ describe("Vishwaship B2B label", { timeout: 20_000 }, () => {
     expect(`${d.getTitle()} ${d.getSubject() ?? ""} ${d.getKeywords() ?? ""}`).not.toMatch(/1234|COD/);
   });
 
+  it("A4 never refuses a label: one too big for its A4 · 4-per-page slot is printed on a larger part of the sheet, with every word", async () => {
+    const huge = Array(9).fill(LONG_ADDR).join(", ");
+    const sid = await ship({ address: huge, pieces: ["22007777000009"] });
+    for (const f of ["a4_4up", "a4_2up", "a4_1up"] as const) {
+      const r = await renderLabels(ORG, [sid], f);
+      expect(r.skipped, f).toEqual([]);
+      const [p] = await pdfPages(r.pdf!);
+      const flat = p.text.replace(/,/g, "").replace(/\s+/g, " ");
+      for (const w of LONG_ADDR.replace(/,/g, "").split(" ")) expect(flat, f).toContain(w);
+    }
+  });
+
   it("long address and names wrap fully on 4×6 and 3×4 (address, PIN and barcode never clipped)", async () => {
     const sid = await ship({ address: LONG_ADDR, pieces: ["22007777000001"] });
     for (const f of ["thermal_4x6", "thermal_3x4"] as const) {
@@ -449,6 +461,19 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(decodeBarcodes(pages[0]).sort()).toEqual(["22784714402661", "61041AP392196925018"]);
     expect(pages[0].text).toContain("AWB: 22784714402661");
     expect(pages[0].text).not.toMatch(/SHIPMENT DOCUMENT|LRN/);
+  });
+
+  it("a long courier order id (Velocity/Ekart ord_…) never blocks the label: A4 · 4 per page, A4 · 2 per page and 4 × 6 all download", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "VETP0135435220" });
+    for (const fmt of ["a4_4up", "a4_2up", "thermal_4x6", "thermal_4x4"] as const) {
+      carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([["VETP0135435220", 150], ["ord_mxnsu7v3nenfzitdnicftf18", 320]], { w: 812, h: 1218 })], formatsAvailable: [] } })];
+      const r = await renderLabels(ORG, [sid], fmt);
+      expect(r.skipped, fmt).toEqual([]);
+      const pages = await pdfPages(r.pdf!);
+      expect(pages.length, fmt).toBeGreaterThan(0);
+      expect(decodeBarcodes(pages[0]), fmt).toContain("VETP0135435220");
+      expect(pages[0].text, fmt).toContain("ord_mxnsu7v3nenfzitdnicftf18");
+    }
   });
 
   /** Shipmozo's file for a Delhivery B2B LR: ONE page with the master carton label and the "MPS: Documents" label,
