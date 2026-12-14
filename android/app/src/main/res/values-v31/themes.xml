@@ -4,8 +4,8 @@
         <item name="android:windowBackground">@color/vs_white</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <!-- Android 12+ launch screen: the Vishwaship icon on white. -->
+        <!-- Android 12+ system launch screen: plain white, the logo animation follows at once. -->
         <item name="android:windowSplashScreenBackground">@color/vs_white</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
     </style>
 </resources>

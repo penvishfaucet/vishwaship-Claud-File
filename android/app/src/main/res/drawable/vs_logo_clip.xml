@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full logo, uncovered left to right by the opening animation (level 0..10000). -->
+<clip xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/vs_logo"
+    android:clipOrientation="horizontal"
+    android:gravity="left" />

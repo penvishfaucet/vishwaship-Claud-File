@@ -3,10 +3,10 @@
   Vishwaship app 2.x: the customer portal of vishwaship.in, full screen in the phone's Chrome (Trusted Web Activity).
   - Opens straight into the portal; the login is kept (website session, 90 days, renewed while the app is used).
   - Notifications: the website's push notifications show as this app's notifications (notification delegation).
-  - Opening screen: Android's own launch screen with the Vishwaship icon, then the portal (no image hand-off to Chrome:
-    on test it kept the app waiting on the logo).
-  - LauncherActivity is itself the home-screen launcher. (1.x started it from a separate splash activity, which made the
-    library close it again at once: the app closed right after the logo. Never put an activity in front of it.)
+  - Opening screen: the Vishwaship logo animation, played inside the launcher itself (AppLauncherActivity extends the
+    library's LauncherActivity), then the portal. Never put a separate activity in front of the launcher: 1.x did, and
+    the library closed itself again at once (the app closed right after the logo). No splash image is handed to Chrome
+    (on test it kept the app waiting on the logo).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -36,7 +36,7 @@
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
 
         <activity
-            android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:name=".AppLauncherActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
