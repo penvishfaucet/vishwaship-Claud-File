@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RetentionButton } from "@/components/sales360/S360Phase6";
+import { openableOrgs } from "@/server/sales360/access";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, salesPeople } from "@/server/sales360/core";
 import { BUCKETS, LOW_WALLET_PAISE, customers } from "@/server/sales360/retention";
@@ -19,6 +20,7 @@ export default async function Retention({ searchParams }: { searchParams: Promis
   const [all, people] = await Promise.all([customers(a, sp.owner), mgr ? salesPeople() : Promise.resolve([])]);
   const bucket = BUCKETS.some((b) => b.key === sp.b) ? sp.b : undefined;
   const rows = bucket ? all.filter((c) => c.bucket === bucket) : all;
+  const open = await openableOrgs(a, rows.map((c) => c.id));
   const n = (k: string) => all.filter((c) => c.bucket === k).length;
   const q = (p: Record<string, string | undefined>) => { const u = new URLSearchParams(); for (const [k, v] of Object.entries({ owner: sp.owner, b: sp.b, ...p })) if (v) u.set(k, v); return `/admin/sales360/retention/?${u}`; };
   return (
@@ -52,7 +54,7 @@ export default async function Retention({ searchParams }: { searchParams: Promis
               const b = BUCKETS.find((x) => x.key === c.bucket)!;
               return (
                 <tr key={c.id}>
-                  <td><Link className="link" href={`/admin/customers/${c.id}/`}>{c.name}</Link><div className="s3-muted">{c.contact}{c.leadId ? <> · <Link className="link" href={`/admin/sales360/lead/${c.leadId}/`}>lead</Link></> : null}</div></td>
+                  <td>{open.has(c.id) ? <Link className="link" href={`/admin/sales360/customer/${c.id}/`}>{c.name}</Link> : <b>{c.name}</b>}<div className="s3-muted">{c.contact}{c.leadId ? <> · <Link className="link" href={`/admin/sales360/lead/${c.leadId}/`}>lead</Link></> : null}</div></td>
                   {mgr && <td>{c.ownerName}</td>}
                   <td>{c.lastShipAt ? day(c.lastShipAt) : "Not yet shipped"}</td><td>{c.shipped30}</td>
                   <td style={c.walletPaise < LOW_WALLET_PAISE ? { color: "#b91c1c" } : undefined}>{rs(c.walletPaise)}<div className="s3-muted">last recharge {day(c.lastRechargeAt)}</div></td>

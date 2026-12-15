@@ -8,7 +8,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { signedLink } from "@/server/storage";
-import { newId } from "@/server/util/ids";
+import { KYC_DOC_TYPES, reviewKycDocument } from "@/server/kyc-review";
 
 async function decide(fd: FormData) {
   "use server";
@@ -19,36 +19,12 @@ async function decide(fd: FormData) {
   if (!["approved", "changes_requested", "rejected"].includes(status)) return;
   const back = String(fd.get("org") ?? "");
   const to = (err?: boolean) => `/admin/kyc/?${new URLSearchParams({ ...(back ? { org: back } : {}), ...(err ? { err: "reason" } : {}) })}`;
-  if (status !== "approved" && reason.length < 5) redirect(to(true));
-  const db = await getDb();
-  const [doc] = await db.select().from(schema.kycDocuments).where(eq(schema.kycDocuments.id, docId));
-  if (!doc) return;
-  await db.update(schema.kycDocuments).set({ status, reviewerId: s.userId, reviewReason: reason || null, reviewedAt: new Date() }).where(eq(schema.kycDocuments.id, docId));
-  // Org status: approved when every required doc's latest version is approved.
-  const docs = await db.select().from(schema.kycDocuments).where(eq(schema.kycDocuments.orgId, doc.orgId)).orderBy(desc(schema.kycDocuments.createdAt));
-  const latest = (t: string) => docs.find((d) => d.docType === t);
-  const req = ["pan", "aadhaar", "cancelled_cheque"].map(latest);
-  const computed = req.some((d) => d?.status === "rejected") ? "rejected" : req.some((d) => d?.status === "changes_requested") ? "changes_requested" : req.every((d) => d?.status === "approved") ? "approved" : "pending";
-  const [before] = await db.select({ kycStatus: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, doc.orgId));
-  // A customer approved manually (without documents) stays approved when a document is reviewed later; only a reject / change request moves them back.
-  const orgStatus = before?.kycStatus === "approved" && computed === "pending" ? "approved" : computed;
-  await db.update(schema.orgs).set({ kycStatus: orgStatus }).where(eq(schema.orgs.id, doc.orgId));
-  // KYC just became fully approved → email + WhatsApp "your KYC is approved and your best rates are active" (once; never blocks review).
-  if (orgStatus === "approved" && before?.kycStatus !== "approved") {
-    const { onKycApproved } = await import("@/server/kyc-approval");
-    await onKycApproved(doc.orgId);
-  }
-  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: doc.orgId, kind: "kyc", title: `KYC ${doc.docType.replace("_", " ")}: ${status.replace("_", " ")}${reason ? ` — ${reason}` : ""}`, href: "/portal/kyc/" });
-  await audit({ actorUserId: s.userId, actorKind: "staff", orgId: doc.orgId, action: `kyc.${status}`, targetType: "kyc_document", targetId: docId, details: { reason } });
+  const r = await reviewKycDocument(docId, status, reason, s.userId);
+  if (!r.ok) { if (r.error === "reason") redirect(to(true)); return; }
   redirect(to());
 }
 
-const DOC_TYPES: Array<{ type: string; label: string; numberLabel: string }> = [
-  { type: "pan", label: "PAN card", numberLabel: "PAN number" },
-  { type: "aadhaar", label: "Aadhaar card", numberLabel: "Aadhaar number" },
-  { type: "cancelled_cheque", label: "Cancelled cheque", numberLabel: "Bank account number" },
-  { type: "gst_certificate", label: "GST certificate", numberLabel: "GSTIN" },
-];
+const DOC_TYPES = KYC_DOC_TYPES;
 const CHIP: Record<string, string> = { approved: "c-active", pending: "c-pending", changes_requested: "c-awaiting_customer", rejected: "c-failed", not_started: "c-draft" };
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 

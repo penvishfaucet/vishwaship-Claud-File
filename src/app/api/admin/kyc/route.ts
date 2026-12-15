@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { audit } from "@/server/audit";
+import { can } from "@/server/auth/rbac";
 import { apiStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { apiError } from "@/server/http";
+import { staffHasGrant } from "@/server/sales360/access";
 import { newKey, putPrivate, sniffUpload } from "@/server/storage";
 import { newId } from "@/server/util/ids";
 
@@ -18,11 +20,12 @@ const mask = (s: string) => `${"•".repeat(Math.max(0, s.length - 4))}${s.slice
  * upload (private, encrypted) and waits for review. The document number is optional here: staff often have only the photo.
  */
 export async function POST(req: Request) {
-  const s = await apiStaff("kyc.review");
+  const s = await apiStaff();
   if (!s) return apiError(403, "forbidden", "You do not have permission for this action");
   let fd: FormData;
   try { fd = await req.formData(); } catch { return apiError(400, "validation_error", "Send the file as a form upload"); }
   const orgId = String(fd.get("orgId") ?? "");
+  if (!can(s.role, "kyc.review") && !(await staffHasGrant(s, orgId, "kyc"))) return apiError(403, "forbidden", "You do not have permission for this action");
   const docType = String(fd.get("docType") ?? "");
   const number = String(fd.get("number") ?? "").replace(/\s/g, "").toUpperCase();
   const ifsc = String(fd.get("ifsc") ?? "").replace(/\s/g, "").toUpperCase();

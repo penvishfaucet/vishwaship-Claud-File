@@ -90,3 +90,11 @@ See also: [API.md](API.md), [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING
 - **Call tracker** (`/admin/sales360/calls/`): totals, salesman-wise table (managers), leads waiting longest.
 - *Call back later* needs a time and moves a New / Potential lead to Follow-up. Other results never move the step (except Invalid number).
 - Only a saved call result counts as a call; tapping Call does not.
+
+## Customer profile (pricing, wallet, KYC) inside Sales360
+
+- Opens from the *Customer profile* button on a lead card or lead page, and from Retention. The button shows only when the lead has a Vishwaship account and the person may open it. Page: `/admin/sales360/customer/[orgId]/`.
+- **Pricing:** activate a price list, own margin per courier, rate PDF. **Wallet:** credit / debit with a reason and a confirmation, latest passbook. **KYC:** documents, approve / ask changes / reject, upload.
+- **Authority:** the owner has everything. Others get it per person on *Sales team & assignment → Customer profile authority* (owner only, all off at the start). Stored in `pricing_settings.sales360_customer_access`, every change audited. A staff role that already has the permission in Admin keeps it here.
+- A salesman with authority: only customers whose lead is assigned to him now (a sales manager: all customers); credit up to the daily limit (₹1,000 unless changed); no margin or rate plan below the minimum margin set in Quotations (`floorBps`), or the default if that is lower; no KYC approval without documents. Every wallet entry that is not the owner's goes to the staff bell.
+- Server: `access.ts` (rights), `customer.ts` (actions, reusing the price-list, margin, ledger and KYC functions of Admin), `src/server/kyc-review.ts` (shared with Admin → KYC). Tests: `customer.test.ts`.

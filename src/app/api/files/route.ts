@@ -1,5 +1,7 @@
+import { can } from "@/server/auth/rbac";
 import { apiStaff } from "@/server/auth/session";
 import { apiError } from "@/server/http";
+import { staffHasGrant } from "@/server/sales360/access";
 import { getPrivate, verifyLink } from "@/server/storage";
 
 /** Serves private documents only with a valid short-lived signature AND a staff session allowed to read KYC. */
@@ -7,8 +9,10 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const key = u.searchParams.get("key") ?? "", exp = u.searchParams.get("exp") ?? "", sig = u.searchParams.get("sig") ?? "";
   if (!verifyLink(key, exp, sig)) return apiError(403, "forbidden", "Link expired or invalid");
-  const s = await apiStaff("kyc.documents.read");
-  if (!s) return apiError(403, "forbidden", "Not allowed");
+  const s = await apiStaff();
+  // the owner may give a salesman the KYC switch for his own customers: only that customer's KYC files open for him
+  const kycOrg = /^kyc\/([^/]+)\/[^/]+$/.exec(key)?.[1];
+  if (!s || !(can(s.role, "kyc.documents.read") || (kycOrg && (await staffHasGrant(s, kycOrg, "kyc"))))) return apiError(403, "forbidden", "Not allowed");
   let buf: Buffer;
   try {
     buf = await getPrivate(key);

@@ -14,7 +14,7 @@ import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/compo
 type Opt = { key: string; label: string };
 type Account = {
   id: string; registered: boolean; kyc: string; activated: boolean; recharged: boolean; firstRecharge: number | null; rechargeCount: number;
-  rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string;
+  rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string; canOpen: boolean;
 };
 export type WCard = {
   id: string; ref: string; name: string; company: string; mobile: string; tel: string; wa: string; stage: string; stageLabel: string;
@@ -157,6 +157,7 @@ function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { 
         {showOwner && !!people?.length && c.ownerId && <button type="button" className="s3w-transfer" onClick={() => open("transfer")} aria-label={`Transfer ${c.name} to another salesman`}>⇄ Transfer</button>}
         <Link href={`/admin/sales360/lead/${c.id}/`} className="link">View details</Link>
       </div>
+      {a?.canOpen && <Link className="s3w-cust" href={`/admin/sales360/customer/${a.id}/`}>👤 Open customer profile</Link>}
       {unassigned && people && assigned ? <AssignInline c={c} people={people} done={assigned} /> : c.canWork ? (
         <div className="s3w-acts">
           {c.tel ? <a className="s3w-act call" href={c.tel} onClick={() => open("call")}>{I.call}<span>Call</span></a> : <button className="s3w-act call" disabled>{I.call}<span>Call</span></button>}
@@ -347,6 +348,8 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
       </>}
       <div className="s3w-list" style={{ marginTop: 12 }}>
         <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/`}><b>View details</b><span>Profile, timeline, quotations, account</span></Link>
+        {c.account?.canOpen && <Link className="s3w-li" href={`/admin/sales360/customer/${c.account.id}/`}><b>Customer profile</b><span>Pricing, wallet, KYC</span></Link>}
+        {!c.account && p.people && <div className="s3w-li"><b>Customer profile</b><span>Opens after this person makes a Vishwaship account</span></div>}
         <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/#profile`}><b>Correct business / shipping type</b><span>If the form answer was wrong</span></Link>
       </div>
       {errLine}

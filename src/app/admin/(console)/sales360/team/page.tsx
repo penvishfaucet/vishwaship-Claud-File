@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TeamControls } from "@/components/sales360/S360Client";
 import { TransferLeads } from "@/components/sales360/S360Transfer";
+import { AccessTable } from "@/components/sales360/S360Customer";
+import { accessTable } from "@/server/sales360/access";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, s360Settings, teamTable } from "@/server/sales360/core";
 import { can, type StaffRole } from "@/server/auth/rbac";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function Team() {
   const a = await pageActor();
   if (!isMgr(a)) redirect("/admin/sales360/");
-  const [team, st] = await Promise.all([teamTable(a), s360Settings()]);
+  const [team, st, access] = await Promise.all([teamTable(a), s360Settings(), a.s360 === "owner" ? accessTable(a) : null]);
   return (
     <>
       <section className="s3-card">
@@ -39,6 +41,13 @@ export default async function Team() {
         </div>
         <p className="s3-muted" style={{ marginTop: 8 }}>Add staff logins in <Link className="link" href="/admin/staff/">Staff</Link>. Commission terms and payouts stay in <Link className="link" href="/admin/crm/sales/">Commission settings</Link>.</p>
       </section>
+      {access && (
+        <section className="s3-card" id="authority">
+          <h2>Customer profile authority</h2>
+          <p className="s3-muted" style={{ marginTop: -6 }}>Only you can see and change this. Everything is off until you switch it on. Each wallet entry by a salesman comes to your bell, and every change is in the audit log.</p>
+          {access.length ? <AccessTable people={access} /> : <p className="s3-muted">No sales staff yet.</p>}
+        </section>
+      )}
     </>
   );
 }

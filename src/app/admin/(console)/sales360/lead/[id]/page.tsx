@@ -15,6 +15,7 @@ import { listQuotations, quoteSettings, shareText } from "@/server/sales360/quot
 import { milestones } from "@/server/sales360/conversion";
 import { EVENT_KINDS, PLANS, pctText, pts, quoteStatus } from "@/lib/sales360-quote";
 import { quickMessages } from "@/server/crm/leads";
+import { openableOrgs } from "@/server/sales360/access";
 import { pageActor } from "@/server/sales360/actor";
 import { S360Error, cadenceSettings, isMgr, leadForView, namesOf, nextLeadId, salesPeople, timeline } from "@/server/sales360/core";
 import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
@@ -51,6 +52,7 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
   const [qs, qset] = await Promise.all([listQuotations(a, { leadId: l.id }), quoteSettings()]);
   const myLimit = a.s360 === "owner" ? null : a.s360 === "manager" ? qset.mgrMaxBps : qset.execMaxBps;
   const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
+  const canCustomer = !!l.orgId && (await openableOrgs(a, [l.orgId])).has(l.orgId);
   const steps = ["interested", "recharge_pending", "converted"].includes(l.stage) || l.orgId ? await milestones(l) : null;
   const [aiSet, aiDraft] = await Promise.all([salesAiSettings(), latestDraft(l.id).then(draftView)]);
   const qrows = await Promise.all(qs.map(async (r) => ({ r, text: r.q.linkId ? await shareText(r.q, l.name) : "" })));
@@ -88,6 +90,7 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
               <span className={`s3-pill ${l.stage === "closed" ? "red" : WON_STAGES.includes(l.stage as Stage) ? "green" : "blue"}`}>{stageLabel(l.stage)}{l.stage === "closed" && l.lostReason ? ` · ${lostReasonLabel(l.lostReason)}` : ""}</span>
               <span className={`s3-score ${l.score >= 60 ? "hi" : l.score >= 30 ? "mid" : ""}`} title="Lead score">{l.score}</span>
             </p>
+            {canCustomer && <Link className="s3w-cust" style={{ margin: "0 0 12px" }} href={`/admin/sales360/customer/${l.orgId}/`}>👤 Open customer profile</Link>}
             <dl className="s3-facts">
               {fact("Mobile", l.mobile ? <a href={lk.tel}>{l.mobile}</a> : null)}
               {fact("Email", l.email)}
