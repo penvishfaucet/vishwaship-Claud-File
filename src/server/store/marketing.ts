@@ -87,7 +87,28 @@ export async function saveMarketing(orgId: string, userId: string, input: z.infe
   return checkMarketing(orgId, userId);
 }
 
-/** Live checks: Meta reads the pixel with the token; GA4's debug endpoint validates the measurement id/event shape. */
+type MetaError = { message?: string; code?: number; error_subcode?: number };
+/**
+ * Can this token send events to this pixel?
+ * A token from Events Manager → "Generate access token" may only SEND events: reading the pixel with it fails with
+ * "(#100) Missing Permission" although it is the right token. So when the read is refused, an event that is far too old is
+ * posted: Meta checks the token and the pixel first and then rejects the event itself (subcode 2804xxx, "timestamp too old"),
+ * which proves the token works without anything being recorded. A wrong token or pixel fails earlier (code 190, subcode 33).
+ */
+async function checkMetaToken(pixelId: string, token: string): Promise<{ ok: boolean; name?: string; error?: string }> {
+  const auth = `access_token=${encodeURIComponent(token)}`;
+  const read = await fetcher(`${GRAPH()}/${pixelId}?fields=id,name&${auth}`, { timeoutMs: 12_000, allowedHosts: ["graph.facebook.com"] });
+  const j = (await read.json().catch(() => ({}))) as { id?: string; name?: string; error?: MetaError };
+  if (read.ok && j.id === pixelId) return { ok: true, name: j.name };
+  if (j.error?.code === 190) return { ok: false, error: j.error.message }; // expired or not a token at all
+  const body = { data: [{ event_name: "VishwashipConnectionCheck", event_time: Math.floor(Date.now() / 1000) - 400 * 86_400, action_source: "website", event_source_url: "https://vishwaship.com/", user_data: { client_user_agent: "VishwashipConnectionCheck" } }] };
+  const send = await fetcher(`${GRAPH()}/${pixelId}/events?${auth}`, { method: "POST", timeoutMs: 12_000, allowedHosts: ["graph.facebook.com"], headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const e = ((await send.json().catch(() => ({}))) as { error?: MetaError }).error;
+  if (send.ok || /^2804\d{3}$/.test(String(e?.error_subcode ?? ""))) return { ok: true };
+  return { ok: false, error: e?.message ?? j.error?.message };
+}
+
+/** Live checks: Meta confirms the token may send events to the pixel; GA4's debug endpoint validates the measurement id/event shape. */
 export async function checkMarketing(orgId: string, userId?: string) {
   const m = await marketing(orgId);
   const now = new Date().toISOString();
@@ -96,9 +117,8 @@ export async function checkMarketing(orgId: string, userId?: string) {
     if (!m.meta.tokenEnc) check = { ok: false, state: "error", message: "Add a Conversions API access token to send purchases from the server", at: now };
     else {
       try {
-        const r = await fetcher(`${GRAPH()}/${m.meta.pixelId}?fields=id,name&access_token=${encodeURIComponent(decryptJson<string>(m.meta.tokenEnc))}`, { timeoutMs: 12_000, allowedHosts: ["graph.facebook.com"] });
-        const j = (await r.json().catch(() => ({}))) as { id?: string; name?: string; error?: { message?: string } };
-        check = r.ok && j.id === m.meta.pixelId ? { ok: true, state: "connected", message: `Connected to pixel "${j.name ?? j.id}"`, at: now } : { ok: false, state: "error", message: `Meta did not accept the token for this pixel${j.error?.message ? `: ${j.error.message.slice(0, 160)}` : ""}`, at: now };
+        const r = await checkMetaToken(m.meta.pixelId, decryptJson<string>(m.meta.tokenEnc));
+        check = r.ok ? { ok: true, state: "connected", message: `Connected to pixel "${r.name ?? m.meta.pixelId}"`, at: now } : { ok: false, state: "error", message: `Meta did not accept the token for this pixel${r.error ? `: ${r.error.slice(0, 160)}` : ""}`, at: now };
       } catch { check = { ok: false, state: "error", message: "Could not reach Meta. Try again in a minute.", at: now }; }
     }
     m.meta.check = check;

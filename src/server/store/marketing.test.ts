@@ -22,7 +22,7 @@ const calls: Array<{ url: string; body: string }> = [];
 let metaEventsStatus = 200;
 const fake = async (url: string, init: RequestInit = {}) => {
   calls.push({ url, body: String(init.body ?? "") });
-  if (url.includes("/111222333444555?fields=id,name")) return url.includes(encodeURIComponent(TOKEN)) ? new Response(JSON.stringify({ id: "111222333444555", name: "Asha Pixel" })) : new Response(JSON.stringify({ error: { message: "Invalid OAuth access token" } }), { status: 400 });
+  if (url.includes("/111222333444555?fields=id,name")) return url.includes(encodeURIComponent(TOKEN)) ? new Response(JSON.stringify({ id: "111222333444555", name: "Asha Pixel" })) : new Response(JSON.stringify({ error: { message: "Invalid OAuth access token", code: 190 } }), { status: 400 });
   if (url.includes("/111222333444555/events")) return new Response(metaEventsStatus === 200 ? '{"events_received":1}' : "{}", { status: metaEventsStatus });
   if (url.includes("/debug/mp/collect")) return new Response(JSON.stringify({ validationMessages: [] }));
   if (url.includes("/mp/collect")) return new Response(null, { status: 204 });
@@ -62,6 +62,36 @@ describe("marketing settings", () => {
     const tags = await mk.publicTags(A);
     expect(tags).toEqual({ metaPixelId: "111222333444555", ga4Id: "G-ABC1234", gadsId: "AW-123456789", gadsLabel: "AbC", codMilestone: "confirmed" });
     expect(await mk.publicTags(B)).toMatchObject({ metaPixelId: null });
+  });
+});
+
+describe("Meta token from Events Manager (can send, cannot read the pixel)", () => {
+  const noRead = { error: { message: "(#100) Missing Permission", code: 100 } };
+  const run = async (sendError: object) => {
+    const sent: string[] = [];
+    mk.__setMarketingFetch((async (url: string, init: RequestInit = {}) => {
+      if (url.includes("/events")) { sent.push(String(init.body)); return new Response(JSON.stringify({ error: sendError }), { status: 400 }); }
+      return new Response(JSON.stringify(noRead), { status: 403 });
+    }) as never);
+    try {
+      const ov = await mk.saveMarketing(B, "u1", mk.MarketingInput.parse({ codMilestone: "confirmed", meta: { pixelId: "999222333444555", token: "EAAB_send_only_token_123" }, ga4: { measurementId: "" }, gads: { conversionId: "" } }));
+      return { check: ov.meta!.check!, sent };
+    } finally {
+      mk.__setMarketingFetch(fake as never);
+      await db.delete(schema.orgSettings).where(and(eq(schema.orgSettings.orgId, B), eq(schema.orgSettings.key, "store_marketing")));
+    }
+  };
+  it("is connected when Meta only refuses the too-old check event", async () => {
+    const { check, sent } = await run({ message: "Invalid parameter", code: 100, error_subcode: 2804003 });
+    expect(check).toMatchObject({ ok: true, state: "connected" });
+    const ev = JSON.parse(sent[0]).data[0];
+    expect(ev.event_time).toBeLessThan(Date.now() / 1000 - 365 * 86_400); // far outside Meta's window: never recorded
+    expect(ev.event_name).not.toBe("Purchase");
+  });
+  it("is not connected when the token may not send to this pixel", async () => {
+    const { check } = await run({ message: "Unsupported post request. Object does not exist", code: 100, error_subcode: 33 });
+    expect(check).toMatchObject({ ok: false, state: "error" });
+    expect(check.message).toContain("Unsupported post request");
   });
 });
 
