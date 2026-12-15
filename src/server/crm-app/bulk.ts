@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { type Actor, type LeadFilter, S360Error, leadWhere, namesOf, recompute, s360Settings, salesPeople, setStage } from "@/server/sales360/core";
-import { OPEN_STAGES, isStage } from "@/lib/sales360";
+import { type Actor, type LeadFilter, S360Error, leadWhere, namesOf, moveOpenWork, recompute, s360Settings, salesPeople, setStage } from "@/server/sales360/core";
+import { OPEN_STAGES, STAGES, isStage } from "@/lib/sales360";
 import { inCadence } from "@/lib/sales360-cadence";
 import { appFilterWhere } from "./control";
 import { needAdmin } from "./base";
@@ -19,7 +19,8 @@ import { needAdmin } from "./base";
 export type BulkSpec = {
   /** explicit selection (ticked rows) — or, when empty, every lead matching the filter */
   ids?: string[];
-  filter?: LeadFilter & { x?: string };
+  /** stages = several steps, comma separated (empty = every step, also converted and closed) */
+  filter?: LeadFilter & { x?: string; stages?: string };
   exclude?: string[];
   kind?: "assign" | "stage";
   /** one = all to one person · equal = same number each (round robin) · workload = fewest open leads get more · custom = counts given */
@@ -45,10 +46,35 @@ async function resolveIds(a: Actor, spec: BulkSpec): Promise<string[]> {
     return ids.filter((x) => ok.has(x));
   }
   const f = spec.filter ?? {};
-  const where = and(leadWhere(a, f), appFilterWhere(f.x), ex.length ? notInArray(L.id, ex) : undefined);
+  const steps = (f.stages ?? "").split(",").filter(Boolean);
+  if (steps.some((s) => !isStage(s))) throw new S360Error("Pick the step");
+  const where = and(leadWhere(a, f), steps.length ? inArray(L.stage, steps) : undefined, appFilterWhere(f.x), ex.length ? notInArray(L.id, ex) : undefined);
   const rows = await db.select({ id: L.id }).from(L).where(where).orderBy(desc(L.score), asc(L.createdAt)).limit(MAX + 1);
   if (rows.length > MAX) throw new S360Error(`More than ${MAX.toLocaleString("en-IN")} leads match — narrow the filter`);
   return rows.map((r) => r.id);
+}
+
+/** Transfer screen: who owns how many leads in each step (also staff who left), and who can receive them. */
+export async function transferOptions(a: Actor) {
+  needAdmin(a);
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const [rows, people] = await Promise.all([
+    db.select({ id: L.assignedTo, stage: L.stage, n: sql<number>`count(*)::int` }).from(L).where(isNotNull(L.assignedTo)).groupBy(L.assignedTo, L.stage),
+    salesPeople(),
+  ]);
+  const names = await namesOf(rows.map((r) => r.id));
+  const by = new Map<string, { id: string; name: string; active: boolean; total: number; stages: Record<string, number> }>();
+  for (const r of rows) {
+    const p = by.get(r.id!) ?? { id: r.id!, name: names.get(r.id!) ?? "Former staff", active: people.some((x) => x.id === r.id), total: 0, stages: {} };
+    p.stages[r.stage] = Number(r.n); p.total += Number(r.n);
+    by.set(r.id!, p);
+  }
+  return {
+    from: [...by.values()].sort((x, y) => x.name.localeCompare(y.name)),
+    to: people.map((p) => ({ id: p.id, name: p.name, openLeads: p.openLeads })),
+    stages: STAGES.map((s) => ({ key: s.key, label: s.label })),
+  };
 }
 
 /** How many leads each person gets. */
@@ -181,6 +207,7 @@ async function assignBatch(ids: string[], plan: Array<string | null>, by: string
   for (const [to, list] of byTarget) {
     const lids = list.map((l) => l.id);
     await db.transaction(async (tx) => {
+      if (to) await moveOpenWork(tx, lids, to);
       await tx.update(L).set({
         assignedTo: to, assignedAt: to ? now : null, updatedAt: now,
         slaDueAt: to ? sql`case when ${L.firstContactAt} is null then ${slaDue}::timestamptz else ${L.slaDueAt} end` : L.slaDueAt,

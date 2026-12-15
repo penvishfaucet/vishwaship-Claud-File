@@ -204,11 +204,23 @@ export async function assignLead(a: Actor, leadId: string, to: string | null, op
   return { changed: true, to: target };
 }
 
+/**
+ * Open promises and planned meetings of the present owner go to the new one, so nothing promised to the customer is
+ * lost. Run BEFORE the lead row changes. A manager's own meeting on the lead stays with the manager.
+ */
+export async function moveOpenWork(db: Pick<Awaited<ReturnType<typeof getDb>>, "execute">, leadIds: string[], to: string) {
+  if (!leadIds.length) return;
+  const ids = sql.join(leadIds.map((x) => sql`${x}`), sql`, `);
+  await db.execute(sql`update crm_commitments c set user_id = ${to} from crm_leads l where l.id = c.lead_id and l.id in (${ids}) and c.status = 'open' and c.user_id = l.assigned_to`);
+  await db.execute(sql`update crm_events e set user_id = ${to}, updated_at = now() from crm_leads l where l.id = e.lead_id and l.id in (${ids}) and e.status = 'planned' and e.user_id = l.assigned_to`);
+}
+
 /** Change the owner (manager action or the SLA sweep): lead row, history, timeline, audit. */
 async function moveOwner(l: Lead, target: string | null, by: string | null, mode: string, reason?: string) {
   const db = await getDb();
   const now = new Date();
   const st = await s360Settings();
+  if (target) await moveOpenWork(db, [l.id], target);
   await db.update(schema.crmLeads).set({
     assignedTo: target, assignedAt: target ? now : null,
     // the contact plan starts at the first assignment; a reassigned lead keeps its place in it

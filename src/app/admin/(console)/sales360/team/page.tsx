@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TeamControls } from "@/components/sales360/S360Client";
+import { TransferLeads } from "@/components/sales360/S360Transfer";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, s360Settings, teamTable } from "@/server/sales360/core";
 import { can, type StaffRole } from "@/server/auth/rbac";
@@ -27,12 +28,12 @@ export default async function Team() {
         </p>
       </section>
       <section className="s3-card">
-        <h2>Team</h2>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><h2>Team</h2><TransferLeads /></div>
         <div className="s3-wrap">
           <table className="s3-tbl">
-            <thead><tr><th>Name</th><th>Role</th><th>Open leads</th><th>Customers</th><th>Overdue follow-ups</th><th>Calls today</th></tr></thead>
+            <thead><tr><th>Name</th><th>Role</th><th>Open leads</th><th>Customers</th><th>Overdue follow-ups</th><th>Calls today</th><th>Leads</th></tr></thead>
             <tbody>{team.map((t) => (
-              <tr key={t.id}><td>{t.name}</td><td>{t.role === "owner" ? "Owner" : t.isManager ? "Sales manager" : "Sales executive"}</td><td>{t.open}</td><td>{t.won}</td><td>{t.overdue}</td><td>{t.callsToday}</td></tr>
+              <tr key={t.id}><td>{t.name}</td><td>{t.role === "owner" ? "Owner" : t.isManager ? "Sales manager" : "Sales executive"}</td><td>{t.open}</td><td>{t.won}</td><td>{t.overdue}</td><td>{t.callsToday}</td><td><TransferLeads from={t.id} label="⇄ Transfer" /></td></tr>
             ))}</tbody>
           </table>
         </div>

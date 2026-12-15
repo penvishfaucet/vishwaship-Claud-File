@@ -73,3 +73,12 @@ The role comes from the existing Sales360 roles (`s360Role`). Nothing new to set
 - **Commission:** no commission percentage, eligibility or calculation was changed. The app only displays existing data.
 
 See also: [API.md](API.md), [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING.md), [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Transfer leads (owner / sales manager)
+
+- **List:** Lead Workspace → *Select all leads to transfer* → *Select all N in this list* (every page of the current step and filters) → pick the salesman → *Transfer N*.
+- **Whole person:** *⇄ Transfer leads* (Lead Workspace, Sales team) → From, steps (all or some, also Converted and Closed), To. Staff who left stay in "From" while they own leads.
+- **One lead:** *⇄ Transfer* on the card, or the Owner box on the lead page.
+- Step, notes, calls, chats and follow-ups stay on the lead; open promises and the old owner's planned meetings move to the new owner (`moveOpenWork`). History: `crm_lead_assignments` and the timeline.
+- The customer's commission salesman (`orgs.sales_user_id`) is not changed. Converted counts in targets and reports follow the lead owner.
+- Server: `bulk.ts` (`transferOptions`, `filter.stages`); tests: `src/server/crm-app/transfer.test.ts`. Executives get 403.

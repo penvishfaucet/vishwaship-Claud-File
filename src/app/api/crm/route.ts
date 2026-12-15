@@ -68,6 +68,7 @@ export async function GET(req: Request) {
         break;
       }
       case "bell": data = await (await import("@/server/crm-app/notify")).bell(a, { category: q.category, unread: q.unread === "1" }); break;
+      case "transfer": data = await (await import("@/server/crm-app/bulk")).transferOptions(a); break;
       case "bulk_jobs": data = await (await import("@/server/crm-app/bulk")).bulkJobs(a); break;
       case "bulk_job": data = await (await import("@/server/crm-app/bulk")).bulkStatus(q.id ?? ""); break;
       case "people": data = (await core.salesPeople()).map((p) => ({ id: p.id, name: p.name, isManager: p.isManager, openLeads: p.openLeads, autoAssign: p.autoAssign })); break;

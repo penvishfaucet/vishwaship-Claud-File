@@ -268,7 +268,7 @@ export function AssignBox({ id, owner, people }: { id: string; owner: string; pe
       <div className="row wrap" style={{ gap: 6 }}>
         <select className="select" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Owner"><option value="">— Unassigned —</option>{people.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
         <input className="input" placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} style={{ flex: 1, minWidth: 120 }} />
-        <button className="s3-btn sm" disabled={to === owner} onClick={async () => { const r = await s3post({ op: "assign", id, to, reason }); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); }}>Reassign</button>
+        <button className="s3-btn sm" disabled={to === owner} onClick={async () => { const r = await s3post({ op: "assign", id, to, reason }); setM({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); }}>{owner ? "Transfer" : "Assign"}</button>
       </div>
       <Msg m={m} />
     </div>

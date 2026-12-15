@@ -8,6 +8,7 @@ import { toRow } from "@/server/sales360/view";
 import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
 import { BOARD_STAGES, CLOSE_REASONS, FOLLOW_UP_PRESETS, QUALITIES, S360_OUTCOMES, STAGES, isStage, stageLabel } from "@/lib/sales360";
 import { BUSINESS_TYPES, SELL_CHANNELS, SHIP_TYPES } from "@/lib/sales360-class";
+import { TransferLeads } from "@/components/sales360/S360Transfer";
 import { LeadWorkspace } from "@/components/sales360/S360Work";
 import { FU_FILTERS, stageCounts } from "@/server/sales360/core";
 import { workCards } from "@/server/sales360/work";
@@ -83,6 +84,7 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
       <div className="s3w-bar">
         <span className="s3-muted">{total.toLocaleString("en-IN")} in {stage === "closed" && f.reason ? `Closed · ${CLOSE_REASONS.find((r) => r.key === f.reason)?.label}` : stageLabel(stage)}</span>
         <span className="row" style={{ gap: 6 }}>
+          {mgr && <TransferLeads />}
           {mgr && <a className="s3-btn sm" href={`/api/admin/sales360/export?${exportQs}`}>Export XLSX</a>}
           {mgr && <Link className="s3-btn sm" href="/admin/sales360/leads/?table=1">Table view</Link>}
           <a className="s3-btn sm pri" href="/admin/sales360/leads/?table=1#add">+ Lead</a>
@@ -92,7 +94,7 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
         <p className="s3w-unassigned-bar" role="status">⚠ <b>{unassignedNew} new lead{unassignedNew === 1 ? "" : "s"} not assigned yet.</b> Assign each new lead to a salesman first — he sees it only after that.{" "}
           <Link className="s3-btn sm pri" href={href({ stage: "new", owner: "none", fu: undefined, reason: undefined, page: undefined })}>Show unassigned</Link></p>
       )}
-      <LeadWorkspace cards={cards} total={total} showOwner={mgr} people={mgr ? people.map((x) => ({ key: x.id, label: `${x.name} (${x.openLeads} open)` })) : []}
+      <LeadWorkspace key={exportQs} filter={mgr ? Object.fromEntries(new URLSearchParams(exportQs)) : undefined} cards={cards} total={total} showOwner={mgr} people={mgr ? people.map((x) => ({ key: x.id, label: `${x.name} (${x.openLeads} open)` })) : []}
         planMessages={plan.messages.map((m) => m.text)} me={me}
         stages={STAGES.filter((s) => s.key !== "closed").map((s) => ({ key: s.key, label: s.label }))} closeReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))}
         outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label, connected: o.connected }))} presets={FOLLOW_UP_PRESETS.map((x) => ({ key: x.key, label: x.label }))}

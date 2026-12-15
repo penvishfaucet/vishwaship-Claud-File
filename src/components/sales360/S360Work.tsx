@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { s3post } from "./S360Client";
+import { post } from "@/components/crm-app/ui";
 import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/components/crm-app/CallHelp";
 
 /**
@@ -25,11 +26,12 @@ type Msg = { key: string; label: string; text: string };
 type Props = {
   cards: WCard[]; stages: Opt[]; closeReasons: Opt[]; outcomes: Array<Opt & { connected?: boolean }>; presets: Opt[]; messages: Msg[]; priorities: Opt[]; showOwner: boolean; total: number;
   /** Managers: the sales team, for Assign / bulk assign (empty for executives). */ people?: Opt[];
+  /** Managers: the list's filter, so "select all" covers every page, not only the cards shown. */ filter?: Record<string, string>;
   /** Contact plan Message 1–5; {name} = lead, {me} = the lead's salesman (else the viewer, `me`). */ planMessages?: string[]; me?: string;
 };
 const OPEN = ["new", "potential", "follow_up", "interested", "recharge_pending"];
 const needsOwner = (c: WCard) => !c.ownerId && OPEN.includes(c.stage);
-type SheetKind = "call" | "wa" | "follow" | "note" | "move" | "more";
+type SheetKind = "call" | "wa" | "follow" | "note" | "move" | "more" | "transfer";
 
 const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const draftKey = (id: string, kind: string) => `s3-draft:${id}:${kind}`;
@@ -149,6 +151,7 @@ function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { 
       <div className="s3w-meta">
         <span className={c.overdue ? "s3w-over" : c.next ? "s3w-next" : "s3-muted"}>{I.clock} {c.next ? `${c.overdue ? "Overdue · " : "Next: "}${c.next}` : "No follow-up set"}</span>
         {showOwner && <span className={unassigned ? "s3w-over" : "s3-muted"}>{c.owner}</span>}
+        {showOwner && !!people?.length && c.ownerId && <button type="button" className="s3w-transfer" onClick={() => open("transfer")} aria-label={`Transfer ${c.name} to another salesman`}>⇄ Transfer</button>}
         <Link href={`/admin/sales360/lead/${c.id}/`} className="link">View details</Link>
       </div>
       {unassigned && people && assigned ? <AssignInline c={c} people={people} done={assigned} /> : c.canWork ? (
@@ -165,7 +168,7 @@ function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { 
   );
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
@@ -310,6 +313,17 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
       {errLine}
     </Sheet>
   );
+  if (kind === "transfer") return (
+    <Sheet title={`Transfer ${c.name}`} onClose={close}>
+      <p className="s3-muted" style={{ margin: "0 0 8px" }}>Now with <b>{c.owner}</b>. Pick the new salesman — the step, notes and follow-ups stay the same.</p>
+      <div className="s3w-list">
+        {p.people?.filter((x) => x.key !== c.ownerId).map((x) => (
+          <button key={x.key} className="s3w-li" disabled={busy} onClick={() => send({ op: "assign", to: x.key, reason: "Transfer" }, false)}><b>{x.label}</b></button>
+        ))}
+      </div>
+      {errLine}
+    </Sheet>
+  );
   return (
     <Sheet title={c.name} onClose={close}>
       <div className="s3-muted" style={{ marginBottom: 6 }}>Priority</div>
@@ -338,13 +352,27 @@ export function LeadWorkspace(p: Props) {
   const [bulkTo, setBulkTo] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const mgr = !!p.people?.length;
-  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const [every, setEvery] = useState(false); // every lead of this list (all pages)
+  const shown = p.cards.map((c) => c.id);
+  const picked = every ? p.total : sel.length;
+  const clear = () => { setSel([]); setEvery(false); };
+  const toggle = (id: string) => every ? (setEvery(false), setSel(shown.filter((x) => x !== id))) : setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const assigned = (text: string) => { setMsg(text); router.refresh(); };
   const bulk = async () => {
+    const name = (p.people?.find((x) => x.key === bulkTo)?.label ?? "").replace(/ \(\d+ open\)$/, "");
+    if (every && !window.confirm(`Transfer all ${picked.toLocaleString("en-IN")} leads of this list to ${name}?`)) return;
     setBulkBusy(true);
-    const r = await s3post({ op: "bulk_assign", ids: sel, to: bulkTo, mode: "manual" });
-    setBulkBusy(false); setMsg(r.message);
-    if (r.ok) { setSel([]); router.refresh(); }
+    try {
+      // a bulk job: any number of leads, and the server finishes it even when this screen is closed
+      let j = await post({ op: "bulk_start", spec: { kind: "assign", mode: "one", to: [bulkTo], ...(every ? { filter: p.filter } : { ids: sel }) } });
+      do {
+        j = await post({ op: "bulk_step", id: j.id });
+        setMsg(`${Number(j.done).toLocaleString("en-IN")} of ${Number(j.total).toLocaleString("en-IN")} leads done…`);
+      } while (j.status !== "done");
+      setMsg(`${Number(j.changed).toLocaleString("en-IN")} leads are now with ${name}${j.failed ? ` · ${j.failed} failed` : ""}`);
+      clear(); setBulkTo(""); router.refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    setBulkBusy(false);
   };
   const unassignedIds = p.cards.filter(needsOwner).map((c) => c.id);
   const workable = p.cards.filter((c) => c.canWork && !(mgr && needsOwner(c)));
@@ -372,13 +400,15 @@ export function LeadWorkspace(p: Props) {
         </section>
       ) : (
         <>
-          {mgr && (sel.length > 0 || unassignedIds.length > 0) && (
-            <div className={sel.length > 0 ? "s3-bulk s3w-bulk" : "s3w-unassigned-bar"} role="region" aria-label="Assign leads">
-              {sel.length > 0 ? <>
-                <b>{sel.length} selected</b>
-                <select className="select" value={bulkTo} onChange={(e) => setBulkTo(e.target.value)} aria-label="Assign selected leads to"><option value="">Assign to salesman…</option>{p.people!.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
-                <button className="s3-btn pri sm" disabled={bulkBusy || !bulkTo} onClick={bulk}>Assign {sel.length}</button>
-                <button className="s3-btn sm" onClick={() => setSel([])}>Clear</button>
+          {mgr && picked === 0 && shown.length > 0 && <button className="s3-btn s3w-all" onClick={() => setSel(shown)}>☑ Select all leads to transfer</button>}
+          {mgr && (picked > 0 || unassignedIds.length > 0) && (
+            <div className={picked > 0 ? "s3-bulk s3w-bulk" : "s3w-unassigned-bar"} role="region" aria-label="Assign leads">
+              {picked > 0 ? <>
+                <b>{picked.toLocaleString("en-IN")} selected</b>
+                {!every && p.filter && p.total > sel.length && <button className="s3-btn sm" disabled={bulkBusy} onClick={() => setEvery(true)}>Select all {p.total.toLocaleString("en-IN")} in this list</button>}
+                <select className="select" value={bulkTo} onChange={(e) => setBulkTo(e.target.value)} aria-label="Assign selected leads to"><option value="">Assign / transfer to…</option>{p.people!.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+                <button className="s3-btn pri sm" disabled={bulkBusy || !bulkTo} onClick={bulk}>{bulkBusy ? "Transferring…" : `Transfer ${picked.toLocaleString("en-IN")}`}</button>
+                <button className="s3-btn sm" disabled={bulkBusy} onClick={clear}>Clear</button>
               </> : <>
                 <b>⚠ {unassignedIds.length} lead{unassignedIds.length === 1 ? "" : "s"} here {unassignedIds.length === 1 ? "has" : "have"} no salesman</b>
                 <button className="s3-btn pri sm" onClick={() => setSel(unassignedIds)}>Select all unassigned</button>
@@ -388,7 +418,7 @@ export function LeadWorkspace(p: Props) {
           {workable.length > 0 && <button className="s3-btn pri s3w-start" onClick={() => setSeq({ list: workable, i: 0 })}>▶ Start Working ({workable.length} lead{workable.length === 1 ? "" : "s"})</button>}
           <div className="s3w-grid">
             {p.cards.map((c) => <CardView key={c.id} c={c} open={(k) => setSheet({ id: c.id, kind: k })} showOwner={p.showOwner} people={p.people} assigned={assigned}
-              selected={sel.includes(c.id)} toggle={mgr && c.stage !== "converted" ? () => toggle(c.id) : undefined} />)}
+              selected={every || sel.includes(c.id)} toggle={mgr ? () => toggle(c.id) : undefined} />)}
           </div>
           {!p.cards.length && <p className="s3-muted" style={{ textAlign: "center", padding: 24 }}>No leads here with these filters.</p>}
         </>

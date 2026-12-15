@@ -210,3 +210,10 @@
 .s3-plan-detail { font-size: 12.5px; color: #475569; white-space: pre-wrap; }
 /* phone: task rows keep the name on its own line, then due time and buttons below */
 @media(max-width:640px){.s3-q li{flex-wrap:wrap}.s3-q li>.s3-av+div{flex:1 1 calc(100% - 60px)!important}}
+
+/* Transfer a lead / all leads of a salesman (owner, sales manager) */
+.s3w-transfer{border:1px solid #cfd8ea;background:#f3f7ff;color:#0b3d91;border-radius:999px;font:inherit;font-weight:600;padding:5px 12px;min-height:32px;cursor:pointer}
+.s3w-progress{width:100%;height:12px;margin:14px 0 4px;accent-color:#f36f21}
+.s3w-all{width:100%;margin-bottom:8px;min-height:42px}
+@media(min-width:760px){.s3w-all{width:auto}}
+.s3w-toast.s3-msg{background:#0b3d1f;color:#fff;width:max-content;padding:10px 16px;border-radius:12px;font-weight:600;text-align:center}
