@@ -6,7 +6,7 @@ import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { factSheet, findShipmentByAwb, guessIssue, type ShipmentFacts, shipmentFacts } from "./context";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
@@ -43,6 +43,7 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     enabled: v.enabled ?? cur.enabled,
     mode: v.mode === "auto" || v.mode === "approve" ? v.mode : cur.mode,
     mailboxId: v.mailboxId === undefined ? cur.mailboxId : v.mailboxId || null,
+    accountEmails: Object.fromEntries(Object.entries(v.accountEmails ?? cur.accountEmails ?? {}).map(([k, e]) => [k.trim().toLowerCase(), e.trim().toLowerCase()]).filter(([k, e]) => /^[a-z0-9_]{2,40}$/.test(k) && EMAIL_RE.test(e))),
     followUpHours: Math.min(168, Math.max(4, Math.round(Number(v.followUpHours ?? cur.followUpHours) || 24))),
     maxFollowUps: Math.min(5, Math.max(0, Math.round(Number(v.maxFollowUps ?? cur.maxFollowUps)))),
     signature: String(v.signature ?? cur.signature).slice(0, 600),
@@ -99,6 +100,16 @@ export async function recipientsFor(provider: string, carrierCode: string | null
   }
   const cc = parseEmails([...((exact?.ccEmails as string[] | undefined) ?? []), ...((all?.ccEmails as string[] | undefined) ?? [])]).filter((e) => !to.includes(e));
   return { to, cc };
+}
+
+/** Who the mail goes to and which of our mailboxes sends it: the one registered with this partner when it is connected. */
+async function addressing(provider: string, carrierCode: string | null, settings: AgentSettings) {
+  const { to, cc } = await recipientsFor(provider, carrierCode);
+  const account = settings.accountEmails?.[provider] ?? null;
+  const own = account ? (await listMailboxes()).find((m) => m.active && m.secretsEnc && m.email.toLowerCase() === account) : undefined;
+  const mailbox = own ?? (await getMailbox(settings.mailboxId));
+  const other = !!account && mailbox?.email.toLowerCase() !== account;
+  return { to, cc: other && to.length && !to.includes(account) && !cc.includes(account) ? [...cc, account] : cc, mailbox, accountLine: other ? `Our account with you is registered under: ${account}` : null };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -209,9 +220,14 @@ export async function createComplaint(a: ComplaintInput) {
   }
   if (!mail) mail = templateMail(issue, f, note);
   const ref = newRef();
-  const { to, cc } = await recipientsFor(f.provider, f.carrierCode);
-  const mailbox = await getMailbox(settings.mailboxId);
+  const { to, cc, mailbox, accountLine } = await addressing(f.provider, f.carrierCode, settings);
   const db = await getDb();
+  // staff raised it from the AWB: the customer's open ticket about this shipment gets the updates too
+  if (!a.ticketId) {
+    const T = schema.tickets;
+    const [t] = await db.select({ id: T.id }).from(T).where(and(eq(T.shipmentId, f.shipmentId), inArray(T.status, ["open", "pending", "in_progress"]))).orderBy(desc(T.createdAt)).limit(1);
+    if (t) a = { ...a, ticketId: t.id };
+  }
   const escId = newId("pes");
   const subject = withRef(mail.subject || `${issueEnglish(issue)} — AWB ${f.awb}`, ref);
   await db.insert(schema.partnerEscalations).values({ id: escId, ref, shipmentId: f.shipmentId, awb: f.awb, provider: f.provider, carrierCode: f.carrierCode, ticketId: a.ticketId ?? null,
@@ -219,7 +235,7 @@ export async function createComplaint(a: ComplaintInput) {
   const msgId = newId("sam");
   const files = await customerFiles(a.ticketId, null);
   await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
-    toEmails: to, ccEmails: cc, subject, body: withSignature(mail.body, settings.signature), language: "English", status: "draft", aiGenerated: ai,
+    toEmails: to, ccEmails: cc, subject, body: withSignature(accountLine ? `${mail.body.trim()}\n\n${accountLine}` : mail.body, settings.signature), language: "English", status: "draft", aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
   await audit({ actorUserId: a.by.startsWith("system:") ? null : a.by, actorKind: a.by.startsWith("system:") ? "system" : "staff", orgId: f.orgId, action: "support_agent.complaint_drafted", targetType: "partner_escalation", targetId: escId, details: { awb: f.awb, issue, ai, ticket: a.ticketId ?? null } });
   return { ok: true as const, escalationId: escId, messageId: msgId, ref };
@@ -244,7 +260,7 @@ async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueTy
   if (!a.mail?.body.trim()) return null;
   const settings = await getAgentSettings();
   const body = withSignature(a.mail.body, settings.signature);
-  const { to, cc } = await recipientsFor(a.f.provider, a.f.carrierCode);
+  const { to, cc } = await addressing(a.f.provider, a.f.carrierCode, settings);
   const attachments = await customerFiles(a.ticketId, open.id);
   const aiNote = to.length ? null : noAddressNote(a.f.provider);
   const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]), inArray(M.status, ["draft", "failed"]))).orderBy(desc(M.createdAt)).limit(1);
@@ -340,7 +356,30 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
     nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
   await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: m.kind === "partner_followup" ? "support_agent.followup_sent" : "support_agent.partner_mail_sent", targetType: "partner_escalation", targetId: esc.id, details: { message: id, from: mailbox.email, to, cc, awb: esc.awb } });
+  if (m.kind === "partner_email") await tellCustomerRaised(esc.id);
   return { ok: true };
+}
+
+/** "Your complaint is now with the courier team" (the booking partner's name is never shown). Hindi when the customer wrote in Devanagari. */
+export function raisedText(awb: string, ref: string, customerText: string) {
+  return DEVANAGARI.test(customerText)
+    ? `✅ AWB ${awb} की आपकी शिकायत कूरियर टीम के पास दर्ज कर दी गई है।\n\nशिकायत नंबर: ${ref}\n\nउनका जवाब आते ही हम आपको इसी टिकट पर बता देंगे। आपको दोबारा टिकट डालने की ज़रूरत नहीं है।`
+    : `✅ Your complaint for AWB ${awb} has been raised with the courier team.\n\nComplaint reference: ${ref}\n\nWe will update you on this ticket as soon as they reply. You do not need to raise another ticket.`;
+}
+
+/** Tells the customer on their ticket, once per complaint, after it has really gone out. Never throws: the complaint is already sent. */
+async function tellCustomerRaised(escalationId: string) {
+  try {
+    const db = await getDb();
+    const [e] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, escalationId));
+    if (!e?.ticketId) return;
+    const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, e.ticketId));
+    if (!t || t.status === "closed" || t.status === "resolved") return;
+    const said = await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, t.id), eq(schema.ticketMessages.authorKind, "customer")));
+    const { addMessage } = await import("@/server/support/tickets");
+    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" ")), clientId: `raised_${e.id}`.slice(0, 64) });
+    if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: your complaint has been raised with the courier team`, href: `/portal/support/${t.id}/` });
+  } catch (e) { console.error("[support-agent] raised notice", (e as Error).message); }
 }
 
 /** Partners that take tickets only in their own panel: staff raised it there by hand (with the partner's ticket number if given). */
@@ -356,6 +395,7 @@ export async function markRaisedInPanel(id: string, partnerRef: string, by: stri
   const settings = await getAgentSettings();
   await db.update(E).set({ status: "awaiting_reply", lastSentAt: now, nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now, ...(ref ? { partnerRef: ref } : {}) }).where(eq(E.id, m.escalationId));
   await audit({ actorUserId: by, actorKind: "staff", action: "support_agent.raised_in_panel", targetType: "partner_escalation", targetId: m.escalationId, details: { message: id, partnerRef: ref } });
+  if (m.kind === "partner_email") await tellCustomerRaised(m.escalationId);
   return { ok: true };
 }
 
@@ -450,8 +490,8 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
   if (!t || t.status === "closed") return { status: "closed" };
   const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, ticketId)).orderBy(asc(schema.ticketMessages.createdAt));
-  // the acknowledgement is not an answer: a retry after it still writes the real reply
-  const last = msgs.filter((m) => m.clientId !== `ack_${t.id}`).at(-1);
+  // the acknowledgement and the "complaint raised" note are not answers: a retry after them still writes the real reply
+  const last = msgs.filter((m) => m.clientId !== `ack_${t.id}` && !m.clientId?.startsWith("raised_")).at(-1);
   if (!last || last.authorKind !== "customer") return { status: "answered" };
   const ack = async (why: string) => (settings.instantAck && (await postAck(t, msgs)) ? { status: "ack" } : { status: why });
   if (!settings.enabled) return ack("off");
@@ -552,10 +592,13 @@ export async function pollInboxes() {
   const settings = await getAgentSettings();
   if (!settings.enabled) return { read: 0 };
   let read = 0;
-  for (const m of await listMailboxes()) {
+  const boxes = await listMailboxes();
+  // our own mails reach our other mailboxes too (CC): never read them as a partner's reply
+  const ours = new Set([...boxes.map((m) => m.email.toLowerCase()), ...Object.values(settings.accountEmails ?? {})]);
+  for (const m of boxes) {
     if (!m.active || !m.secretsEnc) continue;
     for (const mail of await readNewMail(m)) {
-      if (mail.from && mail.from === m.email.toLowerCase()) continue;
+      if (mail.from && ours.has(mail.from.toLowerCase())) continue;
       if (await handlePartnerMail(m.id, mail)) read++;
     }
   }
@@ -595,7 +638,7 @@ async function partnerAddresses(esc: { id: string; provider: string; carrierCode
   const { to, cc } = await recipientsFor(esc.provider, esc.carrierCode);
   const mails = await db.select({ to: schema.supportAgentMessages.toEmails, cc: schema.supportAgentMessages.ccEmails }).from(schema.supportAgentMessages)
     .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.direction, "out"), eq(schema.supportAgentMessages.status, "sent")));
-  return [...to, ...cc, ...mails.flatMap((m) => [...(m.to as string[]), ...(m.cc as string[])])];
+  return [...to, ...cc, ...(HELPDESK_SENDERS[esc.provider] ?? []), ...mails.flatMap((m) => [...(m.to as string[]), ...(m.cc as string[])])];
 }
 
 /** Staff paste what the partner answered in their panel: it is read and passed on exactly like a mail. */
@@ -646,7 +689,7 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
   }).where(eq(schema.partnerEscalations.id, esc.id));
   // keep chasing after an auto-reply / promise: back to waiting so the follow-up sweep sees it
   if (outcome === "action_taken" || outcome === "no_update") await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
-  const todo = [!read && esc.ticketId ? "AI could not read it, please tell the customer" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
+  const todo = [PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please tell the customer" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
   await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
   await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
 

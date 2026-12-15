@@ -34,6 +34,10 @@ export const PARTNERS = [
   { key: "ekart", label: "Ekart" },
   { key: "quickpost", label: "QuickPost" },
 ] as const;
+/** Helpdesks that answer from an address we never write to (Shipmozo's panel tickets, seen 2026-12): exact addresses only. */
+export const HELPDESK_SENDERS: Record<string, string[]> = { shipmozo: ["hello@mb.maildesq.com"] };
+/** "We only accept requests from the client panel": the mail was refused, a person must raise it there. */
+export const PANEL_ONLY_RE = /only accepting (support )?requests? from|raise this issue again on the .{0,40}panel/i;
 export const partnerLabel = (k: string) => PARTNERS.find((p) => p.key === k)?.label ?? k;
 
 /**
@@ -65,6 +69,11 @@ export type AgentSettings = {
   mode: AgentMode;
   /** Mailbox partner mails go out from (null = the default mailbox). */
   mailboxId: string | null;
+  /**
+   * The email our account is registered with at each partner ({ velocity: "x@gmail.com" }). Complaints go out from that mailbox
+   * when it is connected; until then from the default one, with the registered address in CC and named in the mail.
+   */
+  accountEmails: Record<string, string>;
   /** Hours to wait for a partner reply before a follow-up; follow-ups stop after maxFollowUps. */
   followUpHours: number;
   maxFollowUps: number;
@@ -93,7 +102,7 @@ Tracking: every shipment can be tracked at vishwaship.in/track with the AWB numb
 Support: customers raise tickets in Support; replies appear on the ticket and by email.`;
 
 export const AGENT_DEFAULTS: AgentSettings = {
-  enabled: false, mode: "approve", mailboxId: null, followUpHours: 24, maxFollowUps: 3,
+  enabled: false, mode: "approve", mailboxId: null, accountEmails: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
   customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true,
 };

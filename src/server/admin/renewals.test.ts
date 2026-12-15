@@ -30,6 +30,26 @@ describe("renewals", () => {
   });
 });
 
+describe("auto-renewing services", () => {
+  const auto = (renewsOn: string, renewsEvery: 1 | 12): Renewal => ({ ...item("host", renewsOn), renewsEvery });
+  const at = (d: string) => new Date(d + "T04:30:00Z");
+  it("no strip or popup; one email 2 days before the charge", async () => {
+    const { dueEmails } = await import("./renewals");
+    const r = auto("2026-12-18", 1);
+    for (const d of ["2026-12-12", "2026-12-17", "2026-12-18", "2026-12-25"]) expect(alertsFrom([r], at(d))).toEqual([]);
+    expect(["2026-12-12", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"].map((d) => dueEmails([r], at(d)).length)).toEqual([0, 1, 0, 0, 0]);
+  });
+  it("the date moves on only after it has passed, by month or year; by-hand services never move", async () => {
+    const { rollForward, addMonths } = await import("./renewals");
+    const list = [auto("2026-12-15", 1), auto("2026-12-15", 12), item("hand", "2026-12-15"), auto("2026-10-31", 1)];
+    rollForward(list, at("2026-12-15"));
+    expect(list.map((x) => x.renewsOn)).toEqual(["2026-12-15", "2026-12-15", "2026-12-15", "2026-12-31"]);
+    rollForward(list, at("2026-12-16"));
+    expect(list.map((x) => x.renewsOn)).toEqual(["2027-01-15", "2027-12-15", "2026-12-15", "2026-12-31"]);
+    expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
+  });
+});
+
 describe("rdapUrl", () => {
   it("asks the registry directly for .com and .in", async () => {
     const { rdapUrl } = await import("./renewals");

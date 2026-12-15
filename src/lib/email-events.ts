@@ -384,14 +384,14 @@ Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "renewal_alert", label: "Plans & renewals: a paid service is about to run out (to the owner)", audience: "signup",
     placeholders: ["count", "renewal_list", "link"],
-    subject: "Renew now: {{count}} Vishwaship service(s) about to run out",
+    subject: "Plans & renewals: {{count}} Vishwaship service(s) due soon",
     body: `Hello,
 
-These services the website needs are about to run out:
+These services the website needs are due soon:
 
 {{renewal_list}}
 
-Renew them before the date, otherwise the website or email may stop. After renewing, update the date on Plans & Renewals: {{link}}
+If a line says "renews by itself", only keep enough money on the saved card. Renew all the others before the date, otherwise the website or email may stop, and then update the date on Plans & Renewals: {{link}}
 
 Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },

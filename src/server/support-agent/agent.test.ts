@@ -390,6 +390,13 @@ describe("partner replies and follow-ups", () => {
     const d = (await A.pendingDrafts()).find((x) => x.escalationId === esc.id)!;
     expect(await A.markRaisedInPanel(d.id, "F-777", OWNER)).toEqual({ ok: true });
     expect(await A.markRaisedInPanel(d.id, "F-777", OWNER)).toMatchObject({ ok: false });
+    // the customer is told once, with our reference and never the booking partner's name
+    const told = (await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, t.id))).filter((x) => x.clientId?.startsWith("raised_"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ authorKind: "staff" });
+    expect(told[0].body).toContain("AWB2002");
+    expect(told[0].body).toContain(esc.ref);
+    expect(told[0].body).not.toMatch(/velocity|F-777/i);
     replyAnswer = { outcome: "action_taken", summary: "Pickup tomorrow.", partnerTicketId: "", customerUpdate: "Velocity says the pickup is tomorrow." };
     expect(await A.pastePartnerReply(esc.id, "Pickup will be done tomorrow", OWNER)).toEqual({ ok: true });
     expect(await A.pastePartnerReply(esc.id, "Pickup will be done tomorrow", OWNER)).toMatchObject({ ok: false });
@@ -400,6 +407,54 @@ describe("partner replies and follow-ups", () => {
     await A.sweepFollowUps();
     expect((await db.select().from(schema.staffAlerts)).map((x) => x.title)).toContainEqual(expect.stringContaining("F-777"));
     expect(sent).toHaveLength(0);
+  });
+  it("a support chat about an AWB also reaches the partner, and the chat says so", async () => {
+    await shipment("2004", "shipmozo");
+    ticketAnswer = ask;
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2004", comment: "Pickup not done", idemKey: "idem-chat-0001" });
+    await db.update(schema.tickets).set({ category: "chat" }).where(eq(schema.tickets.id, t.id));
+    expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
+    expect(sent).toHaveLength(1);
+    const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, t.id));
+    expect(msgs.filter((x) => x.clientId?.startsWith("raised_"))).toHaveLength(1);
+  });
+  it("staff raise a complaint by AWB: the customer's open ticket is linked and told", async () => {
+    await shipment("2007", "shipmozo");
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2007", comment: "Pickup not done", idemKey: "idem-staff-2007" });
+    const c = await A.createComplaint({ awb: "AWB2007", issueType: "pickup_delayed", by: OWNER, useAi: false });
+    if (!c.ok) throw new Error(c.message);
+    expect(await A.sendDraft(c.messageId, {}, OWNER)).toEqual({ ok: true });
+    expect((await lastMsg(t.id)).body).toContain(c.ref);
+  });
+  it("registered account email: named and in CC until its mailbox is connected, then the mail goes out from it", async () => {
+    await A.saveAgentSettings({ accountEmails: { shipmozo: "Reg@Gmail.com", bad: "nope" } }, OWNER);
+    expect((await A.getAgentSettings()).accountEmails).toEqual({ shipmozo: "reg@gmail.com" });
+    ticketAnswer = ask;
+    const go = async (n: string) => {
+      await shipment(n, "shipmozo");
+      const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: `AWB${n}`, comment: "Pickup not done", idemKey: `idem-acct-${n}` });
+      sent.length = 0;
+      expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
+      return sent[0];
+    };
+    const a = await go("2005");
+    expect(a.from).toContain("owner@gmail.com");
+    expect(a.cc).toContain("reg@gmail.com");
+    expect(a.text).toContain("registered under: reg@gmail.com");
+    await MB.saveMailbox(null, { label: "Reg", email: "reg@gmail.com", displayName: "Vishwaship", kind: "gmail", password: "abcd efgh ijkl mnop" }, OWNER);
+    const b = await go("2006");
+    expect(b.from).toContain("reg@gmail.com");
+    expect(b.cc ?? []).not.toContain("reg@gmail.com");
+    expect(b.text).not.toContain("registered under");
+  });
+  it("Shipmozo's panel ticket answered from its helpdesk address is matched by their ticket number", async () => {
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2005"));
+    await db.update(schema.partnerEscalations).set({ partnerRef: "PI1160476" }).where(eq(schema.partnerEscalations.id, esc.id));
+    replyAnswer = { outcome: "action_taken", summary: "Pickup tomorrow.", partnerTicketId: "", customerUpdate: "The pickup is planned for tomorrow." };
+    const mail = { uid: 900, messageId: "<md1@x>", inReplyTo: null, references: [], subject: "[Ticket #PI1160476] Your Support Request", text: "Pickup will be done tomorrow" };
+    expect(await A.handlePartnerMail("mbx", { ...mail, from: "other@mb.maildesq.com.evil.com" })).toBe(false);
+    expect(await A.handlePartnerMail("mbx", { ...mail, from: "hello@mb.maildesq.com" })).toBe(true);
+    expect((await lastMsg(esc.ticketId!)).body).toContain("planned for tomorrow");
   });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");
@@ -413,6 +468,10 @@ describe("partner replies and follow-ups", () => {
     expect(sent[0].text).toContain("Nobody came for pickup");
     await A.handleTicket(t.id);
     expect(sent).toHaveLength(1);
+  });
+  it("raisedText: Hindi for Devanagari, English otherwise", () => {
+    expect(A.raisedText("A1", "VSE-1", "पिकअप नहीं हुआ")).toContain("शिकायत नंबर: VSE-1");
+    expect(A.raisedText("A1", "VSE-1", "Pickup not done")).toContain("Complaint reference: VSE-1");
   });
   it("stripQuoted keeps only the new text", () => {
     expect(MB.stripQuoted("Done.\r\n\r\n-----Original Message-----\r\nFrom: x@y.com\r\nold")).toBe("Done.");

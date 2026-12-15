@@ -28,12 +28,17 @@ async function saveItem(fd: FormData) {
   const date = String(fd.get("renewsOn") ?? "").trim();
   if (date && !isDate(date)) back("err=" + encodeURIComponent("Pick a valid date"));
   const before = r!.renewsOn;
-  if (!r!.auto) r!.renewsOn = date || null;
+  if (!r!.auto) {
+    r!.renewsOn = date || null;
+    const every = Number(fd.get("renewsEvery"));
+    r!.renewsEvery = every === 1 || every === 12 ? every : undefined;
+    if (r!.renewsEvery && !date) back("err=" + encodeURIComponent("Set the next renewal date first"));
+  }
   r!.note = String(fd.get("note") ?? "").trim().slice(0, 300) || undefined;
   const url = String(fd.get("url") ?? "").trim();
   r!.url = /^https:\/\//.test(url) ? url.slice(0, 300) : undefined;
   await writeRenewals(items);
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: "renewals.updated", targetType: "settings", targetId: id, details: { name: r!.name, before, after: r!.renewsOn } });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "renewals.updated", targetType: "settings", targetId: id, details: { name: r!.name, before, after: r!.renewsOn, renewsEvery: r!.renewsEvery ?? null } });
   revalidatePath("/admin/", "layout");
   back("ok=" + encodeURIComponent(`${r!.name} saved`));
 }
@@ -96,8 +101,9 @@ async function checkNow() {
   back("ok=" + encodeURIComponent("Domain and SSL dates checked"));
 }
 
-function Status({ d }: { d: number | null }) {
+function Status({ d, autoRenews }: { d: number | null; autoRenews?: boolean }) {
   if (d === null) return <span className="small muted">No date</span>;
+  if (autoRenews) return <span style={{ background: "#e8f5ec", color: "#1a7f37", padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{d <= 0 ? "Auto-renews today" : `Auto-renews in ${d} day${d === 1 ? "" : "s"}`}</span>;
   const [bg, fg, t] = d < 0 ? ["#b42318", "#fff", `Ran out ${-d} day(s) ago`] : d <= ALERT_POPUP_DAYS ? ["#b42318", "#fff", d === 0 ? "Today" : `${d} day(s) left`]
     : d <= ALERT_BANNER_DAYS ? ["#fff4e5", "#7a4100", `${d} days left`] : d <= 30 ? ["#fffbe6", "#7a5b00", `${d} days left`] : ["#e8f5ec", "#1a7f37", `${d} days left`];
   return <span style={{ background: bg, color: fg, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{t}</span>;
@@ -116,6 +122,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
         <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 820 }}>
           Every paid service the website needs, with the date it runs out. From {ALERT_BANNER_DAYS} days before, a strip shows on top of every admin page;
           from {ALERT_POPUP_DAYS} days before, a popup on every page until the date here is updated. Domain and SSL dates are read automatically every 6 hours.
+          A service marked &ldquo;Auto-renews&rdquo; gives no alert: you get one email 2 days before the charge, and the date moves on by itself. If a payment fails, the provider (e.g. Hostinger) emails you.
         </p>
       </div>
       {edit && <form action={checkNow}><button className="btn" type="submit">Check domain &amp; SSL dates now</button></form>}
@@ -136,13 +143,16 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                       <form action={saveItem} id={`f-${r.id}`} style={{ display: "flex", gap: 6, alignItems: "center" }}>
                         <input type="hidden" name="id" value={r.id} />
                         <input className="input" type="date" name="renewsOn" defaultValue={r.renewsOn ?? ""} aria-label={`${r.name} runs out on`} style={{ width: 160 }} />
+                        <select className="input select" name="renewsEvery" defaultValue={r.renewsEvery ?? ""} aria-label={`${r.name} renewal`} style={{ width: 190 }}>
+                          <option value="">I renew it by hand</option><option value="1">Auto-renews every month</option><option value="12">Auto-renews every year</option>
+                        </select>
                         <input type="hidden" name="note" value={r.note ?? ""} />
                         <input type="hidden" name="url" value={r.url ?? ""} />
                         <button className="btn btn-sm" type="submit">Save</button>
                       </form>
                     )}
                   </td>
-                  <td><Status d={d} /></td>
+                  <td><Status d={d} autoRenews={!!r.renewsEvery} /></td>
                   <td className="small">
                     {r.note && <div>{r.note}</div>}
                     {r.url && <a className="link" href={r.url} target="_blank" rel="noopener">Renewal page</a>}
@@ -152,7 +162,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                   </td>
                   {edit && (
                     <td style={{ whiteSpace: "nowrap" }}>
-                      {!r.auto && r.renewsOn && (
+                      {!r.auto && r.renewsOn && !r.renewsEvery && (
                         <form action={renewed} style={{ display: "inline-flex", gap: 4 }}>
                           <input type="hidden" name="id" value={r.id} />
                           <button className="btn btn-sm" type="submit" name="months" value="12" title="Paid for another year: moves the date 1 year ahead">Renewed +1 yr</button>

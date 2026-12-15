@@ -164,6 +164,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, mailboxId: String(fd.get("mailbox") || "") || null,
       followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? ""),
       customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on",
+      accountEmails: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ae-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       teamEmails: String(fd.get("team") ?? ""), knowledge: String(fd.get("kb") ?? "") });
     setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text }); if (r.ok) router.refresh();
   }
@@ -191,6 +192,11 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-fh">Follow up after (hours)</label><input id="s-fh" name="fh" type="number" min={4} max={168} className="input" defaultValue={s.followUpHours} disabled={!write} /></div>
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most</label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
       </div>
+      <details>
+        <summary className="small"><b>Our account email with each partner</b> <span className="tiny muted">({Object.keys(s.accountEmails ?? {}).length} saved)</span></summary>
+        <p className="tiny muted" style={{ margin: "6px 0" }}>The email our account is registered with. Complaints go out from that Gmail once it is added under “Your mailboxes”. Until then they go from the mailbox above, with this address in CC and written in the mail.</p>
+        <div className="row wrap" style={{ gap: 10 }}>{PARTNERS.map((p) => <div key={p.key} className="field" style={{ flex: "1 1 220px" }}><label htmlFor={`ae-${p.key}`}>{p.label}</label><input id={`ae-${p.key}`} name={`ae-${p.key}`} type="email" className="input" defaultValue={s.accountEmails?.[p.key] ?? ""} disabled={!write} /></div>)}</div>
+      </details>
       <div className="field"><label htmlFor="s-kb">What the AI knows about Vishwaship <span className="tiny muted">(it answers customers only from this, their account and the shipment record — keep it true and up to date)</span></label>
         <textarea id="s-kb" name="kb" className="input" rows={10} maxLength={8000} defaultValue={s.knowledge} disabled={!write} /></div>
       <div className="field"><label htmlFor="s-sig">Signature under partner mails</label><textarea id="s-sig" name="sig" className="input" rows={3} maxLength={600} defaultValue={s.signature} disabled={!write} /></div>

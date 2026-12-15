@@ -23,6 +23,11 @@ export type Renewal = {
   renewsOn: string | null;
   /** auto: the date is read by the system (domain registry / certificate) from `host`. */
   auto: boolean;
+  /**
+   * The provider charges the saved card by itself every this many months (1 or 12): no strip or popup; one email 2 days before
+   * the charge, and the date moves on by itself afterwards. The system cannot see the payment: the provider mails if it fails.
+   */
+  renewsEvery?: 1 | 12;
   host?: string;
   /** Where to renew it. */
   url?: string;
@@ -63,12 +68,29 @@ export function daysLeft(renewsOn: string | null, now = new Date()): number | nu
   return Math.round((Date.parse(renewsOn + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000);
 }
 
+/** The date N months later; the 31st becomes the last day of a shorter month. */
+export function addMonths(date: string, months: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** Auto-renewing services whose charge date has passed: move to the next one. */
+export function rollForward(items: Renewal[], now = new Date()): void {
+  for (const r of items) {
+    if (r.auto || !r.renewsEvery) continue;
+    const from = r.renewsOn;
+    for (let i = 1; from && (daysLeft(r.renewsOn, now) ?? 0) < 0 && i <= 240; i++) r.renewsOn = addMonths(from, r.renewsEvery * i);
+  }
+}
+
 export type RenewalAlert = { id: string; name: string; renewsOn: string; days: number; url?: string; level: "popup" | "banner" };
 
 /** What the admin pages should warn about now: popup from ALERT_POPUP_DAYS, strip from ALERT_BANNER_DAYS; failed checks too. */
 export function alertsFrom(items: Renewal[], now = new Date()): RenewalAlert[] {
   const out: RenewalAlert[] = [];
   for (const r of items) {
+    if (r.renewsEvery) continue; // the provider renews it by itself
     const d = daysLeft(r.renewsOn, now);
     if (d === null || d > ALERT_BANNER_DAYS) continue;
     out.push({ id: r.id, name: r.name, renewsOn: r.renewsOn!, days: d, url: r.url, level: d <= ALERT_POPUP_DAYS ? "popup" : "banner" });
@@ -129,6 +151,7 @@ export async function refreshRenewals(f: Fetch = fetch): Promise<Renewal[]> {
     }
     r.checkedAt = now;
   }
+  rollForward(items);
   await emailRenewals(items);
   await writeRenewals(items);
   return items;
@@ -143,6 +166,7 @@ export function dueEmails(items: Renewal[], now = new Date()): Array<{ r: Renewa
   for (const r of items) {
     const d = daysLeft(r.renewsOn, now);
     if (d === null || d > EMAIL_DAYS[0]) continue;
+    if (r.renewsEvery && (d < 0 || d > 2 || r.emailed?.some((k) => k.startsWith(r.renewsOn + ":")))) continue; // one reminder to keep money on the card
     // the reminder of the nearest step reached (7, 2, 1, 0), or one a day after the date
     const step = d < 0 ? d : EMAIL_DAYS.filter((x) => x >= d).pop()!;
     const key = `${r.renewsOn}:${step}`;
@@ -165,7 +189,9 @@ async function emailRenewals(items: Renewal[]) {
       .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true), eq(schema.users.staffRole, "owner")));
     const { sendEmail } = await import("@/server/email/service");
     const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
-    const list = due.map(({ r, days }) => `• ${r.name} ${whenText(days)} (${r.renewsOn})${r.url ? ` — renew: ${r.url}` : ""}`).join("\n");
+    const list = due.map(({ r, days }) => r.renewsEvery
+      ? `• ${r.name} renews by itself on ${r.renewsOn}: nothing to do, only keep enough money on the saved card`
+      : `• ${r.name} ${whenText(days)} (${r.renewsOn})${r.url ? ` — renew: ${r.url}` : ""}`).join("\n");
     const tag = due.map(({ r }) => r.emailed?.at(-1)).join("|");
     for (const o of owners) {
       if (!o.email) continue;
