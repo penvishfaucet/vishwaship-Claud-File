@@ -3,7 +3,7 @@ import "@/styles/recharge.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, Copy, CreditCard, Download, QrCode, ShieldCheck, Upload } from "lucide-react";
+import { ArrowLeft, Check, Copy, CreditCard, Download, QrCode, ShieldCheck, Upload, X } from "lucide-react";
 import { formatINR } from "@/lib/money";
 import { bpsLabel, manualQuote, normaliseUtr, validUtr } from "@/lib/recharge";
 
@@ -21,7 +21,8 @@ export interface RechargeProps {
   demo: boolean;
   online: { minPaise: number; maxPaise: number };
   manual: null | { upiId: string; payeeName: string; hasQr: boolean; instructions: string; discountBps: number; minPaise: number; maxPaise: number; reviewMessage: string };
-  autoFocus?: boolean;
+  /** The minimum that applies to this account and why (first recharges, plan). */
+  note?: string | null;
   /** Pre-filled amount (₹) and where to continue after a successful payment (e.g. the store deposit). */
   initialAmount?: string;
   next?: { href: string; label: string };
@@ -40,7 +41,7 @@ type Step = "form" | "manual-pay" | "manual-submit" | "manual-done" | "online-re
 
 export function RechargeV2(p: RechargeProps) {
   const router = useRouter();
-  const [amount, setAmount] = useState(p.initialAmount ?? "1000");
+  const [amount, setAmount] = useState(p.initialAmount ?? "");
   type Method = "razorpay" | "cashfree" | "demo" | "manual";
   const [method, setMethod] = useState<Method>(p.gateways[0] ?? (p.demo ? "demo" : "manual"));
   const [step, setStep] = useState<Step>("form");
@@ -243,35 +244,37 @@ export function RechargeV2(p: RechargeProps) {
     );
   }
 
+  const tooMuch = paise > limits.max;
+  const add = (v: number) => { setErr(null); setAmount(String(Math.min((paise / 100) + v, 99_999_999))); };
   return (
     <section className="card rc" id="recharge" aria-labelledby="rc-h">
-      <div className="rc-grid">
-        <form onSubmit={(e) => { e.preventDefault(); if (!amountOk) return; if (method === "manual") setStep("manual-pay"); else void payOnline(); }}>
-          <div className="row between wrap" style={{ gap: 8 }}><h2 id="rc-h">Recharge wallet</h2><span className="rc-bal">Balance <b>{formatINR(p.balancePaise)}</b></span></div>
-          <div className="field mt12"><label htmlFor="rc-amt">Recharge amount (₹)</label>
-            <input id="rc-amt" className="input rc-amt" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, "").slice(0, 8))} autoFocus={p.autoFocus} aria-describedby="rc-lim" />
-            <span id="rc-lim" className={`tiny ${amountOk || !amount ? "muted" : "t-debit"}`}>Between {formatINR(limits.min)} and {formatINR(limits.max)}</span></div>
-          <div className="pills mt8">{[500, 1000, 2500, 5000, 10000].map((v) => <button type="button" key={v} className={`pill${rupees === v ? " on" : ""}`} onClick={() => setAmount(String(v))}>₹{v.toLocaleString("en-IN")}</button>)}</div>
-          <fieldset className="rc-methods">
-            <legend>Payment method</legend>
-            {(p.gateways.length ? p.gateways : p.demo ? (["demo"] as const) : []).map((g) => (
-              <label key={g} className={`rc-m${method === g ? " on" : ""}`}><input type="radio" name="m" value={g} checked={method === g} onChange={() => setMethod(g)} />
-                <CreditCard size={22} aria-hidden /><span><b>{GW_NAME[g]}</b><small>UPI, cards, net banking, wallets — credited instantly after payment</small></span></label>
-            ))}
-            {p.manual && (
-              <label className={`rc-m${method === "manual" ? " on" : ""}`}><input type="radio" name="m" checked={method === "manual"} onChange={() => setMethod("manual")} />
-                <QrCode size={22} aria-hidden /><span><b>Manual UPI / QR <em className="rc-save">Save {bpsLabel(p.manual.discountBps)}</em></b><small>Pay {paise ? formatINR(q.payablePaise) : "less"} by UPI · credited after verification</small></span></label>
-            )}
-            {!onlineAvailable && !p.manual && <p className="small muted">Recharge is temporarily unavailable. Please contact support.</p>}
-          </fieldset>
-          {method === "demo" && <p className="tiny muted"><span className="demo-badge">DEMO</span> No payment gateway is connected, so online recharges are simulated and marked as demo.</p>}
-          {err && <p className="small err" role="alert">{err}</p>}
-          <button className="btn btn-orange btn-lg rc-cta" disabled={busy || !amountOk || (online && !onlineAvailable) || (method === "manual" && !p.manual)}>
-            {busy ? "Opening payment…" : method === "manual" ? `Continue — pay ${formatINR(q.payablePaise)} by UPI` : `Pay ${formatINR(paise)}`}
-          </button>
-        </form>
-        <Summary />
-      </div>
+      <form onSubmit={(e) => { e.preventDefault(); if (!amountOk) return; if (method === "manual") setStep("manual-pay"); else void payOnline(); }}>
+        <h2 id="rc-h" className="rc-enter"><label htmlFor="rc-amt">Enter Amount</label></h2>
+        <div className="rc-big"><span aria-hidden>₹</span>
+          <input id="rc-amt" inputMode="numeric" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, "").replace(/^0+/, "").slice(0, 8))} autoComplete="off" aria-describedby="rc-lim" />
+          {amount && <button type="button" className="rc-clear" aria-label="Clear amount" onClick={() => setAmount("")}><X size={18} aria-hidden /></button>}</div>
+        <p id="rc-lim" className={`rc-min${amountOk || !amount ? "" : " bad"}`}>{tooMuch ? `Maximum recharge amount is ₹${(limits.max / 100).toLocaleString("en-IN")}` : `Minimum recharge amount is ₹${(limits.min / 100).toLocaleString("en-IN")}`}</p>
+        <div className="rc-chips">{[1000, 2000, 5000, 10000, 20000].map((v) => <button type="button" key={v} onClick={() => add(v)} aria-label={`Add ₹${v.toLocaleString("en-IN")}`}>+{v.toLocaleString("en-IN")}</button>)}</div>
+        {p.note && <p className="small muted rc-note">{p.note}</p>}
+        <fieldset className="rc-methods">
+          <legend>Payment method</legend>
+          {(p.gateways.length ? p.gateways : p.demo ? (["demo"] as const) : []).map((g) => (
+            <label key={g} className={`rc-m${method === g ? " on" : ""}`}><input type="radio" name="m" value={g} checked={method === g} onChange={() => setMethod(g)} />
+              <CreditCard size={22} aria-hidden /><span><b>{GW_NAME[g]}</b><small>UPI, cards, net banking, wallets — credited instantly after payment</small></span></label>
+          ))}
+          {p.manual && (
+            <label className={`rc-m${method === "manual" ? " on" : ""}`}><input type="radio" name="m" checked={method === "manual"} onChange={() => setMethod("manual")} />
+              <QrCode size={22} aria-hidden /><span><b>Manual UPI / QR {p.manual.discountBps > 0 && <em className="rc-save">Save {bpsLabel(p.manual.discountBps)}</em>}</b><small>Pay {paise ? formatINR(q.payablePaise) : "less"} by UPI · credited after verification</small></span></label>
+          )}
+          {!onlineAvailable && !p.manual && <p className="small muted">Recharge is temporarily unavailable. Please contact support.</p>}
+        </fieldset>
+        {method === "demo" && <p className="tiny muted"><span className="demo-badge">DEMO</span> No payment gateway is connected, so online recharges are simulated and marked as demo.</p>}
+        {err && <p className="small err" role="alert">{err}</p>}
+        <button className="btn btn-orange btn-lg rc-cta" disabled={busy || !amountOk || (online && !onlineAvailable) || (method === "manual" && !p.manual)}>
+          {busy ? "Opening payment…" : `Pay ${formatINR(method === "manual" ? q.payablePaise : paise)}`}
+        </button>
+        <p className="tiny muted rc-safe"><ShieldCheck size={13} aria-hidden /> {method === "manual" && paise > 0 ? `${formatINR(paise)} is added to your wallet after verification` : "Secure payment. The money stays in your wallet for shipping."}</p>
+      </form>
     </section>
   );
 }

@@ -99,7 +99,7 @@ export function MoreMenu(p: {
 
       {(p.summary.walletPaise !== null || p.summary.status) && (
         <div className="mv-sum">
-          {p.summary.walletPaise !== null && <Link href="/portal/billing/passbook/" className="card mv-card"><span className="tiny muted"><Wallet size={14} aria-hidden /> Wallet Balance</span><b>{rs(p.summary.walletPaise)}</b></Link>}
+          {p.summary.walletPaise !== null && <Link href="/portal/recharge/" className="card mv-card"><span className="tiny muted"><Wallet size={14} aria-hidden /> Wallet Balance</span><b>{rs(p.summary.walletPaise)}</b></Link>}
           {p.summary.status && <Link href={p.summary.status.href} className="card mv-card"><span className="tiny muted"><BadgeCheck size={14} aria-hidden /> Profile Status</span>
             <b className={p.summary.status.tone === "ok" ? "green" : p.summary.status.tone === "bad" ? "red" : "orange"}>{p.summary.status.label}</b></Link>}
         </div>

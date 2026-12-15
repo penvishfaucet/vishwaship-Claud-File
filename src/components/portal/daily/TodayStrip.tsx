@@ -18,7 +18,7 @@ export function TodayStrip({ t }: { t: ClientToday }) {
         <Link className="cd-tile" href="/portal/orders/?bucket=delivered"><span className="cd-n">{t.deliveredToday}</span><span className="cd-l">Delivered today</span><span className="cd-a">See delivered →</span></Link>
         <Link className={`cd-tile${ndrWarn ? " warn" : ""}`} href="/portal/ndr/"><span className="cd-n">{t.ndr.open}</span><span className="cd-l">Failed delivery, needs your choice</span><span className="cd-a">{t.ndr.overdue ? `${t.ndr.overdue} past the time limit →` : t.ndr.nextDeadline ? `Act by ${when(t.ndr.nextDeadline)} →` : ndrWarn ? "Choose what to do →" : "Nothing waiting"}</span></Link>
         <Link className="cd-tile" href="/portal/billing/cod-remittance/"><span className="cd-n">{formatINR(t.cod.duePaise)}</span><span className="cd-l">COD due to you</span><span className="cd-a">{t.cod.nextPayOn ? `Next payout ${day(t.cod.nextPayOn)} →` : "See statements →"}</span></Link>
-        <Link className={`cd-tile${t.wallet.low ? " warn" : ""}`} href="/portal/billing/?recharge=1"><span className="cd-n">{formatINR(t.wallet.availablePaise)}</span><span className="cd-l">Wallet balance</span><span className="cd-a">{t.wallet.low ? `Below your alert level of ${formatINR(t.wallet.thresholdPaise)}. Recharge →` : "Recharge →"}</span></Link>
+        <Link className={`cd-tile${t.wallet.low ? " warn" : ""}`} href="/portal/recharge/"><span className="cd-n">{formatINR(t.wallet.availablePaise)}</span><span className="cd-l">Wallet balance</span><span className="cd-a">{t.wallet.low ? `Below your alert level of ${formatINR(t.wallet.thresholdPaise)}. Recharge →` : "Recharge →"}</span></Link>
       </div>
     </section>
   );

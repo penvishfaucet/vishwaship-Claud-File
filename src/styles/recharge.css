@@ -57,3 +57,34 @@
   .rc-mini{grid-template-columns:minmax(0,1fr)}
   .rc-mini div{display:flex;justify-content:space-between}
 }
+
+/* Recharge Wallet page (/portal/recharge/): one centred column — back + title + balance, big amount, quick add, pay */
+.rc-page{max-width:600px;margin:0 auto}
+.rc-page .rc-grid{grid-template-columns:minmax(0,1fr);gap:16px}
+.rc-page .rc-sum{position:static}
+.rc-top{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.rc-top h1{font-size:20px;margin:0;flex:1;min-width:0}
+.rc-top-back{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-left:-10px;border:0;background:none;color:var(--text);cursor:pointer;border-radius:50%}
+.rc-top-back:hover{background:var(--gray-soft)}
+.rc-top-bal{display:inline-flex;align-items:center;gap:8px;font-size:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rc-hold{text-align:right;margin:-8px 0 12px}
+.rc h2.rc-enter{text-align:center;font-size:19px;margin:4px 0 14px}
+.rc-big{display:flex;align-items:center;gap:10px;background:var(--gray-soft);border-radius:18px;border-bottom:2px solid var(--line);padding:0 16px;height:96px}
+.rc-big:focus-within{border-bottom-color:var(--orange)}
+.rc-big>span{font-size:30px;font-weight:700}
+.rc-big input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+.rc-big input::placeholder{color:var(--muted);opacity:.45}
+.rc-clear{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;background:none;color:var(--muted);cursor:pointer}
+.rc-min{text-align:center;font-size:13px;font-weight:500;margin:8px 0 16px}
+.rc-min.bad{color:var(--red,#c62828)}
+.rc-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 12px}
+.rc-chips button{min-height:44px;min-width:92px;padding:0 16px;border:1.5px solid var(--orange);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer}
+.rc-chips button:hover,.rc-chips button:active{background:var(--orange-soft)}
+.rc-note{text-align:center;margin:14px 0 0}
+.rc-safe{text-align:center;margin:10px 0 0}
+.rc-plans{margin:14px 4px 0}
+.rc-links{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.rc-links .btn{justify-content:center}
+/* Only the recharge form on this page: offers, greetings and floating buttons stay on the other pages (wallet-hold and admin-view bars still show) */
+.content:has(>.rc-page)>:is(.gp-run,.xm-strip,.ny-strip,.abp-side),.main:has(.rc-page)>.qa-fab{display:none!important}
+html .rc-page form .btn.btn-orange.rc-cta:disabled{color:#4f5d78!important}

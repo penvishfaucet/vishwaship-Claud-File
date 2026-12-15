@@ -18,7 +18,7 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; lines?: string[] } | null>(null);
   const router = useRouter();
-  const recharge = `/portal/billing/passbook/?recharge=1&amount=${Math.max(1, v.rechargeRupees)}`;
+  const recharge = `/portal/recharge/?amount=${Math.max(1, v.rechargeRupees)}`;
   async function bookAll() {
     setBusy(true); setMsg(null);
     const r = await fetch("/api/portal/orders/held/book", { method: "POST" });

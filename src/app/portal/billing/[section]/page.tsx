@@ -1,11 +1,9 @@
 import { HelpTip } from "@/components/portal/daily/HelpTip";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { Banknote, Bell, BookOpen, Download, FileMinus, FilePlus, FileText, Library, Printer, Truck, Wallet } from "lucide-react";
 import { BuyCredits } from "@/components/portal/BuyCredits";
-import { RechargeV2 } from "@/components/portal/RechargeV2";
-import { getPaymentSettings, usableGateways } from "@/server/payments/settings";
 import { METHOD_LABEL, rechargeStatus } from "@/lib/recharge";
 import { formatINR } from "@/lib/money";
 import { codOverview, creditHistory, documentsOf, ledgerStatement, range, rechargesOf, shippingCharges } from "@/server/billing";
@@ -38,25 +36,19 @@ const dt = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", da
 const amt = (p: number | null | undefined) => (p == null ? "—" : formatINR(p));
 const R = { textAlign: "right" as const };
 type SP = { page?: string; period?: string; from?: string; to?: string; recharge?: string; q?: string; type?: string; amount?: string; next?: string; stage?: string };
-/** Continue links after a recharge: only our own pages. */
-const NEXT: Record<string, string> = { deposit: "/portal/store/managed-ads/", plan: "/portal/plan/" };
 
 export default async function BillingSection({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<SP> }) {
   const { section } = await params;
   if (!(section in SECTIONS)) notFound();
   const key = section as Section;
   const sp = await searchParams;
+  // Recharge has its own page (owner 2026-12-15); links already sent by WhatsApp / email still work
+  if (["passbook", "recharges"].includes(key) && (sp.recharge || sp.amount)) {
+    const q = new URLSearchParams(Object.entries({ amount: sp.amount, next: sp.next }).filter(([, v]) => typeof v === "string" && v) as [string, string][]).toString();
+    redirect(`/portal/recharge/${q ? `?${q}` : ""}`);
+  }
   const ctx = await portalContext();
   const db = await getDb();
-  const showRecharge = ["passbook", "recharges"].includes(key);
-  const pay = showRecharge ? await getPaymentSettings() : null;
-  const gws = showRecharge ? await usableGateways() : [];
-  // Plans: after the Gold / Silver trial shipments every recharge must be at least that plan's minimum
-  const planMin = showRecharge ? await (await import("@/server/plans")).accountMinRecharge(ctx.org.id) : null;
-  const planMinPaise = planMin?.minPaise ?? 0;
-  // First 2 recharges: any amount online; after that ₹500 (or the plan minimum) — one rule for web and app
-  const lim = showRecharge && pay ? await (await import("@/server/payments/limits")).rechargeLimits(ctx.org.id, pay) : null;
-  const startPaise = lim?.freeLeft ? 0 : lim?.online.minPaise ?? 0;
   const meta = SECTIONS[key];
   const dated = ["passbook", "shipping-charges", "ledgers"].includes(key);
   const { from, to } = range(sp, key === "ledgers" ? 30 : 90);
@@ -71,46 +63,12 @@ export default async function BillingSection({ params, searchParams }: { params:
       <div className="bill-sub">
         <p className="small muted" style={{ margin: 0 }}>{meta.desc}</p>
         <div className="actions">
+          {["passbook", "recharges"].includes(key) && <Link className="btn btn-sm btn-orange" href="/portal/recharge/"><Wallet size={15} aria-hidden /> Recharge wallet</Link>}
           {key === "passbook" && <span className="bill-bal"><Wallet size={14} /> Balance <b>{formatINR(ctx.walletAvailable)}</b>{ctx.walletReserved ? <span className="tiny muted"> · on hold {formatINR(ctx.walletReserved)}</span> : null}</span>}
           <a className="btn btn-sm btn-outline" href={`/api/portal/export/${meta.export}?${qs}`}><Download size={15} /> CSV</a>
           <a className="btn btn-sm btn-outline" href={`/api/portal/export/${meta.export}?${qs}${qs ? "&" : ""}format=xlsx`}><Download size={15} /> Excel</a>
         </div>
       </div>
-      {showRecharge && pay && (
-        <details className="card mb16 bill-recharge" open={key === "recharges" || !!sp.recharge || !!sp.amount}>
-          <summary><Wallet size={16} aria-hidden /> Recharge wallet <span className="small muted">· available {formatINR(ctx.walletAvailable)}</span></summary>
-          <div style={{ padding: "0 14px 14px" }}>
-          <div className="stat bl-orange mb12">
-            <div className="t"><Wallet size={14} /> Available balance</div>
-            <div className="v">{formatINR(ctx.walletAvailable)}</div>
-            <div className="s">Posted {formatINR(ctx.walletPosted)}{ctx.walletReserved ? ` · on hold ${formatINR(ctx.walletReserved)}` : ""}</div>
-          </div>
-          {lim?.note && <p className="note small mb12" role="note">{lim.note}</p>}
-          <RechargeV2
-            balancePaise={ctx.walletAvailable}
-            gateways={gws.map((g) => g.gateway)}
-            demo={!gws.length && process.env.NODE_ENV !== "production"}
-            online={lim!.online}
-            manual={pay.manual.enabled && pay.manual.upiId && pay.manual.qrKey ? { upiId: pay.manual.upiId, payeeName: pay.manual.payeeName, hasQr: !!pay.manual.qrKey, instructions: pay.manual.instructions, discountBps: pay.manual.discountBps, minPaise: Math.max(pay.manual.minPaise, planMinPaise), maxPaise: pay.manual.maxPaise, reviewMessage: pay.manual.reviewMessage } : null}
-            autoFocus={!!sp.recharge || !!sp.amount}
-            initialAmount={/^\d{1,7}$/.test(sp.amount ?? "") && Number(sp.amount) * 100 >= startPaise ? sp.amount : planMinPaise > 0 && startPaise > 0 ? String(startPaise / 100) : undefined}
-            next={sp.next && NEXT[sp.next] ? { href: NEXT[sp.next], label: sp.next === "plan" ? "Back to My Plan" : "Continue to pay the security deposit" } : undefined}
-          />
-          {await (async () => {
-            // Plans: each plan's countdown and the recharge that activates it
-            const pb = await (await import("@/server/plans")).planBook(ctx.org.id).catch(() => null);
-            if (!pb?.offered) return null;
-            const { PlanCountdown } = await import("@/components/portal/PlanCountdown");
-            return (
-              <p className="small mt12" style={{ margin: "12px 0 0" }}>
-                Plans: <PlanCountdown book={pb} />
-                {" · "}<Link className="link-navy" href="/portal/plan/">See plans →</Link>
-              </p>
-            );
-          })()}
-          </div>
-        </details>
-      )}
       {dated && (
         <form className="card mb12 pb-filter">
           <div className="field"><label htmlFor="bf">From</label><input id="bf" type="date" name="from" className="input" defaultValue={sp.from ?? from.toISOString().slice(0, 10)} /></div>
@@ -271,7 +229,7 @@ const d2 = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata"
 
 async function Recharges({ orgId }: { orgId: string }) {
   const rows = await rechargesOf(orgId);
-  if (!rows.length) return <Empty text="No recharges yet. Use Recharge above to add money to your wallet." />;
+  if (!rows.length) return <Empty text="No recharges yet. Use Recharge wallet above to add money to your wallet." />;
   return (
     <div className="card p0 tbl-wrap"><table className="tbl">
       <thead><tr><th>Date</th><th>Request / reference</th><th>Method</th><th style={R}>Wallet credit</th><th style={R}>Paid</th><th style={R}>Discount</th><th>Status</th><th /></tr></thead>

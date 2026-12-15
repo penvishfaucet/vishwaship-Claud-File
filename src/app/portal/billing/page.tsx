@@ -5,6 +5,7 @@ const MAP: Record<string, string> = { passbook: "passbook", cod: "cod-remittance
 
 export default async function BillingIndex({ searchParams }: { searchParams: Promise<{ tab?: string; recharge?: string }> }) {
   const sp = await searchParams;
+  if (sp.recharge) redirect("/portal/recharge/");
   const target = MAP[sp.tab ?? ""] ?? "passbook";
-  redirect(`/portal/billing/${target}/${sp.recharge ? "?recharge=1" : ""}`);
+  redirect(`/portal/billing/${target}/`);
 }

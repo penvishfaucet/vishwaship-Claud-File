@@ -214,13 +214,13 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
             {sState === "error" && <span className="tiny t-debit" role="alert" style={{ position: "absolute", top: "100%" }}>Search failed — try again</span>}
           </div>
           <div className="grow" />
-          {/* phones: wallet balance always in view (tap = passbook / recharge) */}
-          <Link href="/portal/billing/passbook/" className="m-wallet show-xs" aria-label={`Wallet balance ${formatINR(walletPaise)} — open Passbook`}><Wallet size={14} aria-hidden /><span>{formatINR(walletPaise)}</span></Link>
+          {/* phones: wallet balance always in view (tap = Recharge Wallet) */}
+          <Link href="/portal/recharge/" className="m-wallet show-xs" aria-label={`Wallet balance ${formatINR(walletPaise)} — recharge wallet`}><Wallet size={14} aria-hidden /><span>{formatINR(walletPaise)}</span></Link>
           <Link href="/portal/billing/notification-credits/" className="hcredits hide-md" title="Notification credit history">Notification Credits: <b>{credits.toLocaleString("en-IN")}</b></Link>
           <button type="button" className="hdr-ico hide-xs" aria-label="Refresh dashboard data" title="Refresh" onClick={() => startRefresh(() => router.refresh())}><RefreshCw size={18} className={refreshing ? "spin" : undefined} /></button>
           <div className="hwallet hide-xs">
-            <Link href="/portal/billing/passbook/" className="hw-bal" aria-label={`Wallet balance ${formatINR(walletPaise)} — open Passbook`}><Wallet size={15} aria-hidden /><span>{formatINR(walletPaise)}</span></Link>
-            <Link href="/portal/billing/passbook/?recharge=1" className="hw-rech">Recharge</Link>
+            <Link href="/portal/recharge/" className="hw-bal" aria-label={`Wallet balance ${formatINR(walletPaise)} — recharge wallet`}><Wallet size={15} aria-hidden /><span>{formatINR(walletPaise)}</span></Link>
+            <Link href="/portal/recharge/" className="hw-rech">Recharge</Link>
           </div>
           <div style={{ position: "relative" }} className="hide-xs">
             <button className="btn btn-navy btn-sm hq" aria-label="Quick Actions" aria-haspopup="menu" aria-expanded={menu === "quick"} onClick={() => setMenu(menu === "quick" ? null : "quick")}><Zap size={15} /><span className="hide-md">Quick Actions</span><ChevronDown size={14} className="hide-xs" /></button>
@@ -254,7 +254,7 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
                   <div style={{ minWidth: 0 }}><div className="b small" style={{ overflowWrap: "anywhere" }}>{user.name}</div><div className="tiny muted">Account owner · {user.orgName}</div>{user.email && <div className="tiny muted" style={{ overflowWrap: "anywhere" }}>{user.email}</div>}{user.plan && <Link href="/portal/plan/" onClick={() => setMenu(null)} style={{ display: "inline-block", marginTop: 6 }} aria-label="My Plan"><PlanBadge plan={user.plan} size="sm" /></Link>}</div>
                 </div>
                 <div className="acct-sum">
-                  <Link href="/portal/billing/passbook/"><span className="tiny muted">Wallet balance</span><b>{formatINR(walletPaise)}</b></Link>
+                  <Link href="/portal/recharge/"><span className="tiny muted">Wallet balance</span><b>{formatINR(walletPaise)}</b></Link>
                   <Link href={user.profileStep === "profile" ? "/portal/onboarding/" : "/portal/kyc/"}><span className="tiny muted">Profile status</span><b className={user.profileStep === "active" ? "green" : user.profileStep === "resubmit" ? "red" : "orange"}>{({ active: "Verified", review: "KYC under review", kyc: "KYC pending", resubmit: "Changes needed", profile: "Complete profile" } as Record<string, string>)[user.profileStep] ?? user.kycStatus}</b></Link>
                 </div>
                 <Link role="menuitem" href="/portal/profile/">My Profile</Link>

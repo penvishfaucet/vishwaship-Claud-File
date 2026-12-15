@@ -195,7 +195,7 @@ async function notifyAutoCancel(r: AutoCancelResult) {
         const { sendEmail } = await import("@/server/email/service");
         await sendEmail({ event: "wallet_negative_cancel", to, toKind: "client", orgId: r.orgId, dedupeKey: `wallet_negative_cancel:${r.orgId}:${r.cancelled.map((c) => c.orderId).sort().join(",")}`.slice(0, 250),
           vars: { customer_name: org?.name ?? "", balance_before: `−${formatINR(-r.balanceBefore)}`, refunded: formatINR(refunded), balance_after: r.balanceAfter < 0 ? `−${formatINR(-r.balanceAfter)}` : formatINR(r.balanceAfter),
-            shipment_list: r.cancelled.map((c) => `• ${c.orderNumber}${c.awb ? ` — AWB ${c.awb}` : ""}`).join("\n"), tracking_link: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "")}/portal/billing/passbook/?recharge=1` } });
+            shipment_list: r.cancelled.map((c) => `• ${c.orderNumber}${c.awb ? ` — AWB ${c.awb}` : ""}`).join("\n"), tracking_link: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "")}/portal/recharge/` } });
       }
     } catch (e) { console.error("[wallet auto-cancel email]", (e as Error).message); }
   }

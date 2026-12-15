@@ -15,7 +15,7 @@ export function PlanCountdown({ book, recharge = true }: { book: PlanBook; recha
         {st.activated ? <b className="t-credit">active</b>
           : st.trialLeft > 0 ? <>{st.trialLeft} of {st.rule.trialShipments} shipments left</>
             : <b className="err">shipments used — recharge {inr(st.rule.minRechargePaise)}</b>}
-        {recharge && !st.activated && <> (<Link className="link-navy" href={`/portal/billing/passbook/?recharge=1&amount=${Math.ceil(st.rule.minRechargePaise / 100)}&next=plan`}>recharge {inr(st.rule.minRechargePaise)} to activate</Link>)</>}
+        {recharge && !st.activated && <> (<Link className="link-navy" href={`/portal/recharge/?amount=${Math.ceil(st.rule.minRechargePaise / 100)}&next=plan`}>recharge {inr(st.rule.minRechargePaise)} to activate</Link>)</>}
       </span>
     );
   }).filter(Boolean);

@@ -88,7 +88,7 @@ export const teamLabel = (k: string | null | undefined) => (k && k in SUPPORT_TE
 export const CHECKLIST_STEPS = [
   { key: "kyc", label: "Complete KYC", help: "Upload your documents. Booking opens as soon as Vishwaship approves them.", href: "/portal/kyc/", action: "Open KYC" },
   { key: "pickup", label: "Add a pickup address", help: "Where the courier collects your parcels. You can save more than one.", href: "/portal/addresses/", action: "Add address" },
-  { key: "wallet", label: "Add money to your wallet", help: "Shipping charges are taken from the wallet when you book.", href: "/portal/billing/?recharge=1", action: "Recharge" },
+  { key: "wallet", label: "Add money to your wallet", help: "Shipping charges are taken from the wallet when you book.", href: "/portal/recharge/", action: "Recharge" },
   { key: "first_shipment", label: "Book your first shipment", help: "Create an order, compare couriers and print the label.", href: "/portal/orders/new/", action: "Create order" },
 ] as const;
 export type ChecklistKey = (typeof CHECKLIST_STEPS)[number]["key"];

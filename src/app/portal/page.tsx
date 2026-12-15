@@ -139,7 +139,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {codNote}
         <DashSearch />
         <div className="dash-m-cards">
-          <Link href="/portal/billing/passbook/" className="dm-card"><IcoWallet size={56} /><b>{formatINR(ctx.walletAvailable)}</b><span>Wallet Balance</span></Link>
+          <Link href="/portal/recharge/" className="dm-card"><IcoWallet size={56} /><b>{formatINR(ctx.walletAvailable)}</b><span>Wallet Balance</span></Link>
           <Link href="/portal/billing/notification-credits/" className="dm-card"><IcoCoin size={56} /><b>{ctx.credits.toLocaleString("en-IN")}</b><span>Notification Credits</span></Link>
         </div>
       </div>

@@ -28,7 +28,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "Create Order", short_name: "New order", url: "/portal/orders/new/?source=app", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
       { name: "My Orders", short_name: "Orders", url: "/portal/orders/?source=app", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
-      { name: "Wallet & Recharge", short_name: "Wallet", url: "/portal/billing/passbook/?source=app", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+      { name: "Wallet & Recharge", short_name: "Wallet", url: "/portal/recharge/?source=app", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
       { name: "Rate Calculator", short_name: "Rates", url: "/portal/rates/?source=app", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
     ],
   };

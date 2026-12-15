@@ -36,7 +36,7 @@ export function appLinkFor(href: string | null): string {
   if (m) return `/orders/${m[1]}`;
   const t = /^\/portal\/support\/([\w-]+)\/?$/.exec(href);
   if (t) return `/support/${t[1]}`;
-  if (href.startsWith("/portal/billing")) return "/wallet";
+  if (href.startsWith("/portal/billing") || href.startsWith("/portal/recharge")) return "/wallet";
   if (href.startsWith("/portal/kyc")) return "/kyc";
   return "/alerts";
 }

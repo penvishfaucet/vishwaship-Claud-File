@@ -44,7 +44,7 @@ export function BuyPlan({ plans, walletPaise, startsLabel }: { plans: PlanView[]
         <div className="card" style={{ padding: 16, marginTop: 12, maxWidth: 560, borderColor: "var(--orange)" }} role="dialog" aria-label="Confirm plan">
           <b>Confirm: {pick.name} plan for {rupees(pick.pricePaise)} + GST = {rupees(pick.grossPaise)}</b>
           <p className="small" style={{ margin: "6px 0" }}>{rupees(pick.grossPaise)} will be taken from your wallet (available {rupees(walletPaise)}). {startsLabel}</p>
-          {walletPaise < pick.grossPaise && <p className="small red" style={{ margin: "6px 0" }}>Not enough balance. <a className="orange" href="/portal/billing/recharges/">Recharge your wallet</a> first.</p>}
+          {walletPaise < pick.grossPaise && <p className="small red" style={{ margin: "6px 0" }}>Not enough balance. <a className="orange" href="/portal/recharge/">Recharge your wallet</a> first.</p>}
           <div className="row" style={{ gap: 8 }}>
             <button className="btn btn-orange" onClick={buy} disabled={busy || walletPaise < pick.grossPaise}>{busy ? "Paying…" : `Pay ${rupees(pick.grossPaise)} from wallet`}</button>
             <button className="btn btn-outline" onClick={() => setPick(null)} disabled={busy}>Cancel</button>
@@ -117,7 +117,7 @@ export function DepositPay({ amountPaise, walletPaise, ready }: { amountPaise: n
       {walletPaise < amountPaise && (
         <div style={{ margin: "8px 0 0" }}>
           <p className="small" style={{ margin: 0 }}>Wallet balance is {rupees(walletPaise)}. Add {rupees(amountPaise - walletPaise)} with Razorpay (UPI, card or net banking), then pay the deposit here.</p>
-          <a className="btn btn-orange btn-sm" style={{ marginTop: 6 }} href={`/portal/billing/recharges/?amount=${Math.ceil((amountPaise - walletPaise) / 100)}&next=deposit`}>Pay {rupees(Math.ceil((amountPaise - walletPaise) / 100) * 100)} with Razorpay</a>
+          <a className="btn btn-orange btn-sm" style={{ marginTop: 6 }} href={`/portal/recharge/?amount=${Math.ceil((amountPaise - walletPaise) / 100)}&next=deposit`}>Pay {rupees(Math.ceil((amountPaise - walletPaise) / 100) * 100)} with Razorpay</a>
         </div>
       )}
       {!ready && <p className="small muted" style={{ margin: "6px 0 0" }}>Accept the terms first.</p>}

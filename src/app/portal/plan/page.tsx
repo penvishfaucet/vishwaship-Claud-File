@@ -10,7 +10,7 @@ import { PlanRateCompare } from "@/components/portal/PlanRateCompare";
 import { PlanBadge } from "@/components/PlanBadge";
 
 const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
-const rechargeHref = (paise: number) => `/portal/billing/passbook/?recharge=1${paise > 0 ? `&amount=${Math.ceil(paise / 100)}` : ""}&next=plan`;
+const rechargeHref = (paise: number) => `/portal/recharge/?next=plan${paise > 0 ? `&amount=${Math.ceil(paise / 100)}` : ""}`;
 
 /** My Plan: the account's plan badge, the four plans, their conditions and this account's countdown on each. The plan is chosen per shipment. */
 export default async function MyPlanPage() {
@@ -44,7 +44,7 @@ export default async function MyPlanPage() {
           <h1>My Plan</h1>
           <p className="small muted" style={{ margin: "4px 0 0" }}>Every courier has a Bronze, Silver, Gold and Platinum price. Compare them in the Rate Calculator and pick one each time you book.</p>
         </div>
-        <div className="actions"><Link className="btn btn-orange" href="/portal/billing/passbook/?recharge=1">Recharge wallet</Link></div>
+        <div className="actions"><Link className="btn btn-orange" href="/portal/recharge/">Recharge wallet</Link></div>
       </div>
 
       <section className="card mb16 plan-hero" aria-label="Your plan">

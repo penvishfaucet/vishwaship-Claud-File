@@ -167,7 +167,7 @@ export async function runClientReminders(now = new Date()): Promise<{ lowWallet:
     const available = w ? w.postedPaise - w.reservedPaise : 0;
     if (available >= p.data.lowWalletPaise) continue;
     if (!(await once(row.orgId, "low_wallet", "", day))) continue;
-    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: row.orgId, kind: "billing", title: `Wallet balance is ₹${(available / 100).toFixed(2)}, below your alert level of ₹${(p.data.lowWalletPaise / 100).toFixed(0)}. Recharge to keep booking.`, href: "/portal/billing/" });
+    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: row.orgId, kind: "billing", title: `Wallet balance is ₹${(available / 100).toFixed(2)}, below your alert level of ₹${(p.data.lowWalletPaise / 100).toFixed(0)}. Recharge to keep booking.`, href: "/portal/recharge/" });
     out.lowWallet++;
   }
   const due = await db.select({ id: schema.ndrCases.id, orgId: schema.ndrCases.orgId, deadlineAt: schema.ndrCases.deadlineAt, awb: schema.shipments.awb }).from(schema.ndrCases)

@@ -16,7 +16,7 @@ export function quickActions(mods: ModuleState): QuickAction[] {
     { id: "bulk", label: "Bulk Upload Orders", icon: Upload, href: "/portal/orders/bulk/" },
     { id: "track", label: "Track Shipment", icon: Truck, href: "/portal/track/", module: "tracking" },
     { id: "pickup", label: "Schedule Pickup", icon: CalendarClock, href: "/portal/pickups/" },
-    { id: "recharge", label: "Wallet Recharge", icon: Wallet, href: "/portal/billing/passbook/?recharge=1" },
+    { id: "recharge", label: "Wallet Recharge", icon: Wallet, href: "/portal/recharge/" },
     { id: "warehouse", label: "Add Warehouse", icon: MapPin, href: "/portal/addresses/?add=1", module: "warehouses" },
     { id: "ticket", label: "Raise Ticket", icon: LifeBuoy, href: "/portal/support/new/" },
     { id: "chat", label: "Support Chat", icon: MessageCircleMore, href: "/portal/support/" },
