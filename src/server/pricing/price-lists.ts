@@ -122,7 +122,12 @@ async function ownMargins(orgId: string): Promise<Record<string, number>> {
   for (const r of own.sort((a, b) => a.version - b.version)) out[r.provider] = r.bps;
   return out;
 }
-const sameAs = (own: Record<string, number>, m: ListMargins) => Object.keys(own).length === LIST_KEYS.length && LIST_KEYS.every(({ key }) => own[key] === m[key]);
+/**
+ * Same prices as the list? A courier partner added after the list was saved (Ekart Direct, QuickPost 2026-12-13) has no
+ * margin of its own in the list or on the account: both then use their "*" (all other couriers), exactly as booking does.
+ */
+const sameAs = (own: Record<string, number>, m: ListMargins) => own[GLOBAL_MARKUP_KEY] != null
+  && [...new Set([...LIST_KEYS.map((k) => k.key), ...Object.keys(own)])].every((key) => (own[key] ?? own[GLOBAL_MARKUP_KEY]) === (m[key] ?? m[GLOBAL_MARKUP_KEY]));
 
 /** Copy a list into an account's own margins (every key; other own keys cleared so nothing older wins). */
 async function applyToOrg(orgId: string, margins: ListMargins, actorUserId: string) {

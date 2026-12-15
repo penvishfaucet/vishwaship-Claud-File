@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { ratePlanName, rateTone } from "@/lib/account-rate";
 import * as schema from "@/server/db/schema";
 
 // Active-rates badge and the all-time lead totals (owner 2026-12-15) on real SQL.
@@ -44,6 +46,32 @@ describe("accountRates", () => {
     expect([...m.keys()]).toEqual(["e"]);
     expect(m.get("e")).toMatchObject({ kind: "non_kyc", minBps: 3000 });
     expect((await accountRates([])).size).toBe(0);
+  });
+});
+
+describe("a courier partner added after the list was saved", () => {
+  it("keeps the account on its list, and later list changes still reach it", async () => {
+    const d = await L.defaultPriceList();
+    const id = await L.createPriceList("Gold Plus", { ...d.margins, velocity: 1000 }, "u");
+    // the list and the account as they were before Ekart Direct and QuickPost existed
+    const { ekart: _e, quickpost: _q, ...old } = { ...d.margins, velocity: 1000 } as Record<string, number>;
+    await db.update(schema.priceLists).set({ margins: old }).where(eq(schema.priceLists.id, id));
+    await L.activatePriceList("d", id, "u");
+    expect((await accountRates(["d"])).get("d")).toMatchObject({ key: id, kind: "list", label: "Gold Plus", extras: [] });
+    expect((await L.accountPriceList("d"))?.id).toBe(id);
+    expect(await L.savePriceList(id, "Gold Plus", { ...d.margins, velocity: 1100 }, "u")).toEqual({ updated: 1, kept: 0 });
+    expect((await accountRates(["d"])).get("d")).toMatchObject({ key: id });
+    // a different margin typed for the new partner is a real change by hand
+    await R.saveClientMargins("d", [{ key: "ekart", bps: 2500 }], "u");
+    expect((await accountRates(["d"])).get("d")).toMatchObject({ key: "own", base: "Gold Plus" });
+  });
+});
+
+describe("plan name and colour", () => {
+  it("keeps the plan's name after a change by hand", () => {
+    expect(ratePlanName({ kind: "own", label: "Own margins", base: "Gold Plus" })).toBe("Gold Plus · changed");
+    expect(["Gold Plus", "Gold", "Enterprises", "Silver plan", "Diwali"].map((label) => rateTone({ kind: "list", label }))).toEqual(["goldplus", "gold", "enterprise", "silver", "std"]);
+    expect(rateTone({ kind: "own", label: "Own margins" })).toBe("own");
   });
 });
 

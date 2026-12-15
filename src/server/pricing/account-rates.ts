@@ -43,7 +43,7 @@ export async function accountRates(ids?: string[]): Promise<Map<string, AccountR
     if (list) return [o.id, { key: list.id, kind: list.kind === "flat" ? "flat" : list.isDefault ? "default" : "list", label: list.name, since: linked?.id === list.id ? linked.at ?? null : null, extras, ...span(list.margins) }];
     const was = linked?.id ? lists.find((l) => l.id === linked.id) : undefined;
     if (was) extras.unshift(`Changed by hand after "${was.name}"`);
-    return [o.id, { key: "own", kind: "own", label: "Own margins", since: mine?.at.toISOString() ?? null, extras, ...span(mine?.m ?? {}) }];
+    return [o.id, { key: "own", kind: "own", label: "Own margins", base: was?.name, since: mine?.at.toISOString() ?? null, extras, ...span(mine?.m ?? {}) }];
   }));
 }
 

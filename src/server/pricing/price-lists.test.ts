@@ -46,7 +46,7 @@ describe("price lists (owner 2026-12-11)", () => {
     const gold = await L.createPriceList("Gold", pct(d.margins, { velocity: 1200, "*": 800 }), "u");
     await L.activatePriceList(A, gold, "u");
     expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1200, source: "customer_override" });
-    expect(await Q.effectiveMarkup("ekart", "B2C", A)).toMatchObject({ bps: 800 }); // all other couriers
+    expect(await Q.effectiveMarkup("some_new_courier", "B2C", A)).toMatchObject({ bps: 800 }); // all other couriers
     expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1500, source: "provider_default" });
     expect((await L.accountPriceList(A))?.name).toBe("Gold");
     expect((await L.accountPriceList(B))?.isDefault).toBe(true);
@@ -85,7 +85,7 @@ describe("price lists (owner 2026-12-11)", () => {
     await db.insert(schema.orgs).values({ id: "o_new", name: "n", businessName: "New", kycStatus: "approved" });
     expect(await Q.effectiveMarkup("shipmozo", "B2C", "o_new")).toMatchObject({ bps: 1300, source: "provider_default" }); // new customer
     expect(await Q.effectiveMarkup("delhivery_b2c", "B2C", null)).toMatchObject({ bps: d.margins.delhivery_b2c });
-    expect(await Q.effectiveMarkup("ekart", "B2C", null)).toMatchObject({ bps: 1500 }); // all other couriers = global
+    expect(await Q.effectiveMarkup("some_new_courier", "B2C", null)).toMatchObject({ bps: 1500 }); // all other couriers = global
     expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1100 }); // Gold account unchanged
     const lists = await L.priceLists();
     expect(lists.filter((l) => l.isDefault).map((l) => l.name)).toEqual(["Special"]);
