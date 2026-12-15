@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { IMG_ORIGIN } from "@/lib/store-img";
 
 /**
  * Storefront consent + marketing tags. Nothing third-party loads until the buyer chooses:
@@ -93,8 +94,11 @@ function beacon(store: string, e: TrackEvent, eventId: string, c: Consent | null
     name, eventId, value, contentIds: items.map((i) => i.id), contents: items.map((i) => ({ id: i.id, quantity: i.qty, item_price: i.price })),
     search: e.name === "search" ? e.term.slice(0, 100) : undefined, url: location.origin + location.pathname, fbp: ids.fbp, fbc: ids.fbc, consent: consentString(c),
   });
-  try { if (!navigator.sendBeacon?.(`/api/store/${store}/event/`, new Blob([body], { type: "application/json" }))) throw new Error("no beacon"); }
-  catch { fetch(`/api/store/${store}/event/`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {}); }
+  // straight to our own host: the merchant's domain goes through Cloudflare's European edge, which is slow from India and the event could be
+  // lost when the buyer left the page. text/plain needs no CORS preflight; the route reads the body as JSON either way.
+  const url = `${IMG_ORIGIN}/api/store/${store}/event/`;
+  try { if (!navigator.sendBeacon?.(url, new Blob([body], { type: "text/plain" }))) throw new Error("no beacon"); }
+  catch { fetch(url, { method: "POST", mode: "no-cors", headers: { "content-type": "text/plain" }, body, keepalive: true }).catch(() => {}); }
 }
 
 function send(e: TrackEvent, tags: Tags, c: Consent, eventId: string) {
