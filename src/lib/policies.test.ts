@@ -8,7 +8,7 @@ describe("company details on the public policies", () => {
     expect(OPERATOR).toMatchObject({ name: "Vishwaship Technology Solutions", gstin: "05CZSPP7978K3Z3" });
     expect(gstinChecksumOk(OPERATOR.gstin)).toBe(true);
     for (const [k, text] of Object.entries(POLICY_DEFAULTS)) {
-      expect(text, k).toContain(`Managed by: ${OPERATOR.name}\nGSTIN: ${OPERATOR.gstin}\nHead office: ${OPERATOR.address}`);
+      expect(text, k).toContain(`Managed by: ${OPERATOR.name}\nProprietor: Monty Panchal\nGSTIN: ${OPERATOR.gstin}\nHead office: ${OPERATOR.address}`);
       expect(text, k).not.toMatch(/\$\{|undefined/);
     }
   });

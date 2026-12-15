@@ -9,6 +9,7 @@ import { SITE } from "@/lib/site";
 const CONTACT = `${SITE.email} · ${SITE.phone} (${SITE.hours})`;
 /** Company block that closes every policy (owner 2026-12-15: full company name, GSTIN and head office on the legal pages). */
 const COMPANY = `Managed by: ${OPERATOR.name}
+Proprietor: ${OPERATOR.proprietor}
 GSTIN: ${OPERATOR.gstin}
 Head office: ${OPERATOR.address}
 Contact: ${CONTACT}`;
@@ -55,7 +56,7 @@ We may update this policy. The date at the top shows the latest version; importa
 
 These terms apply to everyone who uses Vishwaship (vishwaship.com, vishwaship.in, the Vishwaship app, APIs and online stores built on Vishwaship). By creating an account or booking a shipment you agree to them.
 
-Vishwaship is managed and operated by ${OPERATOR.name} (GSTIN ${OPERATOR.gstin}), with its head office at ${OPERATOR.address}. In these terms "Vishwaship", "we" and "us" mean ${OPERATOR.name}, and your agreement is with ${OPERATOR.name}.
+Vishwaship is managed and operated by ${OPERATOR.name} (Proprietor: ${OPERATOR.proprietor}, GSTIN ${OPERATOR.gstin}), with its head office at ${OPERATOR.address}. In these terms "Vishwaship", "we" and "us" mean ${OPERATOR.name}, and your agreement is with ${OPERATOR.name}.
 
 1. The service
 Vishwaship is a shipping platform. We compare rates and book shipments with independent courier and logistics partners, print labels, arrange pickups, track shipments and collect COD. The physical carriage is done by the courier partner chosen at booking, under that partner's conditions of carriage.

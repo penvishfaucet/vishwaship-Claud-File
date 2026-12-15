@@ -36,9 +36,9 @@ export const COMPANY_DEFAULT: Company = {
 
 /**
  * Who runs the website, for the public pages (owner 2026-12-15): policies, footer, head office, About Us and structured
- * data. Trade name, GSTIN and address as on the GST registration; the proprietor's own name is only on invoices.
+ * data. Trade name, proprietor, GSTIN and address as on the GST registration; the proprietor is named on the policies only.
  */
-export const OPERATOR = { name: COMPANY_DEFAULT.tradeName, gstin: COMPANY_DEFAULT.gstin, address: COMPANY_DEFAULT.address } as const;
+export const OPERATOR = { name: COMPANY_DEFAULT.tradeName, proprietor: COMPANY_DEFAULT.legalName, gstin: COMPANY_DEFAULT.gstin, address: COMPANY_DEFAULT.address } as const;
 
 /** The name the business trades under (printed big); the legal name goes under it when it differs (proprietor). */
 export const businessName = (c: Pick<Company, "legalName" | "tradeName">) => c.tradeName?.trim() || c.legalName;
