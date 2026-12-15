@@ -1,15 +1,15 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { categoryLabel } from "@/lib/support";
-import { AGENT_DEFAULTS, type AgentSettings, ISSUE_KEYS, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { factSheet, findShipmentByAwb, guessIssue, type ShipmentFacts, shipmentFacts } from "./context";
-import { getMailbox, listMailboxes, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
+import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
 /**
  * AI support agent (Admin → Support Agent).
@@ -20,6 +20,10 @@ import { getMailbox, listMailboxes, newMessageId, readNewMail, sendFromMailbox, 
  *    Velocity, Shipora X, Delhivery) documents a ticket API, so email is the channel; the [VSE-…] reference in the
  *    subject threads their replies, which are read from the same inbox. Follow-ups go out when they do not answer.
  *  - Mode "approve" (default): every outbound message waits as a draft for the owner. Mode "auto": sent at once.
+ *  - A later customer message with news goes out on the same thread (partner_update), with the customer's files. What the
+ *    partner asks for is asked from the customer on the ticket.
+ *  - A partner without an e-mail address (tickets only in their own panel): the mail waits in "To approve"; staff raise it in
+ *    the panel, press "Raised in partner's panel" and later paste the partner's answer, which reaches the customer the same way.
  *  - support_agent_messages keeps every draft, sent message and partner reply: the audit log.
  */
 
@@ -87,6 +91,12 @@ export async function recipientsFor(provider: string, carrierCode: string | null
   const exact = carrierCode ? rows.find((r) => r.carrierCode === carrierCode.toLowerCase()) : undefined;
   const all = rows.find((r) => r.carrierCode === "*");
   const to = parseEmails(((exact ?? all)?.toEmails as string[] | undefined) ?? []);
+  if (!to.length) {
+    // the address saved on Admin → Courier Tickets also counts, so it is entered only once
+    const { partnerMailSettings } = await import("@/server/support/courier-tickets");
+    const m = (await partnerMailSettings())[provider];
+    if (m?.to.length) return { to: parseEmails(m.to), cc: parseEmails(m.cc).filter((e) => !m.to.includes(e)) };
+  }
   const cc = parseEmails([...((exact?.ccEmails as string[] | undefined) ?? []), ...((all?.ccEmails as string[] | undefined) ?? [])]).filter((e) => !to.includes(e));
   return { to, cc };
 }
@@ -104,6 +114,50 @@ const isUnique = (e: unknown) => {
 };
 const withSignature = (body: string, sig: string) => (sig.trim() && !body.includes(sig.trim()) ? `${body.trim()}\n\n${sig.trim()}` : body.trim());
 
+// ------------------------------------------------------------------ files
+
+const MAIL_FILES_TOTAL = 10 * 1024 * 1024;
+/** The customer's files on this ticket that have not yet gone to the partner on this complaint (at most 10 MB in all). */
+async function customerFiles(ticketId: string | null | undefined, escalationId: string | null): Promise<TicketAttachment[]> {
+  if (!ticketId) return [];
+  const db = await getDb();
+  const msgs = await db.select({ a: schema.ticketMessages.attachments }).from(schema.ticketMessages)
+    .where(and(eq(schema.ticketMessages.ticketId, ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(asc(schema.ticketMessages.createdAt));
+  const gone = new Set<string>();
+  if (escalationId) {
+    const sent = await db.select({ a: schema.supportAgentMessages.attachments }).from(schema.supportAgentMessages)
+      .where(and(eq(schema.supportAgentMessages.escalationId, escalationId), eq(schema.supportAgentMessages.direction, "out"), inArray(schema.supportAgentMessages.status, ["sent", "sending"])));
+    for (const m of sent) for (const x of (m.a as TicketAttachment[]) ?? []) gone.add(x.key);
+  }
+  const out: TicketAttachment[] = [];
+  let total = 0;
+  for (const x of msgs.flatMap((m) => (m.a as TicketAttachment[]) ?? [])) {
+    if (gone.has(x.key) || total + x.size > MAIL_FILES_TOTAL) continue;
+    total += x.size; out.push(x);
+  }
+  return out;
+}
+async function loadFiles(list: TicketAttachment[]): Promise<MailFile[]> {
+  if (!list.length) return [];
+  const { getPrivate } = await import("@/server/storage");
+  return Promise.all(list.map(async (x) => ({ filename: x.name, content: await getPrivate(x.key) })));
+}
+/** Keep what the partner attached (POD, photos). The type is decided from the content; anything unknown is dropped. */
+async function storePartnerFiles(escId: string, files: MailFile[] | undefined): Promise<TicketAttachment[]> {
+  if (!files?.length) return [];
+  const { sniffTicketFile } = await import("@/server/support/tickets");
+  const { newKey, putPrivate } = await import("@/server/storage");
+  const out: TicketAttachment[] = [];
+  for (const x of files.slice(0, 5)) {
+    const t = sniffTicketFile(x.content, x.filename);
+    if (!t || x.content.length > FILE_LIMITS.document) continue;
+    const key = newKey(`partner-replies/${escId.replace(/[^a-z0-9_-]/gi, "")}`.toLowerCase(), t.ext);
+    try { await putPrivate(key, x.content); } catch (e) { console.error("[support-agent] partner file", (e as Error).message); continue; }
+    out.push({ key, name: x.filename.replace(/[^\w.\- ()]/g, "_").slice(0, 120), mime: t.mime, size: x.content.length, kind: t.kind });
+  }
+  return out;
+}
+
 /** Without Claude: a plain English complaint from the record. */
 export function templateMail(issue: IssueType, f: ShipmentFacts, note: string) {
   const ask: Record<IssueType, string> = {
@@ -118,6 +172,8 @@ export function templateMail(issue: IssueType, f: ShipmentFacts, note: string) {
     lost: "Please trace the shipment urgently and confirm its status within 48 hours, or process the lost-shipment claim.",
     weight_dispute: "We dispute the charged weight. Please share the weight and dimension images and revise the charge.",
     cod_remittance: "Please confirm the COD remittance date and UTR for this shipment.",
+    pod_request: "Please share the proof of delivery (signed copy / photo / OTP record) for this shipment.",
+    rto_request: "The seller asks for this shipment to be returned. Please initiate the RTO and confirm.",
     other: "Please check and reply with the current status.",
   };
   const subject = `${issueEnglish(issue)} — AWB ${f.awb}`;
@@ -161,11 +217,58 @@ export async function createComplaint(a: ComplaintInput) {
   await db.insert(schema.partnerEscalations).values({ id: escId, ref, shipmentId: f.shipmentId, awb: f.awb, provider: f.provider, carrierCode: f.carrierCode, ticketId: a.ticketId ?? null,
     issueType: issue, status: "draft", mailboxId: mailbox?.id ?? null, subject, createdBy: a.by });
   const msgId = newId("sam");
-  await db.insert(schema.supportAgentMessages).values({ id: msgId, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
+  const files = await customerFiles(a.ticketId, null);
+  await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
     toEmails: to, ccEmails: cc, subject, body: withSignature(mail.body, settings.signature), language: "English", status: "draft", aiGenerated: ai,
-    aiNote: [aiNote, !to.length ? `No escalation email set for ${partnerLabel(f.provider)} — add it in Settings → Escalation contacts, or type the address.` : null].filter(Boolean).join(" ") || null, createdBy: a.by });
+    aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
   await audit({ actorUserId: a.by.startsWith("system:") ? null : a.by, actorKind: a.by.startsWith("system:") ? "system" : "staff", orgId: f.orgId, action: "support_agent.complaint_drafted", targetType: "partner_escalation", targetId: escId, details: { awb: f.awb, issue, ai, ticket: a.ticketId ?? null } });
   return { ok: true as const, escalationId: escId, messageId: msgId, ref };
+}
+
+const noAddressNote = (provider: string) => `No escalation email set for ${partnerLabel(provider)} — raise it in the partner's panel and press “Raised in partner's panel”, or add their email in Settings → Escalation contacts.`;
+
+/**
+ * Take a ticket's problem to the partner. One open complaint per shipment: while it is open, news goes out on its thread;
+ * a mail that has not left yet is replaced by the newer text. Returns the message to send, or null when there is nothing to say.
+ */
+async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string }): Promise<string | null> {
+  const db = await getDb();
+  const E = schema.partnerEscalations, M = schema.supportAgentMessages;
+  const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, OPEN))).orderBy(desc(E.createdAt)).limit(1);
+  if (!open) {
+    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: AGENT_USER, ticketId: a.ticketId, note: a.note, draft: a.mail, useAi: false });
+    return c.ok ? c.messageId : null;
+  }
+  // the partner's news goes to the ticket the customer wrote on last
+  if (open.ticketId !== a.ticketId) await db.update(E).set({ ticketId: a.ticketId, updatedAt: new Date() }).where(eq(E.id, open.id));
+  if (!a.mail?.body.trim()) return null;
+  const settings = await getAgentSettings();
+  const body = withSignature(a.mail.body, settings.signature);
+  const { to, cc } = await recipientsFor(a.f.provider, a.f.carrierCode);
+  const attachments = await customerFiles(a.ticketId, open.id);
+  const aiNote = to.length ? null : noAddressNote(a.f.provider);
+  const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]), inArray(M.status, ["draft", "failed"]))).orderBy(desc(M.createdAt)).limit(1);
+  if (waiting) {
+    const u = await db.update(M).set({ body, attachments, ticketId: a.ticketId, aiNote, aiGenerated: true, status: "draft", error: null, ...(to.length ? { toEmails: to, ccEmails: cc } : {}) })
+      .where(and(eq(M.id, waiting.id), inArray(M.status, ["draft", "failed"]))).returning({ id: M.id });
+    if (u.length) return waiting.id;
+  }
+  const mailbox = await getMailbox(open.mailboxId ?? settings.mailboxId);
+  const id = newId("sam");
+  await db.insert(M).values({ id, kind: "partner_update", escalationId: open.id, ticketId: a.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
+    subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body, attachments, language: "English", status: "draft", aiGenerated: true, aiNote, createdBy: AGENT_USER });
+  return id;
+}
+
+/** What the AI should know about the complaint already open for this shipment (newest mails last). */
+async function openComplaintBrief(shipmentId: string): Promise<string | null> {
+  const db = await getDb();
+  const E = schema.partnerEscalations, M = schema.supportAgentMessages;
+  const [e] = await db.select().from(E).where(and(eq(E.shipmentId, shipmentId), inArray(E.status, ["awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
+  if (!e) return null;
+  const msgs = await db.select().from(M).where(and(eq(M.escalationId, e.id), inArray(M.status, ["sent", "received"]), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt)).limit(5);
+  return [`Issue: ${issueEnglish(e.issueType)} · ${e.lastReplyAt ? "partner has replied" : "waiting for the partner's reply"}`,
+    ...msgs.reverse().map((m) => `<${m.direction === "in" ? "partner_reply" : "our_mail"}>\n${m.body.slice(0, 1500)}\n</${m.direction === "in" ? "partner_reply" : "our_mail"}>`)].join("\n");
 }
 
 // ------------------------------------------------------------------ approve / send / discard
@@ -221,7 +324,9 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
     .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), isNotNull(schema.supportAgentMessages.messageId))).orderBy(asc(schema.supportAgentMessages.createdAt));
   const refs = earlier.map((x) => x.mid!).filter(Boolean);
   const messageId = newMessageId(mailbox.email, esc.ref);
-  const r = await sendFromMailbox(mailbox, { to, cc, subject, text: body, messageId, inReplyTo: refs.at(-1) ?? null, references: refs });
+  let files: MailFile[] = [], fileError: string | null = null;
+  try { files = await loadFiles((m.attachments as TicketAttachment[]) ?? []); } catch (e) { fileError = `Could not read the attached files: ${(e as Error).message}`.slice(0, 300); }
+  const r = fileError ? { ok: false as const, error: fileError } : await sendFromMailbox(mailbox, { to, cc, subject, text: body, messageId, inReplyTo: refs.at(-1) ?? null, references: refs, attachments: files });
   if (!r.ok) {
     await db.update(schema.supportAgentMessages).set({ status: "failed", error: r.error }).where(eq(schema.supportAgentMessages.id, id));
     await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: "support_agent.partner_mail_failed", targetType: "partner_escalation", targetId: esc.id, details: { message: id, error: r.error } });
@@ -235,6 +340,22 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
     nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
   await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: m.kind === "partner_followup" ? "support_agent.followup_sent" : "support_agent.partner_mail_sent", targetType: "partner_escalation", targetId: esc.id, details: { message: id, from: mailbox.email, to, cc, awb: esc.awb } });
+  return { ok: true };
+}
+
+/** Partners that take tickets only in their own panel: staff raised it there by hand (with the partner's ticket number if given). */
+export async function markRaisedInPanel(id: string, partnerRef: string, by: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const db = await getDb();
+  const M = schema.supportAgentMessages, E = schema.partnerEscalations;
+  const [m] = await db.select().from(M).where(eq(M.id, id));
+  if (!m?.escalationId || m.direction !== "out" || m.kind === "customer_reply") return { ok: false, message: "Complaint not found" };
+  const ref = partnerRef.trim().slice(0, 60) || null, now = new Date();
+  const done = await db.update(M).set({ status: "sent", sentAt: now, toEmails: [], ccEmails: [], error: null, approvedBy: by, aiNote: `Raised in the partner's panel${ref ? ` · their ticket ${ref}` : ""}` })
+    .where(and(eq(M.id, id), inArray(M.status, ["draft", "failed"]))).returning({ id: M.id });
+  if (!done.length) return { ok: false, message: "Already sent" };
+  const settings = await getAgentSettings();
+  await db.update(E).set({ status: "awaiting_reply", lastSentAt: now, nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now, ...(ref ? { partnerRef: ref } : {}) }).where(eq(E.id, m.escalationId));
+  await audit({ actorUserId: by, actorKind: "staff", action: "support_agent.raised_in_panel", targetType: "partner_escalation", targetId: m.escalationId, details: { message: id, partnerRef: ref } });
   return { ok: true };
 }
 
@@ -296,6 +417,27 @@ async function postAck(t: { id: string; orgId: string; number: string }, msgs: A
   return !r.replay;
 }
 
+/** Auto mode: the complaint leaves now. Otherwise (or when it cannot leave) the returned note tells staff what is waiting. */
+async function autoSend(messageId: string, settings: AgentSettings): Promise<string> {
+  if (settings.mode !== "auto") return " — courier complaint waiting for your approval";
+  const s = await sendDraft(messageId, {}, AGENT_USER);
+  if (s.ok) return "";
+  const db = await getDb();
+  await db.update(schema.supportAgentMessages).set({ aiNote: sql`coalesce(${schema.supportAgentMessages.aiNote}, '') || ${` Auto-send stopped: ${s.message}`}` }).where(eq(schema.supportAgentMessages.id, messageId));
+  return " — the courier complaint could not be sent automatically";
+}
+
+/** No AI: a shipment ticket still reaches the partner, as the ready-made mail with the tracking record and the customer's words. */
+async function raiseWithoutAi(t: { id: string; number: string; category: string; shipmentId: string | null }, text: string) {
+  if (!t.shipmentId || !(t.category in CATEGORY_ISSUE)) return;
+  const f = await shipmentFacts(t.shipmentId, { refresh: true });
+  if (!f) return;
+  const id = await raiseWithPartner({ f, ticketId: t.id, issueType: (CATEGORY_ISSUE[t.category] ?? guessIssue(f)) as IssueType, mail: null, note: text });
+  if (!id) return; // already open with the partner
+  const note = await autoSend(id, await getAgentSettings());
+  if (note) await staffAlert(`Ticket ${t.number}${note}`);
+}
+
 /**
  * A customer wrote on a ticket. With Claude: the formal answer goes on the ticket at once (customerAutoReply; or a draft
  * to approve) and, when the courier must act, the complaint mail (sent in auto mode, else a draft). Without Claude
@@ -313,7 +455,7 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   if (!last || last.authorKind !== "customer") return { status: "answered" };
   const ack = async (why: string) => (settings.instantAck && (await postAck(t, msgs)) ? { status: "ack" } : { status: why });
   if (!settings.enabled) return ack("off");
-  if (!(await aiReady())) return ack("no_ai");
+  if (!(await aiReady())) { const a = await ack("no_ai"); await raiseWithoutAi(t, last.body); return a; }
   const dedupeKey = `ticket:${ticketId}:${last.id}`;
   const [done] = await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.dedupeKey, dedupeKey));
   if (done) return { status: "duplicate" };
@@ -323,12 +465,16 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   try {
     analysis = await analyzeTicket({
       category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
+      openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
+      files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as unknown[]) ?? []).length, 0),
       customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,
       messages: msgs.filter((m) => m.body.trim() && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
     });
   } catch (e) {
     // Claude busy / key problem: the customer is not left waiting; the job tries the AI answer again later
     if (settings.instantAck) await postAck(t, msgs);
+    // still no AI half an hour after the customer wrote: the courier partner gets the ready-made mail meanwhile
+    if (Date.now() - last.createdAt.getTime() > 30 * 60_000) await raiseWithoutAi(t, last.body);
     throw e;
   }
   // an earlier unsent draft for this ticket is replaced by this newer one
@@ -338,24 +484,13 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
     await db.insert(schema.supportAgentMessages).values({ id: replyId, kind: "customer_reply", ticketId, body: hideProviders(analysis.customerReply), language: analysis.language, status: "draft", aiGenerated: true, aiNote: analysis.understood, dedupeKey, createdBy: AGENT_USER });
   } catch (e) { if (isUnique(e)) return { status: "duplicate" }; throw e; }
 
-  let partnerMsg: string | null = null;
-  if (analysis.escalate && f) {
-    const [open] = await db.select().from(schema.partnerEscalations).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN))).orderBy(desc(schema.partnerEscalations.createdAt)).limit(1);
-    if (open) {
-      if (!open.ticketId) await db.update(schema.partnerEscalations).set({ ticketId, updatedAt: new Date() }).where(eq(schema.partnerEscalations.id, open.id));
-    } else {
-      const c = await createComplaint({ shipmentId: f.shipmentId, issueType: analysis.issueType, by: AGENT_USER, ticketId, draft: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null });
-      if (c.ok) partnerMsg = c.messageId;
-    }
-  }
+  const partnerMsg = analysis.escalate && f
+    ? await raiseWithPartner({ f, ticketId, issueType: analysis.issueType, mail: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null }) : null;
+  if (f && !partnerMsg) await db.update(schema.partnerEscalations).set({ ticketId }).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN)));
   await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate, language: analysis.language } });
 
   // the courier complaint: sent in auto mode, else waits for the owner
-  let partnerNote = "";
-  if (partnerMsg && settings.mode === "auto") {
-    const s = await sendDraft(partnerMsg, {}, AGENT_USER);
-    if (!s.ok) { partnerNote = " — the courier complaint could not be sent automatically"; await db.update(schema.supportAgentMessages).set({ aiNote: sql`coalesce(${schema.supportAgentMessages.aiNote}, '') || ${` Auto-send stopped: ${s.message}`}` }).where(eq(schema.supportAgentMessages.id, partnerMsg)); }
-  } else if (partnerMsg) partnerNote = " — courier complaint waiting for your approval";
+  const partnerNote = partnerMsg ? await autoSend(partnerMsg, settings) : "";
   // the customer's answer: at once (customerAutoReply or auto mode), else a draft
   if (!settings.customerAutoReply && settings.mode !== "auto") {
     await staffAlert(`AI drafted a reply for ticket ${t.number}${partnerMsg ? " and a courier complaint" : ""} — approve in Support Agent`);
@@ -368,10 +503,10 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
 
 // ------------------------------------------------------------------ 2. follow-ups
 
-export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null }, signature: string) {
+export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null; partnerRef?: string | null }, signature: string) {
   const n = esc.followUps + 1;
   const since = esc.lastSentAt ? esc.lastSentAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "our earlier mail";
-  const body = [`Dear Team,`, `Reminder ${n}: we have not received a reply to our mail of ${since} about AWB ${esc.awb} (reference ${esc.ref}).`,
+  const body = [`Dear Team,`, `Reminder ${n}: we have not received a reply to our mail of ${since} about AWB ${esc.awb} (reference ${esc.ref}${esc.partnerRef ? `, your ticket ${esc.partnerRef}` : ""}).`,
     n >= 2 ? "This is now urgent: our customer is waiting. Please escalate internally and reply today with the action taken." : "Please check and reply on this mail with the current status and the action taken.",
   ].join("\n\n");
   return withSignature(body, signature);
@@ -391,6 +526,12 @@ export async function sweepFollowUps(now = new Date()) {
     }
     const [first] = await db.select().from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"), eq(schema.supportAgentMessages.status, "sent"))).limit(1);
     if (!first) continue;
+    if (!(first.toEmails as string[]).length) {
+      // raised in the partner's panel: only a person can look there
+      await db.update(schema.partnerEscalations).set({ followUps: esc.followUps + 1, nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
+      await staffAlert(`Check ${partnerLabel(esc.provider)}'s panel for AWB ${esc.awb}${esc.partnerRef ? ` (their ticket ${esc.partnerRef})` : ""} and paste their answer`, `/admin/support-agent/?esc=${esc.id}`);
+      continue;
+    }
     const id = newId("sam");
     try {
       await db.insert(schema.supportAgentMessages).values({ id, kind: "partner_followup", escalationId: esc.id, ticketId: esc.ticketId, mailboxId: esc.mailboxId, fromEmail: first.fromEmail, toEmails: first.toEmails, ccEmails: first.ccEmails,
@@ -421,7 +562,7 @@ export async function pollInboxes() {
   return { read };
 }
 
-export async function handlePartnerMail(mailboxId: string, mail: { uid: number; messageId: string | null; inReplyTo: string | null; references: string[]; from: string; subject: string; text: string }) {
+export async function handlePartnerMail(mailboxId: string, mail: { uid: number; messageId: string | null; inReplyTo: string | null; references: string[]; from: string; subject: string; text: string; attachments?: MailFile[] }) {
   const db = await getDb();
   let esc: typeof schema.partnerEscalations.$inferSelect | undefined;
   const ref = REF_RE.exec(mail.subject)?.[1];
@@ -433,17 +574,58 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
       if (hit?.e) [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, hit.e));
     }
   }
+  // a helpdesk that opens its own thread ("Ticket #4821 created – AWB …"): a known partner address naming the AWB or their ticket number
+  if (!esc) {
+    const subject = mail.subject.toUpperCase();
+    const open = await db.select().from(schema.partnerEscalations).where(inArray(schema.partnerEscalations.status, ["awaiting_reply", "replied"])).orderBy(desc(schema.partnerEscalations.createdAt)).limit(500);
+    for (const e of open) {
+      const named = (x: string | null) => !!x && x.length >= 5 && new RegExp(`(^|[^A-Z0-9])${x.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(subject);
+      if ((named(e.awb) || named(e.partnerRef)) && knownSender(mail.from, await partnerAddresses(e))) { esc = e; break; }
+    }
+  }
   if (!esc) return false;
   const text = (stripQuoted(mail.text) || mail.text).slice(0, 20000);
+  return ingestPartnerReply(esc, { text, from: mail.from || null, subject: mail.subject.slice(0, 300), mailboxId, messageId: mail.messageId, inReplyTo: mail.inReplyTo,
+    dedupeKey: `in:${mailboxId}:${mail.messageId ?? mail.uid}`, files: mail.attachments, trusted: knownSender(mail.from, await partnerAddresses(esc)) });
+}
+
+/** Everybody we write to about this complaint: the saved contacts and the addresses its mails went to. */
+async function partnerAddresses(esc: { id: string; provider: string; carrierCode: string | null }) {
+  const db = await getDb();
+  const { to, cc } = await recipientsFor(esc.provider, esc.carrierCode);
+  const mails = await db.select({ to: schema.supportAgentMessages.toEmails, cc: schema.supportAgentMessages.ccEmails }).from(schema.supportAgentMessages)
+    .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.direction, "out"), eq(schema.supportAgentMessages.status, "sent")));
+  return [...to, ...cc, ...mails.flatMap((m) => [...(m.to as string[]), ...(m.cc as string[])])];
+}
+
+/** Staff paste what the partner answered in their panel: it is read and passed on exactly like a mail. */
+export async function pastePartnerReply(escId: string, text: string, by: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const db = await getDb();
+  const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, escId));
+  if (!esc) return { ok: false, message: "Complaint not found" };
+  const body = text.trim().slice(0, 8000);
+  if (body.length < 3) return { ok: false, message: "Paste the partner's answer" };
+  const hash = createHash("sha256").update(body).digest("hex").slice(0, 24);
+  const ok = await ingestPartnerReply(esc, { text: body, from: null, subject: "Reply in the partner's panel", mailboxId: null, messageId: null, inReplyTo: null, dedupeKey: `panel:${escId}:${hash}`, trusted: true, by });
+  return ok ? { ok: true } : { ok: false, message: "This answer is already saved" };
+}
+
+type Incoming = { text: string; from: string | null; subject: string; mailboxId: string | null; messageId: string | null; inReplyTo: string | null; dedupeKey: string; files?: MailFile[]; trusted: boolean; by?: string };
+
+async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSelect, a: Incoming): Promise<boolean> {
+  const db = await getDb();
+  const text = a.text;
   const inId = newId("sam");
   try {
-    await db.insert(schema.supportAgentMessages).values({ id: inId, kind: "partner_reply", direction: "in", escalationId: esc.id, ticketId: esc.ticketId, mailboxId, fromEmail: mail.from || null, subject: mail.subject.slice(0, 300),
-      body: text || "(empty mail)", status: "received", messageId: mail.messageId, inReplyTo: mail.inReplyTo, dedupeKey: `in:${mailboxId}:${mail.messageId ?? mail.uid}` });
+    await db.insert(schema.supportAgentMessages).values({ id: inId, kind: "partner_reply", direction: "in", escalationId: esc.id, ticketId: esc.ticketId, mailboxId: a.mailboxId, fromEmail: a.from, subject: a.subject,
+      body: text || "(empty mail)", status: "received", messageId: a.messageId, inReplyTo: a.inReplyTo, dedupeKey: a.dedupeKey, createdBy: a.by ?? null });
   } catch (e) { if (isUnique(e)) return false; throw e; }
+  const files = await storePartnerFiles(esc.id, a.files);
+  if (files.length) await db.update(schema.supportAgentMessages).set({ attachments: files }).where(eq(schema.supportAgentMessages.id, inId));
 
   const settings = await getAgentSettings();
   const now = new Date();
-  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "no_update" = "no_update", customerUpdate = "";
+  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "no_update" = "no_update", customerUpdate = "", partnerRef = "", read = false;
   if (await aiReady()) {
     try {
       const [ours] = await db.select({ body: schema.supportAgentMessages.body }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"))).limit(1);
@@ -451,26 +633,29 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
       const f = esc.shipmentId ? await shipmentFacts(esc.shipmentId) : null;
       const r = await readPartnerReply({ awb: esc.awb, courier: f?.courier ?? esc.carrierCode ?? "courier", ourMail: ours?.body ?? esc.subject, reply: text, customerLanguage: esc.ticketId ? (lang?.l ?? "English") : null });
       summary = r.summary + (r.partnerTicketId ? ` (partner ticket ${r.partnerTicketId})` : "");
+      read = true; partnerRef = r.partnerTicketId.trim();
       outcome = r.outcome; customerUpdate = esc.ticketId ? r.customerUpdate : "";
       await db.update(schema.supportAgentMessages).set({ aiNote: `${r.outcome.replace("_", " ")}: ${summary}`.slice(0, 600) }).where(eq(schema.supportAgentMessages.id, inId));
     } catch (e) { console.error("[support-agent] reply read", (e as Error).message); }
   }
   await db.update(schema.partnerEscalations).set({
-    status: outcome === "resolved" ? "resolved" : esc.status === "closed" ? "closed" : "replied", lastReplyAt: now, replySummary: summary.slice(0, 600),
+    status: outcome === "resolved" ? "resolved" : esc.status === "closed" ? "closed" : "replied", lastReplyAt: now, replySummary: summary.slice(0, 600), ...(partnerRef && !esc.partnerRef ? { partnerRef } : {}),
     // a promise gets a check-back later; a question for us or a fix needs no reminder
     nextFollowUpAt: outcome === "action_taken" || outcome === "no_update" ? new Date(now.getTime() + settings.followUpHours * 3600_000) : null,
     followUps: outcome === "action_taken" ? 0 : esc.followUps, updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
   // keep chasing after an auto-reply / promise: back to waiting so the follow-up sweep sees it
   if (outcome === "action_taken" || outcome === "no_update") await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
-  await staffAlert(`Courier partner replied on AWB ${esc.awb}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
-  await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: mail.from } });
+  const todo = [!read && esc.ticketId ? "AI could not read it, please tell the customer" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
+  await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
+  await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
 
   if (customerUpdate.trim() && esc.ticketId) {
     const id = newId("sam");
     try {
-      await db.insert(schema.supportAgentMessages).values({ id, kind: "customer_reply", ticketId: esc.ticketId, escalationId: esc.id, body: hideProviders(customerUpdate), status: "draft", aiGenerated: true, aiNote: `Update from the courier: ${summary}`.slice(0, 600), dedupeKey: `update:${inId}`, createdBy: AGENT_USER });
-      if (settings.mode === "auto" || settings.customerAutoReply) await sendDraft(id, {}, AGENT_USER);
+      await db.insert(schema.supportAgentMessages).values({ id, kind: "customer_reply", ticketId: esc.ticketId, escalationId: esc.id, body: hideProviders(customerUpdate), status: "draft", aiGenerated: true, aiNote: `${a.trusted ? "" : `Check first: the reply came from ${a.from ?? "an unknown address"}, which is not one of the partner's saved addresses. `}Update from the courier: ${summary}`.slice(0, 600), dedupeKey: `update:${inId}`, createdBy: AGENT_USER });
+      // a sender we never wrote to could be anybody: that update waits for a person
+      if (a.trusted && (settings.mode === "auto" || settings.customerAutoReply)) await sendDraft(id, {}, AGENT_USER);
     } catch (e) { if (!isUnique(e)) throw e; }
   }
   return true;

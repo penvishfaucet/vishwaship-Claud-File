@@ -18,10 +18,11 @@ export type MailboxRow = typeof schema.supportMailboxes.$inferSelect;
 export type MailboxInput = { label: string; email: string; displayName: string; kind: "gmail" | "smtp"; smtpHost?: string; smtpPort?: number; imapHost?: string; imapPort?: number; username?: string; password?: string };
 type Secrets = { password: string };
 
-export type OutMail = { from: string; to: string[]; cc: string[]; subject: string; text: string; messageId: string; inReplyTo?: string | null; references?: string[] };
+export type MailFile = { filename: string; content: Buffer };
+export type OutMail = { from: string; to: string[]; cc: string[]; subject: string; text: string; messageId: string; inReplyTo?: string | null; references?: string[]; attachments?: MailFile[] };
 export type SendOutcome = { ok: true; messageId: string } | { ok: false; error: string };
 export type Transport = { send(m: OutMail): Promise<void>; verify(): Promise<void> };
-export type InMail = { uid: number; messageId: string | null; inReplyTo: string | null; references: string[]; from: string; subject: string; text: string; date: Date | null };
+export type InMail = { uid: number; messageId: string | null; inReplyTo: string | null; references: string[]; from: string; subject: string; text: string; date: Date | null; attachments?: MailFile[] };
 export type Inbox = { open(): Promise<{ uidValidity: string; uidNext: number }>; fetchSince(uid: number, max: number): Promise<InMail[]>; close(): Promise<void> };
 
 const PORTS_SMTP = [465, 587, 2525, 25];
@@ -54,7 +55,7 @@ const realFactory: Factory = {
       async verify() { await (await get()).verify(); },
       async send(x) {
         await (await get()).sendMail({ from: x.from, to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text: x.text, messageId: x.messageId,
-          ...(x.inReplyTo ? { inReplyTo: x.inReplyTo } : {}), ...(x.references?.length ? { references: x.references } : {}) });
+          ...(x.inReplyTo ? { inReplyTo: x.inReplyTo } : {}), ...(x.references?.length ? { references: x.references } : {}), ...(x.attachments?.length ? { attachments: x.attachments } : {}) });
       },
     };
   },
@@ -79,7 +80,9 @@ const realFactory: Factory = {
           if (out.length >= max) break;
           const p = await simpleParser(msg.source as Buffer);
           const refs = Array.isArray(p.references) ? p.references : p.references ? [p.references] : [];
-          out.push({ uid: msg.uid, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: refs, from: p.from?.value?.[0]?.address?.toLowerCase() ?? "", subject: p.subject ?? "", text: p.text ?? "", date: p.date ?? null });
+          out.push({ uid: msg.uid, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: refs, from: p.from?.value?.[0]?.address?.toLowerCase() ?? "", subject: p.subject ?? "", text: p.text ?? "", date: p.date ?? null,
+            // real attachments only: pictures inside the mail body are signatures and logos
+            attachments: (p.attachments ?? []).filter((x) => !x.related && x.filename).slice(0, 5).map((x) => ({ filename: x.filename!, content: x.content })) });
         }
         return out;
       },

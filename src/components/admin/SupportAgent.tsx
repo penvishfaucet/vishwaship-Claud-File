@@ -20,15 +20,30 @@ const Status = ({ m }: { m: Msg }) => (m ? <span className={`small ${m.ok ? "t-c
 export type DraftView = {
   id: string; kind: string; status: string; to: string; cc: string; subject: string; body: string; from: string | null;
   aiNote: string | null; error: string | null; language: string | null; ai: boolean; createdAt: string;
-  context: string; href: string | null;
+  context: string; href: string | null; files: string[];
 };
-const KIND_LABEL: Record<string, string> = { partner_email: "Complaint to courier partner", partner_followup: "Follow-up to courier partner", customer_reply: "Reply to customer ticket" };
+const KIND_LABEL: Record<string, string> = { partner_email: "Complaint to courier partner", partner_update: "News for the courier partner", partner_followup: "Follow-up to courier partner", customer_reply: "Reply to customer ticket" };
 
-export function DraftCard({ d, write }: { d: DraftView; write: boolean }) {
+/** Files on a message, opened in a new tab. */
+export const MsgFiles = ({ id, files }: { id: string; files: string[] }) => (files.length ? (
+  <span className="row wrap tiny" style={{ gap: 8 }}>Files: {files.map((n, i) => <a key={i} className="link" href={`/api/admin/support-agent/file/${id}?i=${i}`} target="_blank" rel="noreferrer">{n}</a>)}</span>
+) : null);
+
+export function DraftCard({ d, write, panel = false }: { d: DraftView; write: boolean; panel?: boolean }) {
   const router = useRouter();
   const [to, setTo] = useState(d.to), [cc, setCc] = useState(d.cc), [subject, setSubject] = useState(d.subject), [body, setBody] = useState(d.body);
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
   const partner = d.kind !== "customer_reply";
+  const [ref, setRef] = useState("");
+  async function copy() {
+    try { await navigator.clipboard.writeText(body); setMsg({ ok: true, text: "Copied — paste it in the partner's panel" }); } catch { setMsg({ ok: false, text: "Could not copy: select the text and copy it" }); }
+  }
+  async function raised() {
+    setBusy(true); setMsg(null);
+    const r = await post({ op: "panel", id: d.id, partnerRef: ref });
+    setMsg({ ok: r.ok, text: r.text }); setBusy(false);
+    if (r.ok) router.refresh();
+  }
   async function act(op: "send" | "discard") {
     if (op === "send" && partner && !confirm(`Send this mail from ${d.from ?? "your mailbox"} to ${to}?`)) return;
     setBusy(true); setMsg(null);
@@ -52,6 +67,16 @@ export function DraftCard({ d, write }: { d: DraftView; write: boolean }) {
         <div className="field"><label htmlFor={`su-${d.id}`}>Subject</label><input id={`su-${d.id}`} className="input" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!write} /></div>
       </>}
       <div className="field"><label htmlFor={`bo-${d.id}`}>{partner ? "Mail (English)" : "Reply to the customer"}</label><textarea id={`bo-${d.id}`} className="input" rows={partner ? 12 : 5} value={body} onChange={(e) => setBody(e.target.value)} disabled={!write} style={{ fontFamily: "inherit" }} /></div>
+      <MsgFiles id={d.id} files={d.files} />
+      {partner && panel && !to.trim() && <div className="note col" style={{ gap: 8, margin: 0 }}>
+        <p className="small" style={{ margin: 0 }}><b>This partner takes tickets in their own panel.</b> Copy the text, raise the ticket there, then save it here. Later, paste their answer in Complaints and the customer gets it.</p>
+        <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+          <button className="btn btn-sm btn-navy" type="button" onClick={copy}>Copy text</button>
+          <input className="input" style={{ flex: "0 1 220px" }} aria-label="Partner's ticket number" placeholder="Their ticket number (optional)" maxLength={60} value={ref} onChange={(e) => setRef(e.target.value)} />
+          <button className="btn btn-sm btn-orange" type="button" disabled={busy} onClick={raised}>Raised in partner&apos;s panel</button>
+          {!write && <Status m={msg} />}
+        </div>
+      </div>}
       {write && <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
         <button className="btn btn-sm btn-orange" disabled={busy} onClick={() => act("send")}>{busy ? "Working…" : partner ? "Approve & send mail" : "Approve & post reply"}</button>
         <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => act("discard")}>Discard</button>
@@ -104,6 +129,24 @@ export function EscalationActions({ id, status }: { id: string; status: string }
       {status !== "closed" && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => set("closed")}>Close</button>}
       {(status === "resolved" || status === "closed" || status === "replied") && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => set("awaiting_reply")}>Keep chasing</button>}
     </span>
+  );
+}
+
+/** Paste what the partner answered in their panel (or on the phone): it is read and passed to the customer like a mail. */
+export function PanelReply({ id }: { id: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null), [text, setText] = useState("");
+  async function save() {
+    setBusy(true); setMsg({ ok: true, text: "Reading the answer…" });
+    const r = await post({ op: "partner_reply", id, text });
+    setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved. If there is news, the customer's update is on the ticket (or in To approve)." : r.text });
+    if (r.ok) { setText(""); router.refresh(); }
+  }
+  return (
+    <div className="field"><label htmlFor={`pr-${id}`}>Partner answered in their panel? Paste it here</label>
+      <textarea id={`pr-${id}`} className="input" rows={3} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: "inherit" }} />
+      <div className="row wrap" style={{ gap: 8, alignItems: "center", marginTop: 6 }}><button className="btn btn-sm btn-orange" disabled={busy || text.trim().length < 3} onClick={save}>Save the answer</button><Status m={msg} /></div>
+    </div>
   );
 }
 

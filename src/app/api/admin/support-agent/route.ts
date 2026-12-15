@@ -7,7 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
 import { ISSUE_KEYS, parseEmails } from "@/lib/support-agent";
 import {
-  createComplaint, deleteContact, discardDraft, saveAgentSettings, saveContact, sendDraft, setEscalationStatus,
+  createComplaint, deleteContact, discardDraft, markRaisedInPanel, pastePartnerReply, saveAgentSettings, saveContact, sendDraft, setEscalationStatus,
 } from "@/server/support-agent/agent";
 import { saveMailbox, setDefaultMailbox, setMailboxActive, testMailbox } from "@/server/support-agent/mailbox";
 
@@ -18,6 +18,8 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("send"), id: z.string().max(64), to: emails.optional(), cc: emails.optional(), subject: z.string().max(300).optional(), body: z.string().max(8000).optional() }),
   z.object({ op: z.literal("discard"), id: z.string().max(64) }),
   z.object({ op: z.literal("escalation_status"), id: z.string().max(64), status: z.enum(["resolved", "closed", "awaiting_reply"]) }),
+  z.object({ op: z.literal("panel"), id: z.string().max(64), partnerRef: z.string().max(60).default("") }),
+  z.object({ op: z.literal("partner_reply"), id: z.string().max(64), text: z.string().min(3).max(8000) }),
   // settings, mailboxes and recipients: integrations.write
   z.object({ op: z.literal("settings"), enabled: z.boolean(), mode: z.enum(["approve", "auto"]), mailboxId: z.string().max(64).nullable(), followUpHours: z.number().int().min(4).max(168), maxFollowUps: z.number().int().min(0).max(5), signature: z.string().max(600),
     customerAutoReply: z.boolean().optional(), instantAck: z.boolean().optional(), dailyDigest: z.boolean().optional(), teamEmails: emails.optional(), knowledge: z.string().max(8000).optional() }),
@@ -56,6 +58,8 @@ export async function POST(req: Request) {
       return r.ok ? NextResponse.json({ ok: true, message: "Sent" }) : fail(r.message);
     }
     case "discard": return (await discardDraft(b.id, s.userId)) ? NextResponse.json({ ok: true }) : fail("Nothing to discard");
+    case "panel": { const r = await markRaisedInPanel(b.id, b.partnerRef, s.userId); return r.ok ? NextResponse.json({ ok: true, message: "Saved" }) : fail(r.message); }
+    case "partner_reply": { const r = await pastePartnerReply(b.id, b.text, s.userId); return r.ok ? NextResponse.json({ ok: true, message: "Saved" }) : fail(r.message); }
     case "escalation_status": await setEscalationStatus(b.id, b.status, s.userId); return NextResponse.json({ ok: true });
     case "settings": return NextResponse.json({ ok: true, settings: await saveAgentSettings({ ...b, teamEmails: b.teamEmails === undefined ? undefined : parseEmails(b.teamEmails) }, s.userId) });
     case "mailbox_save": {

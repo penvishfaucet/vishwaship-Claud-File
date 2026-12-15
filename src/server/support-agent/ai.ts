@@ -105,7 +105,8 @@ const TICKET_SYSTEM = [
   "1. customerReply: the reply to the customer (under 170 words). Answer their actual question using the knowledge and facts (status, last scan, EDD, wallet, KYC, COD rules …). If something cannot be answered from them, say our team is checking it and will update this ticket — never guess. If escalate is true, say our team is taking it up with the courier and will update this ticket (do not claim it is already resolved).",
   "2. escalate: true only when the courier must act or explain (pickup not done, stuck / no movement, past the delivery date, false delivery attempt, re-attempt or address/phone change, delivered but not received, RTO not returned, damaged, lost, weight dispute, COD not remitted). false for questions the knowledge or facts already answer, wallet / billing / KYC / account questions, or when there is no shipment.",
   `3. issueType: one of ${ISSUE_LIST}.`,
-  "4. partnerSubject and partnerBody: when escalate is true, the complaint mail to the courier partner's escalation team, IN ENGLISH, professional and firm: start with 'Dear Team,', state the AWB, the problem, the relevant facts (last scan, dates, NDR reason) and a clear request (e.g. arrange pickup today, deliver / re-attempt within 24 hours, share POD, initiate RTO, confirm remittance date) and ask for a reply on this mail. Do not include the receiver's phone number or street address unless the customer gave a new one for a re-attempt. No signature (it is added). Subject under 90 characters, starting with the issue and AWB. When escalate is false, give empty strings.",
+  "4. partnerSubject and partnerBody: when escalate is true, the complaint mail to the courier partner's escalation team, IN ENGLISH, professional and firm: start with 'Dear Team,', state the AWB, the problem, the relevant facts (last scan, dates, NDR reason) and a clear request (e.g. arrange pickup today, deliver / re-attempt within 24 hours, share POD, initiate RTO, confirm remittance date) and ask for a reply on this mail. Do not include the receiver's phone number or street address unless the customer gave a new one for a re-attempt. No signature (it is added). Subject under 90 characters, starting with the issue and AWB. When escalate is false, give empty strings. Files the customer attached are added to the mail automatically: say 'attached' only when the input says there are files.",
+  "If an 'Open complaint with the booking partner' block is given, the partner already has this case: set escalate true and write partnerBody as a SHORT follow-up on the same thread ONLY when the customer's latest message brings something new for the courier (an answer to what the partner asked, a new phone / address, photos, a new problem). When the customer only asks for an update, set escalate false with empty strings and tell them the latest known news from that block in customerReply.",
   "5. language: the customer's language as an English word (Hindi, English, Hinglish, Tamil …). understood: one or two English sentences for the Vishwaship owner saying what the customer wants and what you answered.",
 ].join("\n");
 
@@ -124,7 +125,7 @@ export type TicketAnalysis = z.infer<typeof TicketAnalysis>;
 const knowledgeBlock = (k: string | null | undefined) => (k?.trim() ? `Vishwaship knowledge (true facts you may use):\n${k.trim().slice(0, 8000)}` : null);
 
 export async function analyzeTicket(a: { category: string; messages: Array<{ who: "customer" | "support"; text: string }>; facts: string | null; partner: string | null; hint: string | null;
-  customerName?: string | null; account?: string | null; knowledge?: string | null }) {
+  customerName?: string | null; account?: string | null; knowledge?: string | null; openComplaint?: string | null; files?: number }) {
   const convo = a.messages.slice(-12).map((m) => `${m.who === "customer" ? "Customer" : "Vishwaship support"}: ${m.text.slice(0, 3000)}`).join("\n\n");
   const user = [
     knowledgeBlock(a.knowledge),
@@ -133,6 +134,8 @@ export async function analyzeTicket(a: { category: string; messages: Array<{ who
     a.account ? `Customer's account facts:\n${a.account}` : null,
     a.facts ? `Shipment facts:\n${a.facts}` : "No shipment is linked to this ticket.",
     a.partner ? `Booking partner (never tell the customer): ${a.partner}` : null,
+    a.openComplaint ? `Open complaint with the booking partner (internal, never quote it to the customer):\n${a.openComplaint}` : null,
+    a.files ? `The customer attached ${a.files} file(s) that go with the partner mail.` : null,
     a.hint ? `What the tracking suggests (a hint, check it): ${a.hint}` : null,
     `<customer_messages>\n${convo}\n</customer_messages>`,
   ].filter(Boolean).join("\n\n");
@@ -185,7 +188,8 @@ const REPLY_SYSTEM = [
   "The courier partner replied to Vishwaship's complaint mail. Read the reply and decide:",
   "outcome: resolved (the partner confirms the problem is fixed, e.g. delivered, picked up, refund / remittance done), action_taken (they promise or started an action, e.g. re-attempt scheduled, escalated to hub), needs_info (they ask Vishwaship for something: POD, photos, address, phone, invoice), no_update (auto-reply, ticket number only, or nothing useful).",
   "summary: one or two English sentences for the owner. partnerTicketId: the partner's own ticket / case number if the reply gives one, else empty.",
-  "customerUpdate: when a customer ticket is linked and the reply has real news (resolved or action_taken), a short update for the customer IN THE CUSTOMER'S LANGUAGE given below, naming only the courier, never the booking partner; otherwise an empty string.",
+  "customerUpdate: when a customer ticket is linked and the reply has real news (resolved or action_taken), a short update for the customer IN THE CUSTOMER'S LANGUAGE given below, naming only the courier, never the booking partner.",
+  "Also write customerUpdate when the outcome is needs_info and only the customer can give what is asked (photos, invoice, correct address or phone, confirmation): politely ask for exactly that and say they can reply on this ticket with the details or files. For anything else (no_update, or a question Vishwaship itself must answer) give an empty string. Never pass on the partner's e-mail addresses, phone numbers, staff names, links, internal charges or ticket numbers.",
   "Style for customerUpdate:",
   CUSTOMER_STYLE,
 ].join("\n");

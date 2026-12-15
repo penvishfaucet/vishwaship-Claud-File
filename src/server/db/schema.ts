@@ -2785,6 +2785,8 @@ export const partnerEscalations = pgTable("partner_escalations", {
   lastSentAt: ts("last_sent_at"),
   lastReplyAt: ts("last_reply_at"),
   replySummary: text("reply_summary"),
+  /** The partner's own ticket number (read from their reply, or typed by staff after raising it in the partner's panel). */
+  partnerRef: text("partner_ref"),
   createdBy: text("created_by").notNull(),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
@@ -2800,7 +2802,7 @@ export const partnerEscalations = pgTable("partner_escalations", {
  */
 export const supportAgentMessages = pgTable("support_agent_messages", {
   id: id(),
-  kind: text("kind").notNull(), // partner_email | partner_followup | partner_reply | customer_reply
+  kind: text("kind").notNull(), // partner_email | partner_update | partner_followup | partner_reply | customer_reply
   direction: text("direction").notNull().default("out"), // out | in
   escalationId: text("escalation_id"),
   ticketId: text("ticket_id"),
@@ -2819,6 +2821,8 @@ export const supportAgentMessages = pgTable("support_agent_messages", {
   /** RFC Message-ID of the sent / received mail (threads partner replies). */
   messageId: text("message_id"),
   inReplyTo: text("in_reply_to"),
+  /** Files on the mail (TicketAttachment[]): the customer's proof going out, or what the partner attached. */
+  attachments: jsonb("attachments").notNull().default([]),
   dedupeKey: text("dedupe_key"),
   createdBy: text("created_by"),
   approvedBy: text("approved_by"),

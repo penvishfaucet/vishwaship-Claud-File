@@ -1,11 +1,13 @@
 import { eq, inArray } from "drizzle-orm";
-import { AgentSettingsForm, ComplaintForm, ContactsEditor, DraftCard, type DraftView, EscalationActions, MailboxCard } from "@/components/admin/SupportAgent";
+import { AgentSettingsForm, ComplaintForm, ContactsEditor, DraftCard, type DraftView, EscalationActions, MailboxCard, MsgFiles, PanelReply } from "@/components/admin/SupportAgent";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { ESC_STATUS_LABEL, issueLabel, partnerLabel } from "@/lib/support-agent";
-import { activity, escalations, escalationThread, getAgentSettings, listContacts, pendingDrafts } from "@/server/support-agent/agent";
+import { activity, escalations, escalationThread, getAgentSettings, listContacts, pendingDrafts, recipientsFor } from "@/server/support-agent/agent";
 import { aiReady } from "@/server/support-agent/ai";
+import { ticketPartners } from "@/server/support/courier-tickets";
+import type { TicketAttachment } from "@/lib/support";
 import { listMailboxes, publicMailbox } from "@/server/support-agent/mailbox";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,7 @@ export const metadata = { title: "Support Agent (AI) — Vishwaship Admin" };
 const TABS = [["drafts", "To approve"], ["complaint", "AWB complaint"], ["complaints", "Complaints"], ["log", "Activity log"], ["settings", "Settings"]] as const;
 type Tab = (typeof TABS)[number][0];
 const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const fileNames = (v: unknown) => ((v as TicketAttachment[] | null) ?? []).map((x) => x.name);
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]).join(", ") : "");
 
 /**
@@ -42,9 +45,9 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
         ? `Ticket #${t?.t.number ?? "?"} · ${t?.o.businessName ?? ""}${t?.t.awb ? ` · AWB ${t.t.awb}` : ""}`
         : `AWB ${e?.awb ?? "?"} · ${e ? partnerLabel(e.provider) : ""}${e?.carrierCode ? ` (${e.carrierCode})` : ""} · ${e ? issueLabel(e.issueType) : ""}`;
       return { id: d.id, kind: d.kind, status: d.status, to: list(d.toEmails), cc: list(d.ccEmails), subject: d.subject ?? "", body: d.body, from: d.fromEmail, aiNote: d.aiNote, error: d.error, language: d.language, ai: d.aiGenerated, createdAt: when(d.createdAt),
-        context, href: d.kind === "customer_reply" ? (d.ticketId ? `/admin/tickets/?open=${d.ticketId}` : null) : e?.shipmentId ? `/admin/shipments/${e.shipmentId}/` : null };
+        files: fileNames(d.attachments), context, href: d.kind === "customer_reply" ? (d.ticketId ? `/admin/tickets/?open=${d.ticketId}` : null) : e?.shipmentId ? `/admin/shipments/${e.shipmentId}/` : null };
     });
-    body = views.length ? <div className="col" style={{ gap: 12 }}>{views.map((v) => <DraftCard key={v.id} d={v} write={v.kind === "customer_reply" ? write : settingsWrite} />)}</div>
+    body = views.length ? <div className="col" style={{ gap: 12 }}>{views.map((v) => <DraftCard key={v.id} d={v} write={v.kind === "customer_reply" ? write : settingsWrite} panel={write} />)}</div>
       : <div className="card empty"><p className="muted small">Nothing waiting for approval.{settings.enabled ? "" : " The agent is OFF — switch it on in Settings to draft ticket replies automatically."}</p></div>;
   } else if (tab === "complaint") {
     body = write ? <ComplaintForm defaultAwb={(sp.awb ?? "").slice(0, 60)} aiOn={aiOn} /> : <p className="small muted">You can read but not raise complaints.</p>;
@@ -57,18 +60,20 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
           <section className="card col" style={{ padding: 14, gap: 10 }} aria-label={`Complaint ${thread.esc.ref}`}>
             <div className="row between wrap" style={{ gap: 8 }}>
               <div><h2 style={{ margin: 0, fontSize: 17 }}>{thread.esc.ref} · AWB {thread.esc.awb}</h2>
-                <p className="tiny muted" style={{ margin: 0 }}>{partnerLabel(thread.esc.provider)}{thread.esc.carrierCode ? ` · ${thread.esc.carrierCode}` : ""} · {issueLabel(thread.esc.issueType)} · follow-ups {thread.esc.followUps}{thread.esc.ticketId ? " · linked to a customer ticket" : ""}</p></div>
+                <p className="tiny muted" style={{ margin: 0 }}>{partnerLabel(thread.esc.provider)}{thread.esc.carrierCode ? ` · ${thread.esc.carrierCode}` : ""} · {issueLabel(thread.esc.issueType)} · follow-ups {thread.esc.followUps}{thread.esc.partnerRef ? ` · their ticket ${thread.esc.partnerRef}` : ""}{thread.esc.ticketId ? " · linked to a customer ticket" : ""}</p></div>
               <span className="row wrap" style={{ gap: 6 }}><span className="chip c-pending">{ESC_STATUS_LABEL[thread.esc.status] ?? thread.esc.status}</span>{write && <EscalationActions id={thread.esc.id} status={thread.esc.status} />}</span>
             </div>
             {thread.esc.replySummary && <p className="note small" style={{ margin: 0 }}><b>Latest:</b> {thread.esc.replySummary}</p>}
             <ol className="chat-thread" style={{ padding: 0 }}>
               {thread.msgs.map((m) => (
                 <li key={m.id} className={`chat-msg ${m.direction === "out" ? "me" : "them"}`}>
-                  <small className="who">{m.direction === "in" ? `Partner (${m.fromEmail ?? "?"})` : m.kind === "customer_reply" ? "To customer" : `You (${m.fromEmail ?? "mailbox"}) → ${list(m.toEmails)}`}, {when(m.sentAt ?? m.createdAt)} · {m.status}</small>
+                  <small className="who">{m.direction === "in" ? `Partner (${m.fromEmail ?? "panel"})` : m.kind === "customer_reply" ? "To customer" : `You (${m.fromEmail ?? "mailbox"}) → ${list(m.toEmails) || (m.status === "sent" ? "partner's panel" : "no address yet")}`}, {when(m.sentAt ?? m.createdAt)} · {m.status}</small>
                   <span style={{ whiteSpace: "pre-wrap" }}>{m.subject ? <b>{m.subject}{"\n"}</b> : null}{m.body}{m.aiNote && m.direction === "in" ? `\n\nAI: ${m.aiNote}` : ""}</span>
+                  <MsgFiles id={m.id} files={fileNames(m.attachments)} />
                 </li>
               ))}
             </ol>
+            {write && thread.esc.status !== "draft" && <PanelReply id={thread.esc.id} />}
             {thread.esc.ticketId && <a className="small link" href={`/admin/tickets/?open=${thread.esc.ticketId}`}>Open the customer ticket →</a>}
           </section>
         )}
@@ -109,9 +114,19 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
     const [mbs, contacts, carriers] = await Promise.all([listMailboxes(), listContacts(),
       db.selectDistinct({ code: schema.shipments.carrierCode, name: schema.shipments.carrierName }).from(schema.shipments).limit(200)]);
     const seen = new Set<string>();
+    const routes = await Promise.all((await ticketPartners()).map(async (p) => ({ ...p, ...(await recipientsFor(p.provider, null)) })));
+    const auto = settings.enabled && settings.mode === "auto";
     body = (
       <div className="col" style={{ gap: 14 }}>
         <AgentSettingsForm s={settings} mailboxes={mbs.map((m) => ({ id: m.id, email: m.email }))} write={settingsWrite} aiOn={aiOn} />
+        <section className="card col" style={{ padding: 14, gap: 10 }}>
+          <h2 style={{ margin: 0, fontSize: 17 }}>Where a customer&apos;s ticket goes</h2>
+          <p className="small muted" style={{ margin: 0 }}>The AWB decides the booking partner. With an email address the ticket goes to them by itself{auto ? "" : " (once the agent is ON and set to Fully automatic above)"}. Without one it waits in “To approve”, ready to copy into the partner&apos;s own panel.</p>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Partner</th><th>Goes to</th><th>How</th></tr></thead><tbody>
+            {routes.map((r) => <tr key={r.provider}><td>{r.name}</td><td className="small">{r.to.join(", ") || "No email saved"}</td>
+              <td><span className={`chip ${r.to.length && auto ? "c-active" : "c-pending"}`}>{!r.to.length ? "By hand in their panel" : auto ? "Automatic" : "After your approval"}</span></td></tr>)}
+          </tbody></table></div>
+        </section>
         <section className="col" style={{ gap: 10 }}>
           <h2 style={{ margin: 0, fontSize: 17 }}>Your mailboxes</h2>
           <p className="small muted" style={{ margin: 0 }}>Complaints go out from your own email ID, so the partner sees your address and replies to you. The password is stored encrypted and never shown again.</p>

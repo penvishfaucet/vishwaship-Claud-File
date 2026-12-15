@@ -3,7 +3,7 @@ import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import { rechargeStatus } from "@/lib/recharge";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
@@ -35,6 +35,9 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   if (!t) notFound();
   const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, id)).orderBy(asc(schema.ticketMessages.createdAt));
   const [rc] = t.category === "wallet_recharge" ? await db.select({ id: schema.recharges.id, n: schema.recharges.requestNumber, status: schema.recharges.status }).from(schema.recharges).where(and(eq(schema.recharges.ticketId, id), eq(schema.recharges.orgId, ctx.org.id))) : [];
+  // sent on to the courier? (only the fact and the time: the booking partner's name is never shown)
+  const E = schema.partnerEscalations;
+  const [esc] = await db.select({ sent: E.lastSentAt, reply: E.lastReplyAt }).from(E).where(and(eq(E.ticketId, id), isNotNull(E.lastSentAt))).orderBy(desc(E.createdAt)).limit(1);
   const st = customerStatus(t.status);
   const backHref = safeTicketsBack(sp.back);
 
@@ -55,6 +58,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
         <span><b>Category:</b> {categoryLabel(t.category)}</span>
         {t.team && <span><b>Handled by:</b> {teamLabel(t.team)}</span>}
         {t.slaDueAt && st !== "closed" && (t.firstResponseAt ? <span><b>First reply:</b> {full(t.firstResponseAt)}</span> : <span><b>We will reply by:</b> {full(t.slaDueAt)}{t.slaDueAt < new Date() ? " (this is taking longer than planned; we are on it)" : ""}</span>)}
+        {esc?.sent && <span><b>Courier team:</b> {esc.reply && esc.reply >= esc.sent ? `replied on ${full(esc.reply)}` : `informed on ${full(esc.sent)}, waiting for their reply`}</span>}
       </div>
       {rc && <Link className="note row" style={{ gap: 8 }} href={`/portal/billing/recharges/${rc.id}/`}>Recharge request <b>{rc.n}</b> · {rechargeStatus(rc.status).label} — view details{rc.status === "info_required" ? " and send the requested information" : ""} →</Link>}
       <ol className="chat-thread" aria-live="polite" aria-label="Conversation">

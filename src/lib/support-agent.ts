@@ -12,6 +12,8 @@ export const ISSUE_TYPES = [
   { key: "lost", label: "Lost shipment", en: "Shipment lost" },
   { key: "weight_dispute", label: "Weight discrepancy dispute", en: "Weight discrepancy dispute" },
   { key: "cod_remittance", label: "COD amount not remitted", en: "COD remittance pending" },
+  { key: "pod_request", label: "Proof of delivery (POD) needed", en: "Proof of delivery (POD) required" },
+  { key: "rto_request", label: "Return to origin (RTO) request", en: "Return to origin (RTO) request" },
   { key: "other", label: "Other issue", en: "Shipment issue" },
 ] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number]["key"];
@@ -29,8 +31,31 @@ export const PARTNERS = [
   { key: "shiporax", label: "Shipora X" },
   { key: "delhivery_b2c", label: "Delhivery B2C" },
   { key: "delhivery_b2b", label: "Delhivery B2B" },
+  { key: "ekart", label: "Ekart" },
+  { key: "quickpost", label: "QuickPost" },
 ] as const;
 export const partnerLabel = (k: string) => PARTNERS.find((p) => p.key === k)?.label ?? k;
+
+/**
+ * Ticket categories that are raised with the courier partner even when Claude cannot read the ticket (key problem, AI down):
+ * the issue on the ready-made mail. null = decide from the tracking. Other categories (billing, account, chat …) wait for a person.
+ */
+export const CATEGORY_ISSUE: Record<string, IssueType | null> = {
+  pickup: "pickup_delayed", shipment: null, reattempt: "reattempt", return: "rto_request", edit_order: "other", pod: "pod_request", lost_damage: "other",
+};
+
+const FREE_MAIL = /^(gmail|googlemail|yahoo|outlook|hotmail|live|rediffmail|icloud|proton|protonmail|zoho)\.[a-z.]+$/;
+/** Is this sender one of the people we wrote to? Same address, or same company domain (never for gmail.com and the like). */
+export function knownSender(from: string, known: string[]) {
+  const f = from.trim().toLowerCase(), fd = f.split("@")[1] ?? "";
+  if (!fd) return false;
+  return known.some((k) => {
+    const kd = k.toLowerCase().split("@")[1] ?? "";
+    if (k.toLowerCase() === f) return true;
+    if (!kd || FREE_MAIL.test(kd) || FREE_MAIL.test(fd)) return false;
+    return fd === kd || fd.endsWith(`.${kd}`) || kd.endsWith(`.${fd}`);
+  });
+}
 
 export type AgentMode = "approve" | "auto";
 export type AgentSettings = {
