@@ -29,8 +29,8 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
   const a = await pageActor();
   if (sp.table === "1" && isMgr(a)) return <TableView sp={sp} a={a} />;
   const mgr = isMgr(a);
-  const stage = isStage(sp.stage) || sp.stage === "open" ? sp.stage! : "new";
-  const worked = stage !== "converted" && stage !== "closed"; // call lists are for leads still being worked
+  const stage = isStage(sp.stage) || sp.stage === "open" || sp.stage === "all" ? sp.stage! : "new";
+  const worked = stage !== "converted" && stage !== "closed" && stage !== "all"; // call lists are for leads still being worked
   const call = worked && isCallList(sp.call) ? sp.call : undefined;
   const wait = call === "none" && isWait(sp.wait) ? sp.wait : undefined;
   const f = { stage, biz: sp.biz, ship: sp.ship, fu: stage === "follow_up" ? sp.fu : undefined, reason: stage === "closed" ? sp.reason : undefined, q: sp.q,
@@ -50,14 +50,17 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
     return `/admin/sales360/leads/?${u.toString()}`;
   };
   const clean = { fu: undefined, reason: undefined, call: undefined, wait: undefined, page: undefined };
-  const stepName = stage === "open" ? "All open" : stageLabel(stage);
+  const stepName = stage === "open" ? "All open" : stage === "all" ? "All leads" : stageLabel(stage);
   const exportQs = new URLSearchParams(Object.entries({ ...keep, stage, fu: f.fu, reason: f.reason, call, wait }).filter(([, v]) => v) as Array<[string, string]>).toString();
   const ord = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
   const messages = msgs.filter((m) => m.text.trim()).slice(0, 6).map((m, i) => ({ key: m.key, label: `${ord[i]} message · ${m.label}`, text: m.text }));
   const closedCount = counts.closed ?? 0;
+  const allCount = Object.values(counts).reduce((n, x) => n + x, 0), wonCount = counts.converted ?? 0;
   return (
     <>
+      <p className="s3w-total"><b>{allCount.toLocaleString("en-IN")}</b> total leads{keep.biz || keep.ship || keep.q || keep.owner ? " (with these filters)" : " till today"} · <b>{wonCount.toLocaleString("en-IN")}</b> converted{allCount ? ` (${Math.round((wonCount / allCount) * 1000) / 10}%)` : ""} · <b>{OPEN_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0).toLocaleString("en-IN")}</b> open · <b>{closedCount.toLocaleString("en-IN")}</b> closed</p>
       <nav className="s3w-tabs" aria-label="Sales steps">
+        <Link className={`s3w-tab ${stage === "all" ? "on" : ""}`} href={href({ stage: "all", ...clean })} aria-current={stage === "all" ? "page" : undefined}>All leads <b>{allCount}</b></Link>
         <Link className={`s3w-tab ${stage === "open" ? "on" : ""}`} href={href({ stage: "open", ...clean })} aria-current={stage === "open" ? "page" : undefined}>All open <b>{OPEN_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0)}</b></Link>
         {BOARD_STAGES.map((s) => <Link key={s} className={`s3w-tab ${stage === s ? "on" : ""}`} href={href({ stage: s, ...clean })} aria-current={stage === s ? "page" : undefined}>{stageLabel(s)} <b>{counts[s] ?? 0}</b></Link>)}
         <details className="s3w-closed">

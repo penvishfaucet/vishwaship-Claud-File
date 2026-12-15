@@ -8,6 +8,7 @@ import { dbLedgerStore } from "@/server/ledger/db-store";
 import { InsufficientBalanceError, credit, debit } from "@/server/ledger/wallet";
 import { baseUpliftFor, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, pickMarkup } from "@/server/pricing/engine";
 import { accountPriceList, activatePriceList, defaultPriceList, LIST_KEYS, type PriceList, priceLists } from "@/server/pricing/price-lists";
+import { accountRate } from "@/server/pricing/account-rates";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { type KycDecision, reviewKycDocument } from "@/server/kyc-review";
@@ -34,7 +35,7 @@ export async function customerProfile(a: Actor, orgId: string) {
   ]);
   const names = await namesOf([org.salesUserId, ...leads.map((l) => l.to)]);
   return {
-    org, users, leads: leads.map((l) => ({ ...l, owner: l.to ? names.get(l.to) ?? "Staff" : "Unassigned" })), salesOwner: org.salesUserId ? names.get(org.salesUserId) ?? "Staff" : null,
+    rate: await accountRate(orgId), org, users, leads: leads.map((l) => ({ ...l, owner: l.to ? names.get(l.to) ?? "Staff" : "Unassigned" })), salesOwner: org.salesUserId ? names.get(org.salesUserId) ?? "Staff" : null,
     wallet: { posted: wallet?.postedPaise ?? 0, reserved: wallet?.reservedPaise ?? 0, available: (wallet?.postedPaise ?? 0) - (wallet?.reservedPaise ?? 0) },
     shipments: Number(ship?.n ?? 0), lastShipment: ship?.last ?? null, recharges: Number(rech?.n ?? 0), rechargedPaise: Number(rech?.paise ?? 0),
   };

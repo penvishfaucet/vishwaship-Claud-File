@@ -1,5 +1,5 @@
 import "server-only";
-import { type SQL, and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { type SQL, and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { getDb, schema } from "@/server/db/client";
@@ -705,6 +705,30 @@ export async function kpis(a: Actor, now = new Date()) {
   return { total, newToday, unassigned, slaLate, dueToday, qualified, converted, convertedMonth, callsToday, byStage: Object.fromEntries(byStage.map((r) => [r.stage, Number(r.n)])) as Record<string, number> };
 }
 
+/**
+ * The full record of leads, from the first one until now (owner 2026-12-15): how many came, were contacted, converted
+ * (first verified recharge), closed or are still open, in all and per month received (IST). Executives: own leads only.
+ */
+export async function leadTotals(a: Actor, now = new Date()) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const today = startOfTodayIst(now), DAY = 86400_000;
+  const month = sql<string>`to_char(${L.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM')`;
+  const m = {
+    total: sql<number>`count(*)::int`,
+    contacted: sql<number>`count(*) filter (where ${isNotNull(L.firstContactAt)})::int`,
+    converted: sql<number>`count(*) filter (where ${eq(L.stage, "converted")})::int`,
+    closed: sql<number>`count(*) filter (where ${eq(L.stage, "closed")})::int`,
+    open: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)})::int`,
+  };
+  const since = (from: Date, to?: Date) => sql<number>`count(*) filter (where ${and(gte(L.createdAt, from), to ? lt(L.createdAt, to) : undefined)})::int`;
+  const [[all], months] = await Promise.all([
+    db.select({ ...m, today: since(today), yesterday: since(new Date(today.getTime() - DAY), today), last7: since(new Date(today.getTime() - 6 * DAY)), first: sql<Date | string | null>`min(${L.createdAt})` }).from(L).where(scopeOf(a)),
+    db.select({ month, ...m }).from(L).where(scopeOf(a)).groupBy(sql`1`).orderBy(sql`1 desc`),
+  ]);
+  return { ...all, first: all.first ? new Date(all.first) : null, months };
+}
+
 /** Per-person table for managers: open, qualified+, customers, calls today, overdue follow-ups. */
 export async function teamTable(a: Actor, now = new Date()) {
   needMgr(a);
@@ -715,6 +739,7 @@ export async function teamTable(a: Actor, now = new Date()) {
   if (!ids.length) return [];
   const agg = await db.select({
     u: L.assignedTo,
+    total: sql<number>`count(*)::int`,
     open: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)})::int`,
     qualified: sql<number>`count(*) filter (where ${inArray(L.stage, ["potential", "follow_up", "interested", "recharge_pending"])})::int`,
     won: sql<number>`count(*) filter (where ${inArray(L.stage, WON_STAGES)})::int`,
@@ -725,7 +750,7 @@ export async function teamTable(a: Actor, now = new Date()) {
     .where(and(eq(schema.crmActivities.kind, "call"), gte(schema.crmActivities.createdAt, startOfTodayIst(now)), inArray(schema.crmActivities.byUserId, ids))).groupBy(schema.crmActivities.byUserId);
   return people.map((p) => {
     const r = agg.find((x) => x.u === p.id);
-    return { ...p, open: Number(r?.open ?? 0), qualified: Number(r?.qualified ?? 0), won: Number(r?.won ?? 0), converted: Number(r?.converted ?? 0), overdue: Number(r?.overdue ?? 0), callsToday: Number(calls.find((c) => c.u === p.id)?.n ?? 0) };
+    return { ...p, total: Number(r?.total ?? 0), open: Number(r?.open ?? 0), qualified: Number(r?.qualified ?? 0), won: Number(r?.won ?? 0), converted: Number(r?.converted ?? 0), overdue: Number(r?.overdue ?? 0), callsToday: Number(calls.find((c) => c.u === p.id)?.n ?? 0) };
   });
 }
 

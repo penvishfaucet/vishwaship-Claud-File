@@ -266,7 +266,12 @@ export async function accountPriceList(orgId: string): Promise<PriceList | null>
   const own = await ownMargins(orgId);
   const { orgSetting } = await import("@/server/couriers");
   const s = await orgSetting<{ id?: string | null }>(orgId, "price_list");
-  const linked = s?.id ? lists.find((l) => l.id === s.id) : undefined;
+  return matchList(own, s?.id, lists);
+}
+
+/** accountPriceList's rule on data already read (also used in bulk by account-rates.ts). */
+export function matchList(own: Record<string, number>, linkedId: string | null | undefined, lists: PriceList[]): PriceList | null {
+  const linked = linkedId ? lists.find((l) => l.id === linkedId) : undefined;
   if (linked && !linked.isDefault && sameAs(own, linked.margins)) return linked;
   if (!Object.keys(own).length) return lists.find((l) => l.isDefault) ?? null;
   return null;

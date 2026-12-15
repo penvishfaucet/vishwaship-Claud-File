@@ -760,3 +760,12 @@ html.dark .uav-emoji{background:#22365e}
 .adm-sum b{font-size:15px}
 .adm-sum .adm-tag{font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#9a3412}
 .oc-cost{display:flex;flex-direction:column;gap:0;padding:0 12px 6px}
+/* Active rates of a customer account: badge (list, profiles, lead cards) and the counts above the customer list */
+.rate-badge{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;line-height:1.5;background:#eef1f5;color:#44536b;border:1px solid #d5dce7;overflow-wrap:anywhere}
+.rate-badge.rb-list{background:#fff0e3;color:#a84a08;border-color:#ffc99b}
+.rate-badge.rb-flat{background:#f1eafe;color:#5b21b6;border-color:#d6c4fa}
+.rate-badge.rb-own{background:#e6efff;color:#1d4ed8;border-color:#bcd2ff}
+.rate-badge.rb-non_kyc{background:#fde8e8;color:#b91c1c;border-color:#f5b5b5}
+.rate-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.rate-tabs a{padding:6px 12px;border-radius:999px;border:1px solid #d5dce7;background:#fff;color:#14294a;font-size:13px;text-decoration:none}
+.rate-tabs a.on{background:#14294a;border-color:#14294a;color:#fff}

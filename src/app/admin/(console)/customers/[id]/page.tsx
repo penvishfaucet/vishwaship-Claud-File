@@ -21,6 +21,9 @@ import { saveClientMargins } from "@/server/pricing/rules";
 import { accountPriceList, activatePriceList, priceLists } from "@/server/pricing/price-lists";
 import { accountPlanBadge, planBook, planPricing, setOrgPlanMode, setPlanActivated, setStaffPlan } from "@/server/plans";
 import { PLAN_KEYS, PLAN_LABEL, PLANS_BEST_FIRST, PLANS_ON, isPlanKey } from "@/lib/plans";
+import { RateBadge } from "@/components/RateBadge";
+import { rateMargin } from "@/lib/account-rate";
+import { accountRate } from "@/server/pricing/account-rates";
 import { PlanBadge, PlanMedal } from "@/components/PlanBadge";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { baseUpliftFor, CLIENT_MARGIN_PROVIDERS, GLOBAL_MARKUP_KEY, type MarkupRow, pickMarkup, withBaseUplift } from "@/server/pricing/engine";
@@ -249,12 +252,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const avail = wallet ? wallet.postedPaise - wallet.reservedPaise : 0;
   const shipLink = (extra: Record<string, string> = {}) => `/admin/shipments/?${new URLSearchParams({ customer: id, ...ALL_TIME, ...extra })}`;
   const badge = await accountPlanBadge(id);
+  const rate = await accountRate(id);
   const addr = (org.address ?? {}) as { line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
   return (
     <>
       <div className="page-h cu-head">
         <div><Link className="small link-navy" href="/admin/customers/">← Customers</Link><h1>{org.businessName}</h1>
-          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><span className="tiny muted mono">{org.id}</span><span className={`chip ${org.status === "active" ? "c-active" : "c-cancelled"}`}>{org.status === "active" ? "Active" : "Suspended"}</span><span className={`chip ${KYC_CHIP[org.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[org.kycStatus] ?? org.kycStatus}</span>{ob.step !== "active" && <span className="chip c-pending">Onboarding: {STEP_TEXT[ob.step].title}</span>}{badge && <Link href={`/admin/customers/${id}/?tab=pricing#plan`} title="Customer's plan — change it in Pricing"><PlanBadge plan={badge} size="sm" /></Link>}{shiporaOn && <span className="chip c-active">Shipora X rates on</span>}{isOwn && <span className="chip c-draft" title="Left out of the Admin dashboard and Profit & Loss totals">Own account · not in P&amp;L</span>}</div>
+          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><span className="tiny muted mono">{org.id}</span><span className={`chip ${org.status === "active" ? "c-active" : "c-cancelled"}`}>{org.status === "active" ? "Active" : "Suspended"}</span><span className={`chip ${KYC_CHIP[org.kycStatus] ?? "c-pending"}`}>{KYC_LABEL[org.kycStatus] ?? org.kycStatus}</span>{ob.step !== "active" && <span className="chip c-pending">Onboarding: {STEP_TEXT[ob.step].title}</span>}{rate && <Link href={`/admin/customers/${id}/?tab=pricing#price-list`} style={{ textDecoration: "none" }}><RateBadge rate={rate} /></Link>}{badge && <Link href={`/admin/customers/${id}/?tab=pricing#plan`} title="Customer's plan — change it in Pricing"><PlanBadge plan={badge} size="sm" /></Link>}{shiporaOn && <span className="chip c-active">Shipora X rates on</span>}{isOwn && <span className="chip c-draft" title="Left out of the Admin dashboard and Profit & Loss totals">Own account · not in P&amp;L</span>}</div>
         </div>
         <div className="actions">
           {can(s.role, "customers.write") && <form action={setStatus}><input type="hidden" name="status" value={org.status === "active" ? "suspended" : "active"} /><button className="btn btn-sm btn-outline">{org.status === "active" ? "Suspend" : "Activate"}</button></form>}
@@ -262,6 +266,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {can(s.role, "customers.impersonate") && <form action={loginAsCustomer}><input type="hidden" name="orgId" value={org.id} /><button className="btn btn-sm btn-orange"><LogIn size={14} /> Login as customer</button></form>}
         </div>
       </div>
+      {rate && <p className="small muted mb12">Active rates: <b>{rate.label}</b>{can(s.role, "pricing.read") ? ` · margin ${rateMargin(rate)}` : ""}{rate.since ? ` · since ${day(new Date(rate.since))}` : ""}{rate.extras.length ? ` · ${rate.extras.join(" · ")}` : ""}</p>}
       <div className="cu-sum mb12" aria-label="Summary">
         {perms.wallet && <Link className="cu-fig" href={`/admin/customers/${id}/?tab=wallet`}><span><Wallet size={13} aria-hidden /> Wallet balance</span><b>{formatINR(avail)}</b><small>{wallet?.reservedPaise ? `${formatINR(wallet.reservedPaise)} on hold · ` : ""}Passbook →</small></Link>}
         <Link className="cu-fig" href={shipLink()}><span>Shipments</span><b>{Number(shipCount).toLocaleString("en-IN")}</b><small>{sc.all.toLocaleString("en-IN")} orders · all time →</small></Link>

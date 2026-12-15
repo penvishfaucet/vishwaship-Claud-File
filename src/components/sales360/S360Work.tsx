@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { RateBadge } from "@/components/RateBadge";
+import type { AccountRate } from "@/lib/account-rate";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { s3post } from "./S360Client";
@@ -14,7 +16,7 @@ import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/compo
 type Opt = { key: string; label: string };
 type Account = {
   id: string; registered: boolean; kyc: string; activated: boolean; recharged: boolean; firstRecharge: number | null; rechargeCount: number;
-  rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string; canOpen: boolean;
+  rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string; rate: Pick<AccountRate, "kind" | "label" | "extras"> | null; canOpen: boolean;
 };
 export type WCard = {
   id: string; ref: string; name: string; company: string; mobile: string; tel: string; wa: string; stage: string; stageLabel: string;
@@ -130,6 +132,7 @@ function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { 
         {c.channel && <span className="s3w-tag ch">{c.channel}</span>}
         <span className="s3w-tag ship">{c.ship}</span>
         <span className="s3w-tag vol">📦 {c.volume} orders/mo</span>
+        {a?.rate && <RateBadge rate={a.rate} />}
       </div>
       {(c.stage === "interested" || c.stage === "recharge_pending") && <Milestones a={a} />}
       {(c.stage === "recharge_pending" || c.stage === "converted") && a && (

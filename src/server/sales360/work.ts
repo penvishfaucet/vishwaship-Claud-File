@@ -6,6 +6,8 @@ import { callLine, callListOf } from "@/lib/sales360-calls";
 import { OPEN_STAGES, QUALITIES, leadRef, qualityLabel, stageLabel } from "@/lib/sales360";
 import { businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 import { inCadence, stepLabel } from "@/lib/sales360-cadence";
+import type { AccountRate } from "@/lib/account-rate";
+import { accountRates } from "@/server/pricing/account-rates";
 import { type Actor, type Lead, canSeeLead } from "./core";
 import { links, ordersText } from "./view";
 
@@ -19,7 +21,7 @@ export type WorkCard = {
   /** Call list + "Not called yet · lead came 3 days ago" (sales360-calls.ts); empty for customers and closed leads. */ callList: string; callLine: string;
   account: null | {
     id: string; registered: boolean; kyc: string; activated: boolean; recharged: boolean; firstRecharge: number | null; rechargeCount: number;
-    rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string; /** This person may open the customer profile (owner, or given the authority). */ canOpen: boolean;
+    rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; /** Active rates badge; only for people who may open the customer. */ rate: Pick<AccountRate, "kind" | "label" | "extras"> | null; convertedAt: string; /** This person may open the customer profile (owner, or given the authority). */ canOpen: boolean;
   };
 };
 
@@ -37,6 +39,7 @@ export async function workCards(a: Actor, rows: Lead[], names: Map<string, strin
     db.select({ org: S.orgId, n: sql<number>`count(*)::int` }).from(S).where(and(inArray(S.orgId, orgIds), sql`${S.status} not in ('cancelled', 'booking_failed')`)).groupBy(S.orgId),
   ]) : [[], [], [], []];
   const canOpen = await (await import("./access")).openableOrgs(a, orgs.map((o) => o.id));
+  const rates = await accountRates([...canOpen]);
   const benef = await (await import("./core")).namesOf(orgs.map((o) => o.salesUserId));
   return rows.map((l) => {
     const o = l.orgId ? orgs.find((x) => x.id === l.orgId) : undefined;
@@ -57,7 +60,7 @@ export async function workCards(a: Actor, rows: Lead[], names: Map<string, strin
         id: o.id, registered: true, kyc: o.kyc, activated: o.kyc === "approved", recharged: !!r, firstRecharge: l.firstRechargePaise ? l.firstRechargePaise / 100 : null,
         rechargeCount: Number(r?.n ?? 0), rechargeTotal: Number(r?.paise ?? 0) / 100, lastRecharge: r?.last ? istShort(new Date(r.last)) : "",
         shipments: Number(ship.find((x) => x.org === o.id)?.n ?? 0), commission: Number(comm.find((x) => x.org === o.id)?.paise ?? 0) / 100,
-        beneficiary: o.salesUserId ? benef.get(o.salesUserId) ?? "Staff" : "None", convertedAt: l.convertedAt ? istShort(l.convertedAt) : "", canOpen: canOpen.has(o.id),
+        beneficiary: o.salesUserId ? benef.get(o.salesUserId) ?? "Staff" : "None", convertedAt: l.convertedAt ? istShort(l.convertedAt) : "", canOpen: canOpen.has(o.id), rate: rates.get(o.id) ?? null,
       } : null,
     };
   });

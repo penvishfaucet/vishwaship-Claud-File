@@ -35,6 +35,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           <label className="col small" style={{ gap: 2 }}>From<input className="input" type="date" name="from" defaultValue={r.range.from} /></label>
           <label className="col small" style={{ gap: 2 }}>To<input className="input" type="date" name="to" defaultValue={r.range.to} /></label>
           <button className="s3-btn">Show</button>
+          <Link className="s3-btn" href="/admin/sales360/reports/">This month</Link>
+          <Link className="s3-btn" href="/admin/sales360/reports/?from=2020-01-01">All time</Link>
         </form>
       </div>
       <div className="s3-kpis">

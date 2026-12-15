@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AdminKycUpload } from "@/components/admin/AdminKycUpload";
 import { KycDocPreview } from "@/components/admin/KycDocPreview";
 import { KycManual, KycReview, MarginForm, RatePlans, WalletForm } from "@/components/sales360/S360Customer";
+import { RateBadge } from "@/components/RateBadge";
 import { istShort } from "@/lib/crm";
 import { formatINR } from "@/lib/money";
 import { leadRef } from "@/lib/sales360";
@@ -43,7 +44,7 @@ export default async function S360Customer({ params, searchParams }: { params: P
         <div className="row" style={{ gap: 10, alignItems: "center", minWidth: 0 }}>
           <span className="s3-av" style={{ width: 44, height: 44 }}>{initials(name)}</span>
           <div style={{ minWidth: 0 }}><h2 style={{ margin: 0, overflowWrap: "anywhere" }}>{name}</h2>
-            <p className="row wrap" style={{ gap: 6, margin: "4px 0 0" }}><span className={`s3-pill ${kt}`}>{kl}</span>{p.org.status !== "active" && <span className="s3-pill red">Suspended</span>}<span className="s3-muted">Wallet <b>{formatINR(p.wallet.available)}</b></span></p></div>
+            <p className="row wrap" style={{ gap: 6, margin: "4px 0 0" }}><span className={`s3-pill ${kt}`}>{kl}</span>{p.rate && <RateBadge rate={p.rate} />}{p.org.status !== "active" && <span className="s3-pill red">Suspended</span>}<span className="s3-muted">Wallet <b>{formatINR(p.wallet.available)}</b></span></p></div>
         </div>
         {lead && <Link className="s3-btn" href={`/admin/sales360/lead/${lead.id}/`}>‹ Lead {leadRef(lead.no)}</Link>}
       </div>
@@ -59,6 +60,7 @@ export default async function S360Customer({ params, searchParams }: { params: P
             {fact("GSTIN", p.org.gstin)}
             {fact("Joined", istShort(p.org.createdAt))}
             {fact("Salesman", lead ? lead.owner : p.salesOwner)}
+            {fact("Active rates", p.rate ? <>{p.rate.label}{p.rate.since || p.rate.extras.length ? <span className="s3-muted">{p.rate.since ? ` · since ${istShort(new Date(p.rate.since))}` : ""}{p.rate.extras.map((x) => ` · ${x}`).join("")}</span> : null}</> : null)}
             {fact("Wallet", <>{formatINR(p.wallet.available)}{p.wallet.reserved ? <span className="s3-muted"> · {formatINR(p.wallet.reserved)} on hold</span> : null}</>)}
             {fact("Recharges", `${p.recharges} · ${formatINR(p.rechargedPaise)}`)}
             {fact("Shipments", p.shipments.toLocaleString("en-IN"))}
