@@ -128,8 +128,13 @@ const withSignature = (body: string, sig: string) => (sig.trim() && !body.includ
 // ------------------------------------------------------------------ files
 
 const MAIL_FILES_TOTAL = 10 * 1024 * 1024;
-/** The customer's files on this ticket that have not yet gone to the partner on this complaint (at most 10 MB in all). */
-async function customerFiles(ticketId: string | null | undefined, escalationId: string | null): Promise<TicketAttachment[]> {
+/**
+ * The customer's files on this ticket that have not yet gone to the partner on this complaint (at most 10 MB in all).
+ * `pictures`: the storage keys Claude cleared for the partner. A screenshot of our app shows our prices (and, when the owner
+ * looks at a customer's account, cost and profit), so on the agent's own mails every other picture stays here.
+ * null = a person raised it and checks the files before sending.
+ */
+async function customerFiles(ticketId: string | null | undefined, escalationId: string | null, pictures: string[] | null): Promise<TicketAttachment[]> {
   if (!ticketId) return [];
   const db = await getDb();
   const msgs = await db.select({ a: schema.ticketMessages.attachments }).from(schema.ticketMessages)
@@ -143,7 +148,7 @@ async function customerFiles(ticketId: string | null | undefined, escalationId: 
   const out: TicketAttachment[] = [];
   let total = 0;
   for (const x of msgs.flatMap((m) => (m.a as TicketAttachment[]) ?? [])) {
-    if (gone.has(x.key) || total + x.size > MAIL_FILES_TOTAL) continue;
+    if (gone.has(x.key) || (pictures && x.kind === "image" && !pictures.includes(x.key)) || total + x.size > MAIL_FILES_TOTAL) continue;
     total += x.size; out.push(x);
   }
   return out;
@@ -154,15 +159,15 @@ async function loadFiles(list: TicketAttachment[]): Promise<MailFile[]> {
   return Promise.all(list.map(async (x) => ({ filename: x.name, content: await getPrivate(x.key) })));
 }
 /** The customer's newest pictures (screenshots, labels, damage), made small enough for Claude to read. One that cannot be read is skipped. */
-async function customerPictures(msgs: Array<{ authorKind: string; attachments: unknown }>, max = 3): Promise<AiImage[]> {
+async function customerPictures(msgs: Array<{ authorKind: string; attachments: unknown }>, max = 5): Promise<Array<AiImage & { key: string }>> {
   const list = msgs.filter((m) => m.authorKind === "customer").slice(-6).flatMap((m) => (m.attachments as TicketAttachment[]) ?? []).filter((x) => x.kind === "image").slice(-max);
-  const out: AiImage[] = [];
+  const out: Array<AiImage & { key: string }> = [];
   for (const x of list) {
     try {
       const { getPrivate } = await import("@/server/storage");
       const sharp = (await import("sharp")).default;
       const b = await sharp(await getPrivate(x.key)).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer();
-      out.push({ mime: "image/jpeg", data: b.toString("base64") });
+      out.push({ key: x.key, mime: "image/jpeg", data: b.toString("base64") });
     } catch (e) { console.error("[support-agent] picture", (e as Error).message); }
   }
   return out;
@@ -215,7 +220,7 @@ async function staffAlert(title: string, href = "/admin/support-agent/") {
 
 // ------------------------------------------------------------------ complaints (escalations)
 
-export type ComplaintInput = { awb?: string; shipmentId?: string; issueType: string; note?: string; by: string; ticketId?: string | null; draft?: { subject: string; body: string } | null; useAi?: boolean };
+export type ComplaintInput = { awb?: string; shipmentId?: string; issueType: string; note?: string; by: string; ticketId?: string | null; draft?: { subject: string; body: string } | null; useAi?: boolean; pictures?: string[] };
 
 /** Create an escalation for one AWB with its first mail as a draft (AI-written when Claude is on, else the template). */
 export async function createComplaint(a: ComplaintInput) {
@@ -247,7 +252,7 @@ export async function createComplaint(a: ComplaintInput) {
   await db.insert(schema.partnerEscalations).values({ id: escId, ref, shipmentId: f.shipmentId, awb: f.awb, provider: f.provider, carrierCode: f.carrierCode, ticketId: a.ticketId ?? null,
     issueType: issue, status: "draft", mailboxId: mailbox?.id ?? null, subject, createdBy: a.by });
   const msgId = newId("sam");
-  const files = await customerFiles(a.ticketId, null);
+  const files = await customerFiles(a.ticketId, null, a.by === AGENT_USER ? a.pictures ?? [] : null);
   await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
     toEmails: to, ccEmails: cc, subject, body: withSignature(accountLine ? `${mail.body.trim()}\n\n${accountLine}` : mail.body, settings.signature), language: "English", status: "draft", aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
@@ -261,12 +266,12 @@ const noAddressNote = (provider: string) => `No escalation email set for ${partn
  * Take a ticket's problem to the partner. One open complaint per shipment: while it is open, news goes out on its thread;
  * a mail that has not left yet is replaced by the newer text. Returns the message to send, or null when there is nothing to say.
  */
-async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string }): Promise<string | null> {
+async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string; pictures?: string[] }): Promise<string | null> {
   const db = await getDb();
   const E = schema.partnerEscalations, M = schema.supportAgentMessages;
   const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, OPEN))).orderBy(desc(E.createdAt)).limit(1);
   if (!open) {
-    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: AGENT_USER, ticketId: a.ticketId, note: a.note, draft: a.mail, useAi: false });
+    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: AGENT_USER, ticketId: a.ticketId, note: a.note, draft: a.mail, useAi: false, pictures: a.pictures });
     return c.ok ? c.messageId : null;
   }
   // the partner's news goes to the ticket the customer wrote on last
@@ -275,7 +280,7 @@ async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueTy
   const settings = await getAgentSettings();
   const body = withSignature(a.mail.body, settings.signature);
   const { to, cc } = await addressing(a.f.provider, a.f.carrierCode, settings);
-  const attachments = await customerFiles(a.ticketId, open.id);
+  const attachments = await customerFiles(a.ticketId, open.id, a.pictures ?? []);
   const aiNote = to.length ? null : noAddressNote(a.f.provider);
   const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]), inArray(M.status, ["draft", "failed"]))).orderBy(desc(M.createdAt)).limit(1);
   if (waiting) {
@@ -572,7 +577,7 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
-      files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as unknown[]) ?? []).length, 0),
+      files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as TicketAttachment[]) ?? []).filter((x) => x.kind !== "image").length, 0),
       customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,
       messages: msgs.filter((m) => m.body.trim() && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
     });
@@ -604,7 +609,8 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   } catch (e) { if (isUnique(e)) return { status: "duplicate" }; throw e; }
 
   const partnerMsg = analysis.escalate && f
-    ? await raiseWithPartner({ f, ticketId, issueType: analysis.issueType, mail: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null }) : null;
+    ? await raiseWithPartner({ f, ticketId, issueType: analysis.issueType, mail: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null,
+      pictures: analysis.courierPictures.map((n) => images[n - 1]?.key).filter((k): k is string => !!k) }) : null;
   if (f && !partnerMsg) await db.update(schema.partnerEscalations).set({ ticketId }).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN)));
   await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate, language: analysis.language } });
 

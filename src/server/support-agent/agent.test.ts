@@ -214,14 +214,14 @@ describe("customer ticket → AI reply in the customer's language + courier comp
   });
   it("auto mode: a ticket on a shipment with an open complaint goes out on the same thread, with the customer's photo, and no second complaint", async () => {
     await A.saveAgentSettings({ mode: "auto" }, OWNER);
-    ticketAnswer = { ...hindi, language: "English", customerReply: "Your parcel is at Jaipur Hub; we have raised it with Delhivery.", partnerSubject: "Stuck — AWB AWB1001", partnerBody: "Dear Team,\n\nPlease move AWB1001." };
-    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], "box.jpg");
+    ticketAnswer = { ...hindi, language: "English", customerReply: "Your parcel is at Jaipur Hub; we have raised it with Delhivery.", partnerSubject: "Stuck — AWB AWB1001", partnerBody: "Dear Team,\n\nPlease move AWB1001.", courierPictures: [1] };
+    const photo = new File([new Uint8Array(await (await import("sharp")).default({ create: { width: 30, height: 30, channels: 3, background: "#a52" } }).jpeg().toBuffer())], "box.jpg");
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "shipment", ref: "AWB1001", comment: "Where is my parcel?", file: photo, idemKey: "idem-auto-0001" });
     expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
     const escs = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB1001"));
     expect(escs).toHaveLength(1);
     const [esc] = escs;
-    expect(requests.at(-1)!.messages[0].content).toContain("Open complaint with the booking partner");
+    expect(requests.at(-1)!.messages[0].content[1].text).toContain("Open complaint with the booking partner");
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toMatch(new RegExp(`^Re: .*\\[${esc.ref}\\]$`));
     expect(sent[0].inReplyTo).toBeTruthy();
@@ -511,6 +511,7 @@ describe("partner replies and follow-ups", () => {
     expect(second[1].text).toContain("Shipment facts:\nAWB: AWB5001");
     expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, c.ticketId)))[0]).toMatchObject({ awb: "AWB5001", orderNumber: "VS-5001" });
     expect(sent).toHaveLength(1);
+    expect(sent[0].attachments ?? []).toHaveLength(0); // a screenshot not cleared for the courier never leaves
     // a wrong or foreign AWB from the model links nothing
     ticketAnswer = { ...ask, escalate: false, shipmentAwb: "NOTTHEIRS99" };
     const o = await customerSend({ orgId: "org_o", userId: "u9", body: "mera parcel kahan hai", clientId: "pic-2" });
