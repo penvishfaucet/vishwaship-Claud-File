@@ -125,14 +125,16 @@ export type TicketAnalysis = z.infer<typeof TicketAnalysis>;
 const knowledgeBlock = (k: string | null | undefined) => (k?.trim() ? `Vishwaship knowledge (true facts you may use):\n${k.trim().slice(0, 8000)}` : null);
 
 export async function analyzeTicket(a: { category: string; messages: Array<{ who: "customer" | "support"; text: string }>; facts: string | null; partner: string | null; hint: string | null;
-  customerName?: string | null; account?: string | null; knowledge?: string | null; openComplaint?: string | null; files?: number }) {
+  customerName?: string | null; account?: string | null; knowledge?: string | null; openComplaint?: string | null; files?: number; unknownRefs?: string[] }) {
   const convo = a.messages.slice(-12).map((m) => `${m.who === "customer" ? "Customer" : "Vishwaship support"}: ${m.text.slice(0, 3000)}`).join("\n\n");
   const user = [
     knowledgeBlock(a.knowledge),
     `Ticket category: ${a.category}`,
     a.customerName ? `Customer's name: ${a.customerName}` : null,
     a.account ? `Customer's account facts:\n${a.account}` : null,
-    a.facts ? `Shipment facts:\n${a.facts}` : "No shipment is linked to this ticket.",
+    a.facts ? `Shipment facts:\n${a.facts}` : ["No shipment is linked to this ticket.",
+      a.unknownRefs?.length ? `The customer wrote these numbers, but none is an AWB, LR or order ID in their Vishwaship account: ${a.unknownRefs.join(", ")}. If one was meant as the shipment's number, tell them it was not found in their account and ask them to copy the AWB / LR number from their Orders page.`
+        : "If their problem is about a parcel, ask for its AWB / LR number or order ID: as soon as they write it here, the shipment is found and the courier is contacted."].join("\n"),
     a.partner ? `Booking partner (never tell the customer): ${a.partner}` : null,
     a.openComplaint ? `Open complaint with the booking partner (internal, never quote it to the customer):\n${a.openComplaint}` : null,
     a.files ? `The customer attached ${a.files} file(s) that go with the partner mail.` : null,

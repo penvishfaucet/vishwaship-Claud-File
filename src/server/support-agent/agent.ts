@@ -360,9 +360,12 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
   return { ok: true };
 }
 
-/** "Your complaint is now with the courier team" (the booking partner's name is never shown). Hindi when the customer wrote in Devanagari. */
-export function raisedText(awb: string, ref: string, customerText: string) {
-  return DEVANAGARI.test(customerText)
+/** "Your complaint is now with the courier team" (the booking partner's name is never shown), in the language the AI found: Hindi, Hinglish, else English. */
+export function raisedText(awb: string, ref: string, customerText: string, language?: string | null) {
+  if (/hinglish/i.test(language ?? "") || (/^hindi/i.test(language ?? "") && !DEVANAGARI.test(customerText))) {
+    return `✅ AWB ${awb} ki aapki complaint courier team ke paas darj kar di gayi hai.\n\nComplaint number: ${ref}\n\nUnka jawab aate hi hum aapko isi ticket par bata denge. Aapko dobara ticket daalne ki zaroorat nahi hai.`;
+  }
+  return DEVANAGARI.test(customerText) && (!language || /^hindi/i.test(language))
     ? `✅ AWB ${awb} की आपकी शिकायत कूरियर टीम के पास दर्ज कर दी गई है।\n\nशिकायत नंबर: ${ref}\n\nउनका जवाब आते ही हम आपको इसी टिकट पर बता देंगे। आपको दोबारा टिकट डालने की ज़रूरत नहीं है।`
     : `✅ Your complaint for AWB ${awb} has been raised with the courier team.\n\nComplaint reference: ${ref}\n\nWe will update you on this ticket as soon as they reply. You do not need to raise another ticket.`;
 }
@@ -376,8 +379,10 @@ async function tellCustomerRaised(escalationId: string) {
     const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, e.ticketId));
     if (!t || t.status === "closed" || t.status === "resolved") return;
     const said = await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, t.id), eq(schema.ticketMessages.authorKind, "customer")));
+    const R = schema.supportAgentMessages;
+    const [ai] = await db.select({ language: R.language }).from(R).where(and(eq(R.ticketId, t.id), eq(R.kind, "customer_reply"), isNotNull(R.language))).orderBy(desc(R.createdAt)).limit(1);
     const { addMessage } = await import("@/server/support/tickets");
-    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" ")), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" "), ai?.language), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: your complaint has been raised with the courier team`, href: `/portal/support/${t.id}/` });
   } catch (e) { console.error("[support-agent] raised notice", (e as Error).message); }
 }
@@ -457,6 +462,44 @@ async function postAck(t: { id: string; orgId: string; number: string }, msgs: A
   return !r.replay;
 }
 
+/** Numbers in a customer's message that can be an AWB, LR or order ID (a PIN code or a short number alone is not one). */
+export function refsInText(text: string) {
+  const out: string[] = [];
+  const add = (x: string) => { if (/\d/.test(x) && (/^\d+$/.test(x) ? x.length >= 8 : x.length >= 5) && x.length <= 40 && !out.includes(x)) out.push(x); };
+  for (const m of text.matchAll(/[A-Za-z0-9][A-Za-z0-9_/-]*/g)) add(m[0].replace(/[_/-]+$/, ""));
+  for (const m of text.matchAll(/\d(?:[ -]?\d){7,}/g)) add(m[0].replace(/[ -]/g, "")); // "3872 5475 9"
+  return out.slice(0, 15);
+}
+
+type LinkRow = typeof schema.tickets.$inferSelect;
+/**
+ * The customer typed the AWB / LR / order ID in the message instead of picking the shipment: the ticket is linked to it, so
+ * the AI sees the tracking and the complaint can go to the partner. Only the customer's own shipments are ever matched.
+ * A chat already linked moves on when the newest message names another of their shipments (one chat, next parcel).
+ */
+async function linkFromText(t: LinkRow, said: string[]): Promise<{ t: LinkRow; unknown: string[]; others: string[] }> {
+  const { resolveRef } = await import("@/server/support/tickets");
+  const unknown: string[] = [];
+  for (const body of t.shipmentId ? said.slice(-1) : [...said].reverse()) {
+    const found: Array<NonNullable<Awaited<ReturnType<typeof resolveRef>>>> = [];
+    for (const ref of refsInText(body)) {
+      const r = await resolveRef(t.orgId, ref);
+      if (!r?.shipmentId) unknown.push(ref);
+      else if (!found.some((x) => x.shipmentId === r.shipmentId)) found.push(r);
+    }
+    if (!found.length) continue;
+    const keep = t.shipmentId && (t.category !== "chat" || found.some((x) => x.shipmentId === t.shipmentId));
+    const others = found.filter((x) => x.shipmentId !== (keep ? t.shipmentId : found[0].shipmentId)).map((x) => x.awb ?? x.orderNumber ?? "").filter(Boolean);
+    if (keep) return { t, unknown: [], others };
+    const set = { shipmentId: found[0].shipmentId, awb: found[0].awb, orderId: found[0].orderId, orderNumber: found[0].orderNumber };
+    const db = await getDb();
+    await db.update(schema.tickets).set(set).where(eq(schema.tickets.id, t.id));
+    await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_linked", targetType: "ticket", targetId: t.id, details: { awb: set.awb, before: t.awb } });
+    return { t: { ...t, ...set }, unknown: [], others };
+  }
+  return { t, unknown: t.shipmentId ? [] : unknown.slice(0, 5), others: [] };
+}
+
 /** Auto mode: the complaint leaves now. Otherwise (or when it cannot leave) the returned note tells staff what is waiting. */
 async function autoSend(messageId: string, settings: AgentSettings): Promise<string> {
   if (settings.mode !== "auto") return " — courier complaint waiting for your approval";
@@ -487,24 +530,28 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
 export async function handleTicket(ticketId: string): Promise<{ status: string }> {
   const settings = await getAgentSettings();
   const db = await getDb();
-  const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
-  if (!t || t.status === "closed") return { status: "closed" };
+  const [row] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
+  if (!row || row.status === "closed") return { status: "closed" };
+  let t = row;
   const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, ticketId)).orderBy(asc(schema.ticketMessages.createdAt));
   // the acknowledgement and the "complaint raised" note are not answers: a retry after them still writes the real reply
   const last = msgs.filter((m) => m.clientId !== `ack_${t.id}` && !m.clientId?.startsWith("raised_")).at(-1);
   if (!last || last.authorKind !== "customer") return { status: "answered" };
   const ack = async (why: string) => (settings.instantAck && (await postAck(t, msgs)) ? { status: "ack" } : { status: why });
   if (!settings.enabled) return ack("off");
+  const linked = await linkFromText(t, msgs.filter((m) => m.authorKind === "customer").map((m) => m.body));
+  t = linked.t;
   if (!(await aiReady())) { const a = await ack("no_ai"); await raiseWithoutAi(t, last.body); return a; }
   const dedupeKey = `ticket:${ticketId}:${last.id}`;
   const [done] = await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.dedupeKey, dedupeKey));
   if (done) return { status: "duplicate" };
 
+  if (linked.others.length) await staffAlert(`Ticket ${t.number} also names AWB ${linked.others.slice(0, 5).join(", ")} — raise these from Support Agent if needed`);
   const f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
   let analysis;
   try {
     analysis = await analyzeTicket({
-      category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
+      unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
       files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as unknown[]) ?? []).length, 0),
       customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,

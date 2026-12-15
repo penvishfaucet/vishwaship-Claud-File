@@ -456,6 +456,43 @@ describe("partner replies and follow-ups", () => {
     expect(await A.handlePartnerMail("mbx", { ...mail, from: "hello@mb.maildesq.com" })).toBe(true);
     expect((await lastMsg(esc.ticketId!)).body).toContain("planned for tomorrow");
   });
+  it("AWB only typed in a chat: the shipment is linked, the complaint goes out; another customer's AWB is never linked", async () => {
+    const { customerSend } = await import("@/server/support/chat");
+    await shipment("387254759", "shipmozo");
+    await shipment("387254760", "shipmozo");
+    const tk = async (id: string) => (await db.select().from(schema.tickets).where(eq(schema.tickets.id, id)))[0];
+    const awb = async (id: string) => (await tk(id)).awb;
+    const own = (await db.select().from(schema.shipments)).filter((s) => s.id.includes("38725475") || s.id.includes("38725476")).map((s) => s.awb!);
+    expect(own).toHaveLength(2);
+    ticketAnswer = { language: "Hinglish", understood: "x", issueType: "pickup_delayed", escalate: false, customerReply: "Kripya AWB bhejein.", partnerSubject: "", partnerBody: "" };
+    const c = await customerSend({ orgId: ORG, userId: "u1", body: "Ye order kab tak pickup hoga", clientId: "txt-awb-1" });
+    await A.handleTicket(c.ticketId);
+    expect(await awb(c.ticketId)).toBeNull();
+    expect(requests.at(-1)!.messages[0].content).toContain("ask for its AWB / LR number");
+    expect(sent).toHaveLength(0);
+
+    ticketAnswer = { ...ticketAnswer, escalate: true, customerReply: "Hum courier se baat kar rahe hain.", partnerSubject: "Pickup not done", partnerBody: "Dear Team,\n\nPlease arrange pickup today." };
+    await customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: own[0], clientId: "txt-awb-2" });
+    await A.handleTicket(c.ticketId);
+    expect(await awb(c.ticketId)).toBe(own[0]);
+    expect(sent).toHaveLength(1);
+    const said = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, c.ticketId));
+    expect(said.find((m) => m.clientId?.startsWith("raised_"))!.body).toContain("darj kar di gayi hai");
+
+    // the same chat, next parcel
+    await customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: `${own[1]} bhi pickup nahi hua`, clientId: "txt-awb-3" });
+    await A.handleTicket(c.ticketId);
+    expect(await awb(c.ticketId)).toBe(own[1]);
+    expect(sent).toHaveLength(2);
+
+    await db.insert(schema.orgs).values({ id: "org_o", name: "Other", businessName: "Other Co", kycStatus: "approved" });
+    await db.insert(schema.users).values({ id: "u9", orgId: "org_o", kind: "customer", name: "Other", email: "o@o.in" });
+    const o = await customerSend({ orgId: "org_o", userId: "u9", body: `${own[0]} pickup nahi hua`, clientId: "txt-awb-4" });
+    await A.handleTicket(o.ticketId);
+    expect((await tk(o.ticketId)).shipmentId).toBeNull();
+    expect(requests.at(-1)!.messages[0].content).toContain("none is an AWB, LR or order ID");
+    expect(sent).toHaveLength(2);
+  });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2003", comment: "Nobody came for pickup", idemKey: "idem-noai-0001" });
@@ -469,7 +506,14 @@ describe("partner replies and follow-ups", () => {
     await A.handleTicket(t.id);
     expect(sent).toHaveLength(1);
   });
+  it("refsInText: AWB / order ids, not PIN codes or short numbers", () => {
+    expect(A.refsInText("AWB 387254759 hai, pin 249403, order VSMXN616E4.")).toEqual(["387254759", "VSMXN616E4"]);
+    expect(A.refsInText("3872 5475 9")).toEqual(["387254759"]);
+    expect(A.refsInText("Ye abhi tak pickup hi nhi hua hai, 2 din ho gaye")).toEqual([]);
+  });
   it("raisedText: Hindi for Devanagari, English otherwise", () => {
+    expect(A.raisedText("A1", "VSE-1", "pickup nahi hua", "Hinglish")).toContain("Complaint number: VSE-1");
+    expect(A.raisedText("A1", "VSE-1", "पिकअप नहीं हुआ. Please english", "English")).toContain("Complaint reference: VSE-1");
     expect(A.raisedText("A1", "VSE-1", "पिकअप नहीं हुआ")).toContain("शिकायत नंबर: VSE-1");
     expect(A.raisedText("A1", "VSE-1", "Pickup not done")).toContain("Complaint reference: VSE-1");
   });
