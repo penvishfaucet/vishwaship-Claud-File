@@ -7,6 +7,7 @@ import type { SfOptionStyles, SfVariant } from "./types";
 export { useCartState };
 
 import { rupees } from "@/lib/store-themes";
+import { sized } from "@/lib/store-img";
 
 const useCart = (store: string) => useCartState(store) ?? [];
 
@@ -68,7 +69,7 @@ function SearchBox({ store, base, keep, onClose }: { store: string; base: string
           <ul id="sfq-list" className="sf-suggest" role="listbox">
             {items.map((it, k) => (
               <li key={it.slug} id={`sfq-${k}`} role="option" aria-selected={k === active} className={k === active ? "on" : ""}>
-                <a href={`${base}/products/${it.slug}/${keep}`}>{it.image ? <img src={it.image} alt="" width={36} height={36} /> : <span className="ph" />}<span>{it.title}</span></a>
+                <a href={`${base}/products/${it.slug}/${keep}`}>{it.image ? <img src={sized(it.image, 128)} alt="" width={36} height={36} /> : <span className="ph" />}<span>{it.title}</span></a>
               </li>
             ))}
             <li role="option" aria-selected={false}><a className="all" href={`${base}/shop/?q=${encodeURIComponent(q.trim())}${keepQ}`}>See all results for “{q.trim()}”</a></li>
@@ -186,7 +187,7 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
                     if (st.style === "image") {
                       const v = product.variants.find((y) => same(y.values[oi] ?? "", val) && (y.images?.[0] || y.image));
                       const src = v?.images?.[0] ?? v?.image ?? product.image;
-                      return <button key={val} type="button" className={`${cls} th`} aria-pressed={on} aria-label={label} title={val} disabled={!x.exists} onClick={() => pick(val)}>{src ? <img src={src} alt="" loading="lazy" /> : <span>{val}</span>}<small>{val}</small></button>;
+                      return <button key={val} type="button" className={`${cls} th`} aria-pressed={on} aria-label={label} title={val} disabled={!x.exists} onClick={() => pick(val)}>{src ? <img src={sized(src, 128)} alt="" loading="lazy" /> : <span>{val}</span>}<small>{val}</small></button>;
                     }
                     return <button key={val} type="button" className={cls} aria-pressed={on} aria-label={label} disabled={!x.exists} onClick={() => pick(val)}>{val}</button>;
                   })}
@@ -250,7 +251,7 @@ export function CartView({ store, base, checkout, data }: { store: string; base:
       <div className="sf-cartlist">
         {lines.map((l) => (
           <div className="sf-line" key={l.id}>
-            {l.image ? <img src={l.image} alt="" /> : <span />}
+            {l.image ? <img src={sized(l.image, 256)} alt="" /> : <span />}
             <div>
               <a href={`${base}/products/${l.slug}/`} style={{ fontWeight: 600 }}>{l.title}</a>{l.variantTitle && <div className="sf-note">{l.variantTitle}</div>}
               <div className="sf-note">{rupees(l.pricePaise)} each</div>

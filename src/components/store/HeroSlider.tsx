@@ -1,4 +1,5 @@
 "use client";
+import { imgProps, srcSet } from "@/lib/store-img";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -45,8 +46,8 @@ export function HeroSlider({ slides, intervalMs, center }: { slides: Slide[]; in
             {s.image && (
               // phones get the tall photo when the merchant added one; the first slide loads first (LCP), the rest lazily
               <picture className="sf-slide-img">
-                {s.imageMobile && <source media="(max-width: 760px)" srcSet={s.imageMobile} />}
-                <img src={s.image} alt={s.alt || ""} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : "low"} decoding="async" />
+                {s.imageMobile && <source media="(max-width: 760px)" srcSet={srcSet(s.imageMobile, [640, 828, 1080]) ?? s.imageMobile} sizes="100vw" />}
+                <img {...imgProps(s.image, [640, 1080, 1920], "100vw")} alt={s.alt || ""} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : "low"} decoding="async" />
               </picture>
             )}
             <div className="sf-wrap">

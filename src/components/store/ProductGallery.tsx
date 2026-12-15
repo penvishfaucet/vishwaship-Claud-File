@@ -1,6 +1,7 @@
 "use client";
 import { ChevronLeft, ChevronRight, ImageOff, X, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { imgProps, sized } from "@/lib/store-img";
 
 export type GalleryLook = { layout: "bottom" | "left" | "slider" | "grid" | "minimal"; fit: "contain" | "cover"; ratio: "square" | "portrait" | "landscape"; hoverZoom: boolean };
 export const DEFAULT_LOOK: GalleryLook = { layout: "bottom", fit: "contain", ratio: "square", hoverZoom: true };
@@ -72,7 +73,7 @@ export function ProductGallery({ images, title, alts = {}, look = DEFAULT_LOOK }
   const alt = (src: string, k: number) => alts[src] || (k === 0 ? title : `${title}, photo ${k + 1}`);
   const img = (src: string, k: number, cls = "") => broken[src]
     ? <span className={`sf-gal-broken ${cls}`} role="img" aria-label={alt(src, k)}><ImageOff size={24} aria-hidden /></span>
-    : <img className={cls} src={src} alt={alt(src, k)} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : undefined} decoding="async" draggable={false}
+    : <img className={cls} {...imgProps(src, [384, 640, 1080], "(max-width: 760px) 100vw, 600px")} alt={alt(src, k)} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : undefined} decoding="async" draggable={false}
         onError={() => setBroken((b) => ({ ...b, [src]: true }))} />;
   const style = { "--gal-ratio": RATIO[look.ratio], "--gal-fit": look.fit } as React.CSSProperties;
 
@@ -104,7 +105,7 @@ export function ProductGallery({ images, title, alts = {}, look = DEFAULT_LOOK }
         <div className="sf-thumbs" ref={thumbs} role="tablist" aria-label="Photos">
           {set.map((src, k) => (
             <button key={`${k}-${src}`} data-k={k} type="button" role="tab" className={k === i ? "on" : ""} onClick={() => go(k)} aria-label={`Show photo ${k + 1}`} aria-selected={k === i}>
-              {broken[src] ? <ImageOff size={16} aria-hidden /> : <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
+              {broken[src] ? <ImageOff size={16} aria-hidden /> : <img src={sized(src, 256)} alt="" loading="lazy" decoding="async" draggable={false} />}
             </button>
           ))}
         </div>
@@ -185,7 +186,7 @@ function Lightbox({ images, start, title, alt, onClose }: { images: string[]; st
       <div className="sf-zoom-stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onWheel={(e) => setZ((v) => { const s = clamp(v.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); return s === 1 ? { s, x: 0, y: 0 } : { ...v, s }; })}
         onDoubleClick={() => setZ((v) => (v.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }))}>
-        <img src={images[k]} alt={alt(images[k], k)} draggable={false} style={{ transform: `translate(${z.x}px, ${z.y}px) scale(${z.s})`, cursor: z.s > 1 ? "grab" : "zoom-in" }} />
+        <img src={sized(images[k], 1920)} alt={alt(images[k], k)} draggable={false} style={{ transform: `translate(${z.x}px, ${z.y}px) scale(${z.s})`, cursor: z.s > 1 ? "grab" : "zoom-in" }} />
       </div>
       <button type="button" className="sf-zoom-x" onClick={() => onClose(k)} aria-label="Close"><X size={22} /></button>
       {n > 1 && <>

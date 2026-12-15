@@ -2,6 +2,7 @@
 import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { rupees } from "@/lib/store-themes";
+import { sized } from "@/lib/store-img";
 import { type CartLine, MAX_QTY, addToCart, cartCount, readCart, writeCart } from "./cart";
 import { useCartState } from "./cart";
 import { track } from "./Tracking";
@@ -40,7 +41,7 @@ export function MiniRow({ store, base, p, list }: { store: string; base: string;
   const item = { id: p.id, name: p.title, price: p.pricePaise / 100, qty: 1 };
   return (
     <div className="sf-mini">
-      <a href={`${base}/products/${p.slug}/`} onClick={() => track({ name: "recommendation_click", list, item })}>{p.image ? <img src={p.image} alt="" loading="lazy" width={64} height={64} /> : <span className="ph" />}</a>
+      <a href={`${base}/products/${p.slug}/`} onClick={() => track({ name: "recommendation_click", list, item })}>{p.image ? <img src={sized(p.image, 256)} alt="" loading="lazy" width={64} height={64} /> : <span className="ph" />}</a>
       <div className="t">
         <a href={`${base}/products/${p.slug}/`} onClick={() => track({ name: "recommendation_click", list, item })}>{p.title}</a>
         <div><b>{rupees(p.pricePaise)}</b>{p.comparePaise && p.comparePaise > p.pricePaise ? <s>{rupees(p.comparePaise)}</s> : null}</div>
@@ -117,7 +118,7 @@ export function CartDrawer({ store, base, checkout, data }: { store: string; bas
             <>
               {lines.map((l) => (
                 <div className="sf-line sm" key={l.id}>
-                  {l.image ? <img src={l.image} alt="" width={64} height={64} /> : <span />}
+                  {l.image ? <img src={sized(l.image, 256)} alt="" width={64} height={64} /> : <span />}
                   <div>
                     <a href={`${base}/products/${l.slug}/`} style={{ fontWeight: 600 }}>{l.title}</a>{l.variantTitle && <div className="sf-note">{l.variantTitle}</div>}
                     <div className="sf-note">{rupees(l.pricePaise)} each</div>

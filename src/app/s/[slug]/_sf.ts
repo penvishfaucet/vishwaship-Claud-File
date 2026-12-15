@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
+import { sized } from "@/lib/store-img";
 import { liveOrigin, storeByHost } from "@/server/store/domains";
 import { type Storefront, faviconUrl, loadStorefront } from "@/server/store/public";
 
@@ -78,7 +79,8 @@ export async function canonicalBase(sf: Storefront) {
 export async function sfMeta(sf: Storefront, path: string, title?: string, description?: string): Promise<Metadata> {
   const base = await canonicalBase(sf);
   const t = title ? `${title} | ${sf.name}` : sf.settings.seo.title || sf.name;
-  const icon = faviconUrl(sf);
+  const fav = faviconUrl(sf);
+  const icon = fav ? sized(fav, 256) : null;
   return {
     // the store's own tab icon (favicon, else logo) instead of the Vishwaship one from the root layout
     ...(icon ? { icons: { icon: [{ url: icon }], shortcut: icon, apple: icon } } : {}),

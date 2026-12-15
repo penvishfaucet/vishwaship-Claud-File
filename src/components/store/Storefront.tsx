@@ -1,6 +1,7 @@
 import { ORDERS_PAUSED_TEXT } from "@/lib/store-plan";
 import { BadgeCheck, Facebook, Instagram, MessageCircle, RotateCcw, ShieldCheck, Star, Truck, Youtube } from "lucide-react";
 import { POLICY_KINDS, RADIUS_PX, type StoreSection, fontsHref, heroSlides, rupees } from "@/lib/store-themes";
+import { IMG_ORIGIN, imgProps, sized } from "@/lib/store-img";
 import { HeroSlider } from "./HeroSlider";
 import { AnnouncementBar } from "./AnnouncementBar";
 import { type AnnPage, activeAnnouncements } from "@/lib/store-announcement";
@@ -34,11 +35,12 @@ export function StoreShell({ sf, children, page = "other" }: { sf: Storefront; c
   return (
     <div className="sf" style={style}>
       {/* read by RouteTransition: the store's own page-change animation (never the Vishwaship one) */}
-      <span hidden data-sf-loader={c.loader} data-sf-color={c.colors.primary} data-sf-logo={logo ?? ""} data-sf-icon={c.favicon ? faviconUrl(sf) ?? "" : ""} data-sf-name={sf.name} />
+      <span hidden data-sf-loader={c.loader} data-sf-color={c.colors.primary} data-sf-logo={logo ? sized(logo, 384) : ""} data-sf-icon={c.favicon ? sized(faviconUrl(sf) ?? "", 128) : ""} data-sf-name={sf.name} />
       {sf.liveOrigin && sf.base.startsWith("/s/") && (
         // hosted link → the merchant's own domain, same page (path after /s/<slug>, query and #hash kept)
         <script dangerouslySetInnerHTML={{ __html: `(function(){var b=${JSON.stringify(sf.base)},o=${JSON.stringify(sf.liveOrigin)},p=location.pathname;if(p.indexOf(b)===0){location.replace(o+(p.slice(b.length)||"/")+location.search+location.hash);}})();` }} />
       )}
+      {IMG_ORIGIN && <link rel="preconnect" href={IMG_ORIGIN} />}
       {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link rel="stylesheet" href={fontsHref(c)} />
       {sf.preview && <div className="sf-preview" role="status">Preview — buyers can't see unpublished changes. <a href="/portal/store/theme/" target="_top">Back to editor</a></div>}
@@ -50,7 +52,7 @@ export function StoreShell({ sf, children, page = "other" }: { sf: Storefront; c
         {bar && barItems.length > 0 && <AnnouncementBar store={sf.slug} items={barItems} look={{ mode: bar.mode, interval: bar.interval, speed: bar.speed, transitionMs: bar.transitionMs, pauseOnHover: bar.pauseOnHover, sticky: bar.sticky, closable: bar.closable, style: bar.style }} />}
         <header className="sf-head">
           <div className="sf-wrap">
-            <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={logo} alt={sf.name} /> : sf.name}</a>
+            <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={sized(logo, 384)} alt={sf.name} /> : sf.name}</a>
             <HeaderNav store={sf.slug} base={sf.base} keep={keep} links={links.map((l) => ({ ...l, href: l.href + keep }))} />
           </div>
         </header>
@@ -62,7 +64,7 @@ export function StoreShell({ sf, children, page = "other" }: { sf: Storefront; c
         <div className="sf-wrap">
           <div className="cols">
             <div>
-              <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={logo} alt={sf.name} /> : sf.name}</a>
+              <a className="sf-logo" href={`${sf.base}/${keep}`}>{logo ? <img src={sized(logo, 384)} alt={sf.name} /> : sf.name}</a>
               {sf.settings.tagline && <p style={{ color: "var(--sf-muted)", margin: "10px 0 0", maxWidth: 320 }}>{sf.settings.tagline}</p>}
               <Social sf={sf} />
             </div>
@@ -115,7 +117,7 @@ export function ProductCard({ p, base, q = "" }: { p: SfProduct; base: string; q
   return (
     <a className="sf-card" href={`${base}/products/${p.slug}/${q}`}>
       {p.sale && <span className="sale">{p.sale.percentOff}% OFF</span>}
-      <div className="img">{p.images[0] ? <img src={p.images[0]} alt={p.imageAlts?.[p.images[0]] || p.title} loading="lazy" decoding="async" /> : null}</div>
+      <div className="img">{p.images[0] ? <img {...imgProps(p.images[0], [256, 384, 640], "(max-width: 760px) 50vw, 300px")} alt={p.imageAlts?.[p.images[0]] || p.title} loading="lazy" decoding="async" /> : null}</div>
       <span className="t">{p.title}</span>
       {p.rating && <Stars avg={p.rating.avg} count={p.rating.count} />}
       <Price p={p} />
@@ -180,7 +182,7 @@ function Section({ s, sf, keep }: { s: StoreSection; sf: Storefront; keep: strin
       const img = sectionImage(v.image) ?? (sf.demo ? "/store-demo/craft.svg" : null);
       return (
         <section className="sf-sec"><div className="sf-wrap sf-it">
-          {img ? <img src={img} alt="" /> : <div className="ph" />}
+          {img ? <img {...imgProps(img, [384, 640, 1080], "(max-width: 760px) 100vw, 600px")} alt="" loading="lazy" decoding="async" /> : <div className="ph" />}
           <div><h2>{v.heading}</h2><p>{v.body}</p></div>
         </div></section>
       );
