@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { OPERATOR } from "@/lib/company";
 import { SECURE_TERMS_DOC, SECURE_TERMS_VERSION } from "@/lib/secure";
 
 /**
@@ -29,7 +30,8 @@ export async function GET() {
   };
   text("Vishwaship Secure (Carrier's Risk)", { f: bold, size: 18, color: [0.08, 0.5, 0.24] });
   text("Terms & Conditions - B2B shipment protection", { f: bold, size: 12, gap: 2 });
-  text(`Version ${SECURE_TERMS_VERSION} - Vishwaship, Haridwar, Uttarakhand - vishwaship.in`, { size: 9, color: [0.4, 0.4, 0.45], gap: 10 });
+  text(`Version ${SECURE_TERMS_VERSION} - Vishwaship, Haridwar, Uttarakhand - vishwaship.in`, { size: 9, color: [0.4, 0.4, 0.45] });
+  text(`Managed by ${OPERATOR.name} - GSTIN ${OPERATOR.gstin}`, { size: 9, color: [0.4, 0.4, 0.45], gap: 10 });
   for (const s of SECURE_TERMS_DOC) {
     need(30); y -= 4;
     text(s.h, { f: bold, size: 12, color: [0.08, 0.5, 0.24], gap: 2 });

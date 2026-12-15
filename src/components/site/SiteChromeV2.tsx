@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Building2, Calculator, ChevronDown, Headset, Home, Info, LayoutDashboard, LogIn, LogOut, Menu, PackageSearch, Shield, Truck, UserCircle2, UserPlus, X,
 } from "lucide-react";
+import { OPERATOR } from "@/lib/company";
 import { type Footer, type Links, accountHref } from "@/lib/site-content";
 import type { SiteAuth } from "@/server/site/auth";
 import { ADMIN_DASHBOARD, CUSTOMER_DASHBOARD, SITE_NAV, isCurrent, isKnownBrowser } from "./nav";
@@ -191,7 +192,7 @@ export function SiteFooterV2({ links, footer }: { links: Links; footer: Footer }
             <button type="button" className="v-cookie-link" style={{ background: "none", border: 0, padding: 0, color: "inherit", font: "inherit", cursor: "pointer", textAlign: "left" }} onClick={() => window.dispatchEvent(new Event("vs-cookie-settings"))}>Cookie settings</button>
           </div>
         </div>
-        <div className="bottom"><span>© {new Date().getFullYear()} Vishwaship. All rights reserved.</span>{footer.hours && <span>Support: {footer.hours}</span>}</div>
+        <div className="bottom"><span>© {new Date().getFullYear()} Vishwaship. All rights reserved.<br />Managed by {OPERATOR.name} · GSTIN {OPERATOR.gstin}</span>{footer.hours && <span>Support: {footer.hours}</span>}</div>
       </div>
     </footer>
   );

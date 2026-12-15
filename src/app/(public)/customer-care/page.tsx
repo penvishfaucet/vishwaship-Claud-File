@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Clock, ExternalLink, Mail, MapPin, Phone, Ticket } from "lucide-react";
 import { TeamGrid } from "@/components/site/TeamCards";
+import { OPERATOR } from "@/lib/company";
 import { mapEmbedUrl, mapOpenUrl } from "@/lib/site-content";
 import { getSiteContent } from "@/server/site/content";
 import { pageMeta } from "@/lib/seo";
@@ -46,6 +47,7 @@ export default async function CustomerCare({ searchParams }: { searchParams: Pro
           <div className="w-office">
             <div className="w-card addr">
               <b style={{ fontSize: 18 }}><MapPin size={18} aria-hidden="true" style={{ verticalAlign: "-3px", color: "var(--o)", marginRight: 6 }} />{o.name}</b>
+              <p style={{ margin: 0, lineHeight: 1.6 }}><b>{OPERATOR.name}</b><br />GSTIN: {OPERATOR.gstin}</p>
               <address>{o.lines.map((l, i) => <span key={i} style={{ display: "block" }}>{l}</span>)}</address>
               <div className="w-btns" style={{ marginTop: 4 }}>
                 <a className="w-btn navy" href={mapOpenUrl(o)} target="_blank" rel="noopener noreferrer"><ExternalLink size={18} aria-hidden="true" />Open in Google Maps</a>

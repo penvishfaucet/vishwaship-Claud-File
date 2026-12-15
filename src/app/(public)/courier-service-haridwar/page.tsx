@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Banknote, Check, Headset, MapPin, Package, PackageSearch, Store, Truck } from "lucide-react";
+import { OPERATOR } from "@/lib/company";
 import { accountHref, mapOpenUrl } from "@/lib/site-content";
 import { breadcrumbs, ldJson, pageMeta } from "@/lib/seo";
 import { getSiteContent } from "@/server/site/content";
@@ -124,6 +125,7 @@ export default async function HaridwarPage() {
           </div>
           <div className="w-card" style={{ padding: 22 }}>
             <h2 className="w-h3" style={{ marginTop: 0 }}>Vishwaship Head Office, Haridwar</h2>
+            <p style={{ margin: 0, lineHeight: 1.7 }}><b>{OPERATOR.name}</b><br />GSTIN: {OPERATOR.gstin}</p>
             <address style={{ fontStyle: "normal", lineHeight: 1.7 }}>
               {c.office.lines.map((l, i) => <span key={i} style={{ display: "block" }}>{l}</span>)}
             </address>

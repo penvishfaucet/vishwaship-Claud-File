@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Headset, MapPin, Package, Scale, Truck } from "lucide-react";
+import { OPERATOR } from "@/lib/company";
 import { getSiteContent } from "@/server/site/content";
 import { pageMeta } from "@/lib/seo";
 
@@ -26,6 +27,7 @@ export default async function AboutPage({ searchParams }: { searchParams: Promis
           <div className="w-prose">
             <span className="w-eyebrow" style={{ marginBottom: 16 }}>Who we are</span>
             {a.paragraphs.filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}
+            <p>Vishwaship is managed and operated by <b>{OPERATOR.name}</b>.<br />GSTIN: {OPERATOR.gstin}<br />Head office: {OPERATOR.address}</p>
           </div>
           <div style={{ display: "grid", gap: 14 }}>
             <span className="w-eyebrow">What we do</span>

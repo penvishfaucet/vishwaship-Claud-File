@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OPERATOR } from "@/lib/company";
 import { CARRIERS, SITE } from "@/lib/site";
 
 /**
@@ -97,7 +98,8 @@ export function structuredData(office?: Partial<OfficeInfo>) {
       "@type": "Organization",
       "@id": `${url}/#organization`,
       name: BRAND,
-      alternateName: ["Vishwaship.com", "Vishwaship.in"],
+      alternateName: [OPERATOR.name, "Vishwaship.com", "Vishwaship.in"],
+      taxID: OPERATOR.gstin,
       url: `${url}/`,
       logo: `${url}/brand/logo-icon.png`,
       email: SITE.email,
@@ -180,6 +182,7 @@ ${CARRIERS.map((c) => c.name).join(", ")}.
 ${main.map(page).join("\n")}
 
 ## Contact
+- Managed by: ${OPERATOR.name} (GSTIN ${OPERATOR.gstin})
 - Email: ${SITE.email}
 - Phone / WhatsApp: ${SITE.phone} (${SITE.hours})
 - Address: House No. 15, Pink City & Green City, Bhadarabad / Ranipur Jhal, Haridwar, Uttarakhand 249402, India

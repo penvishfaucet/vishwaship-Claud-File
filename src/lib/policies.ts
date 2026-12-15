@@ -1,3 +1,4 @@
+import { OPERATOR } from "@/lib/company";
 import { SITE } from "@/lib/site";
 
 /**
@@ -6,12 +7,17 @@ import { SITE } from "@/lib/site";
  * Plain text: blank lines separate paragraphs, lines starting with a number + "." are headings.
  */
 const CONTACT = `${SITE.email} · ${SITE.phone} (${SITE.hours})`;
-const UPDATED = "Last updated: 25 November 2026";
+/** Company block that closes every policy (owner 2026-12-15: full company name, GSTIN and head office on the legal pages). */
+const COMPANY = `Managed by: ${OPERATOR.name}
+GSTIN: ${OPERATOR.gstin}
+Head office: ${OPERATOR.address}
+Contact: ${CONTACT}`;
+const UPDATED = "Last updated: 15 December 2026";
 
 export const POLICY_DEFAULTS: Record<"privacy" | "terms" | "refund" | "shipping", string> = {
   privacy: `${UPDATED}
 
-Vishwaship ("Vishwaship", "we", "us") runs vishwaship.com, vishwaship.in, the Vishwaship Android app and the online stores built on Vishwaship. This policy explains what personal data we collect, why, who we share it with and the choices you have. It follows the Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
+Vishwaship is managed and operated by ${OPERATOR.name} (GSTIN ${OPERATOR.gstin}), referred to here as "Vishwaship", "we" or "us". We run vishwaship.com, vishwaship.in, the Vishwaship Android app and the online stores built on Vishwaship. This policy explains what personal data we collect, why, who we share it with and the choices you have. It follows the Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
 
 1. What we collect
 Account details: name, mobile number, email, business name, address, GSTIN and login details (password is stored only as a secure hash; Google and phone OTP sign-in are handled by Google / Firebase).
@@ -39,7 +45,8 @@ Data is sent over HTTPS, secrets and bank details are encrypted, access by our s
 You can view and correct your details in your account, ask for a copy of your data, withdraw consent for optional uses, and ask us to delete your account at vishwaship.com/account-deletion/ (records the law requires us to keep are retained until that period ends). Buyers whose address was shared with us by a seller may contact us the same way.
 
 8. Contact and grievance officer
-For any privacy question or complaint, write to the Grievance Officer, Vishwaship, Haridwar, Uttarakhand, India: ${CONTACT}. We reply within 30 days.
+For any privacy question or complaint, write to the Grievance Officer at the address below. We reply within 30 days.
+${COMPANY}
 
 9. Changes
 We may update this policy. The date at the top shows the latest version; important changes are also shown in your account.`,
@@ -48,6 +55,8 @@ We may update this policy. The date at the top shows the latest version; importa
 
 These terms apply to everyone who uses Vishwaship (vishwaship.com, vishwaship.in, the Vishwaship app, APIs and online stores built on Vishwaship). By creating an account or booking a shipment you agree to them.
 
+Vishwaship is managed and operated by ${OPERATOR.name} (GSTIN ${OPERATOR.gstin}), with its head office at ${OPERATOR.address}. In these terms "Vishwaship", "we" and "us" mean ${OPERATOR.name}, and your agreement is with ${OPERATOR.name}.
+
 1. The service
 Vishwaship is a shipping platform. We compare rates and book shipments with independent courier and logistics partners, print labels, arrange pickups, track shipments and collect COD. The physical carriage is done by the courier partner chosen at booking, under that partner's conditions of carriage.
 
@@ -55,7 +64,7 @@ Vishwaship is a shipping platform. We compare rates and book shipments with inde
 Give correct details and keep your login private; you are responsible for everything done from your account. KYC must be completed before COD and payouts. We may suspend an account that breaks these terms, the law or is used for fraud.
 
 3. Wallet and charges
-Shipping is prepaid from your Vishwaship wallet. The rate shown at booking (freight, fuel, COD and other charges, plus GST) is charged when the shipment is booked. Extra charges can apply afterwards: weight or size found higher by the courier, RTO (return to origin), re-attempts, address changes, storage and any charge the courier levies for the shipment. These are debited from the wallet and the wallet may go below zero; new bookings then need a recharge.
+Shipping is prepaid from your Vishwaship wallet. The rate shown at booking (freight, fuel, COD and other charges, plus GST) is charged when the shipment is booked. GST invoices are issued by ${OPERATOR.name} under GSTIN ${OPERATOR.gstin}; enter your correct GSTIN and billing address in your account to claim input tax credit. Extra charges can apply afterwards: weight or size found higher by the courier, RTO (return to origin), re-attempts, address changes, storage and any charge the courier levies for the shipment. These are debited from the wallet and the wallet may go below zero; new bookings then need a recharge.
 
 4. Weight discrepancies
 Declare the actual weight and box size. If the courier's measured weight is higher, the difference is charged at your booking rate plus GST. You can dispute it with proof (photos of the packed box with weight and dimensions) within 7 days from the portal; undisputed charges are then final.
@@ -81,10 +90,12 @@ Store owners are the sellers of the goods sold on their store and are responsibl
 11. Changes and law
 We may change these terms or our rates; changes apply from the date they are published. These terms are governed by the laws of India and the courts at Haridwar, Uttarakhand have jurisdiction.
 
-12. Contact
-${CONTACT}`,
+12. Company details and contact
+${COMPANY}`,
 
   refund: `${UPDATED}
+
+This policy applies to payments made to Vishwaship, which is managed and operated by ${OPERATOR.name} (GSTIN ${OPERATOR.gstin}).
 
 1. Cancelling a shipment
 A shipment can be cancelled from your account before the courier picks it up. The shipment charge is credited back to your Vishwaship wallet. Once a shipment has been picked up it cannot be cancelled; you can ask for it to be returned (RTO), which is charged.
@@ -107,10 +118,12 @@ Plan and subscription fees (such as the Online Store plan) are for the period pa
 7. Orders from online stores
 Returns, exchanges and refunds for goods bought on a store built on Vishwaship are handled by that store under its own policy.
 
-8. Contact
-${CONTACT}`,
+8. Company details and contact
+${COMPANY}`,
 
   shipping: `${UPDATED}
+
+This policy applies to shipments booked on Vishwaship, which is managed and operated by ${OPERATOR.name} (GSTIN ${OPERATOR.gstin}).
 
 1. Booking and pickup
 Shipments are booked in your Vishwaship account with the courier partner you choose. Pickups are arranged from your registered pickup address, normally the same or next working day after booking (cut-off times and Sundays / holidays depend on the courier). Keep the shipment packed and labelled before the pickup person arrives.
@@ -133,6 +146,6 @@ Charges depend on the higher of actual and volumetric weight (L × B × H in cm 
 7. Damaged or missing shipments
 Check the package at delivery. Report damage within 7 days of delivery and loss within 7 days of the expected delivery date, with photos and the invoice, so we can raise the claim with the courier.
 
-8. Contact
-${CONTACT}`,
+8. Company details and contact
+${COMPANY}`,
 };
