@@ -24,7 +24,8 @@ const MB = await import("./mailbox");
 const { createTicket, addMessage } = await import("@/server/support/tickets");
 
 // ---- fake Claude: answers by which prompt it gets, records every request
-type Req = { model: string; system: string; messages: Array<{ content: string }>; output_config: { effort: string; format: { type: string } }; fallbacks?: unknown };
+type Req = { model: string; system: string; messages: Array<{ content: any }>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  output_config: { effort: string; format: { type: string } }; fallbacks?: unknown };
 const requests: Req[] = [];
 let ticketAnswer: Record<string, unknown> = {};
 let replyAnswer: Record<string, unknown> = {};
@@ -492,6 +493,30 @@ describe("partner replies and follow-ups", () => {
     expect((await tk(o.ticketId)).shipmentId).toBeNull();
     expect(requests.at(-1)!.messages[0].content).toContain("none is an AWB, LR or order ID");
     expect(sent).toHaveLength(2);
+  });
+  it("only a screenshot or a description: Claude picks the customer's own parcel, then answers again with its tracking", async () => {
+    const { customerSend } = await import("@/server/support/chat");
+    const sharp = (await import("sharp")).default;
+    await shipment("5001", "shipmozo");
+    const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#fff" } }).png().toBuffer();
+    ticketAnswer = { ...ask, shipmentAwb: "AWB5001" };
+    const c = await customerSend({ orgId: ORG, userId: "u1", body: "Ye shipment h", clientId: "pic-1", file: new File([new Uint8Array(png)], "shot.png", { type: "image/png" }) });
+    const before = requests.length;
+    await A.handleTicket(c.ticketId);
+    const [first, second] = requests.slice(before).map((r) => r.messages[0].content);
+    expect(requests.length - before).toBe(2);
+    expect(first[0]).toMatchObject({ type: "image", source: { media_type: "image/jpeg" } });
+    expect(first[1].text).toContain("- AWB AWB5001 · order VS-5001 · Delhivery · to Ravi, Jaipur · pickup pending");
+    expect(first[1].text).not.toContain("9876543210");
+    expect(second[1].text).toContain("Shipment facts:\nAWB: AWB5001");
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, c.ticketId)))[0]).toMatchObject({ awb: "AWB5001", orderNumber: "VS-5001" });
+    expect(sent).toHaveLength(1);
+    // a wrong or foreign AWB from the model links nothing
+    ticketAnswer = { ...ask, escalate: false, shipmentAwb: "NOTTHEIRS99" };
+    const o = await customerSend({ orgId: "org_o", userId: "u9", body: "mera parcel kahan hai", clientId: "pic-2" });
+    await A.handleTicket(o.ticketId);
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, o.ticketId)))[0].shipmentId).toBeNull();
+    expect(sent).toHaveLength(1);
   });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");

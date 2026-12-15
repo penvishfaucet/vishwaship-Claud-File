@@ -35,6 +35,20 @@ export async function findShipmentByAwb(raw: string) {
   return row?.id ?? null;
 }
 
+/** The customer's latest parcels, one line each, so the AI can tell which one a message or screenshot is about. No phone numbers. */
+export async function recentShipments(orgId: string, limit = 25): Promise<string | null> {
+  const db = await getDb();
+  const s = schema.shipments, o = schema.orders;
+  const rows = await db.select({ awb: s.awb, lr: s.lrNumber, courier: s.carrierName, status: s.status, at: s.createdAt, n: o.orderNumber, c: o.consignee }).from(s).innerJoin(o, eq(o.id, s.orderId))
+    .where(and(eq(s.orgId, orgId), eq(s.bookingStatus, "confirmed"), sql`${s.awb} is not null`, sql`${s.status} <> 'cancelled'`, sql`${s.createdAt} > now() - interval '60 days'`))
+    .orderBy(desc(s.createdAt)).limit(limit);
+  if (!rows.length) return null;
+  return rows.map((r) => {
+    const c = (r.c ?? {}) as Record<string, unknown>;
+    return `- AWB ${r.awb}${r.lr && r.lr !== r.awb ? ` (LR ${r.lr})` : ""} · order ${r.n} · ${r.courier} · to ${[str(c.name), str(c.city)].filter(Boolean).join(", ") || "—"} · ${r.status.replace(/_/g, " ")} · booked ${day(r.at)}`;
+  }).join("\n");
+}
+
 export async function shipmentFacts(shipmentId: string, opts: { refresh?: boolean } = {}): Promise<ShipmentFacts | null> {
   if (opts.refresh) {
     try { const { refreshFromCarrier } = await import("@/server/tracking/service"); await refreshFromCarrier(shipmentId); }

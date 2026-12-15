@@ -7,8 +7,8 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
-import { AgentAiError, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
-import { factSheet, findShipmentByAwb, guessIssue, type ShipmentFacts, shipmentFacts } from "./context";
+import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
+import { factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
 /**
@@ -152,6 +152,20 @@ async function loadFiles(list: TicketAttachment[]): Promise<MailFile[]> {
   if (!list.length) return [];
   const { getPrivate } = await import("@/server/storage");
   return Promise.all(list.map(async (x) => ({ filename: x.name, content: await getPrivate(x.key) })));
+}
+/** The customer's newest pictures (screenshots, labels, damage), made small enough for Claude to read. One that cannot be read is skipped. */
+async function customerPictures(msgs: Array<{ authorKind: string; attachments: unknown }>, max = 3): Promise<AiImage[]> {
+  const list = msgs.filter((m) => m.authorKind === "customer").slice(-6).flatMap((m) => (m.attachments as TicketAttachment[]) ?? []).filter((x) => x.kind === "image").slice(-max);
+  const out: AiImage[] = [];
+  for (const x of list) {
+    try {
+      const { getPrivate } = await import("@/server/storage");
+      const sharp = (await import("sharp")).default;
+      const b = await sharp(await getPrivate(x.key)).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer();
+      out.push({ mime: "image/jpeg", data: b.toString("base64") });
+    } catch (e) { console.error("[support-agent] picture", (e as Error).message); }
+  }
+  return out;
 }
 /** Keep what the partner attached (POD, photos). The type is decided from the content; anything unknown is dropped. */
 async function storePartnerFiles(escId: string, files: MailFile[] | undefined): Promise<TicketAttachment[]> {
@@ -472,6 +486,13 @@ export function refsInText(text: string) {
 }
 
 type LinkRow = typeof schema.tickets.$inferSelect;
+async function linkTicket(t: LinkRow, r: { shipmentId: string | null; awb: string | null; orderId: string | null; orderNumber: string | null }, via: "text" | "ai"): Promise<LinkRow> {
+  const set = { shipmentId: r.shipmentId, awb: r.awb, orderId: r.orderId, orderNumber: r.orderNumber };
+  const db = await getDb();
+  await db.update(schema.tickets).set(set).where(eq(schema.tickets.id, t.id));
+  await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_linked", targetType: "ticket", targetId: t.id, details: { awb: set.awb, before: t.awb, via } });
+  return { ...t, ...set };
+}
 /**
  * The customer typed the AWB / LR / order ID in the message instead of picking the shipment: the ticket is linked to it, so
  * the AI sees the tracking and the complaint can go to the partner. Only the customer's own shipments are ever matched.
@@ -491,11 +512,7 @@ async function linkFromText(t: LinkRow, said: string[]): Promise<{ t: LinkRow; u
     const keep = t.shipmentId && (t.category !== "chat" || found.some((x) => x.shipmentId === t.shipmentId));
     const others = found.filter((x) => x.shipmentId !== (keep ? t.shipmentId : found[0].shipmentId)).map((x) => x.awb ?? x.orderNumber ?? "").filter(Boolean);
     if (keep) return { t, unknown: [], others };
-    const set = { shipmentId: found[0].shipmentId, awb: found[0].awb, orderId: found[0].orderId, orderNumber: found[0].orderNumber };
-    const db = await getDb();
-    await db.update(schema.tickets).set(set).where(eq(schema.tickets.id, t.id));
-    await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_linked", targetType: "ticket", targetId: t.id, details: { awb: set.awb, before: t.awb } });
-    return { t: { ...t, ...set }, unknown: [], others };
+    return { t: await linkTicket(t, found[0], "text"), unknown: [], others };
   }
   return { t, unknown: t.shipmentId ? [] : unknown.slice(0, 5), others: [] };
 }
@@ -547,16 +564,31 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   if (done) return { status: "duplicate" };
 
   if (linked.others.length) await staffAlert(`Ticket ${t.number} also names AWB ${linked.others.slice(0, 5).join(", ")} — raise these from Support Agent if needed`);
-  const f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
-  let analysis;
-  try {
-    analysis = await analyzeTicket({
+  let f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
+  const images = await customerPictures(msgs);
+  // no shipment yet (or a chat, which can move to the next parcel): Claude may pick one of the customer's own from words or a screenshot
+  const recent = !t.shipmentId || t.category === "chat" ? await recentShipments(t.orgId) : null;
+  const analyze = async (pick: boolean) => analyzeTicket({
+      recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
       files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as unknown[]) ?? []).length, 0),
       customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,
       messages: msgs.filter((m) => m.body.trim() && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
     });
+  let analysis;
+  try {
+    analysis = await analyze(true);
+    if ((recent || images.length) && analysis.shipmentAwb && (!t.shipmentId || t.category === "chat")) {
+      const { resolveRef } = await import("@/server/support/tickets");
+      const r = await resolveRef(t.orgId, analysis.shipmentAwb); // only the customer's own
+      if (r?.shipmentId && r.shipmentId !== t.shipmentId) {
+        t = await linkTicket(t, r, "ai");
+        f = await shipmentFacts(r.shipmentId, { refresh: true });
+        linked.unknown = [];
+        analysis = await analyze(false); // the answer again, now with this parcel's tracking
+      }
+    }
   } catch (e) {
     // Claude busy / key problem: the customer is not left waiting; the job tries the AI answer again later
     if (settings.instantAck) await postAck(t, msgs);
