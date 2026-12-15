@@ -1,11 +1,13 @@
 import "@/styles/sales360.css";
+import "@/styles/crm-app.css";
+import { S360Host } from "@/components/crm-app/S360Host";
 import { S360Nav, type NavItem } from "@/components/sales360/S360Nav";
 import { can } from "@/server/auth/rbac";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, reconcile } from "@/server/sales360/core";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sales360 — Vishwaship Admin" };
+export const metadata = { title: "Sales360 — Vishwaship Admin", manifest: "/crm/manifest.webmanifest" };
 
 /** Sales360 shell: module bar + global lead search. Old-CRM / signup / KYC / recharge changes are folded in first. */
 export default async function Sales360Layout({ children }: { children: React.ReactNode }) {
@@ -18,8 +20,9 @@ export default async function Sales360Layout({ children }: { children: React.Rea
       { href: "/admin/sales360/leads/", label: "Lead Workspace" },
       { href: "/admin/sales360/pipeline/", label: "Pipeline" },
       { href: "/admin/sales360/tasks/", label: "My tasks" },
+      { href: "/admin/sales360/crm/followups/", label: "Follow-ups & promises", group: ["followups", "meetings", "commitments", "daily", "leaderboard", "me", "bell", "settings", ...(mgr ? [] : ["remarks", "negligence", "reports", "team"])] },
     ]),
-    ...(mgr ? [{ href: "/admin/sales360/team/", label: "Sales team & assignment" }] : []),
+    ...(mgr ? [{ href: "/admin/sales360/crm/team/", label: "Live team & control", group: ["team", "negligence", "leads", "remarks", "attendance", "timeline", "reports"] }, { href: "/admin/sales360/team/", label: "Sales team & assignment" }] : []),
     // existing modules until their Sales360 screens ship
     ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/inbox/", label: "WhatsApp inbox" }]),
     { href: "/admin/crm/earnings/", label: "Commission wallet" },
@@ -37,6 +40,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
     <div className="s3">
       <div className="s3-top">
         <div><h1>Sales360</h1><p className="s3-sub">{a.s360 === "owner" ? "Owner access" : a.s360 === "manager" ? "Sales manager" : a.s360 === "finance" ? "Finance (reports only)" : "Sales executive"} · {a.name}</p></div>
+        {a.s360 !== "finance" && <S360Host owner={a.s360 === "owner"} />}
         {a.s360 !== "finance" && (
           <form className="s3-search" action="/admin/sales360/leads/" role="search">
             <input className="input" name="q" placeholder="Search name, mobile, email, #VS-1048…" aria-label="Search leads" />

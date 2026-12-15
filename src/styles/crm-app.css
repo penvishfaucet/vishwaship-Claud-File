@@ -1,12 +1,9 @@
-/* Vishwaship CRM app (staff, mobile-first). Scoped under .ca so nothing leaks into the website. */
+/* CRM screens inside Sales360 (Admin → Sales360). Same look as sales360.css: navy #14294A, orange #FF8733, white cards. Scoped under .ca. */
 .ca {
-  --ca-navy: #051c46; --ca-orange: #fe6519; --ca-bg: #f3f5f9; --ca-card: #fff; --ca-text: #0f1b33; --ca-muted: #5e6b85; --ca-line: #e3e8f0;
-  --ca-green: #12805c; --ca-red: #c62f2f; --ca-amber: #b86e00; --ca-blue: #1f5fbf; --ca-chip: #eef2f8; --ca-shadow: 0 1px 2px rgba(5, 28, 70, .06), 0 4px 14px rgba(5, 28, 70, .05);
-  font-family: Archivo, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ca-text); background: var(--ca-bg);
-  min-height: 100dvh; font-size: 15px; line-height: 1.4; -webkit-tap-highlight-color: transparent;
+  --ca-navy: #14294A; --ca-orange: #FF8733; --ca-card: #fff; --ca-text: #14294A; --ca-muted: #5b6b85; --ca-line: #e3e8f0;
+  --ca-green: #16803c; --ca-red: #b91c1c; --ca-blue: #1d4ed8; --ca-chip: #f5f7fb; --ca-shadow: none;
+  color: var(--ca-text); font-size: 14px; line-height: 1.4;
 }
-.ca.dark { --ca-bg: #0b1222; --ca-card: #121c31; --ca-text: #e8edf7; --ca-muted: #9aa7c0; --ca-line: #22304d; --ca-chip: #1a2742; --ca-shadow: none; }
-@media (prefers-color-scheme: dark) { .ca.auto { --ca-bg: #0b1222; --ca-card: #121c31; --ca-text: #e8edf7; --ca-muted: #9aa7c0; --ca-line: #22304d; --ca-chip: #1a2742; --ca-shadow: none; } }
 .ca * { box-sizing: border-box; }
 .ca a { color: inherit; text-decoration: none; }
 .ca button { font: inherit; cursor: pointer; }
@@ -14,27 +11,14 @@
 .ca textarea { min-height: 80px; resize: vertical; }
 .ca label.f { display: block; font-size: 13px; color: var(--ca-muted); margin: 10px 0 4px; font-weight: 600; }
 
-.ca-top { position: sticky; top: 0; z-index: 20; background: var(--ca-navy); color: #fff; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; display: flex; align-items: center; gap: 8px; }
-.ca-top h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ca-top .ib { background: rgba(255, 255, 255, .1); border: 0; color: #fff; border-radius: 10px; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; position: relative; padding: 0 8px; }
-.ca-top .dot { position: absolute; top: 4px; right: 4px; background: var(--ca-orange); color: #fff; font-size: 10px; border-radius: 9px; min-width: 17px; height: 17px; display: flex; align-items: center; justify-content: center; padding: 0 4px; font-weight: 700; }
-.ca-status { font-size: 12px; background: rgba(255, 255, 255, .12); border-radius: 20px; padding: 6px 10px; border: 0; color: #fff; display: inline-flex; gap: 6px; align-items: center; }
-.ca-main { padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); max-width: 1100px; margin: 0 auto; }
-.ca-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; background: var(--ca-card); border-top: 1px solid var(--ca-line); display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); }
-.ca-nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 7px; font-size: 11px; color: var(--ca-muted); font-weight: 600; position: relative; }
-.ca-nav a.on { color: var(--ca-orange); }
-.ca-nav a .dot { position: absolute; top: 4px; left: 54%; background: var(--ca-red); color: #fff; font-size: 10px; border-radius: 9px; padding: 0 5px; }
 
 .ca-card { background: var(--ca-card); border-radius: 14px; box-shadow: var(--ca-shadow); border: 1px solid var(--ca-line); padding: 12px; margin-bottom: 10px; }
 .ca-card h2 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .ca-card h3 { font-size: 14px; margin: 10px 0 6px; }
 .ca-sec { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ca-muted); font-weight: 700; margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: center; }
 .ca-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-@media (min-width: 640px) { .ca-grid { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 960px) { .ca-grid { grid-template-columns: repeat(4, 1fr); } .ca-main { padding-left: 20px; padding-right: 20px; } }
 .ca-tile { background: var(--ca-card); border: 1px solid var(--ca-line); border-radius: 12px; padding: 10px 12px; display: block; box-shadow: var(--ca-shadow); min-height: 70px; }
 .ca-tile .v { font-size: 22px; font-weight: 800; color: var(--ca-navy); }
-.ca.dark .ca-tile .v { color: #fff; }
 .ca-tile .l { font-size: 12.5px; color: var(--ca-muted); font-weight: 600; }
 .ca-tile .h { font-size: 11px; color: var(--ca-muted); }
 .ca-tile.warn { border-color: #f2c2a6; background: linear-gradient(0deg, rgba(254, 101, 25, .06), rgba(254, 101, 25, .06)), var(--ca-card); }
@@ -84,7 +68,6 @@
 
 .ca-sheet-bg { position: fixed; inset: 0; background: rgba(5, 15, 35, .5); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 .ca-sheet { background: var(--ca-card); width: 100%; max-width: 640px; max-height: 92dvh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 14px 14px calc(16px + env(safe-area-inset-bottom)); }
-@media (min-width: 700px) { .ca-sheet-bg { align-items: center; } .ca-sheet { border-radius: 18px; } }
 .ca-sheet h2 { margin: 0 0 6px; font-size: 17px; }
 .ca-opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .ca-opt { border: 1.5px solid var(--ca-line); background: var(--ca-card); color: var(--ca-text); border-radius: 10px; padding: 10px 8px; font-weight: 600; font-size: 13.5px; text-align: left; }
@@ -107,15 +90,8 @@
 .ca-av { width: 40px; height: 40px; border-radius: 50%; background: var(--ca-navy); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; flex: none; position: relative; }
 .ca-av i { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ca-card); background: #9aa7c0; }
 .ca-av i.green { background: #19b37b; } .ca-av i.orange { background: #f39a2b; } .ca-av i.blue { background: #3a7be0; } .ca-av i.red { background: #e04444; }
-.ca-hero { background: linear-gradient(135deg, #051c46, #12336f); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 10px; }
-.ca-hero .big { font-size: 28px; font-weight: 800; }
-.ca-hero .ca-btn { background: var(--ca-orange); }
 .ca-search { display: flex; gap: 6px; margin-bottom: 8px; }
 .ca-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); background: #111a2e; color: #fff; padding: 10px 14px; border-radius: 10px; z-index: 60; font-size: 14px; max-width: 90vw; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
-.ca-login { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: linear-gradient(160deg, #051c46 0%, #0d2a5c 60%, #fe6519 160%); }
-.ca-login .box { background: #fff; border-radius: 18px; padding: 22px; width: 100%; max-width: 400px; color: #0f1b33; }
-.ca-login h1 { margin: 6px 0 2px; font-size: 22px; color: #051c46; }
-.ca-login .tag { color: #5e6b85; font-size: 13px; margin-bottom: 14px; }
 .ca-check { display: flex; gap: 8px; align-items: center; margin: 12px 0; font-size: 14px; }
 .ca-check input { width: 20px; min-height: 20px; height: 20px; }
 .ca-chat { display: flex; flex-direction: column; gap: 6px; }
@@ -123,4 +99,56 @@
 .ca-msg.in { background: var(--ca-card); border: 1px solid var(--ca-line); align-self: flex-start; }
 .ca-msg.out { background: #dcf3e4; align-self: flex-end; color: #0f1b33; }
 .ca-msg .m { font-size: 10.5px; color: var(--ca-muted); margin-top: 3px; text-align: right; }
-@media print { .ca-top, .ca-nav, .ca-noprint { display: none !important; } .ca-main { padding: 0; } .ca-card { box-shadow: none; } }
+
+/* ---- same buttons, chips, cards and sheets as Sales360 ---- */
+.ca-btn { background: var(--ca-card); color: var(--ca-navy); border: 1px solid var(--ca-line); border-radius: 10px; padding: 8px 14px; min-height: 40px; font-size: 14px; font-weight: 600; }
+.ca-btn:hover:not(:disabled) { border-color: var(--ca-orange); }
+.ca-btn.l { background: var(--ca-card); color: var(--ca-navy); }
+.ca-btn.o { background: var(--ca-orange); border-color: var(--ca-orange); }
+.ca-btn.g { background: #1fa855; border-color: #1fa855; }
+.ca-btn.r { background: var(--ca-red); border-color: var(--ca-red); }
+.ca .ca-btn.o, .ca .ca-btn.g, .ca .ca-btn.r, .ca .s3-btn.pri { color: #fff; }
+.ca-btn.sm { min-height: 32px; padding: 4px 10px; font-size: 12.5px; border-radius: 10px; }
+.ca-chip { border-radius: 999px; padding: 6px 12px; font-weight: 500; }
+.ca-tag { border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; background: #eef1f5; }
+.ca-tag.green { background: #e3f6ea; } .ca-tag.red { background: #fde8e8; } .ca-tag.orange { background: #fff0e3; color: #c2570c; } .ca-tag.blue { background: #e6efff; } .ca-tag.grey { background: #eef1f5; }
+.ca-card, .ca-item, .ca-tile { border-radius: 14px; padding: 12px 14px; }
+.ca-tile { min-height: 0; }
+.ca-tile:hover { border-color: var(--ca-orange); }
+.ca-tile .v { font-size: 22px; font-weight: 700; } .ca-tile .l { font-size: 12px; font-weight: 400; }
+.ca-tile.warn { border-color: var(--ca-line); background: var(--ca-card); } .ca-tile.warn .v { color: #c2410c; }
+.ca-sec { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--ca-navy); }
+.ca-av { width: 34px; height: 34px; background: #fff0e3; color: #c2570c; font-size: 12px; }
+.ca-opt { border-width: 1px; border-radius: 12px; font-weight: 500; } .ca-opt.on { background: #fff4ec; }
+.ca input, .ca select, .ca textarea { min-height: 40px; padding: 8px 12px; }
+.ca input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; padding: 0; }
+.ca-table th { background: #f5f7fb; font-weight: 600; } .ca-table td { padding: 9px 8px; }
+.ca-sheet-bg { z-index: 1000; } .ca-toast { bottom: 18px; background: #14294A; z-index: 1001; }
+.ca .link { color: var(--ca-blue); text-decoration: underline; }
+.ca-plain { list-style: none; margin: 0; padding: 0; }
+.ca .s3-card h2 { margin: 0 0 8px; }
+.ca-host { display: flex; gap: 6px; margin-left: auto; }
+.ca-host .s3-btn { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+.ca-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+@media (min-width: 700px) { .ca-grid { grid-template-columns: repeat(4, 1fr); } .ca-sheet-bg { align-items: center; } .ca-sheet { border-radius: 18px; } }
+@media (min-width: 1100px) { .ca-grid { grid-template-columns: repeat(6, 1fr); } }
+
+/* ---- sign-in ---- */
+.ca-login { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: #f5f7fb; }
+.ca-login .box { background: #fff; border: 1px solid var(--ca-line); border-radius: 18px; padding: 24px 22px; width: 100%; max-width: 400px; }
+.ca-brand { text-align: center; margin-bottom: 14px; } .ca-brand .brand-logo { max-width: 100%; }
+.ca-login h1 { margin: 6px 0 0; font-size: 22px; letter-spacing: .18em; padding-left: .18em; color: var(--ca-navy); }
+.ca-login .tag { color: var(--ca-muted); font-size: 12.5px; }
+
+/* ---- opening animation: the logo rides a wave ---- */
+.ca-splash { position: fixed; inset: 0; z-index: 2000; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #14294A; }
+.ca-splash .logo { display: flex; width: min(300px, 78vw); aspect-ratio: 2169 / 725; }
+.ca-splash .logo i { flex: 1; background: url(/brand/vishwaship-logo-transparent.png) 0 0 / 3600% 100% no-repeat; animation: caWave 1.5s cubic-bezier(.3, .6, .4, 1) both; }
+.ca-splash .line { width: min(220px, 58vw); height: 4px; border-radius: 4px; margin-top: 10px; background: linear-gradient(90deg, #FF8733, #FE6519); transform-origin: left; animation: caLine .5s ease .9s both; }
+.ca-splash b { font-size: 28px; letter-spacing: .22em; padding-left: .22em; margin-top: 20px; animation: caUp .45s ease 1.15s both; }
+.ca-splash span { font-size: 13px; color: #5b6b85; margin-top: 2px; animation: caUp .45s ease 1.35s both; }
+@keyframes caWave { 0% { opacity: 0; transform: translateY(38%); } 25% { opacity: 1; transform: translateY(-16%); } 50% { transform: translateY(11%); } 75% { transform: translateY(-5%); } 100% { opacity: 1; transform: none; } }
+@keyframes caLine { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes caUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ca-splash * { animation: none !important; } }
+@media print { .side, .shell .top, .s3-top, .s3-bar, .s3w-tabs, .ca-noprint { display: none !important; } }

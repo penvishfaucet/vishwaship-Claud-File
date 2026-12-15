@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { CrmLink as Link } from "./ui";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Phone, MessageCircle } from "lucide-react";
 import { type Me, Chips, Empty, Loading, Sheet, Tag, fmtT, get, isAdmin, post, QUALITY_TONE, STAGE_TONE, until, useAct, useToast, useView } from "./ui";
@@ -98,7 +98,7 @@ export function LeadList({ me }: { me: Me }) {
               {!bulk && l.mobile && (
                 <div className="ca-acts">
                   <a className="ca-btn g sm" href={l.tel} onClick={() => post({ op: "dial", id: l.id }).catch(() => null)}><Phone size={14} /> Call</a>
-                  <Link className="ca-btn sm" style={{ background: "#128c4a" }} href={`/crm/lead/${l.id}/`}><MessageCircle size={14} /> WhatsApp</Link>
+                  <Link className="ca-btn g sm" href={`/crm/lead/${l.id}/`}><MessageCircle size={14} /> WhatsApp</Link>
                 </div>
               )}
             </div>

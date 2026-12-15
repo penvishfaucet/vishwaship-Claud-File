@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { s3post } from "./S360Client";
+import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/components/crm-app/CallHelp";
 
 /**
  * Sales360 Lead Workspace (owner 2026-12-11): mobile-first compact cards, 4 quick actions (Call | WhatsApp |
@@ -192,6 +193,7 @@ function Chips({ opts, v, set, label }: { opts: Opt[]; v: string; set: (k: strin
 function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Props; close: () => void; done: (moved: boolean, text: string) => void }) {
   const [callNote, setCallNote, clearCall] = useDraft(c.id, "call");
   const [note, setNote, clearNote] = useDraft(c.id, "note");
+  const [details, setDetails] = useState(NO_DETAILS);
   const [outcome, setOutcome] = useState("");
   const [nextStage, setNextStage] = useState("");
   const [afterNew, setAfterNew] = useState("");
@@ -228,6 +230,8 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
     <Sheet title={`Call ${Math.min(5, c.calls + 1)}${c.inPlan ? "/5" : ""} · ${c.name}`} onClose={close}>
       <Chips opts={p.outcomes} v={outcome} set={(k) => { setOutcome(k); if (!(p.outcomes.find((o) => o.key === k)?.connected) && c.stage === "new") { setAfterNew(""); setNextStage(""); setCloseReason(""); } }} label="Call outcome" />
       <textarea className="input" rows={3} value={callNote} onChange={(e) => setCallNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say?"} style={{ marginTop: 10 }} aria-label="Call note" />
+      <VoiceButton onText={(t) => setCallNote(`${callNote} ${t}`.trim())} />
+      {connected && <CallDetailsFields v={details} set={setDetails} />}
       {firstTalk && !moreSteps && <>
         <div className="s3-muted" style={{ margin: "10px 0 6px" }}><b>Move this lead to (required)</b></div>
         <Chips opts={AFTER_NEW} v={afterNew} set={pickAfterNew} label="After the first call" />
@@ -242,7 +246,7 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
       {nextStage !== "closed" && outcome !== "wrong_number" && when}
       {errLine}
       <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !outcome || (nextStage === "closed" && !closeReason) || (connected && callNote.trim().length < 3) || (firstTalk && (!nextStage || nextStage === "new"))}
-        onClick={() => send({ op: "call", outcome, note: callNote, preset, at: at.trim(), stage: nextStage, closeReason }, !!nextStage || outcome === "wrong_number", clearCall)}>Save call</button>
+        onClick={() => send({ op: "call", outcome, note: connected ? withDetails(callNote, details) : callNote, preset, at: at.trim(), stage: nextStage, closeReason }, !!nextStage || outcome === "wrong_number", clearCall)}>Save call</button>
     </Sheet>
   );
   if (kind === "wa") return (
@@ -285,6 +289,7 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
     <Sheet title={`Notes · ${c.name}`} onClose={close}>
       {c.last && <p className="s3-muted" style={{ marginTop: 0 }}>Last: “{c.last}” · {c.lastAt}</p>}
       <textarea className="input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Write a note… (kept if you close this)" aria-label="Note" autoFocus />
+      <VoiceButton onText={(t) => setNote(`${note} ${t}`.trim())} />
       {errLine}
       <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !note.trim()} onClick={() => send({ op: "note", body: note }, false, clearNote)}>Save note</button>
     </Sheet>

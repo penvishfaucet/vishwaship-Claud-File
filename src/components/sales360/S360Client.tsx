@@ -1,4 +1,5 @@
 "use client";
+import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/components/crm-app/CallHelp";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -138,6 +139,7 @@ export function Workspace(p: {
   id: string; name: string; tel: string; wa: string; outcomes: Array<Opt & { connected?: boolean }>; qualities: Array<Opt & { tone: string }>; quality: string;
   stages: Opt[]; stage: string; stageSystem: boolean; lostReasons: Opt[]; presets: Opt[]; canWork: boolean; nextHref: string | null;
 }) {
+  const [details, setDetails] = useState(NO_DETAILS);
   const [outcome, setOutcome] = useState("");
   const [after, setAfter] = useState("");
   const [note, setNote] = useState("");
@@ -168,8 +170,8 @@ export function Workspace(p: {
     if (connected && note.trim().length < 3) { setM({ ok: false, text: "Write what was discussed on the call" }); return; }
     if (firstTalk && !after) { setM({ ok: false, text: "Move the lead to Follow-up, or close it as Junk / Not interested" }); return; }
     const [st, why] = firstTalk ? after.split(":") : ["", ""];
-    run({ op: "call", outcome, note, preset, at, next: andNext, stage: st ?? "", closeReason: why ?? "" }, (r) => {
-      setOutcome(""); setNote(""); setPreset(""); setAt(""); setAfter("");
+    run({ op: "call", outcome, note: connected ? withDetails(note, details) : note, preset, at, next: andNext, stage: st ?? "", closeReason: why ?? "" }, (r) => {
+      setOutcome(""); setNote(""); setDetails(NO_DETAILS); setPreset(""); setAt(""); setAfter("");
       if (andNext && r.nextId) router.push(`/admin/sales360/lead/${r.nextId}/`); else router.refresh();
     });
   };
@@ -208,6 +210,8 @@ export function Workspace(p: {
         <div className="field" style={{ marginTop: 10 }}>
           <label htmlFor="s3-note">Discussion summary / note</label>
           <textarea id="s3-note" ref={noteRef} className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say? What do they need?"} />
+          <div><VoiceButton onText={(t) => setNote((x) => `${x} ${t}`.trim())} /></div>
+          {connected && <CallDetailsFields v={details} set={setDetails} />}
         </div>
         {firstTalk && (
           <div style={{ marginTop: 10 }}>

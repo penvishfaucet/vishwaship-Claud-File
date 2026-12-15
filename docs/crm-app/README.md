@@ -2,6 +2,13 @@
 
 Released 2026-12-15. URL: **https://vishwaship.in/crm/**. Android app: **in.vishwaship.crm** (`/downloads/vishwaship-crm.apk`).
 
+**Interface (owner, 2026-12-15): the app IS the website's Sales360.** `/crm/` only signs the person in and opens `/admin/sales360/`; there is no separate app interface.
+- Leads, lead page, My tasks, WhatsApp, pipeline etc. are the existing Sales360 pages.
+- The newer screens are two Sales360 tabs under `/admin/sales360/crm/…`: **Live team & control** (live team, delays, bulk assign, instructions, attendance, activity, team reports; managers) and **Follow-ups & promises** (follow-ups, meetings, promises, daily report, leaderboard, my performance, notifications, app settings).
+- Added to existing pages: Overview (needs attention, work numbers), My tasks (Start My Work), lead page (promises, meetings & demo, instructions, Verified / Staff reported, voice note, call details), header (my status, CRM bell).
+- Old `/crm/…` links still work: `src/lib/crm-paths.ts` maps each one to its Sales360 screen.
+- Opening animation: Android plays it natively (`CrmLauncherActivity`, `WaveLogoView`); an iPhone / browser install plays `WaveSplash` at `/crm/?source=app`.
+
 ## What it is
 
 A mobile-first app for the sales team, built on the existing Sales360 CRM: the same backend, database, leads, contact plan (5 messages / 5 calls), AI salesman, commission and expense data. It does not replace `/admin/sales360/`; both work on the same records.
@@ -47,7 +54,7 @@ The role comes from the existing Sales360 roles (`s360Role`). Nothing new to set
   - `/api/crm/push/`
   - `/api/crm/export/` (CSV, Excel, print-to-PDF)
 - **UI:**
-  - `/crm/` (all screens)
+  - `/crm/…` (opens the matching Sales360 screen), `/admin/sales360/crm/…` (the newer screens)
   - `/crm/login/`, `/crm/forgot/`
   - manifest and icons
 - **Background jobs** (`src/server/jobs/handlers.ts`):

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LeadExtras } from "@/components/crm-app/Lead";
+import { nextWork } from "@/server/crm-app/lead";
 import { AssignBox, ProfileForm, Workspace } from "@/components/sales360/S360Client";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
 import { SalesAiCard } from "@/components/sales360/SalesAiCard";
@@ -27,12 +29,16 @@ import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel }
 export const dynamic = "force-dynamic";
 
 /** Sales360 → one-click lead workspace: everything an executive needs on one screen (design p.6–7). */
-export default async function LeadWorkspace({ params }: { params: Promise<{ id: string }> }) {
+export default async function LeadWorkspace({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ work?: string; skip?: string }> }) {
   const { id } = await params;
+  const sp = await searchParams;
   const a = await pageActor();
   const { lead: l, canWork } = await leadForView(a, id).catch((e) => { if (e instanceof S360Error) notFound(); throw e; });
   const mgr = isMgr(a);
   const [{ acts, assigns }, msgs, people, nextId] = await Promise.all([timeline(l.id), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), nextLeadId(a, l.id)]);
+  // Start My Work: replies, overdue, callbacks, hot, new … one lead after the other; a skipped lead waits until the next start
+  const skip = sp.work ? [...new Set([...(sp.skip ?? "").split(",").filter((x) => /^[\w-]{1,60}$/.test(x)), l.id])].slice(-60) : [];
+  const nw = sp.work ? await nextWork(a, skip) : null;
   const names = await namesOf([l.assignedTo, ...acts.map((x) => x.byUserId), ...assigns.flatMap((x) => [x.toUserId, x.fromUserId, x.byUserId])]);
   const firstKey = messageKeyFor(l);
   const lk = links(l, msgs.find((m) => m.key === firstKey)?.text ?? msgs[0]?.text ?? "");
@@ -66,7 +72,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
           <p className="s3-sub">{SOURCE_LABEL[l.source] ?? l.source}{l.metaPlatform ? ` (${platformLabel(l.metaPlatform)})` : ""}{l.metaFormName ? ` · form “${l.metaFormName}”` : ""}{l.campaign ? ` · ${l.campaign}` : ""}{l.metaAdsetName ? ` · ${l.metaAdsetName}` : ""}{l.adName ? ` · ${l.adName}` : ""} · received {istShort(l.createdAt)} IST</p>
           {l.slaEscalatedAt && <p className="s3-muted" style={{ color: "#b91c1c", margin: "2px 0 0" }}>First response time was missed (escalated {istShort(l.slaEscalatedAt)})</p>}
         </div>
-        {nextId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nextId}/`}>Next lead ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">My tasks</Link>}
+        {nw ? (nw.leadId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nw.leadId}/?work=1&skip=${skip.join(",")}`}>Next task: {nw.reason} ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">All caught up ✓ · My tasks</Link>) : nextId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nextId}/`}>Next lead ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">My tasks</Link>}
       </div>
       <div className="s3-grid ws">
         <div>
@@ -126,6 +132,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
           {planRows && <PlanPanel id={l.id} wa={lk.wa} rows={planRows} msgs={Math.min(5, l.waSteps)} calls={Math.min(5, l.callAttempts)} canWork={canWork} />}
           {!l.assignedTo && mgr && l.stage !== "closed" && l.stage !== "converted" && <p className="s3-note">⚠ This lead has no salesman yet. Assign it first (Owner box on the left) — the contact plan (5 messages + 5 calls) starts then.</p>}
           {l.mobile && a.s360 !== "finance" && <SalesAiCard key={aiDraft?.id ?? "none"} leadId={l.id} draft={aiDraft} windowOpen={windowOpen(l.lastWaInAt)} canWork={canWork} mode={aiSet.mode} />}
+          {a.s360 !== "finance" && <LeadExtras me={{ id: a.userId, name: a.name, role: a.s360 }} id={l.id} />}
           {lastTalk && (
             <section className="s3-card" aria-label="Last conversation">
               <h2>Last conversation</h2>
@@ -180,7 +187,7 @@ export default async function LeadWorkspace({ params }: { params: Promise<{ id: 
               {acts.map((x) => (
                 <li key={x.id}>
                   <time dateTime={x.createdAt.toISOString()}>{istShort(x.createdAt)}</time>
-                  <div><span className="k">{ACTIVITY_LABEL[x.kind] ?? x.kind}</span>{x.byUserId ? <span className="s3-muted"> · {names.get(x.byUserId) ?? ""}</span> : null}<div style={{ whiteSpace: "pre-wrap" }}>{x.body ?? ""}</div></div>
+                  <div><span className="k">{ACTIVITY_LABEL[x.kind] ?? x.kind}</span>{x.byUserId ? <span className="s3-muted"> · {names.get(x.byUserId) ?? ""}</span> : null}{x.source === "verified" ? <span className="s3-pill green" style={{ marginLeft: 6 }}>Verified</span> : x.source === "manual" && ["call", "whatsapp"].includes(x.kind) ? <span className="s3-pill orange" style={{ marginLeft: 6 }}>Staff reported</span> : null}<div style={{ whiteSpace: "pre-wrap" }}>{x.body ?? ""}</div></div>
                 </li>
               ))}
             </ul>

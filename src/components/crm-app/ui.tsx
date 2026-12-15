@@ -1,7 +1,12 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import NextLink from "next/link";
+import { crmHref } from "@/lib/crm-paths";
+
+/** Every in-app link, opened on its Sales360 screen. */
+export function CrmLink({ href, ...p }: Omit<React.ComponentProps<typeof NextLink>, "href"> & { href: string }) { return <NextLink href={crmHref(href)} {...p} />; }
+const Link = CrmLink;
 
 /** Small shared pieces of the CRM app: API calls, data hook, sheet, tiles, formatting. */
 export type Me = { id: string; name: string; role: "owner" | "manager" | "executive" | "finance" };
@@ -21,7 +26,7 @@ export async function post<T = any>(body: Record<string, unknown>): Promise<T> {
   let r: Response;
   try { r = await fetch("/api/crm/", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
   catch { throw new ApiErr("No internet connection — nothing was saved. Please try again."); }
-  if (r.status === 401) { location.href = "/crm/login/"; throw new ApiErr("Please sign in"); }
+  if (r.status === 401) { location.href = `/crm/login/?next=${encodeURIComponent(location.pathname + location.search)}`; throw new ApiErr("Please sign in"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiErr(j?.error?.message ?? "Could not save. Please try again.");
   return j as T;

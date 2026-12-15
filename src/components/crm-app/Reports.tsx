@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
-import Link from "next/link";
+import { CrmLink as Link } from "./ui";
 import { useSearchParams } from "next/navigation";
 import { PERIODS } from "@/lib/crm-app";
 import { type Me, Chips, Loading, Tag, isAdmin, mins, post, rupees, useAct, useView } from "./ui";

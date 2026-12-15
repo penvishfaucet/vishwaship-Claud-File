@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/server/audit";
+import { crmHref, safeCrmNext } from "@/lib/crm-paths";
 import { getDb, schema } from "@/server/db/client";
 import { hashPassword, verifyPassword } from "@/server/security/crypto";
 import { ipFromHeaders, rateLimit } from "@/server/security/rate-limit";
@@ -21,7 +22,6 @@ async function meta() {
   const h = await headers();
   return { ip: ipFromHeaders(h), ua: h.get("user-agent") ?? "" };
 }
-const safeNext = (n: FormDataEntryValue | null) => { const s = typeof n === "string" ? n : ""; return s.startsWith("/crm/") && !s.startsWith("//") ? s : "/crm/"; };
 
 export async function crmLogin(_: CrmFormState, fd: FormData): Promise<CrmFormState> {
   const id = String(fd.get("id") ?? "").trim().toLowerCase();
@@ -39,7 +39,7 @@ export async function crmLogin(_: CrmFormState, fd: FormData): Promise<CrmFormSt
   if (!u.staffRole) return { error: "This login has no CRM access. Ask the admin to give you a Sales role." };
   await createSession(u.id, "staff", { ...m, ttlMs: remember ? STAFF_KEEP_MS : undefined });
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.staff_login", details: { via: "crm_app", remember } });
-  redirect(u.mustResetPassword ? "/admin/setup-password/" : safeNext(fd.get("next")));
+  redirect(u.mustResetPassword ? "/admin/setup-password/" : crmHref(safeCrmNext(fd.get("next"))));
 }
 
 export async function crmLogout() {
@@ -81,5 +81,5 @@ export async function crmForgot(_: CrmFormState, fd: FormData): Promise<CrmFormS
   await revokeAllSessions(u.id);
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.password_reset", details: { via: "crm_app_email_otp" } });
   await createSession(u.id, "staff", m);
-  redirect("/crm/");
+  redirect(crmHref("/crm/"));
 }

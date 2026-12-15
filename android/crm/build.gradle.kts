@@ -15,8 +15,8 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val crmVersionCode = 1
-val crmVersionName = "1.0.0"
+val crmVersionCode = 2
+val crmVersionName = "1.1.0"
 
 android {
     namespace = "in.vishwaship.crm"

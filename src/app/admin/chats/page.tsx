@@ -5,6 +5,7 @@ import { S360Error, namesOf } from "@/server/sales360/core";
 import { INBOX_TABS, chatFor, inboxCounts, listInbox } from "@/server/sales360/inbox";
 import { draftView, latestDraft, pendingDraftLeads, salesAiSettings } from "@/server/sales-ai/agent";
 import { leadRef, stageLabel } from "@/lib/sales360";
+import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
 import "@/styles/wa-inbox.css";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,6 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
     };
   }
   return (
-    <WaApp me={a.name} rows={rows} tab={tab} q={q} counts={{ ...counts, ai: pending.size }} aiMode={ai.mode} aiName={ai.persona} chat={head} />
+    <><StaffHeartbeat /><WaApp me={a.name} rows={rows} tab={tab} q={q} counts={{ ...counts, ai: pending.size }} aiMode={ai.mode} aiName={ai.persona} chat={head} /></>
   );
 }

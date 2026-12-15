@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OverviewExtras } from "@/components/crm-app/Home";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
 import { bucketText, isMgr, kpis, namesOf, teamTable, workQueue } from "@/server/sales360/core";
@@ -55,6 +56,7 @@ export default async function Overview() {
           </div>
         </section>
       </div>
+      <OverviewExtras me={{ id: a.userId, name: a.name, role: a.s360 }} />
       {mgr && (
         <section className="s3-card" aria-label="Team performance">
           <h2>Team performance</h2>

@@ -1,7 +1,8 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
-import Link from "next/link";
+import { CrmLink as Link } from "./ui";
+import { crmHref } from "@/lib/crm-paths";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LIVE_TONE, PERIODS, SCORE_KEYS } from "@/lib/crm-app";
 import { type Me, Chips, Empty, Loading, Source, Tag, ago, fmtD, fmtT, initials, isAdmin, mins, post, rupees, useAct, useView } from "./ui";
@@ -35,7 +36,7 @@ export function LiveTeam({ me, filter }: { me: Me; filter: string }) {
   const rows = v.data.rows.filter((r: any) => match(r, f));
   return (
     <>
-      <Chips items={TEAM_FILTERS.map((x) => ({ ...x, n: v.data.rows.filter((r: any) => match(r, x.key)).length }))} value={f} onChange={(k) => router.push(`/crm/team/?f=${k}`)} />
+      <Chips items={TEAM_FILTERS.map((x) => ({ ...x, n: v.data.rows.filter((r: any) => match(r, x.key)).length }))} value={f} onChange={(k) => router.push(crmHref(`/crm/team/?f=${k}`))} />
       <p className="ca-small">Updated every 30 s. “Verified” = from CRM records (calls logged, WhatsApp sent, leads opened); others are the status the person picked. No CRM activity for {v.data.inactivityMinutes}+ min is flagged.</p>
       {rows.length === 0 ? <Empty>Nobody here.</Empty> : (
         <div className="ca-list">
@@ -117,7 +118,7 @@ export function Profile({ me, id }: { me: Me; id: string }) {
           )}
         </div>
       )}
-      <Chips items={TABS} value={tab} onChange={(k) => router.push(`/crm/team/${id}/?tab=${k}`)} />
+      <Chips items={TABS} value={tab} onChange={(k) => router.push(crmHref(`/crm/team/${id}/?tab=${k}`))} />
       {["overview", "calls", "whatsapp", "recharges"].includes(tab) && <div style={{ marginTop: 6 }}><Chips items={PERIODS} value={period} onChange={setPeriod} /></div>}
       <div style={{ marginTop: 8 }}>{!v.data ? <Loading err={v.err} reload={v.reload} /> : <ProfileTab d={v.data} />}</div>
       {remark && <RemarkSheet userId={id} onClose={() => setRemark(false)} onSaved={() => setRemark(false)} />}
@@ -253,7 +254,7 @@ export function Table({ cols, rows, links }: { cols: string[]; rows: Array<Array
     <div className="ca-card ca-scroll" style={{ padding: 0 }}>
       <table className="ca-table">
         <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i} className={links?.[i] ? "lk" : ""} onClick={() => links?.[i] && router.push(links[i]!)}>{r.map((c, j) => <td key={j}>{c ?? ""}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((r, i) => <tr key={i} className={links?.[i] ? "lk" : ""} onClick={() => links?.[i] && router.push(crmHref(links[i]!))}>{r.map((c, j) => <td key={j}>{c ?? ""}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );

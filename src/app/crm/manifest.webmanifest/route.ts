@@ -1,9 +1,9 @@
-/** Install manifest of the Vishwaship CRM app (separate from the customer app: own id, scope and icon). */
+/** Install manifest of the Vishwaship CRM app (separate from the customer app: own id and icon; it opens Sales360). */
 export const dynamic = "force-static";
 export function GET() {
   const m = {
     id: "/crm/", name: "Vishwaship CRM", short_name: "VS CRM", description: "Track Every Lead. Manage Every Action. Maximize Every Conversion.",
-    start_url: "/crm/?source=app", scope: "/crm/", display: "standalone", orientation: "portrait", background_color: "#051C46", theme_color: "#051C46",
+    start_url: "/crm/?source=app", scope: "/", display: "standalone", orientation: "portrait", background_color: "#FFFFFF", theme_color: "#FFFFFF",
     icons: [
       { src: "/crm-icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/crm-icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

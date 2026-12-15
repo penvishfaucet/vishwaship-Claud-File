@@ -82,7 +82,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
     if (crm) {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const w of wins) { try { if (new URL(w.url).pathname.indexOf("/crm/") === 0) w.postMessage({ type: "crm-push", category: d.tag.split(":")[1] || "", title, body: d.body || "", url: d.url || "/crm/" }); } catch (_) {} }
+      for (const w of wins) { try { if (/^\\/(crm|admin)\\//.test(new URL(w.url).pathname)) w.postMessage({ type: "crm-push", category: d.tag.split(":")[1] || "", title, body: d.body || "", url: d.url || "/crm/" }); } catch (_) {} }
     }
     await self.registration.showNotification(title, {
       body: d.body || "", icon: crm ? "/crm-icon-192.png" : "/icon-192.png", badge: "/badge-96.png", tag: d.tag || undefined,

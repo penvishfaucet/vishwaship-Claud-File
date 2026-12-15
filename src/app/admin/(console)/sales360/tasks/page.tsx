@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
+import { nextWork } from "@/server/crm-app/lead";
 import { bucketText, kpis, namesOf, workQueue } from "@/server/sales360/core";
 import { initials, links, ordersText } from "@/server/sales360/view";
 import { istShort } from "@/lib/crm";
@@ -8,10 +9,13 @@ import { qualityLabel, stageLabel } from "@/lib/sales360";
 
 export const dynamic = "force-dynamic";
 
+const WAITING = [["replies", "Customer replies"], ["overdue", "Overdue follow-ups"], ["callbacks", "Callbacks"], ["hot", "Hot leads"], ["fresh", "New leads"], ["promises", "Promises / plan"], ["onboarding", "Onboarding"]] as const;
+
 /** Sales360 → My tasks: today's work queue in Next-Best-Action order (design p.7, mobile p.16). */
 export default async function Tasks() {
   const a = await pageActor();
-  const [queue, k, msgs] = await Promise.all([workQueue(a, 60), kpis(a), quickMessages()]);
+  const [queue, k, msgs, work] = await Promise.all([workQueue(a, 60), kpis(a), quickMessages(), nextWork(a)]);
+  const startId = work.leadId ?? queue[0]?.id;
   const names = await namesOf(queue.map((q) => q.assignedTo));
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
   const mineEmpty = queue.length > 0 && queue[0].assignedTo !== a.userId;
@@ -19,8 +23,9 @@ export default async function Tasks() {
     <>
       <div className="s3-top">
         <div><h2 style={{ margin: 0 }}>Today&apos;s work queue</h2><p className="s3-sub">{k.callsToday} call(s) logged today · {queue.length} waiting</p></div>
-        {queue[0] && <Link className="s3-btn pri" href={`/admin/sales360/lead/${queue[0].id}/`}>Start: next task ›</Link>}
+        {startId && <Link className="s3-btn pri" href={`/admin/sales360/lead/${startId}/${work.leadId ? "?work=1" : ""}`}>▶ Start My Work</Link>}
       </div>
+      {work.leadId && <p className="s3-chips" style={{ margin: "0 0 12px" }} aria-label="Work waiting">{WAITING.filter(([key]) => work.counts[key]).map(([key, label]) => <span key={key} className={`s3-pill ${key === "replies" || key === "overdue" ? "red" : "blue"}`}>{label} · {work.counts[key]}</span>)}</p>}
       {mineEmpty && <p className="s3-note">You have nothing due, so this shows unassigned leads. Assign them first from <Link className="link" href="/admin/sales360/leads/?stage=new&owner=none">Unassigned</Link>.</p>}
       <section className="s3-card">
         <h2>Priority tasks</h2>

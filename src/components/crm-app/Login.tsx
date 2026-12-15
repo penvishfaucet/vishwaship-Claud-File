@@ -1,17 +1,15 @@
 "use client";
 import { useActionState, useState } from "react";
 import Link from "next/link";
+import { BrandLogo } from "@/components/BrandLogo";
 import { crmForgot, crmLogin, type CrmFormState } from "@/server/crm-app/auth-actions";
 
 function Brand() {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/crm-icon-192.png" alt="" width={44} height={44} style={{ borderRadius: 12 }} />
-      <div>
-        <h1>Vishwaship CRM</h1>
-        <div className="tag">Track Every Lead. Manage Every Action. Maximize Every Conversion.</div>
-      </div>
+    <div className="ca-brand">
+      <BrandLogo height={64} />
+      <h1>CRM</h1>
+      <div className="tag">Customer Relationship Management</div>
     </div>
   );
 }

@@ -1,31 +1,14 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
+import { CrmLink as Link } from "./ui";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DELAY_BUCKETS, NOTIFY_CATEGORIES, SCORE_KEYS, COMMITMENT_KINDS, MEETING_STATUSES } from "@/lib/crm-app";
 import { crmLogout } from "@/server/crm-app/auth-actions";
 import { type Me, Chips, Empty, Loading, Sheet, Tag, ago, fmtT, isAdmin, post, until, useAct, useToast, useView } from "./ui";
 import { CloseMeetingSheet } from "./Lead";
-import { enablePush } from "./CrmApp";
-
-export function More({ me, info }: { me: Me; info: any }) {
-  const admin = isAdmin(me);
-  const items: Array<[string, string, string]> = [
-    ["/crm/work/", "▶", "Start My Work"], ["/crm/followups/", "⏰", "Follow-ups"], ["/crm/whatsapp/", "💬", "WhatsApp inbox"], ["/crm/meetings/", "📅", "Meetings & demos"],
-    ["/crm/commitments/", "🤝", "Customer promises"], ["/crm/remarks/", "📌", admin ? "Instructions & answers" : "Admin instructions"], ["/crm/negligence/", "⚠️", admin ? "Delays & negligence" : "My delays"],
-    ["/crm/daily/", "📋", "Daily report"], ["/crm/leaderboard/", "🏆", "Leaderboard"], [`/crm/team/${me.id}/`, "👤", "My profile & performance"],
-    ...(admin ? [["/crm/attendance/", "🕘", "Attendance"], ["/crm/timeline/", "🧾", "Activity timeline"], ["/crm/reports/", "📊", "Reports"]] as Array<[string, string, string]> : []),
-    ["/crm/bell/", "🔔", "Notifications"], ["/crm/settings/", "⚙️", "Settings"],
-  ];
-  return (
-    <>
-      <div className="ca-card ca-row sp"><div><b>{me.name}</b><div className="ca-small">{info?.title ?? me.role}</div></div><form action={crmLogout}><button className="ca-btn l sm">Log out</button></form></div>
-      <div className="ca-grid">{items.map(([href, icon, label]) => <Link key={href} href={href} className="ca-tile"><div className="v">{icon}</div><div className="l">{label}</div></Link>)}</div>
-      <p className="ca-small" style={{ marginTop: 14 }}>The full admin panel stays on the website: <a href="/admin/sales360/" style={{ color: "var(--ca-blue)" }}>Sales360</a>.</p>
-    </>
-  );
-}
+import { enablePush } from "./push";
+import { crmHref } from "@/lib/crm-paths";
 
 const FU = [{ key: "today", label: "Today" }, { key: "overdue", label: "Overdue" }, { key: "upcoming", label: "Upcoming" }, { key: "completed", label: "Completed" }, { key: "missed", label: "Missed" }, { key: "rescheduled", label: "Rescheduled" }] as const;
 export function Followups({ me, tab }: { me: Me; tab: string }) {
@@ -35,7 +18,7 @@ export function Followups({ me, tab }: { me: Me; tab: string }) {
   const v = useView("followups", { tab, user }, 60_000);
   return (
     <>
-      <Chips items={FU} value={tab} onChange={(k) => router.push(`/crm/followups/?tab=${k}`)} />
+      <Chips items={FU} value={tab} onChange={(k) => router.push(crmHref(`/crm/followups/?tab=${k}`))} />
       {people.data && <select value={user} onChange={(e) => setUser(e.target.value)} style={{ marginTop: 6 }}><option value="">Everyone</option>{people.data.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
       {!v.data ? <Loading err={v.err} reload={v.reload} /> : v.data.rows.length === 0 ? <Empty>No follow-ups here.</Empty> : (
         <div className="ca-list" style={{ marginTop: 8 }}>
@@ -52,73 +35,6 @@ export function Followups({ me, tab }: { me: Me; tab: string }) {
           ))}
         </div>
       )}
-    </>
-  );
-}
-
-export function Inbox({ me }: { me: Me }) {
-  const [tab, setTab] = useState("all"); const [q, setQ] = useState("");
-  const v = useView("inbox", { tab, q }, 30_000);
-  return (
-    <>
-      <div className="ca-search"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chats" /></div>
-      <Chips items={[{ key: "all", label: "All" }, { key: "unread", label: "Unread" }, { key: "reply", label: "Needs reply" }, { key: "optout", label: "Opted out" }]} value={tab} onChange={setTab} />
-      <p className="ca-small">Chats on the Vishwaship WhatsApp number (verified). Personal WhatsApp is never read.</p>
-      {!v.data ? <Loading err={v.err} reload={v.reload} /> : v.data.length === 0 ? <Empty>No chats.</Empty> : (
-        <div className="ca-list">
-          {v.data.map((c: any) => (
-            <Link key={c.id} href={`/crm/whatsapp/${c.id}/`} className="ca-item">
-              <div className="t"><span>{c.company || c.name}</span><span className="ca-small">{ago(c.at)}</span></div>
-              <div className="s"><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.preview}</span>{c.waUnread > 0 && <Tag tone="red">{c.waUnread}</Tag>}{c.needsReply && <Tag tone="orange">Reply</Tag>}{isAdmin(me) && c.owner && <span>· {c.owner}</span>}</div>
-            </Link>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-export function Chat({ me, id }: { me: Me; id: string }) {
-  const v = useView("chat", { id }, 20_000);
-  const [text, setText] = useState(""); const [tpl, setTpl] = useState(false);
-  const { busy, run } = useAct();
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView(); }, [v.data?.chat?.length]);
-  if (!v.data) return <Loading err={v.err} reload={v.reload} />;
-  const d = v.data;
-  return (
-    <>
-      <div className="ca-card ca-row sp"><div><b>{d.lead.company || d.lead.name}</b><div className="ca-small">{d.lead.mobile} · {d.windowOpen ? "24-hour window open" : "Window closed — templates only"}</div></div><Link href={`/crm/lead/${id}/`} className="ca-btn l sm">Lead ›</Link></div>
-      {!d.connected && <div className="ca-err">The Vishwaship WhatsApp number is not connected for the CRM yet.</div>}
-      <div className="ca-chat">
-        {d.chat.map((m: any) => (
-          <div key={m.id} className={`ca-msg ${m.dir === "in" ? "in" : "out"}`}>
-            {m.text}{m.mediaUrl && <div><a href={m.mediaUrl} target="_blank" rel="noreferrer">📎 media</a></div>}
-            <div className="m">{m.dir === "manual" ? "Plan message (staff reported)" : m.by ?? ""} · {fmtT(m.at)}{m.status ? ` · ${m.status}` : ""}{m.error ? ` · ${m.error}` : ""}</div>
-          </div>
-        ))}
-        <div ref={end} />
-      </div>
-      {d.connected && (
-        <div className="ca-card" style={{ position: "sticky", bottom: 70, marginTop: 10 }}>
-          {d.windowOpen ? (
-            <div className="ca-row"><textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} style={{ flex: 1, minHeight: 44 }} placeholder="Type a message" />
-              <button className="ca-btn g" disabled={busy || !text.trim()} onClick={() => run(async () => { await post({ op: "wa_text", id, text: text.trim() }); setText(""); await v.reload(); })}>Send</button></div>
-          ) : <button className="ca-btn g full" onClick={() => setTpl(true)}>Send approved template</button>}
-          {d.windowOpen && d.templates.length > 0 && <button className="ca-btn l sm" style={{ marginTop: 6 }} onClick={() => setTpl(true)}>Templates</button>}
-        </div>
-      )}
-      {tpl && (
-        <Sheet title="Approved templates" onClose={() => setTpl(false)}>
-          {d.templatesError && <div className="ca-err">{d.templatesError}</div>}
-          <div className="ca-list">{d.templates.map((t: any) => (
-            <button key={t.name} className="ca-opt" disabled={busy} onClick={() => run(async () => { await post({ op: "wa_template", id, template: t.name }); setTpl(false); await v.reload(); }, "Template sent")}>
-              <b>{t.name}</b><div className="ca-small" style={{ whiteSpace: "pre-wrap" }}>{(t.body ?? "").slice(0, 200)}</div>
-            </button>
-          ))}</div>
-        </Sheet>
-      )}
-      {void me}
     </>
   );
 }
@@ -248,7 +164,7 @@ export function Commitments({ me }: { me: Me }) {
           {v.data.map((p: any) => (
             <div key={p.id} className="ca-item">
               <Link href={`/crm/lead/${p.leadId}/`}>
-                <div className="t"><span>{COMMITMENT_KINDS.find((k) => k.key === p.kind)?.label ?? p.kind}: {p.details}</span><Tag tone={p.overdue ? "red" : p.status === "done" ? "green" : "orange"}>{p.overdue ? "Overdue" : p.status}</Tag></div>
+                <div className="t"><span>{[...new Set([COMMITMENT_KINDS.find((k) => k.key === p.kind)?.label ?? p.kind, p.details].filter(Boolean))].join(": ")}</span><Tag tone={p.overdue ? "red" : p.status === "done" ? "green" : "orange"}>{p.overdue ? "Overdue" : p.status}</Tag></div>
                 <div className="s">#VS-{p.leadNo} {p.lead} · due {fmtT(p.dueAt)}{isAdmin(me) ? ` · ${p.user}` : ""}{p.doneAt ? ` · done ${fmtT(p.doneAt)}` : ""}</div>
               </Link>
               {p.status === "open" && p.userId === me.id && <div className="ca-acts"><button className="ca-btn g sm" disabled={busy} onClick={() => run(async () => { await post({ op: "commitment_close", id: p.id, status: "done", reason: "" }); await v.reload(); }, "Done")}>Mark done</button></div>}
@@ -272,7 +188,7 @@ export function BellScreen({ me, onRead }: { me: Me; onRead: () => void }) {
       {!v.data ? <Loading err={v.err} reload={v.reload} /> : v.data.rows.length === 0 ? <Empty>No notifications.</Empty> : (
         <div className="ca-list" style={{ marginTop: 8 }}>
           {v.data.rows.map((n: any) => (
-            <button key={n.id} className="ca-item" style={{ textAlign: "left", width: "100%", opacity: n.readAt ? 0.65 : 1, color: "inherit" }} onClick={async () => { if (!n.readAt) { await post({ op: "read", id: n.id }).catch(() => null); onRead(); } if (n.href) router.push(n.href); }}>
+            <button key={n.id} className="ca-item" style={{ textAlign: "left", width: "100%", opacity: n.readAt ? 0.65 : 1, color: "inherit" }} onClick={async () => { if (!n.readAt) { await post({ op: "read", id: n.id }).catch(() => null); onRead(); } if (n.href) router.push(crmHref(n.href)); }}>
               <div className="t"><span>{!n.readAt && "● "}{n.title}</span><span className="ca-small">{ago(n.createdAt)}</span></div>
               <div className="s"><Tag>{NOTIFY_CATEGORIES.find((c) => c.key === n.category)?.label ?? n.category}</Tag>{n.body}</div>
             </button>
@@ -285,7 +201,7 @@ export function BellScreen({ me, onRead }: { me: Me; onRead: () => void }) {
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export function Settings({ me, theme, setTheme }: { me: Me; theme: string; setTheme: (t: "auto" | "dark" | "light") => void }) {
+export function Settings({ me }: { me: Me }) {
   const toast = useToast();
   const admin = isAdmin(me);
   const v = useView(admin ? "settings" : null);
@@ -299,8 +215,6 @@ export function Settings({ me, theme, setTheme }: { me: Me; theme: string; setTh
     <>
       <div className="ca-card">
         <h2>App</h2>
-        <label className="f">Theme</label>
-        <Chips items={[{ key: "auto", label: "Phone setting" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={theme} onChange={(k) => setTheme(k as "auto")} />
         <div className="ca-row" style={{ marginTop: 12 }}>
           <button className="ca-btn o" onClick={async () => toast(await enablePush())}>Turn on notifications</button>
           <a className="ca-btn l" href="/downloads/vishwaship-crm.apk">Download Android app</a>
@@ -341,7 +255,7 @@ export function Settings({ me, theme, setTheme }: { me: Me; theme: string; setTh
           <label className="f">Disclosure shown to employees</label>
           <textarea value={s.disclosure} onChange={(e) => setS({ ...s, disclosure: e.target.value })} rows={4} />
           <button className="ca-btn o full" style={{ marginTop: 12 }} disabled={busy || wsum !== 100} onClick={() => run(async () => { setS(await post({ op: "settings", crm: s })); }, "Settings saved")}>Save rules</button>
-          <p className="ca-small">Lead assignment rules, contact plan messages and commission stay in the website&apos;s Sales360 settings (unchanged).</p>
+          <p className="ca-small">Lead assignment rules, contact plan messages and commission stay in Sales team &amp; assignment, Automation and Commission settings (unchanged).</p>
         </div>
       )}
       {me.role === "owner" && (

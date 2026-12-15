@@ -20,7 +20,7 @@
 | Call report saved: stage → Interested, Call 1/5, follow-up tomorrow, labelled Staff reported | OK |
 | Skip / Next move to the next lead | OK |
 | Message 2 before message 1 | Refused |
-| Vishwaship WhatsApp outside the 24-hour window | Refused |
+| Vishwaship WhatsApp outside the 24-hour window | Not exercised (message 2 was refused first because message 1 was not sent) |
 | Connected call without a summary | Refused |
 | Not-answered call counted as Call 1/5 | OK |
 | Admin views (team, attention, bulk, other people's profiles, manager reports, sessions) | 403 for executives |
