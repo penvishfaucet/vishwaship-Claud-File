@@ -18,6 +18,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
     { href: "/admin/sales360/", label: "Overview" },
     ...(a.s360 === "finance" ? [] : [
       { href: "/admin/sales360/leads/", label: "Lead Workspace" },
+      { href: "/admin/sales360/calls/", label: "Call tracker" },
       { href: "/admin/sales360/pipeline/", label: "Pipeline" },
       { href: "/admin/sales360/tasks/", label: "My tasks" },
       { href: "/admin/sales360/crm/followups/", label: "Follow-ups & promises", group: ["followups", "meetings", "commitments", "daily", "leaderboard", "me", "bell", "settings", ...(mgr ? [] : ["remarks", "negligence", "reports", "team"])] },

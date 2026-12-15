@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   if (!a) return apiError(401, "unauthorized", "Sign in again");
   if (!isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can export leads");
   const sp = new URL(req.url).searchParams;
-  const f = Object.fromEntries(["stage", "biz", "ship", "fu", "reason", "q", "owner", "quality", "source", "campaign", "view", "from", "to"].map((k) => [k, sp.get(k) ?? undefined]));
+  const f = Object.fromEntries(["stage", "biz", "ship", "fu", "call", "wait", "reason", "q", "owner", "quality", "source", "campaign", "view", "from", "to"].map((k) => [k, sp.get(k) ?? undefined]));
   const csv = sp.get("format") === "csv";
   const { buf, count, name } = await exportRows(a, f, csv ? "csv" : "xlsx");
   await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.export", targetType: "crm_lead", targetId: f.stage || "all", details: { filters: f, count, format: csv ? "csv" : "xlsx" } });

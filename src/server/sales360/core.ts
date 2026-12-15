@@ -14,6 +14,8 @@ import {
   type AssignRules, type CadenceSettings, type RouteLead, CADENCE_KEY, CADENCE_STAGES, EMPTY_RULES, chooseOwner, cleanCadence, cleanRules, inCadence, matchRoute,
   nextCadenceStep, stepKey, stepLabel,
 } from "@/lib/sales360-cadence";
+import { callListOf } from "@/lib/sales360-calls";
+import { callWhere } from "./calls";
 
 /**
  * Sales360 server rules (phase 1). Works on the existing CRM leads (crm_leads); every write also sets the old
@@ -380,7 +382,8 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
 
 /**
  * Log a call: outcome, note, next follow-up, and (same screen) the next step. A call never moves the step by
- * itself, except Invalid number → Closed (Invalid). Unanswered calls are never closed automatically.
+ * itself, except Invalid number → Closed (Invalid), and "call back later" on a New / Potential lead → Follow-up
+ * (owner 2026-12-15). Unanswered calls are never closed automatically.
  */
 export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean; extra?: Record<string, unknown> }) {
   needWorker(a);
@@ -391,7 +394,9 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
   // Sales360 screens (owner 2026-12-14): a call where we spoke needs what was discussed, and a New lead must leave
   // New after that talk — to Follow-up, or Closed as Junk / Not interested (or a later step)
   if (move?.strict && o.connected && (note ?? "").trim().length < 3) throw new S360Error("Write what was discussed on the call");
-  if (move?.strict && o.connected && l.stage === "new" && (!move.stage || move.stage === "new")) throw new S360Error("After talking to a new lead, move it to Follow-up, or close it as Junk / Not interested");
+  const later = outcome === "callback" && !move?.stage && (l.stage === "new" || l.stage === "potential") ? "follow_up" : null;
+  if (move?.strict && outcome === "callback" && move.stage !== "closed" && !followUp) throw new S360Error("Pick when to call back");
+  if (move?.strict && o.connected && l.stage === "new" && !later && (!move.stage || move.stage === "new")) throw new S360Error("After talking to a new lead, move it to Follow-up, or close it as Junk / Not interested");
   const attempts = (l.callAttempts ?? 0) + 1;
   const connectedAt = o.connected ? (l.connectedAt ?? now) : l.connectedAt;
   let next: Date | null = followUp;
@@ -406,12 +411,12 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
     ? { fuDue: l.nextFollowUpAt.toISOString(), fuFirst: (l.fuFirstDueAt ?? l.nextFollowUpAt).toISOString(), fuMoves: l.fuReschedules } : {};
   await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null, ...answered, ...(move?.extra ?? {}) });
   let stage = l.stage;
-  const to = outcome === "wrong_number" ? "closed" : move?.stage || null;
+  const to = outcome === "wrong_number" ? "closed" : move?.stage || later;
   if (to && to !== l.stage) {
     await setStage(a, l.id, to, to === "closed" ? (outcome === "wrong_number" ? "invalid" : move?.closeReason) : null);
     stage = to;
   } else await recompute(l.id, now);
-  return { stage, next };
+  return { stage, next, list: callListOf({ callAttempts: attempts, lastCallOutcome: outcome }) };
 }
 
 export async function addNote(a: Actor, leadId: string, body: string) {
@@ -566,7 +571,8 @@ export const VIEWS = [
 export type View = (typeof VIEWS)[number]["key"];
 export type LeadFilter = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: number; sort?: string;
   /** "b:manufacturer" / "c:shopify" (sales360-class.ts) */ biz?: string; /** b2b | b2c | both | other | none */ ship?: string;
-  /** Follow-up tab: overdue | today | tomorrow | upcoming */ fu?: string; /** Closed tab: close reason */ reason?: string; campaign?: string };
+  /** Follow-up tab: overdue | today | tomorrow | upcoming */ fu?: string; /** Closed tab: close reason */ reason?: string; campaign?: string;
+  /** Call list (sales360-calls.ts): none | c1…c5 | na | later */ call?: string; /** Never called: nc | 1d | 3d | 7d */ wait?: string };
 export const FU_FILTERS = [{ key: "overdue", label: "Overdue" }, { key: "today", label: "Today" }, { key: "tomorrow", label: "Tomorrow" }, { key: "upcoming", label: "Upcoming" }] as const;
 
 const endOfTodayIst = (now = new Date()) => new Date(Math.ceil((now.getTime() + 5.5 * 3600_000) / 86400_000) * 86400_000 - 5.5 * 3600_000);
@@ -592,6 +598,8 @@ export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { tea
   if (f.source) c.push(eq(L.source, f.source));
   if (f.campaign) c.push(eq(L.campaign, f.campaign.slice(0, 200)));
   if (!opts.noStage && f.stage && isStage(f.stage)) c.push(eq(L.stage, f.stage));
+  if (!opts.noStage && f.stage === "open") c.push(inArray(L.stage, OPEN_STAGES)); // "All open" tab
+  if (!opts.noStage) c.push(callWhere(f, now));
   if (!opts.noStage && f.stage === "closed" && isCloseReason(f.reason)) c.push(eq(L.lostReason, f.reason!));
   const bz = parseBizFilter(f.biz);
   if (bz.business) c.push(eq(L.businessType, bz.business));
@@ -627,7 +635,7 @@ export async function listLeads(a: Actor, f: LeadFilter, limit = PAGE_SIZE) {
   const st = a.s360 === "executive" ? await s360Settings() : null;
   const where = leadWhere(a, f, new Date(), { teamVisible: !!st?.teamVisible });
   const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
-  const order = f.sort === "score" ? [desc(L.score), desc(L.createdAt)] : f.sort === "followup" ? [sql`${L.nextFollowUpAt} asc nulls last`, desc(L.score)] : [desc(L.createdAt)];
+  const order = f.sort === "score" ? [desc(L.score), desc(L.createdAt)] : f.sort === "followup" ? [sql`${L.nextFollowUpAt} asc nulls last`, desc(L.score)] : f.sort === "waiting" ? [asc(L.createdAt)] : f.sort === "lastcall" ? [sql`${L.lastCallAt} asc nulls first`, asc(L.createdAt)] : [desc(L.createdAt)];
   const [rows, [{ n }]] = await Promise.all([
     db.select().from(L).where(where).orderBy(...order).limit(limit).offset((page - 1) * limit),
     db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),

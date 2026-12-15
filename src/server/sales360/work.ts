@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { istShort } from "@/lib/crm";
-import { QUALITIES, leadRef, qualityLabel, stageLabel } from "@/lib/sales360";
+import { callLine, callListOf } from "@/lib/sales360-calls";
+import { OPEN_STAGES, QUALITIES, leadRef, qualityLabel, stageLabel } from "@/lib/sales360";
 import { businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 import { inCadence, stepLabel } from "@/lib/sales360-cadence";
 import { type Actor, type Lead, canSeeLead } from "./core";
@@ -15,11 +16,14 @@ export type WorkCard = {
   last: string; lastAt: string; next: string; nextAt: string | null; overdue: boolean; owner: string; canWork: boolean; closeReason: string | null;
   /** Assignment + contact plan (owner 2026-12-14): Msg 3/5 · Call 2/5, the next step and when it is due. */
   ownerId: string; inPlan: boolean; msgs: number; calls: number; planNext: string; planNextKey: string; planDue: string; planOverdue: boolean;
+  /** Call list + "Not called yet · lead came 3 days ago" (sales360-calls.ts); empty for customers and closed leads. */ callList: string; callLine: string;
   account: null | {
     id: string; registered: boolean; kyc: string; activated: boolean; recharged: boolean; firstRecharge: number | null; rechargeCount: number;
     rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string;
   };
 };
+
+const isOpen = (s: string) => (OPEN_STAGES as string[]).includes(s);
 
 export async function workCards(a: Actor, rows: Lead[], names: Map<string, string>, intro: string, now = new Date()): Promise<WorkCard[]> {
   const db = await getDb();
@@ -46,6 +50,7 @@ export async function workCards(a: Actor, rows: Lead[], names: Map<string, strin
       next: due ? istShort(due) : "", nextAt: due ? due.toISOString() : null, overdue: !!due && due < now && l.stage !== "closed",
       ownerId: l.assignedTo ?? "", inPlan: !!l.cadenceStartAt && inCadence(l.stage), msgs: Math.min(5, l.waSteps), calls: Math.min(5, l.callAttempts),
       planNext: stepLabel(l.cadenceNext), planNextKey: l.cadenceNext ?? "", planDue: l.cadenceNextAt ? istShort(l.cadenceNextAt) : "", planOverdue: !!l.cadenceNextAt && l.cadenceNextAt <= now,
+      callList: isOpen(l.stage) ? callListOf(l) : "", callLine: isOpen(l.stage) ? callLine(l, now) : "",
       owner: l.assignedTo ? names.get(l.assignedTo) ?? "Staff" : "Unassigned", canWork: a.s360 !== "finance" && canSeeLead(a, l), closeReason: l.stage === "closed" ? l.lostReason : null,
       account: o ? {
         id: o.id, registered: true, kyc: o.kyc, activated: o.kyc === "approved", recharged: !!r, firstRecharge: l.firstRechargePaise ? l.firstRechargePaise / 100 : null,

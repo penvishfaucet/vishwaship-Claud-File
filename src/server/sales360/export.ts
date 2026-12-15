@@ -3,6 +3,7 @@ import { desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { SOURCE_LABEL } from "@/lib/crm";
 import { isStage, leadRef, lostReasonLabel, qualityLabel, s360Outcome, stageLabel } from "@/lib/sales360";
+import { callListLabel, callListOf } from "@/lib/sales360-calls";
 import { businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 import { type Actor, type LeadFilter, leadWhere, namesOf, s360Settings } from "./core";
 
@@ -33,7 +34,7 @@ export async function exportRows(a: Actor, f: LeadFilter, format: "xlsx" | "csv"
     { header: "Close reason", key: "reason", width: 16 }, { header: "Business type", key: "biz", width: 20 }, { header: "Sells on", key: "ch", width: 20 },
     { header: "Shipping", key: "ship", width: 16 }, { header: "Priority", key: "q", width: 9 }, { header: "Monthly orders", key: "vol", width: 14 },
     { header: "Executive", key: "owner", width: 18 }, { header: "Source", key: "src", width: 14 }, { header: "Campaign", key: "camp", width: 24 },
-    { header: "Last call", key: "call", width: 16 }, { header: "Last note", key: "note", width: 40 }, { header: "Next follow-up (IST)", key: "next", width: 17 },
+    { header: "Call list", key: "list", width: 16 }, { header: "Calls made", key: "calls", width: 10 }, { header: "Last call", key: "call", width: 16 }, { header: "Last call (IST)", key: "callAt", width: 17 }, { header: "Last note", key: "note", width: 40 }, { header: "Next follow-up (IST)", key: "next", width: 17 },
     { header: "Account linked", key: "acct", width: 12 }, { header: "Converted on", key: "conv", width: 17 }, { header: "First recharge (₹)", key: "first", width: 14 },
     { header: "Recharges", key: "rn", width: 10 }, { header: "Total recharged (₹)", key: "rt", width: 15 }, { header: "Last recharge", key: "rl", width: 17 },
     { header: "Created (IST)", key: "created", width: 17 },
@@ -46,7 +47,7 @@ export async function exportRows(a: Actor, f: LeadFilter, format: "xlsx" | "csv"
       ref: leadRef(l.leadNo), name: safe(l.name), company: safe(l.company), mobile: safe(l.mobile), email: safe(l.email), city: safe(l.city), stage: stageLabel(l.stage),
       reason: l.stage === "closed" ? lostReasonLabel(l.lostReason) : "", biz: businessLabel(l.businessType), ch: channelLabel(l.sellChannel),
       ship: shipLabel(l.segment), q: qualityLabel(l.quality), vol: safe(l.monthlyShipments ?? l.volume ?? ""), owner: l.assignedTo ? names.get(l.assignedTo) ?? "" : "Unassigned",
-      src: SOURCE_LABEL[l.source] ?? l.source, camp: safe(l.campaign), call: s360Outcome(l.lastCallOutcome)?.label ?? safe(l.lastCallOutcome ?? ""), note: safe(l.lastNote), next: ist(l.nextFollowUpAt),
+      src: SOURCE_LABEL[l.source] ?? l.source, camp: safe(l.campaign), list: callListLabel(callListOf(l)), calls: l.callAttempts, callAt: ist(l.lastCallAt), call: s360Outcome(l.lastCallOutcome)?.label ?? safe(l.lastCallOutcome ?? ""), note: safe(l.lastNote), next: ist(l.nextFollowUpAt),
       acct: l.orgId ? "Yes" : "No", conv: ist(l.convertedAt), first: l.firstRechargePaise ? l.firstRechargePaise / 100 : "",
       rn: r ? Number(r.n) : "", rt: r ? Number(r.paise) / 100 : "", rl: ist(r?.last ? new Date(r.last) : null), created: ist(l.createdAt),
     });

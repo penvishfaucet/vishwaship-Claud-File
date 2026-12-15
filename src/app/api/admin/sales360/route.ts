@@ -11,6 +11,7 @@ import * as quotes from "@/server/sales360/quotes";
 import * as tgt from "@/server/sales360/targets";
 import * as ret from "@/server/sales360/retention";
 import { fromIstInput } from "@/lib/crm";
+import { callListLabel } from "@/lib/sales360-calls";
 import { isQuality, presetTime, stageLabel } from "@/lib/sales360";
 
 const id = z.string().min(1).max(40);
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
         if (at === "bad") return apiError(422, "validation_error", "Pick a valid follow-up time");
         const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at, new Date(), { stage: b.stage || null, closeReason: b.closeReason || null, strict: true });
         const next = b.next ? await s360.nextLeadId(a, b.id) : null;
-        return NextResponse.json({ ok: true, message: r.stage !== "closed" && b.stage ? `Call saved · ${stageLabel(r.stage)}` : r.stage === "closed" ? "Call saved · lead closed" : "Call saved", stage: r.stage, nextId: next });
+        return NextResponse.json({ ok: true, message: r.stage === "closed" ? "Call saved · lead closed" : `Call saved · ${stageLabel(r.stage)} → ${callListLabel(r.list)}`, stage: r.stage, nextId: next });
       }
       case "note": {
         await s360.addNote(a, b.id, b.body);

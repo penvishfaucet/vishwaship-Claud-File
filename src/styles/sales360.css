@@ -217,3 +217,15 @@
 .s3w-all{width:100%;margin-bottom:8px;min-height:42px}
 @media(min-width:760px){.s3w-all{width:auto}}
 .s3w-toast.s3-msg{background:#0b3d1f;color:#fff;width:max-content;padding:10px 16px;border-radius:12px;font-weight:600;text-align:center}
+
+/* Call lists (2026-12-15) */
+.s3w-calls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+.s3w-calls .s3-chip{text-decoration:none;white-space:nowrap}
+.s3w-calls .s3-chip b{margin-left:2px}
+.s3w-calls .cl-none:not(.on){border-color:#f5b5b5;background:#fff6f6}
+.s3w-calls .cl-na:not(.on){border-color:#fbcfa5;background:#fffaf3}
+.s3w-call{font-size:12.5px;font-weight:600;border-radius:8px;padding:5px 9px;margin:6px 0 2px;background:#e6efff;color:#1d4ed8}
+.s3w-call.cl-none{background:#fde8e8;color:#b91c1c}
+.s3w-call.cl-na{background:#fff0e3;color:#b4510a}
+.s3w-call.cl-later{background:#f1eafe;color:#6d28d9}
+@media(min-width:1100px){.s3-kpis.four{grid-template-columns:repeat(4,1fr)}}

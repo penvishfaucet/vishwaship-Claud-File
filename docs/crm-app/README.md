@@ -82,3 +82,11 @@ See also: [API.md](API.md), [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING
 - Step, notes, calls, chats and follow-ups stay on the lead; open promises and the old owner's planned meetings move to the new owner (`moveOpenWork`). History: `crm_lead_assignments` and the timeline.
 - The customer's commission salesman (`orgs.sales_user_id`) is not changed. Converted counts in targets and reports follow the lead owner.
 - Server: `bulk.ts` (`transferOptions`, `filter.stages`); tests: `src/server/crm-app/transfer.test.ts`. Executives get 403.
+
+## Call lists and Call tracker
+
+- Every open lead is in exactly one list: *Not called yet → 1st → 2nd → 3rd → 4th → 5+ calls done*, or *Not answered* / *Call back later* when that was the result of the last call. Worked out from `call_attempts` and `last_call_outcome`, so there is nothing to move by hand and no migration. Rule: `src/lib/sales360-calls.ts`; SQL twin: `src/server/sales360/calls.ts`.
+- **Lead Workspace:** the *Calls* chips work in every open step and in *All open*, together with the other filters, bulk transfer and export. *Not called yet* adds waiting-time chips; the longest waiting lead comes first.
+- **Call tracker** (`/admin/sales360/calls/`): totals, salesman-wise table (managers), leads waiting longest.
+- *Call back later* needs a time and moves a New / Potential lead to Follow-up. Other results never move the step (except Invalid number).
+- Only a saved call result counts as a call; tapping Call does not.

@@ -6,17 +6,19 @@ import { pageActor } from "@/server/sales360/actor";
 import { PAGE_SIZE, VIEWS, cadenceSettings, isMgr, listLeads, namesOf, salesPeople } from "@/server/sales360/core";
 import { toRow } from "@/server/sales360/view";
 import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
-import { BOARD_STAGES, CLOSE_REASONS, FOLLOW_UP_PRESETS, QUALITIES, S360_OUTCOMES, STAGES, isStage, stageLabel } from "@/lib/sales360";
+import { CALL_LISTS, WAIT_FILTERS, callListLabel, isCallList, isWait } from "@/lib/sales360-calls";
+import { BOARD_STAGES, CLOSE_REASONS, FOLLOW_UP_PRESETS, OPEN_STAGES, QUALITIES, S360_OUTCOMES, STAGES, isStage, stageLabel } from "@/lib/sales360";
 import { BUSINESS_TYPES, SELL_CHANNELS, SHIP_TYPES } from "@/lib/sales360-class";
 import { TransferLeads } from "@/components/sales360/S360Transfer";
 import { LeadWorkspace } from "@/components/sales360/S360Work";
 import { FU_FILTERS, stageCounts } from "@/server/sales360/core";
+import { callCounts } from "@/server/sales360/calls";
 import { workCards } from "@/server/sales360/work";
 
 export const dynamic = "force-dynamic";
 
 type SP = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: string; sort?: string;
-  biz?: string; ship?: string; fu?: string; reason?: string; table?: string };
+  biz?: string; ship?: string; fu?: string; reason?: string; call?: string; wait?: string; table?: string };
 
 /**
  * Sales360 → Lead Workspace (owner 2026-12-11): one row of step tabs with counts, two filters (business category,
@@ -27,11 +29,15 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
   const a = await pageActor();
   if (sp.table === "1" && isMgr(a)) return <TableView sp={sp} a={a} />;
   const mgr = isMgr(a);
-  const stage = isStage(sp.stage) ? sp.stage! : "new";
+  const stage = isStage(sp.stage) || sp.stage === "open" ? sp.stage! : "new";
+  const worked = stage !== "converted" && stage !== "closed"; // call lists are for leads still being worked
+  const call = worked && isCallList(sp.call) ? sp.call : undefined;
+  const wait = call === "none" && isWait(sp.wait) ? sp.wait : undefined;
   const f = { stage, biz: sp.biz, ship: sp.ship, fu: stage === "follow_up" ? sp.fu : undefined, reason: stage === "closed" ? sp.reason : undefined, q: sp.q,
-    owner: mgr ? sp.owner : undefined, view: "all", page: Number(sp.page) || 1, sort: stage === "follow_up" ? "followup" : sp.sort };
-  const [{ rows, total, page, pages }, counts, msgs, people, plan, noOwner] = await Promise.all([listLeads(a, f), stageCounts(a, f), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), cadenceSettings(),
-    mgr ? stageCounts(a, { ...f, owner: "none" }) : Promise.resolve({} as Record<string, number>)]);
+    owner: mgr ? sp.owner : undefined, view: "all", page: Number(sp.page) || 1, call, wait,
+    sort: call === "none" ? "waiting" : call === "later" ? "followup" : call ? "lastcall" : stage === "follow_up" ? "followup" : sp.sort };
+  const [{ rows, total, page, pages }, counts, msgs, people, plan, noOwner, calls] = await Promise.all([listLeads(a, f), stageCounts(a, f), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), cadenceSettings(),
+    mgr ? stageCounts(a, { ...f, owner: "none" }) : Promise.resolve({} as Record<string, number>), worked ? callCounts(a, f) : Promise.resolve(null)]);
   const me = (a.name ?? "").trim().split(/\s+/)[0] || "Vishwaship team";
   const unassignedNew = noOwner.new ?? 0;
   const names = await namesOf(rows.map((r) => r.assignedTo));
@@ -40,22 +46,25 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
   const keep = { biz: sp.biz, ship: sp.ship, q: sp.q, owner: mgr ? sp.owner : undefined };
   const href = (patch: Record<string, string | number | undefined>) => {
     const u = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...keep, stage, ...patch })) if (v !== undefined && v !== "" && !(k === "page" && Number(v) <= 1)) u.set(k, String(v));
+    for (const [k, v] of Object.entries({ ...keep, stage, fu: f.fu, call, wait, ...patch })) if (v !== undefined && v !== "" && !(k === "page" && Number(v) <= 1)) u.set(k, String(v));
     return `/admin/sales360/leads/?${u.toString()}`;
   };
-  const exportQs = new URLSearchParams(Object.entries({ ...keep, stage, fu: f.fu, reason: f.reason }).filter(([, v]) => v) as Array<[string, string]>).toString();
+  const clean = { fu: undefined, reason: undefined, call: undefined, wait: undefined, page: undefined };
+  const stepName = stage === "open" ? "All open" : stageLabel(stage);
+  const exportQs = new URLSearchParams(Object.entries({ ...keep, stage, fu: f.fu, reason: f.reason, call, wait }).filter(([, v]) => v) as Array<[string, string]>).toString();
   const ord = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
   const messages = msgs.filter((m) => m.text.trim()).slice(0, 6).map((m, i) => ({ key: m.key, label: `${ord[i]} message · ${m.label}`, text: m.text }));
   const closedCount = counts.closed ?? 0;
   return (
     <>
       <nav className="s3w-tabs" aria-label="Sales steps">
-        {BOARD_STAGES.map((s) => <Link key={s} className={`s3w-tab ${stage === s ? "on" : ""}`} href={href({ stage: s, fu: undefined, reason: undefined, page: undefined })} aria-current={stage === s ? "page" : undefined}>{stageLabel(s)} <b>{counts[s] ?? 0}</b></Link>)}
+        <Link className={`s3w-tab ${stage === "open" ? "on" : ""}`} href={href({ stage: "open", ...clean })} aria-current={stage === "open" ? "page" : undefined}>All open <b>{OPEN_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0)}</b></Link>
+        {BOARD_STAGES.map((s) => <Link key={s} className={`s3w-tab ${stage === s ? "on" : ""}`} href={href({ stage: s, ...clean })} aria-current={stage === s ? "page" : undefined}>{stageLabel(s)} <b>{counts[s] ?? 0}</b></Link>)}
         <details className="s3w-closed">
           <summary className={`s3w-tab ${stage === "closed" ? "on" : ""}`}>Closed <b>{closedCount}</b> ▾</summary>
           <div className="s3w-menu">
-            <Link href={href({ stage: "closed", reason: undefined, page: undefined })}>All closed ({closedCount})</Link>
-            {CLOSE_REASONS.map((r) => <Link key={r.key} href={href({ stage: "closed", reason: r.key, page: undefined })}>{r.label}</Link>)}
+            <Link href={href({ stage: "closed", ...clean })}>All closed ({closedCount})</Link>
+            {CLOSE_REASONS.map((r) => <Link key={r.key} href={href({ stage: "closed", ...clean, reason: r.key })}>{r.label}</Link>)}
           </div>
         </details>
       </nav>
@@ -63,6 +72,8 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
         <input type="hidden" name="stage" value={stage} />
         {f.fu && <input type="hidden" name="fu" value={f.fu} />}
         {f.reason && <input type="hidden" name="reason" value={f.reason} />}
+        {call && <input type="hidden" name="call" value={call} />}
+        {wait && <input type="hidden" name="wait" value={wait} />}
         <select className="select" name="biz" defaultValue={sp.biz ?? ""} aria-label="Business category">
           <option value="">All businesses</option>
           <optgroup label="Business type">{BUSINESS_TYPES.map((b) => <option key={b.key} value={`b:${b.key}`}>{b.label}</option>)}</optgroup>
@@ -81,8 +92,24 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
           {FU_FILTERS.map((x) => <Link key={x.key} className={`s3-chip ${f.fu === x.key ? "on" : ""}`} href={href({ fu: x.key })}>{x.label}</Link>)}
         </nav>
       )}
+      {calls && (
+        <nav className="s3w-calls" aria-label="Call lists">
+          <span className="s3-muted">📞 Calls</span>
+          <Link className={`s3-chip ${!call ? "on" : ""}`} href={href({ call: undefined, wait: undefined })}>All <b>{calls.total}</b></Link>
+          {CALL_LISTS.filter((x) => !["c4", "c5"].includes(x.key) || calls.lists[x.key] > 0 || call === x.key).map((x) => (
+            <Link key={x.key} className={`s3-chip cl-${x.key} ${call === x.key ? "on" : ""}`} href={href({ call: x.key, wait: undefined })} aria-current={call === x.key ? "true" : undefined}>{x.label} <b>{calls.lists[x.key]}</b></Link>
+          ))}
+        </nav>
+      )}
+      {calls && call === "none" && (
+        <nav className="s3w-calls" aria-label="Waiting since">
+          <span className="s3-muted">⏳ Waiting</span>
+          <Link className={`s3-chip ${!wait ? "on" : ""}`} href={href({ wait: undefined })}>All <b>{calls.lists.none}</b></Link>
+          {WAIT_FILTERS.map((x) => <Link key={x.key} className={`s3-chip ${wait === x.key ? "on" : ""}`} href={href({ wait: x.key })}>{x.label} <b>{calls.wait[x.key] ?? 0}</b></Link>)}
+        </nav>
+      )}
       <div className="s3w-bar">
-        <span className="s3-muted">{total.toLocaleString("en-IN")} in {stage === "closed" && f.reason ? `Closed · ${CLOSE_REASONS.find((r) => r.key === f.reason)?.label}` : stageLabel(stage)}</span>
+        <span className="s3-muted">{total.toLocaleString("en-IN")} in {stage === "closed" && f.reason ? `Closed · ${CLOSE_REASONS.find((r) => r.key === f.reason)?.label}` : stepName}{call ? ` · ${callListLabel(call)}` : ""}</span>
         <span className="row" style={{ gap: 6 }}>
           {mgr && <TransferLeads />}
           {mgr && <a className="s3-btn sm" href={`/api/admin/sales360/export?${exportQs}`}>Export XLSX</a>}
@@ -92,10 +119,10 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
       </div>
       {mgr && unassignedNew > 0 && stage !== "new" && (
         <p className="s3w-unassigned-bar" role="status">⚠ <b>{unassignedNew} new lead{unassignedNew === 1 ? "" : "s"} not assigned yet.</b> Assign each new lead to a salesman first — he sees it only after that.{" "}
-          <Link className="s3-btn sm pri" href={href({ stage: "new", owner: "none", fu: undefined, reason: undefined, page: undefined })}>Show unassigned</Link></p>
+          <Link className="s3-btn sm pri" href={href({ stage: "new", ...clean, owner: "none" })}>Show unassigned</Link></p>
       )}
       <LeadWorkspace key={exportQs} filter={mgr ? Object.fromEntries(new URLSearchParams(exportQs)) : undefined} cards={cards} total={total} showOwner={mgr} people={mgr ? people.map((x) => ({ key: x.id, label: `${x.name} (${x.openLeads} open)` })) : []}
-        planMessages={plan.messages.map((m) => m.text)} me={me}
+        callView={!!call} planMessages={plan.messages.map((m) => m.text)} me={me}
         stages={STAGES.filter((s) => s.key !== "closed").map((s) => ({ key: s.key, label: s.label }))} closeReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))}
         outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label, connected: o.connected }))} presets={FOLLOW_UP_PRESETS.map((x) => ({ key: x.key, label: x.label }))}
         messages={messages} priorities={QUALITIES.map((q) => ({ key: q.key, label: q.label }))} />

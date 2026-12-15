@@ -21,6 +21,7 @@ export type WCard = {
   business: string; channel: string; ship: string; priority: string; priorityLabel: string; priorityTone: string; volume: string;
   last: string; lastAt: string; next: string; nextAt: string | null; overdue: boolean; owner: string; canWork: boolean; closeReason: string | null; account: Account | null;
   ownerId: string; inPlan: boolean; msgs: number; calls: number; planNext: string; planNextKey: string; planDue: string; planOverdue: boolean;
+  callList: string; callLine: string;
 };
 type Msg = { key: string; label: string; text: string };
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
   /** Managers: the sales team, for Assign / bulk assign (empty for executives). */ people?: Opt[];
   /** Managers: the list's filter, so "select all" covers every page, not only the cards shown. */ filter?: Record<string, string>;
   /** Contact plan Message 1–5; {name} = lead, {me} = the lead's salesman (else the viewer, `me`). */ planMessages?: string[]; me?: string;
+  /** A call list is open: after a call the lead leaves it, so Start Working goes to the next one. */ callView?: boolean;
 };
 const OPEN = ["new", "potential", "follow_up", "interested", "recharge_pending"];
 const needsOwner = (c: WCard) => !c.ownerId && OPEN.includes(c.stage);
@@ -146,6 +148,7 @@ function CardView({ c, open, showOwner, people, selected, toggle, assigned }: { 
           </>}
         </dl>
       )}
+      {c.callLine && <div className={`s3w-call cl-${c.callList}`}>{c.callLine}</div>}
       <PlanLine c={c} />
       <p className="s3w-last">{c.last ? <>“{c.last}” <span className="s3-muted">{c.lastAt}</span></> : <span className="s3-muted">No conversation yet</span>}</p>
       <div className="s3w-meta">
@@ -227,11 +230,18 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
   const connected = !!p.outcomes.find((o) => o.key === outcome)?.connected;
   // New lead + we spoke: it must leave New — Follow-up, or Closed as Junk / Not interested (owner 2026-12-14)
   const firstTalk = c.stage === "new" && connected;
+  const needTime = outcome === "callback" && nextStage !== "closed" && !preset && !at.trim();
   const AFTER_NEW = [{ key: "follow_up", label: "➜ Follow-up" }, { key: "closed:junk", label: "✕ Junk lead" }, { key: "closed:not_interested", label: "✕ Not interested" }];
   const pickAfterNew = (k: string) => { setAfterNew(k); const [st, why] = k.split(":"); setNextStage(st ?? ""); setCloseReason(why ?? ""); };
   if (kind === "call") return (
     <Sheet title={`Call ${Math.min(5, c.calls + 1)}${c.inPlan ? "/5" : ""} · ${c.name}`} onClose={close}>
-      <Chips opts={p.outcomes} v={outcome} set={(k) => { setOutcome(k); if (!(p.outcomes.find((o) => o.key === k)?.connected) && c.stage === "new") { setAfterNew(""); setNextStage(""); setCloseReason(""); } }} label="Call outcome" />
+      <Chips opts={p.outcomes} v={outcome} set={(k) => {
+        setOutcome(k);
+        // asked to talk later → Follow-up with a time (owner 2026-12-15); undone when another result is picked
+        const toFollow = c.stage === "new" || c.stage === "potential";
+        if (k === "callback" && toFollow) { setAfterNew("follow_up"); setNextStage("follow_up"); setCloseReason(""); return; }
+        if (outcome === "callback" && toFollow) { setAfterNew(""); setNextStage(""); }
+        if (!(p.outcomes.find((o) => o.key === k)?.connected) && c.stage === "new") { setAfterNew(""); setNextStage(""); setCloseReason(""); } }} label="Call outcome" />
       <textarea className="input" rows={3} value={callNote} onChange={(e) => setCallNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say?"} style={{ marginTop: 10 }} aria-label="Call note" />
       <VoiceButton onText={(t) => setCallNote(`${callNote} ${t}`.trim())} />
       {connected && <CallDetailsFields v={details} set={setDetails} />}
@@ -247,9 +257,10 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
       </>}
       {c.inPlan && <p className="s3-muted" style={{ margin: "8px 0 0" }}>Contact plan: Msg {c.msgs}/5 · Call {c.calls}/5 — this call will be Call {Math.min(5, c.calls + 1)}.</p>}
       {nextStage !== "closed" && outcome !== "wrong_number" && when}
+      {needTime && <p className="s3-muted" style={{ margin: "6px 0 0" }}>Pick when to call back (required).</p>}
       {errLine}
-      <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !outcome || (nextStage === "closed" && !closeReason) || (connected && callNote.trim().length < 3) || (firstTalk && (!nextStage || nextStage === "new"))}
-        onClick={() => send({ op: "call", outcome, note: connected ? withDetails(callNote, details) : callNote, preset, at: at.trim(), stage: nextStage, closeReason }, !!nextStage || outcome === "wrong_number", clearCall)}>Save call</button>
+      <button className="s3-btn pri" style={{ marginTop: 12, width: "100%" }} disabled={busy || !outcome || (nextStage === "closed" && !closeReason) || (connected && callNote.trim().length < 3) || (firstTalk && (!nextStage || nextStage === "new")) || needTime}
+        onClick={() => send({ op: "call", outcome, note: connected ? withDetails(callNote, details) : callNote, preset, at: at.trim(), stage: nextStage, closeReason }, !!nextStage || outcome === "wrong_number" || !!p.callView, clearCall)}>Save call</button>
     </Sheet>
   );
   if (kind === "wa") return (

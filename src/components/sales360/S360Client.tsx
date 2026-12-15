@@ -169,6 +169,7 @@ export function Workspace(p: {
     if (!outcome) { setM({ ok: false, text: "Pick what happened on the call" }); return; }
     if (connected && note.trim().length < 3) { setM({ ok: false, text: "Write what was discussed on the call" }); return; }
     if (firstTalk && !after) { setM({ ok: false, text: "Move the lead to Follow-up, or close it as Junk / Not interested" }); return; }
+    if (outcome === "callback" && !after.startsWith("closed") && !preset && !at) { setM({ ok: false, text: "Pick when to call back" }); return; }
     const [st, why] = firstTalk ? after.split(":") : ["", ""];
     run({ op: "call", outcome, note: connected ? withDetails(note, details) : note, preset, at, next: andNext, stage: st ?? "", closeReason: why ?? "" }, (r) => {
       setOutcome(""); setNote(""); setDetails(NO_DETAILS); setPreset(""); setAt(""); setAfter("");
@@ -205,7 +206,7 @@ export function Workspace(p: {
       <section className="s3-card" aria-label="Log call">
         <h2>Log call · {p.name}</h2>
         <div className="s3-chips" role="radiogroup" aria-label="Call outcome">
-          {p.outcomes.map((o) => <button key={o.key} type="button" role="radio" aria-checked={outcome === o.key} className={`s3-chip ${outcome === o.key ? "on" : ""}`} onClick={() => setOutcome(o.key)}>{o.label}</button>)}
+          {p.outcomes.map((o) => <button key={o.key} type="button" role="radio" aria-checked={outcome === o.key} className={`s3-chip ${outcome === o.key ? "on" : ""}`} onClick={() => { setOutcome(o.key); if (o.key === "callback" && p.stage === "new") setAfter("follow_up"); }}>{o.label}</button>)}
         </div>
         <div className="field" style={{ marginTop: 10 }}>
           <label htmlFor="s3-note">Discussion summary / note</label>

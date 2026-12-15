@@ -23,7 +23,9 @@ import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor, waLink } from "@
 import {
   CLOSE_REASONS, COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
   requirementText, stageLabel, type ScoreReason, type Stage,
+  OPEN_STAGES,
 } from "@/lib/sales360";
+import { callLine } from "@/lib/sales360-calls";
 import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +102,7 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
               {fact("Ships", l.interest)}
               {fact("Assigned to", l.assignedTo ? names.get(l.assignedTo) : <b style={{ color: "#b91c1c" }}>Unassigned</b>)}
               {fact("Next follow-up", l.nextFollowUpAt ? `${istShort(l.nextFollowUpAt)}${l.nextFollowUpAt < new Date() ? " (overdue)" : ""}` : null)}
+              {(OPEN_STAGES as string[]).includes(l.stage) ? fact("Call list", callLine(l)) : null}
               {fact("Calls", `${l.callAttempts}${l.cadenceStartAt ? "/5" : ""}${l.lastCallAt ? ` · last ${istShort(l.lastCallAt)}` : ""}`)}
               {l.cadenceStartAt ? fact("Messages (plan)", `${Math.min(5, l.waSteps)}/5`) : null}
               {fact("First response", l.firstContactAt ? istShort(l.firstContactAt) : l.slaDueAt ? `due ${istShort(l.slaDueAt)}${l.slaDueAt < new Date() ? " — overdue" : ""}` : null)}
