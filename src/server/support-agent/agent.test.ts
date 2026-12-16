@@ -31,9 +31,11 @@ let ticketAnswer: Record<string, unknown> = {};
 let replyAnswer: Record<string, unknown> = {};
 let formalAnswer: Record<string, unknown> = {};
 let refuse = false;
+let duringAi: null | (() => Promise<void>) = null;
 AI.__setAgentClient({
   beta: { messages: { create: async (p: Req) => {
     requests.push(p);
+    if (duringAi) { const f = duringAi; duringAi = null; await f(); }
     if (refuse) return { stop_reason: "refusal", content: [] };
     const text = p.system.includes("SPOKE") ? formalAnswer
       : p.system.includes("raised a support ticket") ? ticketAnswer
@@ -264,6 +266,23 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     expect(tm.at(-1)!.body).toContain("Wednesday and Saturday");
     const notes = (await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "ticket.notify"))).map((j) => j.payload as { kind: string; messageId?: string });
     expect(notes).toContainEqual(expect.objectContaining({ kind: "reply", messageId: tm.at(-1)!.id }));
+  });
+  it("several messages in a row: one answer, and runs at the same time never throw it away", async () => {
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "COD query", idemKey: "idem-burst-0001" });
+    const say = (n: number) => addMessage({ ticketId: t.id, userId: "u1", authorKind: "customer", body: `line ${n}`, clientId: `cid-burst-000${n}` });
+    await say(1); await say(2);
+    expect(await A.handleTicket(t.id, { settle: true })).toEqual({ status: "waiting" }); // the newest message's own job comes later
+    const runs = await Promise.all([1, 2, 3].map(() => A.handleTicket(t.id)));
+    expect(runs.map((x) => x.status).sort()).toEqual(["duplicate", "duplicate", "sent"]);
+    const replies = await db.select().from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.ticketId, t.id), eq(schema.supportAgentMessages.kind, "customer_reply")));
+    expect(replies.map((x) => x.status)).toEqual(["sent"]);
+    // written while Claude is thinking: left to the newer message's job, which answers it
+    await say(3);
+    duringAi = async () => { await say(4); };
+    expect(await A.handleTicket(t.id)).toEqual({ status: "superseded" });
+    expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
+    const jobs = (await db.select().from(schema.jobs)).filter((j) => (j.payload as { ticketId?: string }).ticketId === t.id && j.queue === "support.ticket");
+    expect(jobs.filter((j) => (j.payload as { settle?: boolean }).settle)).toHaveLength(4);
   });
   it("Claude fails: the customer gets the acknowledgement now and the AI answer is retried later", async () => {
     refuse = true;

@@ -483,7 +483,7 @@ registerHandler("tickets.digest", async (): Promise<JobResult> => {
 /** support.ticket — AI support agent: reply draft (and courier complaint) for a new customer message on a ticket. */
 registerHandler("support.ticket", async (p): Promise<JobResult> => {
   const { handleTicket } = await import("@/server/support-agent/agent");
-  try { await handleTicket(String((p as { ticketId?: string }).ticketId ?? "")); return { done: true }; }
+  try { const j = p as { ticketId?: string; settle?: boolean }; await handleTicket(String(j.ticketId ?? ""), { settle: j.settle === true }); return { done: true }; }
   catch (e) {
     const { AgentAiError } = await import("@/server/support-agent/ai");
     // Claude busy / key problem: try again later, a few times; the owner can always answer the ticket by hand

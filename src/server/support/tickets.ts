@@ -111,7 +111,7 @@ export async function resolveRef(orgId: string, raw: string) {
 export async function queueAgent(ticketId: string, msgKey: string) {
   try {
     const { enqueue } = await import("@/server/jobs/runner");
-    await enqueue("support.ticket", { ticketId }, { dedupeKey: `support.ticket:${ticketId}:${msgKey}`, runAt: new Date(Date.now() + (msgKey === "first" ? 3_000 : 20_000)) });
+    await enqueue("support.ticket", msgKey === "first" ? { ticketId } : { ticketId, settle: true }, { dedupeKey: `support.ticket:${ticketId}:${msgKey}`, runAt: new Date(Date.now() + (msgKey === "first" ? 3_000 : 20_000)) });
   } catch (e) { console.error("[support-agent] queue", (e as Error).message); }
 }
 

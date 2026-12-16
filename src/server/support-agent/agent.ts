@@ -548,8 +548,11 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  * to approve) and, when the courier must act, the complaint mail (sent in auto mode, else a draft). Without Claude
  * (agent off, no key, Claude busy): a formal "we received your ticket" reply, so nobody waits in silence.
  * Runs once per customer message (dedupe on the message id).
+ * A customer sending several photos and lines in a row gets one answer to all of them: every later message has its own
+ * job 20 s after it (queueAgent), so a job that finds a message still newer than SETTLE_MS (opts.settle) leaves it to that job.
  */
-export async function handleTicket(ticketId: string): Promise<{ status: string }> {
+const SETTLE_MS = 15_000;
+export async function handleTicket(ticketId: string, opts: { settle?: boolean } = {}): Promise<{ status: string }> {
   const settings = await getAgentSettings();
   const db = await getDb();
   const [row] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
@@ -559,6 +562,7 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
   // the acknowledgement and the "complaint raised" note are not answers: a retry after them still writes the real reply
   const last = msgs.filter((m) => m.clientId !== `ack_${t.id}` && !m.clientId?.startsWith("raised_")).at(-1);
   if (!last || last.authorKind !== "customer") return { status: "answered" };
+  if (opts.settle && Date.now() - last.createdAt.getTime() < SETTLE_MS) return { status: "waiting" };
   const ack = async (why: string) => (settings.instantAck && (await postAck(t, msgs)) ? { status: "ack" } : { status: why });
   if (!settings.enabled) return ack("off");
   const linked = await linkFromText(t, msgs.filter((m) => m.authorKind === "customer").map((m) => m.body));
@@ -601,12 +605,15 @@ export async function handleTicket(ticketId: string): Promise<{ status: string }
     if (Date.now() - last.createdAt.getTime() > 30 * 60_000) await raiseWithoutAi(t, last.body);
     throw e;
   }
-  // an earlier unsent draft for this ticket is replaced by this newer one
-  await db.update(schema.supportAgentMessages).set({ status: "discarded", error: "Replaced by a newer draft" }).where(and(eq(schema.supportAgentMessages.ticketId, ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"), eq(schema.supportAgentMessages.status, "draft")));
+  // the customer wrote again while Claude was thinking: that message's own job answers everything together
+  const [newest] = await db.select({ at: schema.ticketMessages.createdAt }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(1);
+  if (newest && newest.at.getTime() > last.createdAt.getTime()) return { status: "superseded" };
   const replyId = newId("sam");
   try {
     await db.insert(schema.supportAgentMessages).values({ id: replyId, kind: "customer_reply", ticketId, body: hideProviders(analysis.customerReply), language: analysis.language, status: "draft", aiGenerated: true, aiNote: analysis.understood, dedupeKey, createdBy: AGENT_USER });
   } catch (e) { if (isUnique(e)) return { status: "duplicate" }; throw e; }
+  // only the run that saved its answer replaces earlier unsent drafts: a second run for the same message must never throw this one away
+  await db.update(schema.supportAgentMessages).set({ status: "discarded", error: "Replaced by a newer draft" }).where(and(eq(schema.supportAgentMessages.ticketId, ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"), eq(schema.supportAgentMessages.status, "draft"), ne(schema.supportAgentMessages.id, replyId)));
 
   const partnerMsg = analysis.escalate && f
     ? await raiseWithPartner({ f, ticketId, issueType: analysis.issueType, mail: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null,
