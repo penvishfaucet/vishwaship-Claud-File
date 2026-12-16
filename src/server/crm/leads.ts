@@ -42,6 +42,7 @@ export type NewLead = {
   name: string; mobile?: string | null; email?: string | null; city?: string | null; company?: string | null;
   source?: string; campaign?: string | null; adName?: string | null; metaLeadId?: string | null;
   interest?: string | null; volume?: string | null; currentCourier?: string | null; answers?: Array<{ q: string; a: string }>;
+  /** A new customer account signed up: a lead that already belongs to another account is never reused. */ newAccount?: boolean;
   assignedTo?: string | null; nextFollowUpAt?: Date | null; preferredTime?: string | null; note?: string | null;
   /** Sales360: form fields mapped in Sales360 → Meta ads → Field mapping. */
   salesChannel?: string | null; dailyOrders?: number | null; segment?: string | null;
@@ -69,6 +70,9 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   // Sales360: the same person by email is not a second lead either
   const dupByEmail = await s360.findDuplicate({ emailNorm: normEmail(input.email) });
   if (dupByEmail) return { id: dupByEmail.id, existing: true };
+  // CRM 2.0: a closed lead or a customer who enquires again keeps its lead and history (never a second record)
+  const again = await (await import("@/server/crm2/enquiry")).enquiredAgain({ mobile, emailNorm: normEmail(input.email), source: input.source, campaign: input.campaign, note: input.note, interest: input.interest, newAccount: input.newAccount }, by);
+  if (again) return { id: again, existing: true };
   const db = await getDb();
   const id = newId("lead", 12);
   const cls = classify({ answers: input.answers, interest: input.interest, salesChannel: input.salesChannel, segment: input.segment, businessType: input.businessType, sellChannel: input.sellChannel });
@@ -154,6 +158,9 @@ export async function ingestMetaLead(l: MetaLead): Promise<{ id: string; created
   const db = await getDb();
   const [dup] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.metaLeadId, l.id));
   if (dup) return { id: dup.id, created: false };
+  // the same form sent again by Meta, already kept on another lead of this person
+  const [seen] = await db.select({ id: schema.crmActivities.leadId }).from(schema.crmActivities).where(and(eq(schema.crmActivities.kind, "form"), sql`${schema.crmActivities.meta}->>'metaLeadId' = ${l.id}`)).limit(1);
+  if (seen) return { id: seen.id, created: false, merged: true };
   const { getSetting } = await import("@/server/quotes/service");
   const mapping = (await getSetting<MetaMapping | null>(META_MAPPING_SETTING, null)).value;
   const nl = fromMetaLead(l, mapping);
@@ -185,7 +192,15 @@ export async function sweepSignedUp() {
     await db.update(schema.crmLeads).set({ status: "signed_up", orgId: r.orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, r.id));
     await addActivity(r.id, "status", "Signed up on Vishwaship (same mobile) — marked Signed up automatically", null, { to: "signed_up", auto: true });
   }
-  return rows.length;
+  // CRM 2.0: signed up with another mobile but the same e-mail — only when the customer has confirmed that e-mail
+  const L = schema.crmLeads, U = schema.users;
+  const mails = await db.select({ id: L.id, orgId: U.orgId }).from(L).innerJoin(U, and(eq(U.kind, "customer"), isNotNull(U.emailVerifiedAt), sql`lower(${U.email}) = ${L.emailNorm}`))
+    .where(and(isNotNull(L.emailNorm), isNotNull(U.orgId), notInArray(L.status, ["signed_up"]), sql`${L.orgId} is null`)).limit(50);
+  for (const r of mails) {
+    const ok = await db.update(L).set({ status: "signed_up", orgId: r.orgId, updatedAt: new Date() }).where(and(eq(L.id, r.id), sql`${L.orgId} is null`)).returning({ id: L.id });
+    if (ok.length) await addActivity(r.id, "status", "Signed up on Vishwaship (same verified e-mail) — linked automatically", null, { to: "signed_up", auto: true });
+  }
+  return rows.length + mails.length;
 }
 
 /** End of today in IST (follow-ups due "today" include everything overdue). */

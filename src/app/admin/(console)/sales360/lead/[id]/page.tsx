@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LeadExtras } from "@/components/crm-app/Lead";
 import { nextWork } from "@/server/crm-app/lead";
+import { LeadPage } from "@/components/crm2/LeadPage";
+import { crm2Settings } from "@/server/crm2/settings";
 import { AssignBox, ProfileForm, Workspace } from "@/components/sales360/S360Client";
 import { CrmWhatsAppComposer } from "@/components/admin/CrmWhatsApp";
 import { SalesAiCard } from "@/components/sales360/SalesAiCard";
@@ -22,7 +24,7 @@ import { initials, links, ordersText, toneOf } from "@/server/sales360/view";
 import { platformLabel } from "@/lib/sales360-meta";
 import { ACTIVITY_LABEL, SOURCE_LABEL, istShort, messageKeyFor, waLink } from "@/lib/crm";
 import {
-  CLOSE_REASONS, COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, S360_OUTCOMES, SEGMENTS, STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
+  CLOSE_REASONS, COD_NEEDS, FOLLOW_UP_PRESETS, LOST_REASONS, QUALITIES, SEGMENTS, STAGES, WON_STAGES, leadRef, lostReasonLabel, qualityLabel,
   requirementText, stageLabel, type ScoreReason, type Stage,
   OPEN_STAGES,
 } from "@/lib/sales360";
@@ -32,12 +34,13 @@ import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel }
 export const dynamic = "force-dynamic";
 
 /** Sales360 → one-click lead workspace: everything an executive needs on one screen (design p.6–7). */
-export default async function LeadWorkspace({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ work?: string; skip?: string }> }) {
+export default async function LeadWorkspace({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ work?: string; skip?: string; from?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const a = await pageActor();
   const { lead: l, canWork } = await leadForView(a, id).catch((e) => { if (e instanceof S360Error) notFound(); throw e; });
   const mgr = isMgr(a);
+  const flowSet = await crm2Settings();
   const [{ acts, assigns }, msgs, people, nextId] = await Promise.all([timeline(l.id), quickMessages(), mgr ? salesPeople() : Promise.resolve([]), nextLeadId(a, l.id)]);
   // Start My Work: replies, overdue, callbacks, hot, new … one lead after the other; a skipped lead waits until the next start
   const skip = sp.work ? [...new Set([...(sp.skip ?? "").split(",").filter((x) => /^[\w-]{1,60}$/.test(x)), l.id])].slice(-60) : [];
@@ -76,9 +79,9 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
           <p className="s3-sub">{SOURCE_LABEL[l.source] ?? l.source}{l.metaPlatform ? ` (${platformLabel(l.metaPlatform)})` : ""}{l.metaFormName ? ` · form “${l.metaFormName}”` : ""}{l.campaign ? ` · ${l.campaign}` : ""}{l.metaAdsetName ? ` · ${l.metaAdsetName}` : ""}{l.adName ? ` · ${l.adName}` : ""} · received {istShort(l.createdAt)} IST</p>
           {l.slaEscalatedAt && <p className="s3-muted" style={{ color: "#b91c1c", margin: "2px 0 0" }}>First response time was missed (escalated {istShort(l.slaEscalatedAt)})</p>}
         </div>
-        {nw ? (nw.leadId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nw.leadId}/?work=1&skip=${skip.join(",")}`}>Next task: {nw.reason} ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">All caught up ✓ · My tasks</Link>) : nextId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nextId}/`}>Next lead ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">My tasks</Link>}
+        {sp.from === "work" ? <Link className="s3-btn pri" href="/admin/sales360/work/">‹ Back to work</Link> : nw ? (nw.leadId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nw.leadId}/?work=1&skip=${skip.join(",")}`}>Next task: {nw.reason} ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">All caught up ✓ · My tasks</Link>) : nextId ? <Link className="s3-btn pri" href={`/admin/sales360/lead/${nextId}/`}>Next lead ›</Link> : <Link className="s3-btn" href="/admin/sales360/tasks/">My tasks</Link>}
       </div>
-      <div className="s3-grid ws">
+      <div className="s3-grid ws c2-lead">
         <div>
           <section className="s3-card" aria-label="Lead details">
             <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 10 }}>
@@ -131,8 +134,9 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
           )}
         </div>
         <div>
-          <Workspace id={l.id} name={l.name} tel={lk.tel} wa={lk.wa} canWork={canWork} nextHref={null}
-            outcomes={S360_OUTCOMES.map((o) => ({ key: o.key, label: o.label, connected: o.connected }))} qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
+          {a.s360 !== "finance" && <LeadPage id={l.id} userId={a.userId} canWork={canWork} tools={{ name: l.name, mgr, closed: l.stage === "closed", customer: l.stage === "converted", hasOrg: !!l.orgId, review: !!l.reviewAt && !l.orgId, held: (l.lifeHold as { reason?: string } | null)?.reason ?? null, life: l.life, hasFollowUp: !!l.nextFollowUpAt, labels: flowSet.labels }} />}
+          <Workspace id={l.id} canWork={canWork} nextHref={null}
+            qualities={QUALITIES.map((q) => ({ key: q.key, label: q.label, tone: q.tone }))} quality={l.quality}
             stages={STAGES.map((s) => ({ key: s.key, label: s.label }))} stage={l.stage} stageSystem={l.stage === "converted" && !mgr}
             lostReasons={CLOSE_REASONS.map((r) => ({ key: r.key, label: r.label }))} presets={FOLLOW_UP_PRESETS.map((p) => ({ key: p.key, label: p.label }))} />
           {planRows && <PlanPanel id={l.id} wa={lk.wa} rows={planRows} msgs={Math.min(5, l.waSteps)} calls={Math.min(5, l.callAttempts)} canWork={canWork} />}
@@ -187,7 +191,7 @@ export default async function LeadWorkspace({ params, searchParams }: { params: 
                 people={mgr ? people.map((p) => ({ key: p.id, label: p.id === a.userId ? `${p.name} (me)` : p.name })) : undefined} /></div>
             </details>
           )}
-          <section className="s3-card" aria-label="Activity timeline">
+          <section className="s3-card" id="timeline" aria-label="Activity timeline">
             <h2>Activity timeline</h2>
             <ul className="s3-tl">
               {acts.map((x) => (

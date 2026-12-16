@@ -219,7 +219,7 @@ export const COMMITMENT_KINDS = [
 export const NOTIFY_CATEGORIES = [
   { key: "new_lead", label: "New lead" }, { key: "assigned", label: "Lead assigned" }, { key: "whatsapp", label: "Incoming WhatsApp" },
   { key: "followup", label: "Follow-up reminder" }, { key: "overdue", label: "Overdue follow-up" }, { key: "meeting", label: "Meeting reminder" },
-  { key: "recharge", label: "Customer recharge" }, { key: "conversion", label: "Customer conversion" }, { key: "instruction", label: "Admin instruction" },
+  { key: "recharge", label: "Customer recharge" }, { key: "conversion", label: "Customer conversion" }, { key: "activation", label: "Account, KYC and booking news" }, { key: "instruction", label: "Admin instruction" },
   { key: "escalation", label: "Critical escalation" },
 ] as const;
 export type NotifyCategory = (typeof NOTIFY_CATEGORIES)[number]["key"];

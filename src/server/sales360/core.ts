@@ -160,6 +160,8 @@ export async function recompute(id: string, now = new Date()) {
     score, scoreReasons: reasons, monthlyShipments, emailNorm: normEmail(l.email), status: legacyStatus(l.stage, l.lostReason),
     ...(qualityToTemp(l.quality) ? { temperature: qualityToTemp(l.quality) } : {}),
   }).where(eq(schema.crmLeads.id, id));
+  // CRM 2.0: lifecycle, next action and activation news follow every change (server/crm2/sync.ts)
+  await (await import("@/server/crm2/sync")).syncLead(id, now);
 }
 
 async function activity(leadId: string, kind: string, body: string | null, by: string | null, meta: Record<string, unknown> = {}) {
@@ -309,7 +311,7 @@ export async function setStage(a: Actor, leadId: string, stage: string, lostReas
   }
   const db = await getDb();
   const now = new Date();
-  await db.update(schema.crmLeads).set({ stage, stageChangedAt: now, lostReason: stage === "closed" ? lostReason!.slice(0, 40) : null, updatedAt: now, ...(stage === "closed" ? { nextFollowUpAt: null } : {}) }).where(eq(schema.crmLeads.id, l.id));
+  await db.update(schema.crmLeads).set({ stage, stageChangedAt: now, lostReason: stage === "closed" ? lostReason!.slice(0, 40) : null, updatedAt: now, ...(stage === "closed" ? { nextFollowUpAt: null, nextAction: null, nextNote: null, reviewAt: null } : l.stage === "closed" ? { naStreak: 0, reviewAt: null } : {}) }).where(eq(schema.crmLeads.id, l.id));
   const reopened = l.stage === "closed" && stage !== "closed";
   await activity(l.id, "status", `${stageLabel(l.stage)} → ${stageLabel(stage)}${stage === "closed" ? ` (${lostReasonLabel(lostReason)})` : reopened ? " (reopened)" : ""}${note ? ` — ${note}` : ""}`, a.userId, { from: l.stage, to: stage, lostReason: stage === "closed" ? lostReason : null });
   await audit({ actorUserId: a.userId, actorKind: "staff", action: "sales360.stage", targetType: "crm_lead", targetId: l.id, details: { from: l.stage, to: stage, lostReason: lostReason ?? null } });
@@ -333,7 +335,9 @@ export async function eligibility(l: Pick<Lead, "orgId">): Promise<Eligibility> 
 async function convert(l: Lead, rech: { at: Date; paise: number }, by: string | null) {
   const db = await getDb();
   const now = new Date();
-  const done = await db.update(schema.crmLeads).set({ stage: "converted", stageChangedAt: now, convertedAt: rech.at, firstRechargePaise: rech.paise, lostReason: null, nextFollowUpAt: null, updatedAt: now })
+  const done = await db.update(schema.crmLeads).set({ stage: "converted", stageChangedAt: now, convertedAt: rech.at, firstRechargePaise: rech.paise, lostReason: null, updatedAt: now,
+    // the old step's follow-up ends here; a time the customer asked for, or the first-booking task, is kept
+    nextFollowUpAt: l.nextAction === "first_booking" || (l.nextAction === "callback" && l.nextFollowUpAt && l.nextFollowUpAt > now) ? l.nextFollowUpAt : null })
     .where(and(eq(schema.crmLeads.id, l.id), ne(schema.crmLeads.stage, "converted"))).returning({ id: schema.crmLeads.id });
   if (!done.length) return false;
   const rupees = `₹${(rech.paise / 100).toLocaleString("en-IN")}`;
@@ -364,7 +368,7 @@ export async function setQuality(a: Actor, leadId: string, q: Quality) {
   return true;
 }
 
-export async function setFollowUp(a: Actor, leadId: string, at: Date | null, note?: string | null) {
+export async function setFollowUp(a: Actor, leadId: string, at: Date | null, note?: string | null, plan?: { action?: string | null }) {
   needWorker(a);
   const l = await leadFor(a, leadId);
   if (at && at.getTime() < Date.now() - 5 * 60_000) throw new S360Error("Pick a time in the future");
@@ -373,6 +377,7 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
   const moved = !!(at && l.nextFollowUpAt && at.getTime() > l.nextFollowUpAt.getTime() + 60_000);
   await db.update(schema.crmLeads).set({
     nextFollowUpAt: at, updatedAt: new Date(),
+    nextAction: at ? plan?.action ?? l.nextAction ?? "call" : null, ...(note || !at ? { nextNote: at ? note!.slice(0, 300) : null } : {}), ...(at ? { reviewAt: null } : {}),
     fuFirstDueAt: at ? (moved ? (l.fuFirstDueAt ?? l.nextFollowUpAt) : l.nextFollowUpAt ? (l.fuFirstDueAt ?? l.nextFollowUpAt) : at) : null,
     fuReschedules: at ? (moved ? l.fuReschedules + 1 : l.nextFollowUpAt ? l.fuReschedules : 0) : 0,
   }).where(eq(schema.crmLeads.id, l.id));
@@ -385,7 +390,9 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
  * itself, except Invalid number → Closed (Invalid), and "call back later" on a New / Potential lead → Follow-up
  * (owner 2026-12-15). Unanswered calls are never closed automatically.
  */
-export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean; extra?: Record<string, unknown> }) {
+export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean; extra?: Record<string, unknown>;
+  /** Guided work (server/crm2/flow.ts): exact result, next action, and "keep open" for a wrong number of a customer who has an account. */
+  result?: string; action?: string | null; keepOpen?: boolean }) {
   needWorker(a);
   const l = await leadFor(a, leadId);
   const o = s360Outcome(outcome);
@@ -401,17 +408,25 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
   const connectedAt = o.connected ? (l.connectedAt ?? now) : l.connectedAt;
   let next: Date | null = followUp;
   if (!next && !o.connected && outcome !== "wrong_number" && l.stage !== "closed") next = nextAttemptAt(attempts, now);
+  // unanswered calls in a row: after the last allowed one the lead waits for a manager (never closed automatically)
+  const streak = o.connected ? 0 : outcome === "wrong_number" ? l.naStreak : l.naStreak + 1;
+  const review = streak > l.naStreak && !l.orgId && OPEN_STAGES.includes(l.stage as Stage) && streak >= (await (await import("@/server/crm2/settings")).crm2Settings()).maxAttempts;
+  if (review) next = null;
+  const closing = move?.stage === "closed" || (outcome === "wrong_number" && !move?.keepOpen);
   const db = await getDb();
   await db.update(schema.crmLeads).set({
     callAttempts: attempts, lastCallAt: now, lastCallOutcome: outcome, connectedAt, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, nextFollowUpAt: next, updatedAt: now,
     fuFirstDueAt: next, fuReschedules: 0,
+    lastCallResult: move?.result ?? outcome, naStreak: streak, reviewAt: review ? now : o.connected ? null : l.reviewAt,
+    nextAction: closing ? null : review ? "review" : move?.action !== undefined ? move.action : next ? (o.connected ? "callback" : "reattempt") : null, nextNote: closing ? null : (note ?? "").slice(0, 300) || null,
   }).where(eq(schema.crmLeads.id, l.id));
   // the follow-up this call answered (due within the next 30 min or already late) — for follow-up delay reports
   const answered = l.nextFollowUpAt && l.nextFollowUpAt.getTime() <= now.getTime() + 30 * 60_000
     ? { fuDue: l.nextFollowUpAt.toISOString(), fuFirst: (l.fuFirstDueAt ?? l.nextFollowUpAt).toISOString(), fuMoves: l.fuReschedules } : {};
-  await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${o.label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null, ...answered, ...(move?.extra ?? {}) });
+  const label = (move?.result && (await import("@/lib/crm2")).resultLabel(move.result)) || o.label;
+  await activity(l.id, "call", `Call ${attempts}${attempts <= 5 && l.cadenceStartAt ? "/5" : ""}: ${label}${note ? ` — ${note}` : ""}`, a.userId, { outcome, attempt: attempts, followUp: next?.toISOString() ?? null, ...answered, ...(move?.result ? { result: move.result } : {}), ...(move?.extra ?? {}) });
   let stage = l.stage;
-  const to = outcome === "wrong_number" ? "closed" : move?.stage || later;
+  const to = outcome === "wrong_number" ? (move?.keepOpen ? null : "closed") : move?.stage || later;
   if (to && to !== l.stage) {
     await setStage(a, l.id, to, to === "closed" ? (outcome === "wrong_number" ? "invalid" : move?.closeReason) : null);
     stage = to;
@@ -537,6 +552,7 @@ export async function reconcile() {
       moved++;
     }
   }
+  await (await import("@/server/crm2/sync")).sweepLife();
   const classified = await classifyOld();
   const cadence = await refreshCadence();
   return { drift: drift.length, moved, classified, cadence };
@@ -572,7 +588,14 @@ export type View = (typeof VIEWS)[number]["key"];
 export type LeadFilter = { view?: string; q?: string; source?: string; stage?: string; quality?: string; owner?: string; from?: string; to?: string; page?: number; sort?: string;
   /** "b:manufacturer" / "c:shopify" (sales360-class.ts) */ biz?: string; /** b2b | b2c | both | other | none */ ship?: string;
   /** Follow-up tab: overdue | today | tomorrow | upcoming */ fu?: string; /** Closed tab: close reason */ reason?: string; campaign?: string;
-  /** Call list (sales360-calls.ts): none | c1…c5 | na | later */ call?: string; /** Never called: nc | 1d | 3d | 7d */ wait?: string };
+  /** Call list (sales360-calls.ts): none | c1…c5 | na | later */ call?: string; /** Never called: nc | 1d | 3d | 7d */ wait?: string;
+  /** Ready list (server/crm2/lists.ts): kyc_pending, first_booking, late_recharge … */ list?: string; /** Set by withList(). */ listSql?: SQL };
+/** Adds the ready list's condition to a filter (needs the saved rules, so it is prepared before leadWhere). */
+export async function withList(f: LeadFilter, now = new Date()): Promise<LeadFilter> {
+  if (!f.list || f.listSql) return f;
+  const [{ listWhere }, { crm2Settings }] = await Promise.all([import("@/server/crm2/lists"), import("@/server/crm2/settings")]);
+  return { ...f, listSql: listWhere(f.list, await crm2Settings(), now) };
+}
 export const FU_FILTERS = [{ key: "overdue", label: "Overdue" }, { key: "today", label: "Today" }, { key: "tomorrow", label: "Tomorrow" }, { key: "upcoming", label: "Upcoming" }] as const;
 
 const endOfTodayIst = (now = new Date()) => new Date(Math.ceil((now.getTime() + 5.5 * 3600_000) / 86400_000) * 86400_000 - 5.5 * 3600_000);
@@ -600,6 +623,7 @@ export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { tea
   if (!opts.noStage && f.stage && isStage(f.stage)) c.push(eq(L.stage, f.stage));
   if (!opts.noStage && f.stage === "open") c.push(inArray(L.stage, OPEN_STAGES)); // "All open" tab
   if (!opts.noStage) c.push(callWhere(f, now));
+  if (f.listSql) c.push(f.listSql);
   if (!opts.noStage && f.stage === "closed" && isCloseReason(f.reason)) c.push(eq(L.lostReason, f.reason!));
   const bz = parseBizFilter(f.biz);
   if (bz.business) c.push(eq(L.businessType, bz.business));
@@ -623,7 +647,8 @@ export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { tea
     const like = `%${q}%`;
     const no = q.replace(/^#?vs-?/i, "");
     const digits = q.replace(/\D/g, "");
-    c.push(or(ilike(L.name, like), ilike(L.company, like), ilike(L.email, like), ilike(L.city, like), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined, /^\d{1,9}$/.test(no) ? eq(L.leadNo, Number(no)) : undefined));
+    c.push(or(ilike(L.name, like), ilike(L.company, like), ilike(L.email, like), ilike(L.city, like), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined, /^\d{1,9}$/.test(no) ? eq(L.leadNo, Number(no)) : undefined,
+      eq(L.id, q), eq(L.orgId, q), sql`exists (select 1 from orgs o where o.id = ${L.orgId} and o.business_name ilike ${like})`)); // lead ID, customer ID, account name
   }
   return and(...c);
 }
@@ -632,6 +657,7 @@ export const PAGE_SIZE = 50;
 export async function listLeads(a: Actor, f: LeadFilter, limit = PAGE_SIZE) {
   const db = await getDb();
   const L = schema.crmLeads;
+  f = await withList(f);
   const st = a.s360 === "executive" ? await s360Settings() : null;
   const where = leadWhere(a, f, new Date(), { teamVisible: !!st?.teamVisible });
   const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
@@ -647,6 +673,7 @@ export async function listLeads(a: Actor, f: LeadFilter, limit = PAGE_SIZE) {
 export async function stageCounts(a: Actor, f: LeadFilter) {
   const db = await getDb();
   const L = schema.crmLeads;
+  f = await withList(f);
   const st = a.s360 === "executive" ? await s360Settings() : null;
   const rows = await db.select({ stage: L.stage, n: sql<number>`count(*)::int` }).from(L).where(leadWhere(a, { ...f, view: "all" }, new Date(), { teamVisible: !!st?.teamVisible, noStage: true })).groupBy(L.stage);
   return Object.fromEntries(rows.map((r) => [r.stage, Number(r.n)])) as Record<string, number>;

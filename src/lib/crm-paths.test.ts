@@ -4,7 +4,7 @@ import { crmHref, safeCrmNext } from "./crm-paths";
 describe("crmHref: old app addresses open Sales360", () => {
   it.each([
     ["/crm/", "/admin/sales360/"], ["/crm/?source=app", "/admin/sales360/"], ["/crm/?appv=1", "/admin/sales360/"], ["/crm/more/", "/admin/sales360/"],
-    ["/crm/lead/ld_1/", "/admin/sales360/lead/ld_1/"], ["/crm/work/", "/admin/sales360/tasks/"],
+    ["/crm/lead/ld_1/", "/admin/sales360/lead/ld_1/"], ["/crm/work/", "/admin/sales360/work/?cat=all"],
     ["/crm/leads/", "/admin/sales360/leads/"], ["/crm/leads/?q=ravi", "/admin/sales360/leads/?q=ravi"], ["/crm/leads/?x=hot", "/admin/sales360/crm/leads/?x=hot"],
     ["/crm/whatsapp/", "/admin/chats/"], ["/crm/chat/ld_1/", "/admin/chats/?lead=ld_1"], ["/crm/bulk/?job=j1", "/admin/sales360/crm/leads/"],
     ["/crm/team/u1/?tab=calls", "/admin/sales360/crm/team/u1/?tab=calls"], ["/crm/reports/missing-summaries/", "/admin/sales360/crm/reports/missing-summaries/"],

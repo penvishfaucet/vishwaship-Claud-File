@@ -2487,7 +2487,31 @@ export const crmLeads = pgTable("crm_leads", {
   /** The first due time of the current follow-up (kept when it is moved) and how often it was moved. */
   fuFirstDueAt: ts("fu_first_due_at"),
   fuReschedules: integer("fu_reschedules").notNull().default(0),
+  // ---- guided work / CRM 2.0 (migration 0115), see lib/crm2.ts ----
+  /** Lifecycle derived from stage + the real account (LIVES); kept here for fast lists, recomputed by server/crm2/sync.ts. */
+  life: text("life"),
+  lifeAt: ts("life_at"),
+  /** Manual step set by a manager: { life, base, by, at, reason }. Never changes KYC, payments or shipments. */
+  lifeHold: jsonb("life_hold"),
+  /** The exact result of the last call (OUTCOMES key); last_call_outcome keeps the 5 classic ones. */
+  lastCallResult: text("last_call_result"),
+  /** Unanswered calls in a row since we last spoke. */
+  naStreak: integer("na_streak").notNull().default(0),
+  nextAction: text("next_action"),
+  nextNote: text("next_note"), // why / what was agreed
+  signupLinkAt: ts("signup_link_at"),
+  /** Set after the last allowed unanswered call: a manager decides (never closed automatically). */
+  reviewAt: ts("review_at"),
+  introState: text("intro_state"), // opened | confirmed | exception (verified comes from WhatsApp itself)
+  introAt: ts("intro_at"),
+  introNote: text("intro_note"),
+  /** Potential-customer details without an own column: { pickupPin, currentRates, website, onboardDate, productCategory }. */
+  qual: jsonb("qual").notNull().default({}),
+  firstShipmentAt: ts("first_shipment_at"),
+  lastShipmentAt: ts("last_shipment_at"),
 }, (t) => [
+  index("crm_leads_life").on(t.assignedTo, t.life),
+  index("crm_leads_org").on(t.orgId),
   uniqueIndex("crm_leads_meta").on(t.metaLeadId),
   index("crm_leads_stage_class_idx").on(t.stage, t.businessType, t.sellChannel, t.segment),
   index("crm_leads_cadence_idx").on(t.assignedTo, t.cadenceNextAt),
@@ -2500,6 +2524,39 @@ export const crmLeads = pgTable("crm_leads", {
   index("crm_leads_follow_up").on(t.nextFollowUpAt),
   index("crm_leads_mobile").on(t.mobile),
 ]);
+
+/** Start Work: one open session per person (migration 0115). status: active | paused | ended. */
+export const crmWorkSessions = pgTable("crm_work_sessions", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  day: text("day").notNull(), // IST date
+  category: text("category").notNull().default("all"),
+  status: text("status").notNull().default("active"),
+  startedAt: ts("started_at").notNull().default(sql`now()`),
+  lastSeenAt: ts("last_seen_at").notNull().default(sql`now()`),
+  endedAt: ts("ended_at"),
+}, (t) => [index("crm_work_sessions_user").on(t.userId, t.day), uniqueIndex("crm_work_sessions_open").on(t.userId).where(sql`status <> 'ended'`)]);
+/** The leads of a work session, in order. state: pending | open | done | skipped | gone (no longer needs work). */
+export const crmWorkItems = pgTable("crm_work_items", {
+  id: id(),
+  sessionId: text("session_id").notNull().references(() => crmWorkSessions.id),
+  userId: text("user_id").notNull(),
+  leadId: text("lead_id").notNull().references(() => crmLeads.id),
+  pos: integer("pos").notNull(),
+  bucket: text("bucket").notNull(),
+  state: text("state").notNull().default("pending"),
+  reason: text("reason"),
+  openedAt: ts("opened_at"),
+  closedAt: ts("closed_at"),
+}, (t) => [uniqueIndex("crm_work_items_lead").on(t.sessionId, t.leadId), index("crm_work_items_user").on(t.userId, t.closedAt)]);
+/** One row per Save button press (key made on the phone): a repeated or retried save returns the first result (migration 0115). */
+export const crmSaves = pgTable("crm_saves", {
+  key: text("key").primaryKey(),
+  userId: text("user_id").notNull(),
+  leadId: text("lead_id").notNull(),
+  result: jsonb("result"),
+  createdAt: created(),
+});
 
 /** Timeline of a lead: notes, calls, WhatsApp chats, status / owner / follow-up changes. */
 export const crmActivities = pgTable("crm_activities", {
@@ -2848,6 +2905,8 @@ export const salesReps = pgTable("sales_reps", {
   autoAssign: boolean("auto_assign").notNull().default(true),
   /** Sales360 Sales Manager: sees and assigns every lead (migration 0091). */
   isManager: boolean("is_manager").notNull().default(false),
+  /** Team name for reports (migration 0115). */
+  team: text("team"),
   upiId: text("upi_id"),
   accountName: text("account_name"),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),

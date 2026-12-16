@@ -148,7 +148,7 @@ export async function sweepNotifications(now = new Date()) {
     .innerJoin(L, eq(L.orgId, R.orgId)).where(and(eq(R.status, "credited"), ne(R.method, "demo"), gte(R.updatedAt, since))).limit(300);
   for (const r of rech) sent += await notify([...(r.owner ? [r.owner] : []), ...mgrs], "recharge", `Recharge ${rupees(Number(r.paise))}`, `${r.company || r.name} recharged the wallet`, `/crm/lead/${r.leadId}/`, `rech:${r.id}`);
   const conv = await db.select({ id: L.id, owner: L.assignedTo, name: L.name, company: L.company, paise: L.firstRechargePaise }).from(L).where(and(eq(L.stage, "converted"), gte(L.stageChangedAt, since))).limit(200);
-  for (const c of conv) sent += await notify([...(c.owner ? [c.owner] : []), ...mgrs], "conversion", "Customer converted 🎉", `${c.company || c.name} — first recharge ${rupees(Number(c.paise ?? 0))}`, `/crm/lead/${c.id}/`, `conv:${c.id}`);
+  for (const c of conv) sent += await notify([...(c.owner ? [c.owner] : []), ...mgrs], "conversion", "Customer converted 🎉", `${c.company || c.name} — first recharge ${rupees(Number(c.paise ?? 0))} · Next action: help with the first shipment booking`, `/crm/lead/${c.id}/`, `conv:${c.id}`);
 
   // 8. old read notifications: keep 60 days
   if (now.getUTCMinutes() === 7) await db.delete(schema.crmNotifications).where(and(lt(schema.crmNotifications.createdAt, new Date(now.getTime() - 60 * 86400_000))));

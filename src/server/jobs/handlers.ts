@@ -340,6 +340,8 @@ export async function scheduleSweeps() {
   // Sales360: Qualified / Converted Meta leads → Meta Conversions API (lead ID only; OFF until connected)
   // Sales360: account → Interested, KYC → Recharge Pending, first verified recharge → Converted (+ executive email)
   if (minute % 5 === 0) { try { await (await import("@/server/sales360/core")).reconcile(); } catch (e) { console.error("[sales360 reconcile]", (e as Error).message); } }
+  // Sales360 guided work: lifecycle of every customer lead, its own health record (Sales control shows when it stops)
+  if (minute % 5 === 2) { try { await (await import("@/server/crm2/sync")).runSync(); } catch (e) { console.error("[crm2 sync]", (e as Error).message); } }
   if (minute % 5 === 1) { try { await (await import("@/server/sales360/capi")).sweepCapi(); } catch (e) { console.error("[sales360 capi]", (e as Error).message); } }
   // Sales360: Meta spend per campaign (for cost per lead), with the account spend sync
   if (minute % 360 === 48) { try { await (await import("@/server/sales360/capi")).syncCampaignSpend(); } catch (e) { console.error("[sales360 campaign spend]", (e as Error).message); } }

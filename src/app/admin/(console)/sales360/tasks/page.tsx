@@ -23,7 +23,7 @@ export default async function Tasks() {
     <>
       <div className="s3-top">
         <div><h2 style={{ margin: 0 }}>Today&apos;s work queue</h2><p className="s3-sub">{k.callsToday} call(s) logged today · {queue.length} waiting</p></div>
-        {startId && <Link className="s3-btn pri" href={`/admin/sales360/lead/${startId}/${work.leadId ? "?work=1" : ""}`}>▶ Start My Work</Link>}
+        {startId && <Link className="s3-btn pri" href="/admin/sales360/work/?cat=all">▶ Start My Work</Link>}
       </div>
       {work.leadId && <p className="s3-chips" style={{ margin: "0 0 12px" }} aria-label="Work waiting">{WAITING.filter(([key]) => work.counts[key]).map(([key, label]) => <span key={key} className={`s3-pill ${key === "replies" || key === "overdue" ? "red" : "blue"}`}>{label} · {work.counts[key]}</span>)}</p>}
       {mineEmpty && <p className="s3-note">You have nothing due, so this shows unassigned leads. Assign them first from <Link className="link" href="/admin/sales360/leads/?stage=new&owner=none">Unassigned</Link>.</p>}

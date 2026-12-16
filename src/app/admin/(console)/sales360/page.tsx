@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { OverviewExtras } from "@/components/crm-app/Home";
+import { CrmHome } from "@/components/crm2/CrmHome";
+import { ControlHome } from "@/components/crm2/ControlScreen";
 import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
 import { bucketText, isMgr, kpis, leadTotals, namesOf, teamTable, workQueue } from "@/server/sales360/core";
@@ -22,7 +24,7 @@ export default async function Overview() {
   const intro = msgs.find((m) => m.key === "intro")?.text ?? "";
   const tile = (n: number, label: string, href: string, warn = false) => <Link className={`s3-kpi ${warn && n ? "warn" : ""}`} href={href}><b>{n.toLocaleString("en-IN")}</b><span>{label}</span></Link>;
   if (a.s360 === "finance") return <div className="s3-card"><p>Finance sees totals in <Link className="link" href="/admin/sales360/reports/">Reports</Link> and <Link className="link" href="/admin/sales360/targets/">Targets</Link>; commission payouts are in the <Link className="link" href="/admin/crm/earnings/">Commission wallet</Link>.</p></div>;
-  return (
+  const rest = (
     <>
       <section className="s3-card" aria-label="All leads till today">
         <h2>{mgr ? "All leads till today" : "All my leads till today"}{all.first ? <span className="s3-muted" style={{ fontWeight: 400 }}> · since {all.first.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}</span> : null}</h2>
@@ -103,4 +105,6 @@ export default async function Overview() {
       )}
     </>
   );
+  // a salesperson starts with today's work; the totals stay one tap away
+  return mgr ? <><ControlHome />{rest}</> : <><CrmHome /><details className="c2-rest"><summary className="s3-btn">More numbers and reports</summary>{rest}</details></>;
 }

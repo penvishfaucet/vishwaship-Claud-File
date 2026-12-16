@@ -6,6 +6,7 @@ import { CrmLink, type Me, ToastHost, isAdmin } from "./ui";
 import { LeadList } from "./Leads";
 import { Attendance, LiveTeam, Profile, Timeline } from "./Team";
 import { DailyReport, Leaderboard, ReportList, ReportView } from "./Reports";
+import { FollowUpsScreen } from "@/components/crm2/FollowUpsScreen";
 import { BellScreen, Commitments, Followups, Meetings, Negligence, Remarks, Settings } from "./More";
 
 /** The newer CRM screens as Sales360 tabs: one row of step tabs (same look as Lead Workspace), then the screen. */
@@ -44,7 +45,7 @@ export function S360Screens({ me }: { me: Me }) {
     case "me": screen = <Profile me={me} id={me.id} />; break;
     case "bell": screen = <BellScreen me={me} onRead={() => undefined} />; break;
     case "settings": screen = <Settings me={me} />; break;
-    default: screen = <Followups me={me} tab={q("tab") || "today"} />;
+    default: screen = ["missed", "rescheduled"].includes(q("tab")) ? <Followups me={me} tab={q("tab")} /> : <><FollowUpsScreen key={q("tab")} me={me} tab={q("tab")} /><p className="ca-muted"><CrmLink className="link" href="/crm/followups/?tab=missed">Missed</CrmLink> · <CrmLink className="link" href="/crm/followups/?tab=rescheduled">Rescheduled</CrmLink></p></>;
   }
   const on = tabs.some((t) => t.key === seg[0]) ? seg[0] : seg[0] === "team" ? "me" : seg[0] === "leads" ? "" : "followups";
   const row = useActiveTab<HTMLElement>(path);

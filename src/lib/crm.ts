@@ -8,14 +8,14 @@ export const STATUS_LABEL: Record<LeadStatus, string> = {
 };
 export const isLeadStatus = (s: unknown): s is LeadStatus => LEAD_STATUSES.includes(s as LeadStatus);
 
-export const LEAD_SOURCES = ["meta_form", "whatsapp", "instagram", "website", "call", "referral", "manual"] as const;
+export const LEAD_SOURCES = ["meta_form", "whatsapp", "instagram", "website", "call", "referral", "import", "manual"] as const;
 export const SOURCE_LABEL: Record<string, string> = {
-  meta_form: "Meta ad form", whatsapp: "WhatsApp", instagram: "Instagram DM", website: "Website", call: "Phone call", referral: "Referral", manual: "Other",
+  meta_form: "Meta ad form", whatsapp: "WhatsApp", instagram: "Instagram DM", website: "Website", call: "Phone call", referral: "Referral", import: "Imported list", manual: "Other",
 };
 
 export const ACTIVITY_LABEL: Record<string, string> = {
   created: "Lead added", note: "Note", call: "Call", whatsapp: "WhatsApp", status: "Status", assign: "Assigned", follow_up: "Follow-up", form: "Ad form",
-  wa_out: "WhatsApp sent", wa_in: "WhatsApp reply", ai_draft: "🤖 AI suggestion", call_dial: "Dialer opened", demo_status: "Demo",
+  wa_out: "WhatsApp sent", wa_in: "WhatsApp reply", ai_draft: "🤖 AI suggestion", call_dial: "Dialer opened", wa_open: "WhatsApp opened", work_skip: "Skipped in work", demo_status: "Demo",
 };
 
 /**

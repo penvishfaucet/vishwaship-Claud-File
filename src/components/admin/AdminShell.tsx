@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Bell, Menu, Search, X } from "lucide-react";
 import { ADMIN_NAV } from "./nav";
 import { NavBadge, type NavBadgeData } from "@/components/NavBadge";
+import { clearDrafts } from "@/components/crm2/api";
 import { SidebarBrand } from "@/components/BrandLogo";
 
 type BellData = { items: Array<{ id: string; title: string; href: string | null; createdAt: string; unseen: boolean }>; unseen: number; pendingRecharges: number };
@@ -79,7 +80,7 @@ export function AdminShell({ user, allowed, logout, children, bell, markSeen, na
               <span className="avatar">{user.name.split(" ").map((s) => s[0]).join("").slice(0, 2)}</span>
               <span className="hide-sm" style={{ textAlign: "left" }}><span className="small b" style={{ display: "block" }}>{user.name}</span><span className="tiny muted">{user.role}</span></span>
             </button>
-            {menu && <div className="dropdown" role="menu"><form action={logout}><button className="dd" role="menuitem">Log out</button></form></div>}
+            {menu && <div className="dropdown" role="menu"><form action={logout} onSubmit={clearDrafts}><button className="dd" role="menuitem">Log out</button></form></div>}
           </div>
         </header>
         <div className="content" id="main">{children}</div>

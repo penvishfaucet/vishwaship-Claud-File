@@ -51,7 +51,7 @@ const VIA_TEXT = { email_otp: "email", google: "Google", phone_otp: "mobile OTP"
 export async function signupLead(orgId: string, d: { name: string; mobile: string; email?: string | null; business: string; dailyParcels: string; via: keyof typeof VIA_TEXT }) {
   try {
     const r = await createLead({
-      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: "Website sign-up",
+      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: "Website sign-up", newAccount: true,
       volume: `Per day: ${d.dailyParcels}`,
       answers: [{ q: "Business name", a: d.business }, { q: "Parcels per day", a: d.dailyParcels }, { q: "Signed up with", a: VIA_TEXT[d.via] }],
     }, null);

@@ -5,7 +5,7 @@ import { SOURCE_LABEL } from "@/lib/crm";
 import { isStage, leadRef, lostReasonLabel, qualityLabel, s360Outcome, stageLabel } from "@/lib/sales360";
 import { callListLabel, callListOf } from "@/lib/sales360-calls";
 import { businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
-import { type Actor, type LeadFilter, leadWhere, namesOf, s360Settings } from "./core";
+import { type Actor, type LeadFilter, leadWhere, namesOf, s360Settings, withList } from "./core";
 
 export const EXPORT_MAX = 5000;
 const ist = (d: Date | null | undefined) => (d ? new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 16).replace("T", " ") : "");
@@ -16,6 +16,7 @@ const safe = (v: unknown) => { const s = v == null ? "" : String(v); return /^[=
 export async function exportRows(a: Actor, f: LeadFilter, format: "xlsx" | "csv" = "xlsx") {
   const db = await getDb();
   const L = schema.crmLeads;
+  f = await withList({ ...f, listSql: undefined });
   const st = a.s360 === "executive" ? await s360Settings() : null;
   const rows = await db.select().from(L).where(leadWhere(a, { ...f, view: f.view || "all" }, new Date(), { teamVisible: !!st?.teamVisible }))
     .orderBy(desc(L.createdAt)).limit(EXPORT_MAX);

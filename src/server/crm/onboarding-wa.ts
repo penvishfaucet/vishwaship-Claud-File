@@ -363,7 +363,7 @@ export async function sendKycApproved(orgId: string): Promise<SendResult | null>
     const business = org.businessName || org.name;
     let [lead] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.orgId, orgId)).limit(1);
     if (!lead) {
-      const made = await createLead({ name: u.name, mobile: u.mobile, email: u.email, company: business, source: "website", campaign: "KYC approved" }, null);
+      const made = await createLead({ name: u.name, mobile: u.mobile, email: u.email, company: business, source: "website", campaign: "KYC approved", newAccount: true }, null);
       await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, made.id));
       lead = { id: made.id };
     }

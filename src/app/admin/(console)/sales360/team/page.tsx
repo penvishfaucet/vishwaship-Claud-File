@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { TeamControls } from "@/components/sales360/S360Client";
 import { TransferLeads } from "@/components/sales360/S360Transfer";
 import { AccessTable } from "@/components/sales360/S360Customer";
+import { leftStaff } from "@/server/crm2/control";
 import { accessTable } from "@/server/sales360/access";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, s360Settings, teamTable } from "@/server/sales360/core";
@@ -16,9 +17,14 @@ export const dynamic = "force-dynamic";
 export default async function Team() {
   const a = await pageActor();
   if (!isMgr(a)) redirect("/admin/sales360/");
-  const [team, st, access] = await Promise.all([teamTable(a), s360Settings(), a.s360 === "owner" ? accessTable(a) : null]);
+  const [team, st, access, left] = await Promise.all([teamTable(a), s360Settings(), a.s360 === "owner" ? accessTable(a) : null, leftStaff(a)]);
   return (
     <>
+      {left.length > 0 && (
+        <section className="s3-card" aria-label="Leads to reassign"><h2>⚠ Login is off, leads are waiting</h2>
+          {left.map((p) => <p key={p.id} className="row wrap" style={{ gap: 8, alignItems: "center" }}><b>{p.name}</b><span>{p.n} leads and customers</span><TransferLeads from={p.id} label="⇄ Transfer" /></p>)}
+        </section>
+      )}
       <section className="s3-card">
         <h2>Lead assignment</h2>
         <TeamControls owner={a.s360 === "owner"} settings={st}

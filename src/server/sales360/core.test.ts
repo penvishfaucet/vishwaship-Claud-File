@@ -139,7 +139,9 @@ describe("Sales360 on the CRM leads", () => {
     for (let i = 0; i < 6; i++) await s360.logCall(ravi, id, "busy", null, null, now);
     l = await get(id);
     expect(l).toMatchObject({ stage: "new", callAttempts: 7 }); // never closed automatically
-    expect(l.nextFollowUpAt).not.toBeNull();
+    // CRM 2.0: after 5 unanswered calls in a row a manager reviews the lead, no further automatic retry
+    expect(l).toMatchObject({ nextFollowUpAt: null, nextAction: "review", naStreak: 7 });
+    expect(l.reviewAt).not.toBeNull();
 
     const b = await leads.createLead({ name: "Wrong", mobile: "9000000011", assignedTo: "u_ravi" }, "u_owner");
     await s360.logCall(ravi, b.id, "wrong_number", null, null, now);

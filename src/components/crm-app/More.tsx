@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CrmLink as Link } from "./ui";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DELAY_BUCKETS, NOTIFY_CATEGORIES, SCORE_KEYS, COMMITMENT_KINDS, MEETING_STATUSES } from "@/lib/crm-app";
+import { clearDrafts } from "@/components/crm2/api";
 import { crmLogout } from "@/server/crm-app/auth-actions";
 import { type Me, Chips, Empty, Loading, Sheet, Tag, ago, fmtT, isAdmin, post, until, useAct, useToast, useView } from "./ui";
 import { CloseMeetingSheet } from "./Lead";
@@ -220,7 +221,7 @@ export function Settings({ me }: { me: Me }) {
           <a className="ca-btn l" href="/downloads/vishwaship-crm.apk">Download Android app</a>
         </div>
         <p className="ca-small">Each notification type (new lead, follow-up, WhatsApp, escalation…) has its own sound in the Android app; you can change sounds in the phone&apos;s notification settings.</p>
-        <form action={crmLogout} style={{ marginTop: 10 }}><button className="ca-btn l">Log out</button></form>
+        <form action={crmLogout} onSubmit={clearDrafts} style={{ marginTop: 10 }}><button className="ca-btn l">Log out</button></form>
       </div>
       {admin && !s && <Loading err={v.err} />}
       {admin && s && (

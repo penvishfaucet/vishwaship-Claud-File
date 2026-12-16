@@ -16,7 +16,7 @@ export function crmHref(href: string): string {
   switch (seg[0]) {
     case undefined: case "more": return `${S360}${qs}${hash}`;
     case "lead": return seg[1] ? `${S360}lead/${seg[1]}/${qs}${hash}` : `${S360}leads/`;
-    case "work": return `${S360}tasks/`;
+    case "work": return `${S360}work/?cat=all`;
     case "whatsapp": case "chat": return seg[1] ? `/admin/chats/?lead=${encodeURIComponent(seg[1])}` : "/admin/chats/";
     // plain list / search = the Sales360 workspace; filtered lists need the filters only the bulk list has
     case "leads": return !q.size || (q.size === 1 && q.has("q")) ? `${S360}leads/${qs}` : `${S360_CRM}leads/${qs}`;

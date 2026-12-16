@@ -1945,5 +1945,26 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800430000000,
   "hash": "16adcabcec53d12d1bdf287a378a54855a54e9e115d8420e6a5fd8ff704fe96e"
+ },
+ {
+  "tag": "0115_crm2_flow",
+  "sql": [
+   "-- Sales360 guided work / CRM 2.0 (owner 2026-12-16). Additive only: new nullable or defaulted columns and 3 new tables.\n-- No existing column, customer or history row is changed or removed; only the new columns are filled. Rollback: rollback/0115_crm2_flow.down.sql\nALTER TABLE \"crm_leads\"\n  ADD COLUMN IF NOT EXISTS \"life\" text,\n  ADD COLUMN IF NOT EXISTS \"life_at\" timestamp with time zone,\n  ADD COLUMN IF NOT EXISTS \"life_hold\" jsonb,\n  ADD COLUMN IF NOT EXISTS \"last_call_result\" text,\n  ADD COLUMN IF NOT EXISTS \"na_streak\" integer DEFAULT 0 NOT NULL,\n  ADD COLUMN IF NOT EXISTS \"next_action\" text,\n  ADD COLUMN IF NOT EXISTS \"next_note\" text,\n  ADD COLUMN IF NOT EXISTS \"signup_link_at\" timestamp with time zone,\n  ADD COLUMN IF NOT EXISTS \"review_at\" timestamp with time zone,\n  ADD COLUMN IF NOT EXISTS \"intro_state\" text,\n  ADD COLUMN IF NOT EXISTS \"intro_at\" timestamp with time zone,\n  ADD COLUMN IF NOT EXISTS \"intro_note\" text,\n  ADD COLUMN IF NOT EXISTS \"qual\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  ADD COLUMN IF NOT EXISTS \"first_shipment_at\" timestamp with time zone,\n  ADD COLUMN IF NOT EXISTS \"last_shipment_at\" timestamp with time zone;\n",
+   "\nUPDATE \"crm_leads\" SET \"last_call_result\" = \"last_call_outcome\" WHERE \"last_call_result\" IS NULL AND \"last_call_outcome\" IS NOT NULL;\n",
+   "\nUPDATE \"crm_leads\" SET \"life_at\" = now(), \"life\" = CASE WHEN \"stage\" = 'closed' THEN 'closed' WHEN \"stage\" IN ('potential', 'interested', 'recharge_pending', 'converted') THEN 'potential'\n  WHEN \"stage\" = 'new' AND \"first_contact_at\" IS NULL THEN 'new' ELSE 'contacted' END WHERE \"life\" IS NULL AND \"org_id\" IS NULL;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_life\" ON \"crm_leads\" (\"assigned_to\", \"life\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_org\" ON \"crm_leads\" (\"org_id\");\n",
+   "\nALTER TABLE \"sales_reps\" ADD COLUMN IF NOT EXISTS \"team\" text;\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_work_sessions\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"day\" text NOT NULL,\n  \"category\" text DEFAULT 'all' NOT NULL,\n  \"status\" text DEFAULT 'active' NOT NULL,\n  \"started_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"last_seen_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"ended_at\" timestamp with time zone\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_work_sessions_user\" ON \"crm_work_sessions\" (\"user_id\", \"day\");\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"crm_work_sessions_open\" ON \"crm_work_sessions\" (\"user_id\") WHERE \"status\" <> 'ended';\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_work_items\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"session_id\" text NOT NULL REFERENCES \"crm_work_sessions\"(\"id\"),\n  \"user_id\" text NOT NULL,\n  \"lead_id\" text NOT NULL REFERENCES \"crm_leads\"(\"id\"),\n  \"pos\" integer NOT NULL,\n  \"bucket\" text NOT NULL,\n  \"state\" text DEFAULT 'pending' NOT NULL,\n  \"reason\" text,\n  \"opened_at\" timestamp with time zone,\n  \"closed_at\" timestamp with time zone\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"crm_work_items_lead\" ON \"crm_work_items\" (\"session_id\", \"lead_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_work_items_user\" ON \"crm_work_items\" (\"user_id\", \"closed_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_saves\" (\n  \"key\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"lead_id\" text NOT NULL,\n  \"result\" jsonb,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800440000000,
+  "hash": "43aa8717f016f2cd3c4119e4f5df3ac2bc644251e9b320a448744345f8d615f3"
  }
 ];

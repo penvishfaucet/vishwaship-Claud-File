@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from 
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { type Actor, type LeadFilter, S360Error, leadWhere, namesOf, moveOpenWork, recompute, s360Settings, salesPeople, setStage } from "@/server/sales360/core";
+import { type Actor, type LeadFilter, S360Error, leadWhere, namesOf, moveOpenWork, recompute, s360Settings, salesPeople, setStage, withList } from "@/server/sales360/core";
 import { OPEN_STAGES, STAGES, isStage } from "@/lib/sales360";
 import { inCadence } from "@/lib/sales360-cadence";
 import { appFilterWhere } from "./control";
@@ -45,7 +45,7 @@ async function resolveIds(a: Actor, spec: BulkSpec): Promise<string[]> {
     for (let i = 0; i < ids.length; i += 5000) (await db.select({ id: L.id }).from(L).where(inArray(L.id, ids.slice(i, i + 5000)))).forEach((r) => ok.add(r.id));
     return ids.filter((x) => ok.has(x));
   }
-  const f = spec.filter ?? {};
+  const f = await withList({ ...(spec.filter ?? {}), listSql: undefined }) as NonNullable<typeof spec.filter>; // the ready list on screen limits "select all" too
   const steps = (f.stages ?? "").split(",").filter(Boolean);
   if (steps.some((s) => !isStage(s))) throw new S360Error("Pick the step");
   const where = and(leadWhere(a, f), steps.length ? inArray(L.stage, steps) : undefined, appFilterWhere(f.x), ex.length ? notInArray(L.id, ex) : undefined);

@@ -1,5 +1,5 @@
 "use client";
-import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/components/crm-app/CallHelp";
+import { VoiceButton } from "@/components/crm-app/CallHelp";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -136,12 +136,9 @@ export function Board({ columns, cards, movable, lostReasons }: { columns: Array
 
 // ---------------- workspace ----------------
 export function Workspace(p: {
-  id: string; name: string; tel: string; wa: string; outcomes: Array<Opt & { connected?: boolean }>; qualities: Array<Opt & { tone: string }>; quality: string;
+  id: string; qualities: Array<Opt & { tone: string }>; quality: string;
   stages: Opt[]; stage: string; stageSystem: boolean; lostReasons: Opt[]; presets: Opt[]; canWork: boolean; nextHref: string | null;
 }) {
-  const [details, setDetails] = useState(NO_DETAILS);
-  const [outcome, setOutcome] = useState("");
-  const [after, setAfter] = useState("");
   const [note, setNote] = useState("");
   const [preset, setPreset] = useState("");
   const [at, setAt] = useState("");
@@ -151,8 +148,6 @@ export function Workspace(p: {
   const [m, setM] = useState<{ ok: boolean; text: string } | null>(null);
   const router = useRouter();
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  const callRef = useRef<HTMLAnchorElement>(null);
-  const waRef = useRef<HTMLAnchorElement>(null);
   const run = async (body: Record<string, unknown>, after?: (r: Awaited<ReturnType<typeof s3post>>) => void) => {
     setBusy(true); setM(null);
     const r = await s3post({ id: p.id, ...body });
@@ -163,25 +158,12 @@ export function Workspace(p: {
     const r = await s3post({ op: "next", id: p.id });
     if (r.nextId) router.push(`/admin/sales360/lead/${r.nextId}/`); else setM({ ok: true, text: "Queue is empty — nothing more due right now." });
   };
-  const connected = !!p.outcomes.find((o) => o.key === outcome)?.connected;
-  const firstTalk = p.stage === "new" && connected;
-  const saveCall = (andNext: boolean) => {
-    if (!outcome) { setM({ ok: false, text: "Pick what happened on the call" }); return; }
-    if (connected && note.trim().length < 3) { setM({ ok: false, text: "Write what was discussed on the call" }); return; }
-    if (firstTalk && !after) { setM({ ok: false, text: "Move the lead to Follow-up, or close it as Junk / Not interested" }); return; }
-    if (outcome === "callback" && !after.startsWith("closed") && !preset && !at) { setM({ ok: false, text: "Pick when to call back" }); return; }
-    const [st, why] = firstTalk ? after.split(":") : ["", ""];
-    run({ op: "call", outcome, note: connected ? withDetails(note, details) : note, preset, at, next: andNext, stage: st ?? "", closeReason: why ?? "" }, (r) => {
-      setOutcome(""); setNote(""); setDetails(NO_DETAILS); setPreset(""); setAt(""); setAfter("");
-      if (andNext && r.nextId) router.push(`/admin/sales360/lead/${r.nextId}/`); else router.refresh();
-    });
-  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
-      if (e.key === "c") callRef.current?.click();
-      else if (e.key === "w") waRef.current?.click();
+      if (e.key === "c") document.querySelector<HTMLElement>('#flow [data-k="c"]')?.click();
+      else if (e.key === "w") document.querySelector<HTMLElement>('#flow [data-k="w"]')?.click();
       else if (e.key === "n") { e.preventDefault(); noteRef.current?.focus(); }
       else if (e.key === "j") goNext();
     };
@@ -191,51 +173,20 @@ export function Workspace(p: {
   if (!p.canWork) return <div className="s3-card"><p className="s3-muted">View only.</p></div>;
   return (
     <>
-      <section className="s3-card" aria-label="Quick actions">
-        <h2>Quick actions</h2>
-        <div className="s3-actions">
-          {p.tel ? <a ref={callRef} className="s3-btn pri" href={p.tel} onClick={() => noteRef.current?.focus()}>Call now</a> : <button className="s3-btn" disabled>No mobile</button>}
-          {p.wa ? <a ref={waRef} className="s3-btn wa" href={p.wa} target="_blank" rel="noopener noreferrer" onClick={() => run({ op: "wa_opened" })}>WhatsApp</a> : <button className="s3-btn" disabled>WhatsApp</button>}
-          <button className="s3-btn" onClick={() => document.getElementById("s3-follow")?.scrollIntoView({ behavior: "smooth" })}>Schedule</button>
-          <button className="s3-btn" onClick={() => noteRef.current?.focus()}>Add note</button>
+      <section className="s3-card" aria-label="Note or follow-up">
+        <h2>Add a note or follow-up without a call</h2>
+        <textarea id="s3-note" aria-label="Note" ref={noteRef} className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Write a note" />
+        <div><VoiceButton onText={(t) => setNote((x) => `${x} ${t}`.trim())} /></div>
+        <div className="s3-chips" style={{ marginTop: 8 }}>
+          {p.presets.map((o) => <button key={o.key} type="button" className={`s3-chip ${preset === o.key ? "on" : ""}`} onClick={() => { setPreset(preset === o.key ? "" : o.key); setAt(""); }}>{o.label}</button>)}
+          <input type="datetime-local" className="input" aria-label="Custom follow-up time" value={at} onChange={(e) => { setAt(e.target.value); setPreset(""); }} style={{ maxWidth: 220 }} />
+        </div>
+        <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
+          <button className="s3-btn" disabled={busy || !note.trim()} onClick={() => run({ op: "note", body: note }, () => { setNote(""); router.refresh(); })}>Save note</button>
+          <button className="s3-btn" disabled={busy || (!preset && !at)} onClick={() => run({ op: "followup", preset, at, note }, () => { setNote(""); setPreset(""); setAt(""); router.refresh(); })}>Set follow-up</button>
           <button className="s3-btn" onClick={goNext}>Next lead ›</button>
         </div>
         <p className="s3-kbd" style={{ marginTop: 8 }}>Shortcuts: <kbd>c</kbd> call · <kbd>w</kbd> WhatsApp · <kbd>n</kbd> note · <kbd>j</kbd> next lead</p>
-      </section>
-
-      <section className="s3-card" aria-label="Log call">
-        <h2>Log call · {p.name}</h2>
-        <div className="s3-chips" role="radiogroup" aria-label="Call outcome">
-          {p.outcomes.map((o) => <button key={o.key} type="button" role="radio" aria-checked={outcome === o.key} className={`s3-chip ${outcome === o.key ? "on" : ""}`} onClick={() => { setOutcome(o.key); if (o.key === "callback" && p.stage === "new") setAfter("follow_up"); }}>{o.label}</button>)}
-        </div>
-        <div className="field" style={{ marginTop: 10 }}>
-          <label htmlFor="s3-note">Discussion summary / note</label>
-          <textarea id="s3-note" ref={noteRef} className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder={connected ? "What was discussed? (required)" : "What did they say? What do they need?"} />
-          <div><VoiceButton onText={(t) => setNote((x) => `${x} ${t}`.trim())} /></div>
-          {connected && <CallDetailsFields v={details} set={setDetails} />}
-        </div>
-        {firstTalk && (
-          <div style={{ marginTop: 10 }}>
-            <div className="s3-muted" style={{ marginBottom: 6 }}><b>After this first talk, move the lead to (required)</b></div>
-            <div className="s3-chips" role="radiogroup" aria-label="After the first call">
-              {[{ key: "follow_up", label: "➜ Follow-up" }, { key: "closed:junk", label: "✕ Junk lead" }, { key: "closed:not_interested", label: "✕ Not interested" }, { key: "potential", label: "Potential" }, { key: "interested", label: "Interested" }].map((o) =>
-                <button key={o.key} type="button" role="radio" aria-checked={after === o.key} className={`s3-chip ${after === o.key ? "on" : ""}`} onClick={() => setAfter(o.key)}>{o.label}</button>)}
-            </div>
-          </div>
-        )}
-        <div id="s3-follow" style={{ marginTop: 10 }}>
-          <div className="s3-muted" style={{ marginBottom: 6 }}>Next follow-up (IST)</div>
-          <div className="s3-chips">
-            {p.presets.map((o) => <button key={o.key} type="button" className={`s3-chip ${preset === o.key ? "on" : ""}`} onClick={() => { setPreset(preset === o.key ? "" : o.key); setAt(""); }}>{o.label}</button>)}
-            <input type="datetime-local" className="input" aria-label="Custom follow-up time" value={at} onChange={(e) => { setAt(e.target.value); setPreset(""); }} style={{ maxWidth: 220 }} />
-          </div>
-        </div>
-        <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
-          <button className="s3-btn pri" disabled={busy} onClick={() => saveCall(true)}>Save &amp; next lead</button>
-          <button className="s3-btn" disabled={busy} onClick={() => saveCall(false)}>Save call</button>
-          <button className="s3-btn" disabled={busy || !note.trim()} onClick={() => run({ op: "note", body: note }, () => { setNote(""); router.refresh(); })}>Save as note only</button>
-          <button className="s3-btn" disabled={busy || (!preset && !at)} onClick={() => run({ op: "followup", preset, at, note }, () => { setPreset(""); setAt(""); router.refresh(); })}>Set follow-up only</button>
-        </div>
         <Msg m={m} />
       </section>
 
