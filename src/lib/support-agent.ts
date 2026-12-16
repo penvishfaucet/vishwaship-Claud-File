@@ -67,13 +67,14 @@ export type AgentSettings = {
   enabled: boolean;
   /** approve: the owner approves every outbound message. auto: messages go out at once (partner mails still need recipients). */
   mode: AgentMode;
-  /** Mailbox partner mails go out from (null = the default mailbox). */
+  /** Fallback mailbox while `senderEmail` is not connected (null = the default mailbox). */
   mailboxId: string | null;
-  /**
-   * The email our account is registered with at each partner ({ velocity: "x@gmail.com" }). Complaints go out from that mailbox
-   * when it is connected; until then from the default one, with the registered address in CC and named in the mail.
-   */
+  /** The one address every mail to a courier partner goes out from, as soon as it is connected under "Your mailboxes". */
+  senderEmail: string;
+  /** The email our account is registered with at each partner ({ velocity: "x@gmail.com" }): written in every mail to them. */
   accountEmails: Record<string, string>;
+  /** Our account name or customer ID at each partner ({ delhivery_b2b: "..." }): written in every mail to them (empty = left out). */
+  customerIds: Record<string, string>;
   /** Hours to wait for a partner reply before a follow-up; follow-ups stop after maxFollowUps. */
   followUpHours: number;
   maxFollowUps: number;
@@ -102,7 +103,7 @@ Tracking: every shipment can be tracked at vishwaship.in/track with the AWB numb
 Support: customers raise tickets in Support; replies appear on the ticket and by email.`;
 
 export const AGENT_DEFAULTS: AgentSettings = {
-  enabled: false, mode: "approve", mailboxId: null, accountEmails: {}, followUpHours: 24, maxFollowUps: 3,
+  enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
   customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true,
 };

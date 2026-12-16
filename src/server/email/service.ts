@@ -145,12 +145,28 @@ export async function sendEmail(a: SendArgs): Promise<{ status: "sent" | "failed
     if (/unique|duplicate/i.test((e as Error).message) || (e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505") return { status: "duplicate" };
     throw e;
   }
-  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}) });
+  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}) }, a.toKind);
 }
 
-async function attempt(id: string, mail: Parameters<typeof deliver>[0]) {
+/**
+ * Mails to a courier partner (Courier Tickets, weight disputes) leave from the one Gmail the owner chose for partners, so the
+ * whole conversation is in one inbox. Null while that mailbox is not connected: the normal sender is used.
+ */
+async function deliverToPartner(id: string, mail: Parameters<typeof deliver>[0]): Promise<Awaited<ReturnType<typeof deliver>> | null> {
+  const { getAgentSettings, partnerMailbox } = await import("@/server/support-agent/agent");
+  const { newMessageId, sendFromMailbox } = await import("@/server/support-agent/mailbox");
+  const settings = await getAgentSettings();
+  const box = settings.senderEmail ? await partnerMailbox(settings) : null;
+  if (!box || box.email.toLowerCase() !== settings.senderEmail) return null;
+  const messageId = newMessageId(box.email, id);
+  const r = await sendFromMailbox(box, { to: [mail.to], cc: [], subject: mail.subject, text: mail.text, messageId, attachments: mail.attachments?.map((f) => ({ filename: f.filename, content: Buffer.from(f.content, "base64") })) });
+  if (r.ok) await (await getDb()).update(schema.emailLogs).set({ senderEmail: box.email }).where(eq(schema.emailLogs.id, id));
+  return r.ok ? { ok: true, providerId: messageId } : { ok: false, error: r.error, retryable: true };
+}
+
+async function attempt(id: string, mail: Parameters<typeof deliver>[0], toKind: string) {
   const db = await getDb();
-  const r = await deliver(mail);
+  const r = (toKind === "courier" ? await deliverToPartner(id, mail) : null) ?? (await deliver(mail));
   const [cur] = await db.select({ attempts: schema.emailLogs.attempts }).from(schema.emailLogs).where(eq(schema.emailLogs.id, id));
   if (r.ok) {
     await db.update(schema.emailLogs).set({ status: "sent", providerId: r.providerId, error: null, sentAt: new Date(), attempts: (cur?.attempts ?? 0) + 1 }).where(eq(schema.emailLogs.id, id));
@@ -172,7 +188,7 @@ export async function retryEmail(logId: string) {
   const m = renderEmail(event, await template(event), l.vars as Record<string, string>);
   await db.update(schema.emailLogs).set({ senderEmail: sender.email, subject: m.subject }).where(eq(schema.emailLogs.id, logId));
   const att = await attachmentsFor(l.event, l.vars as Record<string, string>);
-  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text, ...(att?.length ? { attachments: att } : {}) });
+  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text, ...(att?.length ? { attachments: att } : {}) }, l.toKind);
   return r.status === "sent" ? { ok: true as const } : { ok: false as const, message: r.error ?? "Failed again" };
 }
 

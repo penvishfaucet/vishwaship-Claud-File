@@ -446,9 +446,9 @@ describe("partner replies and follow-ups", () => {
     expect(await A.sendDraft(c.messageId, {}, OWNER)).toEqual({ ok: true });
     expect((await lastMsg(t.id)).body).toContain(c.ref);
   });
-  it("registered account email: named and in CC until its mailbox is connected, then the mail goes out from it", async () => {
-    await A.saveAgentSettings({ accountEmails: { shipmozo: "Reg@Gmail.com", bad: "nope" } }, OWNER);
-    expect((await A.getAgentSettings()).accountEmails).toEqual({ shipmozo: "reg@gmail.com" });
+  it("every partner mail names our registered email and customer ID, and leaves from the chosen address once it is connected", async () => {
+    await A.saveAgentSettings({ senderEmail: "Partners@Gmail.com", accountEmails: { shipmozo: "Reg@Gmail.com", bad: "nope" }, customerIds: { shipmozo: " ACME  B2B ", velocity: " " } }, OWNER);
+    expect(await A.getAgentSettings()).toMatchObject({ senderEmail: "partners@gmail.com", accountEmails: { shipmozo: "reg@gmail.com" }, customerIds: { shipmozo: "ACME B2B" } });
     ticketAnswer = ask;
     const go = async (n: string) => {
       await shipment(n, "shipmozo");
@@ -459,13 +459,31 @@ describe("partner replies and follow-ups", () => {
     };
     const a = await go("2005");
     expect(a.from).toContain("owner@gmail.com");
-    expect(a.cc).toContain("reg@gmail.com");
-    expect(a.text).toContain("registered under: reg@gmail.com");
-    await MB.saveMailbox(null, { label: "Reg", email: "reg@gmail.com", displayName: "Vishwaship", kind: "gmail", password: "abcd efgh ijkl mnop" }, OWNER);
+    expect(a.cc ?? []).not.toContain("reg@gmail.com");
+    expect(a.text).toContain("Our account name / customer ID: ACME B2B\nOur registered email ID: reg@gmail.com");
+    await MB.saveMailbox(null, { label: "Partners", email: "partners@gmail.com", displayName: "Vishwaship", kind: "gmail", password: "abcd efgh ijkl mnop" }, OWNER);
     const b = await go("2006");
-    expect(b.from).toContain("reg@gmail.com");
-    expect(b.cc ?? []).not.toContain("reg@gmail.com");
-    expect(b.text).not.toContain("registered under");
+    expect(b.from).toContain("partners@gmail.com");
+    expect(b.text).toContain("Our registered email ID: reg@gmail.com");
+    // an older complaint that began from the other mailbox continues from the chosen one
+    const [old] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2005"));
+    await db.update(schema.partnerEscalations).set({ nextFollowUpAt: new Date(Date.now() - 1000) }).where(eq(schema.partnerEscalations.id, old.id));
+    sent.length = 0;
+    await A.sweepFollowUps();
+    const f = sent.find((m) => m.text.includes("AWB2005"))!;
+    expect(f.from).toContain("partners@gmail.com");
+    expect(f.text).toContain("Our account name / customer ID: ACME B2B");
+    // the same reply in two of our mailboxes counts once
+    const [m1, m2] = await MB.listMailboxes();
+    const reply = { uid: 900, messageId: "<twice@x>", inReplyTo: null, references: [], from: "nobody@else.com", subject: `Re: [${old.ref}]`, text: "We are checking." };
+    expect(await A.handlePartnerMail(m1.id, reply)).toBe(true);
+    expect(await A.handlePartnerMail(m2.id, reply)).toBe(false);
+    // Courier Tickets and weight disputes use the same address
+    const { sendEmail } = await import("@/server/email/service");
+    sent.length = 0;
+    expect(await sendEmail({ event: "courier_ticket", to: "help@partner.com", toKind: "courier", vars: { issue: "Delay", awb_number: "AWB2005" }, ignoreRule: true, attachments: [{ filename: "a.txt", content: Buffer.from("hi").toString("base64") }] })).toMatchObject({ status: "sent" });
+    expect(sent[0].from).toContain("partners@gmail.com");
+    expect(sent[0].attachments?.[0].content.toString()).toBe("hi");
   });
   it("Shipmozo's panel ticket answered from its helpdesk address is matched by their ticket number", async () => {
     const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2005"));

@@ -43,6 +43,8 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     enabled: v.enabled ?? cur.enabled,
     mode: v.mode === "auto" || v.mode === "approve" ? v.mode : cur.mode,
     mailboxId: v.mailboxId === undefined ? cur.mailboxId : v.mailboxId || null,
+    senderEmail: v.senderEmail === undefined ? cur.senderEmail : parseEmails(v.senderEmail)[0] ?? "",
+    customerIds: Object.fromEntries(Object.entries(v.customerIds ?? cur.customerIds ?? {}).map(([k, c]) => [k.trim().toLowerCase(), c.replace(/\s+/g, " ").trim().slice(0, 80)]).filter(([k, c]) => /^[a-z0-9_]{2,40}$/.test(k) && c)),
     accountEmails: Object.fromEntries(Object.entries(v.accountEmails ?? cur.accountEmails ?? {}).map(([k, e]) => [k.trim().toLowerCase(), e.trim().toLowerCase()]).filter(([k, e]) => /^[a-z0-9_]{2,40}$/.test(k) && EMAIL_RE.test(e))),
     followUpHours: Math.min(168, Math.max(4, Math.round(Number(v.followUpHours ?? cur.followUpHours) || 24))),
     maxFollowUps: Math.min(5, Math.max(0, Math.round(Number(v.maxFollowUps ?? cur.maxFollowUps)))),
@@ -102,14 +104,27 @@ export async function recipientsFor(provider: string, carrierCode: string | null
   return { to, cc };
 }
 
-/** Who the mail goes to and which of our mailboxes sends it: the one registered with this partner when it is connected. */
+/**
+ * The mailbox every mail to a courier partner leaves from: the owner's chosen address once it is connected (and its test did not
+ * fail); until then the fallback / default mailbox, so complaints never stop.
+ */
+export async function partnerMailbox(settings: AgentSettings) {
+  const want = settings.senderEmail?.toLowerCase();
+  const chosen = want ? (await listMailboxes()).find((m) => m.active && m.secretsEnc && m.lastTestOk !== false && m.email.toLowerCase() === want) : undefined;
+  return chosen ?? (await getMailbox(settings.mailboxId));
+}
+
+/** "Our account with you": the account name / customer ID and registered email the partner finds our account by. Null when neither is saved. */
+export function accountLines(provider: string, settings: AgentSettings): string | null {
+  const email = settings.accountEmails?.[provider], id = settings.customerIds?.[provider];
+  return [id ? `Our account name / customer ID: ${id}` : null, email ? `Our registered email ID: ${email}` : null].filter(Boolean).join("\n") || null;
+}
+const withAccount = (body: string, provider: string, settings: AgentSettings) => { const l = accountLines(provider, settings); return l && !body.includes(l) ? `${body.trim()}\n\n${l}` : body; };
+
+/** Who the mail goes to and which of our mailboxes sends it. */
 async function addressing(provider: string, carrierCode: string | null, settings: AgentSettings) {
   const { to, cc } = await recipientsFor(provider, carrierCode);
-  const account = settings.accountEmails?.[provider] ?? null;
-  const own = account ? (await listMailboxes()).find((m) => m.active && m.secretsEnc && m.email.toLowerCase() === account) : undefined;
-  const mailbox = own ?? (await getMailbox(settings.mailboxId));
-  const other = !!account && mailbox?.email.toLowerCase() !== account;
-  return { to, cc: other && to.length && !to.includes(account) && !cc.includes(account) ? [...cc, account] : cc, mailbox, accountLine: other ? `Our account with you is registered under: ${account}` : null };
+  return { to, cc, mailbox: await partnerMailbox(settings) };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -239,7 +254,7 @@ export async function createComplaint(a: ComplaintInput) {
   }
   if (!mail) mail = templateMail(issue, f, note);
   const ref = newRef();
-  const { to, cc, mailbox, accountLine } = await addressing(f.provider, f.carrierCode, settings);
+  const { to, cc, mailbox } = await addressing(f.provider, f.carrierCode, settings);
   const db = await getDb();
   // staff raised it from the AWB: the customer's open ticket about this shipment gets the updates too
   if (!a.ticketId) {
@@ -254,7 +269,7 @@ export async function createComplaint(a: ComplaintInput) {
   const msgId = newId("sam");
   const files = await customerFiles(a.ticketId, null, a.by === AGENT_USER ? a.pictures ?? [] : null);
   await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
-    toEmails: to, ccEmails: cc, subject, body: withSignature(accountLine ? `${mail.body.trim()}\n\n${accountLine}` : mail.body, settings.signature), language: "English", status: "draft", aiGenerated: ai,
+    toEmails: to, ccEmails: cc, subject, body: withSignature(withAccount(mail.body, f.provider, settings), settings.signature), language: "English", status: "draft", aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
   await audit({ actorUserId: a.by.startsWith("system:") ? null : a.by, actorKind: a.by.startsWith("system:") ? "system" : "staff", orgId: f.orgId, action: "support_agent.complaint_drafted", targetType: "partner_escalation", targetId: escId, details: { awb: f.awb, issue, ai, ticket: a.ticketId ?? null } });
   return { ok: true as const, escalationId: escId, messageId: msgId, ref };
@@ -278,8 +293,8 @@ async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueTy
   if (open.ticketId !== a.ticketId) await db.update(E).set({ ticketId: a.ticketId, updatedAt: new Date() }).where(eq(E.id, open.id));
   if (!a.mail?.body.trim()) return null;
   const settings = await getAgentSettings();
-  const body = withSignature(a.mail.body, settings.signature);
-  const { to, cc } = await addressing(a.f.provider, a.f.carrierCode, settings);
+  const body = withSignature(withAccount(a.mail.body, a.f.provider, settings), settings.signature);
+  const { to, cc, mailbox } = await addressing(a.f.provider, a.f.carrierCode, settings);
   const attachments = await customerFiles(a.ticketId, open.id, a.pictures ?? []);
   const aiNote = to.length ? null : noAddressNote(a.f.provider);
   const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]), inArray(M.status, ["draft", "failed"]))).orderBy(desc(M.createdAt)).limit(1);
@@ -288,7 +303,6 @@ async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueTy
       .where(and(eq(M.id, waiting.id), inArray(M.status, ["draft", "failed"]))).returning({ id: M.id });
     if (u.length) return waiting.id;
   }
-  const mailbox = await getMailbox(open.mailboxId ?? settings.mailboxId);
   const id = newId("sam");
   await db.insert(M).values({ id, kind: "partner_update", escalationId: open.id, ticketId: a.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
     subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body, attachments, language: "English", status: "draft", aiGenerated: true, aiNote, createdBy: AGENT_USER });
@@ -348,7 +362,7 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
   const to = edits.to !== undefined ? parseEmails(edits.to) : parseEmails(m.toEmails as string[]);
   const cc = (edits.cc !== undefined ? parseEmails(edits.cc) : parseEmails(m.ccEmails as string[])).filter((e) => !to.includes(e));
   if (!to.length) return { ok: false, message: "Add the partner's escalation email in “To”" };
-  const mailbox = await getMailbox(m.mailboxId ?? esc.mailboxId ?? settings.mailboxId);
+  const mailbox = await partnerMailbox(settings);
   if (!mailbox) return { ok: false, message: "Add your mailbox first: Support Agent → Settings → Mailboxes" };
   const subject = withRef((edits.subject ?? m.subject ?? esc.subject).trim() || esc.subject, esc.ref);
   const claimed = await db.update(schema.supportAgentMessages).set({ status: "sending", toEmails: to, ccEmails: cc, subject, body, mailboxId: mailbox.id, fromEmail: mailbox.email, approvedBy: by })
@@ -635,11 +649,12 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean } 
 
 // ------------------------------------------------------------------ 2. follow-ups
 
-export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null; partnerRef?: string | null }, signature: string) {
+export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null; partnerRef?: string | null }, signature: string, account?: string | null) {
   const n = esc.followUps + 1;
   const since = esc.lastSentAt ? esc.lastSentAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "our earlier mail";
   const body = [`Dear Team,`, `Reminder ${n}: we have not received a reply to our mail of ${since} about AWB ${esc.awb} (reference ${esc.ref}${esc.partnerRef ? `, your ticket ${esc.partnerRef}` : ""}).`,
     n >= 2 ? "This is now urgent: our customer is waiting. Please escalate internally and reply today with the action taken." : "Please check and reply on this mail with the current status and the action taken.",
+    ...(account ? [account] : []),
   ].join("\n\n");
   return withSignature(body, signature);
 }
@@ -667,7 +682,7 @@ export async function sweepFollowUps(now = new Date()) {
     const id = newId("sam");
     try {
       await db.insert(schema.supportAgentMessages).values({ id, kind: "partner_followup", escalationId: esc.id, ticketId: esc.ticketId, mailboxId: esc.mailboxId, fromEmail: first.fromEmail, toEmails: first.toEmails, ccEmails: first.ccEmails,
-        subject: /^re:/i.test(esc.subject) ? esc.subject : `Re: ${esc.subject}`, body: followUpText(esc, settings.signature), language: "English", status: "draft", dedupeKey: `followup:${esc.id}:${esc.followUps + 1}`, createdBy: AGENT_USER });
+        subject: /^re:/i.test(esc.subject) ? esc.subject : `Re: ${esc.subject}`, body: followUpText(esc, settings.signature, accountLines(esc.provider, settings)), language: "English", status: "draft", dedupeKey: `followup:${esc.id}:${esc.followUps + 1}`, createdBy: AGENT_USER });
     } catch (e) { if (isUnique(e)) continue; throw e; }
     // no second draft while this one waits; sending it sets the next time
     await db.update(schema.partnerEscalations).set({ nextFollowUpAt: null, updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
@@ -686,7 +701,7 @@ export async function pollInboxes() {
   let read = 0;
   const boxes = await listMailboxes();
   // our own mails reach our other mailboxes too (CC): never read them as a partner's reply
-  const ours = new Set([...boxes.map((m) => m.email.toLowerCase()), ...Object.values(settings.accountEmails ?? {})]);
+  const ours = new Set([...boxes.map((m) => m.email.toLowerCase()), ...Object.values(settings.accountEmails ?? {}), ...(settings.senderEmail ? [settings.senderEmail] : [])]);
   for (const m of boxes) {
     if (!m.active || !m.secretsEnc) continue;
     for (const mail of await readNewMail(m)) {
@@ -726,6 +741,12 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
     }
   }
   if (!esc) return false;
+  // the partner answered to two of our addresses: the same mail in the other mailbox is not a second reply
+  if (mail.messageId) {
+    const M = schema.supportAgentMessages;
+    const [seen] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, esc.id), eq(M.direction, "in"), eq(M.messageId, mail.messageId))).limit(1);
+    if (seen) return false;
+  }
   const text = (stripQuoted(mail.text) || mail.text).slice(0, 20000);
   return ingestPartnerReply(esc, { text, from: mail.from || null, subject: mail.subject.slice(0, 300), mailboxId, messageId: mail.messageId, inReplyTo: mail.inReplyTo,
     dedupeKey: `in:${mailboxId}:${mail.messageId ?? mail.uid}`, files: mail.attachments, trusted: knownSender(mail.from, await partnerAddresses(esc)) });

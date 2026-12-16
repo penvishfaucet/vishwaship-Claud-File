@@ -48,12 +48,14 @@ export async function sendDisputeToCourier(id: string, actorUserId: string): Pro
   const seller = [...ev].reverse().find((e) => e.by === "seller");
   const kg = (g?: number) => (g ? `${(g / 1000).toFixed(2)} kg` : "—");
   const lr = s.lrNumber ?? s.awb ?? "";
+  const { accountLines, getAgentSettings } = await import("@/server/support-agent/agent");
+  const account = accountLines(s.provider, await getAgentSettings());
   const vars = {
     lr_number: lr, courier_name: s.carrierName,
     booked_weight: kg(d.bookedChargeableGrams ?? d.declaredGrams), courier_weight: kg(d.carrierGrams),
     claimed_weight: seller?.claimedGrams ? kg(seller.claimedGrams) : kg(d.bookedChargeableGrams ?? d.declaredGrams),
     reason: seller?.note ?? "The shipper confirms the booked weight and dimensions are correct.",
-    photo_links: seller?.urls?.length ? seller.urls.join("\n") : "(photos available on request)",
+    photo_links: (seller?.urls?.length ? seller.urls.join("\n") : "(photos available on request)") + (account ? `\n\n${account}` : ""),
   };
   const { sendEmail } = await import("@/server/email/service");
   const sent: string[] = [], failed: string[] = [];

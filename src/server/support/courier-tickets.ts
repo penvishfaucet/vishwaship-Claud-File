@@ -69,11 +69,12 @@ const place = (p: Place) => [p?.city, p?.state].filter((x) => typeof x === "stri
 /** The values filled into the "courier_ticket" e-mail. Pure, so it is tested without a database. */
 export function courierTicketVars(a: {
   ticketId: string; number: string; partner: string; issue: string; awb: string | null; lrNumber?: string | null; courier: string;
-  pickup: Place; delivery: Place; note: string; partnerRef?: string | null; reminder: boolean;
+  pickup: Place; delivery: Place; note: string; partnerRef?: string | null; reminder: boolean; account?: string | null;
 }): Record<string, string> {
   const lines = [a.note.trim()];
   if (a.awb && a.lrNumber && a.lrNumber !== a.awb) lines.push(`LR number: ${a.lrNumber}`);
   if (a.reminder && a.partnerRef) lines.push(`Your ticket number: ${a.partnerRef}`);
+  if (a.account) lines.push(a.account);
   return {
     ticket_id: a.ticketId, ticket_number: a.number, partner_name: a.partner, issue: courierIssueLabel(a.issue),
     awb_number: a.awb ?? a.lrNumber ?? "—", courier_name: a.courier, pickup_place: place(a.pickup), delivery_place: place(a.delivery),
@@ -161,9 +162,10 @@ export async function sendCourierTicket(id: string, kind: "new" | "reminder", ac
   if (!mail?.to.length) return { ok: false, message: `Save ${PARTNER_NAME[t.provider] ?? t.provider}'s support e-mail first` };
   const sends = (t.sends as CourierSend[]) ?? [];
   const reminder = kind === "reminder" && sends.length > 0;
+  const { accountLines, getAgentSettings } = await import("@/server/support-agent/agent");
   const vars = courierTicketVars({
     ticketId: t.id, number: t.number, partner: t.partnerName, issue: t.issue, awb: s.awb, lrNumber: s.lrNumber, courier: s.carrierName,
-    pickup: o.pickupSnapshot as Place, delivery: o.consignee as Place, note: t.note, partnerRef: t.partnerRef, reminder,
+    pickup: o.pickupSnapshot as Place, delivery: o.consignee as Place, note: t.note, partnerRef: t.partnerRef, reminder, account: accountLines(t.provider, await getAgentSettings()),
   });
   const attachments = await courierTicketAttachments(t.id);
   const { sendEmail } = await import("@/server/email/service");

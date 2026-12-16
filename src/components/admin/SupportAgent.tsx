@@ -152,7 +152,7 @@ export function PanelReply({ id }: { id: string }) {
 
 // ------------------------------------------------------------------ settings
 
-export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSettings; mailboxes: Array<{ id: string; email: string }>; write: boolean; aiOn: boolean }) {
+export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSettings; mailboxes: Array<{ id: string; email: string; ready: boolean }>; write: boolean; aiOn: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -161,9 +161,10 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     const mode = String(fd.get("mode"));
     if (mode === "auto" && s.mode !== "auto" && !confirm("Fully automatic: the AI will reply to customers and mail courier partners without asking you. Switch on?")) return;
     setBusy(true);
-    const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, mailboxId: String(fd.get("mailbox") || "") || null,
+    const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, senderEmail: String(fd.get("sender") ?? "").trim(),
       followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? ""),
       customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on",
+      customerIds: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ci-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       accountEmails: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ae-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       teamEmails: String(fd.get("team") ?? ""), knowledge: String(fd.get("kb") ?? "") });
     setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text }); if (r.ok) router.refresh();
@@ -187,15 +188,18 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
         <label className="check small"><input type="radio" name="mode" value="auto" defaultChecked={s.mode === "auto"} disabled={!write} /> Fully automatic — the AI sends replies and partner mails itself</label>
       </fieldset>
       <div className="row wrap" style={{ gap: 10 }}>
-        <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="s-mb">Send partner mails from</label>
-          <select id="s-mb" name="mailbox" className="select" defaultValue={s.mailboxId ?? ""} disabled={!write}><option value="">Default mailbox</option>{mailboxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}</select></div>
+        <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="s-mb">Send all partner mails from</label>
+          <input id="s-mb" name="sender" type="email" list="s-mbs" className="input" defaultValue={s.senderEmail} placeholder="Default mailbox" disabled={!write} />
+          <datalist id="s-mbs">{mailboxes.map((m) => <option key={m.id} value={m.email} />)}</datalist>
+          {s.senderEmail && !mailboxes.some((m) => m.ready && m.email.toLowerCase() === s.senderEmail) && <span className="tiny t-debit">Not connected yet: add it under “Your mailboxes” with its App Password. Until then mails go from the default mailbox.</span>}</div>
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-fh">Follow up after (hours)</label><input id="s-fh" name="fh" type="number" min={4} max={168} className="input" defaultValue={s.followUpHours} disabled={!write} /></div>
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most</label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
       </div>
       <details>
-        <summary className="small"><b>Our account email with each partner</b> <span className="tiny muted">({Object.keys(s.accountEmails ?? {}).length} saved)</span></summary>
-        <p className="tiny muted" style={{ margin: "6px 0" }}>The email our account is registered with. Complaints go out from that Gmail once it is added under “Your mailboxes”. Until then they go from the mailbox above, with this address in CC and written in the mail.</p>
-        <div className="row wrap" style={{ gap: 10 }}>{PARTNERS.map((p) => <div key={p.key} className="field" style={{ flex: "1 1 220px" }}><label htmlFor={`ae-${p.key}`}>{p.label}</label><input id={`ae-${p.key}`} name={`ae-${p.key}`} type="email" className="input" defaultValue={s.accountEmails?.[p.key] ?? ""} disabled={!write} /></div>)}</div>
+        <summary className="small"><b>Our account with each partner</b> (registered email, account name / customer ID) <span className="tiny muted">({new Set([...Object.keys(s.accountEmails ?? {}), ...Object.keys(s.customerIds ?? {})]).size} saved)</span></summary>
+        <p className="tiny muted" style={{ margin: "6px 0" }}>Written in every mail to that partner, so they find our account. Second box: the name or customer ID our account has in their panel.</p>
+        <div className="row wrap" style={{ gap: 10 }}>{PARTNERS.map((p) => <div key={p.key} className="field" style={{ flex: "1 1 220px" }}><label htmlFor={`ae-${p.key}`}>{p.label}</label><input id={`ae-${p.key}`} name={`ae-${p.key}`} type="email" className="input" placeholder="Registered email" defaultValue={s.accountEmails?.[p.key] ?? ""} disabled={!write} />
+          <input name={`ci-${p.key}`} aria-label={`${p.label} account name or customer ID`} maxLength={80} className="input" style={{ marginTop: 4 }} placeholder="Account name / customer ID" defaultValue={s.customerIds?.[p.key] ?? ""} disabled={!write} /></div>)}</div>
       </details>
       <div className="field"><label htmlFor="s-kb">What the AI knows about Vishwaship <span className="tiny muted">(it answers customers only from this, their account and the shipment record — keep it true and up to date)</span></label>
         <textarea id="s-kb" name="kb" className="input" rows={10} maxLength={8000} defaultValue={s.knowledge} disabled={!write} /></div>

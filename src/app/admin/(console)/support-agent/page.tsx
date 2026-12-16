@@ -118,7 +118,7 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
     const auto = settings.enabled && settings.mode === "auto";
     body = (
       <div className="col" style={{ gap: 14 }}>
-        <AgentSettingsForm s={settings} mailboxes={mbs.map((m) => ({ id: m.id, email: m.email }))} write={settingsWrite} aiOn={aiOn} />
+        <AgentSettingsForm s={settings} mailboxes={mbs.map((m) => ({ id: m.id, email: m.email, ready: m.active && !!m.secretsEnc && m.lastTestOk !== false }))} write={settingsWrite} aiOn={aiOn} />
         <section className="card col" style={{ padding: 14, gap: 10 }}>
           <h2 style={{ margin: 0, fontSize: 17 }}>Where a customer&apos;s ticket goes</h2>
           <p className="small muted" style={{ margin: 0 }}>The AWB decides the booking partner. With an email address the ticket goes to them by itself{auto ? "" : " (once the agent is ON and set to Fully automatic above)"}. Without one it waits in “To approve”, ready to copy into the partner&apos;s own panel.</p>
