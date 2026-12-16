@@ -18,7 +18,7 @@ const needWorker = (a: Actor) => { if (a.s360 === "finance") throw new S360Error
 async function myLeads(userId: string) {
   const db = await getDb();
   return db.select({
-    id: L.id, stage: L.stage, life: L.life, quality: L.quality, score: L.score, nextFollowUpAt: L.nextFollowUpAt, nextAction: L.nextAction, firstContactAt: L.firstContactAt, waUnread: L.waUnread,
+    id: L.id, stage: L.stage, life: L.life, quality: L.quality, score: L.score, nextFollowUpAt: L.nextFollowUpAt, nextAction: L.nextAction, firstContactAt: L.firstContactAt, waUnread: L.waUnread, lastWaInAt: L.lastWaInAt,
     reviewAt: L.reviewAt, orgId: L.orgId, createdAt: L.createdAt, lastCallResult: L.lastCallResult,
   }).from(L).where(and(eq(L.assignedTo, userId), ne(L.stage, "closed"))).limit(5000);
 }
@@ -76,10 +76,11 @@ export async function nextWork(a: Actor, now = new Date()): Promise<WorkNow> {
   let pos = before.reduce((m, i) => Math.max(m, i.pos), 0);
   const add = due.filter((d) => !byLead.has(d.lead.id)).slice(0, 500).map((d) => ({ id: newId("cwi"), sessionId: s.id, userId: a.userId, leadId: d.lead.id, pos: ++pos, bucket: d.bucket as string }));
   if (add.length) await db.insert(I).values(add).onConflictDoNothing();
-  // due again (a re-attempt an hour later, a customer who replied): the same customer comes back
+  // due again (a re-attempt an hour later, a customer who wrote after it was worked): the same customer comes back
   await set(due.flatMap((d) => {
     const i = byLead.get(d.lead.id);
-    const back = i && (i.state === "gone" || (i.state === "done" && (d.bucket === "reply" || (!!i.closedAt && !!d.lead.nextFollowUpAt && d.lead.nextFollowUpAt > i.closedAt))));
+    const at = d.lead.nextFollowUpAt, after = (t: Date | null) => !!t && !!i?.closedAt && t > i.closedAt;
+    const back = i && (i.state === "gone" || (i.state === "done" && (d.bucket === "reply" ? after(d.lead.lastWaInAt) || (after(at) && at! <= now) : after(at))));
     return back ? [i.id] : [];
   }), { state: "pending", closedAt: null });
   const dueIds = new Set(due.map((d) => d.lead.id)), own = new Set(leads.map((l) => l.id));

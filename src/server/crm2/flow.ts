@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import * as core from "@/server/sales360/core";
@@ -104,7 +104,7 @@ export async function recordMessage(a: Actor, leadId: string, kind: string, stat
   }
   const step = kind === "intro" && l.waSteps === 0 ? 1 : null; // the introduction is Message 1 of the contact plan
   const set: Partial<typeof L.$inferInsert> = {
-    firstMessagedAt: l.firstMessagedAt ?? now, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, updatedAt: now,
+    firstMessagedAt: l.firstMessagedAt ?? now, firstContactAt: l.firstContactAt ?? now, slaDueAt: null, waUnread: 0, updatedAt: now, // a confirmed message answers the customer
     ...(kind === "intro" ? { introState: "confirmed", introAt: now } : {}), ...(step ? { waSteps: 1, cadenceStartAt: l.cadenceStartAt ?? (inCadence(l.stage) ? now : null) } : {}),
   };
   if (kind === "signup" && !l.orgId) {
@@ -206,6 +206,8 @@ export async function saveWork(a: Actor, b: SaveInput, now = new Date()): Promis
       });
       const q = isQuality(b.quality) ? b.quality : p.o.quality ?? null;
       if (q && q !== l.quality) await core.setQuality(a, l.id, q);
+      // spoken to the customer: what they wrote before the call is answered, a message that came in since stays unread
+      if (p.o.connected && l.waUnread > 0) await db.update(L).set({ waUnread: 0 }).where(and(eq(L.id, l.id), or(isNull(L.lastWaInAt), lte(L.lastWaInAt, l.lastWaInAt ?? now))));
       if (p.o.key === "dnc" && p.customer) {
         const mgrs = (await core.salesPeople()).filter((x) => x.isManager).map((x) => x.id);
         await (await import("@/server/crm-app/notify")).notify(mgrs, "activation", "Customer asked for no sales calls", `${leadRef(l.leadNo)} ${l.company || l.name}`, `/crm/lead/${l.id}/`, `dnc:${l.id}`);

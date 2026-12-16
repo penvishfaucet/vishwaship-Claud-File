@@ -125,6 +125,29 @@ describe("assignment and Start Work", () => {
     expect((await work.returnSkipped(ankit)).skipped).toBe(0);
   });
 
+  it("a customer who wrote on WhatsApp comes first once, then the next lead opens", async () => {
+    const p = person("u_w", "Wasim");
+    await db.insert(schema.users).values({ id: p.userId, kind: "staff", name: p.name, email: "w@example.test", staffRole: p.role });
+    const [a1, b1, c1] = [await introduced("Wrote one", p), await introduced("Wrote two", p), await introduced("Quiet", p)];
+    const wrote = (id: string, at: Date) => db.update(L).set({ waUnread: 1, lastWaInAt: at }).where(eq(L.id, id));
+    await wrote(a1, new Date(Date.now() - 120_000)); await wrote(b1, new Date(Date.now() - 60_000));
+    const save = (id: string, result: string, remark = "") => flow.saveWork(p, { leadId: id, key: key(), result, remark } as never);
+    const first = (await work.startWork(p, "all")).leadId!;
+    expect([a1, b1]).toContain(first);
+    await save(first, "interested", "Told the COD charges");
+    expect((await lead(first)).waUnread).toBe(0); // answered on the call
+    const second = (await work.nextWork(p)).leadId!;
+    expect(second).toBe(first === a1 ? b1 : a1);
+    await save(second, "not_answered");
+    expect((await lead(second)).waUnread).toBe(1); // not answered yet, but it must not block the list
+    expect((await work.nextWork(p)).leadId).toBe(c1);
+    await save(c1, "busy");
+    expect((await work.nextWork(p)).leadId).toBeNull();
+    await wrote(first, new Date()); // writes again: comes back
+    expect((await work.nextWork(p)).leadId).toBe(first);
+    await flow.recordMessage(p, first, "chat", "confirmed");
+    expect((await lead(first)).waUnread).toBe(0);
+  });
   it("an executive never reaches another person's lead", async () => {
     const id = await newLead("Private", "u_b");
     await expect(flow.flowLead(ankit, id)).rejects.toThrow(/not found/);
