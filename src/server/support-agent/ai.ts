@@ -175,10 +175,12 @@ const REVIEW_SCHEMA = {
 };
 const Review = z.object({ verdict: z.enum(["solved", "customer", "courier", "team"]), why: cut(300), next: cut(300), language: cut(40), customerMessage: cut(2500), issueType: z.enum(ISSUE_KEYS), partnerSubject: cut(160), partnerBody: cut(6000) });
 
-export async function reviewTicket(a: { now: Date; category: string; knowledge: string | null; facts: string | null; cancelled: string | null; partner: string | null; complaint: string | null; nudges: number; messages: Array<{ who: "customer" | "support"; at: Date; text: string }> }) {
+export async function reviewTicket(a: { now: Date; category: string; knowledge: string | null; facts: string | null; cancelled: string | null; partner: string | null; complaint: string | null; nudges: number; customerName?: string | null; account?: string | null; others?: string | null; messages: Array<{ who: "customer" | "support"; at: Date; text: string }> }) {
   const d = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const user = [
     knowledgeBlock(a.knowledge), `Today: ${d(a.now)}`, `Ticket category: ${a.category}`,
+    a.customerName ? `Customer's name: ${a.customerName}` : null, a.account ? `Customer's account facts:\n${a.account}` : null,
+    a.others ? `The same customer's other tickets and recent shipments (internal; use them to see what is already done or being handled, never ask again for what is there):\n${a.others}` : null,
     a.facts ? `Shipment facts today:\n${a.facts}` : "No shipment is linked to this ticket.",
     a.cancelled ? `${a.cancelled} (never mention the wallet to the courier)` : null,
     a.partner ? `Booking partner (never tell the customer): ${a.partner}` : null,

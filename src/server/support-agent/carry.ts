@@ -1,13 +1,14 @@
 import "server-only";
-import { and, asc, desc, eq, isNotNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { categoryLabel, type TicketCare } from "@/lib/support";
+import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
+import { ticketStates } from "@/server/support/state";
 import { type IssueType, partnerLabel } from "@/lib/support-agent";
 import { aiReady, reviewTicket } from "./ai";
-import { AGENT_USER, autoSend, complaintBrief, getAgentSettings, handleTicket, raiseWithPartner, setEscalationStatus, staffAlert } from "./agent";
+import { AGENT_USER, accountFacts, autoSend, complaintBrief, customerName, getAgentSettings, handleTicket, raiseWithPartner, setEscalationStatus, staffAlert } from "./agent";
 import { cancelNote, factSheet, shipmentFacts } from "./context";
 
 /**
@@ -45,6 +46,19 @@ async function post(t: Ticket, body: string, status?: "resolved") {
   await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: hideProviders(body), clientId: newId("carry"), status });
   const db = await getDb();
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: t.orgId, kind: "ticket", title: `Ticket ${t.number} ${status ? "is solved" : "has an update"}`, href: `/portal/support/${t.id}/` });
+}
+
+/** What else is going on with this customer: their other tickets of the last 30 days and their newest shipments. */
+async function otherNews(t: Ticket, now: Date) {
+  const db = await getDb(), S = schema.shipments;
+  const tickets = await db.select().from(T).where(and(eq(T.orgId, t.orgId), ne(T.id, t.id), sql`${T.updatedAt} > ${new Date(now.getTime() - 30 * 24 * H).toISOString()}::timestamptz`)).orderBy(desc(T.updatedAt)).limit(6);
+  const states = await ticketStates(tickets);
+  const ships = await db.select({ awb: S.awb, courier: S.carrierName, status: S.status, at: S.createdAt }).from(S).where(eq(S.orgId, t.orgId)).orderBy(desc(S.createdAt)).limit(6);
+  const day = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+  return [
+    ...tickets.map((x) => `- Ticket ${x.number} (${categoryLabel(x.category)}${x.awb ? `, AWB ${x.awb}` : ""}): ${STATE_LABEL[states.get(x.id)!]}${whyOpen(x, states.get(x.id)!) ? `. ${whyOpen(x, states.get(x.id)!)!.why}` : ""}`),
+    ...ships.map((s) => `- Shipment ${s.awb ?? "(no AWB)"} · ${s.courier} · booked ${day(s.at)} · ${s.status.replace(/_/g, " ")}`),
+  ].join("\n") || null;
 }
 
 /** One ticket, one step towards closed. `force` (staff pressed "Check now") does not wait for the quiet period. */
@@ -92,6 +106,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     const r = await reviewTicket({
       now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null,
       partner: f ? partnerLabel(f.provider) : null, complaint: esc ? await complaintBrief(esc) : null, nudges,
+      customerName: await customerName(t, lastCustomer?.authorUserId ?? null), account: await accountFacts(t.orgId), others: await otherNews(t, now),
       messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" })),
     });
     // the customer wrote while the AI was reading: their message gets its own answer

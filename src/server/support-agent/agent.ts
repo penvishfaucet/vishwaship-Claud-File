@@ -460,7 +460,7 @@ export async function setEscalationStatus(id: string, status: "resolved" | "clos
 // ------------------------------------------------------------------ 1. customer tickets
 
 /** Customer's first name (or business name) for the greeting. */
-async function customerName(t: { orgId: string }, authorUserId: string | null) {
+export async function customerName(t: { orgId: string }, authorUserId: string | null) {
   const db = await getDb();
   const [u] = authorUserId ? await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, authorUserId)) : [];
   const first = (u?.name ?? "").trim().split(/\s+/)[0];
@@ -470,7 +470,7 @@ async function customerName(t: { orgId: string }, authorUserId: string | null) {
 }
 
 /** What the AI may know about the customer's account: KYC and wallet. */
-async function accountFacts(orgId: string) {
+export async function accountFacts(orgId: string) {
   const db = await getDb();
   const [o] = await db.select({ b: schema.orgs.businessName, kyc: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
   const [w] = await db.select({ p: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));

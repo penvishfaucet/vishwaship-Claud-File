@@ -101,6 +101,9 @@ describe("every ticket is carried to closed", () => {
     expect(await C.carryTicket(id, { now: NOON })).toBe("courier");
     expect(sent).toHaveLength(1);
     expect((await row(id)).care).toMatchObject({ on: "courier", esc: "awaiting_reply" });
+    expect(calls[0]).toContain("Customer's name: Ramesh");
+    expect(calls[0]).toMatch(/- Ticket VT1 \(.*\): /); // what else is open for this customer
+    expect(calls[0]).toContain("- Shipment AWB9001");
     // no reply after the last reminder: a person must call
     await db.update(E).set({ followUps: 3, nextFollowUpAt: null }).where(eq(E.ticketId, id));
     expect(await C.carryTicket(id, { now: NOON, force: true })).toBe("team");
