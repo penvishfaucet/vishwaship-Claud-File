@@ -49,6 +49,17 @@ export async function recentShipments(orgId: string, limit = 25): Promise<string
   }).join("\n");
 }
 
+/** Who cancelled a cancelled shipment, when and why (from the audit log). For the customer's answer only: it can name their wallet. */
+export async function cancelNote(f: Pick<ShipmentFacts, "status" | "orderId">): Promise<string | null> {
+  if (f.status !== "cancelled") return null;
+  const db = await getDb(), L = schema.auditLog;
+  const [r] = await db.select().from(L).where(and(eq(L.targetId, f.orderId), eq(L.action, "shipment.cancel"))).orderBy(desc(L.createdAt)).limit(1);
+  if (!r) return "Cancelled: not cancelled through Vishwaship (the courier's system reported it as cancelled)";
+  const who = r.actorKind === "customer" ? "by the customer themself" : r.actorKind === "staff" ? "by the Vishwaship team" : "automatically by Vishwaship";
+  const reason = (r.details as { reason?: string } | null)?.reason;
+  return `Cancelled: on ${ist(r.createdAt)}, ${who}${reason ? ` · reason: ${reason}` : ""} · shipping charge refunded to the wallet`;
+}
+
 export async function shipmentFacts(shipmentId: string, opts: { refresh?: boolean } = {}): Promise<ShipmentFacts | null> {
   if (opts.refresh) {
     try { const { refreshFromCarrier } = await import("@/server/tracking/service"); await refreshFromCarrier(shipmentId); }

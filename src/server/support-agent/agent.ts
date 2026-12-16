@@ -8,7 +8,7 @@ import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
-import { factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
+import { cancelNote, factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
 /**
@@ -566,7 +566,7 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  * job 20 s after it (queueAgent), so a job that finds a message still newer than SETTLE_MS (opts.settle) leaves it to that job.
  */
 const SETTLE_MS = 15_000;
-export async function handleTicket(ticketId: string, opts: { settle?: boolean } = {}): Promise<{ status: string }> {
+export async function handleTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean } = {}): Promise<{ status: string }> {
   const settings = await getAgentSettings();
   const db = await getDb();
   const [row] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
@@ -583,6 +583,8 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean } 
   t = linked.t;
   if (!(await aiReady())) { const a = await ack("no_ai"); await raiseWithoutAi(t, last.body); return a; }
   const dedupeKey = `ticket:${ticketId}:${last.id}`;
+  // asked for by staff: an answer that was thrown away does not stand in the way of a new one
+  if (opts.draft) await db.update(schema.supportAgentMessages).set({ dedupeKey: null }).where(and(eq(schema.supportAgentMessages.dedupeKey, dedupeKey), eq(schema.supportAgentMessages.status, "discarded")));
   const [done] = await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.dedupeKey, dedupeKey));
   if (done) return { status: "duplicate" };
 
@@ -591,7 +593,11 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean } 
   const images = await customerPictures(msgs);
   // no shipment yet (or a chat, which can move to the next parcel): Claude may pick one of the customer's own from words or a screenshot
   const recent = !t.shipmentId || t.category === "chat" ? await recentShipments(t.orgId) : null;
+  const waited = Math.floor((Date.now() - last.createdAt.getTime()) / 3600_000);
+  const dayOf = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  const late = waited >= 12 ? `the customer wrote this on ${dayOf(last.createdAt)} and has had no answer since; today is ${dayOf(new Date())}.` : null;
   const analyze = async (pick: boolean) => analyzeTicket({
+      late, cancelled: f ? await cancelNote(f) : null,
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
@@ -613,6 +619,7 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean } 
       }
     }
   } catch (e) {
+    if (opts.draft) throw e;
     // Claude busy / key problem: the customer is not left waiting; the job tries the AI answer again later
     if (settings.instantAck) await postAck(t, msgs);
     // still no AI half an hour after the customer wrote: the courier partner gets the ready-made mail meanwhile
@@ -635,6 +642,8 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean } 
   if (f && !partnerMsg) await db.update(schema.partnerEscalations).set({ ticketId }).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN)));
   await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate, language: analysis.language } });
 
+  // staff asked for a draft: nothing leaves before a person has read it
+  if (opts.draft) return { status: "drafted" };
   // the courier complaint: sent in auto mode, else waits for the owner
   const partnerNote = partnerMsg ? await autoSend(partnerMsg, settings) : "";
   // the customer's answer: at once (customerAutoReply or auto mode), else a draft

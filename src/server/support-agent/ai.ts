@@ -133,7 +133,7 @@ export type TicketAnalysis = z.infer<typeof TicketAnalysis>;
 const knowledgeBlock = (k: string | null | undefined) => (k?.trim() ? `Vishwaship knowledge (true facts you may use):\n${k.trim().slice(0, 8000)}` : null);
 
 export async function analyzeTicket(a: { category: string; messages: Array<{ who: "customer" | "support"; text: string }>; facts: string | null; partner: string | null; hint: string | null;
-  customerName?: string | null; account?: string | null; knowledge?: string | null; openComplaint?: string | null; files?: number; unknownRefs?: string[]; recent?: string | null; images?: AiImage[] }) {
+  customerName?: string | null; account?: string | null; knowledge?: string | null; openComplaint?: string | null; files?: number; unknownRefs?: string[]; recent?: string | null; images?: AiImage[]; late?: string | null; cancelled?: string | null }) {
   const convo = a.messages.slice(-12).map((m) => `${m.who === "customer" ? "Customer" : "Vishwaship support"}: ${m.text.slice(0, 3000)}`).join("\n\n");
   const user = [
     knowledgeBlock(a.knowledge),
@@ -143,6 +143,8 @@ export async function analyzeTicket(a: { category: string; messages: Array<{ who
     a.facts ? `Shipment facts:\n${a.facts}` : ["No shipment is linked to this ticket.",
       a.unknownRefs?.length ? `The customer wrote these numbers, but none is an AWB, LR or order ID in their Vishwaship account: ${a.unknownRefs.join(", ")}. If one was meant as the shipment's number, tell them it was not found in their account and ask them to copy the AWB / LR number from their Orders page.`
         : "If their problem is about a parcel, ask for its AWB / LR number or order ID: as soon as they write it here, the shipment is found and the courier is contacted."].join("\n"),
+    a.cancelled ? `${a.cancelled} (for the customer's answer only: never mention their wallet to the courier)` : null,
+    a.late ? `LATE ANSWER: ${a.late} Open with one short, sincere apology for the delay. Go by the shipment facts of now, not by how things were then: if it has been solved since (picked up, delivered), say so with the date and set escalate false. Words like "today" in their message mean that day.` : null,
     a.partner ? `Booking partner (never tell the customer): ${a.partner}` : null,
     a.openComplaint ? `Open complaint with the booking partner (internal, never quote it to the customer):\n${a.openComplaint}` : null,
     a.files ? `The customer attached ${a.files} other file(s) (not pictures) that go with the partner mail.` : null,

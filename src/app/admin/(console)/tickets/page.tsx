@@ -8,6 +8,7 @@ import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
+import { AnswerTicket } from "@/components/admin/SupportAgent";
 import { SecureClaimPanel } from "@/components/admin/SecureClaimPanel";
 import { secureOfShipment } from "@/server/secure-claims";
 import { findSupportShipments, supportShipmentById } from "@/server/admin/awb-lookup";
@@ -118,6 +119,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
                 );
               })}
             </ol>
+            {can(s.role, "tickets.write") && openRow.t.status !== "closed" && msgs.filter((m) => !m.clientId?.startsWith("ack_") && !m.clientId?.startsWith("raised_")).at(-1)?.authorKind === "customer" && <AnswerTicket ticketId={openRow.t.id} />}
             {can(s.role, "tickets.write")
               ? <TicketComposer ticketId={openRow.t.id} endpoint={`/api/admin/tickets/${openRow.t.id}/reply`} formalEndpoint={`/api/admin/tickets/${openRow.t.id}/formal`} withStatus currentStatus={openRow.t.status} />
               : <p className="small muted">You can read tickets but not reply.</p>}

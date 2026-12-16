@@ -428,6 +428,29 @@ describe("partner replies and follow-ups", () => {
     expect((await db.select().from(schema.staffAlerts)).map((x) => x.title)).toContainEqual(expect.stringContaining("F-777"));
     expect(sent).toHaveLength(0);
   });
+  it("an old unanswered ticket: the AI is told it is late, and staff get drafts to check, nothing is sent", async () => {
+    await shipment("2090", "shipmozo");
+    ticketAnswer = ask;
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2090", comment: "Pickup not done", idemKey: "idem-late-2090" });
+    await db.update(schema.ticketMessages).set({ createdAt: new Date(Date.now() - 4 * 86_400_000) }).where(eq(schema.ticketMessages.ticketId, t.id));
+    await db.update(schema.shipments).set({ status: "cancelled" }).where(eq(schema.shipments.awb, "AWB2090"));
+    const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.awb, "AWB2090"));
+    await db.insert(schema.auditLog).values({ id: "aud_c", actorKind: "system", action: "shipment.cancel", targetType: "order", targetId: sh.orderId, details: { reason: "Wallet negative" } });
+    sent.length = 0;
+    expect(await A.handleTicket(t.id, { draft: true })).toEqual({ status: "drafted" });
+    expect(sent).toHaveLength(0);
+    const prompt = JSON.stringify(requests.at(-1)!.messages);
+    expect(prompt).toContain("LATE ANSWER");
+    expect(prompt).toContain("automatically by Vishwaship · reason: Wallet negative");
+    const M = schema.supportAgentMessages;
+    const drafts = async () => (await db.select().from(M).where(and(eq(M.ticketId, t.id), eq(M.status, "draft")))).map((m) => m.kind).sort();
+    expect(await drafts()).toEqual(["customer_reply", "partner_email"]);
+    expect(await A.handleTicket(t.id, { draft: true })).toEqual({ status: "duplicate" });
+    // thrown away by mistake: it can be written again
+    await db.update(M).set({ status: "discarded" }).where(and(eq(M.ticketId, t.id), eq(M.kind, "customer_reply")));
+    expect(await A.handleTicket(t.id, { draft: true })).toEqual({ status: "drafted" });
+    expect(await drafts()).toEqual(["customer_reply", "partner_email"]);
+  });
   it("a support chat about an AWB also reaches the partner, and the chat says so", async () => {
     await shipment("2004", "shipmozo");
     ticketAnswer = ask;

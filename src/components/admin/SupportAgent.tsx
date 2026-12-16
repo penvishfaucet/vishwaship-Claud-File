@@ -86,6 +86,19 @@ export function DraftCard({ d, write, panel = false }: { d: DraftView; write: bo
   );
 }
 
+/** On a ticket whose last word is the customer's: the AI writes the answer (and the courier mail when needed) as drafts to check. */
+export function AnswerTicket({ ticketId }: { ticketId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  async function go() {
+    setBusy(true); setMsg({ ok: true, text: "Reading the ticket and the tracking… (up to a minute)" });
+    const r = await post({ op: "answer_ticket", id: ticketId });
+    setBusy(false); setMsg({ ok: r.ok, text: r.text });
+    if (r.ok) router.push("/admin/support-agent/?tab=drafts");
+  }
+  return <div className="row wrap" style={{ gap: 8, alignItems: "center" }}><button type="button" className="btn btn-sm btn-navy" disabled={busy} onClick={go}>{busy ? "Working…" : "Let the AI write the answer (you check it first)"}</button><Status m={msg} /></div>;
+}
+
 // ------------------------------------------------------------------ AWB complaint
 
 export function ComplaintForm({ defaultAwb, aiOn }: { defaultAwb: string; aiOn: boolean }) {

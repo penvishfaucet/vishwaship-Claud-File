@@ -6,7 +6,7 @@ import { apiStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
 import { ISSUE_KEYS, parseEmails } from "@/lib/support-agent";
-import {
+import { handleTicket,
   createComplaint, deleteContact, discardDraft, markRaisedInPanel, pastePartnerReply, saveAgentSettings, saveContact, sendDraft, setEscalationStatus,
 } from "@/server/support-agent/agent";
 import { saveMailbox, setDefaultMailbox, setMailboxActive, testMailbox } from "@/server/support-agent/mailbox";
@@ -16,6 +16,7 @@ const Body = z.discriminatedUnion("op", [
   // drafts and complaints: tickets.write
   z.object({ op: z.literal("complaint"), awb: z.string().min(4).max(60), issueType: z.enum(ISSUE_KEYS), note: z.string().max(2000).default(""), useAi: z.boolean().default(true) }),
   z.object({ op: z.literal("send"), id: z.string().max(64), to: emails.optional(), cc: emails.optional(), subject: z.string().max(300).optional(), body: z.string().max(8000).optional() }),
+  z.object({ op: z.literal("answer_ticket"), id: z.string().max(64) }),
   z.object({ op: z.literal("discard"), id: z.string().max(64) }),
   z.object({ op: z.literal("escalation_status"), id: z.string().max(64), status: z.enum(["resolved", "closed", "awaiting_reply"]) }),
   z.object({ op: z.literal("panel"), id: z.string().max(64), partnerRef: z.string().max(60).default("") }),
@@ -56,6 +57,11 @@ export async function POST(req: Request) {
     case "send": {
       const r = await sendDraft(b.id, { to: b.to, cc: b.cc, subject: b.subject, body: b.body }, s.userId);
       return r.ok ? NextResponse.json({ ok: true, message: "Sent" }) : fail(r.message);
+    }
+    case "answer_ticket": {
+      const why: Record<string, string> = { closed: "This ticket is closed", answered: "Already answered: the last message is ours", duplicate: "An answer for this message already exists", superseded: "The customer wrote again just now: try once more", off: "Switch the agent on first (Settings)", no_ai: "Claude AI is not connected", ack: "Claude AI is not available" };
+      try { const r = await handleTicket(b.id, { draft: true }); return r.status === "drafted" ? NextResponse.json({ ok: true, message: "Draft ready" }) : fail(why[r.status] ?? r.status); }
+      catch (e) { return fail(`The AI could not write the answer: ${(e as Error).message}`.slice(0, 300)); }
     }
     case "discard": return (await discardDraft(b.id, s.userId)) ? NextResponse.json({ ok: true }) : fail("Nothing to discard");
     case "panel": { const r = await markRaisedInPanel(b.id, b.partnerRef, s.userId); return r.ok ? NextResponse.json({ ok: true, message: "Saved" }) : fail(r.message); }
