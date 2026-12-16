@@ -4,12 +4,12 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { ticketStates } from "@/server/support/state";
-import { STATE_HINT, STATE_LABEL, STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
+import { WAITS_FOR, type WaitsFor, whyOpen, STATE_HINT, STATE_LABEL, STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
 import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
-import { AnswerTicket } from "@/components/admin/SupportAgent";
+import { AnswerTicket, CarryTicket } from "@/components/admin/SupportAgent";
 import { SecureClaimPanel } from "@/components/admin/SecureClaimPanel";
 import { secureOfShipment } from "@/server/secure-claims";
 import { findSupportShipments, supportShipmentById } from "@/server/admin/awb-lookup";
@@ -20,7 +20,7 @@ const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", 
  * Support desk: find a ticket (ID, Order ID, AWB, customer), read the thread, reply with text / file, set Open · Resolved · Closed.
  * Searching an AWB / LR / Order ID also shows the shipment itself (client, receiver, courier, booking partner), with or without a ticket.
  */
-export default async function AdminTickets({ searchParams }: { searchParams: Promise<{ open?: string; tab?: string; q?: string }> }) {
+export default async function AdminTickets({ searchParams }: { searchParams: Promise<{ open?: string; tab?: string; q?: string; wait?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("tickets.read");
   const tab: TicketTab = isTicketTab(sp.tab) ? sp.tab : "open";
@@ -32,10 +32,15 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   if (tab === "resolved") conds.push(inArray(T.status, ["resolved"]));
   if (tab === "closed") conds.push(inArray(T.status, ["closed"]));
   if (q) { const like = `%${q.replace(/^#/, "").replace(/[%_\\]/g, "")}%`; conds.push(or(ilike(T.number, like), ilike(T.orderNumber, like), ilike(T.awb, like), ilike(schema.orgs.businessName, like))!); }
-  const rows = await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(200);
+  const all = await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(200);
   const [openRow] = sp.open ? await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(eq(T.id, sp.open)) : [];
   const msgs = openRow ? await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, openRow.t.id)).orderBy(asc(schema.ticketMessages.createdAt)) : [];
-  const states = await ticketStates([...rows.map((r) => r.t), ...(openRow ? [openRow.t] : [])]);
+  const states = await ticketStates([...all.map((r) => r.t), ...(openRow ? [openRow.t] : [])]);
+  // why each open ticket is not closed, and who it waits for
+  const why = new Map(all.map((r) => [r.t.id, whyOpen(r.t, states.get(r.t.id)!)]));
+  const wait = tab === "open" && sp.wait && sp.wait in WAITS_FOR ? (sp.wait as WaitsFor) : null;
+  const rows = wait ? all.filter((r) => why.get(r.t.id)?.on === wait) : all;
+  const openWhy = openRow ? whyOpen(openRow.t, states.get(openRow.t.id)!) : null;
   const state = openRow ? states.get(openRow.t.id)! : "pending";
   const found = q ? await findSupportShipments(q, 5) : [];
   const ticketShip = openRow?.t.shipmentId && !found.some((f) => f.shipmentId === openRow.t.shipmentId) ? await supportShipmentById(openRow.t.shipmentId)
@@ -45,7 +50,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   const secureSettled = secureClaim ? (await db.select({ id: schema.ledgerEntries.id }).from(schema.ledgerEntries).where(eq(schema.ledgerEntries.idempotencyKey, `secure_claim:${openRow!.t.id}`))).length > 0 : false;
   const [linkedRc] = openRow && openRow.t.category === "wallet_recharge" ? await db.select({ id: schema.recharges.id, n: schema.recharges.requestNumber }).from(schema.recharges).where(eq(schema.recharges.ticketId, openRow.t.id)) : [];
   const qs = (patch: Record<string, string | undefined>) => {
-    const p = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}), ...(sp.open ? { open: sp.open } : {}) });
+    const p = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}), ...(wait ? { wait } : {}), ...(sp.open ? { open: sp.open } : {}) });
     for (const [k, v] of Object.entries(patch)) { if (v) p.set(k, v); else p.delete(k); }
     const x = p.toString();
     return `/admin/tickets/${x ? `?${x}` : ""}`;
@@ -56,7 +61,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
       <div className="page-h"><h1>Tickets</h1></div>
       <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
         <nav className="seg-tabs" aria-label="Ticket status">
-          {TICKET_TABS.map((t) => <a key={t} href={qs({ tab: t === "open" ? undefined : t, open: undefined })} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined}>{t === "all" ? "All" : STATUS_LABEL[t]}</a>)}
+          {TICKET_TABS.map((t) => <a key={t} href={qs({ tab: t === "open" ? undefined : t, wait: undefined, open: undefined })} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined}>{t === "all" ? "All" : STATUS_LABEL[t]}</a>)}
         </nav>
         <form className="row" style={{ gap: 6 }} action="/admin/tickets/" role="search">
           {tab !== "open" && <input type="hidden" name="tab" value={tab} />}
@@ -65,6 +70,12 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
           <button className="btn btn-sm btn-navy">Search</button>
         </form>
       </div>
+      {tab === "open" && all.length > 0 && (
+        <nav className="row wrap small" style={{ gap: 8, marginBottom: 12, alignItems: "center" }} aria-label="Who open tickets wait for">
+          <span className="muted">Not closed yet, waiting for:</span>
+          {(Object.keys(WAITS_FOR) as WaitsFor[]).map((w) => <a key={w} href={qs({ wait: wait === w ? undefined : w, open: undefined })} className={`btn btn-sm ${wait === w ? "btn-navy" : "btn-outline"}`} aria-current={wait === w ? "true" : undefined}>{WAITS_FOR[w]} · {all.filter((r) => why.get(r.t.id)?.on === w).length}</a>)}
+        </nav>
+      )}
       {found.length > 0 && (
         <div className="col" style={{ gap: 10, marginBottom: 14 }}>
           <p className="small muted" style={{ margin: 0 }}>{found.length === 1 ? "Shipment found" : `${found.length} shipments found`} for “{q}”{rows.length === 0 ? " — no ticket yet" : ""}:</p>
@@ -84,7 +95,8 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
                 <li key={t.id} style={openRow?.t.id === t.id ? { background: "var(--orange-soft)" } : undefined}>
                   <a className="row between" href={qs({ open: t.id })} style={{ gap: 8 }}>
                     <span style={{ minWidth: 0 }}><b className="small">#{t.number}</b> <span className="small">{categoryLabel(t.category)}</span>
-                      <span className="tiny muted" style={{ display: "block" }}>{o.businessName}{t.orderNumber ? ` · ${t.orderNumber}` : ""}{t.awb ? ` · AWB ${t.awb}` : ""} · {when(t.updatedAt)}{t.team ? ` · ${teamLabel(t.team)}${t.priority && t.priority !== "normal" ? ` (${t.priority})` : ""}` : ""}{t.slaDueAt && !t.firstResponseAt && st !== "closed" ? (t.slaDueAt < new Date() ? " · first reply LATE" : ` · reply by ${when(t.slaDueAt)}`) : ""}</span></span>
+                      <span className="tiny muted" style={{ display: "block" }}>{o.businessName}{t.orderNumber ? ` · ${t.orderNumber}` : ""}{t.awb ? ` · AWB ${t.awb}` : ""} · {when(t.updatedAt)}{t.team ? ` · ${teamLabel(t.team)}${t.priority && t.priority !== "normal" ? ` (${t.priority})` : ""}` : ""}{t.slaDueAt && !t.firstResponseAt && st !== "closed" ? (t.slaDueAt < new Date() ? " · first reply LATE" : ` · reply by ${when(t.slaDueAt)}`) : ""}</span>
+                      {why.get(t.id) && <span className="tiny" style={{ display: "block" }}><b>{WAITS_FOR[why.get(t.id)!.on]}:</b> {why.get(t.id)!.why}</span>}</span>
                     <span className={`tk-st tks-${states.get(t.id)}`}>{STATE_LABEL[states.get(t.id)!]}</span>
                   </a>
                 </li>
@@ -100,6 +112,8 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
               <span className={`tk-st tks-${state}`}>{STATE_LABEL[state]}</span>
             </div>
             <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].staff}</p>
+            {openWhy && <p className="small" style={{ margin: 0 }}><b>Why it is not closed:</b> {openWhy.why}<br /><b>Next step ({WAITS_FOR[openWhy.on]}):</b> {openWhy.next}</p>}
+            {openWhy && can(s.role, "tickets.write") && <CarryTicket ticketId={openRow.t.id} />}
             <div className="tk-meta" style={{ padding: 0 }}>
               <span><b>Category:</b> {categoryLabel(openRow.t.category)}</span>
               {openRow.t.team && <span><b>Team:</b> {teamLabel(openRow.t.team)}{openRow.t.priority ? ` · ${openRow.t.priority}` : ""}</span>}

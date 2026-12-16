@@ -27,7 +27,7 @@ import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, se
  *  - support_agent_messages keeps every draft, sent message and partner reply: the audit log.
  */
 
-const AGENT_USER = "system:support-agent";
+export const AGENT_USER = "system:support-agent";
 const KEY = "support_agent";
 
 // ------------------------------------------------------------------ settings
@@ -54,6 +54,7 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     knowledge: String(v.knowledge ?? cur.knowledge).slice(0, 8000),
     teamEmails: v.teamEmails !== undefined ? parseEmails(v.teamEmails).slice(0, 10) : cur.teamEmails,
     dailyDigest: v.dailyDigest ?? cur.dailyDigest,
+    carry: v.carry ?? cur.carry,
   };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: KEY, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
@@ -228,7 +229,7 @@ export function templateMail(issue: IssueType, f: ShipmentFacts, note: string) {
 }
 
 /** Admin bell: a draft is waiting, or a partner replied. */
-async function staffAlert(title: string, href = "/admin/support-agent/") {
+export async function staffAlert(title: string, href = "/admin/support-agent/") {
   try { const db = await getDb(); await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "support_agent", title: title.slice(0, 200), href, perm: "tickets.write" }); }
   catch (e) { console.error("[support-agent] alert", (e as Error).message); }
 }
@@ -281,7 +282,7 @@ const noAddressNote = (provider: string) => `No escalation email set for ${partn
  * Take a ticket's problem to the partner. One open complaint per shipment: while it is open, news goes out on its thread;
  * a mail that has not left yet is replaced by the newer text. Returns the message to send, or null when there is nothing to say.
  */
-async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string; pictures?: string[] }): Promise<string | null> {
+export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string; pictures?: string[] }): Promise<string | null> {
   const db = await getDb();
   const E = schema.partnerEscalations, M = schema.supportAgentMessages;
   const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, OPEN))).orderBy(desc(E.createdAt)).limit(1);
@@ -312,9 +313,13 @@ async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueTy
 /** What the AI should know about the complaint already open for this shipment (newest mails last). */
 async function openComplaintBrief(shipmentId: string): Promise<string | null> {
   const db = await getDb();
-  const E = schema.partnerEscalations, M = schema.supportAgentMessages;
+  const E = schema.partnerEscalations;
   const [e] = await db.select().from(E).where(and(eq(E.shipmentId, shipmentId), inArray(E.status, ["awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
-  if (!e) return null;
+  return e ? complaintBrief(e) : null;
+}
+export async function complaintBrief(e: typeof schema.partnerEscalations.$inferSelect): Promise<string> {
+  const db = await getDb();
+  const M = schema.supportAgentMessages;
   const msgs = await db.select().from(M).where(and(eq(M.escalationId, e.id), inArray(M.status, ["sent", "received"]), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt)).limit(5);
   return [`Issue: ${issueEnglish(e.issueType)} · ${e.lastReplyAt ? "partner has replied" : "waiting for the partner's reply"}`,
     ...msgs.reverse().map((m) => `<${m.direction === "in" ? "partner_reply" : "our_mail"}>\n${m.body.slice(0, 1500)}\n</${m.direction === "in" ? "partner_reply" : "our_mail"}>`)].join("\n");
@@ -537,7 +542,7 @@ async function linkFromText(t: LinkRow, said: string[]): Promise<{ t: LinkRow; u
 }
 
 /** Auto mode: the complaint leaves now. Otherwise (or when it cannot leave) the returned note tells staff what is waiting. */
-async function autoSend(messageId: string, settings: AgentSettings): Promise<string> {
+export async function autoSend(messageId: string, settings: AgentSettings): Promise<string> {
   if (settings.mode !== "auto") return " — courier complaint waiting for your approval";
   const s = await sendDraft(messageId, {}, AGENT_USER);
   if (s.ok) return "";
@@ -678,6 +683,7 @@ export async function sweepFollowUps(now = new Date()) {
   for (const esc of due) {
     if (esc.followUps >= settings.maxFollowUps) {
       await db.update(schema.partnerEscalations).set({ nextFollowUpAt: null, replySummary: esc.replySummary ?? `No reply after ${esc.followUps} follow-up(s) — please call the partner.`, updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
+      await staffAlert(`${partnerLabel(esc.provider)} has not answered ${esc.followUps} reminder(s) on AWB ${esc.awb}: please call them`, `/admin/support-agent/?esc=${esc.id}`);
       continue;
     }
     const [first] = await db.select().from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"), eq(schema.supportAgentMessages.status, "sent"))).limit(1);

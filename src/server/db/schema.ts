@@ -733,6 +733,8 @@ export const tickets = pgTable("tickets", {
   team: text("team"),
   priority: text("priority"),
   slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
+  /** TicketCare (0114): who the open ticket waits for, why it is not closed and the next step, written by the support agent. */
+  care: jsonb("care"),
   firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
   assignedTo: text("assigned_to"),
   createdAt: created(),

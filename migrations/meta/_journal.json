@@ -799,6 +799,13 @@
       "when": 1800420000000,
       "tag": "0113_auto_courier_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1800430000000,
+      "tag": "0114_ticket_care",
+      "breakpoints": true
     }
   ]
 }

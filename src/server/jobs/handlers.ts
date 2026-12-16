@@ -430,11 +430,12 @@ export async function scheduleSweeps() {
   catch (e) { console.error("[partner wallets]", (e as Error).message); }
   // COD payouts are created by staff from the payout calendar on their due day (owner 2026-12-05) — no daily auto run.
   // AI support agent: partner replies every 3 minutes (a partner asking for proof must reach the customer quickly), follow-ups every 30 minutes (only while the agent is on)
-  if (minute % 3 === 1 || minute % 30 === 17) {
+  if (minute % 3 === 1 || minute % 30 === 17 || minute % 10 === 5) {
     try {
       const { getAgentSettings } = await import("@/server/support-agent/agent");
       if ((await getAgentSettings()).enabled) {
         if (minute % 3 === 1) await enqueue("support.inbox", {}, { dedupeKey: `support.inbox:3m:${Math.floor(minute / 3)}` });
+        if (minute % 10 === 5) await enqueue("support.carry", {}, { dedupeKey: `support.carry:${Math.floor(minute / 10)}` });
         if (minute % 30 === 17) await enqueue("support.followups", {}, { dedupeKey: `support.followups:${Math.floor(minute / 30)}` });
       }
     } catch (e) { console.error("[support agent]", (e as Error).message); }
@@ -495,6 +496,12 @@ registerHandler("support.ticket", async (p): Promise<JobResult> => {
 registerHandler("support.inbox", async (): Promise<JobResult> => {
   const { pollInboxes } = await import("@/server/support-agent/agent");
   await pollInboxes();
+  return { done: true };
+});
+/** support.carry — every open ticket one step further towards closed. */
+registerHandler("support.carry", async (): Promise<JobResult> => {
+  const { carryTickets } = await import("@/server/support-agent/carry");
+  await carryTickets();
   return { done: true };
 });
 registerHandler("support.followups", async (): Promise<JobResult> => {

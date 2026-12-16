@@ -86,6 +86,19 @@ export function DraftCard({ d, write, panel = false }: { d: DraftView; write: bo
   );
 }
 
+/** Takes one ticket a step further now: solves it, reminds the customer or courier, or says what our team must do. */
+export function CarryTicket({ ticketId }: { ticketId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  async function go() {
+    if (!confirm("Check this ticket now? The AI may write to the customer or the courier, or mark it Solved.")) return;
+    setBusy(true); setMsg({ ok: true, text: "Checking… (up to a minute)" });
+    const r = await post({ op: "carry_ticket", id: ticketId });
+    setBusy(false); setMsg({ ok: r.ok, text: r.text }); router.refresh();
+  }
+  return <div className="row wrap" style={{ gap: 8, alignItems: "center" }}><button type="button" className="btn btn-sm btn-outline" disabled={busy} onClick={go}>{busy ? "Checking…" : "Check now"}</button><Status m={msg} /></div>;
+}
+
 /** On a ticket whose last word is the customer's: the AI writes the answer (and the courier mail when needed) as drafts to check. */
 export function AnswerTicket({ ticketId }: { ticketId: string }) {
   const router = useRouter();
@@ -176,7 +189,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     setBusy(true);
     const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, senderEmail: String(fd.get("sender") ?? "").trim(),
       followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? ""),
-      customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on",
+      customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on", carry: fd.get("cr") === "on",
       customerIds: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ci-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       accountEmails: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ae-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       teamEmails: String(fd.get("team") ?? ""), knowledge: String(fd.get("kb") ?? "") });
@@ -191,6 +204,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
         <legend className="small"><b>Customer tickets</b></legend>
         <label className="check small"><input type="checkbox" name="car" defaultChecked={s.customerAutoReply} disabled={!write} /> AI answers the customer <b>at once</b> on the ticket (formal, in the customer&apos;s language) — your team follows up</label>
         <label className="check small"><input type="checkbox" name="ack" defaultChecked={s.instantAck} disabled={!write} /> When the AI cannot answer (agent off / no key / Claude busy): send a formal &ldquo;we have received your ticket&rdquo; reply at once</label>
+        <label className="check small"><input type="checkbox" name="cr" defaultChecked={s.carry} disabled={!write} /> <span><b>Carry every ticket to closed</b>: quiet tickets are checked daily with the latest tracking, the customer or courier is reminded, solved tickets are marked Solved and closed after 3 days. The rest show why they are still open.</span></label>
         <label className="check small"><input type="checkbox" name="dd" defaultChecked={s.dailyDigest} disabled={!write} /> Every morning at 9 AM: bell alert + email with all pending tickets</label>
       </fieldset>
       <div className="field"><label htmlFor="s-team">Team emails for new tickets and the 9 AM list <span className="tiny muted">(empty = every staff member who can reply to tickets)</span></label>

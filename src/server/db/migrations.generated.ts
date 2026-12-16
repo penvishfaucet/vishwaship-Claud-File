@@ -1812,5 +1812,138 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800036000000,
   "hash": "aebf84aaef4acd53595756961b2c04404435c2eb9ab908202d7a1ed83b1c2c14"
+ },
+ {
+  "tag": "0107_lead_cadence",
+  "sql": [
+   "-- Sales360 lead assignment + contact plan (owner 2026-12-14). Every new lead is assigned to a salesman first; then\n-- 5 WhatsApp messages and 5 calls (Msg 1 → Call 1 → Msg 2 …) are counted on the lead, with the next step and when it\n-- is due kept here for \"My tasks\". Additive only. Rollback: migrations/rollback/0107_lead_cadence.down.sql\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"cadence_start_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"wa_steps\" integer DEFAULT 0 NOT NULL;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"cadence_next\" text;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"cadence_next_at\" timestamp with time zone;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_leads_cadence_idx\" ON \"crm_leads\" (\"assigned_to\", \"cadence_next_at\");\n",
+   "\n-- assigned leads still being worked from the last 14 days join the plan from their assignment time; a WhatsApp\n-- already sent counts as Message 1 (cadence_next is filled in by the app)\nUPDATE \"crm_leads\" SET \"cadence_start_at\" = coalesce(\"assigned_at\", \"created_at\"), \"wa_steps\" = CASE WHEN \"first_messaged_at\" IS NOT NULL THEN 1 ELSE 0 END\n  WHERE \"assigned_to\" IS NOT NULL AND \"stage\" IN ('new', 'potential', 'follow_up') AND \"created_at\" > now() - interval '14 days' AND \"cadence_start_at\" IS NULL;\n",
+   "\n-- owner: assignment stays manual until he switches the automatic rules on\nUPDATE \"pricing_settings\" SET \"value\" = jsonb_set(\"value\", '{assignMode}', '\"manual\"'), \"updated_at\" = now() WHERE \"key\" = 'sales360_settings';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800126000000,
+  "hash": "39ea3152e6a2d881ae7f840fd56cef4110f0cfb0d875ea4acf18e8a9130c5446"
+ },
+ {
+  "tag": "0108_bank_credits",
+  "sql": [
+   "-- Semi-automatic UPI (owner 2026-12-14): bank credit SMS forwarded from the owner's phone are stored here and matched\n-- to Manual UPI recharge requests by UTR + exact amount. The app also creates this table on first use (CREATE IF NOT\n-- EXISTS in src/server/payments/bank-credits.ts), so it works even if this migration is ordered before a newer one.\n-- Rollback: migrations/rollback/0108_bank_credits.down.sql\nCREATE TABLE IF NOT EXISTS \"bank_credits\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"utr\" text,\n  \"amount_paise\" bigint,\n  \"sender\" text,\n  \"raw_text\" text NOT NULL,\n  \"source\" text DEFAULT 'sms' NOT NULL,\n  \"status\" text DEFAULT 'unmatched' NOT NULL,\n  \"recharge_id\" text,\n  \"note\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"bank_credits_utr\" ON \"bank_credits\" USING btree (\"utr\") WHERE \"bank_credits\".\"utr\" is not null;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"bank_credits_created\" ON \"bank_credits\" USING btree (\"created_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800210000000,
+  "hash": "83a838a3a1aa8a59e97022cd32e3149b46a2f1dc8fe8194f008e7c5a4cf5cf37"
+ },
+ {
+  "tag": "0109_store_upgrade",
+  "sql": [
+   "-- Store Builder upgrade (owner 2026-12-14): advanced variants, product gallery, Meta catalogue sync, Meta browser-event\n-- mirror (Conversions API) and the marketing funnel. Additive only: new nullable columns / defaults and new tables.\n-- Nothing existing is changed or deleted. Rollback: migrations/rollback/0109_store_upgrade.down.sql\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"barcode\" text;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"images\" jsonb DEFAULT '[]'::jsonb NOT NULL;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"length_mm\" integer;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"breadth_mm\" integer;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"height_mm\" integer;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"low_stock_at\" integer;\n",
+   "\nALTER TABLE \"store_product_variants\" ADD COLUMN IF NOT EXISTS \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL;\n",
+   "\nALTER TABLE \"store_products\" ADD COLUMN IF NOT EXISTS \"option_styles\" jsonb DEFAULT '{}'::jsonb NOT NULL;\n",
+   "\nALTER TABLE \"store_products\" ADD COLUMN IF NOT EXISTS \"image_alts\" jsonb DEFAULT '{}'::jsonb NOT NULL;\n",
+   "\nALTER TABLE \"store_products\" ADD COLUMN IF NOT EXISTS \"brand\" text;\n",
+   "\nCREATE TABLE IF NOT EXISTS \"store_catalog_items\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"store_id\" text NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"retailer_id\" text NOT NULL,\n\t\"product_id\" text NOT NULL,\n\t\"variant_id\" text,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"last_error\" text,\n\t\"hash\" text,\n\t\"synced_at\" timestamp with time zone,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"store_catalog_items_rid\" ON \"store_catalog_items\" USING btree (\"store_id\",\"retailer_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_catalog_items_status\" ON \"store_catalog_items\" USING btree (\"store_id\",\"status\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"store_catalog_runs\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"store_id\" text NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"status\" text DEFAULT 'running' NOT NULL,\n\t\"total\" integer DEFAULT 0 NOT NULL,\n\t\"ok\" integer DEFAULT 0 NOT NULL,\n\t\"failed\" integer DEFAULT 0 NOT NULL,\n\t\"message\" text,\n\t\"started_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"finished_at\" timestamp with time zone\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_catalog_runs_store\" ON \"store_catalog_runs\" USING btree (\"store_id\",\"started_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"store_meta_events\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"store_id\" text NOT NULL,\n\t\"org_id\" text NOT NULL,\n\t\"event_name\" text NOT NULL,\n\t\"event_id\" text NOT NULL,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"reason\" text,\n\t\"payload\" jsonb NOT NULL,\n\t\"sent_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"store_meta_events_once\" ON \"store_meta_events\" USING btree (\"store_id\",\"event_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_meta_events_store\" ON \"store_meta_events\" USING btree (\"store_id\",\"created_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"store_funnel_daily\" (\n\t\"store_id\" text NOT NULL,\n\t\"day\" text NOT NULL,\n\t\"event\" text NOT NULL,\n\t\"n\" integer DEFAULT 0 NOT NULL,\n\tCONSTRAINT \"store_funnel_daily_pk\" PRIMARY KEY(\"store_id\",\"day\",\"event\")\n);\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800300000000,
+  "hash": "c817a2551912998a52d84fddf7bc374579eb2909d23b278599bbba866183abb7"
+ },
+ {
+  "tag": "0110_web_push",
+  "sql": [
+   "-- Mobile app (owner 2026-12-14): browser / installed-app push notifications (Web Push). One row per phone or browser\n-- that turned notifications on. Additive only. Rollback: migrations/rollback/0110_web_push.down.sql\nCREATE TABLE IF NOT EXISTS \"web_push_subscriptions\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"org_id\" text,\n  \"kind\" text DEFAULT 'customer' NOT NULL,\n  \"session_id\" text,\n  \"endpoint\" text NOT NULL,\n  \"p256dh\" text NOT NULL,\n  \"auth\" text NOT NULL,\n  \"user_agent\" text,\n  \"last_ok_at\" timestamp with time zone,\n  \"fail_count\" integer DEFAULT 0 NOT NULL,\n  \"revoked_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"web_push_subscriptions_endpoint\" ON \"web_push_subscriptions\" (\"endpoint\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"web_push_subscriptions_org\" ON \"web_push_subscriptions\" (\"org_id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800390000000,
+  "hash": "74d8fe6303f2ba34263e5b8d398d8605d41eb3452fb6bbc9085bc5ef2b10edcf"
+ },
+ {
+  "tag": "0111_app_feedback",
+  "sql": [
+   "-- App beta feedback (owner 2026-12-14): customers try the test app before the Play Store / App Store launch and send\n-- feedback from /download-app/. Shown in Admin → App Notifications. Additive only. Rollback: rollback/0111_app_feedback.down.sql\nCREATE TABLE IF NOT EXISTS \"app_feedback\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"rating\" integer NOT NULL,\n  \"message\" text NOT NULL,\n  \"name\" text,\n  \"contact\" text,\n  \"phone_os\" text,\n  \"user_id\" text,\n  \"org_id\" text,\n  \"ip\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800400000000,
+  "hash": "92134153fae117b2d4124baac4e96ab90dcb7baac6c7d180aa29394dd0cee976"
+ },
+ {
+  "tag": "0112_crm_app",
+  "sql": [
+   "-- Vishwaship CRM app (owner 2026-12-15): mobile Sales CRM + Admin Sales Control Centre on the same database.\n-- Additive only (new tables, new nullable / defaulted columns). Rollback: rollback/0112_crm_app.down.sql\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"work_status\" text;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"work_status_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"work_status_note\" text;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"current_lead_id\" text;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"current_lead_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"app_seen_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"staff_presence\" ADD COLUMN IF NOT EXISTS \"last_logout_at\" timestamp with time zone;\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_status_log\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"status\" text NOT NULL,\n  \"source\" text DEFAULT 'self' NOT NULL,\n  \"note\" text,\n  \"lead_id\" text,\n  \"started_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"ended_at\" timestamp with time zone\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_status_log_user\" ON \"crm_status_log\" (\"user_id\",\"started_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_notifications\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"category\" text NOT NULL,\n  \"title\" text NOT NULL,\n  \"body\" text,\n  \"href\" text,\n  \"dedupe_key\" text,\n  \"read_at\" timestamp with time zone,\n  \"pushed_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"crm_notifications_dedupe\" ON \"crm_notifications\" (\"dedupe_key\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_notifications_user\" ON \"crm_notifications\" (\"user_id\",\"created_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_remarks\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"about\" text DEFAULT 'employee' NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"lead_id\" text,\n  \"instruction\" text NOT NULL,\n  \"priority\" text DEFAULT 'normal' NOT NULL,\n  \"due_at\" timestamp with time zone,\n  \"status\" text DEFAULT 'open' NOT NULL,\n  \"response\" text,\n  \"responded_at\" timestamp with time zone,\n  \"reviewed_by\" text,\n  \"reviewed_at\" timestamp with time zone,\n  \"created_by\" text NOT NULL,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_remarks_user\" ON \"crm_remarks\" (\"user_id\",\"status\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_commitments\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"lead_id\" text NOT NULL,\n  \"user_id\" text NOT NULL,\n  \"kind\" text DEFAULT 'other' NOT NULL,\n  \"details\" text NOT NULL,\n  \"due_at\" timestamp with time zone NOT NULL,\n  \"status\" text DEFAULT 'open' NOT NULL,\n  \"done_at\" timestamp with time zone,\n  \"delay_reason\" text,\n  \"reminded_at\" timestamp with time zone,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_commitments_user\" ON \"crm_commitments\" (\"user_id\",\"status\",\"due_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_commitments_lead\" ON \"crm_commitments\" (\"lead_id\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"crm_bulk_jobs\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"by_user_id\" text NOT NULL,\n  \"kind\" text DEFAULT 'assign' NOT NULL,\n  \"spec\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"lead_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"plan\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"total\" integer DEFAULT 0 NOT NULL,\n  \"done\" integer DEFAULT 0 NOT NULL,\n  \"changed\" integer DEFAULT 0 NOT NULL,\n  \"failed\" integer DEFAULT 0 NOT NULL,\n  \"failed_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"status\" text DEFAULT 'running' NOT NULL,\n  \"error\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"finished_at\" timestamp with time zone\n);\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"demo_status\" text DEFAULT 'not_discussed' NOT NULL;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"demo_features\" jsonb DEFAULT '[]'::jsonb NOT NULL;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"fu_first_due_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"fu_reschedules\" integer DEFAULT 0 NOT NULL;\n",
+   "\nALTER TABLE \"crm_activities\" ADD COLUMN IF NOT EXISTS \"source\" text;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_activities_by\" ON \"crm_activities\" (\"by_user_id\",\"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"crm_activities_kind_at\" ON \"crm_activities\" (\"kind\",\"created_at\");\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"platform\" text;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"purpose\" text;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"link\" text;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"actual_start_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"actual_end_at\" timestamp with time zone;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"verified_by\" text DEFAULT 'manual' NOT NULL;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"feedback\" text;\n",
+   "\nALTER TABLE \"crm_events\" ADD COLUMN IF NOT EXISTS \"demo_features\" jsonb DEFAULT '[]'::jsonb NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800410000000,
+  "hash": "51472a88edb3b85ad906997ce85faea4fd7a900acc685c70da84516858a55d96"
+ },
+ {
+  "tag": "0113_auto_courier_tickets",
+  "sql": [
+   "-- Customer ticket -> courier partner -> customer, automatic (owner 2026-12-16): files travel with the partner mails,\n-- and the partner's own ticket number is kept on the complaint (also for complaints raised in a partner's panel).\n-- Additive only. Rollback: rollback/0113_auto_courier_tickets.down.sql\nALTER TABLE \"support_agent_messages\" ADD COLUMN IF NOT EXISTS \"attachments\" jsonb DEFAULT '[]'::jsonb NOT NULL;\n",
+   "\nALTER TABLE \"partner_escalations\" ADD COLUMN IF NOT EXISTS \"partner_ref\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800420000000,
+  "hash": "7b6b585b3e56993da338e62f3f5cb9517ef2e9360a49a24d4af423e5c3bfc303"
+ },
+ {
+  "tag": "0114_ticket_care",
+  "sql": [
+   "-- Every ticket is carried to closed (owner 2026-12-16): who the ticket waits for, why it is not closed yet, the next step.\n-- Additive only. Rollback: rollback/0114_ticket_care.down.sql\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"care\" jsonb;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800430000000,
+  "hash": "16adcabcec53d12d1bdf287a378a54855a54e9e115d8420e6a5fd8ff704fe96e"
  }
 ];

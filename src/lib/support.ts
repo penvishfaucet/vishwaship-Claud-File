@@ -33,6 +33,21 @@ export const isTicketTab = (v: unknown): v is TicketTab => typeof v === "string"
 export const customerStatus = (s: string): "open" | "resolved" | "closed" => (s === "resolved" ? "resolved" : s === "closed" ? "closed" : "open");
 export const STATUS_LABEL = { open: "Open", resolved: "Solved", closed: "Closed" } as const;
 
+/** Why an open ticket is not closed yet (tickets.care, written by support-agent/carry.ts). Internal: never shown to the customer. */
+export type TicketCare = { at: string; on: "customer" | "courier" | "team"; why: string; next: string; nudges: number; ship?: string | null; esc?: string | null };
+export const WAITS_FOR = { team: "Our team", courier: "Courier", customer: "Customer", auto: "Just answered" } as const;
+export type WaitsFor = keyof typeof WAITS_FOR;
+/** The saved reason while nothing happened since; after a newer message, what the status says. */
+export function whyOpen(t: { care: unknown; updatedAt: Date }, state: TicketState): { on: WaitsFor; why: string; next: string } | null {
+  if (state === "resolved" || state === "closed") return null;
+  const c = t.care as TicketCare | null;
+  if (c?.why && (state !== "pending" || c.on === "team") && t.updatedAt.getTime() <= Date.parse(c.at) + 10 * 60_000) return { on: c.on, why: c.why, next: c.next };
+  if (state === "pending") return { on: "team", why: "The customer is waiting for our reply", next: "The AI answers by itself; reply here if it has not" };
+  if (state === "with_courier") return { on: "courier", why: "Waiting for the courier partner's reply", next: "Reminders go out by themselves" };
+  if (state === "courier_replied") return { on: "courier", why: "The courier partner has replied; not confirmed as solved yet", next: "Checked again by itself with the latest tracking" };
+  return { on: "auto", why: "We have replied; not confirmed as solved yet", next: "Checked again by itself after a quiet day" };
+}
+
 /** The status shown on every ticket, to us and to the customer. "Open" is split by what is happening now (server: support/state.ts). */
 export const TICKET_STATES = ["pending", "in_progress", "with_courier", "courier_replied", "resolved", "closed"] as const;
 export type TicketState = (typeof TICKET_STATES)[number];

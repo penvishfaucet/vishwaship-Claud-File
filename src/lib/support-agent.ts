@@ -90,6 +90,8 @@ export type AgentSettings = {
   teamEmails: string[];
   /** 9 AM IST: bell alert + email listing the tickets still pending. */
   dailyDigest: boolean;
+  /** Carry every ticket to closed: check quiet tickets, chase the customer / courier, mark solved, close (support-agent/carry.ts). */
+  carry: boolean;
 };
 
 /** Starting knowledge for the AI (Admin → Support Agent → Settings can change it). Only what is true of Vishwaship today. */
@@ -105,7 +107,7 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true, carry: false,
 };
 
 export const MAILBOX_KINDS = [

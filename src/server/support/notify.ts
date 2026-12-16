@@ -5,7 +5,7 @@ import { can, type StaffRole } from "@/server/auth/rbac";
 import { hideProviders } from "@/server/customer-safe";
 import { newId } from "@/server/util/ids";
 import { parseEmails } from "@/lib/support-agent";
-import { categoryLabel } from "@/lib/support";
+import { WAITS_FOR, whyOpen, categoryLabel } from "@/lib/support";
 
 /**
  * Ticket emails (owner 2026-12-04: "every ticket on mail, formal, like our mail templates"):
@@ -120,7 +120,7 @@ export async function sendTicketNotice(n: TicketNotice): Promise<string[]> {
 export async function pendingTickets(limit = 200) {
   const db = await getDb();
   const T = schema.tickets;
-  const rows = await db.select({ id: T.id, number: T.number, category: T.category, createdAt: T.createdAt, updatedAt: T.updatedAt, business: schema.orgs.businessName })
+  const rows = await db.select({ id: T.id, number: T.number, category: T.category, createdAt: T.createdAt, updatedAt: T.updatedAt, status: T.status, shipmentId: T.shipmentId, care: T.care, business: schema.orgs.businessName })
     .from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(notInArray(T.status, PENDING_EXCLUDED)).orderBy(asc(T.createdAt)).limit(limit);
   if (!rows.length) return [];
   const M = schema.ticketMessages;
@@ -155,7 +155,10 @@ export async function sendDailyDigest(now = new Date()) {
   const date = now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
   const db = await getDb();
   await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "tickets_pending", title: `${list.length} ticket(s) pending today — reply to each of them`, href: "/admin/tickets/", perm: "tickets.read" });
-  const lines = list.slice(0, 60).map((t) => `• ${t.number} · ${t.business} · ${categoryLabel(t.category)} · open for ${waited(t.createdAt, now)}${t.waitingForUs ? " · waiting for our reply" : ""}`);
+  const { ticketStates } = await import("./state");
+  const states = await ticketStates(list);
+  const reason = (t: (typeof list)[number]) => { const w = whyOpen(t, states.get(t.id)!); return w ? `\n   Waiting for: ${WAITS_FOR[w.on]}. ${w.why}. Next: ${w.next}` : ""; };
+  const lines = list.slice(0, 60).map((t) => `• ${t.number} · ${t.business} · ${categoryLabel(t.category)} · open for ${waited(t.createdAt, now)}${reason(t)}`);
   if (list.length > 60) lines.push(`… and ${list.length - 60} more`);
   const { sendEmail } = await import("@/server/email/service");
   let sent = 0;

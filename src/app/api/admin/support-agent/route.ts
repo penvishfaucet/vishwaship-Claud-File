@@ -16,6 +16,7 @@ const Body = z.discriminatedUnion("op", [
   // drafts and complaints: tickets.write
   z.object({ op: z.literal("complaint"), awb: z.string().min(4).max(60), issueType: z.enum(ISSUE_KEYS), note: z.string().max(2000).default(""), useAi: z.boolean().default(true) }),
   z.object({ op: z.literal("send"), id: z.string().max(64), to: emails.optional(), cc: emails.optional(), subject: z.string().max(300).optional(), body: z.string().max(8000).optional() }),
+  z.object({ op: z.literal("carry_ticket"), id: z.string().max(64) }),
   z.object({ op: z.literal("answer_ticket"), id: z.string().max(64) }),
   z.object({ op: z.literal("discard"), id: z.string().max(64) }),
   z.object({ op: z.literal("escalation_status"), id: z.string().max(64), status: z.enum(["resolved", "closed", "awaiting_reply"]) }),
@@ -23,7 +24,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("partner_reply"), id: z.string().max(64), text: z.string().min(3).max(8000) }),
   // settings, mailboxes and recipients: integrations.write
   z.object({ op: z.literal("settings"), enabled: z.boolean(), mode: z.enum(["approve", "auto"]), mailboxId: z.string().max(64).nullable().optional(), senderEmail: z.string().max(160).optional(), accountEmails: z.record(z.string().max(40), z.string().max(160)).optional(), customerIds: z.record(z.string().max(40), z.string().max(80)).optional(), followUpHours: z.number().int().min(4).max(168), maxFollowUps: z.number().int().min(0).max(5), signature: z.string().max(600),
-    customerAutoReply: z.boolean().optional(), instantAck: z.boolean().optional(), dailyDigest: z.boolean().optional(), teamEmails: emails.optional(), knowledge: z.string().max(8000).optional() }),
+    customerAutoReply: z.boolean().optional(), instantAck: z.boolean().optional(), dailyDigest: z.boolean().optional(), carry: z.boolean().optional(), teamEmails: emails.optional(), knowledge: z.string().max(8000).optional() }),
   z.object({ op: z.literal("mailbox_save"), id: z.string().max(64).nullable(), label: z.string().max(60), email: z.string().max(160), displayName: z.string().max(80), kind: z.enum(["gmail", "smtp"]),
     smtpHost: z.string().max(200).optional(), smtpPort: z.number().int().optional(), imapHost: z.string().max(200).optional(), imapPort: z.number().int().optional(), username: z.string().max(160).optional(), password: z.string().max(200).optional() }),
   z.object({ op: z.literal("mailbox_test"), id: z.string().max(64) }),
@@ -57,6 +58,12 @@ export async function POST(req: Request) {
     case "send": {
       const r = await sendDraft(b.id, { to: b.to, cc: b.cc, subject: b.subject, body: b.body }, s.userId);
       return r.ok ? NextResponse.json({ ok: true, message: "Sent" }) : fail(r.message);
+    }
+    case "carry_ticket": {
+      const { carryTicket } = await import("@/server/support-agent/carry");
+      const said: Record<string, string> = { solved: "Solved: the customer has been told", customer: "Waiting for the customer", courier: "Waiting for the courier", team: "Our team has to act: see the reason", sent: "The customer has been answered", done: "This ticket is already solved or closed", busy: "It is being checked right now", superseded: "The customer wrote again just now", no_ai: "Claude AI is not connected" };
+      try { const r = await carryTicket(b.id, { force: true }); return NextResponse.json({ ok: true, message: said[r] ?? r }); }
+      catch (e) { return fail(`Could not check the ticket: ${(e as Error).message}`.slice(0, 300)); }
     }
     case "answer_ticket": {
       const why: Record<string, string> = { closed: "This ticket is closed", answered: "Already answered: the last message is ours", duplicate: "An answer for this message already exists", superseded: "The customer wrote again just now: try once more", off: "Switch the agent on first (Settings)", no_ai: "Claude AI is not connected", ack: "Claude AI is not available" };

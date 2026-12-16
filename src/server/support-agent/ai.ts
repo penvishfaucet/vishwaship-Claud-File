@@ -156,6 +156,39 @@ export async function analyzeTicket(a: { category: string; messages: Array<{ who
   return ask(TICKET_SYSTEM, user, TICKET_SCHEMA, TicketAnalysis, a.images);
 }
 
+// ------------------------------------------------------------------ 1c. a quiet ticket: solved, or who does it wait for?
+
+const REVIEW_SYSTEM = [
+  COMMON,
+  CUSTOMER_STYLE,
+  "You are the owner of a customer's support ticket and must carry it to the end. Nobody has written on it for a while. Read the whole conversation, today's shipment facts and the mails with the courier partner, and decide where it stands TODAY:",
+  "verdict 'solved': what the customer asked for has really happened or been answered (delivered, picked up, POD or details given, question answered and nothing left open, or the customer confirmed). Time passing is never a reason. NOT solved while anything we or the courier promised is still owed: a POD not yet given, a COD payout or refund not confirmed, a parcel marked delivered that the receiver did not get, a delivered parcel still shown as undelivered, training or a call our team promised, a parcel whose location is unknown.",
+  "verdict 'customer': we asked the customer for something and cannot go on without it. verdict 'courier': the courier must act or answer. verdict 'team': only a person at Vishwaship can do the next step (a promised call or training, a money decision, an account change, anything the facts cannot settle).",
+  "why: one short plain English sentence for the owner: why it is solved, or exactly why it is not closed yet. next: one short plain English sentence: the next concrete step and who does it.",
+  "customerMessage (in the customer's language, under 120 words): solved: say what was done with the date, that we are marking the ticket as solved, and that a reply on this ticket opens it again (do not ask them to confirm). customer: a polite reminder naming exactly what we still need. courier or team: a short honest progress update. Never repeat an update they already have: for courier or team, when there is nothing new to say and our last message is under 2 days old, give an empty string.",
+  "partnerSubject and partnerBody: only for verdict 'courier' when no complaint is open, or the partner has replied but the problem remains: a firm English mail starting 'Dear Team,' with the AWB, what is still wrong, their own earlier answer if any, and one clear request with a time frame. No signature, no receiver phone or street address, nothing about the customer's wallet. Otherwise empty strings.",
+  `issueType: one of ${ISSUE_LIST}. language: the customer's language as an English word.`,
+].join("\n");
+const REVIEW_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["verdict", "why", "next", "language", "customerMessage", "issueType", "partnerSubject", "partnerBody"],
+  properties: { verdict: { type: "string", enum: ["solved", "customer", "courier", "team"] }, why: S, next: S, language: S, customerMessage: S, issueType: { type: "string", enum: ISSUE_KEYS }, partnerSubject: S, partnerBody: S },
+};
+const Review = z.object({ verdict: z.enum(["solved", "customer", "courier", "team"]), why: cut(300), next: cut(300), language: cut(40), customerMessage: cut(2500), issueType: z.enum(ISSUE_KEYS), partnerSubject: cut(160), partnerBody: cut(6000) });
+
+export async function reviewTicket(a: { now: Date; category: string; knowledge: string | null; facts: string | null; cancelled: string | null; partner: string | null; complaint: string | null; nudges: number; messages: Array<{ who: "customer" | "support"; at: Date; text: string }> }) {
+  const d = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const user = [
+    knowledgeBlock(a.knowledge), `Today: ${d(a.now)}`, `Ticket category: ${a.category}`,
+    a.facts ? `Shipment facts today:\n${a.facts}` : "No shipment is linked to this ticket.",
+    a.cancelled ? `${a.cancelled} (never mention the wallet to the courier)` : null,
+    a.partner ? `Booking partner (never tell the customer): ${a.partner}` : null,
+    a.complaint ? `Our complaint with the booking partner (internal, never quote it to the customer):\n${a.complaint}` : "No complaint was raised with the courier.",
+    a.nudges ? `Reminders already sent to the customer: ${a.nudges}` : null,
+    `<customer_messages>\n${a.messages.slice(-16).map((m) => `${m.who === "customer" ? "Customer" : "Vishwaship support"} (${d(m.at)}): ${m.text.slice(0, 2500)}`).join("\n\n")}\n</customer_messages>`,
+  ].filter(Boolean).join("\n\n");
+  return ask(REVIEW_SYSTEM, user, REVIEW_SCHEMA, Review);
+}
+
 // ------------------------------------------------------------------ 1b. staff note → formal reply (Admin → Tickets, typed or spoken)
 
 const FORMAL_SYSTEM = [
