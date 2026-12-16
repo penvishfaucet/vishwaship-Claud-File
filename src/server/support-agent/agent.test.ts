@@ -476,6 +476,18 @@ describe("partner replies and follow-ups", () => {
     expect(await A.handlePartnerMail("mbx", { ...mail, from: "hello@mb.maildesq.com" })).toBe(true);
     expect((await lastMsg(esc.ticketId!)).body).toContain("planned for tomorrow");
   });
+  it("a panel ticket answered under its own subject is matched by the one AWB in the text, then by the thread", async () => {
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2005"));
+    await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
+    const from = "hello@mb.maildesq.com", mail = { inReplyTo: null, references: [] as string[], subject: "Re: NDR - Incorrect delivery status" };
+    replyAnswer = { outcome: "no_update", summary: "Logged.", partnerTicketId: "", customerUpdate: "" };
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 910, messageId: "<v0@x>", from: "no-reply@mb.maildesq.com", text: "Reminder for AWB2005" })).toBe(false);
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 911, messageId: "<v1@x>", from: "someone@evil.com", text: "About AWB2005" })).toBe(false);
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 912, messageId: "<v2@x>", from, text: "Your request for AWB2005 is logged." })).toBe(true);
+    replyAnswer = { outcome: "needs_info", summary: "Proof needed.", partnerTicketId: "", customerUpdate: "Please share the receiver's video confirmation and the payment proof." };
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 913, messageId: "<v3@x>", from, references: ["<v2@x>"], text: "Please share VOC with payment proof." })).toBe(true);
+    expect((await lastMsg(esc.ticketId!)).body).toContain("video confirmation");
+  });
   it("AWB only typed in a chat: the shipment is linked, the complaint goes out; another customer's AWB is never linked", async () => {
     const { customerSend } = await import("@/server/support/chat");
     await shipment("387254759", "shipmozo");

@@ -713,9 +713,16 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
   if (!esc) {
     const subject = mail.subject.toUpperCase();
     const open = await db.select().from(schema.partnerEscalations).where(inArray(schema.partnerEscalations.status, ["awaiting_reply", "replied"])).orderBy(desc(schema.partnerEscalations.createdAt)).limit(500);
+    const named = (x: string | null, where: string) => !!x && x.length >= 5 && new RegExp(`(^|[^A-Z0-9])${x.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(where);
     for (const e of open) {
-      const named = (x: string | null) => !!x && x.length >= 5 && new RegExp(`(^|[^A-Z0-9])${x.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(subject);
-      if ((named(e.awb) || named(e.partnerRef)) && knownSender(mail.from, await partnerAddresses(e))) { esc = e; break; }
+      if ((named(e.awb, subject) || named(e.partnerRef, subject)) && knownSender(mail.from, await partnerAddresses(e))) { esc = e; break; }
+    }
+    // a ticket raised in the partner's panel is answered under its own subject, the AWB only in the text (quoted part included):
+    // taken only when the text names exactly one open complaint, so their lists and daily reminders never match
+    if (!esc && !/^(no-?reply|do-?not-?reply)/i.test(mail.from)) {
+      const text = mail.text.toUpperCase();
+      const hits = open.filter((e) => named(e.awb, text));
+      if (new Set(hits.map((e) => e.awb)).size === 1 && knownSender(mail.from, await partnerAddresses(hits[0]))) esc = hits[0];
     }
   }
   if (!esc) return false;
