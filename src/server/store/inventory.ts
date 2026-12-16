@@ -67,10 +67,10 @@ export async function lowStockCount(orgId: string) {
   const db = await getDb();
   const P = schema.storeProducts, V = schema.storeProductVariants;
   // two cheap counts (runs on every portal page for the sidebar badge)
-  const [{ a }] = await db.select({ a: sql<number>`count(*)::int` }).from(P)
-    .where(and(eq(P.orgId, orgId), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) = 0`, sql`${P.stock} > 0`, sql`${P.stock} <= ${P.lowStockAt}`));
-  const [{ b }] = await db.select({ b: sql<number>`count(*)::int` }).from(V).innerJoin(P, eq(P.id, V.productId))
-    .where(and(eq(V.orgId, orgId), eq(V.archived, false), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) > 0`, sql`${V.stock} > 0`, sql`${V.stock} <= coalesce(${V.lowStockAt}, ${P.lowStockAt})`));
+  const [[{ a }], [{ b }]] = await Promise.all([db.select({ a: sql<number>`count(*)::int` }).from(P)
+    .where(and(eq(P.orgId, orgId), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) = 0`, sql`${P.stock} > 0`, sql`${P.stock} <= ${P.lowStockAt}`)),
+    db.select({ b: sql<number>`count(*)::int` }).from(V).innerJoin(P, eq(P.id, V.productId))
+    .where(and(eq(V.orgId, orgId), eq(V.archived, false), ne(P.status, "archived"), sql`jsonb_array_length(${P.options}) > 0`, sql`${V.stock} > 0`, sql`${V.stock} <= coalesce(${V.lowStockAt}, ${P.lowStockAt})`))]);
   return a + b;
 }
 

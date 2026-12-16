@@ -94,7 +94,7 @@ export function DomainsManager({ domains, defaultUrl, max }: { domains: Domain[]
   const waiting = domains.some((d) => !(d.status === "verified" && d.sslStatus === "active"));
   useEffect(() => {
     if (!waiting) return;
-    const t = setInterval(() => router.refresh(), 60_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 60_000);
     return () => clearInterval(t);
   }, [waiting, router]);
 

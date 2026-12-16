@@ -26,9 +26,10 @@ export async function activeSubscription(orgId: string) {
  */
 export const resolveFeatures = cache(async (orgId: string) => {
   const db = await getDb();
-  const overrides = await db.select().from(schema.featureOverrides)
-    .where(or(eq(schema.featureOverrides.orgId, orgId), isNull(schema.featureOverrides.orgId)));
-  const sub = await activeSubscription(orgId);
+  const [overrides, sub] = await Promise.all([
+    db.select().from(schema.featureOverrides).where(or(eq(schema.featureOverrides.orgId, orgId), isNull(schema.featureOverrides.orgId))),
+    activeSubscription(orgId),
+  ]);
   const planModules = new Set<string>((sub?.plan.modules as string[] | undefined) ?? []);
   const planEvents = new Set<string>((sub?.plan.events as string[] | undefined) ?? []);
   const result = {} as Record<ModuleKey, { enabled: boolean; source: "customer" | "plan" | "global" | "default" }>;

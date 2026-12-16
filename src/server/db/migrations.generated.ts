@@ -1966,5 +1966,37 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800440000000,
   "hash": "43aa8717f016f2cd3c4119e4f5df3ac2bc644251e9b320a448744345f8d615f3"
+ },
+ {
+  "tag": "0116_speed_indexes",
+  "sql": [
+   "-- Speed (owner 2026-12-17): lookups that had no index read the whole table each time, slower with every new order.\n-- Indexes only: no table, column or row is changed. Rollback: rollback/0116_speed_indexes.down.sql\nCREATE INDEX IF NOT EXISTS \"shipments_order_created\" ON \"shipments\" (\"order_id\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"shipments_status_created\" ON \"shipments\" (\"status\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"shipments_quote\" ON \"shipments\" (\"quote_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"shipment_events_shipment_at\" ON \"shipment_events\" (\"shipment_id\", \"occurred_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"packages_order\" ON \"packages\" (\"order_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"orders_created\" ON \"orders\" (\"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"warehouses_org\" ON \"warehouses\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"users_org\" ON \"users\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"sessions_user\" ON \"sessions\" (\"user_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_orders_org_status\" ON \"store_orders\" (\"org_id\", \"status\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_orders_shipping_order\" ON \"store_orders\" (\"shipping_order_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_products_org\" ON \"store_products\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"store_product_variants_org\" ON \"store_product_variants\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"in_app_alerts_org_created\" ON \"in_app_alerts\" (\"org_id\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"weight_disputes_org_status\" ON \"weight_disputes\" (\"org_id\", \"status\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"cod_confirmations_org\" ON \"cod_confirmations\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"kyc_documents_org\" ON \"kyc_documents\" (\"org_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"ndr_cases_org_status\" ON \"ndr_cases\" (\"org_id\", \"status\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"ndr_cases_shipment\" ON \"ndr_cases\" (\"shipment_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"whatsapp_messages_order\" ON \"whatsapp_messages\" (\"order_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"ledger_entries_ref\" ON \"ledger_entries\" (\"ref_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"audit_log_target\" ON \"audit_log\" (\"target_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"jobs_due\" ON \"jobs\" (\"run_at\") WHERE \"status\" = 'queued';\n",
+   "\nCREATE INDEX IF NOT EXISTS \"jobs_running\" ON \"jobs\" (\"run_at\") WHERE \"status\" = 'running';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800450000000,
+  "hash": "113b1eeb4f1cc27e2411f3c3f29bd3f17785a9e07dbd24d99195e06758bc999c"
  }
 ];

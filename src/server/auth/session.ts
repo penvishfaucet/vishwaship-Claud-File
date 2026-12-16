@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/server/db/client";
@@ -93,7 +94,8 @@ async function bearerToken(kind: Kind): Promise<string | null> {
   return m ? m[1] : null;
 }
 
-export async function readSession(kind: Kind): Promise<SessionUser | null> {
+/** Read once per page view (layout, page and their parts share it). Actions and API routes always read it fresh. */
+export const readSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
   // Browser: the httpOnly cookie. Android app: a bearer token stored in the same sessions table (same user, same rules).
   const token = (await cookies()).get(COOKIE[kind])?.value ?? (await bearerToken(kind));
   if (!token) return null;
@@ -107,7 +109,7 @@ export async function readSession(kind: Kind): Promise<SessionUser | null> {
     role: row.u.staffRole, mfaPassed: row.s.mfaPassed, mustResetPassword: row.u.mustResetPassword, impersonatorId: row.s.impersonatorId ?? null,
     impersonatorKind: row.s.impersonatorId ? (row.s.impersonatorKind === "franchise" ? "franchise" : "staff") : null,
   };
-}
+});
 
 export async function destroySession(kind: Kind) {
   const jar = await cookies();

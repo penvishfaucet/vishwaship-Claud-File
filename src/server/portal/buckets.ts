@@ -1,5 +1,5 @@
 import "server-only";
-import { type SQL, and, count, eq, gte, inArray, isNull, lte, ne, notInArray } from "drizzle-orm";
+import { type SQL, and, eq, gte, inArray, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /**
@@ -57,26 +57,20 @@ export const rangeCondition = (r: { from: Date; to: Date }) => and(gte(O.created
 /** Card counts for one customer, or for every customer when orgId is null (Admin dashboard). */
 export async function bucketCounts(orgId: string | null, r: { from: Date; to: Date }, keys: BucketKey[], excludeOrgs: string[] = []) {
   const db = await getDb();
-  const out = {} as Record<BucketKey, number>;
-  for (const k of keys) {
-    const [row] = await db.select({ n: count() }).from(O).leftJoin(S, eq(S.orderId, O.id)).where(and(orgId ? eq(O.orgId, orgId) : undefined, excludeOrgs.length ? notInArray(O.orgId, excludeOrgs) : undefined, rangeCondition(r), bucketCondition(k)));
-    out[k] = Number(row?.n ?? 0);
-  }
-  return out;
+  const [row] = await db.select(counters(keys)).from(O).leftJoin(S, eq(S.orderId, O.id))
+    .where(and(orgId ? eq(O.orgId, orgId) : undefined, excludeOrgs.length ? notInArray(O.orgId, excludeOrgs) : undefined, rangeCondition(r)));
+  return Object.fromEntries(keys.map((k) => [k, Number(row?.[k] ?? 0)])) as Record<BucketKey, number>;
+}
+
+/** One counter per bucket, so all the cards come from a single query (2026-12-17: it was one query per card). */
+function counters(keys: BucketKey[]) {
+  return Object.fromEntries(keys.map((k) => { const c = bucketCondition(k); return [k, c ? sql<number>`count(*) filter (where ${c})::int` : sql<number>`count(*)::int`]; })) as Record<BucketKey, SQL<number>>;
 }
 
 /** The same counts split by customer (Admin → customer-wise table): orgId → bucket → count. */
 export async function bucketCountsByOrg(r: { from: Date; to: Date }, keys: BucketKey[]) {
   const db = await getDb();
-  const out = new Map<string, Partial<Record<BucketKey, number>>>();
-  for (const k of keys) {
-    const rows = await db.select({ orgId: O.orgId, n: count() }).from(O).leftJoin(S, eq(S.orderId, O.id)).where(and(rangeCondition(r), bucketCondition(k))).groupBy(O.orgId);
-    for (const row of rows) {
-      const m = out.get(row.orgId) ?? {};
-      m[k] = Number(row.n);
-      out.set(row.orgId, m);
-    }
-  }
-  return out;
+  const rows = await db.select({ orgId: O.orgId, ...counters(keys) }).from(O).leftJoin(S, eq(S.orderId, O.id)).where(rangeCondition(r)).groupBy(O.orgId);
+  return new Map<string, Partial<Record<BucketKey, number>>>(rows.map((row) => [row.orgId, Object.fromEntries(keys.map((k) => [k, Number(row[k])]).filter(([, n]) => n))]));
 }
 

@@ -19,6 +19,8 @@ export async function GET() {
   const ok = tickAgoSec !== null && tickAgoSec < 120 && waitMin < 15;
   return NextResponse.json({
     ok, loop: { lastTickSecondsAgo: tickAgoSec, lastTickJobs: jobsHeartbeat.lastRan, lastTickHadError: !!jobsHeartbeat.lastError },
+    // minutes since this server process started: a small number without a deploy means the host stopped the app
+    upMinutes: Math.floor(process.uptime() / 60),
     tracking: { lastScheduledAt: jobsHeartbeat.trackingSlotAt?.toISOString() ?? null, scheduledLastTime: jobsHeartbeat.trackingQueued, waiting: t.n },
     queue: { dueNow: q.n, oldestWaitMinutes: waitMin },
   }, { headers: { "cache-control": "no-store" } });

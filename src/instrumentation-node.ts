@@ -23,4 +23,13 @@ if (!g.__vsWorker) {
     jobsHeartbeat.doneAt = new Date();
     if (runningSince === me) runningSince = 0;
   }, 15_000);
+  // Stay awake (2026-12-17): the host puts an app without visitors to sleep. The next visitor then waited 3-9 seconds for it
+  // to start again, and this loop (tracking, emails, WhatsApp) stood still meanwhile. One tiny request to our own public
+  // address every 2 minutes counts as a visit. Only on the live site (an https APP_URL).
+  const self = process.env.APP_URL?.trim().replace(/\/+$/, "");
+  if (process.env.NODE_ENV === "production" && self?.startsWith("https://")) {
+    setInterval(() => {
+      fetch(`${self}/api/public/version/?awake=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).then((r) => r.arrayBuffer()).catch(() => {});
+    }, 120_000);
+  }
 }

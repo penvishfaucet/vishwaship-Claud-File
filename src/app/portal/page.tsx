@@ -64,10 +64,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const tab = sp.tab === "status" ? "status" : "analytics";
   const rq = `from=${r.fromStr}&to=${r.toStr}`;
   const href = (b: BucketKey) => `/portal/orders/?bucket=${b}&${rq}`;
-  const counts = await bucketCounts(ctx.org.id, r, [...new Set<BucketKey>([...CARDS.map((c) => c.key), ...DONUT.map((d) => d.key), ...PIPE])]);
-  const announcement = await t("portal.dashboard.announcement");
+  // asked side by side (speed, 2026-12-17)
+  const [counts, announcement, pb, offers, ob, [codWaiting]] = await Promise.all([
+    bucketCounts(ctx.org.id, r, [...new Set<BucketKey>([...CARDS.map((c) => c.key), ...DONUT.map((d) => d.key), ...PIPE])]),
+    t("portal.dashboard.announcement"),
+    planBook(ctx.org.id).catch(() => null),
+    getSiteContent().then((c) => c.offers).catch(() => DEFAULTS.offers),
+    onboardingState(ctx.org.id),
+    getDb().then((db) => db.select({ n: sql<number>`count(*)::int` }).from(schema.codConfirmations)
+      .where(and(eq(schema.codConfirmations.orgId, ctx.org.id), inArray(schema.codConfirmations.status, [...COD_ACTION_STATUSES]), isNull(schema.codConfirmations.cancellationStatus)))),
+  ]);
   // Plans (owner 2026-12-03/04): every shipment can go on Bronze / Silver / Gold / Platinum — the customer sees each plan's countdown
-  const pb = await planBook(ctx.org.id).catch(() => null);
   // Dashboard (owner 2026-12-04): the account's plan badge and a clear way in to check the plan rates
   const planNote = pb?.offered ? (
     <section className="card mb12 plan-dash" aria-label="Plan rates">
@@ -83,9 +90,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
     </section>
   ) : null;
-  const offers = await getSiteContent().then((c) => c.offers).catch(() => DEFAULTS.offers);
   // Onboarding: a new account finishes its profile first; then KYC → admin review → Active.
-  const ob = await onboardingState(ctx.org.id);
   // Profile not finished and no mobile number yet (e.g. signed up with Google) → Complete Your Profile first, so we can reach them.
   if (ob.step === "profile" && !ctx.session.impersonatorId) {
     const [me] = await getDb().then((db) => db.select({ mobile: schema.users.mobile }).from(schema.users).where(eq(schema.users.id, ctx.session.userId)));
@@ -106,8 +111,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     </div>
   ) : null;
   // COD orders whose buyer did not answer the WhatsApp confirmation (or the send failed): the customer decides
-  const [codWaiting] = await (await getDb()).select({ n: sql<number>`count(*)::int` }).from(schema.codConfirmations)
-    .where(and(eq(schema.codConfirmations.orgId, ctx.org.id), inArray(schema.codConfirmations.status, [...COD_ACTION_STATUSES]), isNull(schema.codConfirmations.cancellationStatus)));
   const codNote = codWaiting?.n ? (
     <div className="ob-card" role="status">
       <Bell size={22} aria-hidden />
@@ -167,8 +170,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
 async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r, rq, promos }: { adminView?: boolean; promos?: React.ReactNode; orgId: string; hasStore: boolean; walletId: string | null; counts: Record<BucketKey, number>; href: (b: BucketKey) => string; r: ReturnType<typeof dashRange>; rq: string }) {
   const db = await getDb();
-  const txns = walletId ? await db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, walletId), gte(schema.ledgerEntries.createdAt, r.from), lte(schema.ledgerEntries.createdAt, r.to))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(7) : [];
-  const recent = await listOrders(orgId, { from: r.fromStr, to: r.toStr, pageSize: 8 });
+  const [txns, recent] = await Promise.all([walletId ? db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, walletId), gte(schema.ledgerEntries.createdAt, r.from), lte(schema.ledgerEntries.createdAt, r.to))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(7) : [], listOrders(orgId, { from: r.fromStr, to: r.toStr, pageSize: 8 })]);
   // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost + profit per order and for the period
   const costs = adminView ? await costsForShipments(orgId, recent.rows.map((o) => o.shipmentId)).catch(() => ({} as Record<string, OrderCost>)) : null;
   const period = adminView ? await periodProfit(orgId, r).catch(() => null) : null;

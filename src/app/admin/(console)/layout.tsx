@@ -23,16 +23,18 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // keep tracking / emails moving even if the host paused the background loop (runs after the page is sent)
   after(() => kickJobsIfIdle());
   const s = await requireStaff();
-  const bell = await staffBell().catch(() => ({ items: [], unseen: 0, pendingRecharges: 0 }));
-  const wc = await weightCounts().catch(() => ({ open: 0, disputed: 0 }));
-  const crm = can(s.role, "crm.read") ? await crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 };
-  // Sales360 → Leads: green count of new leads not worked yet (owner 2026-12-13: instead of the reminders on the Dashboard)
-  const s360 = await s360Role(s).catch(() => null);
-  const newLeads = s360 ? ((await stageCounts({ userId: s.userId, role: s.role, s360 }, { view: "all" }).catch(() => ({} as Record<string, number>))).new ?? 0) : 0;
-  const tk = can(s.role, "tickets.read") ? await pendingSummary().catch(() => null) : null;
-  const chats = can(s.role, "tickets.read") ? await staffUnread().catch(() => null) : null;
-  // plans / domains / SSL about to run out (Admin → Plans & Renewals): strip from 7 days, popup from 2 days before
-  const renewals = can(s.role, "integrations.read") ? await renewalAlerts().catch(() => []) : [];
+  // Speed (2026-12-17): the counts are asked side by side, not one after another
+  const [bell, wc, crm, newLeads, tk, chats, renewals] = await Promise.all([
+    staffBell().catch(() => ({ items: [], unseen: 0, pendingRecharges: 0 })),
+    weightCounts().catch(() => ({ open: 0, disputed: 0 })),
+    can(s.role, "crm.read") ? crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 },
+    // Sales360 → Leads: green count of new leads not worked yet (owner 2026-12-13: instead of the reminders on the Dashboard)
+    s360Role(s).then(async (s360) => (s360 ? (await stageCounts({ userId: s.userId, role: s.role, s360 }, { view: "all" })).new ?? 0 : 0)).catch(() => 0),
+    can(s.role, "tickets.read") ? pendingSummary().catch(() => null) : null,
+    can(s.role, "tickets.read") ? staffUnread().catch(() => null) : null,
+    // plans / domains / SSL about to run out (Admin → Plans & Renewals): strip from 7 days, popup from 2 days before
+    can(s.role, "integrations.read") ? renewalAlerts().catch(() => []) : [],
+  ]);
   const navBadges = {
     ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
     ...(tk?.count ? { "/admin/tickets/": { n: tk.count, tone: "red" as const, title: `${tk.count} ticket(s) pending · ${tk.waiting} waiting for our reply` } } : {}),

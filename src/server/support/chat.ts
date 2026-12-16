@@ -260,12 +260,12 @@ export async function staffReply(a: { ticketId: string; userId: string; body: st
 /** Admin watcher (badge + popup): chats with unread customer messages and the newest message. */
 export async function staffUnread() {
   const db = await getDb();
-  const [row] = await db.select({ chats: sql<number>`count(*) filter (where ${unreadForStaff} > 0)::int`, n: sql<number>`coalesce(sum(${unreadForStaff}), 0)::int` })
-    .from(T).where(and(eq(T.category, CHAT_CATEGORY), ne(T.status, "closed")));
-  const [latest] = await db.select({ id: M.id, ticketId: M.ticketId, body: M.body, attachments: M.attachments, at: M.createdAt, business: schema.orgs.businessName, awb: T.awb })
+  const [[row], [latest]] = await Promise.all([db.select({ chats: sql<number>`count(*) filter (where ${unreadForStaff} > 0)::int`, n: sql<number>`coalesce(sum(${unreadForStaff}), 0)::int` })
+    .from(T).where(and(eq(T.category, CHAT_CATEGORY), ne(T.status, "closed"))),
+  db.select({ id: M.id, ticketId: M.ticketId, body: M.body, attachments: M.attachments, at: M.createdAt, business: schema.orgs.businessName, awb: T.awb })
     .from(M).innerJoin(T, eq(T.id, M.ticketId)).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
     .where(and(eq(T.category, CHAT_CATEGORY), eq(M.authorKind, "customer"), gt(M.createdAt, sql`coalesce(${T.staffReadAt}, ${EPOCH})`)))
-    .orderBy(desc(M.createdAt)).limit(1);
+    .orderBy(desc(M.createdAt)).limit(1)]);
   return {
     chats: Number(row?.chats ?? 0), unread: Number(row?.n ?? 0),
     latest: latest ? { id: latest.id, ticketId: latest.ticketId, business: latest.business, awb: latest.awb, body: preview(latest.body, latest.attachments), at: latest.at.toISOString() } : null,

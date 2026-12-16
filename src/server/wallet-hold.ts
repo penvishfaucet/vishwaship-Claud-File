@@ -80,8 +80,7 @@ export async function heldOrders(orgId: string): Promise<HeldOrder[]> {
 
 /** Customer banner: how much is owed, the held orders, and the recharge amount to prefill (whole rupees). */
 export async function walletHoldSummary(orgId: string) {
-  const gate = await walletGate(orgId);
-  const held = await heldOrders(orgId);
+  const [gate, held] = await Promise.all([walletGate(orgId), heldOrders(orgId)]);
   if (!gate.blocked && !held.length) return null;
   const duePaise = gate.blocked ? gate.duePaise : 0;
   const heldPaise = held.reduce((s, h) => s + (h.totalPaise ?? 0), 0);

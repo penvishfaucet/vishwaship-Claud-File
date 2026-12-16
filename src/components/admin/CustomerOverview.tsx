@@ -29,8 +29,10 @@ export async function CustomerOverview({ sp, contacts, own = [] }: { sp: { from?
   const db = await getDb();
   const orgs = await db.select({ id: schema.orgs.id, name: schema.orgs.name, businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, status: schema.orgs.status, kycStatus: schema.orgs.kycStatus, address: schema.orgs.address, createdAt: schema.orgs.createdAt }).from(schema.orgs);
   const ids = orgs.map((o) => o.id);
-  const people = contacts && ids.length ? await db.select({ orgId: schema.users.orgId, name: schema.users.name, email: schema.users.email, mobile: schema.users.mobile, createdAt: schema.users.createdAt }).from(schema.users).where(inArray(schema.users.orgId, ids)) : [];
-  const wallets = contacts && ids.length ? await db.select({ orgId: schema.wallets.orgId, posted: schema.wallets.postedPaise, reserved: schema.wallets.reservedPaise }).from(schema.wallets).where(inArray(schema.wallets.orgId, ids)) : [];
+  const [people, wallets] = await Promise.all([
+    contacts && ids.length ? db.select({ orgId: schema.users.orgId, name: schema.users.name, email: schema.users.email, mobile: schema.users.mobile, createdAt: schema.users.createdAt }).from(schema.users).where(inArray(schema.users.orgId, ids)) : [],
+    contacts && ids.length ? db.select({ orgId: schema.wallets.orgId, posted: schema.wallets.postedPaise, reserved: schema.wallets.reservedPaise }).from(schema.wallets).where(inArray(schema.wallets.orgId, ids)) : [],
+  ]);
   // the account owner = the first login created for the customer
   const owner = new Map<string, (typeof people)[number]>();
   for (const p of [...people].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) if (p.orgId && !owner.has(p.orgId)) owner.set(p.orgId, p);

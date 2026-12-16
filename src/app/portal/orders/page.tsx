@@ -30,10 +30,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     ...TAB_GROUPS.filter((g) => g.title).map((_, i) => `portal.orders.group.${i}`),
     "portal.orders.cod_line", "portal.orders.international",
   ] as ContentKey[];
-  const labels = await contentMap(keys);
   // label size: customer's own default (Settings → Label) if it is one of the print sizes, else the Admin default
-  const own = (await orgSetting<{ format?: string }>(ctx.org.id, "label_settings"))?.format;
-  const adminDefault = (await getSetting<PrintFormat>("orders_label_default", "a4_fit")).value;
+  const [labels, ownLabel, labelDefault] = await Promise.all([contentMap(keys), orgSetting<{ format?: string }>(ctx.org.id, "label_settings"), getSetting<PrintFormat>("orders_label_default", "a4_fit")]);
+  const own = ownLabel?.format, adminDefault = labelDefault.value;
   const defaultLabel = customerLabelFormat(PRINT_FORMATS.some((p) => p.key === own) ? own : adminDefault);
   // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost + profit on every order
   const costs = isAdminView(ctx.session) ? await costsForShipments(ctx.org.id, data.rows.map((r) => r.shipment?.id)).catch(() => ({})) : undefined;

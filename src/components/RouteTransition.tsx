@@ -7,11 +7,12 @@ import { StoreLoaderArt, type StoreLoaderKind } from "./StoreLoaderArt";
 /**
  * Branded "buffering" transition between pages / tabs (owner request 2026-12-07).
  * Click any internal link (e.g. Orders → COD Remittance) → an orange progress bar runs along the top at once and,
- * if the next page is not ready within ~120 ms, a Vishwaship buffering card covers the page area (#main), so the
+ * if the next page is not ready within ~half a second, a Vishwaship buffering card covers the page area (#main), so the
  * sidebar and header stay in place. When the new page arrives it fades/slides in. Mounted once in the root layout.
  */
-const SHOW_OVERLAY_AFTER = 120; // ms — fast navigations only show the bar, no flicker
-const MIN_OVERLAY = 450; // ms — once shown, the buffering card stays long enough to read as a transition
+// Speed (2026-12-17): the card used to appear after 120 ms and then stay at least 450 ms + fade, so pages that were ready
+// in 0.2-0.4 s were only seen after ~0.9 s. Now it is for slow pages only and never holds back a page that is ready.
+const SHOW_OVERLAY_AFTER = 500; // ms — normal navigations only show the bar
 const GIVE_UP = 15000; // ms — never leave the overlay stuck
 
 type Rect = { top: number; left: number; width: number; height: number };
@@ -53,7 +54,7 @@ export function RouteTransition() {
   const [bar, setBar] = useState<"idle" | "run" | "done">("idle");
   const [overlay, setOverlay] = useState<{ rect: Rect | null; leaving: boolean } | null>(null);
   const [store, setStore] = useState<StoreLook | null>(null);
-  const t = useRef({ show: 0, give: 0, hide: 0, bar: 0, shownAt: 0, active: false });
+  const t = useRef({ show: 0, give: 0, hide: 0, bar: 0, active: false });
   /** the page on screen (path + query), to tell a real back/forward from a hash link */
   const here = useRef("");
 
@@ -61,14 +62,14 @@ export function RouteTransition() {
     const clear = () => { clearTimeout(t.current.show); clearTimeout(t.current.give); clearTimeout(t.current.hide); clearTimeout(t.current.bar); };
     const start = () => {
       clear();
-      t.current.active = true; t.current.shownAt = 0;
+      t.current.active = true;
       const look = storeLook();
       setStore(look);
       setOverlay(null);
       if (look?.kind === "none") { t.current.give = window.setTimeout(() => finish(false), GIVE_UP); return; }
       setBar("run");
       // the "Top line" store animation is the bar alone
-      if (look?.kind !== "bar") t.current.show = window.setTimeout(() => { t.current.shownAt = Date.now(); setOverlay({ rect: mainRect(), leaving: false }); }, SHOW_OVERLAY_AFTER);
+      if (look?.kind !== "bar") t.current.show = window.setTimeout(() => setOverlay({ rect: mainRect(), leaving: false }), SHOW_OVERLAY_AFTER);
       t.current.give = window.setTimeout(() => finish(false), GIVE_UP);
     };
     const onClick = (e: MouseEvent) => { if (isInternalNav(e)) start(); };
@@ -87,12 +88,9 @@ export function RouteTransition() {
       clearTimeout(t.current.show); clearTimeout(t.current.give);
       setBar("done");
       t.current.bar = window.setTimeout(() => setBar("idle"), 450);
-      const wait = t.current.shownAt ? Math.max(0, MIN_OVERLAY - (Date.now() - t.current.shownAt)) : 0;
-      t.current.hide = window.setTimeout(() => {
-        setOverlay((o) => (o ? { ...o, leaving: true } : null));
-        window.setTimeout(() => setOverlay(null), 260);
-        if (animate) enterAnimation();
-      }, wait);
+      setOverlay((o) => (o ? { ...o, leaving: true } : null));
+      t.current.hide = window.setTimeout(() => setOverlay(null), 130);
+      if (animate) enterAnimation();
     }
     return () => { document.removeEventListener("click", onClick, true);window.removeEventListener("popstate", onPop); clear(); };
   }, []);
@@ -131,5 +129,5 @@ export function RouteTransition() {
 function enterAnimation() {
   const m = document.getElementById("main");
   if (!m || !m.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  m.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
+  m.animate([{ opacity: .4, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 160, easing: "cubic-bezier(.2,.7,.2,1)" });
 }

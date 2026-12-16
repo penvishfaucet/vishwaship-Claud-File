@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
@@ -329,10 +329,13 @@ export async function reviewRtoCovers(now = new Date()) {
 /** What the client has active today: own margins, Flat plan, Forward + RTO plan. */
 export async function clientRateState(orgId: string) {
   const db = await getDb();
-  const own = await db.select().from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt)));
-  const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
-  const cover = await orgSetting<{ enabled?: boolean } & Partial<RtoCoverConfig> & { adjBps?: number; at?: string }>(orgId, "rto_cover");
-  const studio = await orgSetting<{ adjBps: number; at: string; origin: string }>(orgId, "rate_studio");
+  const [own, flatPlan, cover, studio] = await Promise.all([
+    db.select().from(schema.markupRules).where(and(eq(schema.markupRules.orgId, orgId), isNull(schema.markupRules.clearedAt))),
+    orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"),
+    orgSetting<{ enabled?: boolean } & Partial<RtoCoverConfig> & { adjBps?: number; at?: string }>(orgId, "rto_cover"),
+    orgSetting<{ adjBps: number; at: string; origin: string }>(orgId, "rate_studio"),
+  ]);
+  const flat = !!flatPlan?.enabled;
   return { ownMargins: Object.fromEntries(own.map((r) => [r.provider, r.bps])), flat, cover: cover?.enabled ? cover : null, studio };
 }
 
@@ -362,9 +365,11 @@ export async function activateStudioRates(orgId: string, a: { adjBps: number; fl
  * the table (own margins beat plans and defaults at booking), so the PDF figures are the figures they will see.
  */
 export async function accountMatch(orgId: string, adjBps: number): Promise<{ match: boolean; differ: string[] }> {
-  const defaults = await defaultMarginTable();
+  const [defaults, { ownMargins }] = await Promise.all([defaultMarginTable(), clientRateState(orgId)]);
+  return matchMargins(defaults, ownMargins, adjBps);
+}
+function matchMargins(defaults: Record<string, number>, ownMargins: Record<string, number>, adjBps: number): { match: boolean; differ: string[] } {
   const table = adjustedMargins(defaults, adjBps);
-  const { ownMargins } = await clientRateState(orgId);
   // what the account is charged now: its own % for the provider, else its one % for all, else the default
   const charged = (k: string) => ownMargins[k] ?? ownMargins[GLOBAL_MARKUP_KEY] ?? defaults[k];
   const differ = Object.entries(table).filter(([k, bps]) => charged(k) !== bps).map(([k]) => (k === GLOBAL_MARKUP_KEY ? "others" : k));
@@ -377,11 +382,25 @@ export async function accountMatch(orgId: string, adjBps: number): Promise<{ mat
  * or Forward + RTO plan. `activated` = set from Rate Charts on purpose; otherwise an older leftover.
  */
 export async function accountsOffDefault(): Promise<Array<{ orgId: string; name: string; differ: string[]; own: Record<string, number>; flat: boolean; cover: boolean; activated: { adjBps: number; at: string } | null }>> {
+  const db = await getDb();
+  // 4 queries for all customers together (2026-12-17: it was 9 per customer, so the page took longer with every sign-up)
+  const [customers, defaults, rules, settings] = await Promise.all([
+    studioCustomers(), defaultMarginTable(),
+    db.select({ orgId: schema.markupRules.orgId, provider: schema.markupRules.provider, bps: schema.markupRules.bps }).from(schema.markupRules).where(and(isNotNull(schema.markupRules.orgId), isNull(schema.markupRules.clearedAt))),
+    db.select({ orgId: schema.orgSettings.orgId, key: schema.orgSettings.key, value: schema.orgSettings.value }).from(schema.orgSettings).where(inArray(schema.orgSettings.key, ["flat_plan", "rto_cover", "rate_studio"])),
+  ]);
+  const ownBy = new Map<string, Record<string, number>>();
+  for (const r of rules) ownBy.set(r.orgId!, { ...ownBy.get(r.orgId!), [r.provider]: r.bps });
+  const setBy = new Map(settings.map((s) => [`${s.orgId}|${s.key}`, s.value]));
   const out = [];
-  for (const c of await studioCustomers()) {
-    const [st, m] = await Promise.all([clientRateState(c.id), accountMatch(c.id, 0)]);
-    if (m.match && !st.flat && !st.cover) continue;
-    out.push({ orgId: c.id, name: c.name, differ: m.differ, own: st.ownMargins, flat: st.flat, cover: !!st.cover, activated: st.studio?.adjBps != null ? { adjBps: st.studio.adjBps, at: st.studio.at } : null });
+  for (const c of customers) {
+    const own = ownBy.get(c.id) ?? {};
+    const on = (key: string) => !!(setBy.get(`${c.id}|${key}`) as { enabled?: boolean } | undefined)?.enabled;
+    const flat = on("flat_plan"), cover = on("rto_cover");
+    const studio = setBy.get(`${c.id}|rate_studio`) as { adjBps?: number; at: string } | undefined;
+    const m = matchMargins(defaults, own, 0);
+    if (m.match && !flat && !cover) continue;
+    out.push({ orgId: c.id, name: c.name, differ: m.differ, own, flat, cover, activated: studio?.adjBps != null ? { adjBps: studio.adjBps, at: studio.at } : null });
   }
   return out;
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, max, ne } from "drizzle-orm";
+import { cache } from "react";
 import { getDb, schema } from "@/server/db/client";
 import { getSetting } from "@/server/quotes/service";
 import { newId } from "@/server/util/ids";
@@ -15,11 +16,11 @@ import {
 
 export type StoreRow = typeof schema.stores.$inferSelect;
 
-export async function storeForOrg(orgId: string): Promise<StoreRow | null> {
+export const storeForOrg = cache(async (orgId: string): Promise<StoreRow | null> => {
   const db = await getDb();
   const [s] = await db.select().from(schema.stores).where(eq(schema.stores.orgId, orgId));
   return s ?? null;
-}
+});
 
 export async function slugProblem(slug: string, exceptStoreId?: string): Promise<string | null> {
   if (!SLUG_RE.test(slug)) return "Use 3-40 lowercase letters, numbers or hyphens (not at the start or end)";

@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, notInArray, sql } from "drizzle-orm";
+import { cache } from "react";
 import { getDb, schema } from "@/server/db/client";
 import { orgSetting, saveOrgSetting } from "@/server/couriers";
 import { audit } from "@/server/audit";
@@ -118,18 +119,19 @@ export interface PlanBook {
 }
 
 /** Everything about one account's plans: per-plan countdown and activation. */
-export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanBook> {
-  const [set, cfg] = await Promise.all([orgPlanSetting(orgId), plansConfig()]);
+export const planBook = cache(async (orgId: string, rows?: MarkupRow[]): Promise<PlanBook> => {
   const db = await getDb();
   const planOf = sql<string>`${schema.quotes.priced}->>'plan'`;
-  const used = await db.select({ plan: planOf, n: sql<number>`count(*)::int` })
+  const [set, cfg, used, best, markupRows, flatPlan] = await Promise.all([orgPlanSetting(orgId), plansConfig(), db.select({ plan: planOf, n: sql<number>`count(*)::int` })
     .from(schema.shipments).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
     .where(and(eq(schema.shipments.orgId, orgId), notInArray(schema.shipments.bookingStatus, ["failed", "cancelled"]), sql`${schema.quotes.priced}->>'plan' is not null`))
-    .groupBy(planOf);
-  const [w] = await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
-  const [best] = w ? await db.select({ m: sql<number>`coalesce(max(${schema.ledgerEntries.amountPaise}), 0)::bigint` }).from(schema.ledgerEntries)
-    .where(and(eq(schema.ledgerEntries.walletId, w.id), eq(schema.ledgerEntries.kind, "recharge_credit"))) : [{ m: 0 }];
-  const bestRechargePaise = Number(best?.m ?? 0);
+    .groupBy(planOf),
+    db.select({ m: sql<number>`coalesce(max(${schema.ledgerEntries.amountPaise}), 0)::bigint` }).from(schema.ledgerEntries)
+      .innerJoin(schema.wallets, eq(schema.wallets.id, schema.ledgerEntries.walletId))
+      .where(and(eq(schema.wallets.orgId, orgId), eq(schema.ledgerEntries.kind, "recharge_credit"))),
+    rows ?? import("@/server/quotes/service").then((m) => m.loadMarkupRows()),
+    orgSetting<{ enabled?: boolean }>(orgId, "flat_plan")]);
+  const bestRechargePaise = Number(best[0]?.m ?? 0);
   const plans = {} as Record<PlanKey, PlanState>;
   for (const k of PLAN_KEYS) {
     const rule = cfg.value.rules[k];
@@ -139,15 +141,14 @@ export async function planBook(orgId: string, rows?: MarkupRow[]): Promise<PlanB
     const trialLeft = free ? 0 : Math.max(0, rule.trialShipments - n);
     plans[k] = { plan: k, label: PLAN_LABEL[k], rule, used: n, trialLeft, activated: !!by, activatedBy: by, canBook: !!by || trialLeft > 0 };
   }
-  const markupRows = rows ?? (await (await import("@/server/quotes/service")).loadMarkupRows());
   const personal = hasClientMarkup(markupRows, orgId);
-  const flat = !!(await orgSetting<{ enabled?: boolean }>(orgId, "flat_plan"))?.enabled;
+  const flat = !!flatPlan?.enabled;
   return {
     offered: PLANS_ON && set.mode === "plans" && !personal && !flat, mode: set.mode, personal, plans, bestRechargePaise,
     defaultPlan: PLANS_BEST_FIRST.find((k) => plans[k].activated) ?? "bronze",
     staffPlan: PLANS_BEST_FIRST.find((k) => set.activated?.[k]) ?? null,
   };
-}
+});
 
 /** Plan margins for this account's single price (null = Standard: provider defaults). A client's own % still wins in pickMarkup. */
 export async function planPricing(orgId: string | null, preview?: PlanKey): Promise<{ plan: PlanKey; margins: PlanMargins; version: number } | null> {

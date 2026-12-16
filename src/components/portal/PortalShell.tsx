@@ -168,14 +168,14 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
               </button>
               <div id={`grp-${e.id}`} className="sub" hidden={!openGroups.has(e.id)}>
                 {e.items.map((n) => (
-                  <Link key={n.id} href={n.href} className={cls(n.href, (n as Locked).locked)} aria-current={active(n.href) ? "page" : undefined}>
+                  <Link key={n.id} href={n.href} prefetch={false} className={cls(n.href, (n as Locked).locked)} aria-current={active(n.href) ? "page" : undefined}>
                     <n.icon aria-hidden /><span className="lbl">{n.label}</span><NavBadge b={navBadges?.[n.id]} />{(n as Locked).locked && <Lock className="lock" aria-label="Locked, upgrade to use" />}
                   </Link>
                 ))}
               </div>
             </div>
           ) : (
-            <Link key={e.id} href={e.href} className={cls(e.href, (e as Locked).locked)} aria-current={active(e.href) ? "page" : undefined} title={e.label}>
+            <Link key={e.id} href={e.href} prefetch={false} className={cls(e.href, (e as Locked).locked)} aria-current={active(e.href) ? "page" : undefined} title={e.label}>
               <e.icon aria-hidden /><span className="lbl">{e.label}</span>{(e as Locked).locked && <Lock className="lock" aria-label="Locked, upgrade to use" />}
             </Link>
           ))}

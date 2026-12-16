@@ -10,7 +10,7 @@
   background:rgba(244,246,250,.72);-webkit-backdrop-filter:blur(4px) saturate(1.1);backdrop-filter:blur(4px) saturate(1.1);
   animation:vs-rt-in .18s ease both}
 .vs-rt-overlay.full{inset:0}
-.vs-rt-overlay.leaving{animation:vs-rt-out .25s ease forwards}
+.vs-rt-overlay.leaving{pointer-events:none;animation:vs-rt-out .12s ease forwards}
 @keyframes vs-rt-in{from{opacity:0}to{opacity:1}}
 @keyframes vs-rt-out{to{opacity:0}}
 

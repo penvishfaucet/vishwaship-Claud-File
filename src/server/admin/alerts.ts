@@ -10,14 +10,10 @@ export async function staffBell() {
   if (!s?.role) return { items: [], unseen: 0, pendingRecharges: 0 };
   const db = await getDb();
   const perms = ROLE_PERMISSIONS[s.role] as string[];
-  const items = await db.select().from(schema.staffAlerts).where(or(isNull(schema.staffAlerts.perm), inArray(schema.staffAlerts.perm, perms))).orderBy(desc(schema.staffAlerts.createdAt)).limit(15);
-  const [u] = await db.select({ prefs: schema.users.prefs }).from(schema.users).where(eq(schema.users.id, s.userId));
+  const [items, [u], pendingRecharges] = await Promise.all([db.select().from(schema.staffAlerts).where(or(isNull(schema.staffAlerts.perm), inArray(schema.staffAlerts.perm, perms))).orderBy(desc(schema.staffAlerts.createdAt)).limit(15),
+    db.select({ prefs: schema.users.prefs }).from(schema.users).where(eq(schema.users.id, s.userId)),
+    perms.includes("finance.read") ? import("@/server/payments/recharge").then((m) => m.pendingManualCount()) : 0]);
   const seen = new Date(String((u?.prefs as { staffAlertsSeenAt?: string } | null)?.staffAlertsSeenAt ?? 0));
-  let pendingRecharges = 0;
-  if (perms.includes("finance.read")) {
-    const { pendingManualCount } = await import("@/server/payments/recharge");
-    pendingRecharges = await pendingManualCount();
-  }
   return {
     items: items.map((a) => ({ id: a.id, title: a.title, href: a.href, createdAt: a.createdAt.toISOString(), unseen: a.createdAt > seen })),
     unseen: items.filter((a) => a.createdAt > seen).length,

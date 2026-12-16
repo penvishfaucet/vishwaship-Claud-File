@@ -153,10 +153,10 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
   const tc = tabCondition(f.tab); if (tc) conds.push(tc);
   const where = and(...conds);
   const limit = opts.limit ?? f.pageSize, offset = opts.offset ?? (f.page - 1) * f.pageSize;
-  const base = (await db.select({ o: O, s: S, org: { id: schema.orgs.id, name: schema.orgs.businessName } }).from(O).leftJoin(S, latestShipment)
-    .innerJoin(schema.orgs, eq(schema.orgs.id, O.orgId)).where(where).orderBy(desc(O.createdAt)).limit(limit).offset(offset))
-    .map((r) => (r.s?.bookingStatus === "failed" ? { ...r, s: null } : r)); // a failed booking is shown as not shipped (New)
-  const [{ total }] = await db.select({ total: count() }).from(O).leftJoin(S, latestShipment).where(where);
+  const [found, [{ total }]] = await Promise.all([db.select({ o: O, s: S, org: { id: schema.orgs.id, name: schema.orgs.businessName } }).from(O).leftJoin(S, latestShipment)
+    .innerJoin(schema.orgs, eq(schema.orgs.id, O.orgId)).where(where).orderBy(desc(O.createdAt)).limit(limit).offset(offset),
+    db.select({ total: count() }).from(O).leftJoin(S, latestShipment).where(where)]);
+  const base = found.map((r) => (r.s?.bookingStatus === "failed" ? { ...r, s: null } : r)); // a failed booking is shown as not shipped (New)
   const orderIds = base.map((r) => r.o.id);
   const shipIds = base.flatMap((r) => (r.s ? [r.s.id] : []));
   const quoteIds = base.flatMap((r) => (r.s ? [r.s.quoteId] : []));

@@ -40,7 +40,7 @@ export function AdminShell({ user, allowed, logout, children, bell, markSeen, na
             return (
               <div key={g.group}>
                 <div className="grp">{g.group}</div>
-                {items.map((i) => <Link key={i.href} href={i.href} className={isOn(i.href) ? "item on" : "item"} aria-current={isOn(i.href) ? "page" : undefined} onClick={() => setDrawer(false)}><i.icon aria-hidden />{i.label}<NavBadge b={navBadges?.[i.href]} /></Link>)}
+                {items.map((i) => <Link key={i.href} href={i.href} prefetch={false} className={isOn(i.href) ? "item on" : "item"} aria-current={isOn(i.href) ? "page" : undefined} onClick={() => setDrawer(false)}><i.icon aria-hidden />{i.label}<NavBadge b={navBadges?.[i.href]} /></Link>)}
               </div>
             );
           })}

@@ -1,5 +1,6 @@
 import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { cache } from "react";
 import { getDb, schema } from "@/server/db/client";
 
 export type OnboardingStep = "profile" | "kyc" | "review" | "resubmit" | "active";
@@ -15,7 +16,7 @@ export const STEP_TEXT: Record<OnboardingStep, { title: string; action?: { label
  * Where a customer is in onboarding. The account is Active only when the profile is complete AND Admin approved KYC.
  * Used by the portal (what to show / where to send) and by booking (server-side gate).
  */
-export async function onboardingState(orgId: string): Promise<{ step: OnboardingStep; reasons: string[] }> {
+export const onboardingState = cache(async (orgId: string): Promise<{ step: OnboardingStep; reasons: string[] }> => {
   const db = await getDb();
   const [o] = await db.select({ profile: schema.orgs.profileCompletedAt, kyc: schema.orgs.kycStatus }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
   if (!o) return { step: "profile", reasons: [] };
@@ -28,7 +29,7 @@ export async function onboardingState(orgId: string): Promise<{ step: Onboarding
     return { step: "resubmit", reasons: docs.filter((d) => d.r).map((d) => `${d.t.replace(/_/g, " ")}: ${d.r}`) };
   }
   return { step: "kyc", reasons: [] };
-}
+});
 
 export const ACTIVATION_MESSAGE: Record<Exclude<OnboardingStep, "active">, string> = {
   profile: "Complete your profile and KYC to ship your first parcel. Your rates are ready — shipping starts as soon as KYC is approved.",
