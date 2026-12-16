@@ -28,8 +28,11 @@ if (!g.__vsWorker) {
   // address every 2 minutes counts as a visit. Only on the live site (an https APP_URL).
   const self = process.env.APP_URL?.trim().replace(/\/+$/, "");
   if (process.env.NODE_ENV === "production" && self?.startsWith("https://")) {
-    setInterval(() => {
-      fetch(`${self}/api/public/version/?awake=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).then((r) => r.arrayBuffer()).catch(() => {});
-    }, 120_000);
+    const open = (path: string) => fetch(self + path, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(20_000) }).then((r) => r.arrayBuffer()).catch(() => {});
+    setInterval(() => { void open(`/api/public/version/?awake=${Date.now()}`); }, 120_000);
+    // after a start the first opening of each page is slow (its code is loaded then, home took 6 seconds): do it ourselves, one by one
+    setTimeout(async () => {
+      for (const p of ["/", "/login/", "/signup/", "/track/", "/portal/", "/portal/orders/", "/portal/orders/new/", "/portal/recharge/", "/admin/login/", "/admin/", "/admin/shipments/", "/admin/customers/", "/admin/sales360/", "/admin/sales360/leads/", "/admin/tickets/", "/crm/login/"]) await open(p);
+    }, 4_000);
   }
 }
