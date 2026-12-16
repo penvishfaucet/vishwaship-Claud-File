@@ -1,4 +1,4 @@
-import { Landmark, Bot, CalendarClock, BellRing,
+import { Landmark, PhoneCall, Bot, CalendarClock, BellRing,
   Activity, AlertTriangle, Contact, BadgeIndianRupee, Banknote, Bell, CreditCard, Boxes, FileSpreadsheet, Truck as TruckIcon, FileText, Layers, Mail, MapPin, MessageCircle, Palette, KeyRound, CornerUpLeft, FileDown, Handshake, Home, Package, Plug, Scale, ScrollText, ShieldCheck, Store, Tags, Ticket, Truck, Users, Wallet, TrendingUp,
 } from "lucide-react";
 import type { Permission } from "@/server/auth/rbac";
@@ -16,6 +16,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/", label: "Dashboard", icon: Home, perm: "shipments.read" },
     { href: "/admin/shipments/", label: "All Shipments", icon: Package, perm: "shipments.read" },
     { href: "/admin/pickups/", label: "Pickups", icon: Truck, perm: "shipments.read" },
+    { href: "/admin/callbacks/", label: "Call-backs & Missed Pickups", icon: PhoneCall, perm: "tickets.read" },
     { href: "/admin/ndr/", label: "NDR / RTO", icon: CornerUpLeft, perm: "shipments.read" },
     { href: "/admin/disputes/", label: "Weight Disputes", icon: Scale, perm: "shipments.read" },
     { href: "/admin/order-exceptions/", label: "Order Exceptions", icon: AlertTriangle, perm: "shipments.read" },

@@ -6,6 +6,9 @@ import { tagsForOrders } from "@/server/orders/extras";
 import { asc as ascTags, eq as eqTags } from "drizzle-orm";
 import { getDb as getDbTags, schema as schemaTags } from "@/server/db/client";
 import { hasFeature } from "@/server/features";
+import { CallMeSlot } from "@/components/portal/CallMeSlot";
+import { PickupGuaranteeCard } from "@/components/portal/PickupGuaranteeCard";
+import { guaranteeFor } from "@/server/pickup-guarantee";
 import { CancelOrder } from "@/components/portal/CancelOrder";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -40,6 +43,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const pnl = shipment && isAdminView(ctx.session)
     ? (await (await import("@/server/finance/pnl")).pnlShipments(null, ctx.org.id, undefined, shipment.id).catch(() => null))?.rows[0] ?? null : null;
 
+  // Owner 2026-12-17: Pickup Guarantee and "Call me", only for accounts that have them
+  const guarantee = shipment ? await guaranteeFor(ctx.org.id, order.id).catch(() => null) : null;
+
   const actions = <>
     {shipment
       ? <NeedHelpButton shipmentId={shipment.id} awb={shipment.awb} orderNumber={order.orderNumber} label="Need Help / Support" />
@@ -69,6 +75,8 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         awbHref={trackHref}
         left={<>
           {pnl && <AdminOrderCost x={pnl} />}
+          {guarantee && <PickupGuaranteeCard key={`${guarantee.shipmentId}-${guarantee.status}`} v={guarantee} />}
+          <CallMeSlot orgId={ctx.org.id} userId={ctx.session.userId} orderId={order.id} topic={guarantee ? "pickup" : "delivery"} />
           {shipment?.awb && shipment.status !== "cancelled" && <section className="card" style={{ padding: 14 }} aria-label="Label and manifest"><ShipmentDocs shipmentId={shipment.id} awb={shipment.awb} formats={labelFormatsFor(shipment.provider, { customer: true })} /></section>}
           <section className="card" style={{ padding: 14 }}><span className="small b" style={{ marginRight: 8 }}>Tags</span><OrderTagsEditor orderId={order.id} all={tagList} initial={(await tagsForOrders([order.id])).get(order.id)?.map((t) => t.id) ?? []} /></section>
           {shipment && (

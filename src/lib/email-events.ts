@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel" | "pickup_check"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -196,6 +196,23 @@ Your Vishwaship wallet went negative ({{balance_before}}) because of a weight di
 {{shipment_list}}
 
 Your wallet is now {{balance_after}}. The orders are kept "on hold" in your account: recharge your wallet (to ₹0 or more) and press "Book held orders" to ship them again. New shipments cannot be booked while the wallet is negative.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "pickup_check", label: "Pickup Guarantee: did the courier collect your parcel? (to the client)", audience: "shipment", button: "Answer now",
+    placeholders: ["customer_name", "shipment_list", "tracking_link"],
+    subject: "Did the courier collect your parcel?",
+    body: `Hello {{customer_name}},
+
+We have not received a pickup scan for the shipment(s) below:
+
+{{shipment_list}}
+
+Please tell us with the button below:
+• Collected: choose "Yes". Nothing changes.
+• Not collected: choose "No". We will cancel this courier, return its charge to your wallet and book another courier for you.
+
+Your present booking stays as it is until you answer.
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },

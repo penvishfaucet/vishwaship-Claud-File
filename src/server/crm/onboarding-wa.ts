@@ -86,6 +86,29 @@ type PhotoTemplate = { name: string; fallbacks?: readonly string[]; label: strin
  * the text, so the team quotes rates per customer. _v2 (2026-12-14) is formal English; the Hinglish _v1 is the fallback.
  */
 export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
+  /** Sent by the Pickup Guarantee (src/server/pickup-guarantee.ts) once Meta approves it; until then bell, app and email only. */
+  pickupCheck: {
+    name: "vishwaship_pickup_check_v1",
+    fallbacks: [],
+    label: "Pickup Guarantee: did the courier collect your parcel?",
+    image: "/wa/crm-pickup-check.jpg",
+    vars: ["name"],
+    sample: { name: "Ravi" },
+    category: "UTILITY",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "📦 *Did the courier collect your parcel today?*",
+      "We have not received a pickup scan for your shipment yet.",
+      "",
+      "✅ Collected: tap below and choose Yes",
+      "🔁 Not collected: choose No, and we will change the courier for you",
+      "",
+      "Your present booking stays as it is until you answer 🙏",
+    ].join("\n"),
+    footer: "Vishwaship · Pickup Guarantee",
+    button: { text: "Answer now", url: "https://vishwaship.in/portal/pickup-check/" },
+  },
   kycReminder: {
     name: "vishwaship_kyc_reminder_v2",
     fallbacks: ["vishwaship_kyc_reminder_v1"],

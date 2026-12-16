@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { after } from "next/server";
 import { kickJobsIfIdle } from "@/server/jobs/kick";
@@ -58,7 +59,7 @@ export default async function PortalLayout({ children }: { children: React.React
   // Sign-up details (mobile, business, parcels per day) are required once — Google / mobile-OTP sign-ups give them on /welcome/.
   if (!viewingAsAdmin && me && needsSignupDetails(me, ctx.org)) redirect("/welcome/");
   const storeOn = f.modules.online_store.enabled;
-  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan] = await Promise.all([
+  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan, pickupAsks] = await Promise.all([
     import("@/server/early-cod").then((m) => m.earlyCodOffered(orgId)).catch(() => false),
     Promise.all(Object.keys(NAV_LABEL_DEFAULTS).filter((id) => `nav.${id}` in CONTENT_KEYS).map(async (id) => [id, await t(`nav.${id}`)])).then((x) => Object.fromEntries(x)),
     db.select({ id: schema.tickets.id, number: schema.tickets.number, subject: schema.tickets.subject, status: schema.tickets.status, createdAt: schema.tickets.createdAt,
@@ -75,6 +76,8 @@ export default async function PortalLayout({ children }: { children: React.React
     Promise.all([t("portal.support.phone_label"), t("portal.support.phone"), t("portal.support.hours")]),
     readAvatar(ctx.session.userId),
     accountPlanBadge(orgId),
+    // Owner 2026-12-17: Pickup Guarantee question waiting for an answer (only accounts with the module)
+    f.modules.pickup_guarantee.enabled ? import("@/server/pickup-guarantee").then((m) => m.openQuestions(orgId)).then((q) => q.length).catch(() => 0) : 0,
   ]);
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
   const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
@@ -111,6 +114,12 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
+      {pickupAsks > 0 && (
+        <div className="card mb12 row wrap between" role="status" style={{ padding: "12px 16px", gap: 10 }}>
+          <span><b>Did the courier collect your {pickupAsks === 1 ? "parcel" : `${pickupAsks} parcels`}?</b> <span className="small">If not, we will change the courier for you.</span></span>
+          <Link className="btn btn-orange btn-sm" href="/portal/pickup-check/">Answer now</Link>
+        </div>
+      )}
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}

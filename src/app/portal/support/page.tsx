@@ -1,5 +1,6 @@
 import { HelpTip } from "@/components/portal/daily/HelpTip";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
+import { CallMeSlot } from "@/components/portal/CallMeSlot";
 import { PartnerCard } from "@/components/portal/PartnerCard";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, notInArray, or, type SQL } from "drizzle-orm";
@@ -46,6 +47,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
         <Link className="tk-raise" href={`/portal/support/new/${back}`}><MessageSquarePlus size={18} aria-hidden /> Raise Ticket</Link>
         <TicketFilter q={q} tab={tab} />
       </header>
+      <div className="mb12"><CallMeSlot orgId={ctx.org.id} userId={ctx.session.userId} /></div>
       <nav className="tk-tabs" aria-label="Ticket status">
         {TICKET_TABS.map((t) => <Link key={t} href={tabHref(t)} className={`t-${t}${tab === t ? " on" : ""}`} aria-current={tab === t ? "page" : undefined}>{TAB_LABEL[t]}</Link>)}
       </nav>

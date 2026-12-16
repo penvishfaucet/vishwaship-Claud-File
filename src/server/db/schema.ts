@@ -929,6 +929,53 @@ export const featureOverrides = pgTable("feature_overrides", {
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [uniqueIndex("feature_override_scope").on(t.orgId, t.module)]);
 
+// ---------- pickup guarantee + call me (owner 2026-12-17) ----------
+/** One row per shipment of an account with "pickup_guarantee": backup courier, the question asked, and the switch. */
+export const pickupGuarantees = pgTable("pickup_guarantees", {
+  id: id(),
+  orgId: text("org_id").notNull(),
+  orderId: text("order_id").notNull(),
+  shipmentId: text("shipment_id").notNull(),
+  status: text("status").notNull().default("watch"), // GuaranteeStatus in src/lib/pickup-guarantee.ts
+  attempt: integer("attempt").notNull().default(1), // 2 = this shipment is itself the backup courier of an earlier one
+  backupQuoteId: text("backup_quote_id"),
+  backupName: text("backup_name"),
+  /** The most the customer agreed to pay for the backup courier; a dearer price is asked again. */
+  backupMaxPaise: paise("backup_max_paise"),
+  approvedBy: text("approved_by"),
+  approvedAt: ts("approved_at"),
+  asks: integer("asks").notNull().default(0),
+  askedAt: ts("asked_at"),
+  answer: text("answer"), // picked | not_picked
+  answeredAt: ts("answered_at"),
+  switchingAt: ts("switching_at"),
+  newShipmentId: text("new_shipment_id"),
+  note: text("note"),
+  teamAlertedAt: ts("team_alerted_at"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("pickup_guarantees_shipment").on(t.shipmentId), index("pickup_guarantees_org").on(t.orgId, t.status)]);
+
+/** "Call me" requests; one open request per account (partial unique index in the migration). */
+export const callbackRequests = pgTable("callback_requests", {
+  id: id(),
+  orgId: text("org_id").notNull(),
+  userId: text("user_id"),
+  name: text("name").notNull(),
+  mobile: text("mobile").notNull(),
+  topic: text("topic").notNull(),
+  note: text("note"),
+  orderId: text("order_id"),
+  status: text("status").notNull().default("open"), // open | done
+  dueAt: ts("due_at").notNull(),
+  tries: integer("tries").notNull().default(0), // calls the customer did not pick up
+  lateAlertedAt: ts("late_alerted_at"),
+  result: text("result"),
+  doneBy: text("done_by"),
+  doneAt: ts("done_at"),
+  createdAt: created(),
+}, (t) => [index("callback_requests_due").on(t.status, t.dueAt)]);
+
 // ---------- editable customer-facing content ----------
 export const contentBlocks = pgTable("content_blocks", {
   key: text("key").notNull(),

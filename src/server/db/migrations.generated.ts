@@ -1998,5 +1998,21 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800450000000,
   "hash": "113b1eeb4f1cc27e2411f3c3f29bd3f17785a9e07dbd24d99195e06758bc999c"
+ },
+ {
+  "tag": "0117_pickup_guarantee",
+  "sql": [
+   "-- Pickup Guarantee + \"Call me\" (owner 2026-12-17). Additive only. Rollback: rollback/0117_pickup_guarantee.down.sql\nCREATE TABLE IF NOT EXISTS \"pickup_guarantees\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"org_id\" text NOT NULL,\n  \"order_id\" text NOT NULL,\n  \"shipment_id\" text NOT NULL,\n  \"status\" text DEFAULT 'watch' NOT NULL,\n  \"attempt\" integer DEFAULT 1 NOT NULL,\n  \"backup_quote_id\" text,\n  \"backup_name\" text,\n  \"backup_max_paise\" bigint,\n  \"approved_by\" text,\n  \"approved_at\" timestamp with time zone,\n  \"asks\" integer DEFAULT 0 NOT NULL,\n  \"asked_at\" timestamp with time zone,\n  \"answer\" text,\n  \"answered_at\" timestamp with time zone,\n  \"switching_at\" timestamp with time zone,\n  \"new_shipment_id\" text,\n  \"note\" text,\n  \"team_alerted_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"pickup_guarantees_shipment\" ON \"pickup_guarantees\" (\"shipment_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"pickup_guarantees_org\" ON \"pickup_guarantees\" (\"org_id\",\"status\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"callback_requests\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"org_id\" text NOT NULL,\n  \"user_id\" text,\n  \"name\" text NOT NULL,\n  \"mobile\" text NOT NULL,\n  \"topic\" text NOT NULL,\n  \"note\" text,\n  \"order_id\" text,\n  \"status\" text DEFAULT 'open' NOT NULL,\n  \"due_at\" timestamp with time zone NOT NULL,\n  \"tries\" integer DEFAULT 0 NOT NULL,\n  \"late_alerted_at\" timestamp with time zone,\n  \"result\" text,\n  \"done_by\" text,\n  \"done_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"callback_requests_one_open\" ON \"callback_requests\" (\"org_id\") WHERE \"status\" = 'open';\n",
+   "\nCREATE INDEX IF NOT EXISTS \"callback_requests_due\" ON \"callback_requests\" (\"status\",\"due_at\");\n",
+   "\n-- ON for two accounts only (owner): Penvish Bath Fitting and Ganga Super Collection. A name must match exactly one account.\nINSERT INTO \"feature_overrides\" (\"id\", \"org_id\", \"module\", \"enabled\", \"updated_by\")\nSELECT 'fo_pg_' || substr(md5(random()::text || m.\"key\" || w.\"org_id\"), 1, 20), w.\"org_id\", m.\"key\", true, 'system'\nFROM (\n  SELECT min(\"id\") AS \"org_id\" FROM \"orgs\" WHERE \"business_name\" ~* '^\\s*penvish\\s+bath\\s+fittings?\\s*$' HAVING count(*) = 1\n  UNION ALL\n  SELECT min(\"id\") FROM \"orgs\" WHERE \"business_name\" ~* '^\\s*ganga\\s+super\\s+collections?\\s*$' HAVING count(*) = 1\n) w CROSS JOIN (VALUES ('pickup_guarantee'), ('call_me')) AS m(\"key\")\nON CONFLICT (\"org_id\", \"module\") DO UPDATE SET \"enabled\" = true, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_pg' || substr(md5(random()::text), 1, 18), 'system', 'features.override', 'module', 'pickup_guarantee',\n  jsonb_build_object('matches', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.\"id\", 'name', o.\"business_name\")) FROM \"orgs\" o\n    WHERE o.\"business_name\" ~* '(penvish\\s+bath|ganga\\s+super)'), '[]'::jsonb),\n    'reason', 'owner 2026-12-17: Pickup Guarantee and Call me on for Penvish Bath Fitting and Ganga Super Collection first');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800460000000,
+  "hash": "47fce535f5a4339453e5530d16738d04671ccd9ed201f05e42794440b20a5d45"
  }
 ];

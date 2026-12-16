@@ -412,6 +412,9 @@ export async function scheduleSweeps() {
   // Owner 2026-12-13: wallet below zero → cancel its shipments not picked up yet (refund covers the dues), every 5 minutes
   try { await enqueue("wallet.negative_cancel", {}, { dedupeKey: `wallet.negative_cancel:${Math.floor(minute / 5)}` }); }
   catch (e) { console.error("[wallet.negative_cancel]", (e as Error).message); }
+  // Owner 2026-12-17: Pickup Guarantee question after a missed pickup, and "Call me" requests past their time, every 10 minutes
+  try { await enqueue("pickup.guarantee", {}, { dedupeKey: `pickup.guarantee:${Math.floor(minute / 10)}` }); }
+  catch (e) { console.error("[pickup.guarantee]", (e as Error).message); }
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
@@ -714,6 +717,12 @@ registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: tr
 /** team.automation — one round of the automation engine. team.notify — retry of one portal notification. */
 registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
   await (await import("@/server/wallet-hold")).sweepNegativeWallets();
+  return { done: true };
+});
+
+registerHandler("pickup.guarantee", async (): Promise<JobResult> => {
+  await (await import("@/server/callbacks")).sweepLateCallbacks();
+  await (await import("@/server/pickup-guarantee")).sweepPickups();
   return { done: true };
 });
 

@@ -38,6 +38,7 @@ const IMAGES = {
   store_order_dispatched: { title: "Dispatched!", sub: "Your order has left with the courier", icon: "truck", step: 1 },
   store_order_cancelled: { title: "Order cancelled", sub: "Refund details are in the message", icon: "cross", accent: RED },
   // Vishwaship's own customers (CRM / onboarding): KYC reminder and offers
+  "crm-pickup-check": { title: "Was it picked up?", sub: "Tell us in one tap. If not, we will change the courier", icon: "truck", chips: [["✓", "Yes, collected", GREEN], ["✕", "No, not yet", RED]] },
   "crm-kyc-reminder": { title: "KYC pending", sub: "Complete it in 2 minutes to unlock the best rates", icon: "clock", cards: [["1", "PAN card", "Business / owner", ORANGE], ["2", "Aadhaar", "Of the owner", NAVY], ["3", "Cheque", "Cancelled cheque", GREEN]] },
   "crm-offer-rates": { title: "Special rates for you", sub: "The more you ship, the lower your rates", icon: "box", accent: GREEN, cards: [["1", "Custom quote", "Based on your volume", ORANGE], ["2", "COD in wallet", "Straight to you", NAVY], ["3", "Fewer RTOs", "WhatsApp COD confirm", GREEN]] },
   "crm-offer-festive": { title: "Sale season ready?", sub: "Orders will grow. We will handle the shipping", icon: "truck", cards: [["1", "Top couriers", "One dashboard", ORANGE], ["2", "COD + Prepaid", "Both available", NAVY], ["3", "Live tracking", "WhatsApp updates", GREEN]] },
