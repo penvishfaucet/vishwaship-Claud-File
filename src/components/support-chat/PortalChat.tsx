@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, MessageCircleMore, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
+import { STATE_LABEL } from "@/lib/support";
 import { Avatar, Composer, Thread, type UiMessage, cid, listTime } from "./ui";
 
 /**
@@ -186,7 +187,7 @@ function ChatList({ chats, online, onClose, onPick, onNew }: { chats: ChatSummar
             <span className="wa-li-m">
               <span className="wa-li-r"><b>{c.awb ? `AWB ${c.awb}` : c.topic ?? "Support"}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
               <span className="wa-li-r"><span className="wa-li-p">{c.last ? `${c.last.from === "customer" ? "You: " : ""}${c.last.body}` : c.topic ?? ""}</span>
-                {c.unread > 0 ? <i className="wa-un">{c.unread}</i> : c.status !== "open" ? <small className="wa-closed">{c.status === "closed" ? "Closed" : "Resolved"}</small> : null}</span>
+                <small className={`wa-closed tks-${c.state}`}>{STATE_LABEL[c.state]}</small>{c.unread > 0 && <i className="wa-un">{c.unread}</i>}</span>
             </span>
           </button>
         ))}

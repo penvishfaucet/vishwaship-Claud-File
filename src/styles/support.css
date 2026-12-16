@@ -26,6 +26,14 @@
 .tk-st.open{background:#f4a07c;color:#fff}
 .tk-st.resolved{background:#d8f3ea;color:#16784f}
 .tk-st.closed{background:#e3e8f6;color:#2453d6}
+.tk-st[class*="tks-"]{font-weight:600}
+.tks-pending{background:#fff3ec;color:#a83a00}
+.tks-in_progress{background:#e3edff;color:#1f4fbf}
+.tks-with_courier{background:#fff6d6;color:#7a5600}
+.tks-courier_replied{background:#efe6ff;color:#5b2ea6}
+.tks-resolved{background:#d8f3ea;color:#16784f}
+.tks-closed{background:#e6e8ed;color:#4b5263}
+.tk-hint{margin:0;padding:8px 14px;border-radius:12px;font-size:13px}
 .tk-awb{display:flex;align-items:center;gap:6px}
 .tk-awbv{color:var(--orange,#e8590c);font-weight:500}
 .tk-card-f{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap}

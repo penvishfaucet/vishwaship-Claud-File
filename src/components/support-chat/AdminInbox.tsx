@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Info, Lock, MessageCircle, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { STATE_LABEL } from "@/lib/support";
 import type { ChatSummary } from "@/lib/support-chat";
 import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
 
@@ -102,7 +103,7 @@ export function AdminInbox({ canWrite }: { canWrite: boolean }) {
               <span className="wa-li-m">
                 <span className="wa-li-r"><b>{c.business}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
                 <span className="wa-li-r"><span className="wa-li-p">{c.awb ? `AWB ${c.awb} · ` : ""}{c.last ? `${c.last.from === "support" ? "You: " : c.last.from === "bot" ? "Bot: " : ""}${c.last.body}` : ""}</span>
-                  {c.unread > 0 ? <i className="wa-un">{c.unread}</i> : c.status !== "open" ? <small className="wa-closed">{c.status === "closed" ? "Closed" : "Resolved"}</small> : null}</span>
+                  <small className={`wa-closed tks-${c.state}`}>{STATE_LABEL[c.state]}</small>{c.unread > 0 && <i className="wa-un">{c.unread}</i>}</span>
               </span>
             </button>
           ))}
@@ -247,7 +248,7 @@ function Details({ d }: { d: Detail }) {
       <h3>Chat</h3>
       <div className="wai-kv">
         <span>ID</span><b>{d.chat.number}</b>
-        <span>Status</span><b><span className={`wai-status ${d.chat.status}`}>{nice(d.chat.status)}</span></b>
+        <span>Status</span><b><span className={`wai-status tks-${d.chat.state}`}>{STATE_LABEL[d.chat.state]}</span></b>
         {d.chat.topic && <><span>Topic</span><b>{d.chat.topic}</b></>}
         <span>Started</span><b>{new Date(d.chat.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}</b>
       </div>

@@ -64,6 +64,12 @@
 .wa-li-p{font-size:13px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wa-un{background:#25d366;color:#fff;font-style:normal;font-size:11.5px;font-weight:700;min-width:20px;height:20px;border-radius:10px;padding:0 6px;display:inline-grid;place-items:center;flex:0 0 auto}
 .wa-closed{background:#e9edef;border-radius:6px;padding:1px 6px}
+.wa-closed,.wai-status{white-space:nowrap;flex:none}
+:is(.wa-closed,.wai-status).tks-pending{background:#fff3ec;color:#a83a00}
+:is(.wa-closed,.wai-status).tks-in_progress{background:#e3edff;color:#1f4fbf}
+:is(.wa-closed,.wai-status).tks-with_courier{background:#fff6d6;color:#7a5600}
+:is(.wa-closed,.wai-status).tks-courier_replied{background:#efe6ff;color:#5b2ea6}
+:is(.wa-closed,.wai-status).tks-resolved{background:#d8f3ea;color:#16784f}
 .wa-list-f{display:flex;align-items:center;justify-content:space-between;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#f0f2f5;flex:0 0 auto}
 .wa-list-f a{color:#008069;font-weight:600}
 /* popup when our team replies */

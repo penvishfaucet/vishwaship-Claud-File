@@ -6,12 +6,13 @@ import { and, desc, eq, ilike, inArray, notInArray, or, type SQL } from "drizzle
 import { ChevronLeft, MessageSquarePlus } from "lucide-react";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
-import { STATUS_LABEL, TICKET_TABS, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
+import { ticketStates } from "@/server/support/state";
+import { STATE_HINT, STATE_LABEL, TICKET_TABS, type TicketTab, categoryLabel, isTicketTab } from "@/lib/support";
 import { CopyBtn } from "@/components/portal/orders/ui";
 import { TicketFilter } from "@/components/portal/support/TicketFilter";
 
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).replace(/am|pm/, (m) => m.toUpperCase());
-const TAB_LABEL: Record<TicketTab, string> = { open: "Open", resolved: "Resolved", closed: "Closed", all: "All" };
+const TAB_LABEL: Record<TicketTab, string> = { open: "Open", resolved: "Solved", closed: "Closed", all: "All" };
 
 export default async function TicketsPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string }> }) {
   const sp = await searchParams;
@@ -30,6 +31,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
     conds.push(or(ilike(T.number, like), ilike(T.orderNumber, like), ilike(T.awb, like))!);
   }
   const rows = await db.select().from(T).where(and(...conds)).orderBy(desc(T.updatedAt)).limit(100);
+  const states = await ticketStates(rows);
   const qs = new URLSearchParams({ ...(tab !== "open" ? { tab } : {}), ...(q ? { q } : {}) }).toString();
   const back = qs ? `?back=${encodeURIComponent(qs)}` : "";
   const tabHref = (t: TicketTab) => { const p = new URLSearchParams({ ...(t !== "open" ? { tab: t } : {}), ...(q ? { q } : {}) }).toString(); return `/portal/support/${p ? `?${p}` : ""}`; };
@@ -56,10 +58,11 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
       ) : (
         <ul className="tk-list">
           {rows.map((t) => {
-            const st = customerStatus(t.status);
+            const st = states.get(t.id)!;
             return (
               <li key={t.id} className="tk-card">
-                <div className="tk-card-h"><b>#{t.number}</b><span className={`tk-st ${st}`}>{STATUS_LABEL[st]}</span></div>
+                <div className="tk-card-h"><b>#{t.number}</b><span className={`tk-st tks-${st}`}>{STATE_LABEL[st]}</span></div>
+                <div className="tiny muted">{STATE_HINT[st].customer}</div>
                 <div>{categoryLabel(t.category)}</div>
                 <div>Order ID: <OrderIdLink value={t.orderNumber} href={portalOrderHref(t.orderId)} /></div>
                 <div className="tk-awb">AWB: {t.awb ? <><AwbLink value={t.awb} href={portalTrackHref(t.awb)} /><CopyBtn value={t.awb} label="AWB" /></> : "--"}</div>

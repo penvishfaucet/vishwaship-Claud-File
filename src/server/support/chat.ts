@@ -3,7 +3,8 @@ import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, ilike, sql, typ
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { customerStatus, type TicketAttachment } from "@/lib/support";
+import { customerStatus, type TicketAttachment, type TicketState } from "@/lib/support";
+import { ticketStates } from "./state";
 import {
   CHAT_BOT_USER, CHAT_CATEGORY, CHAT_MAX, type ChatMessage, type ChatSummary, type ChatTopic, chatTopic, isChatTopic,
 } from "@/lib/support-chat";
@@ -31,9 +32,9 @@ const preview = (body: string, atts: unknown) => body.trim() ? body.trim().slice
 
 type TicketRow = typeof T.$inferSelect;
 
-function summary(t: TicketRow, last: { body: string; attachments: unknown; authorKind: string; authorUserId: string; createdAt: Date } | undefined, unread: number): ChatSummary {
+function summary(t: TicketRow, last: { body: string; attachments: unknown; authorKind: string; authorUserId: string; createdAt: Date } | undefined, unread: number, state: TicketState): ChatSummary {
   return {
-    id: t.id, number: t.number, shipmentId: t.shipmentId, status: customerStatus(t.status), awb: t.awb, orderNumber: t.orderNumber, topic: chatTopic(t.chatTopic)?.label ?? null,
+    id: t.id, number: t.number, shipmentId: t.shipmentId, status: customerStatus(t.status), state, awb: t.awb, orderNumber: t.orderNumber, topic: chatTopic(t.chatTopic)?.label ?? null,
     last: last ? { body: preview(last.body, last.attachments), from: fromOf(last), at: last.createdAt.toISOString() } : null,
     unread,
   };
@@ -86,7 +87,8 @@ export async function customerChats(orgId: string, limit = 50): Promise<ChatSumm
   const db = await getDb();
   const rows = await db.select({ t: T, unread: unreadForCustomer }).from(T).where(and(eq(T.orgId, orgId), eq(T.category, CHAT_CATEGORY))).orderBy(desc(T.updatedAt)).limit(limit);
   const last = await lastMessages(rows.map((r) => r.t.id));
-  return rows.map((r) => summary(r.t, last.get(r.t.id), Number(r.unread)));
+  const states = await ticketStates(rows.map((r) => r.t));
+  return rows.map((r) => summary(r.t, last.get(r.t.id), Number(r.unread), states.get(r.t.id)!));
 }
 
 async function threadMessages(t: TicketRow, side: "customer" | "staff"): Promise<ChatMessage[]> {
@@ -111,7 +113,7 @@ export async function customerThread(orgId: string, ticketId: string, opts: { ma
     const db = await getDb();
     await db.update(T).set({ customerReadAt: new Date() }).where(eq(T.id, t.id));
   }
-  return { chat: summary(t, undefined, 0), messages: await threadMessages(t, "customer") };
+  return { chat: summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), messages: await threadMessages(t, "customer") };
 }
 
 /**
@@ -206,7 +208,8 @@ export async function staffInbox(a: { filter?: InboxFilter; q?: string; limit?: 
   const rows = await db.select({ t: T, business: schema.orgs.businessName, unread: unreadForStaff }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
     .where(and(...conds)).orderBy(desc(T.updatedAt)).limit(a.limit ?? 200);
   const last = await lastMessages(rows.map((r) => r.t.id));
-  return rows.map((r) => ({ ...summary(r.t, last.get(r.t.id), Number(r.unread)), business: r.business, orgId: r.t.orgId }));
+  const states = await ticketStates(rows.map((r) => r.t));
+  return rows.map((r) => ({ ...summary(r.t, last.get(r.t.id), Number(r.unread), states.get(r.t.id)!), business: r.business, orgId: r.t.orgId }));
 }
 
 /** One chat for our team, with the customer and the shipment; opening it marks the customer's messages read. */
@@ -235,7 +238,7 @@ export async function staffThread(ticketId: string, opts: { markRead?: boolean }
     }
   }
   return {
-    chat: { ...summary(t, undefined, 0), business: org?.business ?? "", orgId: t.orgId, createdAt: t.createdAt.toISOString() },
+    chat: { ...summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), business: org?.business ?? "", orgId: t.orgId, createdAt: t.createdAt.toISOString() },
     customer: { business: org?.business ?? "", kyc: org?.kyc ?? "", name: owner?.name ?? null, email: owner?.email ?? null, mobile: owner?.mobile ?? null, walletPaise: Number(w?.p ?? 0) },
     shipment,
     messages: await threadMessages(t, "staff"),

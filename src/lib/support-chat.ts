@@ -1,3 +1,4 @@
+import type { TicketState } from "@/lib/support";
 /** Support Chat (WhatsApp-style, owner 2026-12-06): quick replies and the bot's answers, shared by client and server. */
 
 export const CHAT_CATEGORY = "chat";
@@ -38,6 +39,8 @@ export type ChatSummary = {
   number: string;
   shipmentId: string | null;
   status: "open" | "resolved" | "closed";
+  /** Pending / In progress / With courier … shown on the chat. */
+  state: TicketState;
   awb: string | null;
   orderNumber: string | null;
   topic: string | null;

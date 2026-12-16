@@ -229,6 +229,6 @@ export async function customerWallet(orgId: string, limit = 20) {
 /** Support tickets of one customer (subject, status, latest activity) — the franchise sees them read-only. */
 export async function customerTickets(orgId: string, limit = 20) {
   const db = await getDb();
-  return db.select({ id: schema.tickets.id, number: schema.tickets.number, category: schema.tickets.category, subject: schema.tickets.subject, awb: schema.tickets.awb, status: schema.tickets.status, updatedAt: schema.tickets.updatedAt })
+  return db.select({ id: schema.tickets.id, number: schema.tickets.number, category: schema.tickets.category, subject: schema.tickets.subject, awb: schema.tickets.awb, shipmentId: schema.tickets.shipmentId, status: schema.tickets.status, updatedAt: schema.tickets.updatedAt })
     .from(schema.tickets).where(eq(schema.tickets.orgId, orgId)).orderBy(desc(schema.tickets.updatedAt)).limit(limit);
 }

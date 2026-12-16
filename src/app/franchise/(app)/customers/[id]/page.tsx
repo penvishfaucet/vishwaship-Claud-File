@@ -4,6 +4,8 @@ import { customerWallet, franchiseCustomer, franchiseCustomers, franchiseShipmen
 import { requireFranchise } from "@/server/franchise/session";
 import { actForCustomer } from "@/server/franchise/franchise-actions";
 import { customerTickets } from "@/server/franchise/portal";
+import { ticketStates } from "@/server/support/state";
+import { STATE_LABEL } from "@/lib/support";
 import { ShipmentTable, day } from "../../parts";
 
 const KIND: Record<string, string> = {
@@ -21,6 +23,7 @@ export default async function FranchiseCustomerDetail({ params, searchParams }: 
   const [row] = (await franchiseCustomers(f.id)).filter((r) => r.orgId === org.id);
   const finance = perms.has("customers.finance");
   const tickets = await customerTickets(org.id);
+  const states = await ticketStates(tickets);
   const canAct = perms.has("customers.act") && f.status === "active";
   const [ships, wallet] = await Promise.all([franchiseShipments(f.id, { orgId: org.id, limit: 100 }), finance ? customerWallet(org.id, 20) : Promise.resolve(null)]);
   return (
@@ -39,7 +42,7 @@ export default async function FranchiseCustomerDetail({ params, searchParams }: 
       <div className="card p0 mb12"><div className="card-h"><b>Support tickets</b></div>
         {tickets.length === 0 ? <p className="small muted" style={{ padding: 16, margin: 0 }}>No tickets.{canAct ? " Use “Work in customer’s account” → Support to raise one." : ""}</p> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Ticket</th><th>Subject</th><th>AWB</th><th>Status</th><th>Updated</th></tr></thead>
-            <tbody>{tickets.map((t) => <tr key={t.id}><td className="small mono">{t.number}</td><td className="small">{t.subject}<div className="tiny muted">{t.category.replace(/_/g, " ")}</div></td><td className="small mono">{t.awb ?? "—"}</td><td><span className={`chip ${t.status === "closed" || t.status === "resolved" ? "c-active" : "c-draft"}`}>{t.status.replace(/_/g, " ")}</span></td><td className="small">{day(t.updatedAt)}</td></tr>)}</tbody></table></div>
+            <tbody>{tickets.map((t) => <tr key={t.id}><td className="small mono">{t.number}</td><td className="small">{t.subject}<div className="tiny muted">{t.category.replace(/_/g, " ")}</div></td><td className="small mono">{t.awb ?? "—"}</td><td><span className={`chip ${t.status === "closed" || t.status === "resolved" ? "c-active" : "c-draft"}`}>{STATE_LABEL[states.get(t.id)!]}</span></td><td className="small">{day(t.updatedAt)}</td></tr>)}</tbody></table></div>
         )}
       </div>
       <div className="card p0 mb12"><div className="card-h"><b>Shipments</b></div><ShipmentTable rows={ships} empty="No shipments yet." /></div>

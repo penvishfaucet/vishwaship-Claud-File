@@ -12,7 +12,8 @@ import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketRating } from "@/components/portal/support/TicketRating";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
-import { STATUS_LABEL, type TicketAttachment, categoryLabel, customerStatus } from "@/lib/support";
+import { ticketStates } from "@/server/support/state";
+import { STATE_HINT, STATE_LABEL, type TicketAttachment, categoryLabel, customerStatus } from "@/lib/support";
 import { safeTicketsBack } from "@/lib/support-nav";
 
 const full = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).replace(/am|pm/, (m) => m.toUpperCase());
@@ -39,6 +40,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const E = schema.partnerEscalations;
   const [esc] = await db.select({ sent: E.lastSentAt, reply: E.lastReplyAt }).from(E).where(and(eq(E.ticketId, id), isNotNull(E.lastSentAt))).orderBy(desc(E.createdAt)).limit(1);
   const st = customerStatus(t.status);
+  const state = (await ticketStates([t])).get(t.id)!;
   const backHref = safeTicketsBack(sp.back);
 
   return (
@@ -50,8 +52,9 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
           <h1>Ticket #{t.number}</h1>
           <p className="tiny muted">Last update: {full(t.updatedAt)}</p>
         </div>
-        <span className={`tk-st ${st}`}>{STATUS_LABEL[st]}</span>
+        <span className={`tk-st tks-${state}`}>{STATE_LABEL[state]}</span>
       </header>
+      <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].customer}</p>
       <div className="tk-meta">
         {t.orderNumber && <span><b>Order ID:</b> <OrderIdLink value={t.orderNumber} href={portalOrderHref(t.orderId)} /></span>}
         {t.awb && <span className="id-row"><b>AWB:</b> <AwbLink value={t.awb} href={portalTrackHref(t.awb)} /><CopyBtn value={t.awb} label="AWB" /></span>}

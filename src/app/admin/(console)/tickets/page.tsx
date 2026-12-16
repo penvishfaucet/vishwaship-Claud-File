@@ -3,7 +3,8 @@ import { and, asc, desc, eq, ilike, inArray, notInArray, or, type SQL } from "dr
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
-import { STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
+import { ticketStates } from "@/server/support/state";
+import { STATE_HINT, STATE_LABEL, STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
 import { Attachments } from "@/components/portal/support/Attachments";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
@@ -34,6 +35,8 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   const rows = await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(200);
   const [openRow] = sp.open ? await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(eq(T.id, sp.open)) : [];
   const msgs = openRow ? await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, openRow.t.id)).orderBy(asc(schema.ticketMessages.createdAt)) : [];
+  const states = await ticketStates([...rows.map((r) => r.t), ...(openRow ? [openRow.t] : [])]);
+  const state = openRow ? states.get(openRow.t.id)! : "pending";
   const found = q ? await findSupportShipments(q, 5) : [];
   const ticketShip = openRow?.t.shipmentId && !found.some((f) => f.shipmentId === openRow.t.shipmentId) ? await supportShipmentById(openRow.t.shipmentId)
     : openRow?.t.awb && !openRow.t.shipmentId ? (await findSupportShipments(openRow.t.awb, 1))[0] ?? null : null;
@@ -82,7 +85,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
                   <a className="row between" href={qs({ open: t.id })} style={{ gap: 8 }}>
                     <span style={{ minWidth: 0 }}><b className="small">#{t.number}</b> <span className="small">{categoryLabel(t.category)}</span>
                       <span className="tiny muted" style={{ display: "block" }}>{o.businessName}{t.orderNumber ? ` · ${t.orderNumber}` : ""}{t.awb ? ` · AWB ${t.awb}` : ""} · {when(t.updatedAt)}{t.team ? ` · ${teamLabel(t.team)}${t.priority && t.priority !== "normal" ? ` (${t.priority})` : ""}` : ""}{t.slaDueAt && !t.firstResponseAt && st !== "closed" ? (t.slaDueAt < new Date() ? " · first reply LATE" : ` · reply by ${when(t.slaDueAt)}`) : ""}</span></span>
-                    <span className={`tk-st ${st}`}>{STATUS_LABEL[st]}</span>
+                    <span className={`tk-st tks-${states.get(t.id)}`}>{STATE_LABEL[states.get(t.id)!]}</span>
                   </a>
                 </li>
               );
@@ -94,8 +97,9 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
             <AutoRefresh active everyMs={30_000} />
             <div className="row between" style={{ gap: 8 }}>
               <div><h2 style={{ fontSize: 17, margin: 0 }}>Ticket #{openRow.t.number}</h2><p className="tiny muted" style={{ margin: 0 }}>{openRow.o.businessName} · Last update {when(openRow.t.updatedAt)}</p></div>
-              <span className={`tk-st ${customerStatus(openRow.t.status)}`}>{STATUS_LABEL[customerStatus(openRow.t.status)]}</span>
+              <span className={`tk-st tks-${state}`}>{STATE_LABEL[state]}</span>
             </div>
+            <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].staff}</p>
             <div className="tk-meta" style={{ padding: 0 }}>
               <span><b>Category:</b> {categoryLabel(openRow.t.category)}</span>
               {openRow.t.team && <span><b>Team:</b> {teamLabel(openRow.t.team)}{openRow.t.priority ? ` · ${openRow.t.priority}` : ""}</span>}

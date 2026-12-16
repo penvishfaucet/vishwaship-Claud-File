@@ -123,7 +123,7 @@ export function TicketComposer({ ticketId, endpoint, withStatus, currentStatus, 
       )}
       {withStatus && (
         <label className="tk-status small">Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Open</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Open (not solved yet)</option><option value="resolved">Solved</option><option value="closed">Closed</option></select>
         </label>
       )}
       <div className="tk-row">

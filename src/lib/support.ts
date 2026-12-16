@@ -31,7 +31,29 @@ export const TICKET_TABS = ["open", "resolved", "closed", "all"] as const;
 export type TicketTab = (typeof TICKET_TABS)[number];
 export const isTicketTab = (v: unknown): v is TicketTab => typeof v === "string" && (TICKET_TABS as readonly string[]).includes(v);
 export const customerStatus = (s: string): "open" | "resolved" | "closed" => (s === "resolved" ? "resolved" : s === "closed" ? "closed" : "open");
-export const STATUS_LABEL = { open: "Open", resolved: "Resolved", closed: "Closed" } as const;
+export const STATUS_LABEL = { open: "Open", resolved: "Solved", closed: "Closed" } as const;
+
+/** The status shown on every ticket, to us and to the customer. "Open" is split by what is happening now (server: support/state.ts). */
+export const TICKET_STATES = ["pending", "in_progress", "with_courier", "courier_replied", "resolved", "closed"] as const;
+export type TicketState = (typeof TICKET_STATES)[number];
+export const STATE_LABEL: Record<TicketState, string> = {
+  pending: "Pending", in_progress: "In progress", with_courier: "With courier", courier_replied: "Courier replied", resolved: "Solved", closed: "Closed",
+};
+/** One line under the badge: what the status means, for the customer and for our team. */
+export const STATE_HINT: Record<TicketState, { customer: string; staff: string }> = {
+  pending: { customer: "We have received your message. Our team will reply here.", staff: "The customer is waiting for our reply." },
+  in_progress: { customer: "Our team has replied and is working on this ticket. It is not marked solved yet.", staff: "We have replied. Not solved yet: set it to Solved when the issue is over." },
+  with_courier: { customer: "We have raised this with the courier and are waiting for their reply.", staff: "Complaint sent to the courier partner, waiting for their reply." },
+  courier_replied: { customer: "The courier has replied. Our team is following it up.", staff: "The courier partner has replied. Check whether the issue is solved." },
+  resolved: { customer: "This ticket is solved. If anything is still pending, reply here and it opens again.", staff: "Solved. It opens again if the customer replies." },
+  closed: { customer: "This ticket is closed.", staff: "Closed. The customer raises a new ticket for further help." },
+};
+/** A customer who is waiting for our answer comes first, then the courier, then "we have replied". */
+export function ticketState(a: { status: string; lastFrom: "customer" | "us" | null; courier: "waiting" | "replied" | null }): TicketState {
+  if (a.status === "resolved" || a.status === "closed") return a.status;
+  if (a.lastFrom !== "us") return "pending";
+  return a.courier === "waiting" ? "with_courier" : a.courier === "replied" ? "courier_replied" : "in_progress";
+}
 
 export const COMMENT_MAX = 500;
 export const MESSAGE_MAX = 2000;
