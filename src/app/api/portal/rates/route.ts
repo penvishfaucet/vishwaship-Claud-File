@@ -3,6 +3,8 @@ import { ZodError } from "zod";
 import { apiCustomer } from "@/server/auth/session";
 import { apiError } from "@/server/http";
 import { MSG, PublicRatesInput, pinView, publicRates } from "@/server/quotes/public-rates";
+import { hasFeature } from "@/server/features";
+import { pickedPlanPricing } from "@/server/pricing/rate-plan-picker";
 import { rateLimit } from "@/server/security/rate-limit";
 
 /**
@@ -29,12 +31,20 @@ export async function POST(req: Request) {
   try {
     // courier cost only when staff opened this account in Admin view (impersonation), never for the customer
     const adminView = !!s.impersonatorId && s.impersonatorKind === "staff";
-    const r = await publicRates(v, { orgId: s.orgId, withCost: adminView });
+    // "Rates of which plan?" (owner 2026-12-17): only for accounts with the switch; anyone else gets their own rates
+    const wanted = (body as { ratePlanId?: unknown } | null)?.ratePlanId;
+    const planId = typeof wanted === "string" && wanted && (await hasFeature(s.orgId, "rate_plan_picker")) ? wanted : null;
+    const picked = planId ? await pickedPlanPricing(planId, v.originPincode, v.paymentType !== "fod" && v.direction !== "reverse") : null;
+    if (picked && !picked.ok) return picked.reason === "preparing"
+      ? apiError(503, "provider_error", `${picked.plan!.name}: Flat rates for pickup PIN ${v.originPincode} are being prepared. Please retry in about a minute.`)
+      : apiError(422, "validation_error", "This plan no longer exists. Reload the page and choose again.");
+    const r = await publicRates(v, { orgId: s.orgId, withCost: adminView, ...(picked ? { linkPricing: picked.pricing } : {}) });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     const { planBook, planInfo } = await import("@/server/plans");
     const book = await planBook(s.orgId);
-    return NextResponse.json({ offers: r.offers, services: r.services.filter((x) => x.state === "available" || x.state === "no_service"), empty: r.empty, pins, chargeableKg: r.chargeableKg, adminView, plans: book.offered ? await planInfo(s.orgId, book) : null });
+    const plans = !picked && book.offered ? await planInfo(s.orgId, book) : null;
+    return NextResponse.json({ offers: r.offers, services: r.services.filter((x) => x.state === "available" || x.state === "no_service"), empty: r.empty, pins, chargeableKg: r.chargeableKg, adminView, plans, ratePlan: picked?.plan ?? null });
   } catch (e) {
     console.error("[portal-rates]", (e as Error).message);
     return apiError(503, "provider_error", MSG.retry);

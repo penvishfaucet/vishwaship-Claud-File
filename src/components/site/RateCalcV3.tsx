@@ -22,6 +22,7 @@ type Offer = {
   cost?: { preTax: number; gst: number; total: number; lines: Record<string, number> };
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
+type RatePlan = { id: string; name: string; kind: "zone" | "flat" };
 type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string };
 
 export const RC_MSG = {
@@ -50,7 +51,7 @@ const STATE_TEXT: Record<Service["state"], string> = {
   not_offered: "Not offered for this payment mode", inactive: "Not switched on yet", not_connected: "Not connected yet",
 };
 
-export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine }: {
+export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine, ratePlans }: {
   logos: Record<string, string>; signedIn?: boolean; loginHref?: string;
   /** Rates API: the website (default), the Franchise Rate List (margin-priced) or the Customer Portal (the account's prices). */
   endpoint?: string;
@@ -62,8 +63,13 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   storeKey?: string;
   /** Line under the results. */
   fine?: string;
+  /** Owner's own account only (module "rate_plan_picker"): the price lists whose rates can be shown instead of the account's own. */
+  ratePlans?: RatePlan[];
 }) {
   const [showAll, setShowAll] = useState(false);
+  /** chosen price list ("" = the account's own rates) and the one the shown results are priced at */
+  const [planId, setPlanId] = useState("");
+  const [shownPlan, setShownPlan] = useState<RatePlan | null>(null);
   const [origin, setOrigin] = useState("");
   const [dest, setDest] = useState("");
   const [oPin, setOPin] = useState<PinState>({ state: "idle" });
@@ -114,11 +120,13 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   useEffect(() => { if (!fodOk && pay === "fod") setPay("prepaid"); }, [fodOk, pay]);
 
   // Any change after a result marks it out of date (results stay hidden until rechecked).
-  const sig = JSON.stringify({ origin, dest, boxes, pay, cod, value, dir });
+  const sig = JSON.stringify({ origin, dest, boxes, pay, cod, value, dir, planId });
   const lastSig = useRef<string | null>(null);
   useEffect(() => {
     if (lastSig.current && lastSig.current !== sig && (phase === "done" || phase === "error")) { setPhase("stale"); setBanner(null); }
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another plan chosen while rates are shown (or on their way): the same shipment is priced again at once.
+  useEffect(() => { if (phase === "done" || phase === "loading") void submit(); }, [planId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Location lookup for a complete PIN; a newer edit always wins over a slower earlier answer.
   function lookup(which: "origin" | "dest", pin: string) {
@@ -178,6 +186,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         body: JSON.stringify({
           originPincode: origin, destinationPincode: dest, direction: dir, paymentType: dir === "reverse" ? "prepaid" : pay, codAmountRupees: dir !== "reverse" && pay === "cod" ? num(cod) : 0, declaredValueRupees: num(value),
           packages: boxes.map((b) => ({ count: Math.floor(num(b.count)), lengthCm: num(b.l), breadthCm: num(b.b), heightCm: num(b.h), weightKg: num(b.w) })),
+          ...(planId ? { ratePlanId: planId } : {}),
         }),
       });
       const j = await r.json().catch(() => ({}));
@@ -193,7 +202,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         setBanner({ tone: "err", text: j?.error?.message ?? "We couldn't fetch rates right now. Your details are kept — please try again.", retry: r.status >= 500 || r.status === 429 });
         return;
       }
-      setOffers(j.offers ?? []); setPlanInfo(j.plans ?? null); setPick({}); setServices(j.services ?? []); setShowAll(false); setPhase("done");
+      setOffers(j.offers ?? []); setShownPlan(j.ratePlan ?? null); setPlanInfo(j.plans ?? null); setPick({}); setServices(j.services ?? []); setShowAll(false); setPhase("done");
       if (!(j.offers ?? []).length) {
         const kind = j.empty?.kind as string | undefined;
         if (kind === "pickup") setErrs((x) => ({ ...x, origin: j.empty.message }));
@@ -252,6 +261,19 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   return (
     <div className="rc">
       <form className="rc-form" onSubmit={submit} noValidate>
+        {ratePlans && ratePlans.length > 0 && (
+          <section className="rc-panel" aria-labelledby="rc-plan-h">
+            <h2 id="rc-plan-h" className="rc-ph">Rates of which plan?</h2>
+            <div className="rc-pay" role="radiogroup" aria-labelledby="rc-plan-h" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
+              {[{ id: "", name: "My account", kind: null }, ...ratePlans].map((p) => (
+                <button key={p.id || "own"} type="button" role="radio" aria-checked={planId === p.id} className={planId === p.id ? "on" : ""} onClick={() => setPlanId(p.id)}>
+                  <b>{p.name}</b><span>{p.kind === null ? "The rates you book at" : p.kind === "flat" ? "Flat rate plan" : "Zone-wise plan"}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="rc-panel" aria-labelledby="rc-route-h">
           <h2 id="rc-route-h" className="rc-ph"><span className="n">1</span>Route</h2>
           <div className="rc-pay" role="radiogroup" aria-label="Direction" style={{ marginBottom: 14 }}>
@@ -367,7 +389,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         {phase === "done" && offers.length > 0 && groups.map(({ mode, list }) => list.length > 0 && (
           <section key={mode} className="rc-group" aria-labelledby={`rc-g-${mode}`}>
             <header>
-              <h3 id={`rc-g-${mode}`}>All courier services</h3>
+              <h3 id={`rc-g-${mode}`}>{shownPlan ? `${shownPlan.name} rates (${shownPlan.kind === "flat" ? "Flat" : "zone-wise"})` : "All courier services"}</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · {"lowest price first"}</span>
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
@@ -407,7 +429,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                       <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
                         {isOpen ? "Hide" : "View"} breakdown <ChevronDown size={16} aria-hidden="true" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />
                       </button>
-                      <button type="button" className="w-btn navy sm" onClick={() => continueToBook(o)}>Continue to Book</button>
+                      {/* another plan's price cannot be booked from this account: booking uses the account's own rates */}
+                      {!shownPlan && <button type="button" className="w-btn navy sm" onClick={() => continueToBook(o)}>Continue to Book</button>}
                     </div>
                     {isOpen && (
                       <dl className="brk" id={`brk-${o.quoteId}`}>
@@ -444,7 +467,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             </ul>
           </section>
         )}
-        {phase === "done" && offers.length > 0 && <p className="rc-fine">{fine ?? "Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login."}</p>}
+        {phase === "done" && offers.length > 0 && <p className="rc-fine">{shownPlan ? `${shownPlan.name} rates are shown for checking only. To book, choose "My account" — bookings use your account's own rates.` : fine ?? "Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login."}</p>}
       </div>
     </div>
   );

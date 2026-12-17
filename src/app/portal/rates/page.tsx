@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import Link from "next/link";
 import { RateCalcV3 } from "@/components/site/RateCalcV3";
 import { getDb, schema } from "@/server/db/client";
+import { hasFeature } from "@/server/features";
 import { portalContext } from "@/server/portal/context";
+import { ratePlanOptions } from "@/server/pricing/rate-plan-picker";
 import { getSiteContent } from "@/server/site/content";
 import "@/styles/site-v2.css";
 import "@/styles/site-v3.css";
@@ -11,9 +13,10 @@ import "@/styles/site-v3.css";
 export default async function RatesPage() {
   const ctx = await portalContext();
   const db = await getDb();
-  const [wh, c] = await Promise.all([
+  const [wh, c, ratePlans] = await Promise.all([
     db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, ctx.org.id), eq(schema.warehouses.active, true))),
     getSiteContent().catch(() => null),
+    hasFeature(ctx.org.id, "rate_plan_picker").then((on) => (on ? ratePlanOptions() : undefined)),
   ]);
   const logos = Object.fromEntries((c?.partners.items ?? []).filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
   return (
@@ -26,7 +29,7 @@ export default async function RatesPage() {
         </div>
       </div>
       <div className="wv portal-rc">
-        <RateCalcV3 logos={logos} signedIn endpoint="/api/portal/rates/" storeKey="vs-portal-rate-calc"
+        <RateCalcV3 logos={logos} signedIn ratePlans={ratePlans} endpoint="/api/portal/rates/" storeKey="vs-portal-rate-calc"
           presets={wh.map((w) => ({ label: `${w.label} (${w.pincode})`, pincode: w.pincode }))}
           fine="Rates are rechecked when you book. Quotes are valid for 30 minutes." />
       </div>

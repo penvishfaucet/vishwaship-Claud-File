@@ -841,6 +841,13 @@
       "when": 1800480000000,
       "tag": "0119_ticket_duplicate_of",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1800490000000,
+      "tag": "0120_rate_plan_picker",
+      "breakpoints": true
     }
   ]
 }

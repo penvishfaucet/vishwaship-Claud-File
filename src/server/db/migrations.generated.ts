@@ -2032,5 +2032,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800480000000,
   "hash": "d5e2e49353811b13f7e6ea3be7770d879b05978060f9b3a4248be779060165b8"
+ },
+ {
+  "tag": "0120_rate_plan_picker",
+  "sql": [
+   "-- Rate Calculator: choose a price list (Gold, Gold Plus, Enterprise, …) and see its rates (owner 2026-12-17).\n-- Switch only, ON for one account: Penvish Bath Fitting (the owner's own). The name must match exactly one account.\n-- Rollback: rollback/0120_rate_plan_picker.down.sql\nINSERT INTO \"feature_overrides\" (\"id\", \"org_id\", \"module\", \"enabled\", \"updated_by\")\nSELECT 'fo_rpp_' || substr(md5(random()::text), 1, 20), min(\"id\"), 'rate_plan_picker', true, 'system'\nFROM \"orgs\" WHERE \"business_name\" ~* '^\\s*penvish\\s+bath\\s+fittings?\\s*$'\nHAVING count(*) = 1\nON CONFLICT (\"org_id\", \"module\") DO UPDATE SET \"enabled\" = true, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_rpp' || substr(md5(random()::text), 1, 18), 'system', 'features.override', 'module', 'rate_plan_picker',\n  jsonb_build_object('matches', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.\"id\", 'name', o.\"business_name\")) FROM \"orgs\" o\n    WHERE o.\"business_name\" ~* 'penvish\\s+bath'), '[]'::jsonb),\n    'reason', 'owner 2026-12-17: plan choice on the Rate Calculator for Penvish Bath Fitting only');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800490000000,
+  "hash": "4b7ebe917ac0d7d8ffe78e30dbadd540aab85ed1439a013f19d2be1d16b10ecc"
  }
 ];
