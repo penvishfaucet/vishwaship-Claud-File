@@ -980,6 +980,79 @@ export const callbackRequests = pgTable("callback_requests", {
   createdAt: created(),
 }, (t) => [index("callback_requests_due").on(t.status, t.dueAt)]);
 
+// ---------- Same Day Delivery via Porter (owner 2026-12-17): separate from orders / shipments, migration 0121 ----------
+export const sameDaySettings = pgTable("same_day_settings", {
+  id: id(), // always "porter"
+  enabled: boolean("enabled").notNull().default(false),
+  mode: text("mode").notNull().default("live"), // live | test (Porter UAT: no wallet money moves)
+  liveKeyEnc: text("live_key_enc"),
+  liveKeyHint: text("live_key_hint"),
+  testKeyEnc: text("test_key_enc"),
+  testKeyHint: text("test_key_hint"),
+  webhookTokenEnc: text("webhook_token_enc"),
+  marginBps: integer("margin_bps").notNull().default(1000),
+  minMarginPaise: paise("min_margin_paise").notNull().default(1000),
+  /** GST we pay ourselves on Porter's fare (reverse charge, 5%): part of our cost. */
+  rcmBps: integer("rcm_bps").notNull().default(500),
+  vehicles: jsonb("vehicles").$type<string[]>().notNull().default(["two_wheeler"]),
+  lastTestOk: boolean("last_test_ok"),
+  lastTestAt: ts("last_test_at"),
+  lastTestMessage: text("last_test_message"),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+});
+
+export const sameDayOrders = pgTable("same_day_orders", {
+  id: id(),
+  orgId: text("org_id").notNull().references(() => orgs.id),
+  number: text("number").notNull(),
+  clientKey: text("client_key").notNull(), // one per opened form: a double click books once
+  requestId: text("request_id").notNull(), // sent to Porter, never reused
+  mode: text("mode").notNull(),
+  status: text("status").notNull().default("creating"), // creating | checking | open | accepted | live | ended | cancelled | failed
+  city: text("city").notNull(),
+  warehouseId: text("warehouse_id"),
+  vehicleType: text("vehicle_type").notNull(),
+  vehicleLabel: text("vehicle_label").notNull(),
+  pickup: jsonb("pickup").$type<import("@/lib/same-day").Stop>().notNull(),
+  drop: jsonb("drop").$type<import("@/lib/same-day").Stop>().notNull(),
+  goods: text("goods").notNull(),
+  note: text("note"),
+  pricing: jsonb("pricing").$type<import("@/lib/same-day").PriceRule>().notNull(),
+  quotedFarePaise: paise("quoted_fare_paise").notNull(),
+  actualFarePaise: paise("actual_fare_paise"),
+  /** The wallet charge equals Porter's final fare; no more money moves for this order. */
+  fareFinal: boolean("fare_final").notNull().default(false),
+  costPaise: paise("cost_paise").notNull(),
+  sellPaise: paise("sell_paise").notNull(),
+  chargedPaise: paise("charged_paise").notNull().default(0),
+  reservationId: text("reservation_id"),
+  porterOrderId: text("porter_order_id"),
+  trackingUrl: text("tracking_url"),
+  driver: jsonb("driver").$type<import("@/lib/same-day").Driver>(),
+  estimatedPickupAt: ts("estimated_pickup_at"),
+  acceptedAt: ts("accepted_at"),
+  startedAt: ts("started_at"),
+  endedAt: ts("ended_at"),
+  cancelledAt: ts("cancelled_at"),
+  error: text("error"),
+  /** Why our team has to look at it (Admin → Same Day); null = nothing to do. */
+  attention: text("attention"),
+  nextPollAt: ts("next_poll_at"),
+  polls: integer("polls").notNull().default(0),
+  createdBy: text("created_by"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("same_day_orders_client_key").on(t.orgId, t.clientKey), uniqueIndex("same_day_orders_number").on(t.number),
+  uniqueIndex("same_day_orders_porter").on(t.porterOrderId), index("same_day_orders_org").on(t.orgId, t.createdAt), index("same_day_orders_poll").on(t.nextPollAt)]);
+
+export const sameDayEvents = pgTable("same_day_events", {
+  id: id(),
+  orderId: text("order_id").notNull(),
+  kind: text("kind").notNull(),
+  details: jsonb("details"),
+  createdAt: created(),
+}, (t) => [index("same_day_events_order").on(t.orderId, t.createdAt)]);
+
 // ---------- editable customer-facing content ----------
 export const contentBlocks = pgTable("content_blocks", {
   key: text("key").notNull(),

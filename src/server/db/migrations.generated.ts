@@ -2042,5 +2042,25 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800490000000,
   "hash": "4b7ebe917ac0d7d8ffe78e30dbadd540aab85ed1439a013f19d2be1d16b10ecc"
+ },
+ {
+  "tag": "0121_same_day_porter",
+  "sql": [
+   "-- Same Day Delivery within the city via Porter: a separate system with its own tables (owner 2026-12-17).\n-- ON for one account: Penvish Bath Fitting. The name must match exactly one account.\n-- Rollback: rollback/0121_same_day_porter.down.sql\nCREATE TABLE IF NOT EXISTS \"same_day_settings\" (\n  \"id\" text PRIMARY KEY,\n  \"enabled\" boolean NOT NULL DEFAULT false,\n  \"mode\" text NOT NULL DEFAULT 'live',\n  \"live_key_enc\" text,\n  \"live_key_hint\" text,\n  \"test_key_enc\" text,\n  \"test_key_hint\" text,\n  \"webhook_token_enc\" text,\n  \"margin_bps\" integer NOT NULL DEFAULT 1000,\n  \"min_margin_paise\" bigint NOT NULL DEFAULT 1000,\n  \"rcm_bps\" integer NOT NULL DEFAULT 500,\n  \"vehicles\" jsonb NOT NULL DEFAULT '[\"two_wheeler\"]'::jsonb,\n  \"last_test_ok\" boolean,\n  \"last_test_at\" timestamptz,\n  \"last_test_message\" text,\n  \"updated_at\" timestamptz NOT NULL DEFAULT now()\n);\n",
+   "\nINSERT INTO \"same_day_settings\" (\"id\") VALUES ('porter') ON CONFLICT DO NOTHING;\n",
+   "\nCREATE TABLE IF NOT EXISTS \"same_day_orders\" (\n  \"id\" text PRIMARY KEY,\n  \"org_id\" text NOT NULL REFERENCES \"orgs\"(\"id\"),\n  \"number\" text NOT NULL,\n  \"client_key\" text NOT NULL,\n  \"request_id\" text NOT NULL,\n  \"mode\" text NOT NULL,\n  \"status\" text NOT NULL DEFAULT 'creating',\n  \"city\" text NOT NULL,\n  \"warehouse_id\" text,\n  \"vehicle_type\" text NOT NULL,\n  \"vehicle_label\" text NOT NULL,\n  \"pickup\" jsonb NOT NULL,\n  \"drop\" jsonb NOT NULL,\n  \"goods\" text NOT NULL,\n  \"note\" text,\n  \"pricing\" jsonb NOT NULL,\n  \"quoted_fare_paise\" bigint NOT NULL,\n  \"actual_fare_paise\" bigint,\n  \"fare_final\" boolean NOT NULL DEFAULT false,\n  \"cost_paise\" bigint NOT NULL,\n  \"sell_paise\" bigint NOT NULL,\n  \"charged_paise\" bigint NOT NULL DEFAULT 0,\n  \"reservation_id\" text,\n  \"porter_order_id\" text,\n  \"tracking_url\" text,\n  \"driver\" jsonb,\n  \"estimated_pickup_at\" timestamptz,\n  \"accepted_at\" timestamptz,\n  \"started_at\" timestamptz,\n  \"ended_at\" timestamptz,\n  \"cancelled_at\" timestamptz,\n  \"error\" text,\n  \"attention\" text,\n  \"next_poll_at\" timestamptz,\n  \"polls\" integer NOT NULL DEFAULT 0,\n  \"created_by\" text,\n  \"created_at\" timestamptz NOT NULL DEFAULT now(),\n  \"updated_at\" timestamptz NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"same_day_orders_client_key\" ON \"same_day_orders\" (\"org_id\", \"client_key\");\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"same_day_orders_number\" ON \"same_day_orders\" (\"number\");\n",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"same_day_orders_porter\" ON \"same_day_orders\" (\"porter_order_id\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"same_day_orders_org\" ON \"same_day_orders\" (\"org_id\", \"created_at\");\n",
+   "\nCREATE INDEX IF NOT EXISTS \"same_day_orders_poll\" ON \"same_day_orders\" (\"next_poll_at\");\n",
+   "\nCREATE TABLE IF NOT EXISTS \"same_day_events\" (\n  \"id\" text PRIMARY KEY,\n  \"order_id\" text NOT NULL,\n  \"kind\" text NOT NULL,\n  \"details\" jsonb,\n  \"created_at\" timestamptz NOT NULL DEFAULT now()\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"same_day_events_order\" ON \"same_day_events\" (\"order_id\", \"created_at\");\n",
+   "\nINSERT INTO \"feature_overrides\" (\"id\", \"org_id\", \"module\", \"enabled\", \"updated_by\")\nSELECT 'fo_sdp_' || substr(md5(random()::text), 1, 20), min(\"id\"), 'same_day_porter', true, 'system'\nFROM \"orgs\" WHERE \"business_name\" ~* '^\\s*penvish\\s+bath\\s+fittings?\\s*$'\nHAVING count(*) = 1\nON CONFLICT (\"org_id\", \"module\") DO UPDATE SET \"enabled\" = true, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_sdp' || substr(md5(random()::text), 1, 18), 'system', 'features.override', 'module', 'same_day_porter',\n  jsonb_build_object('matches', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.\"id\", 'name', o.\"business_name\")) FROM \"orgs\" o\n    WHERE o.\"business_name\" ~* 'penvish\\s+bath'), '[]'::jsonb),\n    'reason', 'owner 2026-12-17: Same Day Delivery via Porter, first on Penvish Bath Fitting only');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800500000000,
+  "hash": "b789386e7ac32cf182e586331cf656398ebd1957cc7765045ff5f2c8152ceb94"
  }
 ];

@@ -60,6 +60,12 @@ const KIND: Record<string, { type: PassbookType; title: string; narration: strin
   cod_offset: { type: "recharge", title: "Dues Paid from COD", narration: "Dues Received from COD payout" },
   cod_offset_reversal: { type: "recharge", title: "Dues Paid from COD (reversed)", narration: "Dues from COD payout Deducted again" },
 };
+/** Same Day Delivery via Porter (separate system): its own words for the same wallet movements. */
+const SAME_DAY_KIND: Record<string, { type: PassbookType; title: string; narration: string }> = {
+  reserve_settle: { type: "shipment", title: "Same Day Delivery", narration: "Same Day Delivery amount Deducted" },
+  adjustment_debit: { type: "shipment", title: "Same Day Delivery (final fare)", narration: "Same Day final fare difference Deducted" },
+  refund_credit: { type: "refund", title: "Same Day Delivery Refund", narration: "Same Day Delivery amount Received back" },
+};
 /** Ledger kinds that are freight of one shipment: what was paid for it so far = minus their sum. */
 const FREIGHT_KINDS = ["reserve_settle", "weight_charge", "weight_reversal", "refund_credit"];
 
@@ -97,18 +103,19 @@ export async function passbookHistory(orgId: string, o: { from: Date; to: Date; 
 
   const items: PassbookItem[] = entries.flatMap((e): PassbookItem[] => {
     const k = e.refType === "secure_claim" ? { type: "refund" as const, title: "Vishwaship Secure Claim", narration: "Secure claim amount Received" }
+      : e.refType === "same_day" && SAME_DAY_KIND[e.kind] ? SAME_DAY_KIND[e.kind]
       : KIND[e.kind] ?? { type: "other" as const, title: e.kind.replace(/_/g, " "), narration: e.kind.replace(/_/g, " ") };
     const wd = e.refType === "weight_dispute" ? disputes.find((x) => x.id === e.refId) : undefined;
     const sh = e.refType === "shipment" ? ships.find((x) => x.id === e.refId) : wd ? ships.find((x) => x.id === wd.shipmentId) : undefined;
     const od = e.refType === "order" ? orders.find((x) => x.id === e.refId) : undefined;
     const rc = e.refType === "recharge" ? rcById.get(e.refId ?? "") : undefined;
     const amount = Math.abs(e.amountPaise);
-    const { reason, breakdown } = explain(e.kind, amount, e.memo, { sh, wd, priced: quotes.find((q) => q.id === sh?.quoteId)?.priced as PricedQuote | undefined, rc });
+    const { reason, breakdown } = e.refType === "same_day" ? { reason: `${e.memo ?? k.title}.`, breakdown: [] } : explain(e.kind, amount, e.memo, { sh, wd, priced: quotes.find((q) => q.id === sh?.quoteId)?.priced as PricedQuote | undefined, rc });
     const item: PassbookItem = {
       id: e.id, at: e.createdAt, type: k.type, title: k.title, narration: k.narration, direction: e.amountPaise > 0 ? "credit" : "debit", amountPaise: amount,
       status: "Successful", statusChip: "c-active", description: e.memo ?? k.title, reason, breakdown,
       // a staff adjustment's reference is the staff user's id: never shown — its transaction ID is the wallet entry's own number
-      reference: rc ? payRef(rc) : e.refType === "staff" ? e.id : e.refType && !sh && !od ? e.refId : null, orderId: sh?.orderId ?? od?.id ?? null, orderNumber: sh?.orderNumber ?? od?.orderNumber ?? null, awb: sh?.awb ?? sh?.lr ?? null,
+      reference: rc ? payRef(rc) : e.refType === "staff" ? e.id : e.refType === "same_day" ? (e.memo?.match(/\bSD[0-9A-F]{8}\b/)?.[0] ?? null) : e.refType && !sh && !od ? e.refId : null, orderId: sh?.orderId ?? od?.id ?? null, orderNumber: sh?.orderNumber ?? od?.orderNumber ?? null, awb: sh?.awb ?? sh?.lr ?? null,
       rechargeId: rc?.id ?? null, balanceAfterPaise: e.balanceAfterPaise,
     };
     // A weight charge (owner 2026-12-10): the shipping amount charged so far is shown returned in full, then the new

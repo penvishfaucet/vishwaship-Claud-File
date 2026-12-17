@@ -1,0 +1,11 @@
+/* Same Day Delivery (Porter) */
+.sd-form label .input{display:block;width:100%;margin-top:4px}
+.sd-h{font-size:15px;margin:0 0 10px}
+.sd-stop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px}
+.sd-offers{display:grid;gap:8px;max-width:520px}
+.sd-offer{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:#fff}
+.sd-offer.on{border-color:var(--orange);background:var(--orange-soft)}
+.sd-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sd-steps li{border-top:3px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:2px}
+.sd-steps li.done{border-color:var(--green)}
+@media (max-width:760px){.sd-stop{grid-template-columns:minmax(0,1fr)}}

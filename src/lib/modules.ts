@@ -26,6 +26,8 @@ export const MODULES = [
   { key: "call_me", label: "Call me: our team calls within 2 working hours", default: false, needsPlan: true },
   // Owner 2026-12-17: the owner's own account (Penvish Bath Fitting) only. It shows every price list's rates, so never switch it on for a customer.
   { key: "rate_plan_picker", label: "Rate Calculator: choose a plan (Gold, Gold Plus, Enterprise…) — own account only", default: false, needsPlan: true },
+  // Owner 2026-12-17: separate system (src/server/same-day), tried on Penvish Bath Fitting first. Hidden, not locked, for everyone else.
+  { key: "same_day_porter", label: "Same Day Delivery within the city via Porter", default: false, needsPlan: true },
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number]["key"];

@@ -1,7 +1,7 @@
 import {
   Activity, BadgeCheck, BadgeIndianRupee, Bell, Boxes, Calculator, ClipboardList, CornerUpLeft, CreditCard, Download, FileMinus, FilePlus, FileSpreadsheet, FileText,
   Home, Layers, LayoutGrid, ListOrdered, MapPin, Package, Palette, Plug, Printer, Receipt, ReceiptText, Scale, Settings, ShoppingBag, Store, Tag, Timer, Truck,
-  Users, Wallet, Webhook, Wrench, Zap, Award, BookOpen, Globe, Link2, FileBarChart, Gauge, CalendarClock, MessagesSquare, Megaphone,
+  Users, Wallet, Webhook, Wrench, Zap, Award, BookOpen, Globe, Link2, FileBarChart, Gauge, CalendarClock, MessagesSquare, Megaphone, Bike,
 } from "lucide-react";
 import type { ModuleKey } from "@/lib/modules";
 import { PLANS_ON } from "@/lib/plans";
@@ -19,6 +19,8 @@ export type NavEntry = NavLink | NavGroup;
 export const CUSTOMER_NAV_GROUPS: NavEntry[] = [
   { id: "dashboard", href: "/portal/", label: "Dashboard", icon: Home },
   { id: "orders", href: "/portal/orders/", label: "Orders", icon: Package },
+  // Owner 2026-12-17: separate system via Porter; only accounts with the module see it
+  { id: "same_day", href: "/portal/same-day/", label: "Same Day Delivery", icon: Bike, module: "same_day_porter" },
   { id: "pickups", href: "/portal/pickups/", label: "Pickups", icon: CalendarClock },
   { id: "ndr", href: "/portal/ndr/", label: "NDR", icon: CornerUpLeft },
   { id: "store", group: "Online Store", icon: Globe, items: [
@@ -120,6 +122,7 @@ export function visibleNav(mods: ModuleState, labels: Record<string, string>): A
     const m = mods[l.module];
     if (!m) return (l.module as string) === "early_cod_offer" ? null : { ...l, label }; // Early COD: hidden unless the server says it is offered
     if (m.enabled) return { ...l, label };
+    if (l.module === "same_day_porter") return null; // being tried on chosen accounts: hidden, never offered as an upgrade
     return m.lockable ? { ...l, label, locked: true, href: `/portal/upgrade/?module=${l.module}` } : null;
   };
   return CUSTOMER_NAV_GROUPS.flatMap((e): Array<NavEntry & { locked?: boolean }> => {

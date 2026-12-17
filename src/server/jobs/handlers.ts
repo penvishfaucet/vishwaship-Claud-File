@@ -86,6 +86,11 @@ registerHandler("billing.monthly_org", async (p): Promise<JobResult> => {
   await (await import("@/server/gst/monthly")).monthlyInvoiceFor(String(x.orgId ?? ""), String(x.month ?? ""));
   return { done: true };
 });
+/** same_day.poll — Same Day (Porter): status of running deliveries; final fare → wallet. */
+registerHandler("same_day.poll", async (): Promise<JobResult> => {
+  await (await import("@/server/same-day/service")).pollSameDay();
+  return { done: true };
+});
 registerHandler("billing.invoice_email", async (p): Promise<JobResult> => {
   const r = await (await import("@/server/gst/monthly")).sendInvoiceEmail(String((p as { docId?: string }).docId ?? ""));
   return r.status === "failed" ? { retryInSec: 1800, error: r.error ?? "Email failed" } : { done: true };
@@ -304,6 +309,7 @@ export async function scheduleSweeps() {
   // Internal portal: automation rules (committed events, deadlines, schedules) once a minute
   try { await enqueue("team.automation", {}, { dedupeKey: `team.automation:${minute}` }); } catch (e) { console.error("[team.automation]", (e as Error).message); }
   try { await enqueue("webhook.retry", {}, { dedupeKey: `webhook.retry:${minute}` }); } catch (e) { console.error("[webhook.retry]", (e as Error).message); }
+  try { await enqueue("same_day.poll", {}, { dedupeKey: `same_day.poll:${minute}` }); } catch (e) { console.error("[same day]", (e as Error).message); }
   // Phase 3: client reminders inside the portal (low wallet, NDR deadline), every 30 minutes. Never charges anything.
   try { await enqueue("client.reminders", {}, { dedupeKey: `client.reminders:${Math.floor(minute / 30)}` }); } catch (e) { console.error("[client.reminders]", (e as Error).message); }
   const db = await getDb();
