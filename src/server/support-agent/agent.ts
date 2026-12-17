@@ -8,6 +8,7 @@ import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
+import { aiTyping } from "@/server/support/typing";
 import { cancelNote, factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
@@ -572,6 +573,10 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  */
 const SETTLE_MS = 15_000;
 export async function handleTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean } = {}): Promise<{ status: string }> {
+  const typing = aiTyping(ticketId);
+  try { return await answerTicket(ticketId, opts, typing); } finally { await typing.stop(); }
+}
+async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean }, typing: ReturnType<typeof aiTyping>): Promise<{ status: string }> {
   const settings = await getAgentSettings();
   const db = await getDb();
   const [row] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, ticketId));
@@ -592,6 +597,8 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean; d
   if (opts.draft) await db.update(schema.supportAgentMessages).set({ dedupeKey: null }).where(and(eq(schema.supportAgentMessages.dedupeKey, dedupeKey), eq(schema.supportAgentMessages.status, "discarded")));
   const [done] = await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.dedupeKey, dedupeKey));
   if (done) return { status: "duplicate" };
+  // the customer sees "typing…" only when this answer goes out by itself, never for a draft that waits for approval
+  if (!opts.draft && (settings.customerAutoReply || settings.mode === "auto")) await typing.start();
 
   if (linked.others.length) await staffAlert(`Ticket ${t.number} also names AWB ${linked.others.slice(0, 5).join(", ")} — raise these from Support Agent if needed`);
   let f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
@@ -656,6 +663,7 @@ export async function handleTicket(ticketId: string, opts: { settle?: boolean; d
     await staffAlert(`AI drafted a reply for ticket ${t.number}${partnerMsg ? " and a courier complaint" : ""} — approve in Support Agent`);
     return { status: "drafted" };
   }
+  await typing.stop();
   const s = await sendDraft(replyId, {}, AGENT_USER);
   if (partnerNote) await staffAlert(`Ticket ${t.number}: AI answered the customer${partnerNote}`);
   return { status: s.ok ? "sent" : "failed" };

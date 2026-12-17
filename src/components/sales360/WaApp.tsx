@@ -153,12 +153,21 @@ function ChatPane({ c, back, aiName }: { c: WaChatHead; back: string; aiName: st
   const d = c.draft;
   const aiOpen = !!d && d.status === "pending" && !aiHidden;
 
+  // the customer sees "typing…" on WhatsApp while a reply is typed here (it lasts 25 s there, so one signal per 20 s)
+  const typingAt = useRef(0);
+  function typed(v: string) {
+    if (v.trim().length < 2 || Date.now() - typingAt.current < 20_000) return;
+    typingAt.current = Date.now();
+    void post({ op: "wa_typing", id: c.id });
+  }
+
   async function run(body: Record<string, unknown>, optimistic?: string) {
     setBusy(true); setNote(null);
     if (optimistic) setPending((p) => [...p, { id: `tmp${Date.now()}`, dir: "out", text: optimistic, at: new Date().toISOString(), status: "pending" }]);
     const r = await post({ id: c.id, ...body });
     setBusy(false);
     if (!r.ok) { setPending((p) => p.filter((m) => m.text !== optimistic)); setNote({ ok: false, text: r.message }); return false; }
+    typingAt.current = 0; // a message ends "typing…" on their side
     if (!optimistic) setNote({ ok: true, text: r.message });
     router.refresh();
     return true;
@@ -285,7 +294,7 @@ function ChatPane({ c, back, aiName }: { c: WaChatHead; back: string; aiName: st
             <button className="wa-ic" onClick={() => setSheet(sheet === "attach" ? "" : "attach")} aria-label="Attach photo or video" title="Attach"><Paperclip size={22} /></button>
             <button className="wa-ic" onClick={() => setSheet(sheet === "tpl" ? "" : "tpl")} aria-label="Templates" title="Templates"><FileText size={22} /></button>
             <textarea ref={box} className="wa-box" rows={1} value={text} placeholder="Type a message" aria-label="Message"
-              onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`; }}
+              onChange={(e) => { setText(e.target.value); typed(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`; }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendText(); } }} />
             <button className="wa-send" disabled={busy || !text.trim()} onClick={() => void sendText()} aria-label="Send"><Send size={20} /></button>
           </>

@@ -9,6 +9,7 @@ import { rechargeStatus } from "@/lib/recharge";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
 import { TicketComposer } from "@/components/portal/support/TicketComposer";
 import { Attachments } from "@/components/portal/support/Attachments";
+import { TicketTyping } from "@/components/portal/support/TicketTyping";
 import { TicketRating } from "@/components/portal/support/TicketRating";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
@@ -75,6 +76,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
             </li>
           );
         })}
+        {st !== "closed" && <TicketTyping ticketId={id} count={msgs.length} />}
       </ol>
       {(st === "resolved" || st === "closed") && <TicketRating ticketId={id} rating={t.rating} feedback={t.feedback} />}
       {st === "closed"

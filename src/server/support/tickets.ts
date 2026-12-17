@@ -190,6 +190,8 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
   const attachments = hasFile ? [await storeTicketFile(t.id, a.file!)] : [];
   let msgId: string | null = null;
   if (body || attachments.length) {
+    // the reply is here: "typing…" ends before it shows
+    if (a.authorKind === "staff" && t.typingUntil) await db.update(schema.tickets).set({ typingUntil: null }).where(eq(schema.tickets.id, t.id));
     msgId = newId("tm");
     try {
       await db.insert(schema.ticketMessages).values({ id: msgId, ticketId: t.id, authorUserId: a.userId, authorKind: a.authorKind, body, attachments, clientId });

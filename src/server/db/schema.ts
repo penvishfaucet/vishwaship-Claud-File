@@ -729,6 +729,8 @@ export const tickets = pgTable("tickets", {
   staffReadAt: timestamp("staff_read_at", { withTimezone: true }),
   /** Support Chat: the quick reply the customer picked (delay, weight, ndr, cod, pickup, other). */
   chatTopic: text("chat_topic"),
+  /** "typing…" for the customer (0118): until when a reply from our side is being written. */
+  typingUntil: timestamp("typing_until", { withTimezone: true }),
   /** Phase 3 (0086): which team handles it, how urgent, when the first reply is due and when it was given. All optional. */
   team: text("team"),
   priority: text("priority"),

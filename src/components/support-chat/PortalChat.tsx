@@ -5,6 +5,7 @@ import { ArrowLeft, MessageCircleMore, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
 import { STATE_LABEL } from "@/lib/support";
+import { TypingDots } from "./TypingDots";
 import { Avatar, Composer, Thread, type UiMessage, cid, listTime } from "./ui";
 
 /**
@@ -157,7 +158,7 @@ export function SupportChatHost() {
   );
 }
 
-function Header({ online, onClose, onBack, sub }: { online: boolean; onClose: () => void; onBack?: () => void; sub?: React.ReactNode }) {
+function Header({ online, typing, onClose, onBack, sub }: { online: boolean; typing?: boolean; onClose: () => void; onBack?: () => void; sub?: React.ReactNode }) {
   return (
     <>
       <header className="wa-head">
@@ -165,7 +166,7 @@ function Header({ online, onClose, onBack, sub }: { online: boolean; onClose: ()
         <Avatar size={38} />
         <div className="wa-ht">
           <b>Vishwaship Support</b>
-          <span>{online ? <><i className="wa-dot" aria-hidden /> online</> : "usually replies within an hour"}</span>
+          <span>{typing ? "typing…" : online ? <><i className="wa-dot" aria-hidden /> online</> : "usually replies within an hour"}</span>
         </div>
         <button type="button" className="wa-hbtn" aria-label="Close chat" onClick={onClose}><X size={20} /></button>
       </header>
@@ -200,7 +201,7 @@ function ChatList({ chats, online, onClose, onPick, onNew }: { chats: ChatSummar
   );
 }
 
-type Thread = { chat: ChatSummary; messages: UiMessage[] };
+type Thread = { chat: ChatSummary; messages: UiMessage[]; typing?: boolean };
 
 function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }: {
   v: Extract<View, { kind: "chat" }>; online: boolean; onClose: () => void; onBack: () => void; onStarted: (ticketId: string) => void; onNewChat: (shipmentId: string | null) => void; onRead: () => void;
@@ -217,17 +218,19 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
     if (!tid || loading.current) return;
     loading.current = true;
     const r = await getJson<Thread>(`/api/portal/support/chat/${tid}/?read=${document.visibilityState === "visible" ? 1 : 0}`).finally(() => { loading.current = false; });
-    if (!r) return;
+    if (!r) { setThread((t) => (t?.typing ? { ...t, typing: false } : t)); return; } // no news: never a "typing…" that stays
     setThread(r);
     // a new message was read here: refresh the badge
     if (r.messages.length !== seen.current) { seen.current = r.messages.length; onRead(); }
   }, [tid, onRead]);
+  useEffect(() => { if (tid) void load(); }, [tid, load]);
+  // our reply is being written ("typing…"): look more often, so it shows as soon as it is sent
+  const typing = !!thread?.typing && thread.chat.status !== "closed";
   useEffect(() => {
     if (!tid) return;
-    void load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 4000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, typing ? 2000 : 4000);
     return () => clearInterval(t);
-  }, [tid, load]);
+  }, [tid, load, typing]);
 
   const awb = v.awb ?? thread?.chat.awb ?? null;
   const orderNumber = v.orderNumber ?? thread?.chat.orderNumber ?? null;
@@ -269,7 +272,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
 
   return (
     <section className="wa-panel">
-      <Header online={online} onClose={onClose} onBack={onBack}
+      <Header online={online} typing={typing} onClose={onClose} onBack={onBack}
         sub={(awb || orderNumber) && <div className="wa-ref">📦 {awb ? <>AWB <b className="mono">{awb}</b></> : null}{awb && orderNumber ? " · " : ""}{orderNumber ? <>Order <b>{orderNumber}</b></> : null}{thread ? <span className="muted"> · {thread.chat.number}</span> : null}</div>} />
       <Thread messages={messages} mine={(m) => m.from === "customer"} fileHref={fileHref(tid)}>
         {!tid && !topic && (
@@ -278,6 +281,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
           </div>
         )}
         {tid && !thread && <p className="wa-empty">Loading…</p>}
+        {typing && <div className="wa-row them"><div className="wa-bub them"><TypingDots /></div></div>}
       </Thread>
       {err && <div className="wa-err" role="alert">{err}</div>}
       {closed

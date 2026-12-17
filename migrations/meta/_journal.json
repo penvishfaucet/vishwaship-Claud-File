@@ -827,6 +827,13 @@
       "when": 1800460000000,
       "tag": "0117_pickup_guarantee",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1800470000000,
+      "tag": "0118_chat_typing",
+      "breakpoints": true
     }
   ]
 }

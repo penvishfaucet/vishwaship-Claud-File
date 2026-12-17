@@ -75,8 +75,8 @@ export function Thread({ messages, mine, fileHref, children, label }: {
 }
 
 /** Typing box: grows with the text; Enter sends on a computer (Shift+Enter = new line); paperclip for a file. */
-export function Composer({ onSend, disabled, placeholder = "Type a message", allowFile = true }: {
-  onSend: (body: string, file: File | null) => Promise<boolean>; disabled?: boolean; placeholder?: string; allowFile?: boolean;
+export function Composer({ onSend, disabled, placeholder = "Type a message", allowFile = true, onTyping }: {
+  onSend: (body: string, file: File | null) => Promise<boolean>; disabled?: boolean; placeholder?: string; allowFile?: boolean; onTyping?: (on: boolean) => void;
 }) {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -113,7 +113,7 @@ export function Composer({ onSend, disabled, placeholder = "Type a message", all
             <input ref={fi} type="file" hidden accept={FILE_ACCEPT} onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ""; if (!f) return; const bad = checkFileClient(f); if (bad) { setErr(bad); setFile(null); } else { setErr(null); setFile(f); } }} />
           </>}
           <textarea ref={ta} rows={1} value={text} maxLength={CHAT_MAX} placeholder={placeholder} aria-label="Message" disabled={disabled}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); onTyping?.(!!e.target.value.trim()); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !coarse) { e.preventDefault(); void send(); } }} />
         </div>
         <button type="button" className="wa-send" aria-label="Send" onClick={() => void send()} disabled={disabled || (!text.trim() && !file)}><SendHorizontal size={20} /></button>

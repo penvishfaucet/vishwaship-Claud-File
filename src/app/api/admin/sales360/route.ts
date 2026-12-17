@@ -51,6 +51,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("meta_retry") }),
   z.object({ op: z.literal("rep_manager"), userId: id, on: z.boolean() }),
   z.object({ op: z.literal("rep_auto"), userId: id, on: z.boolean() }),
+  z.object({ op: z.literal("wa_typing"), id }),
   z.object({ op: z.literal("ai_suggest"), id }),
   z.object({ op: z.literal("ai_send"), id, draftId: id, text: z.string().min(1).max(4096) }),
   z.object({ op: z.literal("ai_apply"), id, draftId: id }),
@@ -204,6 +205,13 @@ export async function POST(req: Request) {
       case "rep_auto": {
         await s360.setRepAuto(a, b.userId, b.on);
         return NextResponse.json({ ok: true, message: b.on ? "Gets new leads automatically" : "Automatic leads off" });
+      }
+      case "wa_typing": {
+        // staff are typing in the WhatsApp chat: the customer sees "typing…"
+        if (a.s360 === "finance") return apiError(403, "forbidden", "Finance cannot message leads");
+        const l = await s360.leadFor(a, b.id);
+        const { typingForLead } = await import("@/server/crm/whatsapp");
+        return NextResponse.json({ ok: true, message: (await typingForLead(l)).shown ? "Typing shown" : "Typing not shown" });
       }
       case "ai_suggest": {
         if (a.s360 === "finance") return apiError(403, "forbidden", "Finance cannot message leads");

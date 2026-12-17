@@ -39,9 +39,9 @@ export const e164 = (mobile: string) => { const m = normMobile(mobile); return /
 export const windowOpen = (lastIn: Date | null | undefined, now = Date.now()) => !!lastIn && now - lastIn.getTime() < WA_WINDOW_MS;
 
 type Cfg = Record<string, string>;
-async function graph<T>(cfg: Cfg, path: string, init: { method?: string; body?: unknown } = {}): Promise<{ ok: boolean; status: number; j: T & { error?: { message?: string; error_user_msg?: string; code?: number } } }> {
+async function graph<T>(cfg: Cfg, path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ ok: boolean; status: number; j: T & { error?: { message?: string; error_user_msg?: string; code?: number } } }> {
   const r = await safeFetch(`${GRAPH}/${path}`, {
-    method: init.method ?? "GET", allowedHosts: HOSTS, timeoutMs: 20_000,
+    method: init.method ?? "GET", allowedHosts: HOSTS, timeoutMs: init.timeoutMs ?? 20_000,
     headers: { authorization: `Bearer ${cfg.accessToken}`, ...(init.body ? { "content-type": "application/json" } : {}) },
     ...(init.body ? { body: JSON.stringify(init.body) } : {}),
   });
@@ -113,6 +113,44 @@ async function recordOut(leadId: string, by: string, body: string, meta: Record<
     .where(eq(schema.crmLeads.id, leadId));
 }
 
+// ---------- "typing…" on the customer's WhatsApp (owner 2026-12-17) ----------
+/**
+ * WhatsApp shows "typing…" until our message arrives, at most 25 seconds, and marks their message read. Meta and the owner
+ * want the same: only when a reply is really coming. So: just before a reply goes out, and while staff type in the chat —
+ * never for an AI suggestion that waits for a person.
+ */
+const TYPING_MS = 25_000;
+/** How long "typing…" shows before a ready-made reply leaves. */
+const TYPING_PAUSE_MS = process.env.VITEST ? 0 : 2_000;
+const typingShown = new Map<string, number>();
+
+async function showTyping(cfg: Cfg, leadId: string, inboundMsgId: string): Promise<boolean> {
+  try {
+    const r = await graph<{ success?: boolean }>(cfg, `${encodeURIComponent(cfg.phoneNumberId)}/messages`, { method: "POST", timeoutMs: 5_000,
+      body: { messaging_product: "whatsapp", status: "read", message_id: inboundMsgId, typing_indicator: { type: "text" } } });
+    if (!r.ok) return false;
+    const now = Date.now();
+    for (const [k, at] of typingShown) if (now - at > TYPING_MS) typingShown.delete(k);
+    typingShown.set(leadId, now);
+    return true;
+  } catch { return false; } // only a courtesy: the reply itself goes out anyway
+}
+
+/** "typing…" for a lead's open chat. `fresh`: it was not showing already. */
+export async function typingForLead(lead: { id: string; lastWaInAt: Date | null }): Promise<{ shown: boolean; fresh: boolean }> {
+  const at = typingShown.get(lead.id);
+  if (at && Date.now() - at < TYPING_MS - 5_000) return { shown: true, fresh: false };
+  if (!windowOpen(lead.lastWaInAt)) return { shown: false, fresh: false };
+  const cfg = await crmWaConfig();
+  if (!cfg) return { shown: false, fresh: false };
+  const A = schema.crmActivities;
+  const [m] = await (await getDb()).select({ meta: A.meta }).from(A).where(and(eq(A.leadId, lead.id), eq(A.kind, "wa_in"), sql`${A.meta}->>'waMsgId' is not null`)).orderBy(desc(A.createdAt)).limit(1);
+  const id = (m?.meta as { waMsgId?: string } | undefined)?.waMsgId;
+  const shown = !!id && (await showTyping(cfg, lead.id, id));
+  return { shown, fresh: shown };
+}
+const typingPause = () => new Promise<void>((r) => setTimeout(r, TYPING_PAUSE_MS));
+
 export type SendResult = { ok: true; message: string } | { ok: false; message: string };
 
 /** Send an approved template (first message / outside the 24-hour window). Photo / video header uses the saved link. */
@@ -152,12 +190,15 @@ export async function sendSession(leadId: string, text: string, by: string, medi
   const body = text.trim();
   if (!body && !media) return { ok: false, message: "Type a message" };
   if (media && !MEDIA_RE.test(media.url)) return { ok: false, message: "The photo / video link must start with https://" };
+  // the customer first sees "typing…", then the message (no wait when staff were already typing)
+  if ((await typingForLead(lead)).fresh) await typingPause();
   const payload = media
     ? { messaging_product: "whatsapp", to: e164(lead.mobile), type: media.type, [media.type]: { link: media.url, ...(body ? { caption: body.slice(0, 1024) } : {}) } }
     : { messaging_product: "whatsapp", to: e164(lead.mobile), type: "text", text: { body: body.slice(0, 4096), preview_url: true } };
   const r = await graph<{ messages?: Array<{ id: string }> }>(cfg, `${encodeURIComponent(cfg.phoneNumberId)}/messages`, { method: "POST", body: payload });
   const id = r.j.messages?.[0]?.id;
   if (!r.ok || !id) return { ok: false, message: metaError(r.j, r.status) };
+  typingShown.delete(lead.id);
   await recordOut(leadId, by, `${media ? (media.type === "image" ? "🖼️ " : "🎬 ") : ""}${body}`, { waMsgId: id, status: "sent", mediaType: media?.type ?? null, mediaUrl: media?.url ?? null });
   return { ok: true, message: "Sent on WhatsApp" };
 }
@@ -282,8 +323,14 @@ export function wantsAutoReply(a: { type?: string; lastAutoAt: Date | null; last
   if (a.lastStaffAt && now - a.lastStaffAt.getTime() < AUTO_REPLY_STAFF_QUIET_MS) return false;
   return true;
 }
+/** Leads whose automatic reply is on its way: a second message meanwhile never gets a second one. */
+const autoReplying = new Set<string>();
 async function maybeAutoReply(cfg: Cfg | null, s: AutoReply, leadId: string, m: WaMsg, profileName: string) {
-  if (!cfg?.accessToken || !cfg.phoneNumberId || !m.from) return;
+  if (!cfg?.accessToken || !cfg.phoneNumberId || !m.from || autoReplying.has(leadId)) return;
+  autoReplying.add(leadId);
+  try { await autoReply(cfg, s, leadId, m, profileName); } finally { autoReplying.delete(leadId); }
+}
+async function autoReplyDue(leadId: string, type: string | undefined) {
   const db = await getDb();
   const [last] = await db.select({ at: schema.crmActivities.createdAt }).from(schema.crmActivities)
     .where(and(eq(schema.crmActivities.leadId, leadId), eq(schema.crmActivities.kind, "wa_out"), sql`${schema.crmActivities.meta}->>'autoReply' = 'true'`))
@@ -291,11 +338,19 @@ async function maybeAutoReply(cfg: Cfg | null, s: AutoReply, leadId: string, m: 
   const [staff] = await db.select({ at: schema.crmActivities.createdAt }).from(schema.crmActivities)
     .where(and(eq(schema.crmActivities.leadId, leadId), eq(schema.crmActivities.kind, "wa_out"), sql`coalesce(${schema.crmActivities.meta}->>'autoReply', '') <> 'true'`, sql`${schema.crmActivities.byUserId} is not null`))
     .orderBy(desc(schema.crmActivities.createdAt)).limit(1);
-  if (!wantsAutoReply({ type: m.type, lastAutoAt: last?.at ?? null, lastStaffAt: staff?.at ?? null })) return;
+  return wantsAutoReply({ type, lastAutoAt: last?.at ?? null, lastStaffAt: staff?.at ?? null });
+}
+async function autoReply(cfg: Cfg, s: AutoReply, leadId: string, m: WaMsg, profileName: string) {
+  if (!(await autoReplyDue(leadId, m.type))) return;
+  if (m.id && (await showTyping(cfg, leadId, m.id))) {
+    await typingPause();
+    if (!(await autoReplyDue(leadId, m.type))) return; // answered meanwhile
+  }
   const text = autoReplyText(s, profileName);
   const r = await graph<{ messages?: Array<{ id: string }> }>(cfg, `${encodeURIComponent(cfg.phoneNumberId)}/messages`, { method: "POST",
     body: { messaging_product: "whatsapp", to: m.from, type: "text", text: { body: text, preview_url: false } } });
   const id = r.j.messages?.[0]?.id;
+  typingShown.delete(leadId);
   // on the lead's timeline, but the chat stays unread for staff (they still have to answer)
   await addActivity(leadId, "wa_out", `🤖 ${text}`, null, id ? { waMsgId: id, status: "sent", autoReply: true } : { status: "failed", autoReply: true, error: metaError(r.j, r.status) });
 }

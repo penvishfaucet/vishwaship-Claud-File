@@ -2014,5 +2014,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800460000000,
   "hash": "47fce535f5a4339453e5530d16738d04671ccd9ed201f05e42794440b20a5d45"
+ },
+ {
+  "tag": "0118_chat_typing",
+  "sql": [
+   "-- \"Typing…\" for the customer (owner 2026-12-17): until when our side is preparing a reply on this ticket / chat.\n-- One optional column, nothing else changes. Rollback: rollback/0118_chat_typing.down.sql\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"typing_until\" timestamp with time zone;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800470000000,
+  "hash": "616d88797b0ad085fa33ecb5e919c669202355194ba11a4b40642387cacbdc28"
  }
 ];

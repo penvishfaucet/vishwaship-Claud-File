@@ -5,6 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { customerStatus, type TicketAttachment, type TicketState } from "@/lib/support";
 import { ticketStates } from "./state";
+import { isTyping } from "./typing";
 import {
   CHAT_BOT_USER, CHAT_CATEGORY, CHAT_MAX, type ChatMessage, type ChatSummary, type ChatTopic, chatTopic, isChatTopic,
 } from "@/lib/support-chat";
@@ -113,7 +114,7 @@ export async function customerThread(orgId: string, ticketId: string, opts: { ma
     const db = await getDb();
     await db.update(T).set({ customerReadAt: new Date() }).where(eq(T.id, t.id));
   }
-  return { chat: summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), messages: await threadMessages(t, "customer") };
+  return { chat: summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), typing: isTyping(t), messages: await threadMessages(t, "customer") };
 }
 
 /**

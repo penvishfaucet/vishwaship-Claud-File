@@ -127,6 +127,16 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  // the customer sees "typing…" while we type: repeated every 4 s (it runs out after 10 s), off when the box is emptied or left
+  const typing = useRef<{ at: number; id: string; last: Promise<unknown> }>({ at: 0, id: "", last: Promise.resolve() });
+  const signal = (chatId: string, on: boolean) => {
+    const t = typing.current;
+    if (on ? Date.now() - t.at < 4000 : !t.at) return;
+    t.at = on ? Date.now() : 0; t.id = chatId;
+    t.last = t.last.then(() => fetch(`/api/admin/support-chat/${chatId}/typing/`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }), keepalive: true })).catch(() => undefined);
+  };
+  const signalRef = useRef(signal); signalRef.current = signal;
+  useEffect(() => () => signalRef.current(typing.current.id, false), []);
   if (!d) return <section className="wa-panel"><p className="wa-empty">Loading…</p></section>;
   const id = d.chat.id;
 
@@ -144,6 +154,7 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
     fd.set("cid", key); fd.set("body", body);
     if (file) fd.set("file", file);
     try {
+      await typing.current.last; typing.current.at = 0; // a late "typing" never lands after the message
       const j = await post(fd);
       setLocal((l) => l.map((m) => (m.id === key ? { ...m, id: j.id ?? key, pending: false } : m)));
       await reload();
@@ -188,22 +199,22 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
           : <>
             <div className="wai-canned" aria-label="Quick replies">{CANNED.map((c) => <button key={c} type="button" onClick={() => setDraft(c)} title={c}>{c.length > 34 ? `${c.slice(0, 34)}…` : c}</button>)}</div>
             {draft !== null
-              ? <DraftComposer text={draft} onCancel={() => setDraft(null)} onSend={async (t) => { const ok = await send(t, null); if (ok) setDraft(null); return ok; }} />
-              : <Composer onSend={send} placeholder="Type a reply" />}
+              ? <DraftComposer text={draft} onTyping={(on) => signal(id, on)} onCancel={() => { signal(id, false); setDraft(null); }} onSend={async (t) => { const ok = await send(t, null); if (ok) setDraft(null); return ok; }} />
+              : <Composer onSend={send} placeholder="Type a reply" onTyping={(on) => signal(id, on)} />}
           </>}
     </section>
   );
 }
 
 /** A quick reply put in the box to edit before sending. */
-function DraftComposer({ text, onSend, onCancel }: { text: string; onSend: (t: string) => Promise<boolean>; onCancel: () => void }) {
+function DraftComposer({ text, onSend, onCancel, onTyping }: { text: string; onTyping: (on: boolean) => void; onSend: (t: string) => Promise<boolean>; onCancel: () => void }) {
   const [t, setT] = useState(text);
   useEffect(() => setT(text), [text]);
   return (
     <div className="wa-foot">
       <div className="wa-inrow">
         <div className="wa-input"><button type="button" className="wa-clip" aria-label="Cancel quick reply" onClick={onCancel}><X size={18} /></button>
-          <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} aria-label="Message" autoFocus /></div>
+          <textarea rows={2} value={t} onChange={(e) => { setT(e.target.value); onTyping(!!e.target.value.trim()); }} aria-label="Message" autoFocus /></div>
         <button type="button" className="wa-send" aria-label="Send" disabled={!t.trim()} onClick={() => void onSend(t.trim())}>➤</button>
       </div>
     </div>

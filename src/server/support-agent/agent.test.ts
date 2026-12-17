@@ -267,6 +267,33 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     const notes = (await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "ticket.notify"))).map((j) => j.payload as { kind: string; messageId?: string });
     expect(notes).toContainEqual(expect.objectContaining({ kind: "reply", messageId: tm.at(-1)!.id }));
   });
+  it("typing… shows while an answer that goes out by itself is written; never for a draft, and it is off afterwards", async () => {
+    const { typingState } = await import("@/server/support/typing");
+    const now = async (id: string) => (await typingState(ORG, id))?.typing;
+    const make = (n: number) => createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "Invoice kahan milega?", idemKey: `typing-tick-${n}` });
+    const before = await A.getAgentSettings();
+    await A.saveAgentSettings({ enabled: true, mode: "approve", customerAutoReply: true }, OWNER);
+    const a = await make(1);
+    let during: boolean | undefined;
+    duringAi = async () => { during = await now(a.id); };
+    expect(await now(a.id)).toBe(false);
+    expect(await A.handleTicket(a.id)).toEqual({ status: "sent" });
+    expect(during).toBe(true);
+    expect(await now(a.id)).toBe(false);
+    // Claude fails: off again
+    const b = await make(2);
+    refuse = true;
+    await A.handleTicket(b.id).catch(() => undefined);
+    refuse = false;
+    expect(await now(b.id)).toBe(false);
+    // the answer waits for approval: the customer sees nothing
+    await A.saveAgentSettings({ customerAutoReply: false }, OWNER);
+    const c = await make(3);
+    duringAi = async () => { during = await now(c.id); };
+    expect(await A.handleTicket(c.id)).toEqual({ status: "drafted" });
+    expect(during).toBe(false);
+    await A.saveAgentSettings(before, OWNER);
+  });
   it("several messages in a row: one answer, and runs at the same time never throw it away", async () => {
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "COD query", idemKey: "idem-burst-0001" });
     const say = (n: number) => addMessage({ ticketId: t.id, userId: "u1", authorKind: "customer", body: `line ${n}`, clientId: `cid-burst-000${n}` });

@@ -117,4 +117,23 @@ describe("support chat", () => {
     expect(await chat.supportOnline()).toBe(true);
     expect(await chat.supportOnline(new Date(Date.now() + 10 * 60_000))).toBe(false);
   });
+
+  it("typing…: on while our team types, over when the reply is sent, runs out by itself, only for the customer's own chat", async () => {
+    const { setTyping, typingState, STAFF_TYPING_MS } = await import("./typing");
+    const { ticketId: id } = await chat.customerSend({ orgId: ORG, userId: "u1", body: "Ek sawaal hai", clientId: "cid-typing-001" });
+    const typing = async () => (await chat.customerThread(ORG, id)).typing;
+    expect(await typing()).toBe(false);
+    await setTyping(id, STAFF_TYPING_MS);
+    expect(await typing()).toBe(true);
+    expect(await typingState(ORG, id)).toMatchObject({ typing: true });
+    expect(await typingState(OTHER, id)).toBeNull();
+    await chat.staffReply({ ticketId: id, userId: "st1", body: "Ji bataiye", clientId: "cid-typing-002" });
+    expect(await typing()).toBe(false);
+    await setTyping(id, 30);
+    await sleep(50);
+    expect(await typing()).toBe(false);
+    await setTyping(id, STAFF_TYPING_MS);
+    await setTyping(id, 0); // the box was emptied
+    expect(await typing()).toBe(false);
+  });
 });

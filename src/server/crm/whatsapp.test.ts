@@ -130,6 +130,29 @@ describe("CRM WhatsApp (Cloud API)", () => {
     expect(sent.slice(mid).filter((x) => x.body?.type === "text")).toHaveLength(0);
   });
 
+  it("typing…: shown before the automatic reply and before a staff reply, never when no reply goes", async () => {
+    const isTyping = (x: (typeof sent)[number]) => !!x.body?.typing_indicator;
+    let at = sent.length;
+    await W.handleCrmWebhook(hook("919822200055", { id: "ty1", type: "text", text: { body: "Hello" } }, "Kiran"), CFG.phoneNumberId);
+    expect(sent.slice(at).map((x) => (isTyping(x) ? "typing" : x.body?.type))).toEqual(["typing", "text"]);
+    expect(sent[at].body).toEqual({ messaging_product: "whatsapp", status: "read", message_id: "ty1", typing_indicator: { type: "text" } });
+    // no second automatic reply within 12 h: nothing is shown
+    at = sent.length;
+    await W.handleCrmWebhook(hook("919822200055", { id: "ty2", type: "text", text: { body: "Rate?" } }, "Kiran"), CFG.phoneNumberId);
+    expect(sent.slice(at)).toHaveLength(0);
+    const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.mobile, "9822200055"));
+    // staff typing: one signal for the newest message, not repeated, and the send does not show it again
+    expect(await W.typingForLead(l)).toEqual({ shown: true, fresh: true });
+    expect(await W.typingForLead(l)).toEqual({ shown: true, fresh: false });
+    expect(await W.sendSession(l.id, "Ji, batata hoon", "usr_s")).toMatchObject({ ok: true });
+    expect(sent.slice(at).map((x) => (isTyping(x) ? x.body!.message_id : x.body?.type))).toEqual(["ty2", "text"]);
+    // the next reply shows it again; a closed 24 h window shows nothing
+    at = sent.length;
+    await W.sendSession(l.id, "Rate card bhej raha hoon", "usr_s");
+    expect(sent.slice(at).map(isTyping)).toEqual([true, false]);
+    expect(await W.typingForLead({ id: "other", lastWaInAt: new Date(Date.now() - 25 * 3600_000) })).toMatchObject({ shown: false });
+  });
+
   it("auto reply can be switched off", async () => {
     await db.insert(schema.pricingSettings).values({ key: W.AUTO_REPLY_SETTING, value: { enabled: false } });
     const before = sent.length;
