@@ -14,6 +14,7 @@ import { shypfyAdapter } from "./shypfy";
 import { indiaPostAdapter } from "./indiapost";
 import { ekartAdapter } from "./ekart";
 import { quickpostAdapter } from "./quickpost";
+import { quickpostB2bAdapter } from "./quickpost-b2b";
 import type { ProviderContext, ShippingAdapter } from "./types";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 
@@ -29,6 +30,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
   indiapost: indiaPostAdapter,
   ekart: ekartAdapter,
   quickpost: quickpostAdapter,
+  quickpost_b2b: quickpostB2bAdapter,
 };
 
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
@@ -43,6 +45,7 @@ export const PROVIDER_CATALOG = [
   { adapter: "indiapost", category: "shipping", name: "India Post (Speed Post / Business Parcel)", status: "implemented" },
   { adapter: "ekart", category: "shipping", name: "Ekart Direct (B2C)", status: "implemented" },
   { adapter: "quickpost", category: "shipping", name: "QuickPost (B2C)", status: "implemented" },
+  { adapter: "quickpost_b2b", category: "shipping", name: "QuickPost Cargo (B2B)", status: "implemented" },
   { adapter: "tci", category: "shipping", name: "TCI Express", status: "adapter_required" },
   { adapter: "bluedart", category: "shipping", name: "Blue Dart", status: "adapter_required" },
   { adapter: "demo", category: "shipping", name: "Demo network (fixtures)", status: "demo" },

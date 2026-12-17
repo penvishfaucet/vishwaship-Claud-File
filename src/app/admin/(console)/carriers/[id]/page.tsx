@@ -196,6 +196,9 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
               { name: "probePhone", label: "Phone used on rate-check orders (optional, 10 digits)", value: String(cfg.probePhone ?? "") },
               { name: "courierIds", label: "Offer only these courier services or courierIds (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },
             ] : []),
+            ...(a.adapter === "quickpost_b2b" ? [
+              { name: "courierIds", label: "Offer only these QuickPost B2B services, named as in the Rate check (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },
+            ] : []),
             ...(a.adapter === "ekart" ? [
               { name: "gstTreatment", label: "When Ekart's rate shows no GST, its rates are", type: "select" as const, value: String(cfg.gstTreatment ?? "exclusive"), options: [["exclusive", "Excluding GST (Vishwaship adds 18%)"], ["inclusive", "Including GST"]] as Array<[string, string]> },
               { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },

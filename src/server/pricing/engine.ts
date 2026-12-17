@@ -275,6 +275,7 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "indiapost", label: "India Post", adapter: "indiapost", mode: "B2C" },
   { key: "ekart", label: "Ekart Direct", adapter: "ekart", mode: "B2C" },
   { key: "quickpost", label: "QuickPost B2C", adapter: "quickpost", mode: "B2C" },
+  { key: "quickpost_b2b", label: "QuickPost B2B", adapter: "quickpost_b2b", mode: "B2B" },
 ];
 
 /**

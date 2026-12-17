@@ -49,7 +49,14 @@ export function cleanMargins(m: Record<string, unknown>): ListMargins {
   return out;
 }
 
-const view = (r: typeof schema.priceLists.$inferSelect): PriceList => ({ id: r.id, name: r.name, margins: r.margins as ListMargins, isDefault: r.isDefault, kind: r.kind === "flat" ? "flat" : "zone", version: r.version, updatedAt: r.updatedAt });
+/**
+ * A courier partner added after the list was saved has no margin of its own in it: booking prices it at the list's "*"
+ * (all other couriers), so the list shows and saves that figure — never 0% (owner 2026-12-17: QuickPost and Ekart
+ * Direct showed 0%, and Save & apply would have stored it).
+ */
+const filled = (m: ListMargins): ListMargins => ({ ...Object.fromEntries(LIST_KEYS.map(({ key }) => [key, m[GLOBAL_MARKUP_KEY]])), ...m });
+
+const view = (r: typeof schema.priceLists.$inferSelect): PriceList => ({ id: r.id, name: r.name, margins: filled(r.margins as ListMargins), isDefault: r.isDefault, kind: r.kind === "flat" ? "flat" : "zone", version: r.version, updatedAt: r.updatedAt });
 
 /**
  * Today's provider-default margin per list key, read with the same lookup booking uses

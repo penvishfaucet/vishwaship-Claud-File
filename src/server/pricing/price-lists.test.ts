@@ -41,6 +41,19 @@ describe("price lists (owner 2026-12-11)", () => {
     await expect(L.createPriceList("Bad", missing, "u")).rejects.toThrow();
   });
 
+  it("a partner added after a list was saved shows the list's \"all other couriers\" %, not 0%, and can be set on its own", async () => {
+    const d = await L.defaultPriceList();
+    const { quickpost: _q, ...old } = pct(d.margins, { "*": 900 });
+    await db.insert(schema.priceLists).values({ id: "pl_old", name: "Old list", margins: old, createdBy: "u" });
+    const l = (await L.priceLists()).find((x) => x.id === "pl_old")!;
+    expect(l.margins.quickpost).toBe(900);
+    await L.activatePriceList(A, "pl_old", "u");
+    await L.savePriceList("pl_old", "Old list", pct(l.margins, { quickpost: 1500 }), "u");
+    expect(await Q.effectiveMarkup("quickpost", "B2C", A)).toMatchObject({ bps: 1500, source: "customer_override" });
+    expect(await Q.effectiveMarkup("ekart", "B2C", A)).toMatchObject({ bps: old.ekart });
+    await L.deletePriceList("pl_old", "u");
+  });
+
   it("activating a list on one account gives that account its margins; others stay on the default", async () => {
     const d = await L.defaultPriceList();
     const gold = await L.createPriceList("Gold", pct(d.margins, { velocity: 1200, "*": 800 }), "u");

@@ -240,6 +240,28 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels. Courier services (e.g. Delhivery Surface 1KG, Dtdc Surface, Amazon Shipping) come from the rate reply; restrict them below if needed." },
   },
+  quickpost_b2b: {
+    adapter: "quickpost_b2b", name: "QuickPost Cargo", route: "aggregator", services: ["B2B"], build: "implemented",
+    hosts: { test: ["api.shipexindia.com"], live: ["api.shipexindia.com"] },
+    defaultBaseUrl: { test: "https://api.shipexindia.com/v1/api/external/b2b", live: "https://api.shipexindia.com/v1/api/external/b2b" },
+    fields: [
+      { key: "apiKey", label: "B2B API key (b2b_live_…)", secret: true, help: "QuickPost → Cargo panel → Settings → API & Webhooks. Not the B2C login." },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Goes into the webhook URL you paste in QuickPost → Cargo → Settings → API & Webhooks" },
+    ],
+    sandbox: false,
+    webhooks: "Tracking push supported: paste the webhook URL shown on this page as both the Tracking and the Shipment Details callback URL in QuickPost's Cargo panel (authentication: None — the token in the URL is the check). Tracking is also polled every 30 minutes.",
+    docs: "QuickPost B2B API Documentation (PDF) + Postman collection from the owner, 2026-12-17: services, rateCalculator, createOrder, serviceableCourierServices/rate, orderBooking, order, trackOrder, cancelOrder, generatePickup, generateLabel, webhooks.",
+    missing: {
+      general: "No sandbox: every call runs on the live QuickPost account and bookings spend its Cargo wallet. The account needs an active B2B plan and completed KYC at QuickPost.",
+      quote: "Live rates from /rateCalculator (no sample order needed), before GST with the full breakup. Confirm one Rate check against the Cargo panel.",
+      book: "createOrder → the order is priced again → orderBooking. Nothing is booked if the service now costs more than quoted. Some couriers assign the AWB a few minutes later; it is then picked up automatically.",
+      pickup: "Pickup is requested automatically after booking (generatePickup).",
+      cancel: "Only before pickup (Ready To Ship).",
+      ndr: "No NDR call in the B2B document — act in the QuickPost panel.",
+      reverse: "Reverse pickups are not in the API document.",
+    },
+    serviceNotes: { B2B: "Multi-box cargo, Prepaid or COD, owner's risk. Services come from your QuickPost B2B plan; restrict them below if needed." },
+  },
   tci: {
     adapter: "tci", name: "TCI Express", route: "direct", services: ["B2B"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -307,7 +329,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
   "indiapost:B2C": "VIIP001B2C",
   "ekart:B2C": "VIEK001B2C",
-  "quickpost:B2C": "VIQP001B2C",
+  "quickpost:B2C": "VIQP001B2C", "quickpost_b2b:B2B": "VIQP002B2B",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

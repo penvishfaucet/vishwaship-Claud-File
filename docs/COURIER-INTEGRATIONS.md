@@ -97,6 +97,13 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Label link from `/generateLabel/{awb}`, cancel `/cancelledOrder/{awb}` (Ready To Ship only), NDR `/ndr/create`, pickup address `/createPickupAddress` (409 = exists). No webhook: polled.
 - Partner code VIQP001B2C, client margin key `quickpost`.
 
+## QuickPost Cargo B2B (implemented, `src/server/providers/quickpost-b2b.ts`, 2026-12-17)
+- Separate from the B2C API: base `https://api.shipexindia.com/v1/api/external/b2b`, permanent API key (Cargo panel → Settings → API & Webhooks), own webhooks. Adapter `quickpost_b2b`, partner code VIQP002B2B, client margin key `quickpost_b2b`.
+- Rates from `/rateCalculator` (no sample order). Cost = `charges.subtotal` (before GST); charges without their own line go to "Other courier charges".
+- Booking: createOrder (shipmentId = hash of order + content, so retries are safe) → priced again → orderBooking only if it costs no more than the quote (+₹1). An unclear answer stays pending; `lookupBooking` reads GET /order/{id} and cancels a never-booked order before the wallet hold is released.
+- Pickup `/generatePickup` runs automatically after booking; label PDF `/generateLabel/{id}?format=pdf`; no NDR call. Prepaid and COD, owner's risk only (not in SECURE_ADAPTERS).
+- Webhook: `/api/webhooks/tracking/<account id>/?token=<webhook token>` for Tracking and Shipment Details, authentication None.
+
 ## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
 Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
 - **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.

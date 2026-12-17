@@ -33,6 +33,7 @@ export const PARTNERS = [
   { key: "delhivery_b2b", label: "Delhivery B2B" },
   { key: "ekart", label: "Ekart" },
   { key: "quickpost", label: "QuickPost" },
+  { key: "quickpost_b2b", label: "QuickPost B2B" },
 ] as const;
 /** Helpdesks that answer from an address we never write to (Shipmozo's panel tickets, seen 2026-12): exact addresses only. */
 export const HELPDESK_SENDERS: Record<string, string[]> = { shipmozo: ["hello@mb.maildesq.com"] };
