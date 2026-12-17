@@ -13,6 +13,7 @@
 .c2 .c2-btn.o{background:var(--o);border-color:var(--o);color:#fff;font-weight:700}.c2 .c2-btn.g{background:#15803d;border-color:#15803d;color:#fff}.c2 .c2-btn.n{background:var(--n);border-color:var(--n);color:#fff}
 .c2 .c2-btn:disabled{opacity:.55}.c2 .c2-btn:focus-visible,.c2 button:focus-visible,.c2 a:focus-visible{outline:3px solid #f9b98a;outline-offset:2px}
 .c2 .c2-link{background:none;border:0;color:#1d4ed8;font-weight:600;font-size:14px;padding:10px 0;display:inline-flex;gap:5px;align-items:center;text-align:left}
+.c2-go{margin-top:10px}
 .c2-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.c2-two>:only-child{grid-column:1/-1}.c2-three{display:flex;flex-wrap:wrap;gap:8px}.c2-three>*{flex:1 1 96px}
 .c2 a.c2-link0{display:grid;gap:6px;margin-bottom:0}.c2 a.c2-link0.c2-card{margin-bottom:12px}
 .c2-name{font-size:17px;overflow-wrap:anywhere}

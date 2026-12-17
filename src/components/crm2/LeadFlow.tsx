@@ -105,6 +105,9 @@ export function LeadFlow({ id, userId, work, onWork, onPause, onSaved }: {
   );
   const talk = l.talks[0];
   const numbered = l.first && !l.org;
+  const canContact = l.canWork && l.stage !== "closed" && !l.quiet;
+  /** A new lead's first WhatsApp is the introduction, so the button opens that text. */
+  const introFirst = numbered && !l.introDone && !!l.messages.intro.href;
 
   return (
     <div className="c2-flow">
@@ -128,6 +131,18 @@ export function LeadFlow({ id, userId, work, onWork, onPause, onSaved }: {
         <small>WHAT YOU NEED TO DO NOW</small><b>{l.now.title}</b>
         <span>{l.now.why}{l.nextFollowUpAt ? ` · ${l.overdue ? "was due" : "due"} ${fmtT(l.nextFollowUpAt)}` : ""}</span>
         {l.org?.reason && <span><b>KYC reason:</b> {l.org.reason}</span>}
+        {canContact && (
+          <>
+            <div className="c2-two c2-go">
+              {l.tel ? <a className="c2-btn n big" data-k="c" href={l.tel} onClick={dial}><Phone size={19} aria-hidden /> Call</a> : <button type="button" className="c2-btn big" disabled>No number</button>}
+              {introFirst ? <a className="c2-btn g big" data-k="w" href={l.messages.intro.href} target="_blank" rel="noopener noreferrer" onClick={() => { opened("intro"); introRef.current?.scrollIntoView({ block: "center" }); }}><MessageCircle size={19} aria-hidden /> WhatsApp</a>
+                : l.wa ? <a className="c2-btn g big" data-k="w" href={l.wa} target="_blank" rel="noopener noreferrer" onClick={() => opened("chat")}><MessageCircle size={19} aria-hidden /> WhatsApp</a>
+                  : <button type="button" className="c2-btn big" disabled>{l.optOut ? "No WhatsApp (opted out)" : "WhatsApp"}</button>}
+            </div>
+            {ask("chat")}
+            {l.mobile && <Link className="c2-link" href={`/admin/chats/?lead=${encodeURIComponent(id)}`}><MessageCircle size={15} aria-hidden /> Open chat on the Vishwaship number</Link>}
+          </>
+        )}
       </section>
 
       {talk && (
@@ -157,11 +172,7 @@ export function LeadFlow({ id, userId, work, onWork, onPause, onSaved }: {
           )}
           <section className="c2-card" aria-label="Contact the customer">
             {numbered && <h3><i className="c2-step">02</i> Call customer</h3>}
-            <div className="c2-two">
-              {l.tel ? <a className="c2-btn n big" data-k="c" href={l.tel} onClick={dial}><Phone size={19} aria-hidden /> Call</a> : <button className="c2-btn big" disabled>No number</button>}
-              {!numbered && (l.wa ? <a className="c2-btn g big" data-k="w" href={l.wa} target="_blank" rel="noopener noreferrer" onClick={() => opened("chat")}><MessageCircle size={19} aria-hidden /> WhatsApp</a> : <button className="c2-btn big" disabled>{l.optOut ? "No WhatsApp (opted out)" : "WhatsApp"}</button>)}
-            </div>
-            {ask("chat")}
+            {numbered && (l.tel ? <a className="c2-btn n big full" href={l.tel} onClick={dial}><Phone size={19} aria-hidden /> Call</a> : <button type="button" className="c2-btn big full" disabled>No number</button>)}
             {d.dialed && !d.result && <p className="c2-note">Back from the call? Pick what happened below.</p>}
             <div className="c2-acts">
               {stepMsg && l.messages[stepMsg].href && <a className="c2-act" href={l.messages[stepMsg].href} target="_blank" rel="noopener noreferrer" onClick={() => opened(stepMsg)}><MessageCircle size={17} aria-hidden /> {MSG_BTN[stepMsg]}<ChevronRight size={16} aria-hidden /></a>}
