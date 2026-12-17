@@ -2023,5 +2023,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800470000000,
   "hash": "616d88797b0ad085fa33ecb5e919c669202355194ba11a4b40642387cacbdc28"
+ },
+ {
+  "tag": "0119_ticket_duplicate_of",
+  "sql": [
+   "-- One running ticket per complaint (owner 2026-12-17): the running ticket that this one repeats.\n-- One optional column, nothing else changes. Rollback: rollback/0119_ticket_duplicate_of.down.sql\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"duplicate_of\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800480000000,
+  "hash": "d5e2e49353811b13f7e6ea3be7770d879b05978060f9b3a4248be779060165b8"
  }
 ];

@@ -834,6 +834,13 @@
       "when": 1800470000000,
       "tag": "0118_chat_typing",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1800480000000,
+      "tag": "0119_ticket_duplicate_of",
+      "breakpoints": true
     }
   ]
 }

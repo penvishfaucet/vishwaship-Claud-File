@@ -9,6 +9,7 @@ import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
+import { othersBrief, runningOthers } from "@/server/support/duplicates";
 import { cancelNote, factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
@@ -608,7 +609,10 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   const waited = Math.floor((Date.now() - last.createdAt.getTime()) / 3600_000);
   const dayOf = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
   const late = waited >= 12 ? `the customer wrote this on ${dayOf(last.createdAt)} and has had no answer since; today is ${dayOf(new Date())}.` : null;
+  // the customer's other running tickets on this parcel: the same complaint is worked on only once
+  let others = await runningOthers(t, t.shipmentId !== row.shipmentId);
   const analyze = async (pick: boolean) => analyzeTicket({
+      running: await othersBrief(others),
       late, cancelled: f ? await cancelNote(f) : null,
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
@@ -627,6 +631,7 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
         t = await linkTicket(t, r, "ai");
         f = await shipmentFacts(r.shipmentId, { refresh: true });
         linked.unknown = [];
+        others = await runningOthers(t, true);
         analysis = await analyze(false); // the answer again, now with this parcel's tracking
       }
     }
@@ -641,18 +646,23 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   // the customer wrote again while Claude was thinking: that message's own job answers everything together
   const [newest] = await db.select({ at: schema.ticketMessages.createdAt }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(1);
   if (newest && newest.at.getTime() > last.createdAt.getTime()) return { status: "superseded" };
+  const same = others.find((x) => x.number === analysis.duplicateOf) ?? null;
+  // the running ticket's number is always in the answer
+  const answer = same && !analysis.customerReply.includes(same.number) ? `${analysis.customerReply}\n\nTicket ID: ${same.number}` : analysis.customerReply;
   const replyId = newId("sam");
   try {
-    await db.insert(schema.supportAgentMessages).values({ id: replyId, kind: "customer_reply", ticketId, body: hideProviders(analysis.customerReply), language: analysis.language, status: "draft", aiGenerated: true, aiNote: analysis.understood, dedupeKey, createdBy: AGENT_USER });
+    await db.insert(schema.supportAgentMessages).values({ id: replyId, kind: "customer_reply", ticketId, body: hideProviders(answer), language: analysis.language, status: "draft", aiGenerated: true, aiNote: analysis.understood, dedupeKey, createdBy: AGENT_USER });
   } catch (e) { if (isUnique(e)) return { status: "duplicate" }; throw e; }
   // only the run that saved its answer replaces earlier unsent drafts: a second run for the same message must never throw this one away
   await db.update(schema.supportAgentMessages).set({ status: "discarded", error: "Replaced by a newer draft" }).where(and(eq(schema.supportAgentMessages.ticketId, ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"), eq(schema.supportAgentMessages.status, "draft"), ne(schema.supportAgentMessages.id, replyId)));
 
-  const partnerMsg = analysis.escalate && f
+  if ((t.duplicateOf ?? null) !== (same?.id ?? null)) await db.update(schema.tickets).set({ duplicateOf: same?.id ?? null }).where(eq(schema.tickets.id, ticketId));
+  // a repeated complaint never goes to the courier again
+  const partnerMsg = analysis.escalate && f && !same
     ? await raiseWithPartner({ f, ticketId, issueType: analysis.issueType, mail: analysis.partnerBody ? { subject: analysis.partnerSubject, body: analysis.partnerBody } : null,
       pictures: analysis.courierPictures.map((n) => images[n - 1]?.key).filter((k): k is string => !!k) }) : null;
-  if (f && !partnerMsg) await db.update(schema.partnerEscalations).set({ ticketId }).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN)));
-  await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate, language: analysis.language } });
+  if (f && !partnerMsg) await db.update(schema.partnerEscalations).set({ ticketId: same?.id ?? ticketId }).where(and(eq(schema.partnerEscalations.shipmentId, f.shipmentId), inArray(schema.partnerEscalations.status, OPEN)));
+  await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_analyzed", targetType: "ticket", targetId: ticketId, details: { issue: analysis.issueType, escalate: analysis.escalate && !same, language: analysis.language, ...(same ? { duplicateOf: same.number } : {}) } });
 
   // staff asked for a draft: nothing leaves before a person has read it
   if (opts.draft) return { status: "drafted" };
@@ -665,6 +675,11 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   }
   await typing.stop();
   const s = await sendDraft(replyId, {}, AGENT_USER);
+  // off the open list, unless this chat still holds another parcel's problem; a new message here opens it again
+  if (s.ok && same && (!row.shipmentId || row.shipmentId === t.shipmentId)) {
+    await db.update(schema.tickets).set({ status: "resolved" }).where(and(eq(schema.tickets.id, ticketId), eq(schema.tickets.status, "open"),
+      sql`not exists (select 1 from ticket_messages nm where nm.ticket_id = ${ticketId} and nm.author_kind = 'customer' and nm.created_at > ${last.createdAt.toISOString()}::timestamptz + interval '1 millisecond')`));
+  }
   if (partnerNote) await staffAlert(`Ticket ${t.number}: AI answered the customer${partnerNote}`);
   return { status: s.ok ? "sent" : "failed" };
 }

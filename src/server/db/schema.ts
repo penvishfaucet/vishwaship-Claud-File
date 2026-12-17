@@ -731,6 +731,8 @@ export const tickets = pgTable("tickets", {
   chatTopic: text("chat_topic"),
   /** "typing…" for the customer (0118): until when a reply from our side is being written. */
   typingUntil: timestamp("typing_until", { withTimezone: true }),
+  /** The running ticket about the same complaint that this one repeats (0119): the work goes on there, not here. */
+  duplicateOf: text("duplicate_of"),
   /** Phase 3 (0086): which team handles it, how urgent, when the first reply is due and when it was given. All optional. */
   team: text("team"),
   priority: text("priority"),

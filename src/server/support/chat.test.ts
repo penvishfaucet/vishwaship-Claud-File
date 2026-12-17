@@ -14,7 +14,7 @@ vi.mock("@/server/audit", () => ({ audit: async () => undefined }));
 vi.mock("@/server/storage", () => ({ putPrivate: async () => undefined, newKey: (p: string, ext: string) => `${p}/k.${ext}` }));
 vi.mock("@/server/jobs/runner", () => ({ enqueue: async () => undefined }));
 const chat = await import("./chat");
-const { TicketError } = await import("./tickets");
+const { TicketError, createTicket } = await import("./tickets");
 
 const ORG = "org_a", OTHER = "org_b";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -135,5 +135,18 @@ describe("support chat", () => {
     await setTyping(id, STAFF_TYPING_MS);
     await setTyping(id, 0); // the box was emptied
     expect(await typing()).toBe(false);
+  });
+});
+
+describe("one running ticket per complaint", () => {
+  const say = (topic: string | null, n: number) => chat.customerSend({ orgId: OTHER, userId: "u2", shipmentId: "shp_B1", topic, body: "Pickup nahi hua", clientId: `cid-dup-000${n}` });
+  it("a chat about a problem that already has a ticket is refused with its number; another problem starts a chat", async () => {
+    const t = await createTicket({ orgId: OTHER, userId: "u2", category: "pickup", ref: "AWBB1", comment: "Not picked up", idemKey: "idem-chat-dup-1" });
+    await expect(say("pickup", 1)).rejects.toMatchObject({ status: 409, ticket: { id: t.id } });
+    expect(await db.select().from(schema.tickets).where(eq(schema.tickets.shipmentId, "shp_B1"))).toHaveLength(1);
+    const c = await say("delay", 2);
+    expect(c.ticketId).not.toBe(t.id);
+    // and the form is refused while a chat about that problem runs
+    await expect(createTicket({ orgId: OTHER, userId: "u2", category: "shipment", ref: "AWBB1", comment: "Late", idemKey: "idem-chat-dup-2" })).rejects.toMatchObject({ ticket: { id: c.ticketId } });
   });
 });

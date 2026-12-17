@@ -9,7 +9,8 @@ import { isTyping } from "./typing";
 import {
   CHAT_BOT_USER, CHAT_CATEGORY, CHAT_MAX, type ChatMessage, type ChatSummary, type ChatTopic, chatTopic, isChatTopic,
 } from "@/lib/support-chat";
-import { TicketError, addMessage, isUnique, nextNumber } from "./tickets";
+import { TOPIC_CATEGORY, duplicateTarget, sameComplaint } from "./duplicates";
+import { DuplicateTicketError, TicketError, aboutShipment, addMessage, isUnique, nextNumber } from "./tickets";
 
 /**
  * Support Chat (WhatsApp-style, owner 2026-12-06). A chat IS a support ticket (category "chat") with its messages, so the
@@ -114,7 +115,7 @@ export async function customerThread(orgId: string, ticketId: string, opts: { ma
     const db = await getDb();
     await db.update(T).set({ customerReadAt: new Date() }).where(eq(T.id, t.id));
   }
-  return { chat: summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), typing: isTyping(t), messages: await threadMessages(t, "customer") };
+  return { chat: summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), typing: isTyping(t), duplicate: await duplicateTarget(t), messages: await threadMessages(t, "customer") };
 }
 
 /**
@@ -135,7 +136,12 @@ export async function customerSend(a: {
   if (!t) {
     const ref = a.shipmentId ? await chatShipment(a.orgId, a.shipmentId) : null;
     if (a.shipmentId && !ref) throw new TicketError(404, "Shipment not found");
-    t = await findOpenChat(a.orgId, ref?.shipmentId ?? null) ?? await createChat({ orgId: a.orgId, userId: a.userId, ref, topic: isChatTopic(a.topic) ? a.topic : null, clientId, first: body || "Attachment" });
+    t = await findOpenChat(a.orgId, ref?.shipmentId ?? null);
+    // the picked problem already has a running ticket on this AWB: no second one
+    const category = !t && ref ? TOPIC_CATEGORY[a.topic ?? ""] : undefined;
+    const running = category && ref ? await sameComplaint({ orgId: a.orgId, category, shipmentId: ref.shipmentId, orderId: null, chats: false }) : null;
+    if (running) throw new DuplicateTicketError(running, aboutShipment(running));
+    t ??= await createChat({ orgId: a.orgId, userId: a.userId, ref, topic: isChatTopic(a.topic) ? a.topic : null, clientId, first: body || "Attachment" });
   }
   // the team mail says "new chat" for the first typed message (the quick reply alone is not one)
   const [{ n: typed }] = await db.select({ n: sql<number>`count(*)::int` }).from(M)

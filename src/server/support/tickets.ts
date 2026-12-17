@@ -4,6 +4,7 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newKey, putPrivate } from "@/server/storage";
 import { newId } from "@/server/util/ids";
+import { sameComplaint } from "./duplicates";
 import { queueTicketNotice } from "./notify";
 import { routeTicket } from "@/lib/client-daily";
 import {
@@ -13,6 +14,14 @@ import {
 export class TicketError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
+
+/** The same complaint on this AWB is already running: nothing is saved, the customer is sent to that ticket. */
+export class DuplicateTicketError extends TicketError {
+  constructor(public ticket: { id: string; number: string }, about: string) {
+    super(409, `This complaint${about ? ` for ${about}` : ""} is already registered. Ticket ID: ${ticket.number}. Please reply on that ticket, a new one is not needed.`);
+  }
+}
+export const aboutShipment = (t: { awb: string | null; orderNumber: string | null }) => (t.awb ? `AWB ${t.awb}` : t.orderNumber ? `order ${t.orderNumber}` : "");
 
 export const isUnique = (e: unknown) => {
   const x = e as { code?: string; cause?: { code?: string }; message?: string };
@@ -140,6 +149,11 @@ export async function createTicket(a: { orgId: string; userId: string; category:
   if (categoryNeedsRef(a.category) && !refText) throw new TicketError(400, `Enter the Order ID or AWB number for “${categoryLabel(a.category)}”.`);
   const ref = refText ? await resolveRef(a.orgId, refText) : null;
   if (refText && !ref) throw new TicketError(400, `We could not find “${refText}” in your orders. Check the Order ID or AWB number.`);
+  const running = ref ? await sameComplaint({ orgId: a.orgId, category: a.category, shipmentId: ref.shipmentId, orderId: ref.orderId, chats: true }) : null;
+  if (running) {
+    await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.duplicate_refused", targetType: "ticket", targetId: running.id, details: { category: a.category, awb: running.awb } });
+    throw new DuplicateTicketError(running, aboutShipment(running));
+  }
   // Vishwaship Secure claim: only on a shipment booked with Secure, within the claim time limits
   if (a.category === "secure_claim") {
     const block = await (await import("@/server/secure-claims")).secureClaimBlock(a.orgId, ref?.shipmentId);

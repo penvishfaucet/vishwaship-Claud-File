@@ -1,13 +1,15 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
+import { NextResponse } from "next/server";
 import { apiError } from "@/server/http";
 import { getPrivate } from "@/server/storage";
 import type { TicketAttachment } from "@/lib/support";
-import { TicketError } from "./tickets";
+import { DuplicateTicketError, TicketError } from "./tickets";
 
 export const ticketErrorResponse = (e: unknown) =>
-  e instanceof TicketError ? apiError(e.status, e.status === 404 ? "not_found" : e.status === 409 ? "conflict" : "validation_error", e.message) : null;
+  e instanceof DuplicateTicketError ? NextResponse.json({ error: { code: "duplicate_ticket", message: e.message }, duplicate: e.ticket }, { status: 409 })
+  : e instanceof TicketError ? apiError(e.status, e.status === 404 ? "not_found" : e.status === 409 ? "conflict" : "validation_error", e.message) : null;
 
 /** Read one form field as text. */
 export const field = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === "string" ? v : ""; };

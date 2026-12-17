@@ -201,7 +201,8 @@ function ChatList({ chats, online, onClose, onPick, onNew }: { chats: ChatSummar
   );
 }
 
-type Thread = { chat: ChatSummary; messages: UiMessage[]; typing?: boolean };
+type Dup = { id: string; number: string };
+type Thread = { chat: ChatSummary; messages: UiMessage[]; typing?: boolean; duplicate?: Dup | null };
 
 function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }: {
   v: Extract<View, { kind: "chat" }>; online: boolean; onClose: () => void; onBack: () => void; onStarted: (ticketId: string) => void; onNewChat: (shipmentId: string | null) => void; onRead: () => void;
@@ -210,6 +211,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
   const [local, setLocal] = useState<UiMessage[]>([]);
   const [topic, setTopic] = useState<ChatTopic | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refused, setRefused] = useState<Dup | null>(null); // this complaint already has a running ticket: nothing was sent
   const tid = v.ticketId;
 
   const loading = useRef(false);
@@ -244,9 +246,10 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
   ] : [];
   const messages = [...(thread?.messages ?? []), ...intro, ...pickedMsgs, ...local.filter((m) => !thread?.messages.some((x) => x.id === m.id))];
   const closed = thread?.chat.status === "closed";
+  const dup = refused ?? thread?.duplicate ?? null;
 
   const send = async (body: string, file: File | null) => {
-    setErr(null);
+    setErr(null); setRefused(null);
     const key = cid();
     const temp: UiMessage = { id: key, from: "customer", body, at: now(), read: false, pending: true, attachments: file ? [{ name: file.name, kind: "document" }] : [] };
     setLocal((l) => [...l, temp]);
@@ -258,6 +261,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
     try {
       const r = await fetch("/api/portal/support/chat/send/", { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
+      if (j?.duplicate?.id) setRefused(j.duplicate);
       if (!r.ok) throw new Error(j?.error?.message ?? j?.message ?? "Message not sent. Try again.");
       setLocal((l) => l.map((m) => (m.id === key ? { ...m, id: j.messageId ?? key, pending: false } : m)));
       if (!tid && j.ticketId) onStarted(j.ticketId);
@@ -284,6 +288,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
         {typing && <div className="wa-row them"><div className="wa-bub them"><TypingDots /></div></div>}
       </Thread>
       {err && <div className="wa-err" role="alert">{err}</div>}
+      {dup && <Link className="wa-dup" href={`/portal/support/${dup.id}/`} onClick={onClose}>Open ticket #{dup.number} and reply there →</Link>}
       {closed
         ? <div className="wa-closedbar"><span>This chat is closed.</span><button type="button" className="wa-new" onClick={() => onNewChat(v.shipmentId ?? thread?.chat.shipmentId ?? null)}><Plus size={16} aria-hidden /> Start a new chat</button></div>
         : <Composer onSend={send} placeholder={!tid && !topic ? "Ya seedha apni problem likhein…" : "Type a message"} />}

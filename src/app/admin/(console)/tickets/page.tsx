@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, notInArray, or, type SQL } from "dr
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
+import { duplicateTarget } from "@/server/support/duplicates";
 import { ticketStates } from "@/server/support/state";
 import { WAITS_FOR, type WaitsFor, whyOpen, STATE_HINT, STATE_LABEL, STATUS_LABEL, TICKET_TABS, type TicketAttachment, type TicketTab, categoryLabel, customerStatus, isTicketTab } from "@/lib/support";
 import { Attachments } from "@/components/portal/support/Attachments";
@@ -41,6 +42,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   const wait = tab === "open" && sp.wait && sp.wait in WAITS_FOR ? (sp.wait as WaitsFor) : null;
   const rows = wait ? all.filter((r) => why.get(r.t.id)?.on === wait) : all;
   const openWhy = openRow ? whyOpen(openRow.t, states.get(openRow.t.id)!) : null;
+  const same = openRow ? await duplicateTarget(openRow.t) : null;
   const state = openRow ? states.get(openRow.t.id)! : "pending";
   const found = q ? await findSupportShipments(q, 5) : [];
   const ticketShip = openRow?.t.shipmentId && !found.some((f) => f.shipmentId === openRow.t.shipmentId) ? await supportShipmentById(openRow.t.shipmentId)
@@ -112,6 +114,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
               <span className={`tk-st tks-${state}`}>{STATE_LABEL[state]}</span>
             </div>
             <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].staff}</p>
+            {same && <p className="note small" style={{ margin: 0 }}>Same complaint as <a className="link" href={qs({ open: same.id })}><b>#{same.number}</b></a>: the customer was asked to reply there, and it was not sent to the courier again.</p>}
             {openWhy && <p className="small" style={{ margin: 0 }}><b>Why it is not closed:</b> {openWhy.why}<br /><b>Next step ({WAITS_FOR[openWhy.on]}):</b> {openWhy.next}</p>}
             {openWhy && can(s.role, "tickets.write") && <CarryTicket ticketId={openRow.t.id} />}
             <div className="tk-meta" style={{ padding: 0 }}>

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Save, UploadCloud, X } from "lucide-react";
@@ -17,6 +18,7 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
+  const [dup, setDup] = useState<{ id: string; number: string; message: string } | null>(null); // this complaint already has a running ticket
   const idem = useRef(newKey()); // same key for every retry of this form → one ticket
   const inFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -36,13 +38,17 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
   async function save(ev: React.FormEvent) {
     ev.preventDefault();
     if (inFlight.current || !validate()) return;
-    inFlight.current = true; setBusy(true); setFail(null);
+    inFlight.current = true; setBusy(true); setFail(null); setDup(null);
     const fd = new FormData();
     fd.set("idem", idem.current); fd.set("category", category); fd.set("ref", ref.trim()); fd.set("comment", comment.trim());
     if (file) fd.set("file", file);
     try {
       const r = await fetch("/api/portal/support/tickets", { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 409 && j.duplicate?.id) {
+        setDup({ ...j.duplicate, message: j.error?.message ?? "" }); setBusy(false); inFlight.current = false;
+        return;
+      }
       if (!r.ok) {
         const msg: string = j.error?.message ?? "Could not save the ticket. Please try again.";
         if (/category/i.test(msg)) setErrs({ category: msg }); else if (/order id|awb|find/i.test(msg)) setErrs({ ref: msg }); else if (/file|MB/i.test(msg)) setErrs({ file: msg }); else if (/comment/i.test(msg)) setErrs({ comment: msg });
@@ -56,11 +62,28 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
     }
   }
 
+  const ticketHref = (id: string) => `/portal/support/${id}/${backHref.includes("?") ? `?back=${encodeURIComponent(backHref.split("?")[1])}` : ""}`;
+  /** The message typed here goes as a reply on the running ticket (the same key on a retry, so never twice). */
+  async function replyThere() {
+    if (!dup || inFlight.current || !validate()) return;
+    inFlight.current = true; setBusy(true); setFail(null);
+    const fd = new FormData();
+    fd.set("cid", idem.current); fd.set("body", comment.trim());
+    if (file) fd.set("file", file);
+    try {
+      const r = await fetch(`/api/portal/support/tickets/${dup.id}/messages`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { router.replace(ticketHref(dup.id)); return; }
+      setFail(j.error?.message ?? "Could not send. Please try again.");
+    } catch { setFail("Network problem, nothing was lost. Please try again."); }
+    setBusy(false); inFlight.current = false;
+  }
+
   return (
     <form className="rt-card" onSubmit={save} noValidate>
       <div className="rt-field">
         <span className="rt-label" id="rt-cat-l"><i aria-hidden>*</i> Select Category</span>
-        <CategoryPicker value={category} onPick={(k) => { setCategory(k); setErrs((e) => ({ ...e, category: "", ref: "" })); }} invalid={!!errs.category} />
+        <CategoryPicker value={category} onPick={(k) => { setCategory(k); setDup(null); setErrs((e) => ({ ...e, category: "", ref: "" })); }} invalid={!!errs.category} />
         {errs.category && <p className="rt-err" role="alert">{errs.category}</p>}
         {category === "secure_claim" && (
           <details className="rt-hint" style={{ display: "block", marginTop: 6 }} open>
@@ -72,7 +95,7 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
       </div>
       <div className="rt-field">
         <label className="rt-label" htmlFor="rt-ref">{needsRef && <i aria-hidden>*</i>} Order id or awb number{!needsRef && category ? <span className="muted"> (optional)</span> : null}</label>
-        <input id="rt-ref" className="rt-input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Enter order ID or AWB number" maxLength={60} autoComplete="off" aria-invalid={!!errs.ref} aria-describedby={errs.ref ? "rt-ref-e" : undefined} />
+        <input id="rt-ref" className="rt-input" value={ref} onChange={(e) => { setRef(e.target.value); setDup(null); }} placeholder="Enter order ID or AWB number" maxLength={60} autoComplete="off" aria-invalid={!!errs.ref} aria-describedby={errs.ref ? "rt-ref-e" : undefined} />
         {errs.ref && <p className="rt-err" id="rt-ref-e" role="alert">{errs.ref}</p>}
       </div>
       <div className="rt-field">
@@ -93,10 +116,18 @@ export function RaiseTicketForm({ backHref, initial }: { backHref: string; initi
         <p className="rt-hint" id="rt-f-h">{FILE_HINT}</p>
         {errs.file && <p className="rt-err" role="alert">{errs.file}</p>}
       </div>
+      {dup && (
+        <div className="rt-dup" role="alert">
+          <p><b>Already registered: Ticket #{dup.number}</b></p>
+          <p>{dup.message}</p>
+          <button type="button" className="rt-save" onClick={replyThere} disabled={busy} aria-busy={busy}>{busy ? "Sending…" : `Send this message on #${dup.number}`}</button>
+          <Link className="link" href={ticketHref(dup.id)}>Open ticket #{dup.number}</Link>
+        </div>
+      )}
       {fail && !Object.values(errs).some(Boolean) && <p className="rt-err" role="alert">{fail}</p>}
       <div className="rt-actions">
         <button type="button" className="rt-dismiss" onClick={() => router.push(backHref)} disabled={busy}>Dismiss</button>
-        <button type="submit" className="rt-save" disabled={busy} aria-busy={busy}><Save size={18} aria-hidden /> {busy ? "Saving…" : "Save"}</button>
+        <button type="submit" className="rt-save" disabled={busy || !!dup} aria-busy={busy}><Save size={18} aria-hidden /> {busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
   );

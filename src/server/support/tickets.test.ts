@@ -16,7 +16,7 @@ vi.mock("@/server/storage", () => ({
   putPrivate: async (k: string, b: Buffer) => { stored.set(k, b); },
   newKey: (p: string, ext: string) => `${p}/k${stored.size + 1}.${ext}`,
 }));
-const { createTicket, addMessage, resolveRef, sniffTicketFile, TicketError } = await import("./tickets");
+const { createTicket, addMessage, resolveRef, sniffTicketFile, DuplicateTicketError, TicketError } = await import("./tickets");
 
 const ORG = "org_a", OTHER = "org_b";
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -60,6 +60,22 @@ describe("raise ticket", () => {
     const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, a.id));
     expect(msgs).toHaveLength(1);
     expect((msgs[0].attachments as Array<{ kind: string }>)[0].kind).toBe("image");
+  });
+  it("the same complaint on the same AWB is not registered twice: the customer gets the running ticket's number", async () => {
+    const [first] = await db.select().from(schema.tickets).where(eq(schema.tickets.idemKey, "idem-key-0001"));
+    const again = (category: string, n: number, ref = "VS-A1") => createTicket({ orgId: ORG, userId: "u1", category, ref, comment: "Pickup still not done", idemKey: `idem-dup-000${n}` });
+    const err = await again("pickup", 1).catch((e) => e); // by order ID this time
+    expect(err).toBeInstanceOf(DuplicateTicketError);
+    expect(err).toMatchObject({ status: 409, ticket: { id: first.id, number: first.number } });
+    expect(err.message).toContain(first.number);
+    expect(err.message).toContain("AWB AWBA1");
+    expect(await db.select().from(schema.tickets).where(eq(schema.tickets.shipmentId, "shp_A1"))).toHaveLength(1);
+    // another problem on the same AWB is its own ticket
+    const pod = await again("pod", 2);
+    expect(pod.replay).toBe(false);
+    // once the first one is solved it is no longer running: a new one can be raised
+    await db.update(schema.tickets).set({ status: "resolved" }).where(eq(schema.tickets.id, first.id));
+    expect((await again("pickup", 3)).replay).toBe(false);
   });
   it("allows account-level tickets without a reference, but shipment categories need one", async () => {
     const r = await createTicket({ orgId: ORG, userId: "u1", category: "account", comment: "Change my GST", idemKey: "idem-key-0002" });

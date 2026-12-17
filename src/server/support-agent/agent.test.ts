@@ -618,6 +618,40 @@ describe("partner replies and follow-ups", () => {
     expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, o.ticketId)))[0].shipmentId).toBeNull();
     expect(sent).toHaveLength(1);
   });
+  it("the same complaint again in a chat: answered with the running ticket's number, never sent to the courier, off the open list", async () => {
+    const { customerSend } = await import("@/server/support/chat");
+    await shipment("2600", "shipmozo");
+    const T = schema.tickets, row = async (id: string) => (await db.select().from(T).where(eq(T.id, id)))[0];
+    const raise = { language: "English", understood: "Pickup not done.", issueType: "pickup_delayed", escalate: true, customerReply: "We are taking it up with the courier.", partnerSubject: "Pickup not done", partnerBody: "Dear Team,\n\nPlease pick up AWB2600.", duplicateOf: "" };
+    ticketAnswer = raise;
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2600", comment: "Pickup not done", idemKey: "idem-same-2600" });
+    await A.handleTicket(t.id);
+    const first = await row(t.id), mails = sent.length;
+    expect(mails).toBe(1);
+    // a general chat: the AWB is only in the text, so the form's check could not see it
+    ticketAnswer = { ...raise, customerReply: "This complaint is already registered. Please reply there.", duplicateOf: first.number };
+    const c = await customerSend({ orgId: ORG, userId: "u1", body: "AWB2600 ka pickup abhi tak nahi hua", clientId: "same-2600-1" });
+    expect(await A.handleTicket(c.ticketId)).toEqual({ status: "sent" });
+    expect(JSON.stringify(requests.at(-1)!.messages[0].content)).toContain(`running_ticket number=\\"${first.number}\\"`);
+    expect(sent).toHaveLength(mails); // not forwarded, although Claude wrote a mail
+    const said = (await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, c.ticketId))).at(-1)!;
+    expect(said.body).toContain(first.number); // added when Claude leaves it out
+    expect(await row(c.ticketId)).toMatchObject({ status: "resolved", duplicateOf: t.id, awb: "AWB2600" });
+    expect((await row(t.id)).status).toBe("open");
+    const escs = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2600"));
+    expect(escs.map((e) => e.ticketId)).toEqual([t.id]); // the courier's answer reaches the running ticket
+    // the customer writes on the running ticket: it is never sent back to the chat
+    ticketAnswer = { ...raise, escalate: false, duplicateOf: (await row(c.ticketId)).number };
+    await db.update(T).set({ status: "open" }).where(eq(T.id, c.ticketId));
+    await addMessage({ ticketId: t.id, userId: "u1", authorKind: "customer", body: "Any update?", clientId: "same-2600-2" });
+    expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
+    expect(await row(t.id)).toMatchObject({ status: "open", duplicateOf: null });
+    // another problem in that chat: a normal ticket again
+    ticketAnswer = { ...raise, escalate: false, issueType: "weight_dispute", customerReply: "We are checking the weight.", duplicateOf: "" };
+    await addMessage({ ticketId: c.ticketId, userId: "u1", authorKind: "customer", body: "Weight bhi galat laga hai", clientId: "same-2600-3" });
+    await A.handleTicket(c.ticketId);
+    expect(await row(c.ticketId)).toMatchObject({ status: "open", duplicateOf: null });
+  });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2003", comment: "Nobody came for pickup", idemKey: "idem-noai-0001" });

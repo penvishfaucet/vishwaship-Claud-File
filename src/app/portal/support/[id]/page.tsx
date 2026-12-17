@@ -13,6 +13,7 @@ import { TicketTyping } from "@/components/portal/support/TicketTyping";
 import { TicketRating } from "@/components/portal/support/TicketRating";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
+import { duplicateTarget } from "@/server/support/duplicates";
 import { ticketStates } from "@/server/support/state";
 import { STATE_HINT, STATE_LABEL, type TicketAttachment, categoryLabel, customerStatus } from "@/lib/support";
 import { safeTicketsBack } from "@/lib/support-nav";
@@ -43,6 +44,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const st = customerStatus(t.status);
   const state = (await ticketStates([t])).get(t.id)!;
   const backHref = safeTicketsBack(sp.back);
+  const same = await duplicateTarget(t); // this complaint is worked on in another ticket
 
   return (
     <div className="chat-page tk-thread">
@@ -55,7 +57,9 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
         </div>
         <span className={`tk-st tks-${state}`}>{STATE_LABEL[state]}</span>
       </header>
-      <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].customer}</p>
+      {same
+        ? <p className="tk-hint" role="status"><b>Already registered:</b> this complaint is being worked on in <Link className="link" href={`/portal/support/${same.id}/`}>ticket #{same.number}</Link>. Please reply there.</p>
+        : <p className={`tk-hint tks-${state}`} role="status"><b>{STATE_LABEL[state]}:</b> {STATE_HINT[state].customer}</p>}
       <div className="tk-meta">
         {t.orderNumber && <span><b>Order ID:</b> <OrderIdLink value={t.orderNumber} href={portalOrderHref(t.orderId)} /></span>}
         {t.awb && <span className="id-row"><b>AWB:</b> <AwbLink value={t.awb} href={portalTrackHref(t.awb)} /><CopyBtn value={t.awb} label="AWB" /></span>}
@@ -78,7 +82,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
         })}
         {st !== "closed" && <TicketTyping ticketId={id} count={msgs.length} />}
       </ol>
-      {(st === "resolved" || st === "closed") && <TicketRating ticketId={id} rating={t.rating} feedback={t.feedback} />}
+      {!same && (st === "resolved" || st === "closed") && <TicketRating ticketId={id} rating={t.rating} feedback={t.feedback} />}
       {st === "closed"
         ? <p className="tk-closed small">This ticket is closed. <Link className="link" href={`/portal/support/new/${sp.back ? `?back=${encodeURIComponent(sp.back)}` : ""}`}>Raise a new ticket</Link> if you still need help.</p>
         : <TicketComposer ticketId={id} />}

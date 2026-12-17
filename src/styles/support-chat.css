@@ -112,3 +112,4 @@
 .wa-toast.admin{bottom:auto;top:70px}
 .wai .hide-desk{display:none}
 @media (max-width:760px){.wai .hide-desk{display:grid}}
+.wa-dup{display:block;background:#fff6ec;color:#8a3a00;font-weight:600;font-size:13px;padding:9px 12px;text-align:center;flex:0 0 auto}
