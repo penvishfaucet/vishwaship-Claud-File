@@ -5,7 +5,8 @@ import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { categoryLabel, FILE_LIMITS, type TicketAttachment } from "@/lib/support";
+import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
+import { CHAT_CATEGORY } from "@/lib/support-chat";
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
@@ -401,11 +402,16 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
 }
 
 /** "Your complaint is now with the courier team" (the booking partner's name is never shown), in the language the AI found: Hindi, Hinglish, else English. */
-export function raisedText(awb: string, ref: string, customerText: string, language?: string | null) {
+export function raisedText(awb: string, ref: string, customerText: string, language?: string | null, chat = false) {
   if (/hinglish/i.test(language ?? "") || (/^hindi/i.test(language ?? "") && !DEVANAGARI.test(customerText))) {
+    if (chat) return `AWB ${awb} ki complaint courier team ko bhej di hai ✅ Complaint no. ${ref}\n\nUnka jawab aate hi yahin bata denge.`;
     return `✅ AWB ${awb} ki aapki complaint courier team ke paas darj kar di gayi hai.\n\nComplaint number: ${ref}\n\nUnka jawab aate hi hum aapko isi ticket par bata denge. Aapko dobara ticket daalne ki zaroorat nahi hai.`;
   }
-  return DEVANAGARI.test(customerText) && (!language || /^hindi/i.test(language))
+  const hindi = DEVANAGARI.test(customerText) && (!language || /^hindi/i.test(language));
+  if (chat) return hindi
+    ? `AWB ${awb} की शिकायत कूरियर टीम को भेज दी है ✅ शिकायत नंबर ${ref}\n\nउनका जवाब आते ही यहीं बता देंगे।`
+    : `Your complaint for AWB ${awb} is with the courier team now ✅ Complaint no. ${ref}\n\nWe will tell you here as soon as they reply.`;
+  return hindi
     ? `✅ AWB ${awb} की आपकी शिकायत कूरियर टीम के पास दर्ज कर दी गई है।\n\nशिकायत नंबर: ${ref}\n\nउनका जवाब आते ही हम आपको इसी टिकट पर बता देंगे। आपको दोबारा टिकट डालने की ज़रूरत नहीं है।`
     : `✅ Your complaint for AWB ${awb} has been raised with the courier team.\n\nComplaint reference: ${ref}\n\nWe will update you on this ticket as soon as they reply. You do not need to raise another ticket.`;
 }
@@ -422,7 +428,7 @@ async function tellCustomerRaised(escalationId: string) {
     const R = schema.supportAgentMessages;
     const [ai] = await db.select({ language: R.language }).from(R).where(and(eq(R.ticketId, t.id), eq(R.kind, "customer_reply"), isNotNull(R.language))).orderBy(desc(R.createdAt)).limit(1);
     const { addMessage } = await import("@/server/support/tickets");
-    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" "), ai?.language), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" "), ai?.language, t.category === CHAT_CATEGORY), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: your complaint has been raised with the courier team`, href: `/portal/support/${t.id}/` });
   } catch (e) { console.error("[support-agent] raised notice", (e as Error).message); }
 }
@@ -481,8 +487,13 @@ export async function accountFacts(orgId: string) {
 }
 
 const DEVANAGARI = /[\u0900-\u097F]/;
-/** The formal "we received your ticket" reply (no AI needed): Hindi when the customer wrote in Devanagari, else English. */
-export function ackText(name: string | null, number: string, customerText: string) {
+/** Hindi typed in English letters, told by its commonest words (for the ready-made chat texts, when the AI is not there to say). */
+const HINGLISH = /\b(hai|hain|nahi|nhi|kya|kab|kahan|kaha|mera|mere|meri|aap|hua|raha|rahi|karo|kar do|bhai|abhi|din se|bata)\b/i;
+/** The "we received your ticket" reply (no AI needed): Hindi when the customer wrote in Devanagari, else English; in a chat one short line. */
+export function ackText(name: string | null, number: string, customerText: string, chat = false) {
+  if (chat) return DEVANAGARI.test(customerText) ? "आपका मैसेज मिल गया 👍 देखकर यहीं जवाब देते हैं।"
+    : HINGLISH.test(customerText) ? "Aapka message mil gaya 👍 Dekh kar yahin reply karte hain."
+    : "Got your message 👍 We will check and reply here.";
   if (DEVANAGARI.test(customerText)) {
     return `${name ? `नमस्ते ${name} जी,` : "नमस्ते,"}\n\nVishwaship Support से संपर्क करने के लिए धन्यवाद। आपका टिकट ${number} हमें मिल गया है और हमारी टीम इस पर काम कर रही है। हम जल्द ही इसी टिकट पर आपको जवाब देंगे — जवाब आपके ईमेल पर भी आएगा।\n\nसादर,\nVishwaship Support Team`;
   }
@@ -490,11 +501,11 @@ export function ackText(name: string | null, number: string, customerText: strin
 }
 
 /** Post the acknowledgement once per ticket, and only while nobody from Vishwaship has answered yet. */
-async function postAck(t: { id: string; orgId: string; number: string }, msgs: Array<{ authorKind: string; authorUserId: string; body: string }>) {
+async function postAck(t: { id: string; orgId: string; number: string; category: string }, msgs: Array<{ authorKind: string; authorUserId: string; body: string }>) {
   if (msgs.some((m) => m.authorKind === "staff")) return false;
   const first = msgs.find((m) => m.authorKind === "customer");
   const { addMessage } = await import("@/server/support/tickets");
-  const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: ackText(await customerName(t, first?.authorUserId ?? null), t.number, msgs.filter((m) => m.authorKind === "customer").map((m) => m.body).join(" ")), clientId: `ack_${t.id}`.slice(0, 64) });
+  const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: ackText(await customerName(t, first?.authorUserId ?? null), t.number, msgs.filter((m) => m.authorKind === "customer").map((m) => m.body).join(" "), t.category === CHAT_CATEGORY), clientId: `ack_${t.id}`.slice(0, 64) });
   if (!r.replay && r.orgId) {
     const db = await getDb();
     await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: we have received your request`, href: `/portal/support/${t.id}/` });
@@ -573,6 +584,7 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  * job 20 s after it (queueAgent), so a job that finds a message still newer than SETTLE_MS (opts.settle) leaves it to that job.
  */
 const SETTLE_MS = 15_000;
+const WANTS_PERSON = "The customer asked to talk to a person";
 export async function handleTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean } = {}): Promise<{ status: string }> {
   const typing = aiTyping(ticketId);
   try { return await answerTicket(ticketId, opts, typing); } finally { await typing.stop(); }
@@ -612,7 +624,7 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   // the customer's other running tickets on this parcel: the same complaint is worked on only once
   let others = await runningOthers(t, t.shipmentId !== row.shipmentId);
   const analyze = async (pick: boolean) => analyzeTicket({
-      running: await othersBrief(others),
+      chat: t.category === CHAT_CATEGORY, running: await othersBrief(others),
       late, cancelled: f ? await cancelNote(f) : null,
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
@@ -666,6 +678,11 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
 
   // staff asked for a draft: nothing leaves before a person has read it
   if (opts.draft) return { status: "drafted" };
+  // "I want to talk to a person": the answer says the team was told, so the team really is told, before it goes out
+  if (analysis.wantsPerson && (t.care as TicketCare | null)?.why !== WANTS_PERSON) {
+    await db.update(schema.tickets).set({ care: { at: new Date().toISOString(), on: "team", why: WANTS_PERSON, next: "Reply to them yourself or call them", nudges: 0 } satisfies TicketCare }).where(eq(schema.tickets.id, ticketId));
+    await staffAlert(`${t.category === CHAT_CATEGORY ? "Chat" : "Ticket"} ${t.number}: the customer wants to talk to a person`, `/admin/tickets/?open=${ticketId}`);
+  }
   // the courier complaint: sent in auto mode, else waits for the owner
   const partnerNote = partnerMsg ? await autoSend(partnerMsg, settings) : "";
   // the customer's answer: at once (customerAutoReply or auto mode), else a draft
@@ -832,7 +849,9 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
       const [ours] = await db.select({ body: schema.supportAgentMessages.body }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"))).limit(1);
       const [lang] = esc.ticketId ? await db.select({ l: schema.supportAgentMessages.language }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.ticketId, esc.ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(1) : [];
       const f = esc.shipmentId ? await shipmentFacts(esc.shipmentId) : null;
-      const r = await readPartnerReply({ awb: esc.awb, courier: f?.courier ?? esc.carrierCode ?? "courier", ourMail: ours?.body ?? esc.subject, reply: text, customerLanguage: esc.ticketId ? (lang?.l ?? "English") : null });
+      const [tk] = esc.ticketId ? await db.select({ category: schema.tickets.category }).from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId)) : [];
+      const said = esc.ticketId ? await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, esc.ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(3) : [];
+      const r = await readPartnerReply({ chat: tk?.category === CHAT_CATEGORY, customerSaid: said.map((m) => m.body).filter((b) => b.trim()).reverse(), awb: esc.awb, courier: f?.courier ?? esc.carrierCode ?? "courier", ourMail: ours?.body ?? esc.subject, reply: text, customerLanguage: esc.ticketId ? (lang?.l ?? "English") : null });
       summary = r.summary + (r.partnerTicketId ? ` (partner ticket ${r.partnerTicketId})` : "");
       read = true; partnerRef = r.partnerTicketId.trim();
       outcome = r.outcome; customerUpdate = esc.ticketId ? r.customerUpdate : "";

@@ -5,6 +5,7 @@ import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
+import { CHAT_CATEGORY } from "@/lib/support-chat";
 import { ticketStates } from "@/server/support/state";
 import { type IssueType, partnerLabel } from "@/lib/support-agent";
 import { aiReady, reviewTicket } from "./ai";
@@ -28,7 +29,13 @@ const T = schema.tickets, M = schema.ticketMessages, E = schema.partnerEscalatio
 type Ticket = typeof T.$inferSelect;
 const isNote = (clientId: string | null) => !!clientId && (clientId.startsWith("ack_") || clientId.startsWith("raised_"));
 
-const noAnswerText = (language: string) => /hinglish/i.test(language)
+const noAnswerText = (language: string, chat: boolean) => (chat ? noAnswerChat(language) : noAnswerTicket(language));
+const noAnswerChat = (language: string) => /hinglish/i.test(language)
+  ? "Aapka jawab nahi aaya, to abhi ke liye ise solved mark kar rahe hain.\n\nProblem abhi bhi ho to yahin likh dijiye, hum phir se dekh lenge."
+  : /hindi/i.test(language)
+    ? "आपका जवाब नहीं आया, तो अभी के लिए इसे solved कर रहे हैं।\n\nसमस्या अब भी हो तो यहीं लिख दीजिए, हम फिर से देख लेंगे।"
+    : "We have not heard back from you, so we are marking this as solved for now.\n\nIf you still need help, just write here and we will pick it up again.";
+const noAnswerTicket = (language: string) => /hinglish/i.test(language)
   ? "Namaste,\n\nIs ticket par aapse maangi gayi jaankari humein abhi tak nahi mili hai, isliye hum ise Solved mark kar rahe hain.\n\nAgar samasya abhi bhi hai, to bas isi ticket par reply kar dijiye. Ticket dobara khul jayega aur hum aage kaam karenge.\n\nWarm regards,\nVishwaship Support Team"
   : /hindi/i.test(language)
     ? "नमस्ते,\n\nहमें इस टिकट पर आपसे माँगी गई जानकारी अभी तक नहीं मिली है, इसलिए हम इसे Solved कर रहे हैं।\n\nअगर समस्या अब भी है, तो बस इसी टिकट पर जवाब लिख दीजिए। टिकट दोबारा खुल जाएगा और हम आगे काम करेंगे।\n\nसादर,\nVishwaship Support Team"
@@ -104,7 +111,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     const lastCustomer = msgs.filter((m) => m.authorKind === "customer").at(-1);
     const nudges = old && lastCustomer && lastCustomer.createdAt.getTime() < Date.parse(old.at) ? old.nudges : 0;
     const r = await reviewTicket({
-      now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null,
+      chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null,
       partner: f ? partnerLabel(f.provider) : null, complaint: esc ? await complaintBrief(esc) : null, nudges,
       customerName: await customerName(t, lastCustomer?.authorUserId ?? null), account: await accountFacts(t.orgId), others: await otherNews(t, now),
       messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" })),
@@ -125,7 +132,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
 
     if (r.verdict === "solved" && r.customerMessage && speaks) return await solve(r.customerMessage, r.why);
     if (r.verdict === "customer" && speaks) {
-      if (nudges >= MAX_NUDGES) return await solve(noAnswerText(r.language), `No answer from the customer after ${nudges} reminders`);
+      if (nudges >= MAX_NUDGES) return await solve(noAnswerText(r.language, t.category === CHAT_CATEGORY), `No answer from the customer after ${nudges} reminders`);
       if (r.customerMessage) await say(r.customerMessage);
       await save(t, { ...care, on: "customer", nudges: nudges + (r.customerMessage ? 1 : 0) });
       return "customer";

@@ -30,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { aiReady, formalizeReply, AgentAiError } = await import("@/server/support-agent/ai");
   if (await aiReady()) {
     try {
-      const r = await formalizeReply({ note: p.data.text, customerName: name, category: categoryLabel(t.category),
+      const r = await formalizeReply({ chat: t.category === "chat", note: p.data.text, customerName: name, category: categoryLabel(t.category),
         messages: msgs.filter((m) => m.body.trim() && !m.clientId?.startsWith("ack_")).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })) });
       return NextResponse.json({ text: hideProviders(r.reply), language: r.language, ai: true });
     } catch (e) {

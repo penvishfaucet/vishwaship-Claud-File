@@ -3,7 +3,7 @@ import "@/styles/support-chat.css";
 import Link from "next/link";
 import { ArrowLeft, MessageCircleMore, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
+import { bubbleDelay, chatBubbles, CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
 import { STATE_LABEL } from "@/lib/support";
 import { TypingDots } from "./TypingDots";
 import { Avatar, Composer, Thread, type UiMessage, cid, listTime } from "./ui";
@@ -201,6 +201,10 @@ function ChatList({ chats, online, onClose, onPick, onNew }: { chats: ChatSummar
   );
 }
 
+/** One saved reply of ours → its bubbles (files stay with the first one, which keeps the message's id). */
+const bubbles = (m: UiMessage): UiMessage[] => m.from !== "support" ? [m]
+  : chatBubbles(m.body).map((body, i) => (i ? { ...m, id: `${m.id}#${i}`, body, attachments: [] } : { ...m, body }));
+
 type Dup = { id: string; number: string };
 type Thread = { chat: ChatSummary; messages: UiMessage[]; typing?: boolean; duplicate?: Dup | null };
 
@@ -216,11 +220,18 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
 
   const loading = useRef(false);
   const seen = useRef(-1);
+  // a reply that comes in while the chat is open shows bubble by bubble; what was there before shows at once
+  const known = useRef<Set<string> | null>(null);
+  const [held, setHeld] = useState<Array<{ id: string; body: string }>>([]);
   const load = useCallback(async () => {
     if (!tid || loading.current) return;
     loading.current = true;
     const r = await getJson<Thread>(`/api/portal/support/chat/${tid}/?read=${document.visibilityState === "visible" ? 1 : 0}`).finally(() => { loading.current = false; });
     if (!r) { setThread((t) => (t?.typing ? { ...t, typing: false } : t)); return; } // no news: never a "typing…" that stays
+    const was = known.current;
+    const fresh = was ? r.messages.filter((m) => m.from === "support" && !was.has(m.id)).flatMap(bubbles) : [];
+    known.current = new Set(r.messages.map((m) => m.id));
+    if (fresh.length) setHeld((h) => [...h, ...(h.length ? fresh : fresh.slice(1)).map((b) => ({ id: b.id, body: b.body }))]);
     setThread(r);
     // a new message was read here: refresh the badge
     if (r.messages.length !== seen.current) { seen.current = r.messages.length; onRead(); }
@@ -234,6 +245,13 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
     return () => clearInterval(t);
   }, [tid, load, typing]);
 
+  const next = held[0];
+  useEffect(() => {
+    if (!next) return;
+    const t = setTimeout(() => setHeld((h) => h.slice(1)), bubbleDelay(next.body));
+    return () => clearTimeout(t);
+  }, [next]);
+
   const awb = v.awb ?? thread?.chat.awb ?? null;
   const orderNumber = v.orderNumber ?? thread?.chat.orderNumber ?? null;
   const now = () => new Date().toISOString();
@@ -244,7 +262,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
     { id: "topic", from: "customer", body: picked.label, at: now(), read: false, attachments: [] },
     { id: "bot", from: "bot", body: picked.reply, at: now(), read: true, attachments: [] },
   ] : [];
-  const messages = [...(thread?.messages ?? []), ...intro, ...pickedMsgs, ...local.filter((m) => !thread?.messages.some((x) => x.id === m.id))];
+  const messages = [...(thread?.messages ?? []), ...intro, ...pickedMsgs, ...local.filter((m) => !thread?.messages.some((x) => x.id === m.id))].flatMap(bubbles).filter((m) => !held.some((h) => h.id === m.id));
   const closed = thread?.chat.status === "closed";
   const dup = refused ?? thread?.duplicate ?? null;
 
@@ -276,7 +294,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
 
   return (
     <section className="wa-panel">
-      <Header online={online} typing={typing} onClose={onClose} onBack={onBack}
+      <Header online={online} typing={typing || !!next} onClose={onClose} onBack={onBack}
         sub={(awb || orderNumber) && <div className="wa-ref">📦 {awb ? <>AWB <b className="mono">{awb}</b></> : null}{awb && orderNumber ? " · " : ""}{orderNumber ? <>Order <b>{orderNumber}</b></> : null}{thread ? <span className="muted"> · {thread.chat.number}</span> : null}</div>} />
       <Thread messages={messages} mine={(m) => m.from === "customer"} fileHref={fileHref(tid)}>
         {!tid && !topic && (
@@ -285,7 +303,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
           </div>
         )}
         {tid && !thread && <p className="wa-empty">Loading…</p>}
-        {typing && <div className="wa-row them"><div className="wa-bub them"><TypingDots /></div></div>}
+        {(typing || !!next) && <div className="wa-row them"><div className="wa-bub them"><TypingDots /></div></div>}
       </Thread>
       {err && <div className="wa-err" role="alert">{err}</div>}
       {dup && <Link className="wa-dup" href={`/portal/support/${dup.id}/`} onClick={onClose}>Open ticket #{dup.number} and reply there →</Link>}

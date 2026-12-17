@@ -577,7 +577,7 @@ describe("partner replies and follow-ups", () => {
     expect(await awb(c.ticketId)).toBe(own[0]);
     expect(sent).toHaveLength(1);
     const said = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, c.ticketId));
-    expect(said.find((m) => m.clientId?.startsWith("raised_"))!.body).toContain("darj kar di gayi hai");
+    expect(said.find((m) => m.clientId?.startsWith("raised_"))!.body).toContain("ki complaint courier team ko bhej di hai");
 
     // the same chat, next parcel
     await customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: `${own[1]} bhi pickup nahi hua`, clientId: "txt-awb-3" });
@@ -651,6 +651,33 @@ describe("partner replies and follow-ups", () => {
     await addMessage({ ticketId: c.ticketId, userId: "u1", authorKind: "customer", body: "Weight bhi galat laga hai", clientId: "same-2600-3" });
     await A.handleTicket(c.ticketId);
     expect(await row(c.ticketId)).toMatchObject({ status: "open", duplicateOf: null });
+  });
+  it("support chat: short chat style, quick texts without a letter; a ticket keeps the email style", async () => {
+    const before = await A.getAgentSettings();
+    await A.saveAgentSettings({ enabled: true, mode: "approve", customerAutoReply: true }, OWNER);
+    const chat = await import("@/server/support/chat");
+    const { chatBubbles } = await import("@/lib/support-chat");
+    ticketAnswer = { language: "Hinglish", understood: "x", issueType: "other", escalate: false, customerReply: "Dekh liya, parcel Jaipur hub pe hai.\n\nTeam ko bol diya hai, yahin reply karenge.", partnerSubject: "", partnerBody: "", wantsPerson: true };
+    const c = await chat.customerSend({ orgId: ORG, userId: "u1", topic: null, body: "kisi insaan se baat karao", clientId: "cid-human-0001" });
+    expect(await A.handleTicket(c.ticketId)).toEqual({ status: "sent" });
+    expect(requests.at(-1)!.system).toContain("This is a live CHAT");
+    expect(requests.at(-1)!.system).toContain("never say or hint that you are a human");
+    // the team is really told, once
+    const told = async () => (await db.select().from(schema.staffAlerts)).filter((x) => x.title.includes("wants to talk to a person") && x.href?.includes(c.ticketId));
+    expect(await told()).toHaveLength(1);
+    await chat.customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: "koi hai?", clientId: "cid-human-0002" });
+    await A.handleTicket(c.ticketId);
+    expect(await told()).toHaveLength(1);
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "Invoice?", idemKey: "idem-style-0001" });
+    ticketAnswer = { ...ticketAnswer, wantsPerson: false };
+    await A.handleTicket(t.id);
+    expect(requests.at(-1)!.system).not.toContain("This is a live CHAT");
+    expect(A.ackText("Asha", "VT1", "parcel nahi aaya", true)).toBe("Aapka message mil gaya 👍 Dekh kar yahin reply karte hain.");
+    expect(A.ackText("Asha", "VT1", "Where is my parcel?", true)).toMatch(/^Got your message/);
+    // one saved message, shown as two bubbles; a letter stays whole
+    expect(chatBubbles("Ek.\n\nDo.")).toEqual(["Ek.", "Do."]);
+    expect(chatBubbles("Dear A,\n\nText.\n\nWarm regards,\nVishwaship Support Team")).toHaveLength(1);
+    await A.saveAgentSettings(before, OWNER);
   });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");
