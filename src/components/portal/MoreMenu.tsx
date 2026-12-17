@@ -23,13 +23,15 @@ type Row =
   | { kind: "group"; key: string; label: string; icon: LucideIcon; ids: string[]; extra?: Array<{ key: string; label: string; href: string; icon: LucideIcon }> };
 type Section = { key: string; title: string; rows: Row[] };
 
-const SECTIONS = (supportPhone: string): Section[] => [
+/** Written by hand: a new sidebar entry must be added here too (more-menu.test.ts fails otherwise). */
+export const SECTIONS = (supportPhone: string): Section[] => [
   { key: "profile", title: "Profile", rows: [
     { kind: "link", key: "profile", label: "My Profile", href: "/portal/profile/", icon: User },
     { kind: "link", key: "kyc", label: "Documents & KYC", href: "/portal/kyc/", icon: ShieldCheck },
     { kind: "link", key: "password", label: "Change Password", href: "/portal/settings/#password", icon: KeyRound },
   ] },
   { key: "ops", title: "Shipping Operations", rows: [
+    { kind: "nav", id: "same_day" },
     { kind: "nav", id: "pickups" },
     { kind: "link", key: "manifests", label: "Manifests", href: "/portal/orders/manifests/", icon: ClipboardList },
     { kind: "nav", id: "tools.track" },
@@ -38,7 +40,7 @@ const SECTIONS = (supportPhone: string): Section[] => [
   ] },
   { key: "store", title: "Online Store", rows: [
     { kind: "nav", id: "store.overview" }, { kind: "nav", id: "store.orders" }, { kind: "nav", id: "store.dispatch" }, { kind: "nav", id: "store.inventory" }, { kind: "nav", id: "store.rto_cod" },
-    { kind: "group", key: "store-setup", label: "Store setup & marketing", icon: Store, ids: ["store.products", "store.theme", "store.pages", "store.domains", "store.payments", "store.plan", "store.sales", "store.coupons", "store.reviews", "store.marketing", "store.managed_ads", "store.analytics"] },
+    { kind: "group", key: "store-setup", label: "Store setup & marketing", icon: Store, ids: ["store.products", "store.variants", "store.connect", "store.theme", "store.pages", "store.domains", "store.payments", "store.plan", "store.sales", "store.coupons", "store.reviews", "store.marketing", "store.managed_ads", "store.analytics"] },
   ] },
   { key: "money", title: "Billing, Tools & Reports", rows: [
     { kind: "group", key: "billing", label: "Billing", icon: Receipt, ids: ["billing.passbook", "billing.recharges", "billing.cod", "billing.charges", "billing.gst", "billing.invoices", "billing.credit_notes", "billing.debit_notes", "billing.ledgers", "billing.credits"] },

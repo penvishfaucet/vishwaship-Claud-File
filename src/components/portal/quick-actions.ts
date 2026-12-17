@@ -1,4 +1,4 @@
-import { Calculator, CalendarClock, LifeBuoy, MapPin, MessageCircleMore, PlusCircle, Truck, Upload, Wallet } from "lucide-react";
+import { Bike, Calculator, CalendarClock, LifeBuoy, MapPin, MessageCircleMore, PlusCircle, Truck, Upload, Wallet } from "lucide-react";
 import type { ModuleState } from "./nav";
 
 export type QuickAction = { id: string; label: string; icon: typeof PlusCircle; href?: string; primary?: boolean };
@@ -13,6 +13,7 @@ export function quickActions(mods: ModuleState): QuickAction[] {
   const all: Array<QuickAction & { module?: string }> = [
     { id: "add", label: "Create Order", icon: PlusCircle, href: "/portal/orders/new/", primary: true },
     { id: "rates", label: "Rate Calculator", icon: Calculator, href: "/portal/rates/", primary: true },
+    { id: "same_day", label: "Same Day Delivery", icon: Bike, href: "/portal/same-day/", module: "same_day_porter" },
     { id: "bulk", label: "Bulk Upload Orders", icon: Upload, href: "/portal/orders/bulk/" },
     { id: "track", label: "Track Shipment", icon: Truck, href: "/portal/track/", module: "tracking" },
     { id: "pickup", label: "Schedule Pickup", icon: CalendarClock, href: "/portal/pickups/" },
