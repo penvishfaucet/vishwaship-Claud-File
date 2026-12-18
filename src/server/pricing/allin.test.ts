@@ -94,3 +94,62 @@ describe("Flat All-in plan", () => {
     expect((await RTO.rtoCoverPool(ORG)).usedPaise).toBe(0);
   });
 });
+
+describe("Named Flat plans (owner 2026-12-18): own profit %, COD / RTO included or separate", () => {
+  it("a 10% plan with COD and RTO separate: courier price + flat COD charge, RTO charged on return; switch per account", async () => {
+    const ORG2 = "org_plan2";
+    await db.insert(schema.orgs).values({ id: ORG2, name: "P2", businessName: "Plan Two", kycStatus: "approved" });
+    await db.insert(schema.wallets).values({ id: "w_p2", orgId: ORG2, postedPaise: 1_000_000 });
+    const plan = await A.createAllinPlan("Flat 10 - separate", { marginBps: 1000, includeCod: false, includeRto: false }, "staff1");
+    await expect(A.createAllinPlan("flat 10 - SEPARATE", {}, "staff1")).rejects.toThrow(/already exists/);
+    expect(plan.config).toMatchObject({ marginBps: 1000, includeCod: false, includeRto: false });
+    const first = await A.allinCard("allin");
+    // same courier and slab: no COD and no RTO reserve in the price, and 10% not 15% → cheaper than the first plan
+    const k = allinCourierKey("Xpressbees");
+    const p10 = plan.byCourier![k].cells["1000"]!.surface!, p15 = first.byCourier![k].cells["1000"]!.surface!;
+    expect(p10.pricePaise).toBeLessThan(p15.pricePaise);
+    expect(p10.rtoPaise).toBeGreaterThan(0);
+    expect(plan.byCourier![k].codPaise).toBeGreaterThan(0);
+    expect((await A.allinPlans()).map((x) => x.name)).toEqual(["Flat All-in", "Flat 10 - separate"]);
+
+    await A.setAllinPlan(ORG2, true, "staff1", plan.id);
+    expect((await A.allinFor(ORG2))?.id).toBe(plan.id);
+    const pre = (await Q.getQuotes(req("248001"), ORG2, { persist: false })).offers.filter((o) => !o.allin?.remote);
+    const cod = (await Q.getQuotes(req("248001", "cod", 900, 100_000), ORG2, { persist: false })).offers.filter((o) => !o.allin?.remote);
+    expect(pre.length).toBeGreaterThan(0);
+    for (const o of pre) {
+      expect(o.total).toBe(allinPriceFor(plan, o.carrierName, 1000, o.allin!.speed)); // exact price, nothing for COD
+      expect(o.allin).toMatchObject({ planId: plan.id, rtoIncluded: false });
+      expect(o.allin!.rtoSellPaise).toBeGreaterThan(0);
+      expect(o.allin!.rtoReservePrePaise).toBe(0);
+    }
+    for (const o of cod) {
+      const co = plan.byCourier![allinCourierKey(o.carrierName)];
+      expect(o.total).toBe(allinPriceFor(plan, o.carrierName, 1000, o.allin!.speed)! + (co?.codPaise ?? 0));
+      expect(o.sellingSubtotal).toBeGreaterThanOrEqual(allinCost(o, plan.config)); // never a loss
+    }
+    // the first plan's customer is unchanged; a plan with customers cannot be deleted
+    await expect(A.deleteAllinPlan(plan.id!, "staff1")).rejects.toThrow(/customer/);
+    await expect(A.deleteAllinPlan("allin", "staff1")).rejects.toThrow(/cannot be deleted/);
+
+    // a return on the RTO-separate plan is charged at the plan's RTO price fixed at booking
+    const o = pre[0];
+    await db.insert(schema.quotes).values({ id: "q_p2", orgId: ORG2, provider: "demo", carrierCode: "demo", serviceName: "S", mode: "B2C", request: {}, priced: o, totalPaise: o.total, expiresAt: new Date("2027-01-01") });
+    await db.insert(schema.orders).values({ id: "o_p2", orgId: ORG2, orderNumber: "P2", mode: "B2C", paymentType: "prepaid", codAmountPaise: 0, declaredValuePaise: 50_000, status: "booked",
+      consignee: { name: "B", mobile: "9876543210", line1: "x", city: "Jaipur", state: "RJ", pincode: "302001" } });
+    await db.insert(schema.shipments).values({ id: "s_p2", orgId: ORG2, orderId: "o_p2", providerAccountId: "pa_demo", provider: "demo", carrierCode: "demo", carrierName: o.carrierName, serviceName: "S", awb: "AWBP2",
+      bookingStatus: "confirmed", status: "rto_delivered", quoteId: "q_p2", sellPaise: o.total, costPaise: o.costPreTax, carrierChargePaise: o.costPreTax, chargeableWeightGrams: 1000 });
+    await RTO.sweepRtoCharges();
+    const [rc] = await db.select().from(schema.rtoCharges).where(eq(schema.rtoCharges.shipmentId, "s_p2"));
+    expect(rc.estimatePaise).toBe(o.allin!.rtoSellPaise);
+    expect(rc.coverPaise).toBe(0);
+    expect(rc.estimateBasis).toMatch(/Flat 10 - separate/);
+
+    // switch off, rename, then delete once nobody is on it
+    await A.setAllinPlan(ORG2, false, "staff1");
+    await A.renameAllinPlan(plan.id!, "Flat Ten", "staff1");
+    expect((await A.allinCard(plan.id)).name).toBe("Flat Ten");
+    await A.deleteAllinPlan(plan.id!, "staff1");
+    expect((await A.allinPlans()).length).toBe(1);
+  });
+});

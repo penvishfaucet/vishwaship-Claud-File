@@ -26,8 +26,19 @@ export interface AllinConfig {
   codCapPaise: number;
   /** Above the cap: this % of the extra COD amount is added, before GST (200 = 2%). */
   codExtraBps: number;
+  /** COD charge inside the price (true) or a separate flat COD charge per courier (false). Owner 2026-12-18. */
+  includeCod: boolean;
+  /** RTO inside the price (true) or charged separately on a return at the plan's RTO price (false). */
+  includeRto: boolean;
 }
-export const DEFAULT_ALLIN: AllinConfig = { marginBps: 1500, minMarginBps: 500, rtoBps: 2000, codCapPaise: 250_000, codExtraBps: 200 };
+export const DEFAULT_ALLIN: AllinConfig = { marginBps: 1500, minMarginBps: 500, rtoBps: 2000, codCapPaise: 250_000, codExtraBps: 200, includeCod: true, includeRto: true };
+/** What a plan includes, in words ("COD + RTO included", "RTO included, COD separate" …). */
+export function allinIncludes(c: Pick<AllinConfig, "includeCod" | "includeRto">): string {
+  if (c.includeCod && c.includeRto) return "COD + RTO included";
+  if (c.includeRto) return "RTO included, COD separate";
+  if (c.includeCod) return "COD included, RTO separate";
+  return "COD and RTO separate";
+}
 
 export function validAllin(c: Partial<AllinConfig> | null | undefined): AllinConfig {
   const n = (v: unknown, d: number, lo: number, hi: number) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
@@ -37,6 +48,8 @@ export function validAllin(c: Partial<AllinConfig> | null | undefined): AllinCon
     rtoBps: n(c?.rtoBps, DEFAULT_ALLIN.rtoBps, 0, 10_000),
     codCapPaise: n(c?.codCapPaise, DEFAULT_ALLIN.codCapPaise, 0, 10_000_000),
     codExtraBps: n(c?.codExtraBps, DEFAULT_ALLIN.codExtraBps, 0, 2_000),
+    includeCod: c?.includeCod === undefined || c?.includeCod === null ? true : c.includeCod !== false && String(c.includeCod) !== "false",
+    includeRto: c?.includeRto === undefined || c?.includeRto === null ? true : c.includeRto !== false && String(c.includeRto) !== "false",
   };
 }
 
@@ -54,9 +67,17 @@ export interface AllinCourierCell {
   pricePaise: number;
   /** That courier's average all-in cost over the zone mix (cheapest partner per zone), before GST. */
   basisCostPaise: number;
+  /** RTO separate: this courier's RTO price for the slab, incl. GST (average RTO cost + the plan's profit). */
+  rtoPaise?: number;
 }
-export interface AllinCourier { name: string; cells: Record<string, Partial<Record<AllinSpeed, AllinCourierCell>>> }
+export interface AllinCourier {
+  name: string; cells: Record<string, Partial<Record<AllinSpeed, AllinCourierCell>>>;
+  /** COD separate: this courier's flat COD charge per COD order (up to the included COD amount), incl. GST. */
+  codPaise?: number;
+}
 export interface AllinCard {
+  /** Named plan (owner 2026-12-18: several Flat plans, like the price lists); "allin" = the first one. */
+  id?: string; name?: string;
   config: AllinConfig;
   /** slab grams → speed → cell; a missing cell = that speed is not offered at that weight. */
   cells: Record<string, Partial<Record<AllinSpeed, AllinCell>>>;
@@ -106,15 +127,22 @@ type Priced = { lines: Line[]; sellingSubtotal: number; gst: number; total: numb
 export const allinRtoCost = (lines: Line[]) => rtoOf(lines, 0).cost;
 /** RTO reserve carried by one shipment before GST. */
 export const allinRtoReserve = (lines: Line[], cfg: AllinConfig) => Math.ceil((allinRtoCost(lines) * cfg.rtoBps) / 10_000);
-/** Vishwaship's all-in cost of one shipment before GST: the partner's bill (freight, fuel, COD charge …) + the RTO reserve. */
-export const allinCost = (p: { lines: Line[]; costPreTax: number }, cfg: AllinConfig) => p.costPreTax + allinRtoReserve(p.lines, cfg);
+/** Vishwaship's all-in cost of one shipment before GST: the partner's bill (freight, fuel, COD charge …) + the RTO reserve
+ * when the plan includes RTO (a plan with RTO separate charges the return when it happens). */
+export const allinCost = (p: { lines: Line[]; costPreTax: number }, cfg: AllinConfig) => p.costPreTax + (cfg.includeRto === false ? 0 : allinRtoReserve(p.lines, cfg));
+/** The partner's COD fee in a quote, before GST. */
+export const allinCodFee = (lines: Line[]) => lines.filter((l) => l.code === "cod_fee").reduce((t, l) => t + l.costPreTax, 0);
+/** Cost the card price must cover, before GST: the all-in cost without the COD fee when COD is charged separately. */
+export const allinCardCost = (p: { lines: Line[]; costPreTax: number }, cfg: AllinConfig) => allinCost(p, cfg) - (cfg.includeCod === false ? allinCodFee(p.lines) : 0);
+/** Price incl. GST from a cost before GST + a margin, rupee up. */
+export const withMargin = (costPre: number, bps: number, gstBps: number) => ceilRupee((costPre * (10_000 + bps) * (10_000 + gstBps)) / 100_000_000);
 /** COD amount above the cap: what is added before GST. */
 export function allinCodExtra(codAmountPaise: number, cfg: AllinConfig): number {
   return Math.ceil((Math.max(0, codAmountPaise - cfg.codCapPaise) * cfg.codExtraBps) / 10_000);
 }
 export const preTax = (inclGst: number, gstBps: number) => Math.round((inclGst * 10_000) / (10_000 + gstBps));
 
-/** Does this shipment keep the minimum margin at the card price (+ any COD extra)? */
+/** Does this shipment keep the minimum margin at the card price (+ any COD charge / extra before GST)? */
 export function allinFits(p: { lines: Line[]; costPreTax: number; gstBps: number }, pricePaise: number, codExtraPre: number, cfg: AllinConfig): boolean {
   const sell = preTax(pricePaise, p.gstBps) + codExtraPre;
   return sell * 10_000 >= allinCost(p, cfg) * (10_000 + cfg.minMarginBps);
@@ -122,6 +150,12 @@ export function allinFits(p: { lines: Line[]; costPreTax: number; gstBps: number
 
 export interface AllinStamp {
   slabGrams: number; speed: AllinSpeed; pricePaise: number; codExtraPrePaise: number; rtoReservePrePaise: number; rtoCostPrePaise: number;
+  /** Plan id and name (named Flat plans); missing = the first plan. */
+  planId?: string; planName?: string;
+  /** false = RTO separate: a return is charged rtoSellPaise (incl. GST). Missing = included. */
+  rtoIncluded?: boolean; rtoSellPaise?: number;
+  /** COD separate: the COD charge in this booking before GST (incl. any extra above the cap). */
+  codSellPrePaise?: number;
   /** A lane where no courier fits the card price (e.g. a remote area): the cheapest courier at its own all-in cost + the least profit. */
   remote?: boolean;
 }
@@ -137,22 +171,40 @@ export function allinProtectedPrice(p: { lines: Line[]; costPreTax: number; gstB
  * the whole price sits on the main line ("Flat All-in"), the COD line shows only the extra above the cap (else ₹0 —
  * included). GST once. The stamp tells the RTO sweep that the return is already paid for.
  */
-export function applyAllin<T extends Priced>(p: T, pricePaise: number, slabGrams: number, speed: AllinSpeed, codExtraPre: number, cfg: AllinConfig, remote = false): T & { allin: AllinStamp } {
+export interface AllinExtras {
+  /** COD separate: this courier's COD charge incl. GST (0 / missing on a prepaid order or when COD is included). */
+  codPaise?: number;
+  /** RTO separate: what a return of this booking will cost the customer, incl. GST. */
+  rtoSellPaise?: number;
+  planId?: string; planName?: string;
+}
+export function applyAllin<T extends Priced>(p: T, pricePaise: number, slabGrams: number, speed: AllinSpeed, codExtraPre: number, cfg: AllinConfig, remote = false, x: AllinExtras = {}): T & { allin: AllinStamp } {
   const flatPre = preTax(pricePaise, p.gstBps);
+  const codSep = cfg.includeCod === false ? x.codPaise ?? 0 : 0;
+  const codSepPre = codSep ? preTax(codSep, p.gstBps) : 0;
   const lines = p.lines.map((l) => ({ ...l, sellPreTax: 0 }));
   const main = lines.filter((l) => l.code !== "cod_fee").sort((a, b) => b.costPreTax - a.costPreTax)[0] ?? lines[0];
-  if (main) { main.sellPreTax = flatPre; main.label = remote ? "All-in, remote area (forward + COD + RTO)" : "Flat All-in (forward + COD + RTO)"; }
+  const what = cfg.includeCod === false && cfg.includeRto === false ? "forward" : cfg.includeCod === false ? "forward + RTO" : cfg.includeRto === false ? "forward + COD" : "forward + COD + RTO";
+  if (main) { main.sellPreTax = flatPre; main.label = remote ? `${x.planName ?? "All-in"}, remote area (${what})` : `${x.planName ?? "Flat All-in"} (${what})`; }
   const cod = lines.find((l) => l.code === "cod_fee");
-  if (codExtraPre > 0) {
-    if (cod) { cod.sellPreTax = codExtraPre; cod.label = `COD charge above ₹${Math.round(cfg.codCapPaise / 100).toLocaleString("en-IN")}`; }
-    else lines.push({ code: "cod_fee", label: `COD charge above ₹${Math.round(cfg.codCapPaise / 100).toLocaleString("en-IN")}`, costPreTax: 0, sellPreTax: codExtraPre, markupEligible: false });
+  const capRs = `₹${Math.round(cfg.codCapPaise / 100).toLocaleString("en-IN")}`;
+  const codPre = codSepPre + codExtraPre;
+  if (codPre > 0) {
+    const label = codSepPre ? (codExtraPre ? `COD charge (+ above ${capRs})` : "COD charge") : `COD charge above ${capRs}`;
+    if (cod) { cod.sellPreTax = codPre; cod.label = label; }
+    else lines.push({ code: "cod_fee", label, costPreTax: 0, sellPreTax: codPre, markupEligible: false });
   } else if (cod) cod.label = "COD charge (included)";
-  const subtotal = flatPre + codExtraPre;
-  // the customer pays exactly the card price (₹104, not ₹104.01): GST is what is left of it after the pre-GST part
-  const gst = codExtraPre > 0 ? Math.round((subtotal * p.gstBps) / 10_000) : pricePaise - flatPre;
+  const subtotal = flatPre + codPre;
+  // the customer pays exactly the card prices (₹104, not ₹104.01): GST is what is left of them after the pre-GST parts
+  const gst = codExtraPre > 0 ? Math.round((subtotal * p.gstBps) / 10_000) : pricePaise - flatPre + (codSep - codSepPre);
+  const rtoIncluded = cfg.includeRto !== false;
   return {
     ...p, lines: lines as T["lines"], sellingSubtotal: subtotal, gst, total: subtotal + gst,
-    allin: { slabGrams, speed, pricePaise, codExtraPrePaise: codExtraPre, rtoReservePrePaise: allinRtoReserve(p.lines, cfg), rtoCostPrePaise: allinRtoCost(p.lines), ...(remote ? { remote: true } : {}) },
+    allin: {
+      slabGrams, speed, pricePaise, codExtraPrePaise: codExtraPre, rtoReservePrePaise: rtoIncluded ? allinRtoReserve(p.lines, cfg) : 0, rtoCostPrePaise: allinRtoCost(p.lines),
+      ...(remote ? { remote: true } : {}), ...(x.planId ? { planId: x.planId, planName: x.planName } : {}),
+      ...(rtoIncluded ? {} : { rtoIncluded: false, rtoSellPaise: x.rtoSellPaise ?? 0 }), ...(codSepPre ? { codSellPrePaise: codPre } : {}),
+    },
   };
 }
 

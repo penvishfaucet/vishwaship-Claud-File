@@ -9,14 +9,17 @@ import { priceLists } from "@/server/pricing/price-lists";
  * (Gold, Gold Plus, Enterprise, …) as saved now, priced exactly as an account on that list books. Show only: nothing is
  * saved and the account's own rates and bookings do not change. Only id, name and kind leave the server, never margins.
  */
-export interface RatePlanOption { id: string; name: string; kind: "zone" | "flat" | "allin" }
-/** The Flat All-in plan in the picker (owner 2026-12-18): Admin → Pricing → Flat All-in plan card. */
-export const ALLIN_OPTION: RatePlanOption = { id: "allin", name: "Flat All-in", kind: "allin" };
+export interface RatePlanOption { id: string; name: string; kind: "zone" | "flat" | "allin"; /** Flat plans: what is included. */ sub?: string }
+/** The first Flat plan in the picker (owner 2026-12-18): Admin → Pricing → Flat plans. Other Flat plans: "allin:<plan id>". */
+export const ALLIN_OPTION: RatePlanOption = { id: "allin", name: "Flat All-in", kind: "allin", sub: "One all-India rate, COD + RTO included" };
+const allinOption = (c: import("@/lib/allin").AllinCard, includes: (x: import("@/lib/allin").AllinConfig) => string): RatePlanOption =>
+  ({ id: c.id === "allin" ? "allin" : `allin:${c.id}`, name: c.name ?? "Flat", kind: "allin", sub: `One all-India rate, ${includes(c.config)}` });
 
 export async function ratePlanOptions(): Promise<RatePlanOption[]> {
   const lists = (await priceLists()).map((l): RatePlanOption => ({ id: l.id, name: l.name, kind: l.kind }));
-  const card = await (await import("@/server/pricing/allin")).allinCard();
-  return Object.keys(card.cells).length ? [...lists, ALLIN_OPTION] : lists;
+  const { allinIncludes } = await import("@/lib/allin");
+  const plans = (await (await import("@/server/pricing/allin")).allinPlans()).filter((c) => Object.keys(c.cells).length);
+  return [...lists, ...plans.map((c) => allinOption(c, allinIncludes))];
 }
 
 export type PickedPlan =
@@ -26,12 +29,12 @@ export type PickedPlan =
 
 /** The chosen plan's prices. flatNeeded = a B2C forward shipment, the only kind a Flat plan prices differently. */
 export async function pickedPlanPricing(id: string, origin: string, flatNeeded: boolean): Promise<PickedPlan> {
-  if (id === ALLIN_OPTION.id) {
+  if (id === ALLIN_OPTION.id || id.startsWith("allin:")) {
     // the card price for B2C forward up to 10 kg; anything else at the default list, as an account on the plan books
-    const card = await (await import("@/server/pricing/allin")).allinCard();
-    if (!Object.keys(card.cells).length) return { ok: false, reason: "not_found" };
+    const card = await (await import("@/server/pricing/allin")).allinCard(id === ALLIN_OPTION.id ? "allin" : id.slice(6));
+    if (!card.name || !Object.keys(card.cells).length) return { ok: false, reason: "not_found" };
     const def = (await priceLists()).find((x) => x.isDefault);
-    return { ok: true, plan: ALLIN_OPTION, pricing: { table: def?.margins ?? {}, allin: card } };
+    return { ok: true, plan: allinOption(card, (await import("@/lib/allin")).allinIncludes), pricing: { table: def?.margins ?? {}, allin: card } };
   }
   const l = (await priceLists()).find((x) => x.id === id);
   if (!l) return { ok: false, reason: "not_found" };

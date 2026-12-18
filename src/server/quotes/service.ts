@@ -332,7 +332,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
       if (allin) {
         // on the plan: the card price for its slab and speed, only when this very shipment keeps the minimum margin
         // after the partner's bill, its COD charge and the RTO reserve (never a loss); above the last slab: normal price
-        const { allinSlab, allinSpeed, allinCodExtra, allinFits, allinPriceFor, allinProtectedPrice, applyAllin } = await import("@/lib/allin");
+        const { allinSlab, allinSpeed, allinCodExtra, allinCodFee, allinCourierKey, allinFits, allinPriceFor, allinProtectedPrice, allinRtoCost, applyAllin, preTax, withMargin } = await import("@/lib/allin");
         const slab = allinSlab(priced.chargeableWeightGrams);
         if (slab != null) {
           const speed = allinSpeed(q.serviceName);
@@ -341,11 +341,20 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
           const extra = req.paymentType === "cod" ? allinCodExtra(req.codAmount ?? 0, allin.config) : 0;
           if (price == null) continue;
           const cell = { pricePaise: price };
+          // named Flat plans (owner 2026-12-18): COD separate = the courier's flat COD charge on a COD order; RTO separate
+          // = the courier's RTO price for the slab, charged only if the parcel comes back (never below cost + least profit)
+          const co = allin.byCourier?.[allinCourierKey(q.carrierName)];
+          const codPaise = req.paymentType === "cod" && allin.config.includeCod === false
+            ? co?.codPaise ?? withMargin(allinCodFee(priced.lines), allin.config.marginBps, priced.gstBps) : 0;
+          const rtoSellPaise = allin.config.includeRto === false
+            ? Math.max(co?.cells[String(slab)]?.[speed]?.rtoPaise ?? withMargin(allinRtoCost(priced.lines), allin.config.marginBps, priced.gstBps), withMargin(allinRtoCost(priced.lines), allin.config.minMarginBps, priced.gstBps)) : undefined;
+          const x = { codPaise, rtoSellPaise, planId: allin.id, planName: allin.name };
+          const codPre = extra + (codPaise ? preTax(codPaise, priced.gstBps) : 0);
           // a courier that does not fit the card price on this lane is kept aside at its own protected price, and shown
           // only when no courier of that speed fits (a remote lane must still be bookable, never at a loss)
-          priced = allinFits(priced, cell.pricePaise, extra, allin.config)
-            ? applyAllin(priced, cell.pricePaise, slab, speed, extra, allin.config)
-            : applyAllin(priced, Math.max(cell.pricePaise, allinProtectedPrice(priced, extra, allin.config)), slab, speed, extra, allin.config, true);
+          priced = allinFits(priced, cell.pricePaise, codPre, allin.config)
+            ? applyAllin(priced, cell.pricePaise, slab, speed, extra, allin.config, false, x)
+            : applyAllin(priced, Math.max(cell.pricePaise, allinProtectedPrice(priced, codPre, allin.config)), slab, speed, extra, allin.config, true, x);
         }
       }
       if (cover) priced = applyRtoCover(priced, cover);

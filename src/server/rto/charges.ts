@@ -77,7 +77,10 @@ export async function sweepRtoCharges() {
     const stamp = (q?.priced as PricedQuote | undefined)?.rtoCover;
     const allin = (q?.priced as PricedQuote | undefined)?.allin;
     let coverPaise = 0;
-    if (allin) {
+    if (allin && allin.rtoIncluded === false) {
+      // a Flat plan with RTO separate (owner 2026-12-18): the return is charged at the plan's RTO price fixed at booking
+      if ((allin.rtoSellPaise ?? 0) > 0) e = { paise: allin.rtoSellPaise!, basis: `RTO price of your ${allin.planName ?? "Flat"} plan` };
+    } else if (allin) {
       // Flat All-in plan (owner 2026-12-18): the return was paid for in the forward price — never charged to the wallet;
       // Vishwaship carries the courier's RTO bill (coverPaise records it, at least the booking-time estimate)
       coverPaise = Math.max(1, allin.rtoCostPrePaise);

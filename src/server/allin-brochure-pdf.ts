@@ -116,7 +116,8 @@ function tile(p: Pen, name: string, x: number, top: number, s: number, c: Color,
 
 export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(latin(`Flat All-in Rate List - ${m.preparedFor}`)); pdf.setAuthor("Vishwaship"); pdf.setCreator("Vishwaship"); pdf.setCreationDate(m.generatedAt);
+  const planName = m.card.name || "Flat All-in";
+  pdf.setTitle(latin(`${planName} Rate List - ${m.preparedFor}`)); pdf.setAuthor("Vishwaship"); pdf.setCreator("Vishwaship"); pdf.setCreationDate(m.generatedAt);
   const p = new Pen({ font: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold), ital: await pdf.embedFont(StandardFonts.HelveticaOblique), boldItal: await pdf.embedFont(StandardFonts.HelveticaBoldOblique) });
   const B = p.f.bold;
   const brand = await pdf.embedPng(Buffer.from(VISHWASHIP_LOGO.color, "base64"));
@@ -125,14 +126,18 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
   const logos = new Map<string, PDFImage>();
   const logo = async (k: string) => { const l = CARRIER_LOGOS[k]; if (!l) return null; if (!logos.has(k)) logos.set(k, await pdf.embedPng(Buffer.from(l.color, "base64"))); return { img: logos.get(k)!, ar: l.w / l.h }; };
   const card = m.card, cap = rupees(card.config.codCapPaise);
+  const inCod = card.config.includeCod !== false, inRto = card.config.includeRto !== false;
+  // what the plan includes, for the headline, the pill and the tiles (owner 2026-12-18: COD / RTO included or separate)
+  const incl = inCod && inRto ? "COD + RTO" : inRto ? "RTO" : inCod ? "COD" : "";
+  const pageTitle = incl === "COD + RTO" ? "Flat All-in Rates" : "Flat Rates";
   const issued = m.generatedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "long", year: "numeric" });
   const brandAt = (cx: number, top: number, h: number) => { const w = (VISHWASHIP_LOGO.w / VISHWASHIP_LOGO.h) * h; p.page.drawImage(brand, { x: cx - w / 2, y: top - h, width: w, height: h }); };
 
   // couriers per speed, cheapest at 0.5 kg first; without per-courier prices: one "All couriers" row from the slab price
   const rowsFor = (sp: AllinSpeed) => {
     const list = Object.values(card.byCourier ?? {}).filter((co) => ALLIN_SLABS.some((g) => co.cells[String(g)]?.[sp] && card.cells[String(g)]?.[sp]))
-      .map((co) => ({ name: co.name, prices: ALLIN_SLABS.map((g) => (card.cells[String(g)]?.[sp] ? co.cells[String(g)]?.[sp]?.pricePaise ?? null : null)) }));
-    if (!list.length && ALLIN_SLABS.some((g) => card.cells[String(g)]?.[sp])) list.push({ name: "All couriers", prices: ALLIN_SLABS.map((g) => card.cells[String(g)]?.[sp]?.pricePaise ?? null) });
+      .map((co) => ({ name: co.name, cod: co.codPaise ?? null, prices: ALLIN_SLABS.map((g) => (card.cells[String(g)]?.[sp] ? co.cells[String(g)]?.[sp]?.pricePaise ?? null : null)), rto: ALLIN_SLABS.map((g) => co.cells[String(g)]?.[sp]?.rtoPaise ?? null) }));
+    if (!list.length && ALLIN_SLABS.some((g) => card.cells[String(g)]?.[sp])) list.push({ name: "All couriers", cod: null, prices: ALLIN_SLABS.map((g) => card.cells[String(g)]?.[sp]?.pricePaise ?? null), rto: ALLIN_SLABS.map(() => null) });
     return list.sort((a, b) => (a.prices.find((x) => x != null) ?? 1e12) - (b.prices.find((x) => x != null) ?? 1e12)).slice(0, 8);
   };
   const speeds = (["surface", "express"] as const).filter((sp) => rowsFor(sp).length);
@@ -157,10 +162,11 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
   let y = H - 150;
   p.t("ONE PRICE.", M, y, 34, { f: B, c: K.orange });
   y -= 48; p.t("All of India.", M - 1, y, 42, { f: p.f.boldItal, c: K.navy });
-  y -= 46; p.t("COD + RTO", M - 1, y, 42, { f: B, c: K.navy });
-  y -= 44; p.t("Included.", M - 1, y, 42, { f: B, c: K.navy });
+  const l3 = incl || "Lowest", l4 = incl ? "Included." : "Flat Rates.";
+  y -= 46; p.t(l3, M - 1, y, 42, { f: B, c: K.navy });
+  y -= 44; p.t(l4, M - 1, y, 42, { f: B, c: K.navy });
   p.swoosh(M + 120, y - 10, 140);
-  p.burst(M + p.w("Included.", 42, B) + 10, y + 14, 13);
+  p.burst(M + p.w(l4, 42, B) + 10, y + 14, 13);
   // rider photo on the right, cut on a diagonal like the ad
   const ph = 430, pw = ph * (BROCHURE_RIDER.w / BROCHURE_RIDER.h), px = W - pw, pb = 132;
   p.page.drawImage(rider, { x: px, y: pb, width: pw, height: ph });
@@ -170,7 +176,7 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
   y -= 46;
   p.page.drawRectangle({ x: M, y, width: 60, height: 2.4, color: K.orange });
   y -= 28;
-  for (const b of ["Same price for every zone in India", `COD charge included (COD up to Rs. ${cap})`, "RTO (return) included - no surprise charges", "Many courier partners, one platform"]) {
+  for (const b of ["Same price for every zone in India", inCod ? `COD charge included (COD up to Rs. ${cap})` : "Flat COD charge per courier - see the rate list", inRto ? "RTO (return) included - no surprise charges" : "RTO price fixed per courier and weight", "Many courier partners, one platform"]) {
     p.dot(M + 5, y + 4, 4.2, K.orange);
     y = p.para(b, M + 18, y, 205, 12.5, 15.5, { c: K.navy }) - 9;
   }
@@ -202,18 +208,19 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
   p.dots(18, H - 60, 10, 6, 9, 0.45);
   p.dots(W - 110, 230, 11, 7, 9, 0.35);
   { const lh = 22, lw = (VISHWASHIP_LOGO.w / VISHWASHIP_LOGO.h) * lh; p.page.drawImage(brand, { x: M, y: H - 22 - lh, width: lw, height: lh }); }
-  p.tr("FLAT ALL-IN RATE LIST", W - M, H - 36, 9, { f: B, c: K.orange });
+  p.tr(`${planName.toUpperCase()} RATE LIST`, W - M, H - 36, 9, { f: B, c: K.orange });
   p.page.drawRectangle({ x: 0, y: H - 56, width: W, height: 3, color: K.orange });
   y = H - 100;
-  p.t("Flat All-in Rates", M, y, 30, { f: B, c: K.navy });
-  const pillW = p.pill("COD + RTO Included", M + p.w("Flat All-in Rates", 30, B) + 12, y + 26, 13, { fill: K.orange, c: K.white, h: 32 });
-  p.burst(M + p.w("Flat All-in Rates", 30, B) + 12 + pillW + 4, y + 30, 11);
+  p.t(pageTitle, M, y, 30, { f: B, c: K.navy });
+  const pillW = p.pill(incl ? `${incl} Included` : "COD + RTO Separate", M + p.w(pageTitle, 30, B) + 12, y + 26, 13, { fill: K.orange, c: K.white, h: 32 });
+  p.burst(M + p.w(pageTitle, 30, B) + 12 + pillW + 4, y + 30, 11);
   y -= 22;
-  p.t(`One price for all of India  ·  Prepared for ${m.preparedFor}  ·  Prices in Rs. incl. GST`, M, y, 9.5, { c: K.mut });
+  p.t(`${planName}  ·  One price for all of India  ·  Prepared for ${m.preparedFor}  ·  Rs. incl. GST`, M, y, 9.5, { c: K.mut });
   y -= 22;
   for (const sp of speeds) {
     const rows = rowsFor(sp), accent = sp === "surface" ? K.orange : K.navy2;
-    const head = 30, rh = 27, colH = 24, nameW = 150, cw2 = (W - 2 * M - nameW) / ALLIN_SLABS.length;
+    const codCol = !inCod && rows.some((r) => r.cod != null);
+    const head = 30, rh = inRto ? 27 : 36, colH = 24, nameW = codCol ? 138 : 150, cw2 = (W - 2 * M - nameW) / (ALLIN_SLABS.length + (codCol ? 1 : 0));
     const h = head + colH + rows.length * rh + 10;
     p.card(M, y, W - 2 * M, h, 14);
     p.rr(M, y, W - 2 * M, head + 8, 14, { fill: accent });
@@ -224,6 +231,7 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
     let ry = y - head - 4;
     p.t("Courier", M + 14, ry - 14, 8.5, { f: B, c: K.mut });
     ALLIN_SLABS.forEach((g, i) => p.tc(`Up to ${kg(g)}`, M + nameW + cw2 * (i + 0.5), ry - 14, 8.5, { f: B, c: K.mut }));
+    if (codCol) p.tc("COD charge", M + nameW + cw2 * (ALLIN_SLABS.length + 0.5), ry - 14, 8.5, { f: B, c: K.green });
     ry -= colH;
     const best = ALLIN_SLABS.map((_, i) => Math.min(...rows.map((r) => r.prices[i] ?? 1e12)));
     for (const [ri, r] of rows.entries()) {
@@ -233,12 +241,17 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
       p.t(r.name, M + (lg ? 66 : 14), ry - rh / 2 - 2.5, 9.5, { f: B, c: K.navy });
       r.prices.forEach((v, i) => {
         const cx2 = M + nameW + cw2 * (i + 0.5);
-        if (v == null) { p.tc("-", cx2, ry - rh / 2 - 3, 10, { c: K.mut }); return; }
+        // RTO separate: the price on top, its RTO price small below it
+        const py = inRto ? ry - rh / 2 - 3.5 : ry - 15;
+        if (v == null) { p.tc("-", cx2, py, 10, { c: K.mut }); return; }
         if (v === best[i] && rows.length > 1) {
-          p.rr(cx2 - 24, ry - 4, 48, rh - 6, 9, { fill: K.orange });
-          p.tc(rupees(v), cx2, ry - rh / 2 - 3.5, 11, { f: B, c: K.white });
-        } else p.tc(rupees(v), cx2, ry - rh / 2 - 3.5, 11, { f: B, c: K.navy });
+          p.rr(cx2 - 24, py + 14.5, 48, 21, 9, { fill: K.orange });
+          p.tc(rupees(v), cx2, py, 11, { f: B, c: K.white });
+        } else p.tc(rupees(v), cx2, py, 11, { f: B, c: K.navy });
+        const rv = r.rto[i];
+        if (!inRto && rv != null) p.tc(`RTO ${rupees(rv)}`, cx2, ry - 29, 7, { f: B, c: K.red });
       });
+      if (codCol) p.tc(r.cod != null ? rupees(r.cod) : "-", M + nameW + cw2 * (ALLIN_SLABS.length + 0.5), inRto ? ry - rh / 2 - 3.5 : ry - 15, 11, { f: B, c: K.green });
       ry -= rh;
     }
     y -= h + 16;
@@ -250,8 +263,8 @@ export async function renderAllinBrochure(m: BrochureModel): Promise<Uint8Array>
   const tw = (W - 2 * M - 24) / 3;
   const promises: Array<[string, string, string, Color, Color]> = [
     ["globe", "Same price, every zone", "Metro, North-East or Rest of India", K.blue, K.blueSoft],
-    ["rupee", "COD charge included", `On COD amounts up to Rs. ${cap}`, K.green, K.greenSoft],
-    ["return", "RTO included", "No charge if a parcel comes back", K.red, K.redSoft],
+    inCod ? ["rupee", "COD charge included", `On COD amounts up to Rs. ${cap}`, K.green, K.greenSoft] : ["rupee", "Flat COD charge", `Per courier, on COD up to Rs. ${cap} (table)`, K.green, K.greenSoft],
+    inRto ? ["return", "RTO included", "No charge if a parcel comes back", K.red, K.redSoft] : ["return", "Fixed RTO price", "Shown under each price (in red)", K.red, K.redSoft],
   ];
   promises.forEach(([ic, t1, t2, c, soft], i) => {
     const x = M + i * (tw + 12);
