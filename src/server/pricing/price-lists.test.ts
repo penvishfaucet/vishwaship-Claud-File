@@ -77,11 +77,16 @@ describe("price lists (owner 2026-12-11)", () => {
     expect(await L.accountPriceList(C)).toBeNull(); // own margins now
   });
 
-  it("a new list changes nothing until activated; the default list's % cannot be edited", async () => {
+  it("the default list's % can be edited: customers on the default get the new rate, others keep theirs", async () => {
     const d = await L.defaultPriceList();
-    await expect(L.savePriceList(d.id, d.name, pct(d.margins, { velocity: 1000 }), "u")).rejects.toThrow(/cannot be changed/);
     await L.savePriceList(d.id, "Current default", d.margins, "u"); // the name alone may be saved
-    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1500 });
+    const r = await L.savePriceList(d.id, d.name, pct(d.margins, { velocity: 1600 }), "u");
+    expect(r.updated).toBeGreaterThanOrEqual(1); // B follows the defaults
+    expect(await Q.effectiveMarkup("velocity", "B2C", null)).toMatchObject({ bps: 1600 });
+    expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1600, source: "provider_default" });
+    expect(await Q.effectiveMarkup("velocity", "B2C", A)).toMatchObject({ bps: 1100 }); // Gold account unchanged
+    expect((await L.defaultPriceList()).margins.velocity).toBe(1600);
+    await L.savePriceList(d.id, d.name, d.margins, "u"); // back, so the next tests start from the same defaults
     expect(await Q.effectiveMarkup("velocity", "B2C", B)).toMatchObject({ bps: 1500, source: "provider_default" });
   });
 

@@ -14,8 +14,10 @@ import { saveClientMargins, setMarkup } from "@/server/pricing/rules";
  *    the provider defaults, so NEW accounts, the website and portal calculators, booking and the default rate PDF use
  *    it (default PDF = calculator = booking). Every EXISTING account that was on the defaults is first pinned to the
  *    old default list (its margins copied as the account's own), so existing customers keep their rates;
- *  - the default list's margins are fixed while it is the default (only its name can change): to change the default,
- *    make a new list the default. A provider default edited directly in Admin → Pricing writes back into the list;
+ *  - the default list's margins CAN be edited (owner 2026-12-18): saving them writes them as the provider defaults, so
+ *    every account that follows the defaults (no own margins), the calculators, booking and the default PDF get the new
+ *    rates at once; accounts pinned to an older list or with own margins keep theirs. A provider default edited directly
+ *    in Admin → Pricing writes back into the list;
  *  - activating a list on an account copies it into that account's own margins (the existing client margins), and
  *    remembers the list (org setting "price_list"). Saving a list later re-applies it to every account still on it
  *    whose margins were not changed by hand since — so list edits flow to its accounts, hand edits are never lost.
@@ -163,12 +165,15 @@ export async function savePriceList(id: string, name: string, margins: Record<st
   const l = await getList(id);
   const n = name.trim().slice(0, 60) || l.name;
   const m = cleanMargins(margins);
-  if (l.isDefault && LIST_KEYS.some(({ key }) => m[key] !== l.margins[key])) {
-    throw new Error("The default list's margins cannot be changed (existing customers keep their rates). Create a new list and press Make default instead.");
-  }
   const db = await getDb();
   await db.update(schema.priceLists).set({ name: n, margins: m, version: l.version + 1, updatedAt: new Date() }).where(eq(schema.priceLists.id, id));
   let updated = 0; const kept: string[] = [];
+  // Default list (owner 2026-12-18: "Gold" default must be editable): its % become the provider defaults, so every
+  // account following the defaults, the calculators, booking and the default PDF use the new rates straight away.
+  if (l.isDefault && LIST_KEYS.some(({ key }) => m[key] !== l.margins[key])) {
+    await writeDefaults(m, actorUserId);
+    updated = await defaultFollowerCount();
+  }
   for (const orgId of await linkedOrgs(id)) {
     if (l.isDefault) continue; // accounts on the default list have no own margins: they follow the defaults already
     if (!sameAs(await ownMargins(orgId), l.margins)) { kept.push(orgId); continue; }
@@ -180,6 +185,14 @@ export async function savePriceList(id: string, name: string, margins: Record<st
   }
   await audit({ actorUserId, actorKind: "staff", action: "price_list.saved", targetType: "price_list", targetId: id, details: { name: n, old: l.margins, margins: m, isDefault: l.isDefault, accountsUpdated: updated, accountsKeptOwn: kept } });
   return { updated, kept: kept.length };
+}
+
+/** How many accounts follow the provider defaults (no own margins). */
+async function defaultFollowerCount(): Promise<number> {
+  const db = await getDb();
+  const orgs = await db.select({ id: schema.orgs.id }).from(schema.orgs);
+  const own = new Set((await db.select({ orgId: schema.markupRules.orgId }).from(schema.markupRules).where(isNull(schema.markupRules.clearedAt))).map((r) => r.orgId));
+  return orgs.filter((o) => !own.has(o.id)).length;
 }
 
 /** Make a list the default for every account without own margins (and the calculators, booking and rate PDF). */
