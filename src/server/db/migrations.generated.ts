@@ -2074,5 +2074,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800510000000,
   "hash": "f5c15b3550ce5a32d71bddeb0a222c874f9613d7778172f4ddc7eb4b018fb740"
+ },
+ {
+  "tag": "0123_api_key_limits",
+  "sql": [
+   "-- Public API safety limits (owner 2026-12-18): every API key gets its own limits so a client store can only do what it needs.\n--   allowed_ips        : optional list of IPs the key may be used from (empty = any)\n--   daily_order_limit  : most orders the key may create in one day (IST); default 500\n--   max_order_value_paise : largest declared value per order allowed through the key; default Rs 1,00,000\n--   auto_book          : \"off\" (orders wait in New), \"rules\" (your Auto-Assign rules) or \"cheapest\" — book as soon as the order arrives\n-- Rollback: migrations/rollback/0123_api_key_limits.down.sql\nALTER TABLE \"api_keys\" ADD COLUMN IF NOT EXISTS \"allowed_ips\" jsonb NOT NULL DEFAULT '[]'::jsonb;\n",
+   "\nALTER TABLE \"api_keys\" ADD COLUMN IF NOT EXISTS \"daily_order_limit\" integer NOT NULL DEFAULT 500;\n",
+   "\nALTER TABLE \"api_keys\" ADD COLUMN IF NOT EXISTS \"max_order_value_paise\" bigint NOT NULL DEFAULT 10000000;\n",
+   "\nALTER TABLE \"api_keys\" ADD COLUMN IF NOT EXISTS \"auto_book\" text NOT NULL DEFAULT 'off';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800520000000,
+  "hash": "f52f7c449bcf08a04f1a9d3c85b6d815020dbf850c0099ef5cff85c525c20e94"
  }
 ];

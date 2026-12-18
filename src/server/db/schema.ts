@@ -842,6 +842,12 @@ export const apiKeys = pgTable("api_keys", {
   lastUsedAt: ts("last_used_at"),
   createdBy: text("created_by").notNull(),
   createdAt: created(),
+  /** Safety limits (0123): empty list = any IP. */
+  allowedIps: jsonb("allowed_ips").notNull().default([]),
+  dailyOrderLimit: integer("daily_order_limit").notNull().default(500),
+  maxOrderValuePaise: paise("max_order_value_paise").notNull().default(10_000_000),
+  /** off | rules | cheapest — book new API orders at once. */
+  autoBook: text("auto_book").notNull().default("off"),
 });
 
 export const idempotencyRecords = pgTable("idempotency_records", {

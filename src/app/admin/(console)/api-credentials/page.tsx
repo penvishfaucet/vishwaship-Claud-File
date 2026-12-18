@@ -16,9 +16,9 @@ export default async function AdminApiCredentials() {
       <ApiKeys
         endpoint="/api/admin/api-keys"
         orgs={orgs}
-        keys={keys.map(({ k, orgName }) => ({ id: k.id, label: k.label, scopes: k.scopes as string[], createdAt: k.createdAt.toISOString(), lastUsedAt: k.lastUsedAt?.toISOString() ?? null, revokedAt: k.revokedAt?.toISOString() ?? null, expiresAt: k.expiresAt?.toISOString() ?? null, orgName: orgName ?? "—" }))}
+        keys={keys.map(({ k, orgName }) => ({ id: k.id, label: k.label, scopes: k.scopes as string[], createdAt: k.createdAt.toISOString(), lastUsedAt: k.lastUsedAt?.toISOString() ?? null, revokedAt: k.revokedAt?.toISOString() ?? null, expiresAt: k.expiresAt?.toISOString() ?? null, orgName: orgName ?? "—", dailyOrderLimit: k.dailyOrderLimit, maxOrderValuePaise: k.maxOrderValuePaise, allowedIps: k.allowedIps as string[], autoBook: k.autoBook }))}
       />
-      <p className="tiny muted mt12">API reference: <a className="link" href="/api/v1/openapi.json">/api/v1/openapi.json</a>. Every create, rotate and revoke is recorded in the Audit Log.</p>
+      <p className="tiny muted mt12">API reference: <a className="link" href="/api/v1/docs/">Download API PDF</a> · <a className="link" href="/api/v1/openapi.json">/api/v1/openapi.json</a>. Every create, rotate and revoke is recorded in the Audit Log.</p>
     </>
   );
 }
