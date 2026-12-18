@@ -30,7 +30,13 @@ export async function loginAsCustomer(fd: FormData) {
     impersonatorId: s.userId, ttlMs: IMPERSONATION_TTL_MS,
   });
   await audit({ actorUserId: s.userId, actorKind: "staff", orgId, action: "customer.impersonate_start", targetType: "user", targetId: user.id, details: { business: org.businessName } });
-  redirect("/portal/");
+  redirect(portalNext(fd.get("next")));
+}
+
+/** Where "Login as customer" lands: a portal page asked for by the form (e.g. the order that was opened), else the dashboard. */
+function portalNext(v: FormDataEntryValue | null | undefined): string {
+  const p = typeof v === "string" ? v.trim() : "";
+  return /^\/portal\/[A-Za-z0-9_\-/]*$/.test(p) && !p.includes("//") ? p : "/portal/";
 }
 
 /** Leave the customer account and go back to that customer's admin page. */

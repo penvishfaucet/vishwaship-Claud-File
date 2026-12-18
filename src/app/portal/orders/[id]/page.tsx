@@ -12,7 +12,8 @@ import { guaranteeFor } from "@/server/pickup-guarantee";
 import { CancelOrder } from "@/components/portal/CancelOrder";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileText, Ticket } from "lucide-react";
+import { ArrowLeft, FileText, LogIn, Ticket } from "lucide-react";
+import { loginAsCustomer } from "@/server/admin/impersonate";
 import { NeedHelpButton } from "@/components/support-chat/PortalChat";
 import { BookExisting } from "@/components/portal/BookExisting";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
@@ -25,11 +26,40 @@ import { orderSummary } from "@/server/orders/summary";
 import { isAdminView } from "@/server/finance/admin-view-costs";
 import { AdminOrderCost } from "@/components/portal/AdminOrderCost";
 
+/** Whose order this is (Admin view only): org, business name and order number, nothing else. */
+async function orderOwner(orderId: string) {
+  const db = await getDbTags();
+  const [r] = await db.select({ orgId: schemaTags.orders.orgId, orderNumber: schemaTags.orders.orderNumber, business: schemaTags.orgs.businessName })
+    .from(schemaTags.orders).innerJoin(schemaTags.orgs, eqTags(schemaTags.orgs.id, schemaTags.orders.orgId))
+    .where(eqTags(schemaTags.orders.id, orderId)).limit(1);
+  return r ? { ...r, business: r.business || "this customer" } : null;
+}
+
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await portalContext();
   const s = await orderSummary(id, { orgId: ctx.org.id, customerSafe: true }); // tenant-scoped: other orgs' ids 404
-  if (!s) notFound();
+  if (!s) {
+    // Admin view (owner 2026-12-18): staff opened another customer's order while logged in as someone else —
+    // say whose order it is and offer to switch, instead of a bare 404. Customers and franchises still get 404.
+    const other = isAdminView(ctx.session) ? await orderOwner(id) : null;
+    if (!other || other.orgId === ctx.org.id) notFound();
+    return (
+      <section className="card" style={{ padding: 20, maxWidth: 620 }} role="status">
+        <h1 style={{ fontSize: 18, margin: "0 0 6px" }}>This order belongs to another customer</h1>
+        <p className="small" style={{ margin: "0 0 4px" }}>Order <b>{other.orderNumber}</b> is in <b>{other.business}</b>&apos;s account.</p>
+        <p className="small muted" style={{ margin: "0 0 14px" }}>Admin view is open for <b>{ctx.org.businessName}</b> right now — one customer at a time.</p>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <form action={loginAsCustomer}>
+            <input type="hidden" name="orgId" value={other.orgId} />
+            <input type="hidden" name="next" value={`/portal/orders/${id}/`} />
+            <button className="btn btn-orange btn-sm"><LogIn size={14} aria-hidden /> Open in {other.business}&apos;s account</button>
+          </form>
+          <Link className="btn btn-outline btn-sm" href="/portal/orders/">Stay in {ctx.org.businessName}</Link>
+        </div>
+      </section>
+    );
+  }
   const { order, shipment } = s;
   const tagList = await (await getDbTags()).select({ id: schemaTags.orderTags.id, name: schemaTags.orderTags.name, color: schemaTags.orderTags.color }).from(schemaTags.orderTags).where(eqTags(schemaTags.orderTags.orgId, ctx.org.id)).orderBy(ascTags(schemaTags.orderTags.name));
   const trackHref = shipment?.awb ? portalTrackHref(shipment.awb) : null;
