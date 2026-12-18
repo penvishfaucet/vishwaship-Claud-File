@@ -69,6 +69,18 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const [allLists, onList] = tab === "pricing" ? await Promise.all([priceLists(), accountPriceList(id)]) : [[], null];
   const pick = tab === "pricing" ? await (await import("@/server/quotes/service")).partnerPickSetting() : null;
   /** Owner 2026-12-11: the most-profitable-partner pick for this account (Admin → Pricing has the full list). */
+  const allinState = tab === "pricing" ? await (async () => { const m = await import("@/server/pricing/allin"); const card = await m.allinCard(); return { on: await m.allinOn(id), ready: Object.keys(card.cells).length > 0 }; })() : null;
+  /** Flat All-in plan (owner 2026-12-18): one all-India price, COD + RTO included (Admin → Pricing → Flat All-in plan). */
+  async function toggleAllin(fd: FormData) {
+    "use server";
+    const st = await requireStaff("pricing.write");
+    const on = fd.get("on") === "1";
+    let msg: string;
+    try { await (await import("@/server/pricing/allin")).setAllinPlan(id, on, st.userId); msg = on ? "Flat All-in plan is on: B2C forward bookings up to 10 kg pay the one all-India price, COD and RTO included." : "Flat All-in plan is off: this customer's normal price list applies again."; }
+    catch (e) { msg = (e as Error).message; }
+    revalidatePath(`/admin/customers/${id}/`);
+    redirect(`/admin/customers/${id}/?tab=pricing&msg=${encodeURIComponent(msg)}#allin`);
+  }
   async function togglePartnerPick(fd: FormData) {
     "use server";
     const st = await requireStaff("pricing.write");
@@ -312,6 +324,18 @@ export default async function CustomerDetail({ params, searchParams }: { params:
             {can(s.role, "pricing.write") && !pick.all && (
               <form action={togglePartnerPick}><input type="hidden" name="on" value={pick.orgIds.includes(id) ? "0" : "1"} /><button className="btn btn-outline">{pick.orgIds.includes(id) ? "Switch off" : "Switch on"}</button></form>
             )}
+          </div>
+        </section>}
+        {allinState && <section className="card mb16" style={{ padding: 18 }} id="allin">
+          <div className="row between wrap" style={{ gap: 12, alignItems: "center" }}>
+            <div style={{ maxWidth: 640 }}>
+              <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Flat All-in plan: {allinState.on ? <span className="chip c-active">On</span> : <span className="chip c-draft">Off</span>}</h2>
+              <p className="small muted" style={{ margin: "6px 0 0" }}>One Vishwaship price for all of India per weight (Surface and Express), with the COD charge and RTO included — from the card in Admin → Pricing → Flat All-in plan. B2C forward bookings up to 10 kg; heavier parcels use the price list below. While it is on, it replaces the price list, Flat plan and Forward + RTO plan for those bookings.</p>
+            </div>
+            {can(s.role, "pricing.write") && (allinState.ready || allinState.on) && (
+              <form action={toggleAllin}><input type="hidden" name="on" value={allinState.on ? "0" : "1"} /><button className={allinState.on ? "btn btn-outline" : "btn btn-orange"}>{allinState.on ? "Switch off" : "Switch on"}</button></form>
+            )}
+            {!allinState.ready && !allinState.on && <span className="small muted">Work out the card first in Admin → Pricing.</span>}
           </div>
         </section>}
         <section className="card mb16" style={{ padding: 18 }} id="price-list">

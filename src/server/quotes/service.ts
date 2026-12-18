@@ -253,12 +253,15 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const plan = fixedMargin ? null : await plansMod.planPricing(orgId, opts.plan);
   // every plan's price for each service: the website calculator, and accounts on the plans (not Standard / own % / Flat)
   const planCfg = await plansMod.plansConfig();
-  const withPlans = !!opts.withPlans && PLANS_ON && !fixedMargin && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
+  // Flat All-in plan (owner 2026-12-18, src/lib/allin.ts): one all-India price per slab, COD + RTO included
+  const b2cFwd = req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod";
+  const allin = orgId && !fixedMargin && !opts.plan && opts.flat !== false && b2cFwd ? await (await import("@/server/pricing/allin")).allinFor(orgId) : null;
+  const withPlans = !allin && !!opts.withPlans && PLANS_ON && !fixedMargin && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
   const b2cForward = req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod";
-  const flat: FlatList | null = lp ? (b2cForward ? lp.flat ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
+  const flat: FlatList | null = allin ? null : lp ? (b2cForward ? lp.flat ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await flatPlanList(orgId) : null;
   // Forward + RTO plan (Admin → Rate Charts → activate): B2C forward bookings carry the RTO cover premium
-  const cover = lp ? (b2cForward ? lp.cover ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
+  const cover = allin ? null : lp ? (b2cForward ? lp.cover ?? null : null) : orgId && !fixedMargin && !opts.plan && !withPlans && opts.flat !== false && req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod" ? await rtoCoverFor(orgId) : null;
   const now = new Date();
   // Vishwaship Secure: B2B forward only, invoice value up to ₹5 lakh
   const secureReq = req.mode === "B2B" && req.rov === "carrier";
@@ -326,6 +329,23 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
         const f = row && slab != null ? row.flat[slab] : undefined;
         if (f) priced = { ...applyFlatPlan(priced, f.flat), flatPlan: { slabGrams: slab!, flatPaise: f.flat } };
       }
+      if (allin) {
+        // on the plan: the card price for its slab and speed, only when this very shipment keeps the minimum margin
+        // after the partner's bill, its COD charge and the RTO reserve (never a loss); above the last slab: normal price
+        const { allinSlab, allinSpeed, allinCodExtra, allinFits, allinProtectedPrice, applyAllin } = await import("@/lib/allin");
+        const slab = allinSlab(priced.chargeableWeightGrams);
+        if (slab != null) {
+          const speed = allinSpeed(q.serviceName);
+          const cell = allin.cells[String(slab)]?.[speed];
+          const extra = req.paymentType === "cod" ? allinCodExtra(req.codAmount ?? 0, allin.config) : 0;
+          if (!cell) continue;
+          // a courier that does not fit the card price on this lane is kept aside at its own protected price, and shown
+          // only when no courier of that speed fits (a remote lane must still be bookable, never at a loss)
+          priced = allinFits(priced, cell.pricePaise, extra, allin.config)
+            ? applyAllin(priced, cell.pricePaise, slab, speed, extra, allin.config)
+            : applyAllin(priced, Math.max(cell.pricePaise, allinProtectedPrice(priced, extra, allin.config)), slab, speed, extra, allin.config, true);
+        }
+      }
       if (cover) priced = applyRtoCover(priced, cover);
       if (secureReq) priced = applySecure(priced, req.declaredValue ?? 0);
       const payer = payerSplit(priced, req.paymentType, pay.fodBasis, gst.value);
@@ -368,7 +388,19 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const all = results.flatMap((r) => r.offers).filter((o) => !sellsBelowCost(o));
   let picked: QuoteOffer[];
   const pickOn = opts.partnerPick !== false && (await partnerPickOn(orgId));
-  if (pickOn) {
+  if (allin && opts.partnerPick !== false) {
+    // Flat All-in: every courier at the one price — once per courier and speed, from the partner that costs least;
+    // remote-lane prices only for a speed where no courier fits the card price (then the cheapest such offer alone)
+    const fitSpeeds = new Set(all.filter((o) => o.allin && !o.allin.remote).map((o) => o.allin!.speed));
+    const remote = new Map<string, QuoteOffer>();
+    for (const o of all) if (o.allin?.remote && !fitSpeeds.has(o.allin.speed)) { const r = remote.get(o.allin.speed); if (!r || o.total < r.total) remote.set(o.allin.speed, o); }
+    const best = new Map<string, QuoteOffer>();
+    for (const o of [...all.filter((x) => !x.allin?.remote), ...remote.values()].sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || a.costPreTax - b.costPreTax)) {
+      const k = `${carrierKey(o.carrierCode)}|${o.allin?.speed ?? o.serviceName}|${o.allin ? "" : o.chargeableWeightGrams}`;
+      if (!best.has(k)) best.set(k, o);
+    }
+    picked = [...best.values()];
+  } else if (pickOn) {
     // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
     // (among partners without a refusal warning; a warned offer stays only when no other partner has that service)
     const clean = pickMostProfitable(all.filter((o) => !o.warning));

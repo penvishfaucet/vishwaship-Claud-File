@@ -2,6 +2,7 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { PreviewQuote } from "@/components/admin/PreviewQuote";
+import { AllinPlanSection } from "@/components/admin/AllinPlanSection";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -173,7 +174,7 @@ async function partnerPickAction(fd: FormData) {
   redirect("/admin/pricing/?saved=partnerpick#partner-pick");
 }
 
-export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string; pl?: string; plerr?: string }> }) {
+export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; saved?: string; err?: string; pl?: string; plerr?: string; allin?: string; allinerr?: string }> }) {
   const sp = await searchParams;
   const s = await requireStaff("pricing.read");
   const canWrite = can(s.role, "pricing.write");
@@ -255,6 +256,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
         </div>}
         <p className="tiny muted mt8">Example: courier cost ₹100 at 18% → ₹118 + 18% GST = ₹139.24. Velocity and Shypfy B2B add their 10% safety buffer first, then the list's % (₹100 → ₹110 → +%); every other partner: the % is net on the courier's full cost (freight, fuel, COD and other charges).</p>
       </section>
+      <AllinPlanSection canWrite={canWrite} msg={sp.allin} err={sp.allinerr} />
       {PLANS_ON && <section className="card mb16" style={{ padding: 18 }} id="plans">
         <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Customer plans — Bronze · Silver · Gold · Platinum</h2>
         <p className="small muted">Every courier is offered at four prices — <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — in the website and portal Rate Calculators and at booking; the customer picks one per shipment. Platinum = the % below; Gold = Platinum + the Gold step; Silver = Platinum + the Silver step; Bronze = Silver + the Bronze step. You can set any customer's plan in Customers → customer → Pricing; it shows as a badge on their profile. Each plan allows its trial shipments (counted per plan); after that every wallet recharge on the account must be at least the minimum, and one such recharge activates that plan for good (until then the customer can book on another plan). A minimum of 0 = no condition. Automatic bookings (bulk, API) use the best plan already active. A client&apos;s own % or the Flat plan (Customers → Pricing) gives one price, no plan choice. Customers never see provider names or %. Every account is on the plans; <b>Standard</b> = an account you moved to one price (Customers → customer → Pricing): the provider defaults below.</p>

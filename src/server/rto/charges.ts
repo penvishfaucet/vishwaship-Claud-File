@@ -53,8 +53,10 @@ export async function rtoCoverPool(orgId: string): Promise<{ premiumsPaise: numb
     e30: sql<number>`coalesce(sum((${schema.quotes.priced}->'rtoCover'->>'rtoCostPrePaise')::bigint) filter (where ${schema.shipments.createdAt} >= ${since}), 0)::bigint`,
   }).from(schema.shipments).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
     .where(and(eq(schema.shipments.orgId, orgId), sql`${schema.shipments.bookingStatus} not in ('failed', 'cancelled')`, sql`${schema.quotes.priced} ? 'rtoCover'`));
+  // only returns of shipments booked with RTO cover use the pool (Flat All-in returns are Vishwaship's own cost)
   const [u] = await db.select({ sum: sql<number>`coalesce(sum(${schema.rtoCharges.coverPaise}), 0)::bigint`, n: sql<number>`count(*) filter (where ${schema.rtoCharges.coverPaise} > 0)::int` })
-    .from(schema.rtoCharges).where(eq(schema.rtoCharges.orgId, orgId));
+    .from(schema.rtoCharges).innerJoin(schema.shipments, eq(schema.shipments.id, schema.rtoCharges.shipmentId)).innerJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
+    .where(and(eq(schema.rtoCharges.orgId, orgId), sql`not (${schema.quotes.priced} ? 'allin')`));
   const premiumsPaise = Number(p?.sum ?? 0), usedPaise = Number(u?.sum ?? 0);
   return { premiumsPaise, usedPaise, poolPaise: premiumsPaise - usedPaise, shipments: Number(p?.n ?? 0), covered: Number(u?.n ?? 0), premiums30Paise: Number(p?.p30 ?? 0), exposure30Paise: Number(p?.e30 ?? 0) };
 }
@@ -73,8 +75,14 @@ export async function sweepRtoCharges() {
     // premiums (the monthly review adds any shortfall back to the client's RTO %). Beyond that the return is charged at
     // the normal RTO rate like any other shipment, so the open shortfall is always capped.
     const stamp = (q?.priced as PricedQuote | undefined)?.rtoCover;
+    const allin = (q?.priced as PricedQuote | undefined)?.allin;
     let coverPaise = 0;
-    if (stamp && stamp.rtoCostPrePaise > 0) {
+    if (allin) {
+      // Flat All-in plan (owner 2026-12-18): the return was paid for in the forward price — never charged to the wallet;
+      // Vishwaship carries the courier's RTO bill (coverPaise records it, at least the booking-time estimate)
+      coverPaise = Math.max(1, allin.rtoCostPrePaise);
+      e = { paise: 0, basis: "Included in your Flat All-in rate (RTO included)" };
+    } else if (stamp && stamp.rtoCostPrePaise > 0) {
       const pool = await rtoCoverPool(s.orgId);
       const d = coverDecision(pool.poolPaise, stamp.rtoCostPrePaise, pool.premiums30Paise);
       if (d.covered) { coverPaise = d.usePaise; e = { paise: 0, basis: "Included in your Forward + RTO rate (RTO cover)" }; }
