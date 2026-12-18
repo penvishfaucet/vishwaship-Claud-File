@@ -17,6 +17,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
   await reconcile().catch(() => null);
   const mgr = isMgr(a);
   const items: NavItem[] = [
+    ...(a.s360 === "finance" ? [] : [{ href: "/admin/sales360/simple/", label: "⭐ Simple CRM" }]),
     { href: "/admin/sales360/", label: "Overview" },
     ...(a.s360 === "finance" ? [] : [
       { href: "/admin/sales360/work/", label: "Start Work" },

@@ -1,0 +1,44 @@
+/* Sales360 → Simple CRM (owner 2026-12-18) */
+.sc{display:block}
+.sc-head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:6px}
+.sc-head h2{margin:0;font-size:20px;color:var(--s3-navy,#0b2545)}
+.sc-head p{margin:2px 0 0;color:#5b6b85;font-size:13px}
+.sc-excel{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sc-errs{flex-basis:100%;font-size:12px;color:#b91c1c;max-height:180px;overflow:auto}
+.sc-step{margin:12px 0}
+.sc-step h3{margin:0 0 6px;font-size:13px;color:#5b6b85;text-transform:uppercase;letter-spacing:.04em}
+.sc-boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.sc-box{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:14px;text-decoration:none;border:2px solid transparent;color:#0b2545;min-height:92px}
+.sc-box b{font-size:26px;line-height:1.1}
+.sc-box span{font-weight:700;font-size:14px}
+.sc-box small{font-size:11.5px;opacity:.8}
+.sc-box.blue{background:#e6efff}.sc-box.indigo{background:#ece9ff}.sc-box.orange{background:#fff0e3}.sc-box.green{background:#e3f6ea}.sc-box.grey{background:#eef1f5}
+.sc-box.blue b{color:#1d4ed8}.sc-box.indigo b{color:#4f46e5}.sc-box.orange b{color:#c2570c}.sc-box.green b{color:#16803c}.sc-box.grey b{color:#5b6b85}
+.sc-box:hover{border-color:#f97316}
+.sc-box.on{border-color:#0b2545;box-shadow:0 2px 10px rgba(11,37,69,.15)}
+.sc-list{margin-top:14px}
+.sc-list-h{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.sc-list-h h2{margin:0}
+.sc-search{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sc-search .input{min-height:34px;max-width:220px}
+.sc-note{font-size:13px;color:#5b6b85;margin:8px 0}
+.sc-bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--s3-line,#e3e8ef)}
+.sc-bulk .input{min-height:32px;max-width:230px}
+.sc-all{font-size:13px;display:inline-flex;gap:6px;align-items:center;margin-right:8px}
+.sc-empty{color:#5b6b85;padding:18px 0}
+.sc-rows{display:grid;gap:8px;margin-top:8px}
+.sc-row{border:1px solid var(--s3-line,#e3e8ef);border-radius:12px;padding:10px 12px;background:#fff}
+.sc-row.sel{border-color:#f97316;background:#fff8f2}
+.sc-row-top{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.sc-who{flex:1 1 220px;min-width:0}
+.sc-who a{color:#0b2545;text-decoration:none}
+.sc-who small{display:block;color:#5b6b85;font-size:12px;margin-top:2px}
+.sc-contact{display:flex;gap:6px;flex-wrap:wrap}
+.sc-row-info{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:#44536b;margin:6px 0}
+.sc-last{font-style:italic;color:#5b6b85}
+.sc-row-act{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sc-row-act .cur{background:#0b2545;color:#fff;opacity:1}
+.sc-assign{display:inline-flex;gap:6px;align-items:center;margin-right:6px}
+.sc-assign .input{min-height:30px;max-width:190px;font-size:13px}
+.sc-pages{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px;font-size:13px}
+@media (max-width:600px){.sc-boxes{grid-template-columns:repeat(2,1fr)}.sc-box b{font-size:22px}.sc-search .input{max-width:none;flex:1 1 140px}}

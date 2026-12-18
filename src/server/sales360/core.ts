@@ -538,6 +538,8 @@ export async function reconcile() {
     await db.update(L).set({ stage, stageChangedAt: new Date(), lostReason, status: legacyStatus(stage, lostReason) }).where(eq(L.id, d.id));
     await activity(d.id, "status", `${stageLabel(d.stage)} → ${stageLabel(stage)} (changed in the old CRM / team portal)`, null, { from: d.stage, to: stage, auto: true });
   }
+  // Simple CRM (owner 2026-12-18): every customer account has a lead, so the account boxes count every customer
+  await (await import("./simple")).linkAccounts().catch((e) => console.error("[sales360 link accounts]", (e as Error).message));
   // milestones from the customer's real account: account → Interested, KYC approved → Recharge Pending, first verified recharge → Converted
   const open = await db.select().from(L).where(and(isNotNull(L.orgId), inArray(L.stage, OPEN_STAGES))).limit(500);
   let moved = 0;
