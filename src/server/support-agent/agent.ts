@@ -416,12 +416,69 @@ export function raisedText(awb: string, ref: string, customerText: string, langu
     : `✅ Your complaint for AWB ${awb} has been raised with the courier team.\n\nComplaint reference: ${ref}\n\nWe will update you on this ticket as soon as they reply. You do not need to raise another ticket.`;
 }
 
+/** Ticket category for a complaint our team raised (the customer sees it on Support). */
+const ISSUE_CATEGORY: Partial<Record<IssueType, string>> = {
+  pickup_delayed: "pickup", reattempt: "reattempt", fake_attempt: "reattempt", rto_request: "return", rto_delayed: "return",
+  pod_request: "pod", damaged: "lost_damage", lost: "lost_damage", cod_remittance: "billing", weight_dispute: "billing",
+};
+
+const staffRaisedText = (awb: string, issue: string, ref: string) =>
+  `Hello,\n\nOur team has raised this with the courier for your shipment AWB ${awb}: ${issueEnglish(issue)}.\n\nReference: ${ref}\n\nEvery update from the courier will be shared with you on this ticket. You do not need to raise another ticket.\n\nWarm regards,\nVishwaship Support Team`;
+
+/**
+ * A complaint our team raised from the AWB (phone / WhatsApp request, delay we noticed) has no customer ticket, so the
+ * courier's answers reached nobody (owner 2026-12-18: every update must reach the customer, and the ticket is closed once done).
+ * Links the customer's open ticket on the shipment, or opens one on their account with the "raised" notice. Returns its id.
+ */
+export async function ticketForComplaint(escId: string): Promise<string | null> {
+  const db = await getDb();
+  const E = schema.partnerEscalations, T = schema.tickets;
+  const [e] = await db.select().from(E).where(eq(E.id, escId));
+  if (!e) return null;
+  if (e.ticketId) return e.ticketId;
+  if (!e.shipmentId) return null;
+  const f = await shipmentFacts(e.shipmentId);
+  if (!f) return null;
+  const idem = `esc_${e.id}`.slice(0, 64);
+  let [t] = await db.select({ id: T.id }).from(T).where(and(eq(T.orgId, f.orgId), eq(T.idemKey, idem))).limit(1);
+  if (!t) [t] = await db.select({ id: T.id }).from(T).where(and(eq(T.shipmentId, f.shipmentId), inArray(T.status, ["open", "pending", "in_progress"]))).orderBy(desc(T.createdAt)).limit(1);
+  const { addMessage, nextNumber } = await import("@/server/support/tickets");
+  let created = false;
+  if (!t) {
+    const { routeTicket } = await import("@/lib/client-daily");
+    const category = ISSUE_CATEGORY[e.issueType as IssueType] ?? "shipment";
+    const route = routeTicket(category, new Date());
+    const id = newId("tkt"), base = await nextNumber();
+    for (let i = 0; i < 5 && !t; i++) {
+      try {
+        await db.insert(T).values({ id, orgId: f.orgId, number: `VT${10001 + base + i}`, category, subject: `${issueEnglish(e.issueType)} · AWB ${f.awb}`.slice(0, 80), status: "open", idemKey: idem,
+          team: route.team, priority: route.priority, slaDueAt: route.slaDueAt, shipmentId: f.shipmentId, awb: f.awb, orderId: f.orderId, orderNumber: f.orderNumber });
+        t = { id }; created = true;
+      } catch (err) {
+        if (!isUnique(err)) throw err;
+        [t] = await db.select({ id: T.id }).from(T).where(and(eq(T.orgId, f.orgId), eq(T.idemKey, idem))).limit(1);
+      }
+    }
+    if (!t) return null;
+  }
+  await db.update(E).set({ ticketId: t.id, updatedAt: new Date() }).where(and(eq(E.id, e.id), sql`${E.ticketId} is null`));
+  await db.update(schema.supportAgentMessages).set({ ticketId: t.id }).where(and(eq(schema.supportAgentMessages.escalationId, e.id), sql`${schema.supportAgentMessages.ticketId} is null`));
+  if (created) {
+    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
+    if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number}: we raised AWB ${f.awb} with the courier`, href: `/portal/support/${t.id}/` });
+    await audit({ actorKind: "system", orgId: f.orgId, action: "support_agent.ticket_for_complaint", targetType: "ticket", targetId: t.id, details: { escalation: e.id, awb: f.awb } });
+  }
+  return t.id;
+}
+
 /** Tells the customer on their ticket, once per complaint, after it has really gone out. Never throws: the complaint is already sent. */
 async function tellCustomerRaised(escalationId: string) {
   try {
     const db = await getDb();
     const [e] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, escalationId));
-    if (!e?.ticketId) return;
+    if (!e) return;
+    // raised by our team with no customer ticket: one is opened for the customer, with this notice as its first message
+    if (!e.ticketId) { await ticketForComplaint(e.id); return; }
     const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, e.ticketId));
     if (!t || t.status === "closed" || t.status === "resolved") return;
     const said = await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, t.id), eq(schema.ticketMessages.authorKind, "customer")));
@@ -832,6 +889,11 @@ type Incoming = { text: string; from: string | null; subject: string; mailboxId:
 
 async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSelect, a: Incoming): Promise<boolean> {
   const db = await getDb();
+  // every courier answer reaches the customer: a complaint our team raised gets a ticket on the customer's account first
+  if (!esc.ticketId && esc.shipmentId) {
+    const tid = await ticketForComplaint(esc.id).catch((e) => { console.error("[support-agent] ticket for complaint", (e as Error).message); return null; });
+    if (tid) esc = { ...esc, ticketId: tid };
+  }
   const text = a.text;
   const inId = newId("sam");
   try {
@@ -875,10 +937,25 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
     try {
       await db.insert(schema.supportAgentMessages).values({ id, kind: "customer_reply", ticketId: esc.ticketId, escalationId: esc.id, body: hideProviders(customerUpdate), status: "draft", aiGenerated: true, aiNote: `${a.trusted ? "" : `Check first: the reply came from ${a.from ?? "an unknown address"}, which is not one of the partner's saved addresses. `}Update from the courier: ${summary}`.slice(0, 600), dedupeKey: `update:${inId}`, createdBy: AGENT_USER });
       // a sender we never wrote to could be anybody: that update waits for a person
-      if (a.trusted && (settings.mode === "auto" || settings.customerAutoReply)) await sendDraft(id, {}, AGENT_USER);
+      if (a.trusted && (settings.mode === "auto" || settings.customerAutoReply)) {
+        const sent = await sendDraft(id, {}, AGENT_USER);
+        // done as the customer wanted: the ticket is marked Solved (carry.ts closes it after three quiet days, a reply opens it again)
+        if (sent.ok && outcome === "resolved") await solveTicket(esc.ticketId, esc.id);
+      }
     } catch (e) { if (!isUnique(e)) throw e; }
   }
   return true;
+}
+
+async function solveTicket(ticketId: string, escId: string) {
+  try {
+    const db = await getDb();
+    const [t] = await db.select({ status: schema.tickets.status }).from(schema.tickets).where(eq(schema.tickets.id, ticketId));
+    if (!t || t.status === "resolved" || t.status === "closed") return;
+    const { addMessage } = await import("@/server/support/tickets");
+    await addMessage({ ticketId, userId: AGENT_USER, authorKind: "staff", body: "", clientId: `solved_${escId}`.slice(0, 64), status: "resolved" });
+    await audit({ actorKind: "system", action: "support_agent.ticket_solved", targetType: "ticket", targetId: ticketId, details: { escalation: escId } });
+  } catch (e) { console.error("[support-agent] solve ticket", (e as Error).message); }
 }
 
 // ------------------------------------------------------------------ Admin lists

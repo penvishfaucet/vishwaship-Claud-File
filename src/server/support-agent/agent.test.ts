@@ -128,6 +128,9 @@ describe("Admin AWB complaint: AI drafts, owner sends from own mailbox", () => {
     expect(esc).toMatchObject({ status: "awaiting_reply", followUps: 0 });
     expect(esc.nextFollowUpAt!.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
     expect(await A.sendDraft(d.id, {}, OWNER)).toEqual({ ok: false, message: "Already sent" });
+    // raised by our team with no customer ticket: one is opened on the customer's account so the courier's news reaches them
+    expect(esc.ticketId).toBeTruthy();
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId!)))[0]).toMatchObject({ orgId: ORG, awb: "AWB1001", status: "open" });
     expect(sent).toHaveLength(1);
   });
   it("a failed send is kept as failed with the reason and can be sent again", async () => {
@@ -165,7 +168,7 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "shipment", ref: "AWB1003", comment: "मेरा पार्सल अभी तक नहीं आया", idemKey: "idem-hindi-0001" });
     const jobs = await db.select().from(schema.jobs);
     expect(jobs.filter((j) => j.queue === "support.ticket").map((j) => j.payload)).toContainEqual({ ticketId: t.id }); // answered within seconds
-    expect(jobs.filter((j) => j.queue === "ticket.notify").map((j) => (j.payload as { kind: string }).kind).sort()).toEqual(["received", "team"]);
+    expect(jobs.filter((j) => j.queue === "ticket.notify" && (j.payload as { ticketId: string }).ticketId === t.id).map((j) => (j.payload as { kind: string }).kind).sort()).toEqual(["received", "team"]);
     expect(await A.handleTicket(t.id)).toEqual({ status: "ack" });
     const tm = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, t.id));
     expect(tm.at(-1)).toMatchObject({ authorKind: "staff", authorUserId: "system:support-agent", clientId: `ack_${t.id}` });
@@ -218,6 +221,8 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     await A.saveAgentSettings({ mode: "auto" }, OWNER);
     ticketAnswer = { ...hindi, language: "English", customerReply: "Your parcel is at Jaipur Hub; we have raised it with Delhivery.", partnerSubject: "Stuck — AWB AWB1001", partnerBody: "Dear Team,\n\nPlease move AWB1001.", courierPictures: [1] };
     const photo = new File([new Uint8Array(await (await import("sharp")).default({ create: { width: 30, height: 30, channels: 3, background: "#a52" } }).jpeg().toBuffer())], "box.jpg");
+    // the ticket our team's complaint opened was closed meanwhile; the customer raises a new one on the same AWB
+    await db.update(schema.tickets).set({ status: "closed" }).where(eq(schema.tickets.awb, "AWB1001"));
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "shipment", ref: "AWB1001", comment: "Where is my parcel?", file: photo, idemKey: "idem-auto-0001" });
     expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
     const escs = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB1001"));
@@ -389,6 +394,39 @@ describe("partner replies and follow-ups", () => {
   const ask = { language: "English", understood: "Pickup not done.", issueType: "pickup_delayed", escalate: true, customerReply: "We are taking it up with the courier.", partnerSubject: "Pickup not done — AWB", partnerBody: "Dear Team,\n\nPlease arrange the pickup today." };
   const lastMsg = async (ticketId: string) => (await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, ticketId))).at(-1)!;
 
+  it("our team raised it with no customer ticket: a ticket is opened for the customer, the courier's answer reaches them, done = Solved", async () => {
+    await A.saveAgentSettings({ mode: "auto" }, OWNER);
+    await shipment("2301", "shipmozo");
+    const c = await A.createComplaint({ awb: "AWB2301", issueType: "rto_request", note: "seller ne cancel bola", by: OWNER, useAi: false });
+    expect(c.ok).toBe(true);
+    if (!c.ok) return;
+    expect(await A.sendDraft(c.messageId, {}, OWNER)).toEqual({ ok: true });
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, c.escalationId));
+    expect(esc.ticketId).toBeTruthy();
+    const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId!));
+    expect(t).toMatchObject({ orgId: ORG, shipmentId: "shp2301", awb: "AWB2301", category: "return", status: "open" });
+    const first = await lastMsg(t.id);
+    expect(first).toMatchObject({ authorKind: "staff", clientId: `raised_${esc.id}`.slice(0, 64) });
+    expect(first.body).toContain(esc.ref);
+    expect(first.body).not.toMatch(/shipmozo/i);
+    replyAnswer = { outcome: "resolved", summary: "RTO marked as requested.", partnerTicketId: "", customerUpdate: "Your shipment AWB2301 has been marked for return as requested. It will reach your warehouse soon." };
+    expect(await A.pastePartnerReply(esc.id, "RTO marked as per your request", OWNER)).toEqual({ ok: true });
+    expect((await lastMsg(t.id)).body).toContain("marked for return");
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, t.id)))[0].status).toBe("resolved");
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.shipmentId, "shp2301")))).toHaveLength(1);
+  });
+  it("an older complaint without a ticket gets one when the courier answers", async () => {
+    await shipment("2302", "shipmozo");
+    const c = await A.createComplaint({ awb: "AWB2302", issueType: "delivery_delayed", by: OWNER, useAi: false });
+    if (!c.ok) throw new Error("no complaint");
+    await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, c.escalationId));
+    replyAnswer = { outcome: "action_taken", summary: "Re-attempt tomorrow.", partnerTicketId: "", customerUpdate: "Delivery will be attempted again tomorrow." };
+    expect(await A.pastePartnerReply(c.escalationId, "Reattempt tomorrow", OWNER)).toEqual({ ok: true });
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, c.escalationId));
+    const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, esc.ticketId!));
+    expect(msgs.map((m) => m.body).join("\n")).toContain("attempted again tomorrow");
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId!)))[0].status).toBe("open");
+  });
   it("full circle: ticket → partner by itself → partner asks for something → customer asked → answer goes back with no click", async () => {
     await A.saveAgentSettings({ mode: "auto" }, OWNER);
     await shipment("2001", "shipmozo");
