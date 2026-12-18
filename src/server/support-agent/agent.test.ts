@@ -415,6 +415,15 @@ describe("partner replies and follow-ups", () => {
     expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, t.id)))[0].status).toBe("resolved");
     expect((await db.select().from(schema.tickets).where(eq(schema.tickets.shipmentId, "shp2301")))).toHaveLength(1);
   });
+  it("a late courier mail on a complaint already marked done (AWB only in the text) still reaches the customer, without a new chase", async () => {
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2301"));
+    expect(esc.status).toBe("resolved");
+    replyAnswer = { outcome: "resolved", summary: "RTO confirmed, returning to the warehouse.", partnerTicketId: "", customerUpdate: "The return of AWB2301 is confirmed and it is on its way back to your warehouse." };
+    expect(await A.handlePartnerMail("mbx", { uid: 2301, messageId: "<late2301@x>", inReplyTo: null, references: [], from: "escalation@shipmozo.com", subject: "Re: [#128637] Portal issues", text: "Waybill AWB2301 has been marked RTO, it will be delivered back to your warehouse soon." })).toBe(true);
+    const msgs = await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, esc.ticketId!));
+    expect(msgs.map((m) => m.body).join("\n")).toContain("on its way back to your warehouse");
+    expect((await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, esc.id)))[0]).toMatchObject({ status: "resolved", nextFollowUpAt: null });
+  });
   it("an older complaint without a ticket gets one when the courier answers", async () => {
     await shipment("2302", "shipmozo");
     const c = await A.createComplaint({ awb: "AWB2302", issueType: "delivery_delayed", by: OWNER, useAi: false });

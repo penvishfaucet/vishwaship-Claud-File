@@ -839,7 +839,8 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
   // a helpdesk that opens its own thread ("Ticket #4821 created – AWB …"): a known partner address naming the AWB or their ticket number
   if (!esc) {
     const subject = mail.subject.toUpperCase();
-    const open = await db.select().from(schema.partnerEscalations).where(inArray(schema.partnerEscalations.status, ["awaiting_reply", "replied"])).orderBy(desc(schema.partnerEscalations.createdAt)).limit(500);
+    // open complaints, and ones closed in the last 14 days: a courier often confirms after we marked it done, and the customer must still hear it
+    const open = await db.select().from(schema.partnerEscalations).where(sql`(${schema.partnerEscalations.status} in ('awaiting_reply', 'replied') or (${schema.partnerEscalations.status} in ('resolved', 'closed') and ${schema.partnerEscalations.updatedAt} > now() - interval '14 days'))`).orderBy(desc(schema.partnerEscalations.createdAt)).limit(500);
     const named = (x: string | null, where: string) => !!x && x.length >= 5 && new RegExp(`(^|[^A-Z0-9])${x.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(where);
     for (const e of open) {
       if ((named(e.awb, subject) || named(e.partnerRef, subject)) && knownSender(mail.from, await partnerAddresses(e))) { esc = e; break; }
@@ -920,14 +921,18 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
       await db.update(schema.supportAgentMessages).set({ aiNote: `${r.outcome.replace("_", " ")}: ${summary}`.slice(0, 600) }).where(eq(schema.supportAgentMessages.id, inId));
     } catch (e) { console.error("[support-agent] reply read", (e as Error).message); }
   }
-  await db.update(schema.partnerEscalations).set({
+  // a late answer on a complaint we already marked done is passed on to the customer, but does not start the chase again
+  const wasDone = esc.status === "resolved" || esc.status === "closed";
+  if (wasDone && outcome !== "needs_info") {
+    await db.update(schema.partnerEscalations).set({ lastReplyAt: now, replySummary: summary.slice(0, 600), updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
+  } else await db.update(schema.partnerEscalations).set({
     status: outcome === "resolved" ? "resolved" : esc.status === "closed" ? "closed" : "replied", lastReplyAt: now, replySummary: summary.slice(0, 600), ...(partnerRef && !esc.partnerRef ? { partnerRef } : {}),
     // a promise gets a check-back later; a question for us or a fix needs no reminder
     nextFollowUpAt: outcome === "action_taken" || outcome === "no_update" ? new Date(now.getTime() + settings.followUpHours * 3600_000) : null,
     followUps: outcome === "action_taken" ? 0 : esc.followUps, updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
   // keep chasing after an auto-reply / promise: back to waiting so the follow-up sweep sees it
-  if (outcome === "action_taken" || outcome === "no_update") await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
+  if (!wasDone && (outcome === "action_taken" || outcome === "no_update")) await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
   const todo = [PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please tell the customer" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
   await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
   await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
