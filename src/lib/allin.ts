@@ -49,10 +49,19 @@ export interface AllinCell {
   couriers: string[];
   partial: string[];
 }
+/** One courier's own all-India price for one slab and speed (owner 2026-12-18: "Xpressbees flat, Amazon flat, Delhivery flat"). */
+export interface AllinCourierCell {
+  pricePaise: number;
+  /** That courier's average all-in cost over the zone mix (cheapest partner per zone), before GST. */
+  basisCostPaise: number;
+}
+export interface AllinCourier { name: string; cells: Record<string, Partial<Record<AllinSpeed, AllinCourierCell>>> }
 export interface AllinCard {
   config: AllinConfig;
   /** slab grams → speed → cell; a missing cell = that speed is not offered at that weight. */
   cells: Record<string, Partial<Record<AllinSpeed, AllinCell>>>;
+  /** Per courier its own one price for all of India (allinCourierKey → courier); a courier not listed pays the cell price. */
+  byCourier?: Record<string, AllinCourier>;
   gstBps: number;
   origin: string;
   generatedAt: string | null;
@@ -62,6 +71,27 @@ export interface AllinCard {
 /** Surface or Express from the courier's service name ("Air", "Express" → express; anything else → surface). */
 export function allinSpeed(serviceName: string): AllinSpeed {
   return /\b(air|express|priority|premium)\b/i.test(serviceName) && !/\bsurface\b/i.test(serviceName) ? "express" : "surface";
+}
+
+/** Key of a courier in the card: its name in lower case letters and digits only ("Blue Dart" = "bluedart"). */
+export const allinCourierKey = (carrierName: string) => String(carrierName ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The price one courier gets: its own all-India price when the card has one, else the slab price; null = not offered. */
+export function allinPriceFor(card: Pick<AllinCard, "cells" | "byCourier">, carrierName: string, slab: number, speed: AllinSpeed): number | null {
+  // the slab price is the switch: an empty slab box = that weight and speed are not offered on the plan
+  if (!card.cells[String(slab)]?.[speed]) return null;
+  const own = card.byCourier?.[allinCourierKey(carrierName)]?.cells[String(slab)]?.[speed];
+  if (own) return own.pricePaise;
+  return card.cells[String(slab)]?.[speed]?.pricePaise ?? null;
+}
+
+/** One courier's own price: its zone costs averaged over the zone mix (zones it serves) + the target profit, incl. GST, rupee up. */
+export function courierCell(zones: Record<string, number>, mix: Record<string, number>, cfg: AllinConfig, gstBps: number): AllinCourierCell | null {
+  const served = Object.entries(zones).filter(([, c]) => c > 0);
+  if (!served.length) return null;
+  const w = served.reduce((t, [z]) => t + (mix[z] ?? 0), 0);
+  const avg = w > 0 ? served.reduce((t, [z, c]) => t + c * (mix[z] ?? 0), 0) / w : served.reduce((t, [, c]) => t + c, 0) / served.length;
+  return { pricePaise: ceilRupee((avg * (10_000 + cfg.marginBps) * (10_000 + gstBps)) / 100_000_000), basisCostPaise: Math.round(avg) };
 }
 
 /** The card slab for a chargeable weight, or null when it is above the last slab. */

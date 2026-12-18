@@ -23,11 +23,22 @@ export async function GET(req: Request) {
     preparedFor,
     facts: ["One price for all of India", `COD charge included (COD up to Rs. ${cap})`, "RTO (return) included", "Rates include 18% GST"],
     zones: [],
-    sections: [{
+    // owner 2026-12-18: every courier its own one price for all of India (Xpressbees flat, Amazon flat, Delhivery flat …)
+    sections: Object.keys(card.byCourier ?? {}).length ? speeds.flatMap((sp) => {
+      const list = Object.values(card.byCourier ?? {}).filter((co) => ALLIN_SLABS.some((g) => co.cells[String(g)]?.[sp]))
+        .sort((a, b) => (a.cells["500"]?.[sp]?.pricePaise ?? 1e12) - (b.cells["500"]?.[sp]?.pricePaise ?? 1e12)).slice(0, 8);
+      return list.length ? [{
+        title: `${ALLIN_SPEED_LABEL[sp]} - one price per courier for all of India (incl. GST)`,
+        note: "Same price for every zone. COD charge and RTO included.",
+        columns: list.map((co) => ({ head: co.name })),
+        firstLabel: "Weight", grouped: false, accent: sp === "surface" ? "orange" as const : "navy" as const,
+        rows: ALLIN_SLABS.map((g) => ({ label: kg(g), cells: list.map((co) => ({ v: co.cells[String(g)]?.[sp]?.pricePaise ?? null })) })),
+      }] : [];
+    }) : [{
       title: "B2C Flat All-in rates (per shipment, incl. GST)",
       note: "Same price for every zone. COD charge and RTO included.",
       columns: speeds.map((sp) => ({ head: ALLIN_SPEED_LABEL[sp] })),
-      firstLabel: "Weight", grouped: false, accent: "orange",
+      firstLabel: "Weight", grouped: false, accent: "orange" as const,
       rows: ALLIN_SLABS.map((g) => ({ label: kg(g), cells: speeds.map((sp) => ({ v: card.cells[String(g)]?.[sp]?.pricePaise ?? null })) })),
     }],
     notes: [

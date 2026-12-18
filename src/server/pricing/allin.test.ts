@@ -15,7 +15,7 @@ vi.mock("@/server/audit", () => ({ audit: async () => undefined }));
 const A = await import("./allin");
 const Q = await import("@/server/quotes/service");
 const RTO = await import("@/server/rto/charges");
-const { preTax, allinCost } = await import("@/lib/allin");
+const { preTax, allinCost, allinPriceFor, allinCourierKey } = await import("@/lib/allin");
 
 const ORG = "org_allin";
 beforeAll(async () => {
@@ -35,16 +35,24 @@ describe("Flat All-in plan", () => {
     expect(cell).toBeTruthy();
     expect(cell!.pricePaise % 100).toBe(0);
     expect(preTax(cell!.pricePaise, 1800) / cell!.basisCostPaise).toBeGreaterThanOrEqual(1.15);
+    // every courier its own one price for all of India (owner 2026-12-18), +15% over its own average cost
+    const dl = card.byCourier?.delhivery?.cells["1000"]?.surface, xb = card.byCourier?.xpressbees?.cells["1000"]?.surface;
+    expect(dl && xb).toBeTruthy();
+    expect(dl!.pricePaise).not.toBe(xb!.pricePaise);
+    for (const cc of [dl!, xb!]) expect(preTax(cc.pricePaise, 1800) / cc.basisCostPaise).toBeGreaterThanOrEqual(1.15);
 
     // off: normal prices
     expect((await Q.getQuotes(req("302001"), ORG, { persist: false })).offers.every((o) => !o.allin)).toBe(true);
     await A.setAllinPlan(ORG, true, "staff1");
     const all = [...(await Q.getQuotes(req("302001"), ORG, { persist: false })).offers, ...(await Q.getQuotes(req("110001", "cod", 900, 100_000), ORG, { persist: false })).offers];
     expect(all.length).toBeGreaterThan(0);
+    // one offer per courier and speed (the cheapest partner behind it)
+    const seen = all.filter((o) => o.paymentMode !== "cod").map((o) => `${allinCourierKey(o.carrierName)}|${o.allin!.speed}`);
+    expect(new Set(seen).size).toBe(seen.length);
     for (const o of all) {
       expect(o.allin).toBeTruthy();
       expect(o.allin!.slabGrams).toBe(1000);
-      if (!o.allin!.remote) expect(o.total).toBe(Math.round(preTax(card.cells["1000"]![o.allin!.speed]!.pricePaise, 1800) * 1.18));
+      if (!o.allin!.remote) expect(o.total).toBe(Math.round(preTax(allinPriceFor(card, o.carrierName, 1000, o.allin!.speed)!, 1800) * 1.18));
       expect(o.sellingSubtotal).toBeGreaterThanOrEqual(allinCost(o, card.config)); // never below forward + COD + RTO share
       expect(o.plans).toBeUndefined();
     }
@@ -55,9 +63,11 @@ describe("Flat All-in plan", () => {
     // above the last slab: the normal price
     expect((await Q.getQuotes(req("302001", "prepaid", 12_000), ORG, { persist: false })).offers.every((o) => !o.allin)).toBe(true);
     // a hand-typed price is used at once; an empty box = not offered
-    await A.saveAllinCard({ "1000": { surface: 999, express: null } }, {}, "staff1");
+    const card2 = await A.saveAllinCard({ "1000": { surface: 999, express: null } }, {}, "staff1", { xpressbees: { "1000": { surface: 888 } } });
     const o2 = (await Q.getQuotes(req("302001"), ORG, { persist: false })).offers;
-    expect(o2.filter((o) => !o.allin?.remote).every((o) => o.allin!.speed === "surface" && o.total === Math.round(preTax(99_900, 1800) * 1.18))).toBe(true);
+    expect(o2.filter((o) => !o.allin?.remote).every((o) => o.allin!.speed === "surface" && o.total === Math.round(preTax(allinPriceFor(card2, o.carrierName, 1000, "surface")!, 1800) * 1.18))).toBe(true);
+    const x2 = o2.find((o) => o.carrierName === "Xpressbees");
+    if (x2 && !x2.allin?.remote) expect(x2.total).toBe(Math.round(preTax(88_800, 1800) * 1.18));
     expect(o2.some((o) => o.allin?.speed === "express")).toBe(false);
   });
 

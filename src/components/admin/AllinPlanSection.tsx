@@ -49,6 +49,31 @@ export async function AllinPlanSection({ canWrite, msg, err }: { canWrite: boole
               })}
             </tr>))}
           </tbody></table></div>
+        {Object.keys(card.byCourier ?? {}).length > 0 && ALLIN_SPEEDS.map((sp) => {
+          const list = Object.entries(card.byCourier ?? {}).filter(([, co]) => ALLIN_SLABS.some((g) => co.cells[String(g)]?.[sp]))
+            .sort(([, a], [, b]) => (a.cells["500"]?.[sp]?.pricePaise ?? 1e12) - (b.cells["500"]?.[sp]?.pricePaise ?? 1e12));
+          if (!list.length) return null;
+          return (
+            <div key={sp} className="mt16">
+              <h3 className="b" style={{ fontSize: 14, margin: "8px 0 4px" }}>{ALLIN_SPEED_LABEL[sp]} — each courier&apos;s own price for all of India (₹ incl. GST)</h3>
+              <div className="table-wrap"><table className="table">
+                <thead><tr><th>Courier</th>{ALLIN_SLABS.map((g) => <th key={g}>Up to {kg(g)}</th>)}</tr></thead>
+                <tbody>{list.map(([k, co]) => (
+                  <tr key={k}><td className="b">{co.name}</td>
+                    {ALLIN_SLABS.map((g) => {
+                      const cc = co.cells[String(g)]?.[sp];
+                      const profit = cc && cc.basisCostPaise > 0 ? preTax(cc.pricePaise, card.gstBps) - cc.basisCostPaise : null;
+                      return <td key={g}>
+                        <input name={`c|${k}|${g}|${sp}`} className="input" type="number" step="1" min="0" defaultValue={cc ? cc.pricePaise / 100 : ""} placeholder="—" style={{ width: 84 }} disabled={!canWrite} aria-label={`${co.name} ${ALLIN_SPEED_LABEL[sp]} up to ${kg(g)}`} />
+                        {cc && profit != null && <div className="tiny muted">cost {formatINR(cc.basisCostPaise)} · +{formatINR(profit)}</div>}
+                      </td>;
+                    })}
+                  </tr>))}
+                </tbody></table></div>
+            </div>
+          );
+        })}
+        <p className="tiny muted mt8">Each courier&apos;s own price = that courier&apos;s average all-in cost over the zone mix (from whichever partner gives it cheapest on each zone) + the target profit. The customer sees every courier at its own one price for all of India; a booking goes to the partner whose bill for that courier is lowest at that moment. A courier with no own price uses the slab price in the first table.</p>
         <p className="tiny muted mt8">Avg all-in cost = the courier partner&apos;s bill before GST (freight, fuel, COD charge at the included COD amount) + the RTO share of the return cost, averaged over the zone mix for the three cheapest couriers. Profit is before GST. You can type your own price; an empty box = that weight and speed are not offered. Every shipment is still checked against its own cost at booking.</p>
         {canWrite && hasCard && <button className="btn btn-orange mt8" name="op" value="save">Save card</button>}
       </form>

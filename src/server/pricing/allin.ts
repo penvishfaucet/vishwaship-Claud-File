@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { ALLIN_SLABS, ALLIN_SPEEDS, type AllinCard, type AllinConfig, type AllinSpeed, allinCost, allinSpeed, suggestCell, validAllin } from "@/lib/allin";
+import { ALLIN_SLABS, ALLIN_SPEEDS, type AllinCard, type AllinConfig, type AllinSpeed, allinCost, allinCourierKey, allinSpeed, courierCell, suggestCell, validAllin } from "@/lib/allin";
 import { DEFAULT_ZONE_MIX, type Zone, zoneSamplePins } from "@/lib/rate-chart";
 
 /**
@@ -19,7 +19,7 @@ export async function allinCard(): Promise<AllinCard> {
   const { getSetting } = await import("@/server/quotes/service");
   const v = (await getSetting<Partial<AllinCard> | null>(ALLIN_KEY, null)).value;
   const gst = (await getSetting<number>("gst_bps", 1800)).value;
-  return { config: validAllin(v?.config), cells: v?.cells ?? {}, gstBps: v?.gstBps ?? gst, origin: v?.origin ?? ALLIN_ORIGIN, generatedAt: v?.generatedAt ?? null, by: v?.by ?? null };
+  return { config: validAllin(v?.config), cells: v?.cells ?? {}, byCourier: v?.byCourier ?? {}, gstBps: v?.gstBps ?? gst, origin: v?.origin ?? ALLIN_ORIGIN, generatedAt: v?.generatedAt ?? null, by: v?.by ?? null };
 }
 
 async function writeCard(card: AllinCard, actorUserId: string, action: string, details: Record<string, unknown>) {
@@ -72,13 +72,22 @@ export async function recalcAllinCard(input: Partial<AllinConfig>, actorUserId: 
     const cell = costs[slab] ? suggestCell(costs[slab][sp], mix, cfg, gst) : null;
     if (cell) (cells[String(slab)] ??= {})[sp] = cell;
   }
-  const card: AllinCard = { config: cfg, cells, gstBps: gst, origin, generatedAt: new Date().toISOString(), by: actorUserId };
+  // every courier its own one price for all of India (owner 2026-12-18), from its cheapest partner per zone
+  const byCourier: NonNullable<AllinCard["byCourier"]> = {};
+  for (const slab of ALLIN_SLABS) for (const sp of ALLIN_SPEEDS) for (const [name, zones] of Object.entries(costs[slab]?.[sp] ?? {})) {
+    const cc = courierCell(zones, mix, cfg, gst);
+    if (!cc) continue;
+    const k = allinCourierKey(name);
+    if (!k) continue;
+    ((byCourier[k] ??= { name, cells: {} }).cells[String(slab)] ??= {})[sp] = cc;
+  }
+  const card: AllinCard = { config: cfg, cells, byCourier, gstBps: gst, origin, generatedAt: new Date().toISOString(), by: actorUserId };
   await writeCard(card, actorUserId, "pricing.allin_recalculated", { before: old, after: card });
   return card;
 }
 
-/** Owner's hand edits: card prices (₹ incl. GST, 0 / empty = not offered) and settings. */
-export async function saveAllinCard(prices: Record<string, Partial<Record<AllinSpeed, number | null>>>, input: Partial<AllinConfig>, actorUserId: string): Promise<AllinCard> {
+/** Owner's hand edits: card prices (₹ incl. GST, 0 / empty = not offered), per-courier prices (courier key → slab → speed) and settings. */
+export async function saveAllinCard(prices: Record<string, Partial<Record<AllinSpeed, number | null>>>, input: Partial<AllinConfig>, actorUserId: string, courierPrices: Record<string, Record<string, Partial<Record<AllinSpeed, number | null>>>> = {}): Promise<AllinCard> {
   const old = await allinCard();
   const cells: AllinCard["cells"] = JSON.parse(JSON.stringify(old.cells));
   for (const slab of ALLIN_SLABS) for (const sp of ALLIN_SPEEDS) {
@@ -90,7 +99,21 @@ export async function saveAllinCard(prices: Record<string, Partial<Record<AllinS
     const c = cells[String(slab)]?.[sp];
     (cells[String(slab)] ??= {})[sp] = { pricePaise: Math.ceil(paise / 100) * 100, basisCostPaise: c?.basisCostPaise ?? 0, couriers: c?.couriers ?? [], partial: c?.partial ?? [] };
   }
-  const card: AllinCard = { ...old, config: validAllin({ ...old.config, ...input }), cells };
+  const byCourier: NonNullable<AllinCard["byCourier"]> = JSON.parse(JSON.stringify(old.byCourier ?? {}));
+  for (const [k, slabs] of Object.entries(courierPrices)) {
+    const co = byCourier[k];
+    if (!co) continue;
+    for (const slab of ALLIN_SLABS) for (const sp of ALLIN_SPEEDS) {
+      const v = slabs[String(slab)]?.[sp];
+      if (v === undefined) continue;
+      const paise = Math.round(Number(v) * 100);
+      if (!Number.isFinite(paise) || paise <= 0) { if (co.cells[String(slab)]) delete co.cells[String(slab)][sp]; continue; }
+      if (paise > 10_000_000) throw new Error("A card price must be below ₹1,00,000");
+      const c = co.cells[String(slab)]?.[sp];
+      (co.cells[String(slab)] ??= {})[sp] = { pricePaise: Math.ceil(paise / 100) * 100, basisCostPaise: c?.basisCostPaise ?? 0 };
+    }
+  }
+  const card: AllinCard = { ...old, config: validAllin({ ...old.config, ...input }), cells, byCourier };
   await writeCard(card, actorUserId, "pricing.allin_saved", { before: old, after: card });
   return card;
 }

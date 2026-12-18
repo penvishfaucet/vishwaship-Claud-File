@@ -332,13 +332,15 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
       if (allin) {
         // on the plan: the card price for its slab and speed, only when this very shipment keeps the minimum margin
         // after the partner's bill, its COD charge and the RTO reserve (never a loss); above the last slab: normal price
-        const { allinSlab, allinSpeed, allinCodExtra, allinFits, allinProtectedPrice, applyAllin } = await import("@/lib/allin");
+        const { allinSlab, allinSpeed, allinCodExtra, allinFits, allinPriceFor, allinProtectedPrice, applyAllin } = await import("@/lib/allin");
         const slab = allinSlab(priced.chargeableWeightGrams);
         if (slab != null) {
           const speed = allinSpeed(q.serviceName);
-          const cell = allin.cells[String(slab)]?.[speed];
+          // the courier's own all-India price (Xpressbees flat, Delhivery flat …), else the slab price
+          const price = allinPriceFor(allin, q.carrierName, slab, speed);
           const extra = req.paymentType === "cod" ? allinCodExtra(req.codAmount ?? 0, allin.config) : 0;
-          if (!cell) continue;
+          if (price == null) continue;
+          const cell = { pricePaise: price };
           // a courier that does not fit the card price on this lane is kept aside at its own protected price, and shown
           // only when no courier of that speed fits (a remote lane must still be bookable, never at a loss)
           priced = allinFits(priced, cell.pricePaise, extra, allin.config)
@@ -389,14 +391,16 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   let picked: QuoteOffer[];
   const pickOn = opts.partnerPick !== false && (await partnerPickOn(orgId));
   if (allin && opts.partnerPick !== false) {
-    // Flat All-in: every courier at the one price — once per courier and speed, from the partner that costs least;
+    // Flat All-in: every courier at its one price — once per courier and speed, from the partner whose bill is lowest
+    // right now (so a Delhivery booking goes to whichever partner gives Delhivery cheapest behind it);
     // remote-lane prices only for a speed where no courier fits the card price (then the cheapest such offer alone)
     const fitSpeeds = new Set(all.filter((o) => o.allin && !o.allin.remote).map((o) => o.allin!.speed));
     const remote = new Map<string, QuoteOffer>();
     for (const o of all) if (o.allin?.remote && !fitSpeeds.has(o.allin.speed)) { const r = remote.get(o.allin.speed); if (!r || o.total < r.total) remote.set(o.allin.speed, o); }
     const best = new Map<string, QuoteOffer>();
+    const { allinCourierKey } = await import("@/lib/allin");
     for (const o of [...all.filter((x) => !x.allin?.remote), ...remote.values()].sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || a.costPreTax - b.costPreTax)) {
-      const k = `${carrierKey(o.carrierCode)}|${o.allin?.speed ?? o.serviceName}|${o.allin ? "" : o.chargeableWeightGrams}`;
+      const k = o.allin ? `${allinCourierKey(o.carrierName) || carrierKey(o.carrierCode)}|${o.allin.speed}` : `${carrierKey(o.carrierCode)}|${o.serviceName}|${o.chargeableWeightGrams}`;
       if (!best.has(k)) best.set(k, o);
     }
     picked = [...best.values()];

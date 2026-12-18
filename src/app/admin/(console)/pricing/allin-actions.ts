@@ -33,7 +33,15 @@ export async function allinAction(fd: FormData) {
         const t = String(raw).trim();
         (prices[String(g)] ??= {})[sp] = t === "" ? null : Number(t);
       }
-      await m.saveAllinCard(prices, configFrom(fd), s.userId);
+      // per-courier prices: inputs "c|<courier key>|<slab>|<speed>"
+      const courier: Record<string, Record<string, Partial<Record<AllinSpeed, number | null>>>> = {};
+      for (const [name, raw] of fd.entries()) {
+        const p = name.split("|");
+        if (p[0] !== "c" || p.length !== 4 || !/^[a-z0-9]+$/.test(p[1]) || !ALLIN_SLABS.includes(Number(p[2])) || !(ALLIN_SPEEDS as string[]).includes(p[3])) continue;
+        const t = String(raw).trim();
+        ((courier[p[1]] ??= {})[p[2]] ??= {})[p[3] as AllinSpeed] = t === "" ? null : Number(t);
+      }
+      await m.saveAllinCard(prices, configFrom(fd), s.userId, courier);
       q = "allin=saved";
     }
   } catch (e) {
