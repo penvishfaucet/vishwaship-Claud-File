@@ -4,6 +4,7 @@ import { apiCustomer } from "@/server/auth/session";
 import { apiError } from "@/server/http";
 import { MSG, PublicRatesInput, pinView, publicRates } from "@/server/quotes/public-rates";
 import { hasFeature } from "@/server/features";
+import { chargeableKg } from "@/lib/payment";
 import { pickedPlanPricing } from "@/server/pricing/rate-plan-picker";
 import { rateLimit } from "@/server/security/rate-limit";
 
@@ -38,7 +39,10 @@ export async function POST(req: Request) {
     if (picked && !picked.ok) return picked.reason === "preparing"
       ? apiError(503, "provider_error", `${picked.plan!.name}: Flat rates for pickup PIN ${v.originPincode} are being prepared. Please retry in about a minute.`)
       : apiError(422, "validation_error", "This plan no longer exists. Reload the page and choose again.");
-    const r = await publicRates(v, { orgId: s.orgId, withCost: adminView, ...(picked ? { linkPricing: picked.pricing } : {}) });
+    // Flat All-in picked (owner 2026-12-18): only its B2C one-price rates up to 10 kg — B2B rates (other prices) would
+    // otherwise come first in the cheapest-first list and hide the Flat All-in price
+    const allinOnly = picked?.ok && picked.plan.kind === "allin" && v.paymentType !== "fod" && v.direction !== "reverse" && chargeableKg(v.packages) <= 10;
+    const r = await publicRates(v, { orgId: s.orgId, withCost: adminView, ...(picked ? { linkPricing: picked.pricing } : {}), ...(allinOnly ? { modes: ["B2C"] as Array<"B2C" | "B2B"> } : {}) });
     const pins = { origin: pinView(r.pins.origin.result), dest: pinView(r.pins.dest.result) };
     if (!r.ok) return apiError(422, "validation_error", MSG.pinUnknown, { fields: r.fieldErrors, pins });
     const { planBook, planInfo } = await import("@/server/plans");
