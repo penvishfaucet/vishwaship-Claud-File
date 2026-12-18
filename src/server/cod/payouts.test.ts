@@ -51,6 +51,16 @@ describe("courier COD file / e-mail", () => {
     expect(rc.codRowsFromGrid([["Name", "Amount"], ["x", "1"]]).error).toMatch(/AWB/);
   });
 
+  it("reads Velocity's COD settlement csv (Total Order Amount, Credit / Debit, Remittance Date, not the delivery date)", () => {
+    const grid = [["Delivery Date & Time", "Courier Partner", "Order ID", "AWB Number", "Total Order Amount", "Transaction Type", "Remittance Date", "UTR", "Remarks"],
+      ["2026-12-12 17:27:30", "Ekart Standard 3Kg", "ord_mxfxfq7ryfdsb3tyeh09jbpe", "VETC1326574484", "2600.0", "Credit", "2026-12-16", "CMS6035224333", ""],
+      ["2026-12-12 10:00:00", "Ekart Standard 3Kg", "ord_x", "VETC1326574485", "500.0", "Debit", "2026-12-16", "CMS6035224333", ""], [""]];
+    const r = rc.codRowsFromGrid(grid);
+    expect(r.error).toBeUndefined();
+    expect(r.rows.map((x) => [x.awb, x.amountPaise, x.utr, x.remittedOn?.toISOString().slice(0, 10)])).toEqual([["VETC1326574484", 260_000, "CMS6035224333", "2026-12-16"], ["VETC1326574485", -50_000, "CMS6035224333", "2026-12-16"]]);
+    expect(rc.fileTotals(r.rows)).toEqual({ fileRows: 2, fileTotalPaise: 260_000 });
+  });
+
   it("reads a Delhivery COD remittance e-mail (table lines, mail-level UTR and date); other mails give nothing", () => {
     const mail = "Dear Partner,\nCOD remittance for your account has been processed.\nUTR No: HDFCR52026112412345\nRemittance Date: 24-11-2026\nWaybill  Amount\n25449515998716  1499.00\n25449515998720  250.50\nTotal 1749.50";
     const rows = rc.codRowsFromMail("COD Remittance Advice", mail);

@@ -28,7 +28,11 @@ export const MAX_COD_ROWS = 5000;
 
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const AWB_COL = [/^(awb|awb no|awb number|awb num|airway bill( no| number)?|waybill|waybill no|waybill number|tracking (id|no|number)|lr no|lr number|lrn|docket( no)?)$/, /\b(awb|waybill)\b/];
-const AMOUNT_COL = [/^(cod amount|cod amt|cod value|remitted amount|remittance amount|amount remitted|collected amount|cod collected|net cod|cod remitted)$/, /\bcod\b.*\b(amount|amt|value)\b|\bremit\w*\b.*\bamount\b|\bamount\b.*\bremit\w*\b|\bcollected\b/, /^(amount|net amount|amount rs|amount inr)$/];
+const AMOUNT_COL = [/^(cod amount|cod amt|cod value|remitted amount|remittance amount|amount remitted|collected amount|cod collected|net cod|cod remitted)$/, /\bcod\b.*\b(amount|amt|value)\b|\bremit\w*\b.*\bamount\b|\bamount\b.*\bremit\w*\b|\bcollected\b/, /^(amount|net amount|amount rs|amount inr)$/,
+  // Velocity's COD settlement file (2026-12-18): "Total Order Amount" is the COD it paid — used only when no COD column is there
+  /^(total order amount|order amount|total amount)$/];
+/** Velocity: "Credit" = COD paid to us, "Debit" = taken back. */
+const TXN_TYPE_COL = /^(transaction type|txn type)$/;
 const UTR_COL = [/\butr\b/, /^(bank ref( no)?|bank reference( no| number)?|transaction (id|ref|no|number)|payment ref( no)?|reference( no| number)?|ref no)$/];
 const DATE_COL = [/\b(remittance|remitted|payment|settlement|utr|transfer|paid)\b.*\bdate\b|\bdate\b.*\b(remittance|remitted|payment|settlement)\b/, /^(date|remittance date|payment date)$/];
 
@@ -70,13 +74,17 @@ export function codRowsFromGrid(grid: string[][]): { rows: CodRow[]; error?: str
     if (a < 0 || m < 0) continue;
     const u = findCol(header, UTR_COL, /\b(awb|waybill)\b/), dt = findCol(header, DATE_COL, /\b(pickup|delivered|delivery|booking|order|manifest)\b/);
     const oc = header.findIndex((x) => /^(order id|order no|order number|client order id)$/.test(x));
+    const tt = header.findIndex((x) => TXN_TYPE_COL.test(x));
     const rows: CodRow[] = [];
     for (let i = h + 1; i < grid.length && rows.length < MAX_COD_ROWS; i++) {
       const r = grid[i];
       const awb = cleanAwb(r[a] ?? "");
       if (!/^[A-Z0-9-]{6,30}$/.test(awb)) continue; // totals, blank and note rows
       const orderRef = oc >= 0 ? cleanAwb(r[oc] ?? "") : "";
-      rows.push({ line: i + 1, awb, amountPaise: rupeesToPaise(r[m] ?? ""), utr: u >= 0 ? (String(r[u] ?? "").trim() || null) : null, remittedOn: dt >= 0 ? parseDay(r[dt] ?? "") : null,
+      // a "Debit" row is money the courier took back, never COD received: kept negative so the preview shows it for staff to check
+      const paise = rupeesToPaise(r[m] ?? "");
+      const debit = tt >= 0 && /^\s*debit\s*$/i.test(String(r[tt] ?? ""));
+      rows.push({ line: i + 1, awb, amountPaise: debit && Number.isFinite(paise) ? -Math.abs(paise) : paise, utr: u >= 0 ? (String(r[u] ?? "").trim() || null) : null, remittedOn: dt >= 0 ? parseDay(r[dt] ?? "") : null,
         ...(/^[A-Z0-9]{8,40}$/.test(orderRef) ? { orderRef } : {}) });
     }
     return { rows };
@@ -202,7 +210,7 @@ export async function importCodReceipts(input: CodRow[], opts: { source: "delhiv
   for (const r of rows) {
     if (seen.has(r.awb)) { out.push({ ...r, status: "invalid", expectedPaise: null, orgName: null, orderNumber: null, message: "Same AWB again in this file (first row used)" }); continue; }
     seen.add(r.awb);
-    if (!Number.isFinite(r.amountPaise) || r.amountPaise < 0) { out.push({ ...r, status: "invalid", expectedPaise: null, orgName: null, orderNumber: null, message: "COD amount is not a number" }); continue; }
+    if (!Number.isFinite(r.amountPaise) || r.amountPaise < 0) { out.push({ ...r, status: "invalid", expectedPaise: null, orgName: null, orderNumber: null, message: r.amountPaise < 0 ? "Debit row (courier took this amount back) — not recorded, check by hand" : "COD amount is not a number" }); continue; }
     const f = byAwb.get(r.awb);
     let status: ReceiptStatus;
     if (!f) status = "unknown_awb";
