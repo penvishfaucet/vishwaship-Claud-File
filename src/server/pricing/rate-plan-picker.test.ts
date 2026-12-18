@@ -110,7 +110,7 @@ describe("Flat All-in in the plan picker (owner 2026-12-18)", () => {
     expect(j.ratePlan).toEqual(R.ALLIN_OPTION);
     const card = await A.allinCard();
     const { preTax } = await import("@/lib/allin");
-    const want = Math.round(preTax(card.cells["500"]!.surface!.pricePaise, 1800) * 1.18);
+    const want = card.cells["500"]!.surface!.pricePaise;
     expect((j.offers as O[]).every((o) => o.mode === "B2C")).toBe(true); // B2B prices would hide the Flat All-in price
     const offers = j.offers as O[];
     expect(offers.length).toBeGreaterThan(0);

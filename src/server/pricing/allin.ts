@@ -81,6 +81,25 @@ export async function recalcAllinCard(input: Partial<AllinConfig>, actorUserId: 
     if (!k) continue;
     ((byCourier[k] ??= { name, cells: {} }).cells[String(slab)] ??= {})[sp] = cc;
   }
+  // a heavier slab never costs less than a lighter one of the same courier and speed (only ever raised, never lowered)
+  for (const co of Object.values(byCourier)) for (const sp of ALLIN_SPEEDS) {
+    let prev = 0;
+    for (const slab of ALLIN_SLABS) {
+      const cc = co.cells[String(slab)]?.[sp];
+      if (!cc) continue;
+      if (cc.pricePaise < prev) cc.pricePaise = prev;
+      prev = cc.pricePaise;
+    }
+  }
+  for (const sp of ALLIN_SPEEDS) {
+    let prev = 0;
+    for (const slab of ALLIN_SLABS) {
+      const c = cells[String(slab)]?.[sp];
+      if (!c) continue;
+      if (c.pricePaise < prev) c.pricePaise = prev;
+      prev = c.pricePaise;
+    }
+  }
   const card: AllinCard = { config: cfg, cells, byCourier, gstBps: gst, origin, generatedAt: new Date().toISOString(), by: actorUserId };
   await writeCard(card, actorUserId, "pricing.allin_recalculated", { before: old, after: card });
   return card;

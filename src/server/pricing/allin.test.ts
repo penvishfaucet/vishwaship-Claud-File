@@ -40,6 +40,10 @@ describe("Flat All-in plan", () => {
     expect(dl && xb).toBeTruthy();
     expect(dl!.pricePaise).not.toBe(xb!.pricePaise);
     for (const cc of [dl!, xb!]) expect(preTax(cc.pricePaise, 1800) / cc.basisCostPaise).toBeGreaterThanOrEqual(1.15);
+    for (const co of Object.values(card.byCourier!)) for (const sp of ["surface", "express"] as const) {
+      const ps = ["500", "1000", "2000", "3000", "5000", "10000"].map((g) => co.cells[g]?.[sp]?.pricePaise).filter((x): x is number => x != null);
+      expect([...ps].sort((a, b) => a - b)).toEqual(ps); // heavier never cheaper
+    }
 
     // off: normal prices
     expect((await Q.getQuotes(req("302001"), ORG, { persist: false })).offers.every((o) => !o.allin)).toBe(true);
@@ -52,7 +56,7 @@ describe("Flat All-in plan", () => {
     for (const o of all) {
       expect(o.allin).toBeTruthy();
       expect(o.allin!.slabGrams).toBe(1000);
-      if (!o.allin!.remote) expect(o.total).toBe(Math.round(preTax(allinPriceFor(card, o.carrierName, 1000, o.allin!.speed)!, 1800) * 1.18));
+      if (!o.allin!.remote) expect(o.total).toBe(allinPriceFor(card, o.carrierName, 1000, o.allin!.speed)!);
       expect(o.sellingSubtotal).toBeGreaterThanOrEqual(allinCost(o, card.config)); // never below forward + COD + RTO share
       expect(o.plans).toBeUndefined();
     }
@@ -65,9 +69,9 @@ describe("Flat All-in plan", () => {
     // a hand-typed price is used at once; an empty box = not offered
     const card2 = await A.saveAllinCard({ "1000": { surface: 999, express: null } }, {}, "staff1", { xpressbees: { "1000": { surface: 888 } } });
     const o2 = (await Q.getQuotes(req("302001"), ORG, { persist: false })).offers;
-    expect(o2.filter((o) => !o.allin?.remote).every((o) => o.allin!.speed === "surface" && o.total === Math.round(preTax(allinPriceFor(card2, o.carrierName, 1000, "surface")!, 1800) * 1.18))).toBe(true);
+    expect(o2.filter((o) => !o.allin?.remote).every((o) => o.allin!.speed === "surface" && o.total === allinPriceFor(card2, o.carrierName, 1000, "surface")!)).toBe(true);
     const x2 = o2.find((o) => o.carrierName === "Xpressbees");
-    if (x2 && !x2.allin?.remote) expect(x2.total).toBe(Math.round(preTax(88_800, 1800) * 1.18));
+    if (x2 && !x2.allin?.remote) expect(x2.total).toBe(88_800);
     expect(o2.some((o) => o.allin?.speed === "express")).toBe(false);
   });
 

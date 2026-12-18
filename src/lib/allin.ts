@@ -148,7 +148,8 @@ export function applyAllin<T extends Priced>(p: T, pricePaise: number, slabGrams
     else lines.push({ code: "cod_fee", label: `COD charge above ₹${Math.round(cfg.codCapPaise / 100).toLocaleString("en-IN")}`, costPreTax: 0, sellPreTax: codExtraPre, markupEligible: false });
   } else if (cod) cod.label = "COD charge (included)";
   const subtotal = flatPre + codExtraPre;
-  const gst = Math.round((subtotal * p.gstBps) / 10_000);
+  // the customer pays exactly the card price (₹104, not ₹104.01): GST is what is left of it after the pre-GST part
+  const gst = codExtraPre > 0 ? Math.round((subtotal * p.gstBps) / 10_000) : pricePaise - flatPre;
   return {
     ...p, lines: lines as T["lines"], sellingSubtotal: subtotal, gst, total: subtotal + gst,
     allin: { slabGrams, speed, pricePaise, codExtraPrePaise: codExtraPre, rtoReservePrePaise: allinRtoReserve(p.lines, cfg), rtoCostPrePaise: allinRtoCost(p.lines), ...(remote ? { remote: true } : {}) },
