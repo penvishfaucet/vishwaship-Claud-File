@@ -32,6 +32,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
   const cfg = (a.configPublic ?? {}) as Record<string, unknown>;
   const spec = CARRIER_SPECS[a.adapter];
   const service = ((cfg.service as string) ?? (a.adapter === "delhivery_b2b" ? "B2B" : "B2C")) as "B2C" | "B2B";
+  const dtdcOn = (k: string) => !Array.isArray(cfg.dtdcServices) || (cfg.dtdcServices as string[]).includes(k);
   const state = setupState(a);
   const [stateLabel, stateChip] = SETUP_LABEL[state];
   const caps = capRecords(a);
@@ -204,6 +205,13 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
               { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },
               { name: "ekartSurface", label: "Offer Ekart Surface", type: "checkbox" as const, value: !Array.isArray(cfg.ekartServices) || (cfg.ekartServices as string[]).includes("SURFACE") },
               { name: "ekartExpress", label: "Offer Ekart Express (only if your Ekart account has Express)", type: "checkbox" as const, value: Array.isArray(cfg.ekartServices) && (cfg.ekartServices as string[]).includes("EXPRESS") },
+            ] : []),
+            ...(a.adapter === "dtdc" ? [
+              { name: "dtdcSmart", label: "Offer DTDC Smart Express", type: "checkbox" as const, value: dtdcOn("SMART") },
+              { name: "dtdcPriority", label: "Offer DTDC Priority", type: "checkbox" as const, value: dtdcOn("PRIORITY") },
+              { name: "dtdcPremium", label: "Offer DTDC Premium", type: "checkbox" as const, value: dtdcOn("PREMIUM") },
+              { name: "dtdcCodFlat", label: "DTDC's COD charge — fixed ₹ before GST (blank with no % = DTDC is prepaid only)", value: String(cfg.dtdcCodFlat ?? "") },
+              { name: "dtdcCodPct", label: "DTDC's COD charge — % of COD value (the higher of the two is charged)", value: String(cfg.dtdcCodPct ?? "") },
             ] : []),
             ...(a.adapter === "shipmozo" ? [
               { name: "typeOfPackage", label: "type_of_package", value: String(cfg.typeOfPackage ?? (service === "B2B" ? "MPS" : "SPS")) },

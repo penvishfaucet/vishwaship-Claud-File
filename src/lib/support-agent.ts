@@ -32,6 +32,7 @@ export const PARTNERS = [
   { key: "delhivery_b2c", label: "Delhivery B2C" },
   { key: "delhivery_b2b", label: "Delhivery B2B" },
   { key: "ekart", label: "Ekart" },
+  { key: "dtdc", label: "DTDC" },
   { key: "quickpost", label: "QuickPost" },
   { key: "quickpost_b2b", label: "QuickPost B2B" },
 ] as const;

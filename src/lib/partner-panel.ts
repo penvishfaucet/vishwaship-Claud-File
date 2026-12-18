@@ -4,7 +4,7 @@
  */
 export const PARTNER_LABEL: Record<string, string> = {
   shipmozo: "Shipmozo", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
-  shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", quickpost: "QuickPost B2C", quickpost_b2b: "QuickPost B2B", indiapost: "India Post", ekart: "Ekart", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo",
+  shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", quickpost: "QuickPost B2C", quickpost_b2b: "QuickPost B2B", indiapost: "India Post", ekart: "Ekart", dtdc: "DTDC Direct", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo",
 };
 
 /** Partners that book both B2C and B2B under one name: say which. */

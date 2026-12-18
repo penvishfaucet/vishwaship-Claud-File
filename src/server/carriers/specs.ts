@@ -219,6 +219,27 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels booked directly with Ekart (Surface and, if switched on, Express)." },
   },
+  dtdc: {
+    adapter: "dtdc", name: "DTDC Direct", logo: "dtdc", route: "direct", services: ["B2C"], build: "implemented",
+    hosts: { test: ["pxapi.dtdc.in"], live: ["pxapi.dtdc.in"] },
+    defaultBaseUrl: { test: "https://pxapi.dtdc.in", live: "https://pxapi.dtdc.in" },
+    fields: [
+      { key: "apiKey", label: "API key", secret: true, help: "Given by DTDC for your customer code (ask your DTDC account manager)" },
+      { key: "customerCode", label: "DTDC customer code", placeholder: "e.g. GL12345", help: "Shown in the DTDC customer portal next to your company name" },
+      { key: "hubCode", label: "DTDC hub code (optional)", help: "Only if DTDC says no hub was found for your pickup PIN — ask DTDC for the code of your branch" },
+    ],
+    sandbox: false,
+    webhooks: "Not in the DTDC API guide — tracking is polled every 30 minutes.",
+    docs: "API guide in the DTDC customer portal (customer.dtdc.in, read 2026-12-18): softdata upload v2 (booking), shipping label, track, cancel. No rate, pickup, PIN check or NDR API.",
+    missing: {
+      general: "No sandbox: every booking is made on the live DTDC account.",
+      quote: "DTDC has no rate API. Rates come from the account's contract card, read from the portal's Rate Calculator on 2026-12-19, up to 20 kg. DTDC's own PIN-to-zone list is not available: a lane that was not checked is priced at the dearer zone. Compare a Rate check with the portal calculator.",
+      book: "The first live booking verifies the reply, label and tracking. DTDC refuses a PIN it does not serve at booking; nothing is charged then.",
+      pickup: "No pickup API: arrange the pickup in the DTDC portal or with your DTDC branch.",
+      ndr: "No NDR API in the guide: use the DTDC portal or the branch.",
+    },
+    serviceNotes: { B2C: "Single-package parcels up to 20 kg on your own DTDC account: Smart Express, Priority and Premium. COD is offered only after DTDC's COD charge is entered below." },
+  },
   quickpost: {
     adapter: "quickpost", name: "QuickPost", route: "aggregator", services: ["B2C"], build: "implemented",
     hosts: { test: ["api.shipexindia.com"], live: ["api.shipexindia.com"] },
@@ -329,6 +350,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shypfy:B2C": "VISF001B2C", "shypfy:B2B": "VISF002B2B",
   "indiapost:B2C": "VIIP001B2C",
   "ekart:B2C": "VIEK001B2C",
+  "dtdc:B2C": "VIDT001B2C",
   "quickpost:B2C": "VIQP001B2C", "quickpost_b2b:B2B": "VIQP002B2B",
 };
 

@@ -2086,5 +2086,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800520000000,
   "hash": "f52f7c449bcf08a04f1a9d3c85b6d815020dbf850c0099ef5cff85c525c20e94"
+ },
+ {
+  "tag": "0124_dtdc_default_margin",
+  "sql": [
+   "-- Owner 2026-12-18: DTDC Direct starts at a 20% default margin, editable in Admin → Pricing. DTDC is a new partner key, so\n-- nothing existing is changed: only rows and keys that do not exist yet are added.\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dflt_dtdc_B2C_' || substr(md5(random()::text), 1, 6), 'dtdc:B2C', NULL, 2000, 1, now(), 'system:owner-2026-12-18'\nWHERE NOT EXISTS (SELECT 1 FROM \"markup_rules\" WHERE \"org_id\" IS NULL AND \"provider\" IN ('dtdc', 'dtdc:B2C'));",
+   "\n-- Price lists: without a key of its own DTDC would take the list's \"all other couriers\" %.\nUPDATE \"price_lists\" SET \"margins\" = \"margins\" || '{\"dtdc\": 2000}'::jsonb WHERE NOT (\"margins\" ? 'dtdc');",
+   "\n-- Accounts that hold a copy of a price list (a margin per courier partner) get the same DTDC 20%, so they stay on their\n-- list. Accounts on no list (one agreed % for every courier, or margins set by hand) are not touched.\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dtdc_' || substr(md5(random()::text || s.\"org_id\"), 1, 18), 'dtdc', s.\"org_id\", 2000, 1, now(), 'price_list:' || (s.\"value\"->>'id')\nFROM \"org_settings\" s\nWHERE s.\"key\" = 'price_list' AND s.\"value\"->>'id' IN (SELECT \"id\" FROM \"price_lists\" WHERE NOT \"is_default\")\n  AND EXISTS (SELECT 1 FROM \"markup_rules\" m WHERE m.\"org_id\" = s.\"org_id\" AND m.\"provider\" = 'velocity' AND m.\"cleared_at\" IS NULL)\n  AND NOT EXISTS (SELECT 1 FROM \"markup_rules\" m WHERE m.\"org_id\" = s.\"org_id\" AND m.\"provider\" IN ('dtdc', 'dtdc:B2C'));\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800530000000,
+  "hash": "10b9c9d613aec9418f6c78b8bd6d86fdffec4f36f85e7fb8343d7be1a4c71e5f"
  }
 ];

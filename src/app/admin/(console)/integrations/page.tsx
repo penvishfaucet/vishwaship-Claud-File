@@ -75,7 +75,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
       <div className="page-h"><h1>Integrations</h1></div>
       <StorageTest driver={storageDriver()} bucket={process.env.S3_BUCKET ?? null} canTest={write} />
       <BackupStatus canRun={write} />
-      {cat === "shipping" && <p className="note small">Courier accounts (Shipmozo, Delhivery Direct, Shipora X, Ekart, TCI, Blue Dart) are set up, verified and activated in <Link className="link-navy" href="/admin/carriers/">Settings → Courier Integrations</Link>.</p>}
+      {cat === "shipping" && <p className="note small">Courier accounts (Shipmozo, Delhivery Direct, Shipora X, Ekart, DTDC, TCI, Blue Dart) are set up, verified and activated in <Link className="link-navy" href="/admin/carriers/">Settings → Courier Integrations</Link>.</p>}
       {(cat === "messaging" || cat === "email") && <p className="note small">Email (Resend), Google sign-in and WhatsApp (WATI or Meta) keys are now set up in <Link className="link-navy" href="/admin/services/">Settings → API Keys &amp; Services</Link>, with step-by-step instructions, Test connection and ON/OFF.</p>}
       <nav className="tabs">{CATS.map(([k, l]) => <Link key={k} href={`/admin/integrations/?cat=${k}`} className={cat === k ? "on" : ""}>{l}</Link>)}</nav>
       <div className="card p0 tbl-wrap mb16"><table className="tbl"><thead><tr><th>Account</th><th>Adapter</th><th>Mode</th><th>Status</th><th>Last test</th><th /></tr></thead>

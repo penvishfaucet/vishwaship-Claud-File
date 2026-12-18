@@ -89,6 +89,15 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Credentials: Client ID, API username, API password (from Ekart onboarding) + a webhook token of your choice. Partner code VIEK001B2C. Per-client margin key `ekart`.
 - Not connected yet: reverse pickups (Pickup + QC), multi-package (MPS), delayed dispatch / dispatch date, EWBN update after booking.
 
+## DTDC Direct (implemented, `src/server/providers/dtdc.ts` + `dtdc-card.ts`, 2026-12-19)
+- The owner's own DTDC account (customer.dtdc.in, Shipsy platform). Live host `https://pxapi.dtdc.in`, header `api-key` on every call. No sandbox.
+- **No rate API.** Rates = the account's contract card read from the portal Rate Calculator on 2026-12-19 (Smart Express, Priority, Premium; 500 g steps to 5 kg, whole kg to 20 kg; volumetric ÷5000, Smart Express ÷4750). A changed contract means updating `dtdc-card.ts`.
+- Zones follow lanes read in the calculator. DTDC's PIN-to-zone list is not available: long lanes that were not read are priced at Rest of India B (the dearer one).
+- COD: off until DTDC's COD charge (fixed ₹ and / or %) is entered in Service settings.
+- Booking `POST …/upload/softdata/v2`, label `…/shippinglabel/stream` (4×6 PDF), tracking `…/track`, cancel `…/cancel` (all under `/api/customer/integration/consignment`). No lookup by order id: a timeout is `ambiguous`.
+- Not in the guide: pickup request (arrange it in the DTDC portal or with the branch), NDR actions, webhook (polled every 30 minutes), PIN check (DTDC refuses at booking).
+- Credentials: API key, customer code, hub code (optional). Partner code VIDT001B2C. Margin key `dtdc`, default 20% (migration 0124), editable in Admin → Pricing.
+
 ## QuickPost (implemented, `src/server/providers/quickpost.ts`, 2026-12-13)
 - Aggregator (hidden from customers), B2C only. Postman collection "QuickPost B2C API"; base `https://api.shipexindia.com/v1/api/external` (panel app.quickpost.in). No sandbox.
 - Login: panel email + password → JWT (`/generateToken`). Tracking (`/trackOrder`) also needs the QuickPost **user id** (Service settings).

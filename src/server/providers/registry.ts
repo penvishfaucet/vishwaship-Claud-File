@@ -13,6 +13,7 @@ import { velocityAdapter } from "./velocity";
 import { shypfyAdapter } from "./shypfy";
 import { indiaPostAdapter } from "./indiapost";
 import { ekartAdapter } from "./ekart";
+import { dtdcAdapter } from "./dtdc";
 import { quickpostAdapter } from "./quickpost";
 import { quickpostB2bAdapter } from "./quickpost-b2b";
 import type { ProviderContext, ShippingAdapter } from "./types";
@@ -29,6 +30,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
   shypfy: shypfyAdapter,
   indiapost: indiaPostAdapter,
   ekart: ekartAdapter,
+  dtdc: dtdcAdapter,
   quickpost: quickpostAdapter,
   quickpost_b2b: quickpostB2bAdapter,
 };
@@ -44,6 +46,7 @@ export const PROVIDER_CATALOG = [
   { adapter: "shypfy", category: "shipping", name: "Shypfy (B2C / B2B)", status: "implemented" },
   { adapter: "indiapost", category: "shipping", name: "India Post (Speed Post / Business Parcel)", status: "implemented" },
   { adapter: "ekart", category: "shipping", name: "Ekart Direct (B2C)", status: "implemented" },
+  { adapter: "dtdc", category: "shipping", name: "DTDC Direct (B2C)", status: "implemented" },
   { adapter: "quickpost", category: "shipping", name: "QuickPost (B2C)", status: "implemented" },
   { adapter: "quickpost_b2b", category: "shipping", name: "QuickPost Cargo (B2B)", status: "implemented" },
   { adapter: "tci", category: "shipping", name: "TCI Express", status: "adapter_required" },

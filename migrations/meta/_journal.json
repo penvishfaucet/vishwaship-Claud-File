@@ -869,6 +869,13 @@
       "when": 1800520000000,
       "tag": "0123_api_key_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1800530000000,
+      "tag": "0124_dtdc_default_margin",
+      "breakpoints": true
     }
   ]
 }

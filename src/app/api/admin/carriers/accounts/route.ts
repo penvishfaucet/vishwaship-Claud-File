@@ -16,6 +16,7 @@ import { shiprocketRaw } from "@/server/providers/shiprocket";
 import { velocityRaw } from "@/server/providers/velocity";
 import { shypfyRaw } from "@/server/providers/shypfy";
 import { ekartRaw } from "@/server/providers/ekart";
+import { dtdcRaw } from "@/server/providers/dtdc";
 import { quickpostRaw } from "@/server/providers/quickpost";
 import { quickpostB2bRaw } from "@/server/providers/quickpost-b2b";
 import { indiaPostRaw } from "@/server/providers/indiapost";
@@ -40,6 +41,8 @@ const Ops = z.discriminatedUnion("op", [
     courierIds: z.string().trim().max(500).default(""), skipManualPickup: bool.default(false), useAppliedWeight: bool.default(false), mpsBookingVerified: bool.default(false), noAutoPickup: bool.default(false),
     courierGroups: z.string().trim().max(1000).default(""), courierSelection: bool.default(false), sellerGstin: z.string().trim().max(15).regex(/^[0-9A-Za-z]*$/, "GSTIN: letters and numbers only").default(""),
     b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"), ekartSurface: bool.default(false), ekartExpress: bool.default(false),
+    dtdcSmart: bool.default(false), dtdcPriority: bool.default(false), dtdcPremium: bool.default(false),
+    dtdcCodFlat: z.union([z.literal(""), z.coerce.number().min(0).max(1000)]).default(""), dtdcCodPct: z.union([z.literal(""), z.coerce.number().min(0).max(20)]).default(""),
     probeQuotes: bool.default(false), qpUserId: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "User id: letters and numbers only").default(""), probePhone: z.string().trim().max(15).default(""),
     group_delhivery: z.string().trim().max(80).default(""), group_xpressbees: z.string().trim().max(80).default(""), group_movin: z.string().trim().max(80).default(""),
     webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
@@ -196,6 +199,14 @@ export async function POST(req: Request) {
         const svcs = [...(b.ekartSurface ? ["SURFACE"] : []), ...(b.ekartExpress ? ["EXPRESS"] : [])];
         patch.ekartServices = svcs.length ? svcs : ["SURFACE"];
       }
+      if (acct.adapter === "dtdc") {
+        const svcs = [...(b.dtdcSmart ? ["SMART"] : []), ...(b.dtdcPriority ? ["PRIORITY"] : []), ...(b.dtdcPremium ? ["PREMIUM"] : [])];
+        if (!svcs.length) return apiError(422, "validation_error", "Tick at least one DTDC service");
+        patch.dtdcServices = svcs;
+        // DTDC's own COD charge: both blank / 0 = no COD on DTDC
+        patch.dtdcCodFlat = b.dtdcCodFlat || null;
+        patch.dtdcCodPct = b.dtdcCodPct || null;
+      }
       if (acct.adapter === "quickpost") {
         patch.probeQuotes = b.probeQuotes;
         patch.userId = b.qpUserId || null;
@@ -257,6 +268,7 @@ export async function POST(req: Request) {
         : acct.adapter === "velocity" ? await velocityRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shypfy" ? await shypfyRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "ekart" ? await ekartRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "dtdc" ? await dtdcRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "quickpost" ? await quickpostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "quickpost_b2b" ? await quickpostB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "indiapost" ? await indiaPostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
@@ -273,7 +285,7 @@ export async function POST(req: Request) {
       const rows = r.value.map((q) => {
         const pre = q.components.reduce((t, c) => t + (q.taxInclusive ? Math.round((c.amount * 10000) / (10000 + q.taxRateBps)) : c.amount), 0);
         const withGst = pre + Math.round((pre * q.taxRateBps) / 10000);
-        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : null;
+        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("dtdc:") ? q.providerQuoteRef.slice(5).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : null;
         const key = [courierId, q.serviceName.toLowerCase(), q.carrierName.toLowerCase()].find((k) => k && panel.has(k)) ?? null;
         const panelPaise = key ? Math.round(panel.get(key)! * 100) : null;
         const cmp = b.panelIncludesGst ? withGst : pre;
