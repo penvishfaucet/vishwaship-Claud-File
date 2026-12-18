@@ -40,6 +40,20 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
   await audit({ actorUserId: a.actorUserId, actorKind: a.actorKind, orgId: a.orgId, action: r.ok && r.value.acknowledged ? "shipment.cancel" : "shipment.cancel_failed", targetType: "order", targetId: order.id, details: { awb: ship.awb, reason: a.reason, error: r.ok ? undefined : r.error.message } });
   if (!r.ok) return { ok: false, state: "failed", message: `Courier did not cancel: ${r.error.message}` };
   if (!r.value.acknowledged) return { ok: false, state: "failed", message: "Courier did not acknowledge the cancellation. Contact support." };
+  await closeCancelledShipment(order, ship, a);
+  return { ok: true, state: "cancelled", refundedPaise: ship.sellPaise, message: `Cancelled with ${ship.carrierName}; ${ship.sellPaise > 0 ? "shipping charge refunded to wallet" : "no charge to refund"}` };
+}
+
+type OrderRow = typeof schema.orders.$inferSelect;
+type ShipmentRow = typeof schema.shipments.$inferSelect;
+
+/**
+ * Our side of a cancellation the courier has already accepted (by our request, or one the courier partner made
+ * itself): shipment and order cancelled, pickup request emptied, shipping charge refunded once (ledger key
+ * refund:cancel:<shipment> — the same key whoever cancels, so it is never refunded twice), credit note if invoiced.
+ */
+export async function closeCancelledShipment(order: OrderRow, ship: ShipmentRow, a: { orgId: string; actorUserId: string | null; notifyBuyer?: boolean }) {
+  const db = await getDb();
   await db.update(schema.shipments).set({ bookingStatus: "cancelled", status: "cancelled", pickupStatus: "cancelled" }).where(eq(schema.shipments.id, ship.id));
   if (a.notifyBuyer !== false) await (await import("@/server/whatsapp/service")).queueShipmentEvent("cancelled", ship.id, a.orgId).catch(() => null);
   // Take it out of its pickup request; a request with nothing left is closed so no pickup is expected for it.
@@ -67,5 +81,4 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
       }
     } catch (e) { console.error("[cancel credit note]", (e as Error).message); }
   }
-  return { ok: true, state: "cancelled", refundedPaise: ship.sellPaise, message: `Cancelled with ${ship.carrierName}; ${ship.sellPaise > 0 ? "shipping charge refunded to wallet" : "no charge to refund"}` };
 }
