@@ -22,7 +22,7 @@ type Offer = {
   cost?: { preTax: number; gst: number; total: number; lines: Record<string, number> };
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
-type RatePlan = { id: string; name: string; kind: "zone" | "flat" };
+type RatePlan = { id: string; name: string; kind: "zone" | "flat" | "allin" };
 type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string };
 
 export const RC_MSG = {
@@ -267,7 +267,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             <div className="rc-pay" role="radiogroup" aria-labelledby="rc-plan-h" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
               {[{ id: "", name: "My account", kind: null }, ...ratePlans].map((p) => (
                 <button key={p.id || "own"} type="button" role="radio" aria-checked={planId === p.id} className={planId === p.id ? "on" : ""} onClick={() => setPlanId(p.id)}>
-                  <b>{p.name}</b><span>{p.kind === null ? "The rates you book at" : p.kind === "flat" ? "Flat rate plan" : "Zone-wise plan"}</span>
+                  <b>{p.name}</b><span>{p.kind === null ? "The rates you book at" : p.kind === "allin" ? "One all-India rate, COD + RTO included" : p.kind === "flat" ? "Flat rate plan" : "Zone-wise plan"}</span>
                 </button>
               ))}
             </div>
@@ -389,7 +389,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         {phase === "done" && offers.length > 0 && groups.map(({ mode, list }) => list.length > 0 && (
           <section key={mode} className="rc-group" aria-labelledby={`rc-g-${mode}`}>
             <header>
-              <h3 id={`rc-g-${mode}`}>{shownPlan ? `${shownPlan.name} rates (${shownPlan.kind === "flat" ? "Flat" : "zone-wise"})` : "All courier services"}</h3>
+              <h3 id={`rc-g-${mode}`}>{shownPlan ? `${shownPlan.name} rates (${shownPlan.kind === "allin" ? "one all-India rate, COD + RTO included" : shownPlan.kind === "flat" ? "Flat" : "zone-wise"})` : "All courier services"}</h3>
               <span>{list.length} option{list.length > 1 ? "s" : ""} · {"lowest price first"}</span>
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}

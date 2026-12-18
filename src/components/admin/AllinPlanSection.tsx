@@ -52,6 +52,10 @@ export async function AllinPlanSection({ canWrite, msg, err }: { canWrite: boole
         <p className="tiny muted mt8">Avg all-in cost = the courier partner&apos;s bill before GST (freight, fuel, COD charge at the included COD amount) + the RTO share of the return cost, averaged over the zone mix for the three cheapest couriers. Profit is before GST. You can type your own price; an empty box = that weight and speed are not offered. Every shipment is still checked against its own cost at booking.</p>
         {canWrite && hasCard && <button className="btn btn-orange mt8" name="op" value="save">Save card</button>}
       </form>
+      {hasCard && <form method="get" action="/api/admin/allin/pdf/" className="row wrap mt12" style={{ gap: 8, alignItems: "end" }}>
+        <div className="field"><label htmlFor="ai-for">Rate list PDF for (customer / business name)</label><input id="ai-for" name="for" className="input" maxLength={80} placeholder="Our valued customer" style={{ width: 260 }} /></div>
+        <button className="btn btn-outline">Download Flat All-in rate list (PDF)</button>
+      </form>}
       <p className="small mt12"><b>Customers on the plan ({accounts.length}):</b> {accounts.length ? accounts.map((a, i) => <span key={a.orgId}>{i ? ", " : ""}<Link href={`/admin/customers/${a.orgId}/?tab=pricing#allin`}>{a.name}</Link></span>) : "none yet"}. To switch a customer on: Customers → customer → Pricing → Flat All-in plan.</p>
     </section>
   );

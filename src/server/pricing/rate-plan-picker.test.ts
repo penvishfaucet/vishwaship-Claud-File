@@ -95,3 +95,25 @@ describe("Rate Calculator plan choice (owner 2026-12-17)", () => {
     expect(on.map((r) => r.orgId)).toEqual(["org_own"]);
   });
 });
+
+describe("Flat All-in in the plan picker (owner 2026-12-18)", () => {
+  it("listed once its card exists; shows the card price per courier, nothing saved", async () => {
+    const R = await import("./rate-plan-picker");
+    const A = await import("./allin");
+    expect((await R.ratePlanOptions()).some((o) => o.kind === "allin")).toBe(false);
+    await A.recalcAllinCard({}, "staff1");
+    const opts = await R.ratePlanOptions();
+    expect(opts.find((o) => o.kind === "allin")).toEqual(R.ALLIN_OPTION);
+    const before = (await db.select({ n: sql<number>`count(*)::int` }).from(schema.quotes))[0].n;
+    const { status, j } = await rates("org_own", { ratePlanId: "allin" });
+    expect(status).toBe(200);
+    expect(j.ratePlan).toEqual(R.ALLIN_OPTION);
+    const card = await A.allinCard();
+    const { preTax } = await import("@/lib/allin");
+    const want = Math.round(preTax(card.cells["500"]!.surface!.pricePaise, 1800) * 1.18);
+    const offers = (j.offers as O[]).filter((o) => o.mode === "B2C");
+    expect(offers.length).toBeGreaterThan(0);
+    expect(offers.some((o) => o.total === want)).toBe(true);
+    expect((await db.select({ n: sql<number>`count(*)::int` }).from(schema.quotes))[0].n).toBe(before);
+  });
+});

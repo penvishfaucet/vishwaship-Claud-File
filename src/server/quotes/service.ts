@@ -219,7 +219,7 @@ export type ServiceStatus = {
 
 /** Flat (all-India) price per courier service and weight slab: a client's Rate Chart, or a link's Rate Studio chart. */
 type FlatList = { slabs: number[]; rows: Array<{ carrierCode: string; serviceName: string; flat: Record<number, { flat: number }> }> };
-export interface LinkPricing { table: Record<string, number>; flat?: FlatList | null; cover?: import("@/lib/rate-studio").RtoCoverConfig | null }
+export interface LinkPricing { table: Record<string, number>; flat?: FlatList | null; cover?: import("@/lib/rate-studio").RtoCoverConfig | null; /** Flat All-in card (portal plan picker, owner 2026-12-18). */ allin?: import("@/lib/allin").AllinCard | null }
 
 /** The markup booking would use with this margin table as a client's own margins (Rate Studio), safety uplift on top. */
 export function tableMarkup(table: Record<string, number>, adapter: string, mode: "B2C" | "B2B") {
@@ -255,7 +255,7 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   const planCfg = await plansMod.plansConfig();
   // Flat All-in plan (owner 2026-12-18, src/lib/allin.ts): one all-India price per slab, COD + RTO included
   const b2cFwd = req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod";
-  const allin = orgId && !fixedMargin && !opts.plan && opts.flat !== false && b2cFwd ? await (await import("@/server/pricing/allin")).allinFor(orgId) : null;
+  const allin = lp ? (b2cFwd ? lp.allin ?? null : null) : orgId && !fixedMargin && !opts.plan && opts.flat !== false && b2cFwd ? await (await import("@/server/pricing/allin")).allinFor(orgId) : null;
   const withPlans = !allin && !!opts.withPlans && PLANS_ON && !fixedMargin && !opts.plan && (orgId ? (await plansMod.planBook(orgId, markupRows)).offered : true);
   // Flat plan (Admin → customer → Pricing): B2C forward bookings pay the all-India Flat rate of the Rate Chart
   const b2cForward = req.mode === "B2C" && (req.direction ?? "forward") === "forward" && req.paymentType !== "fod";
