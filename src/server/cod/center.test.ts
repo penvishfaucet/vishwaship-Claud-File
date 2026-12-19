@@ -106,6 +106,13 @@ describe("COD Center buckets, payout, statement and email", () => {
     expect(devOutbox[0].text).toContain("HDFCN52026120212345");
     expect(devOutbox[0].attachments?.map((a) => a.filename)).toEqual([`cod-remittance-${stm.ref}.xlsx`, `cod-remittance-${stm.ref}.pdf`]);
     expect((await re.sendRemittanceEmail(run.made[0].id)).status).toBe("duplicate"); // one email per payout
+    // a failed try (e.g. the provider's daily quota) is really sent again, once, on the same log line
+    await db.update(schema.emailLogs).set({ status: "failed", error: "quota" }).where(eq(schema.emailLogs.dedupeKey, `cod_remittance_paid:${run.made[0].id}`));
+    devOutbox.length = 0;
+    expect((await re.sendRemittanceEmail(run.made[0].id)).status).toBe("sent");
+    expect((await re.sendRemittanceEmail(run.made[0].id)).status).toBe("duplicate");
+    expect(devOutbox).toHaveLength(1);
+    expect(devOutbox[0].attachments).toHaveLength(2);
 
     const after = await cc.codSummary({ orgId: X, now: NOW });
     expect(after.paid).toEqual({ payouts: 1, paise: 65_000 });

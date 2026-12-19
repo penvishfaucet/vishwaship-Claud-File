@@ -689,7 +689,7 @@ registerHandler("cod.remit_email", async (p): Promise<JobResult> => {
   try {
     const { sendRemittanceEmail } = await import("@/server/cod/remit-email");
     const r = await sendRemittanceEmail(id);
-    if (r.status === "failed") { await codAlert("cod_email", `COD remittance email failed: ${r.error ?? ""}`); return { retryInSec: 900, error: r.error }; }
+    if (r.status === "failed") { await codAlert("cod_email", `COD remittance email failed: ${r.error ?? ""}`); return { retryInSec: /quota/i.test(r.error ?? "") ? 3 * 3600 : 900, error: r.error }; } // daily quota: 8 tries over 21 h outlast it
     return { done: true };
   } catch (e) { return { retryInSec: 900, error: (e as Error).message }; }
 });

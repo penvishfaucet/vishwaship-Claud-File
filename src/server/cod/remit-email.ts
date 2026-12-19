@@ -1,4 +1,6 @@
 import "server-only";
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "@/server/db/client";
 import { formatINR } from "@/lib/money";
 import { payoutStatement, statementPdf, statementXlsx } from "./statement";
 
@@ -41,5 +43,12 @@ export async function sendRemittanceEmail(id: string): Promise<{ status: string;
     },
     attachments: await remittanceAttachments(s.id),
   });
-  return { status: r.status, error: r.error };
+  if (r.status !== "duplicate") return { status: r.status, error: r.error };
+  // Already logged: an earlier try that failed is sent again on the same log line; a sent one is never repeated.
+  const db = await getDb();
+  const [l] = await db.select({ id: schema.emailLogs.id, status: schema.emailLogs.status }).from(schema.emailLogs).where(eq(schema.emailLogs.dedupeKey, `cod_remittance_paid:${s.id}`)).limit(1);
+  if (l?.status !== "failed") return { status: "duplicate" };
+  const { retryEmail } = await import("@/server/email/service");
+  const again = await retryEmail(l.id);
+  return again.ok ? { status: "sent" } : { status: "failed", error: again.message };
 }
