@@ -43,7 +43,7 @@ export function B2bWhatsAppForm() {
       }),
     }).catch(() => null);
     await Promise.race([save, new Promise((r) => setTimeout(r, 3000))]);
-    (window as unknown as { fbq?: (...x: unknown[]) => void }).fbq?.("track", "Lead", { content_name: "B2B WhatsApp", content_category: "b2b_cargo" }, { eventID: eventId });
+    (window as unknown as { fbq?: (...x: unknown[]) => void }).fbq?.("track", "CompleteRegistration", { content_name: "B2B WhatsApp", content_category: "b2b_cargo" }, { eventID: eventId });
     setBusy(false); setDone(true);
     window.location.href = b2bWhatsAppLink(name);
   }

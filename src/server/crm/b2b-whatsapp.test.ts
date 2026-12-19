@@ -23,6 +23,7 @@ describe("B2B WhatsApp page", () => {
     expect(r.status).toBe(200);
     expect(created[0]).toMatchObject({ name: "Asha Sharma", source: "website", campaign: "B2B Cargo", adName: "Reel 1", segment: "b2b" });
     expect(capi).toHaveLength(1);
+    expect(capi[0]).toMatchObject({ event: "CompleteRegistration", custom: { content_name: "B2B WhatsApp" } });
     existing = true;
     await post({ name: "Asha Sharma", mobile: "9876543210", eventId: "b2bwa-abc12346" });
     expect(capi).toHaveLength(1);

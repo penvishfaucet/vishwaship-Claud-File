@@ -43,12 +43,13 @@ export async function POST(req: Request) {
     }, null);
     await addActivity(r.id, "form", "Tapped Chat on WhatsApp on the B2B page: WhatsApp opened on 99974 04427", null,
       { page: "b2b-whatsapp", repeat: r.existing, campaign, ad: v.utmContent ?? undefined, fbclid: v.fbclid ?? undefined });
+    // the ad set's goal is "Complete registration" (Meta locks it once published), so that is the event this page sends;
     // same event id as the browser pixel → counted once; never blocks or fails the save
     if (v.eventId && !r.existing) {
       const ip = clientIp(req);
       await Promise.race([
-        sendCapiLead({ eventId: v.eventId, mobile: v.mobile, name: v.name, url: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/$/, "")}${B2B_PATH}`,
-          ip: ip && ip !== "local" && !ip.includes("/") ? ip : null, ua: req.headers.get("user-agent"), fbp: v.fbp, fbc: v.fbc, fbclid: v.fbclid, custom: { content_category: "b2b_cargo" } }),
+        sendCapiLead({ event: "CompleteRegistration", eventId: v.eventId, mobile: v.mobile, name: v.name, url: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/$/, "")}${B2B_PATH}`,
+          ip: ip && ip !== "local" && !ip.includes("/") ? ip : null, ua: req.headers.get("user-agent"), fbp: v.fbp, fbc: v.fbc, fbclid: v.fbclid, custom: { content_name: "B2B WhatsApp", content_category: "b2b_cargo" } }),
         new Promise((res) => setTimeout(res, 2500)),
       ]);
     }
