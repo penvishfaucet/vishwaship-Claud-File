@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Loader2, MessageCircle, ShieldCheck } from "lucide-react";
-import { b2bWhatsAppLink } from "@/lib/b2b-whatsapp";
+import { ArrowLeft, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
 import { START_BUSINESS, START_CHANNEL, START_VOLUME, START_WEIGHT } from "@/lib/lead-start";
 
 const KEY = "vs-wa-lead"; // shared with the Check Shipping Rates page, so a returning visitor's name is already there
@@ -23,10 +22,8 @@ const SIGNUP_URL = "/signup/";
  * question per screen where a tap picks the answer and moves on. The tap on the last answer saves a CRM lead with the
  * ad it came from, tells Meta Pixel "Lead", and goes straight to the sign-up page (owner 2026-12-14; before: WhatsApp).
  * Staff still reach the lead from Sales360 with every answer.
- * whatsapp (/b2b-whatsapp/, owner 2026-12-19): the last tap opens the owner's WhatsApp with the answers instead of sign-up.
  */
-export function LeadStartForm({ whatsapp = false }: { whatsapp?: boolean }) {
-  const [waLink, setWaLink] = useState("");
+export function LeadStartForm() {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
@@ -77,30 +74,16 @@ export function LeadStartForm({ whatsapp = false }: { whatsapp?: boolean }) {
           name: name.trim(), mobile: m, ...ans,
           utmSource: q.get("utm_source"), utmMedium: q.get("utm_medium"), utmCampaign: q.get("utm_campaign"),
           utmContent: q.get("utm_content"), utmTerm: q.get("utm_term"), fbclid: q.get("fbclid"),
-          page: whatsapp ? "b2b-whatsapp" : "start", eventId, fbp: cookie("_fbp"), fbc: cookie("_fbc"), pageUrl: window.location.href.slice(0, 600),
+          eventId, fbp: cookie("_fbp"), fbc: cookie("_fbc"), pageUrl: window.location.href.slice(0, 600),
         }),
       }).catch(() => null);
-      await Promise.race([save, new Promise((r) => setTimeout(r, whatsapp ? 3000 : 1500))]);
+      await Promise.race([save, new Promise((r) => setTimeout(r, 1500))]);
       const fbq = (window as unknown as { fbq?: (...x: unknown[]) => void }).fbq;
-      fbq?.("track", whatsapp ? "CompleteRegistration" : "Lead", { content_name: whatsapp ? "B2B WhatsApp" : "Short lead form", content_category: ans.business, shipments: ans.volume }, { eventID: eventId });
+      fbq?.("track", "Lead", { content_name: "Short lead form", content_category: ans.business, shipments: ans.volume }, { eventID: eventId });
     } catch { /* sign-up still opens; the lead is retried by nobody, but the visitor is not stuck */ }
-    if (whatsapp) {
-      const link = b2bWhatsAppLink({ name: name.trim(), mobile: m, business: ans.business, weight: ans.weight, channel: ans.channel, volume: ans.volume });
-      setBusy(false); setWaLink(link); // the button stays on the page in case WhatsApp did not open by itself
-      window.location.href = link;
-      return;
-    }
     window.location.href = SIGNUP_URL;
   }
 
-  if (waLink) return (
-    <div className="ls-form ls-done" role="status">
-      <span className="ls-tick" aria-hidden="true">✓</span>
-      <p className="ls-h">Details mil gayi. WhatsApp khul raha hai</p>
-      <p className="ls-sub">WhatsApp par message likha hua milega, bas Send dabaiye. Nahi khula? Neeche wala button dabaiye.</p>
-      <a className="ls-go" href={waLink}><MessageCircle size={20} aria-hidden /> Open WhatsApp</a>
-    </div>
-  );
   const q = step > 0 ? STEPS[step - 1] : null;
   return (
     <form className="ls-form" onSubmit={contactNext} noValidate>
@@ -117,8 +100,8 @@ export function LeadStartForm({ whatsapp = false }: { whatsapp?: boolean }) {
               <button key={o.k} type="button" className={a[q.f] === o.k ? "on" : ""} aria-pressed={a[q.f] === o.k} onClick={() => pick(q.f, o.k)}>{o.label}</button>
             ))}
           </div>
-          {busy && <p className="ls-opening"><Loader2 size={18} className="ls-spin" /> {whatsapp ? "Opening WhatsApp..." : "Opening sign-up..."}</p>}
-          {step === TOTAL - 1 && !busy && <small className="ls-safe"><ArrowRight size={13} aria-hidden="true" /> {whatsapp ? "WhatsApp opens with your details after this answer." : "Your free account sign-up opens after this answer."}</small>}
+          {busy && <p className="ls-opening"><Loader2 size={18} className="ls-spin" /> Opening sign-up...</p>}
+          {step === TOTAL - 1 && !busy && <small className="ls-safe"><ArrowRight size={13} aria-hidden="true" /> Your free account sign-up opens after this answer.</small>}
         </fieldset>
       ) : (
         <div className="ls-q" key="contact">
