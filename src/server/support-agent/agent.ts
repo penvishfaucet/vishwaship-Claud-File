@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
@@ -137,6 +137,11 @@ const OPEN = ["draft", "awaiting_reply", "replied"];
 const REF_RE = /\[?\bVSE-([A-Z0-9]{6})\b\]?/i;
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const newRef = () => `VSE-${[...randomBytes(6)].map((b) => ALPHA[b % ALPHA.length]).join("")}`;
+/** A helpdesk files a mail under the ticket named in the subject ("[#131922]"): our answer carries the number of their last mail. */
+const withTheirTicket = (subject: string, theirs: string | null | undefined) => {
+  const tag = /\[#\d{3,}\]/.exec(theirs ?? "")?.[0];
+  return !tag || subject.includes(tag) ? subject : `Re: ${tag} ${subject.replace(/^(re:\s*)+/i, "").replace(/\[#\d{3,}\]\s*/g, "")}`;
+};
 const withRef = (subject: string, ref: string) => (subject.includes(ref) ? subject : `${subject.trim()} [${ref}]`).replace(/[\r\n]+/g, " ").slice(0, 200);
 const isUnique = (e: unknown) => {
   const x = e as { code?: string; cause?: { code?: string }; message?: string };
@@ -313,6 +318,7 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
   return id;
 }
 
+const istStamp = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 /** What the AI should know about the complaint already open for this shipment (newest mails last). */
 async function openComplaintBrief(shipmentId: string): Promise<string | null> {
   const db = await getDb();
@@ -320,12 +326,12 @@ async function openComplaintBrief(shipmentId: string): Promise<string | null> {
   const [e] = await db.select().from(E).where(and(eq(E.shipmentId, shipmentId), inArray(E.status, ["awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
   return e ? complaintBrief(e) : null;
 }
-export async function complaintBrief(e: typeof schema.partnerEscalations.$inferSelect): Promise<string> {
+export async function complaintBrief(e: typeof schema.partnerEscalations.$inferSelect, last = 5): Promise<string> {
   const db = await getDb();
   const M = schema.supportAgentMessages;
-  const msgs = await db.select().from(M).where(and(eq(M.escalationId, e.id), inArray(M.status, ["sent", "received"]), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt)).limit(5);
+  const msgs = await db.select().from(M).where(and(eq(M.escalationId, e.id), inArray(M.status, ["sent", "received"]), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt)).limit(last);
   return [`Issue: ${issueEnglish(e.issueType)} · ${e.lastReplyAt ? "partner has replied" : "waiting for the partner's reply"}`,
-    ...msgs.reverse().map((m) => `<${m.direction === "in" ? "partner_reply" : "our_mail"}>\n${m.body.slice(0, 1500)}\n</${m.direction === "in" ? "partner_reply" : "our_mail"}>`)].join("\n");
+    ...msgs.reverse().map((m) => `<${m.direction === "in" ? "partner_reply" : "our_mail"}>\n${istStamp(m.sentAt ?? m.createdAt)}${m.direction === "out" && (m.attachments as TicketAttachment[])?.length ? ` · ${(m.attachments as TicketAttachment[]).length} file(s) attached` : ""}\n${m.body.slice(0, 1500)}\n</${m.direction === "in" ? "partner_reply" : "our_mail"}>`)].join("\n");
 }
 
 // ------------------------------------------------------------------ approve / send / discard
@@ -372,13 +378,13 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
   if (!to.length) return { ok: false, message: "Add the partner's escalation email in “To”" };
   const mailbox = await partnerMailbox(settings);
   if (!mailbox) return { ok: false, message: "Add your mailbox first: Support Agent → Settings → Mailboxes" };
-  const subject = withRef((edits.subject ?? m.subject ?? esc.subject).trim() || esc.subject, esc.ref);
+  const earlier = await db.select({ mid: schema.supportAgentMessages.messageId, dir: schema.supportAgentMessages.direction, subject: schema.supportAgentMessages.subject }).from(schema.supportAgentMessages)
+    .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), isNotNull(schema.supportAgentMessages.messageId))).orderBy(asc(schema.supportAgentMessages.createdAt));
+  const subject = withRef(withTheirTicket((edits.subject ?? m.subject ?? esc.subject).trim() || esc.subject, m.kind === "partner_email" ? null : earlier.filter((x) => x.dir === "in").at(-1)?.subject), esc.ref);
   const claimed = await db.update(schema.supportAgentMessages).set({ status: "sending", toEmails: to, ccEmails: cc, subject, body, mailboxId: mailbox.id, fromEmail: mailbox.email, approvedBy: by })
     .where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed"]))).returning({ id: schema.supportAgentMessages.id });
   if (!claimed.length) return { ok: false, message: "Already being sent" };
   // thread follow-ups under the earlier mails of this complaint
-  const earlier = await db.select({ mid: schema.supportAgentMessages.messageId }).from(schema.supportAgentMessages)
-    .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), isNotNull(schema.supportAgentMessages.messageId))).orderBy(asc(schema.supportAgentMessages.createdAt));
   const refs = earlier.map((x) => x.mid!).filter(Boolean);
   const messageId = newMessageId(mailbox.email, esc.ref);
   let files: MailFile[] = [], fileError: string | null = null;
@@ -804,6 +810,42 @@ export async function sweepFollowUps(now = new Date()) {
   return { drafted };
 }
 
+const TEMPORARY = /limit|quota|rate|timed? ?out|ECONN|ENOTFOUND|EAI_AGAIN|socket|temporar|try again|\b4\d\d[ -]/i;
+/**
+ * A mail to a partner that could not leave for a passing reason (Gmail's daily limit, no connection) goes again by itself
+ * (owner 2026-12-19: partners were left without our answer). Every 30 minutes, for 3 days; one that was overtaken is dropped.
+ */
+export async function retryFailedMails(now = new Date()) {
+  const settings = await getAgentSettings();
+  if (!settings.enabled || settings.mode !== "auto") return { sent: 0, dropped: 0 };
+  const db = await getDb();
+  const M = schema.supportAgentMessages, E = schema.partnerEscalations;
+  const rows = await db.select({ m: M, e: E }).from(M).innerJoin(E, eq(E.id, M.escalationId))
+    .where(and(eq(M.status, "failed"), eq(M.direction, "out"), ne(M.kind, "customer_reply"), gte(M.createdAt, new Date(now.getTime() - 3 * 86_400_000)))).orderBy(asc(M.createdAt)).limit(40);
+  let sent = 0, dropped = 0;
+  for (const { m, e } of rows) {
+    if (!TEMPORARY.test(m.error ?? "")) continue;
+    const later = await db.select({ dir: M.direction }).from(M).where(and(eq(M.escalationId, e.id), ne(M.kind, "customer_reply"),
+      or(and(eq(M.direction, "out"), eq(M.status, "sent"), gt(M.sentAt, m.createdAt)), and(eq(M.direction, "in"), gt(M.createdAt, m.createdAt)))));
+    const [newer] = m.kind === "partner_email" && e.shipmentId ? await db.select({ id: E.id }).from(E).where(and(eq(E.shipmentId, e.shipmentId), ne(E.id, e.id), gt(E.lastSentAt, m.createdAt))).limit(1) : [];
+    const overtaken = e.status === "resolved" || e.status === "closed" || !!newer || later.some((x) => x.dir === "out") || (m.kind === "partner_followup" && later.length > 0);
+    if (overtaken) {
+      await db.update(M).set({ status: "discarded" }).where(and(eq(M.id, m.id), eq(M.status, "failed")));
+      if (newer && !e.lastSentAt) await db.update(E).set({ status: "closed", updatedAt: now }).where(eq(E.id, e.id));
+      dropped++; continue;
+    }
+    const r = await sendDraft(m.id, {}, AGENT_USER);
+    if (r.ok) { sent++; continue; }
+    const late = "still not sent after 6 hours";
+    if (now.getTime() - m.createdAt.getTime() > 6 * 3600_000 && !m.aiNote?.includes(late)) {
+      await db.update(M).set({ aiNote: `${m.aiNote ?? ""} ${late}`.trim().slice(0, 600) }).where(eq(M.id, m.id));
+      await staffAlert(`Mail to ${partnerLabel(e.provider)} on AWB ${e.awb} ${late}: answer them in their panel`, `/admin/support-agent/?esc=${e.id}`);
+    }
+    if (/limit|quota/i.test(r.message)) break; // the mailbox is still blocked: the rest waits for the next run
+  }
+  return { sent, dropped };
+}
+
 // ------------------------------------------------------------------ 3. partner replies
 
 /** Read every mailbox for partner replies (subject [VSE-…] or In-Reply-To one of our mails) and update the complaints. */
@@ -906,19 +948,20 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
 
   const settings = await getAgentSettings();
   const now = new Date();
-  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "refused" | "no_update" = "no_update", customerUpdate = "", partnerRef = "", read = false, language = "English";
+  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "refused" | "no_update" = "no_update", customerUpdate = "", partnerRef = "", read = false, language = "English", partnerAnswer = "", facts: ShipmentFacts | null = null;
   if (await aiReady()) {
     try {
       const [ours] = await db.select({ body: schema.supportAgentMessages.body }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"))).limit(1);
       const [lang] = esc.ticketId ? await db.select({ l: schema.supportAgentMessages.language }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.ticketId, esc.ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(1) : [];
       language = lang?.l ?? language;
-      const f = esc.shipmentId ? await shipmentFacts(esc.shipmentId) : null;
+      const f = facts = esc.shipmentId ? await shipmentFacts(esc.shipmentId, { refresh: true }) : null;
       const [tk] = esc.ticketId ? await db.select({ category: schema.tickets.category }).from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId)) : [];
       const said = esc.ticketId ? await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, esc.ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(3) : [];
-      const r = await readPartnerReply({ chat: tk?.category === CHAT_CATEGORY, customerSaid: said.map((m) => m.body).filter((b) => b.trim()).reverse(), awb: esc.awb, courier: f?.courier ?? esc.carrierCode ?? "courier", ourMail: ours?.body ?? esc.subject, reply: text, customerLanguage: esc.ticketId ? (lang?.l ?? "English") : null });
+      const r = await readPartnerReply({ chat: tk?.category === CHAT_CATEGORY, customerSaid: said.map((m) => m.body).filter((b) => b.trim()).reverse(), awb: esc.awb, courier: f?.courier ?? esc.carrierCode ?? "courier", ourMail: ours?.body ?? esc.subject, reply: text, customerLanguage: esc.ticketId ? (lang?.l ?? "English") : null,
+        facts: f ? factSheet(f) : null, thread: await complaintBrief(esc, 10) });
       summary = r.summary + (r.partnerTicketId ? ` (partner ticket ${r.partnerTicketId})` : "");
       read = true; partnerRef = r.partnerTicketId.trim();
-      outcome = r.outcome; customerUpdate = esc.ticketId ? r.customerUpdate : "";
+      outcome = r.outcome; customerUpdate = esc.ticketId ? r.customerUpdate : ""; partnerAnswer = r.partnerAnswer?.trim() ?? "";
       await db.update(schema.supportAgentMessages).set({ aiNote: `${r.outcome.replace("_", " ")}: ${summary}`.slice(0, 600) }).where(eq(schema.supportAgentMessages.id, inId));
     } catch (e) { console.error("[support-agent] reply read", (e as Error).message); }
   }
@@ -936,7 +979,7 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
   }).where(eq(schema.partnerEscalations.id, esc.id));
   // keep chasing after an auto-reply / promise: back to waiting so the follow-up sweep sees it
   if (!wasDone && (outcome === "action_taken" || outcome === "no_update")) await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
-  const todo = [outcome === "refused" ? "they refused, please decide the next step" : null, PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please read it and tell the customer" : null, esc.ticketId && !customerUpdate.trim() ? "nothing sent to the customer, please check" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
+  const todo = [outcome === "refused" ? "they refused, please decide the next step" : null, PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please read it and tell the customer" : null, esc.ticketId && !customerUpdate.trim() && !partnerAnswer ? "nothing sent to the customer, please check" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
   await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
   await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
 
@@ -953,7 +996,38 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
       }
     } catch (e) { if (!isUnique(e)) throw e; }
   }
+  if (partnerAnswer && facts && a.trusted && settings.mode === "auto" && (outcome === "needs_info" || (outcome === "refused" && !wasDone))) {
+    try { await answerPartner(esc, facts, partnerAnswer); }
+    catch (e) { console.error("[support-agent] answer partner", (e as Error).message); await staffAlert(`AWB ${esc.awb}: the answer to the courier partner did not go, please answer them`, `/admin/support-agent/?esc=${esc.id}`); }
+  }
   return true;
+}
+
+/**
+ * The partner asks for what we already sent, or says we never answered (owner 2026-12-19): our answer goes back at once on
+ * their thread, with the files of our earlier mails. At most one such answer in 12 hours, so two robots never talk in a loop.
+ */
+async function answerPartner(esc: typeof schema.partnerEscalations.$inferSelect, f: ShipmentFacts, body: string) {
+  const db = await getDb();
+  const M = schema.supportAgentMessages;
+  if (!esc.ticketId) return;
+  const sent = await db.select().from(M).where(and(eq(M.escalationId, esc.id), eq(M.direction, "out"), eq(M.status, "sent"), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt));
+  if (sent.some((m) => m.kind === "partner_update" && (m.sentAt ?? m.createdAt).getTime() > Date.now() - 12 * 3600_000)) {
+    await staffAlert(`${partnerLabel(esc.provider)} asks again on AWB ${esc.awb} although we answered today: please call them`, `/admin/support-agent/?esc=${esc.id}`);
+    return;
+  }
+  const id = await raiseWithPartner({ f, ticketId: esc.ticketId, issueType: esc.issueType as IssueType, mail: { subject: esc.subject, body } });
+  if (!id) return;
+  const [m] = await db.select({ a: M.attachments }).from(M).where(eq(M.id, id));
+  const files: TicketAttachment[] = [];
+  let total = 0;
+  for (const x of [...((m?.a as TicketAttachment[]) ?? []), ...sent.flatMap((s) => (s.attachments as TicketAttachment[]) ?? [])]) {
+    if (files.some((y) => y.key === x.key) || total + x.size > MAIL_FILES_TOTAL) continue;
+    total += x.size; files.push(x);
+  }
+  await db.update(M).set({ attachments: files }).where(eq(M.id, id));
+  const note = await autoSend(id, await getAgentSettings());
+  if (note) await staffAlert(`AWB ${esc.awb}${note}`);
 }
 
 /** The fixed text when the AI gave no customer update for a courier's answer: says only what is sure. */

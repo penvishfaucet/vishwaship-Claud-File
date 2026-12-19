@@ -267,21 +267,25 @@ const replySystem = (chat: boolean) => [
   "customerUpdate: when a customer ticket is linked and the reply has real news (resolved, action_taken or refused), good or bad, a short update for the customer IN THE CUSTOMER'S LANGUAGE given below, naming only the courier, never the booking partner.",
   "When the outcome is refused, customerUpdate must NEVER be empty: the customer waits for this answer. Say honestly and calmly what the courier decided and the reason the courier gives, as the courier's statement ('courier ke record ke mutabik …'), not as a proven fact; what happens to the parcel now, with the time the courier gave; and what the customer can do next when the reply says so (e.g. book again with the correct phone number). When the customer disputes the courier's reason, ask them to confirm that one point with the receiver. Promise nothing, and do not say the courier will still do what it has refused.",
   `Also write customerUpdate when the outcome is needs_info and only the customer can give what is asked (photos, invoice, correct address or phone, confirmation, or proof such as the receiver's voice / video confirmation (VOC), label and product pictures, payment proof): politely ask for exactly that and say they can send the details or files ${here(chat)}. Name every item the partner asked for, as a short numbered list in plain words (explain terms like VOC), and say that the case can move only after these are received. Never repeat words like fraud or blame the customer or the receiver. For anything else (no_update, or a question Vishwaship itself must answer) give an empty string. Never pass on the partner's e-mail addresses, phone numbers, staff names, links, internal charges or ticket numbers.`,
+  "CHECK the partner's words against <tracking_now> and <complaint_so_far>, which are our own records and newer than what the partner may be looking at. Never tell the customer something the tracking contradicts (e.g. 'no delivered scan' when it shows Delivered): give the real status. NEVER ask the customer again for proof, photos, recordings or details that <complaint_so_far> or <customer_messages> show they already gave.",
+  "partnerAnswer: when the partner asks for something, or says they never got our reply, and the answer is ALREADY in <complaint_so_far> or <tracking_now>, write the reply to the partner IN ENGLISH (no signature, start with 'Dear Team,'): that it was sent before and on which date, that the files are attached again when our earlier mails had files, the status the tracking shows now, and exactly what is still open from their side with a 24-hour time frame. Then do not ask the customer for anything; customerUpdate says in one or two lines where the case stands and that the courier has been answered. Empty string in every other case: a refusal they explain, an auto-reply, or something only the customer can still give.",
   "Style for customerUpdate (the customer's own last messages are given so that you can match how they write):",
   customerStyle(chat),
 ].join("\n");
 const REPLY_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["outcome", "summary", "partnerTicketId", "customerUpdate"],
-  properties: { outcome: { type: "string", enum: ["resolved", "action_taken", "needs_info", "refused", "no_update"] }, summary: S, partnerTicketId: S, customerUpdate: S },
+  type: "object", additionalProperties: false, required: ["outcome", "summary", "partnerTicketId", "customerUpdate", "partnerAnswer"],
+  properties: { outcome: { type: "string", enum: ["resolved", "action_taken", "needs_info", "refused", "no_update"] }, summary: S, partnerTicketId: S, customerUpdate: S, partnerAnswer: S },
 };
-const ReplyRead = z.object({ outcome: z.enum(["resolved", "action_taken", "needs_info", "refused", "no_update"]), summary: cut(600), partnerTicketId: cut(60), customerUpdate: cut(2000) });
+const ReplyRead = z.object({ outcome: z.enum(["resolved", "action_taken", "needs_info", "refused", "no_update"]), summary: cut(600), partnerTicketId: cut(60), customerUpdate: cut(2000), partnerAnswer: cut(4000).optional() });
 export type ReplyRead = z.infer<typeof ReplyRead>;
 
-export async function readPartnerReply(a: { awb: string; courier: string; ourMail: string; reply: string; customerLanguage: string | null; chat?: boolean; customerSaid?: string[] }) {
+export async function readPartnerReply(a: { awb: string; courier: string; ourMail: string; reply: string; customerLanguage: string | null; chat?: boolean; customerSaid?: string[]; facts?: string | null; thread?: string | null }) {
   const user = [
     `AWB: ${a.awb} · courier: ${a.courier}`,
     a.customerLanguage ? `Customer's language: ${a.customerLanguage}` : "No customer ticket is linked: customerUpdate must be empty.",
+    a.facts ? `<tracking_now>\n${a.facts}\n</tracking_now>` : null,
     `Our complaint mail:\n${a.ourMail.slice(0, 4000)}`,
+    a.thread ? `<complaint_so_far>\n${a.thread}\n</complaint_so_far>` : null,
     a.customerSaid?.length ? `<customer_messages>\n${a.customerSaid.map((m) => m.slice(0, 600)).join("\n\n")}\n</customer_messages>` : null,
     `<partner_reply>\n${a.reply.slice(0, 8000)}\n</partner_reply>`,
   ].filter(Boolean).join("\n\n");

@@ -519,7 +519,8 @@ registerHandler("support.carry", async (): Promise<JobResult> => {
   return { done: true };
 });
 registerHandler("support.followups", async (): Promise<JobResult> => {
-  const { sweepFollowUps } = await import("@/server/support-agent/agent");
+  const { retryFailedMails, sweepFollowUps } = await import("@/server/support-agent/agent");
+  await retryFailedMails();
   await sweepFollowUps();
   return { done: true };
 });

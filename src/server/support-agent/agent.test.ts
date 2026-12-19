@@ -623,6 +623,48 @@ describe("partner replies and follow-ups", () => {
     expect(ours.filter((b) => !/declined|mana kar|मना कर/.test(b))).toHaveLength(1);
     expect((await db.select().from(schema.staffAlerts)).some((x) => x.title.includes("AI could not read it"))).toBe(true);
   });
+  it("the courier says we never answered, but we did: it gets our answer on its own ticket number, the customer is not asked again", async () => {
+    await A.saveAgentSettings({ mode: "auto" }, OWNER);
+    await shipment("2401", "shipmozo");
+    const c = await A.createComplaint({ awb: "AWB2401", issueType: "other", by: OWNER, useAi: false });
+    if (!c.ok) throw new Error("no complaint");
+    expect(await A.sendDraft(c.messageId, {}, OWNER)).toEqual({ ok: true });
+    sent.length = 0;
+    replyAnswer = { outcome: "refused", summary: "Closed, they say no answer came.", partnerTicketId: "", customerUpdate: "The parcel is delivered. We have answered the courier again.", partnerAnswer: "Dear Team,\n\nThe proofs were sent to you on 16 Dec. Please share the POD within 24 hours." };
+    const mail = { uid: 2401, messageId: "<c1@x>", inReplyTo: null, references: [], from: "escalation@shipmozo.com", subject: "Re: [#131922] NDR status", text: "Over 72 hours without your response on AWB2401, closing the ticket." };
+    expect(await A.handlePartnerMail("mbx", mail)).toBe(true);
+    const read = requests.at(-1)!.messages[0].content;
+    expect(read).toContain("<tracking_now>");
+    expect(read).toContain("<complaint_so_far>");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toMatch(/^Re: \[#131922\] .*\[VSE-[A-Z0-9]{6}\]$/);
+    expect(sent[0].inReplyTo).toBe("<c1@x>");
+    expect(sent[0].text).toContain("sent to you on 16 Dec");
+    // the same again within 12 hours: a person calls, no second mail
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 2402, messageId: "<c2@x>" })).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect((await db.select().from(schema.staffAlerts)).some((x) => x.title.includes("asks again on AWB AWB2401"))).toBe(true);
+  });
+  it("a mail stopped by Gmail's daily limit goes again by itself; one that was overtaken is dropped; other errors wait for a person", async () => {
+    const M = schema.supportAgentMessages;
+    const st = async (id: string) => (await db.select().from(M).where(eq(M.id, id)))[0].status;
+    await shipment("2402", "shipmozo");
+    const c = await A.createComplaint({ awb: "AWB2402", issueType: "pickup_delayed", by: OWNER, useAi: false });
+    if (!c.ok) throw new Error("no complaint");
+    await db.update(M).set({ status: "discarded" }).where(eq(M.status, "failed"));
+    failSend = true;
+    expect((await A.sendDraft(c.messageId, {}, OWNER)).ok).toBe(false);
+    failSend = false;
+    expect(await A.retryFailedMails()).toEqual({ sent: 0, dropped: 0 }); // "mailbox unavailable" is not a passing error
+    const limit = "Mail not sent: Data command failed: 550-5.4.5 Daily user sending limit exceeded.";
+    await db.update(M).set({ error: limit }).where(eq(M.id, c.messageId));
+    expect(await A.retryFailedMails()).toEqual({ sent: 1, dropped: 0 });
+    expect(await st(c.messageId)).toBe("sent");
+    expect((await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, c.escalationId)))[0].status).toBe("awaiting_reply");
+    await db.insert(M).values({ id: "sam_old", kind: "partner_followup", escalationId: c.escalationId, toEmails: ["escalation@shipmozo.com"], subject: "Re: x", body: "Reminder", status: "failed", error: limit, createdAt: new Date(Date.now() - 3600_000) });
+    expect(await A.retryFailedMails()).toEqual({ sent: 0, dropped: 1 });
+    expect(await st("sam_old")).toBe("discarded");
+  });
   it("AWB only typed in a chat: the shipment is linked, the complaint goes out; another customer's AWB is never linked", async () => {
     const { customerSend } = await import("@/server/support/chat");
     await shipment("387254759", "shipmozo");
