@@ -54,6 +54,7 @@ const Ops = z.discriminatedUnion("op", [
   z.object({ op: z.literal("test_track"), id, awb: z.string().trim().min(4).max(40) }),
   z.object({ op: z.literal("test_label"), id, awb: z.string().trim().min(4).max(40) }),
   z.object({ op: z.literal("pilots"), id, customers: z.string().trim().max(2000).default("") }),
+  z.object({ op: z.literal("payments"), id, prepaid: bool.default(false), cod: bool.default(false) }),
   z.object({ op: z.literal("status"), id, action: z.enum(["activate", "activate_now", "pause", "resume", "disable", "archive"]) }),
   z.object({ op: z.literal("map_warehouse"), id, warehouseId: id, providerRef: z.string().trim().min(1).max(80) }),
   z.object({ op: z.literal("register_warehouse"), id, warehouseId: id }),
@@ -344,6 +345,14 @@ export async function POST(req: Request) {
       await saveCfg({ pilotOrgIds: [...orgIds] });
       await log("pilots", acct.id, { count: orgIds.size });
       return ok(orgIds.size ? `${orgIds.size} pilot customer(s) can now quote and book this service for verification` : "Pilot list cleared");
+    }
+    case "payments": {
+      // Prepaid / COD switch (owner 2026-12-19: QuickPost prepaid only). Quotes and bookOrder both check it (payment-modes.ts).
+      if (!b.prepaid && !b.cod) return apiError(422, "validation_error", "Keep at least one payment mode on — use Pause new bookings to stop the service");
+      const payments = { ...((cfg.payments as Record<string, unknown> | undefined) ?? {}), prepaid: b.prepaid, cod: b.cod };
+      await saveCfg({ payments });
+      await log("payments", acct.id, { prepaid: b.prepaid, cod: b.cod });
+      return ok(`Payment modes saved — Prepaid ${b.prepaid ? "on" : "off"}, COD ${b.cod ? "on" : "off"}`);
     }
     case "status": {
       if (b.action === "activate_now") {

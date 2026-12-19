@@ -10,6 +10,7 @@ import { CAP_LABEL, CARRIER_SPECS, REQUIRED_CAPS, SHOWN_CAPS, partnerCodeFor } f
 import { SETUP_LABEL, capRecords, isVerified, missingRequired, setupState } from "@/server/carriers/verification";
 import { getDb, schema } from "@/server/db/client";
 import { pickMarkup } from "@/server/pricing/engine";
+import { paymentConfig } from "@/server/payment-modes";
 import { adapterFor } from "@/server/providers/registry";
 import { loadMarkupRows } from "@/server/quotes/service";
 
@@ -45,6 +46,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
   const brand = String(cfg.brandName ?? spec?.name ?? a.label);
   const logo = carrierLogo(String(cfg.logoCode ?? (a.adapter.startsWith("delhivery") ? "delhivery" : a.adapter === "bluedart" ? "blue-dart" : a.adapter === "tci" ? "tci-express" : a.adapter)));
   const markup = pickMarkup(await loadMarkupRows(), a.adapter, service, null);
+  const pay = paymentConfig(a, adapterFor(a));
   const pilots = (cfg.pilotOrgIds as string[] | undefined) ?? [];
   const pilotOrgs = pilots.length ? await db.select({ id: schema.orgs.id, name: schema.orgs.businessName }).from(schema.orgs).where(inArray(schema.orgs.id, pilots)) : [];
   const rc = cfg.lastRateCheck as { id?: string; at: string; env?: string; error?: string; panelIncludesGst?: boolean; inputs: { originPincode: string; destinationPincode: string; paymentType: string; packages: Array<{ count: number; actualWeightGrams: number; lengthMm: number; breadthMm: number; heightMm: number }> }; rows?: RateRow[]; raw?: Record<string, string> | null } | undefined;
@@ -132,6 +134,10 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
             </div>
           )}
           <p className="tiny muted mt8">Paused: no new quotes or bookings; booked shipments keep syncing tracking every 30 minutes.</p>
+
+          <h3 className="small b mt16">Payment modes</h3>
+          <p className="tiny muted">Orders with a payment mode that is off get no rates from this service and cannot be booked on it. Now: Prepaid {pay.prepaid ? "on" : "off"} · COD {pay.cod ? "on" : "off"}.</p>
+          {write && !docOnly && !a.adapter.startsWith("delhivery_") && <AdminOpForm endpoint={EP} op="payments" submit="Save payment modes" extra={{ id: a.id }} fields={[{ name: "prepaid", label: "Prepaid", type: "checkbox", value: pay.prepaid }, { name: "cod", label: "COD", type: "checkbox", value: pay.cod }]} />}
 
           <h3 className="small b mt16">Pilot customers (verification bookings)</h3>
           <p className="tiny muted">While in setup, only these customers see this service (marked “verification”) so a real booking can verify booking, label, pickup and tracking. {pilotOrgs.length ? `Now: ${pilotOrgs.map((o) => o.name).join(", ")}` : "None."}</p>

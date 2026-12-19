@@ -45,6 +45,18 @@ const BREQ = { vishwashipOrderId: "ord_1", orderNumber: "VS1", quote: { carrierC
 const booked = { json: { success: true, data: { orderId: 900001, status: "Ready To Ship", awbNumber: "GT123456", awbStatus: "ASSIGNED", lrn: "GT123456", charges: { total: 924.65, breakdown: { subtotal: 783.6 } } } } };
 
 describe("QuickPost B2B registration", () => {
+  it("COD switched off in Admin: prepaid stays, COD is refused (owner 2026-12-19)", async () => {
+    const { paymentConfig, modeAllowed } = await import("@/server/payment-modes");
+    const { adapterFor } = await import("@/server/providers/registry");
+    for (const adapter of ["quickpost", "quickpost_b2b"]) {
+      const acct = { adapter, category: "shipping", configPublic: { payments: { prepaid: true, cod: false } } } as unknown as Parameters<typeof paymentConfig>[0];
+      const pay = paymentConfig(acct, adapterFor(acct));
+      expect(modeAllowed(pay, "prepaid").ok).toBe(true);
+      expect(modeAllowed(pay, "cod").ok).toBe(false);
+      expect(modeAllowed(pay, "fod").ok).toBe(false);
+    }
+  });
+
   it("is a hidden B2B aggregator with its own key, partner code and margin", () => {
     expect(CARRIER_SPECS.quickpost_b2b).toMatchObject({ route: "aggregator", services: ["B2B"], sandbox: false });
     expect(partnerCodeFor("quickpost_b2b", { service: "B2B" })).toBe("VIQP002B2B");
