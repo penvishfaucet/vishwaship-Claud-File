@@ -102,6 +102,10 @@ describe("reports", () => {
     expect(d2c.costPaise).toBe(177_059); // ₹1,500.50 + 18% GST
     expect(d2c.perLead).toBe(59_020);
     expect(r.total).toMatchObject({ leads: 3, qualified: 3, converted: 1 });
+    expect(r.byDay).toMatchObject([{ day: "2026-12-05", leads: 3, converted: 1, campaigns: [{ name: "D2C Shipping", n: 3 }] }]);
+    // 00:30 IST on the 6th is still the 5th in UTC: the report counts it on the 6th
+    await db.update(schema.crmLeads).set({ createdAt: new Date("2026-12-06T00:30:00+05:30") }).where(eq(schema.crmLeads.assignedTo, "u_ravi"));
+    expect((await rep.report(owner, "2026-12-01", "2026-12-10")).byDay.map((d) => [d.day, d.leads])).toEqual([["2026-12-06", 1], ["2026-12-05", 2]]);
     expect((await rep.report(ravi, "2026-12-01", "2026-12-10")).total.leads).toBe(1);
     expect((await rep.report(fin, "2026-12-01", "2026-12-10")).byOwner).toEqual([]);
     services.meta_ads = { ...services.meta_ads, gstCredit: "yes" };

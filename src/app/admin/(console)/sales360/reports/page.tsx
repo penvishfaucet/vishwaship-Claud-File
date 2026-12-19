@@ -50,6 +50,18 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         {a.s360 !== "executive" && <div className="s3-kpi"><b>{r.spendSynced && t.converted ? rs(Math.round(r.spendTotal / t.converted)) : "—"}</b><span>Ad cost per converted customer (all leads)</span></div>}
       </div>
       <section className="s3-card">
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><h2 style={{ margin: 0 }}>By date</h2><a className="s3-btn" href={`/api/admin/sales360/report-csv/?${qs}&by=day`}>CSV</a></div>
+        <div className="s3-wrap" style={{ marginTop: 8 }}>
+          <table className="s3-tbl">
+            <thead><tr><th>Date</th><th>Leads</th><th>Potential+</th><th>Converted</th><th>Junk</th><th>Came from</th></tr></thead>
+            <tbody>{r.byDay.map((d) => (
+              <tr key={d.day}><td style={{ whiteSpace: "nowrap" }}>{new Date(`${d.day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</td><td><b>{d.leads}</b></td><td>{d.qualified}</td><td>{d.converted}</td><td>{d.junk}</td>
+                <td>{d.campaigns.map((c) => <div key={c.name}>{c.name}: <b>{c.n}</b></div>)}</td></tr>
+            ))}{!r.byDay.length && <tr><td colSpan={6} className="s3-muted">No leads in these dates.</td></tr>}</tbody>
+          </table>
+        </div>
+      </section>
+      <section className="s3-card">
         <h2>By business category</h2>
         <p className="s3-muted" style={{ marginTop: 0 }}>From the lead form answers. Recharge = all verified recharges of the converted customers.</p>
         <div className="s3-wrap">

@@ -42,6 +42,19 @@ const measures = {
 type M = { [K in keyof typeof measures]: number };
 const numify = <T extends Record<string, unknown>>(r: T) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : v])) as T;
 
+export type DayRow = { day: string; campaign: string; n: number; qualified: number; converted: number; junk: number };
+/** Rows per day and campaign → one entry per day (newest first) with its campaigns, biggest first. */
+export function perDay(rows: DayRow[]) {
+  const out = new Map<string, { day: string; leads: number; qualified: number; converted: number; junk: number; campaigns: Array<{ name: string; n: number }> }>();
+  for (const x of rows) {
+    const d = out.get(x.day) ?? { day: x.day, leads: 0, qualified: 0, converted: 0, junk: 0, campaigns: [] };
+    d.leads += Number(x.n); d.qualified += Number(x.qualified); d.converted += Number(x.converted); d.junk += Number(x.junk);
+    d.campaigns.push({ name: x.campaign, n: Number(x.n) });
+    out.set(x.day, d);
+  }
+  return [...out.values()];
+}
+
 export async function report(a: Actor, fromIso?: string, toIso?: string) {
   const r = range(fromIso, toIso);
   const db = await getDb();
@@ -53,6 +66,10 @@ export async function report(a: Actor, fromIso?: string, toIso?: string) {
   const byOwner = await db.select({ key: L.assignedTo, ...measures }).from(L).where(w).groupBy(L.assignedTo).orderBy(desc(sql`count(*)`));
   const byCampaign = await db.select({ key: sql<string>`coalesce(${L.campaign}, 'No campaign')`, campaignId: sql<string | null>`max(${L.metaCampaignId})`, ...measures }).from(L)
     .where(and(w, isNotNull(L.campaign))).groupBy(sql`coalesce(${L.campaign}, 'No campaign')`).orderBy(desc(sql`count(*)`)).limit(50);
+  // one row per IST day and campaign (owner 2026-12-19: "date wise, how many leads are coming")
+  const istDay = sql<string>`to_char(${L.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`;
+  const dayRows = await db.select({ day: istDay, campaign: sql<string>`coalesce(${L.campaign}, 'No campaign')`, n: measures.leads, qualified: measures.qualified, converted: measures.converted, junk: measures.junk }).from(L)
+    .where(w).groupBy(sql`1`, sql`2`).orderBy(sql`1 desc`, desc(sql`count(*)`));
   const lost = await db.select({ key: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(w, eq(L.stage, "closed"))).groupBy(L.lostReason).orderBy(desc(sql`count(*)`));
   // the two classification layers (owner 2026-12-11): business type / selling channel, and shipping type
   const byBiz = await db.select({ key: L.businessType, ...measures }).from(L).where(w).groupBy(L.businessType);
@@ -81,6 +98,7 @@ export async function report(a: Actor, fromIso?: string, toIso?: string) {
     bySource: bySource.map((x) => ({ ...(numify(x) as M), key: x.key, label: SOURCE_LABEL[x.key] ?? x.key })),
     byOwner: a.s360 === "finance" ? [] : byOwner.map((x) => ({ ...(numify(x) as M), key: x.key, label: x.key ? names.get(x.key) ?? "Staff" : "Unassigned" })),
     byCampaign: camps,
+    byDay: perDay(dayRows),
     byBusiness: cat(byBiz, BUSINESS_TYPES.map((b) => b.key), businessLabel),
     byChannel: cat(byChannel, SELL_CHANNELS.map((c) => c.key), channelLabel),
     byShip: cat(byShip, ["b2b", "b2c", "both", "other"], (k) => (k ? shipLabel(k) : "")),

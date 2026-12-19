@@ -2,7 +2,7 @@
 import { MessageCircle } from "lucide-react";
 import "@/styles/signup-chat.css";
 
-/** The business WhatsApp (also connected to Sales360, so every chat becomes a lead there). */
+/** The owner's WhatsApp (phone app only): a chat started here does not reach Sales360 by itself. */
 const NUMBER = "919997404427";
 const TEXT = "Hello Vishwaship team, I want to create my account and know the shipping rates. Please help me.";
 const HREF = `https://wa.me/${NUMBER}?text=${encodeURIComponent(TEXT)}`;

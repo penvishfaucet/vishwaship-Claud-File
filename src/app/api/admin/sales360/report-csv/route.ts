@@ -21,6 +21,10 @@ export async function GET(req: Request) {
     csv = toCsv(["Customer", "Contact", "Owner", "Status", "Next action", "Last shipment", "Shipments (30 days)", "Wallet (₹)", "Last recharge", "KYC"],
       rows.map((c) => [c.name, c.contact, c.ownerName, c.bucket, c.action, day(c.lastShipAt), c.shipped30, rs(c.walletPaise), day(c.lastRechargeAt), c.kyc]));
     name = "retention";
+  } else if (sp.get("by") === "day") {
+    const r = await report(a, sp.get("from") ?? undefined, sp.get("to") ?? undefined);
+    csv = toCsv(["Date", "Campaign", "Leads"], r.byDay.flatMap((d) => d.campaigns.map((c) => [d.day, c.name, c.n])));
+    name = `report-day-${r.range.from}-to-${r.range.to}`;
   } else {
     const r = await report(a, sp.get("from") ?? undefined, sp.get("to") ?? undefined);
     const by = sp.get("by") === "owner" ? r.byOwner : sp.get("by") === "campaign" ? r.byCampaign.map((c) => ({ ...c, label: c.key })) : r.bySource;
