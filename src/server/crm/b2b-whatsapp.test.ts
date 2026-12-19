@@ -11,9 +11,10 @@ vi.mock("@/server/crm/leads", () => ({
   addActivity: async () => undefined,
 }));
 vi.mock("@/server/marketing/meta-capi", () => ({ sendCapiLead: async (x: Record<string, unknown>) => { capi.push(x); return { sent: true }; } }));
-const { POST } = await import("@/app/api/b2b-whatsapp/lead/route");
+const { POST } = await import("@/app/api/start/lead/route");
 const { b2bWhatsAppLink } = await import("@/lib/b2b-whatsapp");
-const post = (b: unknown) => POST(new Request("https://x.test/api/b2b-whatsapp/lead/", { method: "POST", body: JSON.stringify(b) }));
+const form = { business: "manufacturer", weight: "over10", channel: "manual", volume: "50-200", page: "b2b-whatsapp" };
+const post = (b: object) => POST(new Request("https://x.test/api/start/lead/", { method: "POST", body: JSON.stringify({ ...form, ...b }) }));
 
 beforeEach(() => { created.length = 0; capi.length = 0; existing = false; fail = false; });
 
@@ -28,13 +29,21 @@ describe("B2B WhatsApp page", () => {
     await post({ name: "Asha Sharma", mobile: "9876543210", eventId: "b2bwa-abc12346" });
     expect(capi).toHaveLength(1);
   });
+  it("the same form on /start/ still reports a Lead", async () => {
+    await post({ page: undefined, name: "Asha Sharma", mobile: "9876543210", eventId: "lead-abc12347" });
+    expect(capi[0]).toMatchObject({ event: "Lead", url: expect.stringMatching(/\/start\/$/) });
+    expect(created[0]).toMatchObject({ campaign: "Lead form (/start)" });
+  });
   it("refuses a bad number, and says so when the save fails", async () => {
     expect((await post({ name: "Asha", mobile: "12345" })).status).toBe(422);
     expect(created).toHaveLength(0);
     fail = true;
     expect((await post({ name: "Asha", mobile: "9876543210" })).status).toBe(503);
   });
-  it("opens WhatsApp on 99974 04427 with the name typed", () => {
-    expect(b2bWhatsAppLink(" Asha & Sons ")).toMatch(/^https:\/\/wa\.me\/919997404427\?text=Hello%20Vishwaship%2C%20I%20am%20Asha%20%26%20Sons\./);
+  it("opens WhatsApp on 99974 04427 with every answer typed", () => {
+    const u = new URL(b2bWhatsAppLink({ ...form, name: " Asha & Sons ", mobile: "9876543210" }));
+    expect(u.origin + u.pathname).toBe("https://wa.me/919997404427");
+    const t = u.searchParams.get("text")!;
+    for (const x of ["Asha & Sons", "Mobile: 9876543210", "Manufacturer", "More than 10 kg", "Manual shipping", "50 - 200"]) expect(t).toContain(x);
   });
 });

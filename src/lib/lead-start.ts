@@ -32,9 +32,10 @@ export const startLabel = (list: Opt, k: string) => list.find((o) => o.k === k)?
 export const startKeys = <T extends Opt>(list: T) => list.map((o) => o.k) as [T[number]["k"], ...T[number]["k"][]];
 
 /** The message WhatsApp opens with, so the team sees every answer before the first reply. */
-export function startWhatsAppText(v: { name: string; business: string; weight: string; channel: string; volume: string }) {
+export function startWhatsAppText(v: { name: string; mobile?: string; business: string; weight: string; channel: string; volume: string }) {
   return [
     `Hi Vishwaship, I am ${v.name.trim()}.`,
+    ...(v.mobile ? [`- Mobile: ${v.mobile}`] : []),
     `- Business: ${startLabel(START_BUSINESS, v.business)}`,
     `- Parcel weight: ${startLabel(START_WEIGHT, v.weight)}`,
     `- Sells through: ${startLabel(START_CHANNEL, v.channel)}`,

@@ -1,5 +1,5 @@
 import { CookieConsent } from "@/components/site/CookieConsent";
-import { B2bWhatsAppForm } from "@/components/lead-start/B2bWhatsAppForm";
+import { LeadStartForm } from "@/components/lead-start/LeadStartForm";
 import { activeService } from "@/server/integrations/services";
 import "@/styles/lead-start.css";
 
@@ -23,9 +23,9 @@ export default async function B2bWhatsAppPage() {
         <div className="ls-logo"><img src="/brand/vishwaship-logo-on-dark.png" alt="Vishwaship" width={190} height={62} /></div>
         <div className="ls-head">
           <h1><span>B2B cargo <b>₹8/kg* se shuru</b></span> <span>Seedha WhatsApp par baat kijiye</span></h1>
-          <p>Naam aur number bhariye, WhatsApp khul jayega.</p>
+          <p>Chhota sa form bhariye, aapki details ke saath WhatsApp khul jayega.</p>
         </div>
-        <B2bWhatsAppForm />
+        <LeadStartForm whatsapp />
         <ul className="ls-trust">
           <li>20+ courier partners</li>
           <li>Door-to-door pickup</li>
