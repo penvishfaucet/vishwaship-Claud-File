@@ -44,6 +44,11 @@ describe("Meta Conversions API lead", () => {
     expect(JSON.stringify(calls[0].body)).not.toContain("Asha");
   });
 
+  it("a sign-up from an ad is a CompleteRegistration with the account's event id", () => {
+    const e = capi.capiLeadBody({ ...lead, event: "CompleteRegistration", eventId: "reg_usr_1" }).data[0];
+    expect(e).toMatchObject({ event_name: "CompleteRegistration", event_id: "reg_usr_1", custom_data: { content_name: "Vishwaship seller signup" } });
+  });
+
   it("falls back to the Meta Lead Ads token, then the Meta Ads token", async () => {
     services.meta_pixel = { pixelId: "1173899031884657" };
     services.meta_ads = { accessToken: "EAA_ads" };

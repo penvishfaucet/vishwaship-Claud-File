@@ -53,6 +53,14 @@ describe("sign-up details (mobile, business, parcels per day)", () => {
     expect(lead.orgId).toBe(u.orgId);
   });
 
+  it("a sign-up from an ad shows the campaign and ad on its lead", async () => {
+    await createCustomerAccount({ name: "Vikas M", email: "vikas@factory.in", via: "email_otp", mobile: "9876500009", mobileVerified: false, businessName: "Vikas Pipes", dailyParcels: "1 – 10 parcels",
+      ad: { source: "facebook", medium: "reels", campaign: "B2B Cargo", term: "Set A", content: "Factory video" } });
+    const [lead] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.mobile, "9876500009"));
+    expect(lead).toMatchObject({ campaign: "B2B Cargo", adName: "Factory video" });
+    expect(lead.answers).toContainEqual({ q: "Ad set", a: "Set A" });
+  });
+
   it("mobile-OTP sign-up must still give business and parcels per day; old complete accounts are never stopped", () => {
     expect(needsSignupDetails({ mobile: "9876500003" }, { dailyParcels: null, profileCompletedAt: null })).toBe(true);
     expect(needsSignupDetails({ mobile: "9876500003" }, { dailyParcels: null, profileCompletedAt: new Date() })).toBe(false);

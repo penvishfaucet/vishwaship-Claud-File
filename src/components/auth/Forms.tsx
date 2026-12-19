@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { type FormEvent, startTransition, useActionState, useEffect, useState } from "react";
 import { Eye, EyeOff, Info } from "lucide-react";
+import { AdSourceField } from "./AdSourceField";
 import { PhoneOtpLogin, type PhoneOtpConfig } from "./PhoneOtpLogin";
 import { firebaseGoogleSignIn, googleCancelled, googleError, preloadFirebaseGoogle } from "@/lib/firebase-phone-client";
 import { type FormState, customerLogin, customerResetPassword, customerSignup, saveWelcomeDetails, staffLogin } from "@/server/auth/actions";
@@ -156,6 +157,7 @@ export function LoginForm({ next, googleEnabled, googleFirebase, err, msg, linkE
 function DetailsFields({ init, mobileLocked }: { init?: { name?: string; mobile?: string; business?: string; daily?: string }; mobileLocked?: boolean }) {
   return (
     <>
+      <AdSourceField />
       <div className="grid2">
         <div className="field"><label htmlFor="name">Full name <span className="req" aria-hidden>*</span></label><input id="name" name="name" className="input" placeholder="Rahul Kumar" required minLength={2} maxLength={80} autoComplete="name" defaultValue={init?.name ?? ""} /></div>
         <div className="field">

@@ -1,0 +1,9 @@
+/* /signup/: "Chat with the team" on WhatsApp */
+.su-chat{margin-top:16px;padding:14px;border:1px solid #bfe5cf;border-radius:14px;background:#f1fbf5;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.su-chat>div{flex:1 1 190px;font-size:13px;line-height:1.45;color:#3d4a66}
+.su-chat b{display:block;font-size:15px;color:#051c46}
+.su-chat a,.su-chat-float{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:#157a41;color:#fff;font-weight:700;font-size:14px;text-decoration:none}
+.su-chat a:hover,.su-chat-float:hover{background:#0f6334;color:#fff}
+.su-chat a:focus-visible,.su-chat-float:focus-visible{outline:3px solid #f58220;outline-offset:2px}
+.su-chat-float{display:none}
+@media (max-width:900px){.su-chat-float{display:inline-flex;position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:50;box-shadow:0 8px 22px rgba(5,28,70,.28)}}

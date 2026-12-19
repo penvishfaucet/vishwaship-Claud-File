@@ -20,6 +20,7 @@ let fetcher: typeof safeFetch = safeFetch;
 export const __setCapiFetch = (f: typeof safeFetch) => { fetcher = f; };
 
 export type CapiLead = {
+  /** Default "Lead" (the /start form); a new account from an ad is "CompleteRegistration". */ event?: "Lead" | "CompleteRegistration";
   eventId: string; mobile: string; name: string; url: string;
   ip?: string | null; ua?: string | null; fbp?: string | null; fbc?: string | null; fbclid?: string | null;
   custom?: Record<string, string>;
@@ -48,8 +49,8 @@ export function capiLeadBody(l: CapiLead, now = new Date(), testEventCode = "") 
   };
   return {
     data: [{
-      event_name: "Lead", event_time: Math.floor(now.getTime() / 1000), event_id: l.eventId, action_source: "website",
-      event_source_url: l.url, user_data: user, custom_data: { content_name: "Short lead form", ...(l.custom ?? {}) },
+      event_name: l.event ?? "Lead", event_time: Math.floor(now.getTime() / 1000), event_id: l.eventId, action_source: "website",
+      event_source_url: l.url, user_data: user, custom_data: { content_name: l.event === "CompleteRegistration" ? "Vishwaship seller signup" : "Short lead form", ...(l.custom ?? {}) },
     }],
     ...(testEventCode ? { test_event_code: testEventCode } : {}),
   };

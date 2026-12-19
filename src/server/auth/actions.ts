@@ -12,6 +12,8 @@ import { createSession, destroySession, readSession, revokeAllSessions } from ".
 import { consumeResetOtp, consumeSignupOtp } from "./signup-otp";
 import { linkPendingGoogle } from "./google";
 import { createCustomerAccount, customerMobileTaken, signupLead } from "./accounts";
+import { adSourceFromField } from "@/lib/ad-source";
+import { sendCapiLead } from "@/server/marketing/meta-capi";
 import { indianMobile, isDailyParcels } from "@/lib/signup-details";
 import { referralFromCookie } from "@/server/franchise/referral";
 
@@ -69,6 +71,18 @@ const SignupSchema = z.object({
   terms: z.literal("on", { errorMap: () => ({ message: "Please accept the Terms & shipping policy" }) }),
 });
 
+/** A sign-up that came from an ad: the server tells Meta too (same event id as the browser pixel → counted once). Never blocks. */
+async function tellMetaSignup(userId: string, who: { name: string; mobile: string }, fd: FormData, m: { ip?: string | null; ua?: string | null }) {
+  const ad = adSourceFromField(fd.get("adSource"));
+  if (!ad) return;
+  const ip = m.ip && m.ip !== "local" && !m.ip.includes("/") ? m.ip : null;
+  await Promise.race([
+    sendCapiLead({ event: "CompleteRegistration", eventId: `reg_${userId}`, name: who.name, mobile: who.mobile, fbclid: ad.fbclid, ip, ua: m.ua,
+      url: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/$/, "")}/signup/` }),
+    new Promise((res) => setTimeout(res, 4000)),
+  ]);
+}
+
 export async function customerSignup(_: FormState, fd: FormData): Promise<FormState> {
   const m = await meta();
   const rl = await rateLimit(`signup:${m.ip}`, 5, 3600);
@@ -86,9 +100,10 @@ export async function customerSignup(_: FormState, fd: FormData): Promise<FormSt
   if (!otp.ok) return { error: otp.message };
   const userId = await createCustomerAccount({
     name: v.name, email: v.email, passwordHash: await hashPassword(v.password), via: "email_otp", referralCode: await referralFromCookie(),
-    mobile: v.mobile, mobileVerified: false, businessName: v.business, dailyParcels: v.daily,
+    mobile: v.mobile, mobileVerified: false, businessName: v.business, dailyParcels: v.daily, ad: adSourceFromField(fd.get("adSource")),
   });
   if (!userId) return { error: "An account with this email or mobile already exists. Log in, or use Forgot password to recover it." };
+  await tellMetaSignup(userId, { name: v.name, mobile: v.mobile }, fd, m);
   await createSession(userId, "customer", m);
   redirect("/portal/");
 }
@@ -113,7 +128,8 @@ export async function saveWelcomeDetails(_: FormState, fd: FormData): Promise<Fo
   await db.update(schema.users).set({ name: v.name, mobile, ...(mobile !== u.mobile ? { mobileVerifiedAt: null } : {}) }).where(eq(schema.users.id, u.id));
   await db.update(schema.orgs).set({ name: v.name, businessName: v.business, dailyParcels: v.daily }).where(eq(schema.orgs.id, u.orgId));
   await audit({ actorUserId: u.id, actorKind: "customer", orgId: u.orgId, action: "auth.signup_details" });
-  if (!s.impersonatorId) await signupLead(u.orgId, { name: v.name, mobile, email: u.email, business: v.business, dailyParcels: v.daily, via: u.googleSub ? "google" : u.mobileVerifiedAt ? "phone_otp" : "email_otp" });
+  if (!s.impersonatorId) await signupLead(u.orgId, { name: v.name, mobile, email: u.email, business: v.business, dailyParcels: v.daily, via: u.googleSub ? "google" : u.mobileVerifiedAt ? "phone_otp" : "email_otp", ad: adSourceFromField(fd.get("adSource")) });
+  if (!s.impersonatorId && Date.now() - u.createdAt.getTime() < 2 * 86_400_000) await tellMetaSignup(u.id, { name: v.name, mobile }, fd, await meta());
   redirect(safeNext(fd.get("next"), "/portal/"));
 }
 

@@ -4,6 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { newId } from "@/server/util/ids";
 import { attributeReferral } from "@/server/franchise/referral";
+import type { AdSource } from "@/lib/ad-source";
 import { addActivity, createLead } from "@/server/crm/leads";
 
 /**
@@ -14,7 +15,7 @@ import { addActivity, createLead } from "@/server/crm/leads";
  */
 export async function createCustomerAccount(a: {
   name: string; email: string; passwordHash?: string | null; googleSub?: string; via: "email_otp" | "google" | "phone_otp";
-  referralCode?: string | null; mobile?: string; emailVerified?: boolean; mobileVerified?: boolean; businessName?: string; dailyParcels?: string;
+  referralCode?: string | null; mobile?: string; emailVerified?: boolean; mobileVerified?: boolean; businessName?: string; dailyParcels?: string; ad?: AdSource | null;
 }) {
   const db = await getDb();
   const orgId = newId("org"), userId = newId("usr");
@@ -31,7 +32,7 @@ export async function createCustomerAccount(a: {
   await audit({ actorUserId: userId, actorKind: "customer", orgId, action: "auth.signup", details: { via: a.via } });
   // Franchise referral link (cookie on web / code from the app). Skipped silently when unknown or not active.
   if (a.referralCode) await attributeReferral(orgId, a.referralCode);
-  if (a.mobile && a.dailyParcels) await signupLead(orgId, { name: a.name, mobile: a.mobile, email: a.email, business: a.businessName ?? a.name, dailyParcels: a.dailyParcels, via: a.via });
+  if (a.mobile && a.dailyParcels) await signupLead(orgId, { name: a.name, mobile: a.mobile, email: a.email, business: a.businessName ?? a.name, dailyParcels: a.dailyParcels, via: a.via, ad: a.ad });
   return userId;
 }
 
@@ -48,16 +49,18 @@ const VIA_TEXT = { email_otp: "email", google: "Google", phone_otp: "mobile OTP"
  * Every new sign-up becomes a lead in Admin → CRM Leads (source Website, status New), linked to the account,
  * so the team calls back. Never blocks the sign-up.
  */
-export async function signupLead(orgId: string, d: { name: string; mobile: string; email?: string | null; business: string; dailyParcels: string; via: keyof typeof VIA_TEXT }) {
+export async function signupLead(orgId: string, d: { name: string; mobile: string; email?: string | null; business: string; dailyParcels: string; via: keyof typeof VIA_TEXT; ad?: AdSource | null }) {
   try {
     const r = await createLead({
-      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: "Website sign-up", newAccount: true,
+      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: d.ad ? d.ad.campaign ?? "Meta ad — sign-up" : "Website sign-up", adName: d.ad?.content ?? null, newAccount: true,
       volume: `Per day: ${d.dailyParcels}`,
-      answers: [{ q: "Business name", a: d.business }, { q: "Parcels per day", a: d.dailyParcels }, { q: "Signed up with", a: VIA_TEXT[d.via] }],
+      answers: [{ q: "Business name", a: d.business }, { q: "Parcels per day", a: d.dailyParcels }, { q: "Signed up with", a: VIA_TEXT[d.via] },
+        ...(d.ad?.source ? [{ q: "Came from", a: d.ad.source }] : []), ...(d.ad?.medium ? [{ q: "Placement", a: d.ad.medium }] : []),
+        ...(d.ad?.term ? [{ q: "Ad set", a: d.ad.term }] : []), ...(d.ad?.content ? [{ q: "Ad", a: d.ad.content }] : [])],
     }, null);
     const db = await getDb();
     await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, r.id));
-    await addActivity(r.id, "form", `Signed up on vishwaship.in (${VIA_TEXT[d.via]}) — ${d.business}, ${d.dailyParcels} per day. Call back to help them start shipping.`, null, { signup: true, orgId });
+    await addActivity(r.id, "form", `Signed up on vishwaship.in (${VIA_TEXT[d.via]}) — ${d.business}, ${d.dailyParcels} per day. Call back to help them start shipping.`, null, { signup: true, orgId, campaign: d.ad?.campaign, ad: d.ad?.content });
     // WhatsApp welcome: complete KYC + shipping questions (replies land on this lead). Never blocks the sign-up.
     const { sendSignupWelcome } = await import("@/server/crm/onboarding-wa");
     await sendSignupWelcome(r.id);
