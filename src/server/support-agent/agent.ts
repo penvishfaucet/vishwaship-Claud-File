@@ -906,11 +906,12 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
 
   const settings = await getAgentSettings();
   const now = new Date();
-  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "no_update" = "no_update", customerUpdate = "", partnerRef = "", read = false;
+  let summary = text.replace(/\s+/g, " ").slice(0, 280), outcome: "resolved" | "action_taken" | "needs_info" | "refused" | "no_update" = "no_update", customerUpdate = "", partnerRef = "", read = false, language = "English";
   if (await aiReady()) {
     try {
       const [ours] = await db.select({ body: schema.supportAgentMessages.body }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.kind, "partner_email"))).limit(1);
       const [lang] = esc.ticketId ? await db.select({ l: schema.supportAgentMessages.language }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.ticketId, esc.ticketId), eq(schema.supportAgentMessages.kind, "customer_reply"))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(1) : [];
+      language = lang?.l ?? language;
       const f = esc.shipmentId ? await shipmentFacts(esc.shipmentId) : null;
       const [tk] = esc.ticketId ? await db.select({ category: schema.tickets.category }).from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId)) : [];
       const said = esc.ticketId ? await db.select({ body: schema.ticketMessages.body }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, esc.ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(3) : [];
@@ -921,19 +922,21 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
       await db.update(schema.supportAgentMessages).set({ aiNote: `${r.outcome.replace("_", " ")}: ${summary}`.slice(0, 600) }).where(eq(schema.supportAgentMessages.id, inId));
     } catch (e) { console.error("[support-agent] reply read", (e as Error).message); }
   }
+  // the customer is never left without the courier's answer (owner 2026-12-19): no update from the AI, or the AI could not read it → a fixed text goes
+  if (esc.ticketId && !customerUpdate.trim() && (!read || outcome === "refused" || outcome === "action_taken" || outcome === "resolved")) customerUpdate = answeredText(esc.awb, language, outcome === "refused");
   // a late answer on a complaint we already marked done is passed on to the customer, but does not start the chase again
   const wasDone = esc.status === "resolved" || esc.status === "closed";
   if (wasDone && outcome !== "needs_info") {
     await db.update(schema.partnerEscalations).set({ lastReplyAt: now, replySummary: summary.slice(0, 600), updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
   } else await db.update(schema.partnerEscalations).set({
     status: outcome === "resolved" ? "resolved" : esc.status === "closed" ? "closed" : "replied", lastReplyAt: now, replySummary: summary.slice(0, 600), ...(partnerRef && !esc.partnerRef ? { partnerRef } : {}),
-    // a promise gets a check-back later; a question for us or a fix needs no reminder
+    // a promise gets a check-back later; a question for us, a refusal (the owner decides) or a fix needs no reminder
     nextFollowUpAt: outcome === "action_taken" || outcome === "no_update" ? new Date(now.getTime() + settings.followUpHours * 3600_000) : null,
     followUps: outcome === "action_taken" ? 0 : esc.followUps, updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
   // keep chasing after an auto-reply / promise: back to waiting so the follow-up sweep sees it
   if (!wasDone && (outcome === "action_taken" || outcome === "no_update")) await db.update(schema.partnerEscalations).set({ status: "awaiting_reply" }).where(eq(schema.partnerEscalations.id, esc.id));
-  const todo = [PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please tell the customer" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
+  const todo = [outcome === "refused" ? "they refused, please decide the next step" : null, PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please read it and tell the customer" : null, esc.ticketId && !customerUpdate.trim() ? "nothing sent to the customer, please check" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
   await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
   await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
 
@@ -945,11 +948,19 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
       if (a.trusted && (settings.mode === "auto" || settings.customerAutoReply)) {
         const sent = await sendDraft(id, {}, AGENT_USER);
         // done as the customer wanted: the ticket is marked Solved (carry.ts closes it after three quiet days, a reply opens it again)
-        if (sent.ok && outcome === "resolved") await solveTicket(esc.ticketId, esc.id);
+        if (!sent.ok) await staffAlert(`Customer did NOT get the courier's answer on AWB ${esc.awb} (${sent.message}): send it from To approve`);
+        if (sent.ok && read && outcome === "resolved") await solveTicket(esc.ticketId, esc.id);
       }
     } catch (e) { if (!isUnique(e)) throw e; }
   }
   return true;
+}
+
+/** The fixed text when the AI gave no customer update for a courier's answer: says only what is sure. */
+function answeredText(awb: string, language: string, refused: boolean) {
+  if (/hinglish/i.test(language)) return `AWB ${awb} par courier ka jawab aa gaya hai${refused ? ": unhone hamari request maanne se mana kar diya hai" : ""}.\n\nHamari team ise dekh rahi hai, aage ki jaankari yahin denge.`;
+  if (/hindi/i.test(language)) return `AWB ${awb} पर courier का जवाब आ गया है${refused ? ": उन्होंने हमारी request मानने से मना कर दिया है" : ""}।\n\nहमारी टीम इसे देख रही है, आगे की जानकारी यहीं देंगे।`;
+  return `The courier has answered about AWB ${awb}${refused ? ": they have declined our request" : ""}.\n\nOur team is looking at it and will update you here.`;
 }
 
 async function solveTicket(ticketId: string, escId: string) {

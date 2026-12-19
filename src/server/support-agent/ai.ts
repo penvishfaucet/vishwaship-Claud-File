@@ -262,18 +262,19 @@ export async function draftComplaint(a: { issue: string; facts: string; partner:
 const replySystem = (chat: boolean) => [
   COMMON,
   "The courier partner replied to Vishwaship's complaint mail. Read the reply and decide:",
-  "outcome: resolved (the partner confirms the problem is fixed, e.g. delivered, picked up, refund / remittance done, or the exact action our mail asked for is done, e.g. RTO marked when we asked for RTO, address or phone updated when we asked for that), action_taken (they promise or started an action, e.g. re-attempt scheduled, escalated to hub), needs_info (they ask Vishwaship for something: POD, photos, address, phone, invoice), no_update (auto-reply, ticket number only, or nothing useful).",
+  "outcome: resolved (the partner confirms the problem is fixed, e.g. delivered, picked up, refund / remittance done, or the exact action our mail asked for is done, e.g. RTO marked when we asked for RTO, address or phone updated when we asked for that), action_taken (they promise or started an action, e.g. re-attempt scheduled, escalated to hub), needs_info (they ask Vishwaship for something: POD, photos, address, phone, invoice), refused (they say no to what we asked, or close their ticket without fixing it, e.g. the RTO cannot be stopped, no re-attempt, claim rejected, 'treated as resolved from our end' while the problem is still there), no_update (auto-reply, ticket number only, or nothing useful).",
   "summary: one or two English sentences for the owner. partnerTicketId: the partner's own ticket / case number if the reply gives one, else empty.",
-  "customerUpdate: when a customer ticket is linked and the reply has real news (resolved or action_taken), a short update for the customer IN THE CUSTOMER'S LANGUAGE given below, naming only the courier, never the booking partner.",
+  "customerUpdate: when a customer ticket is linked and the reply has real news (resolved, action_taken or refused), good or bad, a short update for the customer IN THE CUSTOMER'S LANGUAGE given below, naming only the courier, never the booking partner.",
+  "When the outcome is refused, customerUpdate must NEVER be empty: the customer waits for this answer. Say honestly and calmly what the courier decided and the reason the courier gives, as the courier's statement ('courier ke record ke mutabik …'), not as a proven fact; what happens to the parcel now, with the time the courier gave; and what the customer can do next when the reply says so (e.g. book again with the correct phone number). When the customer disputes the courier's reason, ask them to confirm that one point with the receiver. Promise nothing, and do not say the courier will still do what it has refused.",
   `Also write customerUpdate when the outcome is needs_info and only the customer can give what is asked (photos, invoice, correct address or phone, confirmation, or proof such as the receiver's voice / video confirmation (VOC), label and product pictures, payment proof): politely ask for exactly that and say they can send the details or files ${here(chat)}. Name every item the partner asked for, as a short numbered list in plain words (explain terms like VOC), and say that the case can move only after these are received. Never repeat words like fraud or blame the customer or the receiver. For anything else (no_update, or a question Vishwaship itself must answer) give an empty string. Never pass on the partner's e-mail addresses, phone numbers, staff names, links, internal charges or ticket numbers.`,
   "Style for customerUpdate (the customer's own last messages are given so that you can match how they write):",
   customerStyle(chat),
 ].join("\n");
 const REPLY_SCHEMA = {
   type: "object", additionalProperties: false, required: ["outcome", "summary", "partnerTicketId", "customerUpdate"],
-  properties: { outcome: { type: "string", enum: ["resolved", "action_taken", "needs_info", "no_update"] }, summary: S, partnerTicketId: S, customerUpdate: S },
+  properties: { outcome: { type: "string", enum: ["resolved", "action_taken", "needs_info", "refused", "no_update"] }, summary: S, partnerTicketId: S, customerUpdate: S },
 };
-const ReplyRead = z.object({ outcome: z.enum(["resolved", "action_taken", "needs_info", "no_update"]), summary: cut(600), partnerTicketId: cut(60), customerUpdate: cut(2000) });
+const ReplyRead = z.object({ outcome: z.enum(["resolved", "action_taken", "needs_info", "refused", "no_update"]), summary: cut(600), partnerTicketId: cut(60), customerUpdate: cut(2000) });
 export type ReplyRead = z.infer<typeof ReplyRead>;
 
 export async function readPartnerReply(a: { awb: string; courier: string; ourMail: string; reply: string; customerLanguage: string | null; chat?: boolean; customerSaid?: string[] }) {

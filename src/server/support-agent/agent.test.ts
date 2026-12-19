@@ -603,6 +603,26 @@ describe("partner replies and follow-ups", () => {
     expect(await A.handlePartnerMail("mbx", { ...mail, uid: 913, messageId: "<v3@x>", from, references: ["<v2@x>"], text: "Please share VOC with payment proof." })).toBe(true);
     expect((await lastMsg(esc.ticketId!)).body).toContain("video confirmation");
   });
+  it("the courier says no: the customer hears it at once, the chase stops, and an empty update is never left unsaid", async () => {
+    const [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2005"));
+    const from = "hello@mb.maildesq.com", mail = { inReplyTo: null, references: ["<v2@x>"], subject: "Re: NDR - Incorrect delivery status", from };
+    replyAnswer = { outcome: "refused", summary: "RTO cannot be stopped.", partnerTicketId: "", customerUpdate: "The courier says the return cannot be stopped." };
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 914, messageId: "<v4@x>", text: "RTO cannot be revoked. We treat the matter as resolved." })).toBe(true);
+    expect((await lastMsg(esc.ticketId!)).body).toContain("return cannot be stopped");
+    expect((await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, esc.id)))[0]).toMatchObject({ status: "replied", nextFollowUpAt: null });
+    expect(requests.at(-1)!.system).toContain("When the outcome is refused, customerUpdate must NEVER be empty");
+    replyAnswer = { ...replyAnswer, customerUpdate: "" };
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 915, messageId: "<v5@x>", text: "Not possible." })).toBe(true);
+    expect((await lastMsg(esc.ticketId!)).body).toMatch(/declined our request|mana kar diya|मना कर दिया/);
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, esc.ticketId!)))[0].status).not.toBe("resolved");
+    // the AI's answer is unusable: the customer still hears that the courier has answered, and staff are told to read it
+    replyAnswer = { outcome: "nonsense" } as unknown as typeof replyAnswer;
+    expect(await A.handlePartnerMail("mbx", { ...mail, uid: 916, messageId: "<v6@x>", text: "Final answer: no." })).toBe(true);
+    const ours = (await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, esc.ticketId!))).map((m) => m.body).filter((b) => /has answered|jawab aa gaya|जवाब आ गया/.test(b));
+    expect(ours).toHaveLength(2); // the refusal text, then the neutral one that claims nothing more
+    expect(ours.filter((b) => !/declined|mana kar|मना कर/.test(b))).toHaveLength(1);
+    expect((await db.select().from(schema.staffAlerts)).some((x) => x.title.includes("AI could not read it"))).toBe(true);
+  });
   it("AWB only typed in a chat: the shipment is linked, the complaint goes out; another customer's AWB is never linked", async () => {
     const { customerSend } = await import("@/server/support/chat");
     await shipment("387254759", "shipmozo");
