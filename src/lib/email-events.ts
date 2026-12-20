@@ -216,7 +216,7 @@ Your present booking stays as it is until you answer.
 
 Team Vishwaship`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
-  { key: "crm_lead_alert", label: "CRM: leads waiting for a call (to staff)", audience: "signup",
+  { key: "crm_lead_alert", label: "CRM: quotation to approve, calendar reminder, lead converted (to staff)", audience: "signup",
     placeholders: ["staff_name", "count", "lead_list", "link"],
     subject: "{{count}} lead(s) waiting for your call",
     body: `Hello {{staff_name}},

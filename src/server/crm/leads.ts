@@ -247,36 +247,3 @@ export async function quickMessages(): Promise<QuickMessage[]> {
   const list = Array.isArray(v) ? v.filter((m) => m && typeof m.key === "string" && typeof m.text === "string") : [];
   return list.length ? upgradeQuickMessages(list) : WA_TEMPLATES;
 }
-
-/**
- * Every 10 minutes (10 AM–8 PM IST): leads nobody has called 30+ minutes after they came in. Each staff member gets at
- * most one email every 2 hours listing their waiting leads (hot first); unassigned leads go to the CRM managers.
- */
-export async function sweepWaitingLeads(now = new Date()) {
-  const h = new Date(now.getTime() + 5.5 * 3600_000).getUTCHours();
-  if (h < 10 || h >= 20) return 0;
-  const db = await getDb();
-  const L = schema.crmLeads;
-  const waiting = await db.select().from(L).where(and(eq(L.callAttempts, 0), inArray(L.status, ["new", "contacted"]), sql`${L.nextFollowUpAt} is null`,
-    sql`${L.createdAt} <= ${new Date(now.getTime() - 30 * 60_000)}`, sql`${L.createdAt} >= ${new Date(now.getTime() - 3 * 86400_000)}`)).limit(300);
-  if (!waiting.length) return 0;
-  const staff = await crmStaff();
-  const managers = staff.filter((u) => can(u.role as StaffRole, "crm.manage"));
-  const byUser = new Map<string, Lead[]>();
-  for (const l of waiting) for (const u of l.assignedTo ? staff.filter((x) => x.id === l.assignedTo) : managers) byUser.set(u.id, [...(byUser.get(u.id) ?? []), l]);
-  const { sendEmail } = await import("@/server/email/service");
-  const { leadPriority, PRIORITY_LABEL, waited } = await import("@/lib/crm");
-  const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
-  const slot = Math.floor(now.getTime() / (2 * 3600_000));
-  let sent = 0;
-  for (const [uid, list] of byUser) {
-    const u = staff.find((x) => x.id === uid);
-    if (!u?.email) continue;
-    const rows = [...list].sort((a, b) => leadPriority(b) - leadPriority(a) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, 15)
-      .map((l) => `• ${l.name} (${PRIORITY_LABEL[leadPriority(l)]}) — ${l.mobile ?? "no mobile"} — ${l.volume ?? l.campaign ?? l.source} — waiting ${waited(l.createdAt, now)}`);
-    const r = await sendEmail({ event: "crm_lead_alert", to: u.email, toKind: "client", dedupeKey: `crm-wait:${uid}:${slot}`,
-      vars: { staff_name: u.name.split(" ")[0] || "there", count: String(list.length), lead_list: rows.join("\n"), link: `${base}/admin/sales360/tasks/` } });
-    if (r.status === "sent") sent++;
-  }
-  return sent;
-}

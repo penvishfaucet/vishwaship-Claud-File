@@ -120,18 +120,6 @@ describe("shared business number", () => {
   });
 });
 
-describe("waiting-lead email", () => {
-  it("one email per staff every 2 hours, daytime only", async () => {
-    await db.update(schema.crmLeads).set({ createdAt: new Date("2026-12-01T04:00:00Z") });
-    const noonIst = new Date("2026-12-01T06:30:00Z");
-    emails.length = 0;
-    await leads.sweepWaitingLeads(noonIst);
-    await leads.sweepWaitingLeads(new Date(noonIst.getTime() + 10 * 60_000)); // same 2-hour slot: the email service de-duplicates by key
-    expect(emails.length).toBeGreaterThanOrEqual(1);
-    expect(await leads.sweepWaitingLeads(new Date("2026-12-01T16:00:00Z"))).toBe(0); // 9:30 PM IST
-  });
-});
-
 describe("first message, connected, hot / potential / cold", () => {
   it("first WhatsApp is the intro with Hello + name; after it the follow-up; labels move New → Not connected → Connected", async () => {
     const { WA_TEMPLATES, fillTemplate, leadConnection, leadTemp, messageKeyFor } = await import("@/lib/crm");

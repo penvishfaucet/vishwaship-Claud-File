@@ -335,9 +335,7 @@ export async function scheduleSweeps() {
   if (minute % 5 === 0) { try { await (await import("@/server/store/carts")).sweepAbandonedCarts(); } catch (e) { console.error("[cart recovery]", (e as Error).message); } }
   // WhatsApp templates still in Meta's review: refresh their status (every 30 minutes, one call for the whole list)
   if (minute % 30 === 7) { try { await (await import("@/server/whatsapp/template-sync")).syncSubmittedTemplates(); } catch (e) { console.error("[wa templates]", (e as Error).message); } }
-  // CRM: email staff whose leads are waiting for a first call (at most every 2 hours each)
-  if (minute % 10 === 5) { try { await (await import("@/server/crm/leads")).sweepWaitingLeads(); } catch (e) { console.error("[crm waiting]", (e as Error).message); } }
-  // Sales360: first response time missed → escalate once (timeline, manager email, optional reassignment)
+  // Sales360: first response time missed → escalate once (timeline, optional reassignment; no email)
   if (minute % 5 === 2) { try { await (await import("@/server/sales360/core")).sweepSla(); } catch (e) { console.error("[sales360 sla]", (e as Error).message); } }
   // Sales360: WhatsApp follow-up sequence and stage messages (OFF until switched on in Sales360 → Automation)
   if (minute % 5 === 3) { try { await (await import("@/server/sales360/automation")).sweepAutomation(); } catch (e) { console.error("[sales360 automation]", (e as Error).message); } }

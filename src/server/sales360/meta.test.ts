@@ -129,7 +129,7 @@ describe("Meta Lead Ads → Sales360", () => {
 });
 
 describe("SLA escalation", () => {
-  it("escalates once, emails managers, and reassigns only when switched on", async () => {
+  it("escalates once, sends no email, and reassigns only when switched on", async () => {
     await s360.saveS360Settings(owner, { assignMode: "round_robin", slaMinutes: 30, slaReassign: true });
     const { id } = await leads.createLead({ name: "Waiting", mobile: "9000001111", assignedTo: "u_ravi" }, "u_owner");
     const now = new Date(Date.now() + 31 * 60_000);
@@ -138,7 +138,7 @@ describe("SLA escalation", () => {
     const l = await get(id);
     expect(l.slaEscalatedAt).not.toBeNull();
     expect(l.assignedTo).toBe("u_sonu"); // the next person, never the one who missed it
-    expect(emails.some((e) => e.to === "owner@example.test" && e.vars.lead_list.includes("Waiting"))).toBe(true);
+    expect(emails.some((e) => e.vars.lead_list?.includes("Waiting"))).toBe(false); // owner 2026-12-20: no mails about waiting leads
     const r2 = await s360.sweepSla(now);
     expect(r2.escalated).toBe(0); // only once
     const hist = await db.select().from(schema.crmLeadAssignments).where(eq(schema.crmLeadAssignments.leadId, id));

@@ -241,7 +241,7 @@ async function moveOwner(l: Lead, target: string | null, by: string | null, mode
 
 /**
  * Every 5 minutes: open leads whose first response time passed with no call / message are escalated ONCE — a
- * timeline entry, one email to each sales manager (every 30 min at most), and, when switched on with round robin /
+ * timeline entry (no email: the owner stopped these mails on 2026-12-20, they used up the daily email limit), and, when switched on with round robin /
  * smart, the lead moves to the next person in the pool.
  */
 export async function sweepSla(now = new Date()) {
@@ -261,16 +261,6 @@ export async function sweepSla(now = new Date()) {
       const to = await pickOwner(st.assignMode, l.assignedTo, l);
       if (to) { await moveOwner(l, to, null, st.assignMode, "first response time missed"); reassigned++; }
     }
-  }
-  const people = (await salesPeople()).filter((p) => p.isManager && p.email);
-  const { sendEmail } = await import("@/server/email/service");
-  const { istShort } = await import("@/lib/crm");
-  const base = (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
-  const slot = Math.floor(now.getTime() / (30 * 60_000));
-  const lines = late.slice(0, 20).map((l) => `• #VS-${l.leadNo} ${l.name} — ${l.assignedTo ? names.get(l.assignedTo) ?? "owner" : "no owner"} — due ${l.slaDueAt ? istShort(l.slaDueAt) : ""}`);
-  for (const m of people) {
-    await sendEmail({ event: "crm_lead_alert", to: m.email!, toKind: "client", dedupeKey: `s360-sla:${m.id}:${slot}`,
-      vars: { staff_name: m.name.split(" ")[0] || "there", count: String(late.length), lead_list: `First response time missed:\n${lines.join("\n")}`, link: `${base}/admin/sales360/leads/?view=sla` } }).catch(() => null);
   }
   return { escalated: late.length, reassigned };
 }
