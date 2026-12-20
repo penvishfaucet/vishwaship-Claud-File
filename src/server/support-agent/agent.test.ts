@@ -151,6 +151,9 @@ describe("Admin AWB complaint: AI drafts, owner sends from own mailbox", () => {
     const r = await A.createComplaint({ awb: "AWB1003", issueType: "lost", by: OWNER, useAi: false });
     if (!r.ok) throw new Error(r.message);
     expect((await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, r.messageId)))[0].aiNote).toContain("No escalation email set for Shipmozo");
+    const lostMail = (await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, r.messageId)))[0].body;
+    expect(lostMail).toContain("deliver it to the consignee");
+    expect(lostMail).not.toMatch(/lost-shipment claim|as lost/);
     expect(await A.sendDraft(r.messageId, {}, OWNER)).toMatchObject({ ok: false, message: expect.stringContaining("escalation email") });
     expect(await A.discardDraft(r.messageId, OWNER)).toBe(true);
     const [m] = await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, r.messageId));
@@ -196,6 +199,7 @@ describe("customer ticket → AI reply in the customer's language + courier comp
     expect(req.messages[0].content).toContain("KYC status: approved");
     expect(req.messages[0].content).toContain("Wednesday and Saturday"); // the Vishwaship knowledge
     expect(req.system).toContain("Vishwaship Support Team");
+    expect(req.system).toContain("DELIVERY FIRST"); // owner: ask for delivery, never "confirm as lost"
     const msgs = await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.ticketId, t.id));
     const reply = msgs.find((m) => m.kind === "customer_reply")!, mail = msgs.find((m) => m.kind === "partner_email")!;
     expect(reply).toMatchObject({ status: "draft", language: "Hindi", aiGenerated: true });
