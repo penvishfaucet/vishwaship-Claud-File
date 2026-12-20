@@ -4,7 +4,7 @@ import Link from "next/link";
 import { and, desc, eq, or } from "drizzle-orm";
 import { RefreshTracking } from "@/components/portal/RefreshTracking";
 import { carrierLogo } from "@/lib/site";
-import { StatusChip, statusLabel } from "@/lib/status";
+import { statusLabel } from "@/lib/status";
 import { t } from "@/server/content";
 import { getDb, schema } from "@/server/db/client";
 import { requireFeature } from "@/server/features";
@@ -16,6 +16,8 @@ import { hideProviders } from "@/server/customer-safe";
 import { podView } from "@/server/tracking/pod";
 import { ShareTracking } from "@/components/portal/ShareTracking";
 
+/** No estimated delivery once the shipment is finished. */
+const ENDED = new Set(["delivered", "cancelled", "lost", "rto_initiated", "rto_in_transit", "rto_delivered", "reverse_delivered"]);
 
 export default async function PortalTrack({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
@@ -47,25 +49,21 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
         const shareUrl = page?.isPublished && !page.disabledByAdmin ? `${appUrl}/t/${page.slug}/${ref}` : `${appUrl}/t/${ref}`;
         return (
           <section key={s.id} className="card mt16" style={{ padding: 18 }}>
-            <div className="row between wrap" style={{ gap: 12 }}>
-              <div className="row" style={{ gap: 12, alignItems: "center" }}>
-                {carrierLogo(s.carrierCode) && <img src={carrierLogo(s.carrierCode)!} alt={s.carrierName} style={{ height: 30 }} />}
-                <div><OrderIdLink value={o.orderNumber} href={portalOrderHref(o.id)} /><div className="small id-row"><AwbLink value={s.awb} href={portalTrackHref(s.awb)} />{s.awb && <CopyBtn value={s.awb} label="AWB" />}</div></div>
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <StatusChip status={s.status} />
-                <div className="tiny muted mt8">{s.etaDate ? `Expected by ${s.etaDate.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}` : "ETA not provided by carrier"}</div>
-              </div>
-            </div>
-            <dl className="kv-list mt12">
-              <dt>Buyer tracking link</dt><dd className="small" style={{ wordBreak: "break-all" }}><a className="link" href={shareUrl} target="_blank" rel="noopener">{shareUrl}</a></dd>
+            {carrierLogo(s.carrierCode) && <div style={{ textAlign: "center", marginBottom: 8 }}><img src={carrierLogo(s.carrierCode)!} alt="" style={{ height: 30 }} /></div>}
+            <dl className="trk-facts">
+              <div><dt>Courier:</dt><dd>{s.carrierName}{s.serviceName ? ` · ${s.serviceName}` : ""}</dd></div>
+              <div><dt>AWB number:</dt><dd><AwbLink value={s.awb} href={portalTrackHref(s.awb)} />{s.awb && <CopyBtn value={s.awb} label="AWB" />}</dd></div>
+              <div><dt>Order ID:</dt><dd><OrderIdLink value={o.orderNumber} href={portalOrderHref(o.id)} /></dd></div>
+              {!ENDED.has(s.status) && <div><dt>Estimated delivery:</dt><dd>{s.etaDate ? s.etaDate.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "Not given by the courier"}</dd></div>}
             </dl>
-            <ShareTracking url={shareUrl} orderNumber={o.orderNumber} business={ctx.org.businessName} buyerMobile={(o.consignee as { mobile?: string } | null)?.mobile ?? null} />
-            <RefreshTracking shipmentId={s.id} />
+            <div className="trk-acts">
+              <RefreshTracking shipmentId={s.id} />
+            </div>
             <div className="st-dialog mt12">
               <OneShipment labelled={false} s={{ id: s.id, awb: s.awb, carrierName: s.carrierName, statusLabel: statusLabel(s.status), milestones: buildMilestones(events, s.status, s.createdAt), scans: buildScans(events, (x) => hideProviders(x)),
                 pod: await (async () => { const v = await podView(s.id, ctx.org.id); return v ? { ...v, href: `/api/portal/shipments/${s.id}/pod` } : null; })() }} />
             </div>
+            <ShareTracking url={shareUrl} orderNumber={o.orderNumber} business={ctx.org.businessName} buyerMobile={(o.consignee as { mobile?: string } | null)?.mobile ?? null} />
           </section>
         );
       }))}

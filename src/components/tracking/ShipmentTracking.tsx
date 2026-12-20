@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Clock, Download, FileCheck2, KeyRound, MapPin, Route } from "lucide-react";
-import { type Milestone, type ReasonBy, type ScanLine, fmtScanTime, latestUpdate } from "@/lib/tracking-timeline";
+import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronUp, Download, FileCheck2, KeyRound, MapPin, Pin, Route, X } from "lucide-react";
+import { type Milestone, type ScanLine, fmtScanStamp, fmtScanTime, latestUpdate } from "@/lib/tracking-timeline";
 
 export type PodCardData = {
   state: "available" | "pending" | "unsupported" | "failed" | "not_delivered";
@@ -18,9 +18,10 @@ export type TrackShipment = {
 
 const VISIBLE = 6;
 
-const REASON_BY: Record<ReasonBy, string> = { seller: "Seller / client side", buyer: "Receiver side", courier: "Courier side" };
+/** The reason in plain words, or the courier's own words when they are already the clearest. */
+const why = (x: ScanLine) => x.reason?.label ?? x.activity ?? x.text;
 
-/** Tracking: the latest status with its reason on top, the milestone stepper, then every courier scan — newest first, booking at the bottom. */
+/** Tracking (owner 2026-12-21): current status, last scan and the reason it is stuck; the steps in a row; then one card per courier scan, newest first. */
 export function ShipmentTracking({ shipments, title = "Shipment tracking" }: { shipments: TrackShipment[]; title?: string }) {
   const many = shipments.length > 1;
   return (
@@ -44,22 +45,21 @@ export function OneShipment({ s, labelled }: { s: TrackShipment; labelled: boole
       <ol className="st-steps">
         {s.milestones.map((m, i) => (
           <li key={m.key + i} className={`st-step ${m.done ? "done" : ""} t-${m.tone}`}>
-            <span className="st-dot" aria-hidden />
-            <div><div className="st-lbl">{m.label}</div>{m.at && <div className="st-at">{fmtScanTime(m.at)}</div>}</div>
+            <span className="st-dot" aria-hidden>{m.done ? (m.tone === "bad" ? <X size={15} strokeWidth={3} /> : <Check size={15} strokeWidth={3} />) : null}</span>
+            <div className="st-lbl">{m.label}{!m.done && <span className="sr-only"> (not yet)</span>}</div>
+            {m.at && <div className="st-at">{fmtScanTime(m.at)}</div>}
           </li>
         ))}
       </ol>
       {s.scans.length === 0 ? <p className="small muted st-pad">No courier scans yet. Updates appear here automatically.</p> : (
         <>
-          <h3 className="st-hist">Scan history <span>newest first{hidden > 0 && !open ? ` · latest ${VISIBLE} of ${s.scans.length}` : ` · ${s.scans.length} update${s.scans.length === 1 ? "" : "s"}`}</span></h3>
-          <ul className="st-scans">
+          <ul className="st-scans" aria-label="Courier scans, newest first">
             {shown.map((x, i) => (
               <li key={x.at + i} className={`${i === 0 ? "now" : ""}${x.reason ? " why" : ""}`}>
-                <time dateTime={x.at}>{x.when}</time>
-                <div className="st-scan">
-                  <span className="st-act">{x.activity ?? x.text}{i === 0 && <em className="st-now">Latest</em>}</span>
-                  {x.activity && x.location && <span className="st-loc"><MapPin size={12} aria-hidden /> {x.location}</span>}
-                </div>
+                <span className="st-row st-act"><Pin size={16} aria-hidden /><span>{x.activity ?? x.text}</span></span>
+                {x.activity && x.location && <span className="st-row"><MapPin size={16} aria-hidden /><span>{x.location}</span></span>}
+                <span className="st-row"><CalendarClock size={16} aria-hidden /><time dateTime={x.at}>{fmtScanStamp(x.at)}</time></span>
+                {x.reason?.label && <span className="st-row st-why"><AlertTriangle size={16} aria-hidden /><span>{x.reason.label}</span></span>}
               </li>
             ))}
           </ul>
@@ -75,35 +75,19 @@ export function OneShipment({ s, labelled }: { s: TrackShipment; labelled: boole
   );
 }
 
-/** Top summary: current status, the last scan (what, where, when) and — when the shipment is held or was not delivered — the courier's reason. */
+/** Top summary: current status, the last scan (what, where, when) and, as the last line, why the shipment is held or was not delivered. */
 function LatestStatus({ s }: { s: TrackShipment }) {
   const u = latestUpdate(s.scans);
-  if (!u) return null;
+  if (!u) return <div className="st-latest t-info" role="status"><dl><div><dt>Current status</dt><dd><b>{s.statusLabel}</b></dd></div></dl></div>;
   const { scan, reason } = u;
   const tone = scan.status === "delivered" || scan.status === "reverse_delivered" ? "ok" : scan.status === "cancelled" || scan.status === "lost" ? "bad" : reason ? "warn" : "info";
-  const same = reason === scan;
   return (
     <div className={`st-latest t-${tone}`} role="status">
-      <div className="st-latest-top">
-        <span className="st-latest-k">Latest status</span>
-        <b>{s.statusLabel}</b>
-        {reason?.reason?.hold && <span className="st-tag hold">On hold</span>}
-      </div>
-      {!same && <div className="st-latest-txt">{scan.activity ?? scan.text}</div>}
-      {reason && (
-        <div className="st-reason">
-          <AlertTriangle size={15} aria-hidden />
-          <div>
-            <span className="st-reason-k">Reason</span> <b>{reason.activity ?? reason.text}</b>
-            {reason.reason && <span className={`st-tag by-${reason.reason.by}`}>{REASON_BY[reason.reason.by]}</span>}
-            {!same && <div className="st-reason-at">Reported {reason.when}{reason.location ? ` · ${reason.location}` : ""}</div>}
-          </div>
-        </div>
-      )}
-      <div className="st-latest-meta">
-        <span><MapPin size={13} aria-hidden /> {scan.location ?? "Location not shared by the courier"}</span>
-        <span><Clock size={13} aria-hidden /> <time dateTime={scan.at}>{scan.when}</time></span>
-      </div>
+      <dl>
+        <div><dt>Current status</dt><dd><b>{s.statusLabel}</b>{reason?.reason?.hold && <span className="st-tag">On hold</span>}</dd></div>
+        <div><dt>Last scan</dt><dd>{scan.activity ?? scan.text}<small>{scan.location}{scan.location && <br />}<time dateTime={scan.at}>{fmtScanStamp(scan.at)}</time></small></dd></div>
+        {reason && <div className="st-reason"><dt>Reason</dt><dd><b>{why(reason)}</b></dd></div>}
+      </dl>
     </div>
   );
 }

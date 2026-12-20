@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMilestones, buildScans, fmtScanTime, latestUpdate, maskPhones, scanReason, scanText } from "./tracking-timeline";
+import { buildMilestones, buildScans, fmtScanStamp, fmtScanTime, latestUpdate, maskPhones, scanReason, scanText } from "./tracking-timeline";
 
 const ist = (s: string) => new Date(`${s}+05:30`).toISOString();
 
@@ -124,5 +124,41 @@ describe("latest status and reason", () => {
     expect(again.reason).toBeNull();
     expect(latestUpdate(buildScans([ndr, { status: "delivered", rawStatus: "Delivered", occurredAt: at(5) }]))!.reason).toBeNull();
     expect(latestUpdate([])).toBeNull();
+  });
+});
+
+describe("the reason in plain words", () => {
+  const label = (rawStatus: string, status = "ndr", remark?: string) => buildScans([{ status, rawStatus, remark, occurredAt: ist("2026-12-20T01:50:00") }])[0].reason?.label;
+  it.each([
+    ["Consignee refused to accept", "ndr", "Receiver refused the parcel"],
+    ["Consignee refused - OTP verified cancellation", "ndr", "Receiver cancelled (OTP confirmed)"],
+    ["OTP based cancellation", "rto_initiated", "Receiver cancelled (OTP confirmed)"],
+    ["Code verified cancellation", "rto_initiated", "Receiver cancelled (OTP confirmed)"],
+    ["Customer refused, OTP not verified", "ndr", "Receiver refused the parcel"],
+    ["Customer refused to share OTP", "ndr", "Receiver did not give the OTP"],
+    ["OTP not shared by customer", "ndr", "Receiver did not give the OTP"],
+    ["CONSIGNEE_NOT_AVAILABLE", "ndr", "Receiver not available"],
+    ["Customer not contactable", "ndr", "Receiver could not be contacted"],
+    ["Consignee asked for future delivery", "ndr", "Receiver asked for delivery on another day"],
+    ["COD amount not ready", "ndr", "Receiver did not have the payment ready"],
+    ["Incomplete address", "ndr", "Address problem — wrong or incomplete"],
+    ["Door locked", "ndr", "Receiver's premises were closed"],
+    ["Shipment on hold as per shipper request", "in_transit", "On hold at the sender's request"],
+    ["Shipment held on consignee request", "in_transit", "On hold at the receiver's request"],
+    ["Shipment on hold", "in_transit", "On hold — courier has not given a reason"],
+    ["Held at hub - misroute", "in_transit", "Sent to the wrong hub by the courier"],
+    ["Undelivered", "ndr", "Delivery attempt failed — courier has not given a reason"],
+    ["Not picked, shipment not ready", "pickup_pending", "Parcel was not ready for pickup"],
+  ])("%s (%s) → %s", (raw, status, want) => expect(label(raw, status)).toBe(want));
+  it("adds nothing to ordinary scans and keeps unknown wording as the courier wrote it", () => {
+    expect(label("Shipment arrived at hub", "in_transit")).toBeUndefined();
+    expect(label("OTP verified, delivered", "delivered")).toBeUndefined();
+    const [x] = buildScans([{ status: "ndr", rawStatus: "Undelivered", remark: "Local festival in the area", occurredAt: ist("2026-12-20T01:50:00") }]);
+    expect(x.reason).toEqual({ by: "courier", hold: false });
+    expect(x.activity).toBe("Local festival in the area");
+  });
+  it("shows the date and time with the year", () => {
+    expect(fmtScanStamp(ist("2026-12-20T01:50:00"))).toBe("20 Dec 2026 | 01:50 AM");
+    expect(fmtScanStamp(ist("2026-12-19T12:05:00"))).toBe("19 Dec 2026 | 12:05 PM");
   });
 });

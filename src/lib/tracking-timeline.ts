@@ -7,7 +7,7 @@ export type ScanInput = { status: string; rawStatus?: string | null; location?: 
 export type Milestone = { key: string; label: string; at: string | null; done: boolean; tone: "ok" | "warn" | "bad" };
 export type ReasonBy = "seller" | "buyer" | "courier";
 /** `text` = activity + location in one line; `activity` / `location` are the same facts apart. `reason` is set when the scan says why the shipment is held or was not delivered. */
-export type ScanLine = { at: string; when: string; text: string; status: string; label?: string; activity?: string; location?: string | null; reason?: { by: ReasonBy; hold: boolean } };
+export type ScanLine = { at: string; when: string; text: string; status: string; label?: string; activity?: string; location?: string | null; reason?: { by: ReasonBy; hold: boolean; /** short plain words, e.g. "Receiver refused the parcel" */ label?: string } };
 
 const IST_MS = 5.5 * 3600_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -18,6 +18,13 @@ export function fmtScanTime(at: Date | string): string {
   const h = d.getUTCHours(), m = d.getUTCMinutes();
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
+}
+
+/** "20 Dec 2026 | 01:50 AM" in India time, for the scan cards. */
+export function fmtScanStamp(at: Date | string): string {
+  const d = new Date(new Date(at).getTime() + IST_MS);
+  const h = d.getUTCHours(), two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} | ${two(h % 12 === 0 ? 12 : h % 12)}:${two(d.getUTCMinutes())} ${h < 12 ? "AM" : "PM"}`;
 }
 
 const DELIVERED = new Set(["delivered", "reverse_delivered"]);
@@ -54,11 +61,11 @@ const EXCEPTION_RE = new RegExp([
   String.raw`\b(on[\s-]?hold|hold|held|detained)\b`, "refus", "reject", "undeliver", "not delivered", "unable to deliver", String.raw`could\s?n.?t (be )?deliver`,
   "not attempted", "fail", "misrout", "mis-rout", "delay", "damag", "shortage", "not available", "unavailable", "not reachable", "unreachable",
   "not contactable", "not responding", "no response", "door lock", "premises closed", "office closed", "shop closed", "reschedul", "future delivery",
-  "not ready", String.raw`address (issue|not found|incorrect|incomplete|problem)`, "incomplete address", "wrong address", "out of delivery area",
+  "not ready", String.raw`(otp|code)\b.*cancel`, String.raw`cancel.*\b(otp|code)\b`, String.raw`address (issue|not found|incorrect|incomplete|problem)`, "incomplete address", "wrong address", "out of delivery area",
   String.raw`\boda\b`, "entry restricted", "no entry", "not picked", "out of station", "self collect",
 ].join("|"), "i");
 const SELLER_RE = /shipper|seller|client|consignor|sender|merchant|vendor/i;
-const BUYER_RE = /consignee|customer|receiver|recipient|buyer|refus|reject|not available|unavailable|reachable|contactable|not responding|no response|door|premises|closed|reschedul|future delivery|not ready|\bcod\b|cash|payment|money|address|\botp\b|out of station|self collect/i;
+const BUYER_RE = /consignee|addressee|customer|receiver|recipient|buyer|refus|reject|not available|unavailable|reachable|contactable|not responding|no response|door|premises|closed|reschedul|future delivery|not ready|\bcod\b|cash|payment|money|address|\botp\b|code verified|out of station|self collect/i;
 const NO_REASON = new Set(["delivered", "reverse_delivered", "rto_in_transit", "rto_delivered"]);
 const BEFORE_PICKUP = new Set(["booked", "pickup_pending"]);
 
@@ -79,6 +86,48 @@ export function scanReason(e: ScanInput): { by: ReasonBy; hold: boolean } | null
   else if (BEFORE_PICKUP.has(e.status)) by = /not ready|cancel|closed|not available|no response|not responding|reachable/i.test(words) ? "seller" : "courier";
   else if (BUYER_RE.test(words)) by = "buyer";
   return { by, hold };
+}
+
+const NOT_GIVEN = /not (shared|provided|given|received|verified|available)|did\s?n.?t|refus\w* to (share|give|provide)|without|fail|wrong|invalid|incorrect/i;
+/** Courier wording → the short reason shown to customers; the first match wins, so the specific ones come first. */
+const PLAIN: Array<[RegExp, string]> = [
+  [/(misrout|mis-rout)/i, "Sent to the wrong hub by the courier"],
+  [/damag/i, "Parcel reported damaged"],
+  [/shortage/i, "Part of the shipment is missing"],
+  [/self collect/i, "Receiver will collect it from the courier branch"],
+  [/\b(cod|cash|payment|money|amount)\b.*(not ready|not available|unavailable|not arranged)|no cash/i, "Receiver did not have the payment ready"],
+  [/out of delivery area|\boda\b/i, "Address is outside the courier's delivery area"],
+  [/address/i, "Address problem — wrong or incomplete"],
+  [/entry restricted|no entry/i, "Entry not allowed at the delivery address"],
+  [/door lock|(premises|office|shop|house).{0,12}(closed|locked)/i, "Receiver's premises were closed"],
+  [/not reachable|unreachable|not contactable|not responding|no response|not answer/i, "Receiver could not be contacted"],
+  [/out of station|not available|unavailable/i, "Receiver not available"],
+  [/not attempted/i, "Delivery not attempted by the courier"],
+];
+
+/**
+ * The reason in a few plain words ("Receiver refused the parcel", "On hold at the sender's request"). Only says what
+ * the courier's words say: when they give no cause, it says the courier gave none. null = show the courier's words.
+ */
+export function plainReason(e: ScanInput, r: { by: ReasonBy; hold: boolean }): string | null {
+  const w = `${e.rawStatus ?? ""} ${e.remark ?? ""}`.replace(/_/g, " ");
+  if (BEFORE_PICKUP.has(e.status)) return /not ready/i.test(w) ? "Parcel was not ready for pickup" : /closed/i.test(w) ? "Pickup address was closed" : null;
+  const otp = /\botp\b|code verified|verified code/i.test(w), refused = /refus|reject|cancel/i.test(w);
+  if (r.by === "seller") {
+    if (r.hold) return "On hold at the sender's request";
+    return /cancel/i.test(w) ? "Cancelled by the sender" : null;
+  }
+  const noOtp = otp && NOT_GIVEN.test(w);
+  if (noOtp && (!refused || /refus\w* to (share|give|provide)/i.test(w))) return "Receiver did not give the OTP";
+  if (r.by === "buyer" && refused) return otp && !noOtp ? "Receiver cancelled (OTP confirmed)" : /cancel/i.test(w) ? "Receiver cancelled the delivery" : "Receiver refused the parcel";
+  if (/future delivery|reschedul/i.test(w)) return /consignee|customer|receiver|recipient|buyer|addressee|future delivery/i.test(w) ? "Receiver asked for delivery on another day" : "Delivery rescheduled";
+  for (const [re, label] of PLAIN) if (re.test(w)) return label;
+  if (r.hold) return /(consignee|customer|receiver|recipient|buyer|addressee).{0,30}(request|instruct|ask)|(request|instruct|ask).{0,30}(consignee|customer|receiver|recipient|buyer|addressee)/i.test(w)
+    ? "On hold at the receiver's request" : /delay/i.test(w) ? "Delayed by the courier" : "On hold — courier has not given a reason";
+  if (/delay/i.test(w)) return "Delayed by the courier";
+  const bare = scanActivity(e).replace(/[^a-z]/gi, "").toLowerCase();
+  return e.status === "ndr" && /^(undelivered|notdelivered|ndr|deliveryattempted|deliveryfailed|faileddelivery|attemptfailed|deliveryattemptfailed|shipmentundelivered)$/.test(bare)
+    ? "Delivery attempt failed — courier has not given a reason" : null;
 }
 
 const PROGRESS = new Set(["picked_up", "out_for_delivery", "delivered", "reverse_delivered"]);
@@ -159,7 +208,8 @@ export function buildScans(events: ScanInput[], clean?: (s: string) => string): 
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
     .map((e) => {
       const loc = (clean ?? ((x: string) => x))((e.location ?? "").trim()).replace(/\s+/g, " ");
-      const reason = scanReason(e);
+      const r = scanReason(e), label = r && plainReason(e, r);
+      const reason = r && { ...r, ...(label ? { label } : {}) };
       return {
         at: new Date(e.occurredAt).toISOString(), when: fmtScanTime(e.occurredAt), text: scanText(e, clean), status: e.status,
         label: NICE[e.status] ?? e.status.replace(/_/g, " "), activity: scanActivity(e, clean), location: loc || null, ...(reason ? { reason } : {}),
