@@ -30,7 +30,8 @@ function Party({ title, a, action }: { title: string; a: Addr; action?: ReactNod
 /**
  * Order summary (portal and Admin): two columns — order facts, warehouse, receiver, billing, products and other
  * details on the left; what was charged and the activity / tracking timeline on the right. Pages add their own
- * buttons (`actions`, `orderActions`) and extra cards (`left`, `right`).
+ * buttons (`actions`, `orderActions`) and extra cards (`left`, `right`). On phones and tablets (one column) the
+ * charges card moves up, right under the order number (owner 2026-12-20; order-summary.css).
  */
 export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHref, left, right, receiverAction }: {
   s: OrderSummaryData; back?: ReactNode; actions?: ReactNode; orderActions?: ReactNode; trackHref?: string | null; awbHref?: string | null;
@@ -108,6 +109,7 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
             <div className="os-txn-total">{formatINR(s.transactions.total)}</div>
             <dl className="os-txn-lines">{s.transactions.lines.map((l, i) => <div key={i}><dt>{l.label}{l.note && <small>{l.note}</small>}</dt><dd>{l.display ?? formatINR(l.amount)}</dd></div>)}</dl>
             {s.transactions.split.length > 0 && <dl className="os-txn-lines" style={{ borderTop: "1px dashed #d5dbe6", paddingTop: 10 }}>{s.transactions.split.map((l, i) => <div key={i}><dt><b>{l.label}</b>{l.note && <small>{l.note}</small>}</dt><dd>{formatINR(l.amount)}</dd></div>)}</dl>}
+            {s.transactions.partnerCode && <div className="os-txn-code"><span>Courier partner code</span><b className="mono">{s.transactions.partnerCode}</b></div>}
             {!s.transactions.lines.length && <p className="small muted">Charged once the order is booked.</p>}
           </section>
           <SummaryTabs activity={steps(s.activity)} tracking={steps(s.tracking)} />

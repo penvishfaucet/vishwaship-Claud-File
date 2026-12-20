@@ -82,6 +82,7 @@ describe("Delhivery B2B revised freight", () => {
     const { orderSummary } = await import("@/server/orders/summary");
     const sum = (await orderSummary("o_s3", { customerSafe: true }))!;
     expect(sum.transactions.total).toBe(342_402 + 676_138);
+    expect(sum.transactions.partnerCode).toMatch(/^[A-Z0-9]+B2B$/); // the code, never the partner's name
     expect(sum.transactions.lines.find((l) => /FoD, receiver pays/.test(l.label))).toMatchObject({ amount: 676_138 - 302_508 });
     expect(sum.transactions.split.map((l) => l.amount)).toEqual([676_138, 342_402]);
   });

@@ -2,6 +2,7 @@ import "server-only";
 import { asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { statusLabel } from "@/lib/status";
+import { partnerCodeFor } from "@/server/carriers/specs";
 
 /**
  * Everything the order summary page shows (portal and Admin share one layout, modelled on the courier panels the
@@ -23,6 +24,9 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
   // a shipment cancelled while the order is open again (wallet-negative auto-cancel → on hold, to be booked again) is not the order's shipment any more
   const shipment = latest && latest.bookingStatus === "cancelled" && order.status !== "cancelled" ? undefined : latest;
   const [quote] = shipment ? await db.select().from(schema.quotes).where(eq(schema.quotes.id, shipment.quoteId)) : [];
+  // courier partner code of the account it was booked through (e.g. VISW001B2C): the code customers already see on rates, never the partner's name
+  const [acct] = shipment ? await db.select({ adapter: schema.providerAccounts.adapter, cfg: schema.providerAccounts.configPublic }).from(schema.providerAccounts).where(eq(schema.providerAccounts.id, shipment.providerAccountId)) : [];
+  const partnerCode = acct ? partnerCodeFor(acct.adapter, acct.cfg as Record<string, unknown>) : null;
   const [warehouse] = order.warehouseId ? await db.select().from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
   const events = shipment ? await db.select().from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, shipment.id)).orderBy(desc(schema.shipmentEvents.occurredAt)) : [];
   const disputes = shipment ? await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, shipment.id)).orderBy(asc(schema.weightDisputes.createdAt)) : [];
@@ -127,7 +131,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     billing: meta.billing && !meta.billingSame ? ({ name: meta.billing.name, mobile: meta.billing.mobile, email: meta.billing.email, address: addr(meta.billing) } satisfies Addr) : null,
     products, subTotal, shippingCharges, grandTotal,
     other: { createdAt: order.createdAt, rovType: meta.rovType ?? null, reseller: org?.businessName ?? null, gstin: order.buyerGstin ?? org?.gstin ?? null, freightPayer: shipment?.freightPayer ?? null, receiverFreight: shipment?.receiverFreightPaise ?? 0 },
-    transactions: { lines, total: charged, split },
+    transactions: { lines, total: charged, split, partnerCode },
     activity, tracking,
   };
 }

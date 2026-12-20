@@ -28,6 +28,7 @@
 .os-txn-lines div{display:flex;justify-content:space-between;gap:10px}
 .os-txn-lines dt{color:var(--navy)}.os-txn-lines dt small{display:block;color:var(--muted-2);font-size:11px}
 .os-txn-lines dd{margin:0;color:var(--orange-2);font-weight:600;white-space:nowrap}
+.os-txn-code{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 16px;padding:10px 0 14px;border-top:1px solid var(--line-2);font-size:13px;color:var(--navy)}
 .os-tabs{padding:12px}
 .os-tabbar{display:flex;background:var(--gray-soft);border-radius:10px;padding:4px;gap:4px}
 .os-tabbar button{flex:1;border:0;background:transparent;padding:9px;border-radius:8px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
@@ -39,6 +40,7 @@
 .os-dot.on{background:var(--orange)}
 .os-step{flex:1;background:var(--gray-soft);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .os-step b{font-size:13px;color:var(--navy)}.os-step span{font-size:11px;color:var(--muted)}.os-step em{font-size:11px;color:var(--muted-2);font-style:normal}
-@media (max-width:1100px){.os-cols{grid-template-columns:1fr}.os-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* one column: what was charged comes first, then the order details, then everything else */
+@media (max-width:1100px){.os-cols{display:flex;flex-direction:column;align-items:stretch}.os-main,.os-side{display:contents}.os-txn{order:-1}.os-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:720px){.os-4,.os-5,.os-2{grid-template-columns:repeat(2,minmax(0,1fr))}.os-top-l h1{font-size:16px}}
 @media (max-width:420px){.os-4,.os-5,.os-2{grid-template-columns:1fr}}
