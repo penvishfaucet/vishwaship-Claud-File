@@ -4,7 +4,7 @@ import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
 import { hideProviders } from "@/server/customer-safe";
 import { newId } from "@/server/util/ids";
-import { parseEmails } from "@/lib/support-agent";
+import { parseEmails, PICKUP_BOT } from "@/lib/support-agent";
 import { WAITS_FOR, whyOpen, categoryLabel } from "@/lib/support";
 
 /**
@@ -101,7 +101,7 @@ export async function sendTicketNotice(n: TicketNotice): Promise<string[]> {
   }
   if (n.kind === "reply") {
     const m = msgs.find((x) => x.id === n.messageId);
-    if (!m || m.authorKind !== "staff" || !m.body.trim() || isAck(m)) return ["skip"];
+    if (!m || m.authorKind !== "staff" || !m.body.trim() || isAck(m) || m.authorUserId === PICKUP_BOT) return ["skip"];
     // the first answer within 2 minutes already went inside the "ticket received" mail
     if (m.createdAt.getTime() - t.createdAt.getTime() < RECEIVED_DELAY_MS && firstCustomer && t.category !== "chat") return ["in received mail"];
     const r = await sendEmail({ event: "ticket_reply", to: who.email, toKind: "client", orgId: t.orgId, dedupeKey: `ticket_reply:${m.id}`, vars: { ...base, reply: hideProviders(m.body) } });
@@ -109,6 +109,7 @@ export async function sendTicketNotice(n: TicketNotice): Promise<string[]> {
   }
   // resolved / closed: thank you + rate us (the closing note, when there is one, is in the same mail)
   const m = n.messageId ? msgs.find((x) => x.id === n.messageId) : null;
+  if (m?.authorUserId === PICKUP_BOT) return ["skip"]; // automatic pickup complaint: bell only, the email limit is for OTPs, COD and replies
   const r = await sendEmail({ event: "ticket_resolved", to: who.email, toKind: "client", orgId: t.orgId, dedupeKey: `ticket_resolved:${t.id}:${n.status}:${n.at}`,
     vars: { ...base, tracking_link: `${link}#rate`, status: n.status, reply_block: m?.body.trim() ? hideProviders(m.body) : "",
       reopen_line: n.status === "resolved" ? "If anything is still pending, simply reply on the ticket and we will take it up again right away." : "If you need any further help, you can raise a new ticket from the Support section at any time." } });

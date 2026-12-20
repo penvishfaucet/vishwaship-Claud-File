@@ -63,6 +63,10 @@ export function knownSender(from: string, known: string[]) {
   });
 }
 
+/** Author of the automatic "not picked up" complaints (support-agent/pickup-watch.ts); its ticket notes are not emailed to the customer. */
+export const PICKUP_BOT = "system:pickup-watch";
+export const PICKUP_WATCH_HOURS = 8;
+
 export type AgentMode = "approve" | "auto";
 export type AgentSettings = {
   /** Agent reads new tickets and drafts replies / partner mails. */
@@ -94,6 +98,8 @@ export type AgentSettings = {
   dailyDigest: boolean;
   /** Carry every ticket to closed: check quiet tickets, chase the customer / courier, mark solved, close (support-agent/carry.ts). */
   carry: boolean;
+  /** A booking without a pickup scan after 8 hours is raised with the courier partner by itself (support-agent/pickup-watch.ts). */
+  pickupWatch: boolean;
 };
 
 /** Starting knowledge for the AI (Admin → Support Agent → Settings can change it). Only what is true of Vishwaship today. */
@@ -109,7 +115,7 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true, carry: false,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true, carry: false, pickupWatch: true,
 };
 
 export const MAILBOX_KINDS = [

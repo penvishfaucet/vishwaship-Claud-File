@@ -442,12 +442,13 @@ export async function scheduleSweeps() {
   catch (e) { console.error("[partner wallets]", (e as Error).message); }
   // COD payouts are created by staff from the payout calendar on their due day (owner 2026-12-05) — no daily auto run.
   // AI support agent: partner replies every 3 minutes (a partner asking for proof must reach the customer quickly), follow-ups every 30 minutes (only while the agent is on)
-  if (minute % 3 === 1 || minute % 30 === 17 || minute % 10 === 5) {
+  if (minute % 3 === 1 || minute % 30 === 17 || minute % 10 === 5 || minute % 10 === 8) {
     try {
       const { getAgentSettings } = await import("@/server/support-agent/agent");
       if ((await getAgentSettings()).enabled) {
         if (minute % 3 === 1) await enqueue("support.inbox", {}, { dedupeKey: `support.inbox:3m:${Math.floor(minute / 3)}` });
         if (minute % 10 === 5) await enqueue("support.carry", {}, { dedupeKey: `support.carry:${Math.floor(minute / 10)}` });
+        if (minute % 10 === 8) await enqueue("support.pickup_watch", {}, { dedupeKey: `support.pickup_watch:${Math.floor(minute / 10)}` });
         if (minute % 30 === 17) await enqueue("support.followups", {}, { dedupeKey: `support.followups:${Math.floor(minute / 30)}` });
       }
     } catch (e) { console.error("[support agent]", (e as Error).message); }
@@ -514,6 +515,11 @@ registerHandler("support.inbox", async (): Promise<JobResult> => {
 registerHandler("support.carry", async (): Promise<JobResult> => {
   const { carryTickets } = await import("@/server/support-agent/carry");
   await carryTickets();
+  return { done: true };
+});
+/** support.pickup_watch — bookings not picked up after 8 hours are raised with the courier; collected ones are closed. */
+registerHandler("support.pickup_watch", async (): Promise<JobResult> => {
+  await (await import("@/server/support-agent/pickup-watch")).sweepPickupWatch();
   return { done: true };
 });
 registerHandler("support.followups", async (): Promise<JobResult> => {

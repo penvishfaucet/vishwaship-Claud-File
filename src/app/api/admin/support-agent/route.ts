@@ -24,7 +24,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("partner_reply"), id: z.string().max(64), text: z.string().min(3).max(8000) }),
   // settings, mailboxes and recipients: integrations.write
   z.object({ op: z.literal("settings"), enabled: z.boolean(), mode: z.enum(["approve", "auto"]), mailboxId: z.string().max(64).nullable().optional(), senderEmail: z.string().max(160).optional(), accountEmails: z.record(z.string().max(40), z.string().max(160)).optional(), customerIds: z.record(z.string().max(40), z.string().max(80)).optional(), followUpHours: z.number().int().min(4).max(168), maxFollowUps: z.number().int().min(0).max(5), signature: z.string().max(600),
-    customerAutoReply: z.boolean().optional(), instantAck: z.boolean().optional(), dailyDigest: z.boolean().optional(), carry: z.boolean().optional(), teamEmails: emails.optional(), knowledge: z.string().max(8000).optional() }),
+    customerAutoReply: z.boolean().optional(), instantAck: z.boolean().optional(), dailyDigest: z.boolean().optional(), carry: z.boolean().optional(), pickupWatch: z.boolean().optional(), teamEmails: emails.optional(), knowledge: z.string().max(8000).optional() }),
   z.object({ op: z.literal("mailbox_save"), id: z.string().max(64).nullable(), label: z.string().max(60), email: z.string().max(160), displayName: z.string().max(80), kind: z.enum(["gmail", "smtp"]),
     smtpHost: z.string().max(200).optional(), smtpPort: z.number().int().optional(), imapHost: z.string().max(200).optional(), imapPort: z.number().int().optional(), username: z.string().max(160).optional(), password: z.string().max(200).optional() }),
   z.object({ op: z.literal("mailbox_test"), id: z.string().max(64) }),

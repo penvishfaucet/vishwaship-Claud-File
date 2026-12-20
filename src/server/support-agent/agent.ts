@@ -7,7 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, PICKUP_BOT, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -58,6 +58,7 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     teamEmails: v.teamEmails !== undefined ? parseEmails(v.teamEmails).slice(0, 10) : cur.teamEmails,
     dailyDigest: v.dailyDigest ?? cur.dailyDigest,
     carry: v.carry ?? cur.carry,
+    pickupWatch: v.pickupWatch ?? cur.pickupWatch,
   };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: KEY, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
@@ -470,7 +471,7 @@ export async function ticketForComplaint(escId: string): Promise<string | null> 
   await db.update(E).set({ ticketId: t.id, updatedAt: new Date() }).where(and(eq(E.id, e.id), sql`${E.ticketId} is null`));
   await db.update(schema.supportAgentMessages).set({ ticketId: t.id }).where(and(eq(schema.supportAgentMessages.escalationId, e.id), sql`${schema.supportAgentMessages.ticketId} is null`));
   if (created) {
-    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: e.createdBy === PICKUP_BOT ? PICKUP_BOT : AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number}: we raised AWB ${f.awb} with the courier`, href: `/portal/support/${t.id}/` });
     await audit({ actorKind: "system", orgId: f.orgId, action: "support_agent.ticket_for_complaint", targetType: "ticket", targetId: t.id, details: { escalation: e.id, awb: f.awb } });
   }
@@ -766,11 +767,12 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
 
 // ------------------------------------------------------------------ 2. follow-ups
 
-export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null; partnerRef?: string | null }, signature: string, account?: string | null) {
+export function followUpText(esc: { awb: string; ref: string; followUps: number; lastSentAt: Date | null; partnerRef?: string | null; createdBy?: string }, signature: string, account?: string | null) {
   const n = esc.followUps + 1;
   const since = esc.lastSentAt ? esc.lastSentAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "our earlier mail";
   const body = [`Dear Team,`, `Reminder ${n}: we have not received a reply to our mail of ${since} about AWB ${esc.awb} (reference ${esc.ref}${esc.partnerRef ? `, your ticket ${esc.partnerRef}` : ""}).`,
     n >= 2 ? "This is now urgent: our customer is waiting. Please escalate internally and reply today with the action taken." : "Please check and reply on this mail with the current status and the action taken.",
+    ...(esc.createdBy === PICKUP_BOT ? ["The parcel has still not been picked up. Please send the pickup executive today and share the pickup time."] : []),
     ...(account ? [account] : []),
   ].join("\n\n");
   return withSignature(body, signature);
