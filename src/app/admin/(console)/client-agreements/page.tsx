@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { AGREEMENT_VERSION, type AgreementMode, MODE_TEXT, type Party } from "@/lib/client-agreement";
+import { AGREEMENT_VERSION, type AgreementMode, MODE_TEXT, type Party, STILL_VALID } from "@/lib/client-agreement";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { agreementRows, agreementSetting, saveAgreementMode } from "@/server/client-agreement";
@@ -69,8 +69,8 @@ export default async function ClientAgreementsPage({ searchParams }: { searchPar
                     <tr key={r.id}>
                       <td><Link className="link" href={`/admin/customers/${r.id}/?tab=kyc`}>{r.businessName}</Link>{p && p.legalName !== r.businessName && <div className="tiny muted">{p.legalName}</div>}</td>
                       <td className="mono">{(p ? p.gstin : r.gstin) || "—"}</td>
-                      <td>{a ? <><b>{a.number}</b>{a.version !== AGREEMENT_VERSION && <div className="tiny muted">Old version {a.version}</div>}</> : <span className="chip c-pending">Not signed</span>}</td>
-                      <td>{a ? <>{a.signedName}<div className="tiny muted">{p?.designation} · {p?.mobile}</div></> : "—"}</td>
+                      <td>{a ? <><b>{a.number}</b>{!STILL_VALID.includes(a.version) && <div className="tiny muted">Old version {a.version}</div>}</> : <span className="chip c-pending">Not signed</span>}</td>
+                      <td>{a ? <>{a.signedName}<div className="tiny muted">{[p?.designation, p?.mobile].filter(Boolean).join(" · ")}</div></> : "—"}</td>
                       <td>{a ? when(a.signedAt) : "—"}</td>
                       <td>{a ? <><a className="link" href={`/api/admin/agreements/${a.id}/`} target="_blank" rel="noreferrer">Open</a> · <a className="link" href={`/api/admin/agreements/${a.id}/?download=1`} download>Download</a></> : "—"}</td>
                     </tr>

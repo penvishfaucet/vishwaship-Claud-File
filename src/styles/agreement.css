@@ -1,17 +1,9 @@
 /* Client Services Agreement: signing page (portal) — owner 2026-12-22 */
 .agr{max-width:860px}
 .agr-card{padding:18px}
-.agr-card h2{font-size:16px;margin:0 0 4px}
 .agr-card>p{margin:0 0 12px}
 .agr-signed{padding:16px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.agr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
-.agr-grid>*{min-width:0}
-.agr-wide{grid-column:1/-1}
-.agr .input,.agr .select{width:100%}
-.agr [aria-invalid=true]{border-color:#b91c1c}
 .agr-err{color:#b91c1c;font-size:13px;display:block;margin:4px 0}
-.agr-bar{height:6px;border-radius:6px;background:#e6ebf2;overflow:hidden;margin-bottom:8px}
-.agr-bar i{display:block;height:100%;background:#E5540C}
 .agr-doc{height:min(62vh,560px);overflow-y:auto;border:1px solid #d5dce7;border-radius:10px;padding:18px 20px;background:#fff;color:#1b2333;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .agr-doc:focus-visible{outline:2px solid #E5540C;outline-offset:2px}
 .agr-doc .agr-title{font-size:19px;margin:0}
@@ -25,11 +17,8 @@
 .agr-doc dd{margin:0;font-weight:500}
 .agr-end{text-align:center;color:#5a6579;margin:22px 0 0}
 .agr-wait{background:#fff5ee;border-radius:8px;padding:10px 12px}
-.agr fieldset{border:0;margin:0;padding:0;min-width:0}
-.agr fieldset:disabled{opacity:.55}
 .agr-tick{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:14px;line-height:1.5}
 .agr-tick input{width:18px;height:18px;margin-top:2px;flex:none}
-.agr-sign{max-width:420px;margin:12px 0}
 /* the agreement as a popup on the portal */
 .agr-pop{border:0;border-radius:16px;padding:0;width:min(900px,calc(100vw - 24px));max-width:900px;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--bg,#f4f7fb);color:var(--text,#1b2333);box-shadow:0 24px 60px rgba(5,28,70,.35)}
 .agr-pop::backdrop{background:rgba(5,28,70,.6)}
@@ -37,4 +26,19 @@
 .agr-pop header h2{font-size:18px;margin:0;outline:none}
 .agr-pop-x{border:0;background:transparent;color:#4a5a78;min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:8px;cursor:pointer}
 .agr-pop-body{padding:16px 18px 18px}
-@media(max-width:600px){.agr-pop header{padding:6px 6px 6px 14px}.agr-pop header h2{font-size:16px}.agr-pop-body{padding:12px}.agr-pop .agr-card{padding:14px}.agr-pop .agr-doc{padding:14px}}
+.agr-form{display:grid;gap:12px}
+.agr-ask{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.agr-ask .input{width:100%}
+.agr-accept .agr-tick{font-weight:400;cursor:pointer}
+.agr-accept .agr-tick input{width:22px;height:22px;accent-color:#E5540C}
+.agr-accept .agr-wait{margin:0 0 10px}
+.agr-accept .btn{min-width:160px;min-height:44px}
+/* in the popup only the agreement scrolls; the box to tick and Accept stay in view */
+.agr-pop[open]{display:flex;flex-direction:column;overflow:hidden;max-height:calc(100dvh - 24px)}
+.agr-pop header{flex:none}
+.agr-pop-body{display:flex;flex-direction:column;min-height:0;flex:1}
+.agr-pop-note{margin:0 0 10px}
+.agr-pop .agr-form{display:flex;flex-direction:column;min-height:0;flex:1}
+.agr-pop .agr-doc{height:auto;flex:1 1 auto;min-height:140px}
+.agr-pop .agr-accept,.agr-pop .agr-ask{flex:none}
+@media(max-width:600px){.agr-pop header{padding:4px 6px 4px 14px}.agr-pop header h2{font-size:16px}.agr-pop-body{padding:12px}.agr-doc{padding:12px 14px}.agr-accept .agr-tick{font-size:13px;line-height:1.4}.agr-accept .btn{width:100%}.agr-doc dl div{grid-template-columns:1fr;gap:0}}

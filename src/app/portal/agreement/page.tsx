@@ -12,7 +12,7 @@ const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", 
 export default async function AgreementPage() {
   const ctx = await portalContext();
   if (ctx.session.impersonatorKind === "franchise") redirect("/portal/?franchise=blocked");
-  const [state, signed, init] = await Promise.all([agreementState(ctx.org), agreementsOf(ctx.org.id), agreementInit(ctx.org, ctx.session)]);
+  const [state, signed, init] = await Promise.all([agreementState(ctx.org), agreementsOf(ctx.org.id), agreementInit(ctx.org, ctx.session.userId)]);
   return (
     <div className="agr">
       <div className="page-h"><h1>Client Agreement</h1></div>
@@ -33,7 +33,7 @@ export default async function AgreementPage() {
       {state.ask && !ctx.session.impersonatorId && (
         <>
           {signed.length > 0 && <p className="note small">The {AGREEMENT_TITLE} has been updated. Please read and sign the new version.</p>}
-          <AgreementForm version={AGREEMENT_VERSION} init={init} />
+          <AgreementForm version={AGREEMENT_VERSION} party={init.party} ask={init.ask} />
         </>
       )}
       {!state.ask && !signed.length && <p className="card" style={{ padding: 16 }}>There is no agreement to sign right now.</p>}

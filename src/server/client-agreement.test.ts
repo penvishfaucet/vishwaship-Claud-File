@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import * as schema from "@/server/db/schema";
-import { AGREEMENT_SECTIONS, AGREEMENT_VERSION, agreementText, checkParty, DECLARATIONS, type Party } from "@/lib/client-agreement";
+import { accountParty, AGREEMENT_SECTIONS, AGREEMENT_VERSION, agreementText, DECLARATIONS } from "@/lib/client-agreement";
 
 // Client Services Agreement (owner 2026-12-22) on real Postgres (PGlite + project migrations).
 const client = new PGlite();
@@ -26,34 +26,35 @@ vi.mock("@/server/plans", () => ({ accountPlanBadge: async () => null }));
 const C = await import("./client-agreement");
 const { agreementPdf, SAMPLE_PARTY } = await import("./client-agreement-pdf");
 
-const party: Party = { legalName: "Asha Traders", tradeName: "", businessType: "Proprietorship", gstin: "", address: "12 Main Road, Haridwar - 249401", signatoryName: "Asha Verma", designation: "Owner", mobile: "9812345678", email: "asha@example.com", goods: "Clothes" };
-const good = { version: AGREEMENT_VERSION, party: { ...party, noGst: true }, accepted: DECLARATIONS.map(() => true), readToEnd: true, signature: "asha  verma", readSeconds: 90 };
+const seen = (org: string) => ({ legalName: `Shop ${org}`, tradeName: "", gstin: "", address: "", signatoryName: `User ${org}`, mobile: "", email: `${org}@example.com` });
+const good = (org: string) => ({ version: AGREEMENT_VERSION, party: seen(org), accepted: DECLARATIONS.map(() => true), readToEnd: true, readSeconds: 90 });
 const by = (org: string, imp: string | null = null) => ({ orgId: org, userId: `u_${org}`, impersonatorId: imp, ip: "203.0.113.9", userAgent: "Test Phone" });
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "./migrations" });
   await db.insert(schema.orgs).values(["a", "b", "old"].map((id) => ({ id, name: id, businessName: `Shop ${id}`, createdAt: id === "old" ? new Date("2026-01-01") : new Date(Date.now() + 60_000) })));
-  await db.insert(schema.users).values(["a", "b", "old"].map((id) => ({ id: `u_${id}`, kind: "customer", orgId: id, name: id, email: `${id}@example.com` })));
+  await db.insert(schema.users).values(["a", "b", "old"].map((id) => ({ id: `u_${id}`, kind: "customer", orgId: id, name: `User ${id}`, email: `${id}@example.com` })));
 }, 90_000);
 
 describe("details", () => {
-  it("needs a valid GSTIN or 'not registered', English letters and a mobile", () => {
-    expect(checkParty({ ...party, noGst: true })).toMatchObject({ ok: true });
-    expect(checkParty(party)).toMatchObject({ ok: false, field: "gstin" });
-    expect(checkParty({ ...party, gstin: "05CZSPP7978K3Z4" })).toMatchObject({ ok: false, field: "gstin" });
-    expect(checkParty({ ...party, gstin: "05CZSPP7978K3Z3" })).toMatchObject({ ok: true });
-    expect(checkParty({ ...party, noGst: true, legalName: "आशा ट्रेडर्स" })).toMatchObject({ ok: false, field: "legalName" });
-    expect(checkParty({ ...party, noGst: true, mobile: "12345" })).toMatchObject({ ok: false, field: "mobile" });
+  const base = { businessName: "Asha Store", addresses: [""], name: "Asha Verma", mobile: "9812345678", email: "asha@example.com" };
+  it("fill themselves from the account; a name is asked only when it is not in English letters", () => {
+    expect(accountParty({ ...base, gstLegalName: "ASHA VERMA", gstin: "05czspp7978k3z3", addresses: ["", "12 Main Road, Haridwar - 249401"] })).toEqual({ ask: [], party: { legalName: "ASHA VERMA", tradeName: "Asha Store", gstin: "05CZSPP7978K3Z3", address: "12 Main Road, Haridwar - 249401", signatoryName: "Asha Verma", mobile: "9812345678", email: "asha@example.com" } });
+    expect(accountParty({ ...base, gstin: "05CZSPP7978K3Z4" }).party.gstin).toBe(""); // a wrong GSTIN is never printed
+    expect(accountParty({ ...base, businessName: "डिस्पोजेबल पतल दोना" })).toMatchObject({ ask: ["legalName"], party: { legalName: "" } });
+    expect(accountParty({ ...base, businessName: "आशा" }, { legalName: " Asha  Traders " }).party.legalName).toBe("Asha Traders");
+    expect(accountParty(base, { legalName: "Someone Else" }).party.legalName).toBe("Asha Store"); // the account's own name wins
   });
   it("the agreement text can be printed by the PDF fonts", () => {
-    expect(agreementText(party)).toMatch(/^[\x20-\x7E\n]*$/);
+    expect(agreementText(seen("a"))).toMatch(/^[\x20-\x7E\n]*$/);
+    expect(agreementText(seen("a"))).not.toMatch(/undefined|typing the/);
     expect(AGREEMENT_SECTIONS.map((s) => Number(s.h.split(".")[0])).filter(Boolean)).toEqual(Array.from({ length: 24 }, (_, i) => i + 1));
   });
 });
 
 describe("signing", () => {
   it("is closed while the setting is off, and nothing is asked or blocked", async () => {
-    expect(await C.signAgreement(good, by("a"))).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await C.signAgreement(good("a"), by("a"))).toMatchObject({ ok: false, code: "forbidden" });
     expect(await C.agreementState({ id: "a", createdAt: new Date() })).toMatchObject({ ask: false, must: false });
     expect(await C.agreementBookingBlock("a")).toBeNull();
   });
@@ -64,32 +65,38 @@ describe("signing", () => {
     await C.saveAgreementMode("all", "staff");
     expect(await C.agreementBookingBlock("old")).toMatch(/sign/);
   });
-  it("refuses staff views, unread text, missing ticks, another version and a wrong signature", async () => {
-    expect(await C.signAgreement(good, by("a", "staff"))).toMatchObject({ ok: false, code: "forbidden" });
-    expect(await C.signAgreement({ ...good, readToEnd: false }, by("a"))).toMatchObject({ ok: false });
-    expect(await C.signAgreement({ ...good, accepted: [true, true, false] }, by("a"))).toMatchObject({ ok: false });
-    expect(await C.signAgreement({ ...good, version: "2020-01-01" }, by("a"))).toMatchObject({ ok: false, code: "conflict" });
-    expect(await C.signAgreement({ ...good, signature: "Someone Else" }, by("a"))).toMatchObject({ ok: false, field: "signature" });
+  it("refuses staff views, unread text, the missing tick, another version and changed details", async () => {
+    expect(await C.signAgreement(good("a"), by("a", "staff"))).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await C.signAgreement({ ...good("a"), readToEnd: false }, by("a"))).toMatchObject({ ok: false });
+    expect(await C.signAgreement({ ...good("a"), accepted: [false] }, by("a"))).toMatchObject({ ok: false });
+    expect(await C.signAgreement({ ...good("a"), version: "2020-01-01" }, by("a"))).toMatchObject({ ok: false, code: "conflict" });
+    expect(await C.signAgreement({ ...good("a"), party: { ...seen("a"), legalName: "Someone Else" } }, by("a"))).toMatchObject({ ok: false, code: "conflict" });
     expect(await db.select().from(schema.clientAgreements)).toHaveLength(0);
   });
   it("stores text, PDF and record once, opens booking, and keeps the file to its own customer", async () => {
-    const r = await C.signAgreement(good, by("a"));
+    const r = await C.signAgreement(good("a"), by("a"));
     expect(r).toMatchObject({ ok: true, number: expect.stringMatching(/^VS-AGR-\d{4}-\d{4}$/) });
-    expect(await C.signAgreement(good, by("a"))).toEqual(r);
+    expect(await C.signAgreement(good("a"), by("a"))).toEqual(r);
     const rows = await db.select().from(schema.clientAgreements).where(eq(schema.clientAgreements.orgId, "a"));
     expect(rows).toHaveLength(1);
     const a = rows[0];
     expect(a.textSha256).toBe(createHash("sha256").update(a.agreementText).digest("hex"));
-    expect(a.agreementText).toContain("Asha Traders");
-    expect(a).toMatchObject({ ip: "203.0.113.9", userAgent: "Test Phone", signedName: "Asha Verma" });
+    expect(a.agreementText).toContain("Client: Shop a");
+    expect(a).toMatchObject({ ip: "203.0.113.9", userAgent: "Test Phone", signedName: "User a" });
     expect(await C.agreementBookingBlock("a")).toBeNull();
     expect((await C.agreementFile(a.id, "a"))!.pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(await C.agreementFile(a.id, "b")).toBeNull();
     await db.update(schema.clientAgreements).set({ pdfBase64: Buffer.from("changed").toString("base64") }).where(eq(schema.clientAgreements.id, a.id));
     await expect(C.agreementFile(a.id)).rejects.toThrow(/hash/);
   });
+  it("a copy signed with the first form still counts", async () => {
+    await db.update(schema.clientAgreements).set({ version: "2026-12-22" }).where(eq(schema.clientAgreements.orgId, "a"));
+    expect(await C.agreementState({ id: "a", createdAt: new Date() })).toMatchObject({ ask: false, must: false });
+    expect(await C.signAgreement(good("a"), by("a"))).toMatchObject({ ok: true });
+    expect(await C.agreementsOf("a")).toHaveLength(1);
+  });
   it("two presses at once make one agreement", async () => {
-    const [x, y] = await Promise.all([C.signAgreement(good, by("b")), C.signAgreement(good, by("b"))]);
+    const [x, y] = await Promise.all([C.signAgreement(good("b"), by("b")), C.signAgreement(good("b"), by("b"))]);
     expect(x).toEqual(y);
     expect((await C.agreementRows()).filter((r) => r.agreement).map((r) => r.id).sort()).toEqual(["a", "b"]);
   });
@@ -105,16 +112,17 @@ describe("pages and links", () => {
     const post = (b: unknown) => api.POST(new Request("http://x/api/portal/agreement/", { method: "POST", body: JSON.stringify(b), headers: { "x-real-ip": "198.51.100.7", "user-agent": "UA" } }));
     const get = (m: { GET: typeof file.GET }, id: string) => m.GET(new Request("http://x/?download=1"), { params: Promise.resolve({ id }) });
     who.org = "old";
-    expect(await page()).toContain("Accept &amp; Sign");
-    expect(await profile()).toContain("Read &amp; Sign");
+    expect(await page()).toContain("Scroll to the end");
+    expect(await profile()).toContain("Read &amp; Accept");
     who.imp = "staff"; who.kind = "staff";
-    expect(await page()).not.toContain("Accept and sign");
-    expect((await post(good)).status).toBe(403);
+    expect(await page()).not.toContain("Scroll to the end");
+    expect((await post(good("old"))).status).toBe(403);
     who.kind = "franchise";
     await expect(page()).rejects.toThrow(/blocked/);
     who.imp = who.kind = null;
-    expect((await post({ ...good, party: { ...good.party, mobile: "1" } })).status).toBe(422);
-    const signedBy = await post(good), told = await signedBy.json();
+    expect((await post({ ...good("old"), accepted: [false] })).status).toBe(422);
+    expect((await post({ ...good("old"), party: { ...seen("old"), gstin: "05CZSPP7978K3Z3" } })).status).toBe(409);
+    const signedBy = await post(good("old")), told = await signedBy.json();
     expect(signedBy.status).toBe(200);
     const [row] = await C.agreementsOf("old");
     expect(told).toEqual({ ok: true, id: row.id, number: row.number }); // the popup links the PDF with it

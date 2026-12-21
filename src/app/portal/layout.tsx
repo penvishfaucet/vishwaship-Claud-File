@@ -84,7 +84,7 @@ export default async function PortalLayout({ children }: { children: React.React
     // Owner 2026-12-22: Client Services Agreement not signed yet
     import("@/server/client-agreement").then(async (m) => {
       const s = await m.agreementState(ctx.org);
-      return { ...s, init: s.ask && !viewingAsAdmin ? await m.agreementInit(ctx.org, ctx.session) : null };
+      return { ...s, init: s.ask && !viewingAsAdmin ? await m.agreementInit(ctx.org, ctx.session.userId) : null };
     }).catch(() => null),
   ]);
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
@@ -129,7 +129,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {agreement?.ask && !viewingAsAdmin && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
-      {agreement?.init && <AgreementPopup version={AGREEMENT_VERSION} init={agreement.init} must={agreement.must} updated={!!agreement.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
+      {agreement?.init && <AgreementPopup version={AGREEMENT_VERSION} party={agreement.init.party} ask={agreement.init.ask} must={agreement.must} updated={!!agreement.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}

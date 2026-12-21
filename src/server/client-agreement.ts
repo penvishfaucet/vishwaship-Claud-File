@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
-import { AGREEMENT_SETTING, AGREEMENT_VERSION, type AgreementMode, type AgreementSetting, agreementText, BOOKING_MESSAGE, checkParty, DECLARATIONS, MODE_TEXT, type Party } from "@/lib/client-agreement";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { accountParty, AGREEMENT_SETTING, AGREEMENT_VERSION, type AgreementMode, type AgreementSetting, agreementText, ASK_LABEL, type AskField, BOOKING_MESSAGE, DECLARATIONS, MODE_TEXT, type Party, STILL_VALID } from "@/lib/client-agreement";
 import { type Addr, formatAddress } from "@/lib/company";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
@@ -49,19 +49,18 @@ const mustSign = (s: AgreementSetting, orgCreatedAt: Date) => s.mode === "all" |
 /** What the portal shows: `ask` = show the reminder; `must` = bookings wait for it. */
 export async function agreementState(org: { id: string; createdAt: Date }) {
   const [setting, latest] = await Promise.all([agreementSetting(), latestAgreement(org.id)]);
-  const current = latest?.version === AGREEMENT_VERSION;
+  const current = !!latest && STILL_VALID.includes(latest.version);
   return { mode: setting.mode, latest, current, ask: setting.mode !== "off" && !current, must: !latest && mustSign(setting, org.createdAt) };
 }
 
-/** The signing form, filled with what the account already has. */
-export async function agreementInit(org: typeof schema.orgs.$inferSelect, user: { userId: string; name?: string | null }): Promise<Party> {
-  const db = await getDb();
-  const [u] = await db.select({ mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, user.userId));
-  const legal = org.gstLegalName || org.businessName;
-  return {
-    legalName: legal, tradeName: legal === org.businessName ? "" : org.businessName, businessType: "", gstin: org.gstin ?? "", address: formatAddress(org.address as Addr | null),
-    signatoryName: user.name ?? "", designation: "", mobile: u?.mobile ?? "", email: u?.email ?? "", goods: "",
-  };
+/** The client's details from the account: business, GST, address (or the default pickup address), user name, mobile and email. */
+export async function agreementInit(org: typeof schema.orgs.$inferSelect, userId: string, typed: Partial<Record<AskField, unknown>> = {}) {
+  const db = await getDb(), w = schema.warehouses;
+  const [[u], homes] = await Promise.all([
+    db.select({ name: schema.users.name, mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)),
+    db.select({ line1: w.line1, line2: w.line2, city: w.city, state: w.state, pincode: w.pincode }).from(w).where(and(eq(w.orgId, org.id), eq(w.active, true))).orderBy(desc(w.isDefault), w.createdAt).limit(1),
+  ]);
+  return accountParty({ businessName: org.businessName, gstLegalName: org.gstLegalName, gstin: org.gstin, addresses: [formatAddress(org.address as Addr | null), formatAddress(homes[0])], name: u?.name, mobile: u?.mobile, email: u?.email }, typed);
 }
 
 /** Before every booking: the message when the customer still has to sign, otherwise null. An older signed version is enough. */
@@ -75,7 +74,7 @@ export async function agreementBookingBlock(orgId: string): Promise<string | nul
   return signed ? null : BOOKING_MESSAGE;
 }
 
-export type SignInput = { version?: unknown; party?: unknown; accepted?: unknown; readToEnd?: unknown; signature?: unknown; readSeconds?: unknown };
+export type SignInput = { version?: unknown; party?: unknown; accepted?: unknown; readToEnd?: unknown; readSeconds?: unknown };
 type Signer = { orgId: string; userId: string; impersonatorId: string | null; ip: string; userAgent: string };
 export type SignResult = { ok: true; id: string; number: string } | { ok: false; code: "validation_error" | "forbidden" | "conflict"; message: string; field?: string };
 
@@ -86,20 +85,20 @@ export async function signAgreement(i: SignInput, by: Signer): Promise<SignResul
   if ((await agreementSetting()).mode === "off") return no("The agreement is not open for signing yet.", undefined, "forbidden");
   if (i.version !== AGREEMENT_VERSION) return no("The agreement was updated. Please reload the page and read the new version.", undefined, "conflict");
   if (i.readToEnd !== true) return no("Please scroll and read the agreement to the end first.");
-  if (!Array.isArray(i.accepted) || i.accepted.length !== DECLARATIONS.length || !i.accepted.every((x) => x === true)) return no("Please tick all the declarations.");
-  const c = checkParty((i.party ?? {}) as Partial<Party>);
-  if (!c.ok) return no(c.error, c.field);
-  const party = c.party, norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-  if (norm(String(i.signature ?? "")) !== norm(party.signatoryName)) return no("Type the signatory's full name exactly as written above.", "signature");
-
+  if (!Array.isArray(i.accepted) || i.accepted.length !== DECLARATIONS.length || !i.accepted.every((x) => x === true)) return no("Please tick the box to accept the agreement.");
   const db = await getDb();
   const [[org], [user]] = await Promise.all([
     db.select().from(schema.orgs).where(eq(schema.orgs.id, by.orgId)),
     db.select().from(schema.users).where(and(eq(schema.users.id, by.userId), eq(schema.users.orgId, by.orgId))),
   ]);
   if (!org || !user) return no("Please log in again.", undefined, "forbidden");
-  const [done] = await db.select({ id: A.id, number: A.number }).from(A).where(and(eq(A.orgId, org.id), eq(A.version, AGREEMENT_VERSION)));
+  const [done] = await db.select({ id: A.id, number: A.number }).from(A).where(and(eq(A.orgId, org.id), inArray(A.version, [...STILL_VALID]))).orderBy(desc(A.signedAt)).limit(1);
   if (done) return { ok: true, ...done };
+
+  // the details come from the account, never from the browser; what the customer saw must be the same
+  const shown = (i.party ?? {}) as Partial<Party>, { party, ask } = await agreementInit(org, user.id, shown);
+  for (const k of ask) if (!party[k]) return no(`Enter: ${ASK_LABEL[k]}`, k);
+  if (agreementText({ ...party, ...shown }) !== agreementText(party)) return no("Your account details changed. Please reload the page and check them.", undefined, "conflict");
 
   const signedAt = new Date(), text = agreementText(party), textSha256 = hash(text);
   const seq = await db.execute(sql`select nextval('client_agreement_no')::int as n`) as unknown as { rows?: Array<{ n: number }> } & Array<{ n: number }>;
@@ -107,7 +106,7 @@ export async function signAgreement(i: SignInput, by: Signer): Promise<SignResul
   const year = signedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", year: "numeric" });
   const number = `VS-AGR-${year}-${String(n).padStart(4, "0")}`;
   const device = by.userAgent.slice(0, 300) || "Not given";
-  const pdf = await agreementPdf(party, { number, signedAt, name: party.signatoryName, designation: party.designation, accountId: org.id, accountEmail: user.email ?? "", accountMobile: user.mobile ?? "", kycStatus: org.kycStatus.replace(/_/g, " "), ip: by.ip, device, textSha256 });
+  const pdf = await agreementPdf(party, { number, signedAt, name: party.signatoryName, accountId: org.id, accountEmail: user.email ?? "", accountMobile: user.mobile ?? "", kycStatus: org.kycStatus.replace(/_/g, " "), ip: by.ip, device, textSha256 });
   const readSeconds = Math.max(0, Math.min(86_400, Math.round(Number(i.readSeconds) || 0)));
   const id = newId("agr");
   const [row] = await db.insert(A).values({

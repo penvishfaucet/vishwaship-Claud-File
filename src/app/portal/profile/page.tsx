@@ -47,10 +47,10 @@ export default async function ProfilePage() {
         {(agr.latest || agr.ask) && ctx.session.impersonatorKind !== "franchise" && (
           <section className="card" style={{ padding: 16 }} id="agreement"><h2 className="b small" style={{ marginTop: 0 }}>Client Agreement</h2>
             {agr.latest
-              ? <p className="small" style={{ marginTop: 0 }}><span className="chip c-active">Signed</span> {agr.latest.number} · {agr.latest.signedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" })}{agr.ask ? " · A new version is ready to sign." : ""}</p>
-              : <p className="small" style={{ marginTop: 0 }}>Read and sign your agreement with Vishwaship.</p>}
+              ? <p className="small" style={{ marginTop: 0 }}><span className="chip c-active">Signed</span> {agr.latest.number} · {agr.latest.signedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" })}{agr.ask ? " · A new version is ready." : ""}</p>
+              : <p className="small" style={{ marginTop: 0 }}>Read and accept your agreement with Vishwaship.</p>}
             <div className="row wrap" style={{ gap: 8 }}>
-              {agr.ask && <Link className="btn btn-sm btn-orange" href="/portal/agreement/">Read &amp; Sign</Link>}
+              {agr.ask && <Link className="btn btn-sm btn-orange" href="/portal/agreement/">Read &amp; Accept</Link>}
               {agr.latest && <a className="btn btn-sm btn-outline" href={`/api/portal/agreement/${agr.latest.id}/?download=1`} download>Download PDF</a>}
               {agr.latest && <Link className="link small" href="/portal/agreement/">View</Link>}
             </div>

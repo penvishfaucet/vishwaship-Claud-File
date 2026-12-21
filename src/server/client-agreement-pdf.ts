@@ -4,7 +4,7 @@ import { AGREEMENT_SECTIONS, AGREEMENT_SUBTITLE, AGREEMENT_TITLE, AGREEMENT_VERS
 import { OPERATOR } from "@/lib/company";
 
 export type Signature = {
-  number: string; signedAt: Date; name: string; designation: string; accountId: string; accountEmail: string; accountMobile: string;
+  number: string; signedAt: Date; name: string; accountId: string; accountEmail: string; accountMobile: string;
   kycStatus: string; ip: string; device: string; textSha256: string;
 };
 export const istTime = (d: Date) => `${d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })} IST`;
@@ -60,13 +60,13 @@ export async function agreementPdf(party: Party, sig: Signature | null): Promise
   for (const s of AGREEMENT_SECTIONS) { heading(s.h); s.items.forEach((t, i) => item(`${i + 1}.`, t)); }
   // the declarations and the signing record stay together on one page
   if (sig) need(450);
-  heading("Declarations by the Client");
+  heading("Acceptance by the Client");
   DECLARATIONS.forEach((d) => item(sig ? "[x]" : "[ ]", d));
 
   if (sig) {
     heading("Signed electronically");
     table([
-      ["For the Client", `${party.legalName}`], ["Signed by", `${sig.name}, ${sig.designation}`], ["Date and time", istTime(sig.signedAt)],
+      ["For the Client", `${party.legalName}`], ["Accepted by", `${sig.name}`], ["Date and time", istTime(sig.signedAt)],
       ["Vishwaship account", sig.accountId], ["Account login", [sig.accountEmail, sig.accountMobile].filter(Boolean).join("  |  ") || "-"], ["KYC when signed", sig.kycStatus],
       ["IP address", sig.ip], ["Device", sig.device], ["Agreement text SHA-256", sig.textSha256],
     ]);
@@ -84,8 +84,8 @@ export async function agreementPdf(party: Party, sig: Signature | null): Promise
 }
 
 export const SAMPLE_PARTY: Party = {
-  legalName: "Example Traders", tradeName: "Example Store", businessType: "Proprietorship", gstin: "", address: "Shop 1, Main Market, Haridwar, Uttarakhand - 249401",
-  signatoryName: "Example Name", designation: "Owner", mobile: "9800000000", email: "owner@example.com", goods: "Clothes and home goods",
+  legalName: "Example Traders", tradeName: "Example Store", gstin: "", address: "Shop 1, Main Market, Haridwar, Uttarakhand - 249401",
+  signatoryName: "Example Name", mobile: "9800000000", email: "owner@example.com",
 };
 export const pdfResponse = (pdf: Buffer, name: string, download: boolean) => new Response(new Uint8Array(pdf), { headers: {
   "content-type": "application/pdf", "content-disposition": `${download ? "attachment" : "inline"}; filename="${name}.pdf"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });

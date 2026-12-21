@@ -4,33 +4,37 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { Party } from "@/lib/client-agreement";
+import type { AskField, Party } from "@/lib/client-agreement";
 
 const AgreementForm = dynamic(() => import("./AgreementForm").then((m) => m.AgreementForm), { loading: () => <p className="muted">Opening the agreement…</p> });
 /** Pages where the customer is already doing something that must not be covered. */
 const QUIET = ["/portal/agreement", "/portal/kyc", "/portal/onboarding"];
+const BOOKING = ["/portal/orders", "/portal/same-day", "/portal/store/orders", "/portal/store/dispatch"];
 
 /**
  * Owner 2026-12-22: the agreement opens as a popup in the portal, to be read, accepted and signed there.
- * Until it is signed it comes back once a day and after every new login; "Later" closes it for that day.
+ * Until it is accepted it comes back once a day and after every new login. When bookings wait for it (`must`), it opens on
+ * every visit and each time the customer goes to a booking page. Closing it only lets the customer use the rest of the portal.
  */
-export function AgreementPopup({ version, init, must, updated, sessionKey }: { version: string; init: Party; must: boolean; updated: boolean; sessionKey: string }) {
+export function AgreementPopup({ version, party, ask, must, updated, sessionKey }: { version: string; party: Party; ask: AskField[]; must: boolean; updated: boolean; sessionKey: string }) {
   const path = usePathname() ?? "", router = useRouter();
   const quiet = QUIET.some((p) => path.startsWith(p));
+  const booking = must && BOOKING.some((p) => path.startsWith(p));
   const [open, setOpen] = useState(false);
   const [signed, setSigned] = useState<{ id: string; number: string } | null>(null);
   const ref = useRef<HTMLDialogElement>(null), head = useRef<HTMLHeadingElement>(null);
+  const visited = useRef(false);
   const key = `vs:agreement:${sessionKey}`;
   const today = () => new Date().toLocaleDateString("en-CA");
 
   useEffect(() => {
-    if (quiet) return;
+    if (quiet || (visited.current && !booking)) return; // later pages of the same visit: only the booking pages
     let seen = false;
-    try { seen = localStorage.getItem(key) === today(); } catch { /* storage blocked: show once per page load */ }
+    if (!must) try { seen = localStorage.getItem(key) === today(); } catch { /* storage blocked: show once per page load */ }
     if (seen) return;
-    const t = setTimeout(() => setOpen(true), 700);
+    const t = setTimeout(() => { visited.current = true; setOpen(true); }, 700);
     return () => clearTimeout(t);
-  }, [key, quiet]);
+  }, [key, quiet, must, booking]);
   useEffect(() => {
     const d = ref.current;
     if (!open || !d) return;
@@ -53,7 +57,7 @@ export function AgreementPopup({ version, init, must, updated, sessionKey }: { v
   return (
     <dialog ref={ref} className="agr agr-pop" aria-labelledby="agr-pop-h" onClose={closed}>
       <header>
-        <h2 id="agr-pop-h" tabIndex={-1} ref={head}>{signed ? "Agreement signed" : updated ? "Your Vishwaship agreement has been updated" : "Your agreement with Vishwaship"}</h2>
+        <h2 id="agr-pop-h" tabIndex={-1} ref={head}>{signed ? "Agreement accepted" : updated ? "Your Vishwaship agreement has been updated" : "Your agreement with Vishwaship"}</h2>
         <button type="button" className="agr-pop-x" aria-label="Close" onClick={close}><X size={20} /></button>
       </header>
       <div className="agr-pop-body">
@@ -67,11 +71,8 @@ export function AgreementPopup({ version, init, must, updated, sessionKey }: { v
           </div>
         ) : (
           <>
-            <div className="row between mb12" style={{ gap: 12 }}>
-              <p className="small" style={{ margin: 0 }}>Check your details, read the agreement to the end, then accept and sign. {must ? "You can book shipments after you sign it." : "You get a PDF copy."}</p>
-              <button type="button" className="btn btn-outline btn-sm" onClick={close}>Later</button>
-            </div>
-            <AgreementForm version={version} init={init} onSigned={setSigned} />
+            <p className="small agr-pop-note">{must ? "Accept it once to book shipments." : "You accept it only once."} Your account details are already filled in.</p>
+            <AgreementForm version={version} party={party} ask={ask} onSigned={setSigned} />
           </>
         )}
       </div>

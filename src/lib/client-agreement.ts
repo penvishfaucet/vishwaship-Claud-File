@@ -9,7 +9,7 @@ import { SITE } from "@/lib/site";
  * the exact text they saw is saved with its SHA-256 (src/server/client-agreement.ts).
  *
  * CHANGING THE TEXT: always change AGREEMENT_VERSION too. Signed copies keep the text they were signed with; customers
- * on an older version are asked to sign the new one.
+ * on an older version are asked to sign the new one, unless that version is in STILL_VALID.
  *
  * Kept in step with the public Terms (src/lib/policies.ts): COD Wed/Sat, weight dispute 7 days, claim 7 days, COD 30 days.
  * Points of Indian law behind the wording:
@@ -21,57 +21,52 @@ import { SITE } from "@/lib/site";
  *  - Arbitration: nobody appoints the arbitrator alone (Perkins Eastman; CORE v ECI-SPIC-SMO-MCML 2024).
  *  - IT Act s.10A (electronic contracts) and Bharatiya Sakshya Adhiniyam s.63 (electronic record, hash value).
  */
-export const AGREEMENT_VERSION = "2026-12-22";
+export const AGREEMENT_VERSION = "2026-12-22.2";
+/** Signed copies of these versions still count: only the way of accepting (clause 24) was changed after them. */
+export const STILL_VALID: readonly string[] = [AGREEMENT_VERSION, "2026-12-22"];
 export const AGREEMENT_TITLE = "Client Services Agreement";
 export const AGREEMENT_SUBTITLE = "Shipping, courier and logistics services";
 
 /** Our most for a shipment without Vishwaship Secure (the market figure for B2C; ₹5,000 is the usual B2B docket limit). */
 export const LIABILITY = { b2cRupees: 2_500, b2bRupees: 5_000 } as const;
 
-export const BUSINESS_TYPES = ["Proprietorship", "Partnership firm", "LLP", "Private limited company", "Public limited company", "Individual", "Trust / Society / NGO", "HUF", "Other"] as const;
-
+/** The client as printed on the agreement. The optional fields are on copies signed with the first form (2026-12-22). */
 export type Party = {
-  legalName: string; tradeName: string; businessType: string; gstin: string; address: string;
-  signatoryName: string; designation: string; mobile: string; email: string; goods: string;
+  legalName: string; tradeName: string; gstin: string; address: string; signatoryName: string; mobile: string; email: string;
+  businessType?: string; designation?: string; goods?: string;
 };
 export type Section = { h: string; items: string[] };
 
-/** The PDF's fonts have no Hindi letters, and the agreement is in English: names must be typed in English letters. */
+/** The PDF's fonts have no Hindi letters, and the agreement is in English. */
 const latin = /^[\x20-\x7E]*$/;
-const FIELDS: Array<[keyof Party, string, number, number]> = [
-  ["legalName", "Enter the legal name of your business (or your own full name)", 2, 160], ["tradeName", "Trade name", 0, 160],
-  ["businessType", "Choose the type of business", 2, 40], ["address", "Enter your full business address", 10, 400],
-  ["signatoryName", "Enter the full name of the person signing", 2, 100], ["designation", "Enter the position of the person signing (for example Owner)", 2, 80],
-  ["goods", "Write what you ship (for example clothes, bath fittings)", 3, 200],
-];
+const tidy = (x: unknown) => String(x ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+/** Names the customer is asked for only when the account has none in English letters. Everything else comes from the account. */
+export type AskField = "legalName" | "signatoryName";
+export const ASK_LABEL: Record<AskField, string> = { legalName: "Business name in English letters", signatoryName: "Your full name in English letters" };
+export const nameOk = (x: unknown) => { const v = tidy(x); return v.length >= 2 && v.length <= 160 && latin.test(v) && /[A-Za-z]/.test(v); };
 
-/** Clean and check what the customer typed. Shared by the form and the server. */
-export function checkParty(raw: Partial<Record<keyof Party, unknown>> & { noGst?: unknown }): { ok: true; party: Party } | { ok: false; field: string; error: string } {
-  const v = (k: keyof Party) => String(raw[k] ?? "").replace(/\s+/g, " ").trim();
-  for (const [k, msg, min, max] of FIELDS) {
-    const x = v(k);
-    if (x.length < min) return { ok: false, field: k, error: msg };
-    if (x.length > max) return { ok: false, field: k, error: `Please use at most ${max} letters` };
-    if (!latin.test(x)) return { ok: false, field: k, error: "Please write in English letters" };
-  }
-  if (!(BUSINESS_TYPES as readonly string[]).includes(v("businessType"))) return { ok: false, field: "businessType", error: "Choose the type of business" };
-  const noGst = raw.noGst === true || raw.noGst === "1" || raw.noGst === "on";
-  const gstin = noGst ? "" : v("gstin").toUpperCase();
-  if (!noGst && !gstin) return { ok: false, field: "gstin", error: "Enter your GSTIN, or tick that you are not registered under GST" };
-  const bad = gstin ? gstinProblem(gstin) : null;
-  if (bad) return { ok: false, field: "gstin", error: bad };
-  const mobile = v("mobile").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-  if (!/^[6-9]\d{9}$/.test(mobile)) return { ok: false, field: "mobile", error: "Enter a valid 10-digit mobile number" };
-  const email = v("email").toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) || email.length > 160 || !latin.test(email)) return { ok: false, field: "email", error: "Enter a valid email address" };
-  return { ok: true, party: { legalName: v("legalName"), tradeName: v("tradeName"), businessType: v("businessType"), gstin, address: v("address"), signatoryName: v("signatoryName"), designation: v("designation"), mobile, email, goods: v("goods") } };
+type Account = { businessName: string; gstLegalName?: string | null; gstin?: string | null; addresses: Array<string | null | undefined>; name?: string | null; mobile?: string | null; email?: string | null };
+/** Owner 2026-12-22: the details fill themselves from the account. `ask` lists the names that still have to be typed. */
+export function accountParty(a: Account, typed: Partial<Record<AskField, unknown>> = {}): { party: Party; ask: AskField[] } {
+  const ask: AskField[] = [];
+  const pick = (k: AskField, options: unknown[]) => {
+    const own = options.find(nameOk);
+    if (own) return tidy(own);
+    ask.push(k);
+    return nameOk(typed[k]) ? tidy(typed[k]) : "";
+  };
+  const legalName = pick("legalName", [a.gstLegalName, a.businessName]), trade = tidy(a.businessName);
+  const gstin = tidy(a.gstin).toUpperCase();
+  return { ask, party: {
+    legalName, tradeName: nameOk(trade) && trade !== legalName ? trade : "", gstin: gstin && !gstinProblem(gstin) ? gstin : "",
+    address: a.addresses.map(tidy).find((x) => x.length >= 10 && latin.test(x))?.slice(0, 400) ?? "",
+    signatoryName: pick("signatoryName", [a.name]), mobile: tidy(a.mobile), email: latin.test(tidy(a.email)) ? tidy(a.email) : "",
+  } };
 }
 
-/** Ticked at the end, before "Accept & Sign". Stored with the signed copy. */
+/** The one box ticked at the end, before "Accept". Stored with the signed copy. */
 export const DECLARATIONS = [
-  "I have read this Agreement to the end, including the list of prohibited goods in Schedule A, and I accept all its terms.",
-  "I am at least 18 years old and I am authorised to sign this Agreement for the Client named above.",
-  "The Client will never ship weapons, ammunition, drugs, explosives or any other illegal, dangerous or prohibited goods through Vishwaship.",
+  "I accept the Terms & Conditions and this Agreement. I have read it to the end, including the prohibited goods in Schedule A. I am at least 18 years old and authorised to accept it for the Client named above, and the Client will never ship illegal, dangerous or prohibited goods through Vishwaship.",
 ] as const;
 
 const rs = (n: number) => `Rs. ${n.toLocaleString("en-IN")}`;
@@ -222,7 +217,7 @@ export const AGREEMENT_SECTIONS: Section[] = [
     "The Client has had the chance to read this Agreement, ask questions and take its own legal advice before accepting it.",
   ] },
   { h: "24. Electronic acceptance and copies", items: [
-    "This Agreement is made electronically. The Client accepts it by typing the signatory's name, ticking the declarations and pressing \"Accept & Sign\" from its logged-in account. The parties agree that this binds the Client in the same way as signing on paper, as recognised by section 10A of the Information Technology Act, 2000. No physical signature or stamp of either party is needed for it to take effect.",
+    "This Agreement is made electronically. The Client accepts it by reading it to the end, ticking the acceptance box and pressing \"Accept\" from its logged-in account. The parties agree that this binds the Client in the same way as signing on paper, as recognised by section 10A of the Information Technology Act, 2000. No physical signature or stamp of either party is needed for it to take effect.",
     "Vishwaship keeps the accepted text together with the name, date and time, account, IP address, device details and a digital fingerprint (SHA-256 hash) of the text. The parties agree that these records may be produced as evidence as provided in the Bharatiya Sakshya Adhiniyam, 2023.",
     "One copy is kept by Vishwaship. The Client can download its copy as a PDF at any time from its profile on the Platform.",
     "If stamp duty is payable on this Agreement under the Law, the parties will complete it when required.",
@@ -254,11 +249,11 @@ export const AGREEMENT_SECTIONS: Section[] = [
 ];
 
 /** Client details as printed at the top of the agreement. */
-export const partyRows = (p: Party): Array<[string, string]> => [
-  ["Client (legal name)", p.legalName], ["Trade name", p.tradeName || "Same as legal name"], ["Type of business", p.businessType],
-  ["GSTIN", p.gstin || "Not registered under GST (as declared by the Client)"], ["Business address", p.address], ["Goods shipped", p.goods],
-  ["Signed by", `${p.signatoryName}, ${p.designation}`], ["Mobile", p.mobile], ["Email", p.email],
-];
+export const partyRows = (p: Party): Array<[string, string]> => ([
+  ["Client", p.legalName], ["Trade name", p.tradeName], ["Type of business", p.businessType], ["GSTIN", p.gstin || "Not given in the Client's account"],
+  ["Business address", p.address || "As in the Client's Vishwaship account and KYC"], ["Goods shipped", p.goods],
+  ["Accepted by", [p.signatoryName, p.designation].filter(Boolean).join(", ")], ["Mobile", p.mobile], ["Email", p.email],
+] as Array<[string, string | undefined]>).filter((x): x is [string, string] => !!x[1]);
 
 /** The complete text that is hashed: version, client details, every clause and the declarations. */
 export function agreementText(p: Party): string {
@@ -266,7 +261,7 @@ export function agreementText(p: Party): string {
     `${AGREEMENT_TITLE} - ${AGREEMENT_SUBTITLE}`, `Version ${AGREEMENT_VERSION}`, "",
     ...partyRows(p).map(([k, v]) => `${k}: ${v}`), "",
     ...AGREEMENT_SECTIONS.flatMap((s) => [s.h, ...s.items.map((t, i) => `(${i + 1}) ${t}`), ""]),
-    "Declarations by the Client", ...DECLARATIONS.map((d, i) => `(${i + 1}) ${d}`),
+    "Acceptance by the Client", ...DECLARATIONS.map((d, i) => `(${i + 1}) ${d}`),
   ].join("\n");
 }
 
@@ -280,4 +275,4 @@ export const MODE_TEXT: Record<AgreementMode, { label: string; help: string }> =
   new: { label: "Must for new customers", help: "Customers who join from now on must sign before their first booking. Old customers only get the popup." },
   all: { label: "Must for everyone", help: "No customer can book a shipment until the agreement is signed." },
 };
-export const BOOKING_MESSAGE = "Please read and sign the Client Services Agreement first: Profile > Client Agreement. Then you can book shipments.";
+export const BOOKING_MESSAGE = "Please accept the Vishwaship agreement first: Profile > Client Agreement. You sign it once, then you can book shipments.";
