@@ -541,6 +541,69 @@ describe("reconcile checks the right booking attempt (VSMWN3MT67 regression)", (
   });
 });
 
+describe("the AWB comes at once (owner 2026-12-21: no waiting for the courier's number)", () => {
+  /** The courier takes the booking, names itself, and gives the AWB only from the n-th look. */
+  const lateAwb = (from: number, missing = false) => { let looks = 0; script = (url, body) => {
+    if (!url.includes("/get-order-detail/")) return shipmozoHappy(url, body);
+    const id = url.split("/").pop()!; looks++;
+    if (looks < from) return { result: "1", data: missing && looks > 1 ? { order_id: id } : { order_id: id, courier: "Delhivery" } };
+    return { result: "1", data: { order_id: id, awb_number: `LATE${id}`, courier: "Delhivery" } };
+  }; };
+  const shipOf = async (id: string) => (await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, id)))[0];
+
+  it("the booking itself waits a few seconds and answers with the AWB, charged once, pickup and alert once", async () => {
+    const R = await import("@/server/booking/reconcile");
+    R.AWB_WAIT.stepMs = 20;
+    const quoteId = await newOrder("ord_late1");
+    lateAwb(4);
+    const r = await bookOrder({ orgId: ORG, orderId: "ord_late1", quoteId, actorUserId: "usr_c", awbWaitMs: 5_000 });
+    expect(r).toMatchObject({ ok: true, state: "confirmed", awb: "LATE61041APordlate1" });
+    expect(await shipOf("ord_late1")).toMatchObject({ bookingStatus: "confirmed", awb: "LATE61041APordlate1", lastSyncError: null });
+    expect(await debits("ord_late1")).toBe(1);
+    // the job that was queued at booking comes later: nothing happens twice, a cancelled shipment is not brought back
+    const s = await shipOf("ord_late1");
+    await db.update(schema.shipments).set({ bookingStatus: "cancelled", status: "cancelled" }).where(eq(schema.shipments.id, s.id));
+    await db.update(schema.orders).set({ status: "cancelled" }).where(eq(schema.orders.id, "ord_late1"));
+    expect(await R.reconcileBooking({ orderId: "ord_late1", quoteId, reservationId: s.reservationId, shipmentId: s.id }, 1)).toEqual({ done: true });
+    expect((await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_late1")))[0].status).toBe("cancelled");
+    expect(await debits("ord_late1")).toBe(1);
+    expect((await db.select().from(schema.inAppAlerts)).filter((a) => a.title.includes("LATE61041APordlate1"))).toHaveLength(1);
+  });
+  it("still no AWB: the hold stays, the next try is seconds away, and the open screen gets it as soon as it exists", async () => {
+    const R = await import("@/server/booking/reconcile");
+    const quoteId = await newOrder("ord_late2");
+    lateAwb(1000);
+    expect(await bookOrder({ orgId: ORG, orderId: "ord_late2", quoteId, actorUserId: "usr_c", awbWaitMs: 60 })).toMatchObject({ ok: true, state: "pending_async", awb: null });
+    const s = await shipOf("ord_late2");
+    const p = { orderId: "ord_late2", quoteId, reservationId: s.reservationId, shipmentId: s.id };
+    expect(await R.reconcileBooking(p, 1)).toMatchObject({ retryInSec: 15 });
+    expect(await R.reconcileBooking(p, 7)).toMatchObject({ retryInSec: 60 });
+    expect(await R.reconcileBooking(p, 8)).toEqual({ done: true }); // from here the sweep asks every minute
+    expect(await debits("ord_late2")).toBe(0);
+    expect(await R.awbNow("ord_late2", OTHER)).toBeNull(); // another account's order
+    lateAwb(1);
+    // two askers at the same moment: one charge, one alert
+    await Promise.all([R.awbNow("ord_late2", ORG), R.awbNow("ord_late2", ORG)]);
+    expect(await R.awbNow("ord_late2", ORG)).toMatchObject({ awb: "LATE61041APordlate2", bookingStatus: "confirmed" });
+    expect(await debits("ord_late2")).toBe(1);
+    expect((await db.select().from(schema.inAppAlerts)).filter((a) => a.title.includes("LATE61041APordlate2"))).toHaveLength(1);
+  });
+  it("'no such booking' in the first two minutes never fails an accepted booking; later it releases the money", async () => {
+    const R = await import("@/server/booking/reconcile");
+    const quoteId = await newOrder("ord_late3");
+    lateAwb(1000, true);
+    expect(await bookOrder({ orgId: ORG, orderId: "ord_late3", quoteId, actorUserId: "usr_c", awbWaitMs: 60 })).toMatchObject({ ok: true, state: "pending_async" });
+    const s = await shipOf("ord_late3");
+    const p = { orderId: "ord_late3", quoteId, reservationId: s.reservationId, shipmentId: s.id };
+    expect(s.bookingStatus).toBe("pending");
+    await db.update(schema.shipments).set({ createdAt: new Date(Date.now() - 3 * 60_000) }).where(eq(schema.shipments.id, s.id));
+    expect(await R.reconcileBooking(p, 2)).toEqual({ done: true });
+    expect((await shipOf("ord_late3")).bookingStatus).toBe("failed");
+    expect(await debits("ord_late3")).toBe(0);
+    R.AWB_WAIT.stepMs = 1_500;
+  });
+});
+
 describe("Shipmozo B2B: LTL cargo rates are added, the usual rates stay", () => {
   it("a one-box B2B quote asks MPS and B2B (LTL); both lists are offered; an LTL failure leaves the MPS rates", async () => {
     const types: string[] = [];

@@ -272,7 +272,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
             <tbody>
               {problems.map(({ s, o }) => (
                 <tr key={s.id}><td className="small"><span className="mono">{s.id}</span><br />{o.orderNumber}</td><td className="mono tiny">{s.providerOrderRef ?? "—"}</td><td className="mono tiny">{s.awb ?? "—"}{s.lrNumber && s.lrNumber !== s.awb ? ` / ${s.lrNumber}` : ""}</td>
-                  <td className="small">{s.bookingStatus === "pending" ? "Awaiting AWB / LR from the provider" : s.lastSyncError}{s.syncFailures > 1 ? <span className="tiny muted"> ({s.syncFailures}×)</span> : null}</td><td className="small">{fmt(s.lastSyncAt)}</td>
+                  <td className="small">{s.bookingStatus === "pending" ? `Awaiting AWB / LR from the provider${s.lastSyncError ? ` · ${s.lastSyncError}` : ""}` : s.lastSyncError}{s.syncFailures > 1 ? <span className="tiny muted"> ({s.syncFailures}×)</span> : null}</td><td className="small">{fmt(s.lastSyncAt)}</td>
                   <td>{s.awb && <AdminOpForm endpoint={EP} op="refresh_shipment" submit="Sync now" extra={{ id: a.id, shipmentId: s.id }} fields={[]} />}</td></tr>
               ))}
               {mine.map((j) => { const p = j.payload as Record<string, string>; return (

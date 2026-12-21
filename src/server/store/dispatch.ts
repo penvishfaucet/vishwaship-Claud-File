@@ -228,11 +228,11 @@ export async function packAndBook(orgId: string, userId: string, ids: string[], 
     }
     let pick = await pickCourier(orgId, sid, opts.courier ?? "rules");
     if (!pick.ok) { out.push(res(false, pick.message)); continue; }
-    let b = await bookOrder({ orgId, orderId: sid, quoteId: pick.offer.quoteId, actorUserId: userId });
+    let b = await bookOrder({ orgId, orderId: sid, quoteId: pick.offer.quoteId, actorUserId: userId, awbWaitMs: 4_000 });
     // the courier refused the PIN: it is now left out of the rates there, so pick again once
     if (!b.ok && b.code === "not_serviceable") {
       const again = await pickCourier(orgId, sid, opts.courier ?? "rules");
-      if (again.ok) { pick = again; b = await bookOrder({ orgId, orderId: sid, quoteId: again.offer.quoteId, actorUserId: userId }); }
+      if (again.ok) { pick = again; b = await bookOrder({ orgId, orderId: sid, quoteId: again.offer.quoteId, actorUserId: userId, awbWaitMs: 4_000 }); }
     }
     if (!b.ok) { out.push(res(false, b.message)); continue; }
     ship = await live();

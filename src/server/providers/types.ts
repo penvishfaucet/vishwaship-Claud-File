@@ -81,6 +81,8 @@ export interface BookResult {
   pieceIds?: string[];
   state: "confirmed" | "pending_async";
   labelAvailable: boolean;
+  /** What the courier says while the booking is still being processed (shown to Admin only). */
+  note?: string;
   /** Pickup reference when the booking call also scheduled the pickup. */
   pickupRef?: string;
   /** True when the provider schedules pickup itself (e.g. Shipmozo pickups_automatically_scheduled = YES). */

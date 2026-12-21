@@ -2,72 +2,16 @@ import { and, eq, gte, inArray, isNotNull, isNull, lte, lt, ne, notInArray, or, 
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { hasFeature } from "@/server/features";
-import { withLedger } from "@/server/ledger/db-store";
-import { release, settle } from "@/server/ledger/wallet";
-import { adapterFor, providerContext } from "@/server/providers/registry";
 import { decrypt, hmacSha256Hex } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { newId } from "@/server/util/ids";
 import { codSendFailed, giveUp, noteNdrWhatsapp, runCarrierCancellation, sendCodConfirmation, sendNdrWhatsapp, sendOutForDelivery, sendCartRecovery, sendShipmentEvent, sendStorePromo, sweepNoResponse } from "@/server/whatsapp/service";
 import type { JourneyEvent } from "@/lib/journey-templates";
+import type { ReconcilePayload } from "@/server/booking/reconcile";
 import { type JobResult, enqueue, registerHandler } from "./runner";
 
-/**
- * booking.reconcile — an ambiguous or async booking. Ask the provider whether the booking exists
- * BEFORE any retry/rebook. Confirmed -> persist + settle once. Definitely absent -> release hold.
- * Still unknown -> back off. Never invents an AWB.
- */
-registerHandler("booking.reconcile", async (p, attempt): Promise<JobResult> => {
-  const { orderId, quoteId, reservationId, shipmentId: jobShipmentId, bookingRef } = p as { orderId: string; quoteId: string; reservationId: string | null; shipmentId?: string; bookingRef?: string };
-  const db = await getDb();
-  const [order] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId));
-  const [quote] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, quoteId));
-  if (!order || !quote) return { dead: "order or quote missing" };
-  const [wallet] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, order.orgId));
-  const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, quote.providerAccountId!));
-  const ad = acct && adapterFor(acct);
-  if (!ad) return { dead: "adapter unavailable" };
-  // The shipment THIS booking attempt created (by id, else by its quote) — never another attempt's shipment of the same
-  // order. (Bug 2026-11-19, VSMWN3MT67: the check read the first, failed attempt's job and released the second, accepted
-  // booking's wallet hold and marked the order failed.)
-  const [existing] = jobShipmentId
-    ? await db.select().from(schema.shipments).where(and(eq(schema.shipments.id, jobShipmentId), eq(schema.shipments.orderId, orderId)))
-    : await db.select().from(schema.shipments).where(and(eq(schema.shipments.orderId, orderId), eq(schema.shipments.quoteId, quoteId), ne(schema.shipments.bookingStatus, "cancelled")));
-  // async carriers (Delhivery B2B) need the job / LR reference returned at booking
-  const r = await ad.lookupBooking(await providerContext(acct), { vishwashipOrderId: bookingRef ?? orderId, providerOrderRef: existing?.providerOrderRef ?? undefined });
-  if (!r.ok) return { retryInSec: Math.min(3600, 60 * 2 ** attempt), error: r.error.message };
-  if (r.value && r.value.state === "confirmed") {
-    const priced = quote.priced as { carrierName: string; costPreTax: number; chargeableWeightGrams: number };
-    const shipmentId = existing?.id ?? newId("shp");
-    if (existing) {
-      await db.update(schema.shipments).set({ bookingStatus: "confirmed", providerOrderRef: r.value.providerOrderRef || existing.providerOrderRef, awb: r.value.awb ?? existing.awb, lrNumber: r.value.lrNumber ?? existing.lrNumber, pieceIds: r.value.pieceIds ?? existing.pieceIds, labelStatus: r.value.labelAvailable ? "available" : existing.labelStatus }).where(eq(schema.shipments.id, existing.id));
-      await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: order.orgId, kind: "tracking", title: `Booking confirmed by the courier${r.value.lrNumber ? ` — LR ${r.value.lrNumber}` : r.value.awb ? ` — AWB ${r.value.awb}` : ""}`, href: `/portal/orders/${orderId}/` });
-    } else {
-      await db.insert(schema.shipments).values({
-        id: shipmentId, orgId: order.orgId, orderId, providerAccountId: acct.id, provider: acct.adapter, carrierCode: quote.carrierCode, carrierName: priced.carrierName,
-        serviceName: quote.serviceName, providerOrderRef: r.value.providerOrderRef, awb: r.value.awb, lrNumber: r.value.lrNumber ?? null, bookingStatus: "confirmed",
-        status: "booked", quoteId, sellPaise: quote.totalPaise, costPaise: priced.costPreTax, reservationId, chargeableWeightGrams: priced.chargeableWeightGrams,
-      });
-    }
-    if (r.value.carrierChargePaise != null) await (await import("@/server/booking/service")).recordCarrierCharge(shipmentId, r.value.carrierChargePaise, priced.costPreTax);
-    if (reservationId) await withLedger((s) => settle(s, { walletId: wallet.id, reservationId, idempotencyKey: `settle:${reservationId}`, refType: "shipment", refId: shipmentId, memo: `Shipping charge ${order.orderNumber} (reconciled)` }));
-    await db.update(schema.orders).set({ status: "booked" }).where(eq(schema.orders.id, orderId));
-    await audit({ actorKind: "system", orgId: order.orgId, action: "booking.reconciled_confirmed", targetType: "order", targetId: orderId });
-    return { done: true };
-  }
-  if (r.value === null) {
-    if (existing && existing.bookingStatus === "confirmed") return { dead: "shipment exists but provider reports none — manual review" };
-    if (existing) await db.update(schema.shipments).set({ bookingStatus: "failed", status: "cancelled" }).where(eq(schema.shipments.id, existing.id));
-    if (reservationId) await withLedger((s) => release(s, { walletId: wallet.id, reservationId, idempotencyKey: `release:${reservationId}`, refType: "order", refId: orderId, memo: `Released: ${order.orderNumber} not booked (reconciled)` }));
-    // Another attempt of this order may already be booked: only then keep the order booked.
-    const [live] = await db.select({ id: schema.shipments.id }).from(schema.shipments)
-      .where(and(eq(schema.shipments.orderId, orderId), inArray(schema.shipments.bookingStatus, ["confirmed", "pending"]), ne(schema.shipments.status, "cancelled")));
-    if (!live) await db.update(schema.orders).set({ status: "booking_failed" }).where(eq(schema.orders.id, orderId));
-    await audit({ actorKind: "system", orgId: order.orgId, action: "booking.reconciled_absent", targetType: "order", targetId: orderId });
-    return { done: true };
-  }
-  return { retryInSec: Math.min(3600, 60 * 2 ** attempt), error: "provider still processing" };
-});
+/** booking.reconcile — a timed-out booking, or one without its AWB / LR yet: ask the courier (server/booking/reconcile.ts). */
+registerHandler("booking.reconcile", async (p, attempt): Promise<JobResult> => (await import("@/server/booking/reconcile")).reconcileBooking(p as unknown as ReconcilePayload, attempt));
 
 /**
  * cod.send — WhatsApp COD confirmation (order stays on hold until the buyer answers or the admin timeout runs).
@@ -304,6 +248,8 @@ export async function scheduleSweeps() {
   // jobs left running by a restart / redeploy go back in the queue
   try { const { requeueStuckJobs } = await import("./runner"); await requeueStuckJobs(); } catch (e) { console.error("[jobs requeue]", (e as Error).message); }
   const minute = Math.floor(Date.now() / 60_000);
+  // Booked but no AWB / LR yet: ask the courier every minute for the first 3 hours (owner 2026-12-21: AWB at once)
+  try { await sweepPendingAwb(minute, 3); } catch (e) { console.error("[pending awb]", (e as Error).message); }
   // Monthly GST invoices: checked every hour (the run itself skips customers already invoiced and stops once done)
   if (minute % 60 === 13) { try { await enqueue("billing.monthly", {}, { dedupeKey: `billing.monthly:${Math.floor(minute / 60)}` }); } catch (e) { console.error("[billing.monthly]", (e as Error).message); } }
   // Internal portal: automation rules (committed events, deadlines, schedules) once a minute
@@ -681,10 +627,19 @@ export async function scheduleTrackingPolls(now = new Date()) {
   // Bookings the carrier accepted but has not numbered yet (LR/AWB pending), and timed-out attempts: keep asking the
   // carrier every slot for up to 14 days, even after the first reconcile job ran out of attempts. lookupBooking only
   // reads — it never creates a second booking.
-  const since = new Date(Date.now() - 14 * 86400_000);
+  await sweepPendingAwb(Math.floor(now.getTime() / 60_000), 14 * 24);
+}
+
+let lastAwbMinute = -1;
+/** One look per minute at bookings of the last `hours` hours that still have no AWB / LR. The try itself never repeats: this does. */
+async function sweepPendingAwb(minute: number, hours: number) {
+  if (hours <= 3 && minute === lastAwbMinute) return;
+  lastAwbMinute = minute;
+  const db = await getDb();
+  const since = new Date(Date.now() - hours * 3600_000);
   const pending = await db.select({ id: schema.shipments.id, orderId: schema.shipments.orderId, quoteId: schema.shipments.quoteId, reservationId: schema.shipments.reservationId }).from(schema.shipments)
     .where(and(eq(schema.shipments.bookingStatus, "pending"), ne(schema.shipments.provider, "demo"), gte(schema.shipments.createdAt, since))).limit(200);
-  for (const s of pending) await enqueue("booking.reconcile", { orderId: s.orderId, quoteId: s.quoteId, reservationId: s.reservationId, shipmentId: s.id }, { dedupeKey: `reconcile-sweep:${s.id}:${slot}` });
+  for (const s of pending) await enqueue("booking.reconcile", { orderId: s.orderId, quoteId: s.quoteId, reservationId: s.reservationId, shipmentId: s.id, sweep: true }, { dedupeKey: `reconcile-sweep:${s.id}:${minute}` });
 }
 
 /** cod.remit_email — "COD remittance cleared" email with the Excel + PDF statement (cod/remit-email.ts). */

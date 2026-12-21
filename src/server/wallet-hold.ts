@@ -99,7 +99,7 @@ export async function bookHeldOrders(orgId: string, actorUserId: string): Promis
   const results: HeldBookResult[] = [];
   for (const h of await heldOrders(orgId)) {
     if (!h.quoteId) { results.push({ id: h.id, orderNumber: h.orderNumber, ok: false, message: "Open the order and choose a courier to book it" }); continue; }
-    const r = await bookOrder({ orgId, orderId: h.id, quoteId: h.quoteId, actorUserId });
+    const r = await bookOrder({ orgId, orderId: h.id, quoteId: h.quoteId, actorUserId, awbWaitMs: 4_000 });
     if (r.ok) results.push({ id: h.id, orderNumber: h.orderNumber, ok: true, message: r.awb ? `Booked (AWB ${r.awb})` : "Booked; waiting for the courier's AWB" });
     else {
       results.push({ id: h.id, orderNumber: h.orderNumber, ok: false, message: r.code === "price_changed" || r.code === "quote_expired" ? "Rate changed — open the order and choose the courier again" : r.message });

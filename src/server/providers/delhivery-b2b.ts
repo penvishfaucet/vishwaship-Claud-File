@@ -312,7 +312,7 @@ export const delhiveryB2bAdapter: ShippingAdapter = {
       return { ok: true, value: { providerOrderRef: lrn, awb: lrn, lrNumber: lrn, pieceIds: Array.isArray(wbns) ? wbns.map(String) : undefined, state: "confirmed", labelAvailable: true } };
     }
     if (/fail|error|reject/.test(status)) return { ok: true, value: null };
-    return { ok: true, value: { providerOrderRef: ref.providerOrderRef, awb: null, state: "pending_async", labelAvailable: false } };
+    return { ok: true, value: { providerOrderRef: ref.providerOrderRef, awb: null, state: "pending_async", labelAvailable: false, note: `status ${status || "not given"}; fields: ${Object.keys(((j as { data?: object })?.data ?? j ?? {}) as object).slice(0, 8).join(", ") || "none"}` } };
   },
 
   async label(ctx, ref, format) {

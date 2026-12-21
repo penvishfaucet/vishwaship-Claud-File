@@ -1,4 +1,5 @@
 "use client";
+import { AwbWaiter } from "@/components/portal/AwbWaiter";
 import { ShipmentDocs } from "@/components/portal/ManifestActions";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -413,7 +414,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
           <>
             <h2 style={{ fontSize: 20 }}>Shipment booked</h2>
             <dl className="kv-list mt12">
-              <dt>AWB / LR</dt><dd className="mono">{done.awb ?? "Awaiting courier manifest"}</dd>
+              <dt>AWB / LR</dt>{done.awb ? <dd className="mono">{done.awb}</dd> : <dd>{orderId ? <AwbWaiter orderId={orderId} onAwb={(awb) => setDone((d) => (d ? { ...d, awb, state: "confirmed" } : d))} /> : "Awaiting courier manifest"}</dd>}
               <dt>Courier</dt><dd>{chosen?.carrierName} · {chosen?.serviceName}</dd>
               <dt>Charged</dt><dd>{chosen && formatINR(chosen.total)}</dd>
               <dt>Pickup</dt><dd>Requested for {new Date(pickupDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</dd>

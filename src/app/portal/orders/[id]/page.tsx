@@ -17,6 +17,7 @@ import { loginAsCustomer } from "@/server/admin/impersonate";
 import { NeedHelpButton } from "@/components/support-chat/PortalChat";
 import { BookExisting } from "@/components/portal/BookExisting";
 import { AutoRefresh } from "@/components/portal/AutoRefresh";
+import { AwbWaiter } from "@/components/portal/AwbWaiter";
 import { labelFormatsFor } from "@/server/labels/formats";
 import { portalContext } from "@/server/portal/context";
 import { ShipmentTracking } from "@/components/tracking/ShipmentTracking";
@@ -97,6 +98,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         </section>
       )}
       {!shipment && ["ready", "booking_failed", "cod_hold"].includes(order.status) && <div className="mb12"><BookExisting orderId={order.id} pin={String((order.consignee as { pincode?: string })?.pincode ?? "")} mobile={String((order.consignee as { mobile?: string })?.mobile ?? "")} cod={order.paymentType === "cod" || order.codAmountPaise > 0} held={order.status === "cod_hold"} sellerConfirmId={sellerConfirmId} storeName={ctx.org.businessName} autoAssign={await hasFeature(ctx.org.id, "auto_assign")} /></div>}
+      {shipment?.bookingStatus === "pending" && <section className="card mb12" style={{ padding: "10px 14px" }}><AwbWaiter orderId={order.id} /></section>}
       <OrderSummary
         s={s}
         back={<Link className="btn btn-sm btn-soft" href="/portal/orders/" aria-label="Back to orders"><ArrowLeft size={15} /></Link>}

@@ -94,11 +94,13 @@ export function OrdersView(p: Props) {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 9000); return () => clearTimeout(t); }, [toast]);
 
   const refresh = useCallback(() => { router.refresh(); setLastRefresh(new Date()); }, [router]);
-  // Tracking / COD updates arrive in the background — refresh the list every 60 s while visible and idle.
+  // Tracking / COD updates arrive in the background — refresh the list every 60 s while visible and idle; every 10 s while
+  // a new booking still waits for its AWB.
+  const noAwb = p.rows.some((r) => r.shipment?.bookingStatus === "pending");
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible" && !dialog && !menuOpen.current) refresh(); }, 60_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible" && !dialog && !menuOpen.current) refresh(); }, noAwb ? 10_000 : 60_000);
     return () => clearInterval(t);
-  }, [dialog, refresh]);
+  }, [dialog, refresh, noAwb]);
 
   const href = useCallback((patch: Record<string, string | undefined>, keepPage = false) => {
     const q = new URLSearchParams(params.toString());

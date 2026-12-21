@@ -43,13 +43,13 @@ export type BookOutcome =
  *    Timeout / unknown -> keep the hold, mark the order needs_reconcile; a job calls lookupBooking()
  *    before anything is retried or rebooked elsewhere. No AWB is ever invented.
  */
-/** Customer-facing: messages never name the aggregator behind a quote. */
-export async function bookOrder(args: { orgId: string; orderId: string; quoteId: string; actorUserId: string }): Promise<BookOutcome> {
+/** Customer-facing: messages never name the aggregator behind a quote. awbWaitMs: how long to wait for a late AWB (bulk booking waits less). */
+export async function bookOrder(args: { orgId: string; orderId: string; quoteId: string; actorUserId: string; awbWaitMs?: number }): Promise<BookOutcome> {
   const r = await bookOrderInner(args);
   return r.ok ? r : { ...r, message: hideProviders(r.message) };
 }
 
-async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: string; actorUserId: string }): Promise<BookOutcome> {
+async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: string; actorUserId: string; awbWaitMs?: number }): Promise<BookOutcome> {
   const db = await getDb();
   const [order] = await db.select().from(schema.orders).where(and(eq(schema.orders.id, args.orderId), eq(schema.orders.orgId, args.orgId)));
   if (!order) return { ok: false, code: "not_found", message: "Order not found" };
@@ -246,6 +246,11 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   await noteCapability(acct.id, "book", true, { evidence: `shipment ${shipmentId}${b.awb ? ` · AWB ${b.awb}` : ""}` });
   if (b.pickupRef) await noteCapability(acct.id, "pickup", true, { evidence: `pickup ${b.pickupRef}` });
   await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.created", targetType: "shipment", targetId: shipmentId, details: { quoteId: quote.id, totalPaise: quote.totalPaise, senderPays, receiverPays, paymentMode: order.paymentType, provider: acct.adapter, providerRef: b.providerOrderRef } });
+  if (b.state === "pending_async") {
+    const { waitForAwb } = await import("./reconcile");
+    const w = await waitForAwb({ orderId: order.id, quoteId: quote.id, reservationId, shipmentId, bookingRef: `${order.id}${rebook}` }, args.awbWaitMs).catch(() => null);
+    if (w?.bookingStatus === "confirmed") return { ok: true, shipmentId, awb: w.awb, state: "confirmed" };
+  }
   return { ok: true, shipmentId, awb: b.awb, state: b.state };
 }
 
