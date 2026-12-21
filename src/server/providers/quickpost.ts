@@ -99,6 +99,8 @@ const kg = (g: number) => Math.round(g) / 1000;
 const phone10 = (s: string) => { const d = String(s ?? "").replace(/\D/g, "").slice(-10); return d.length === 10 ? d : ""; };
 const clean = (s: string | null | undefined, max = 190) => String(s ?? "").replace(/[<>"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 const VOL_DIVISOR = 5000;
+/** "Please add House No / Flat No / Plot No in the pickup address. The pickup address cannot be only text." */
+const needsHouseNumber = (e: { category: string; message: string }) => e.category === "validation" && /house\s*no|flat\s*no|plot\s*no|only text/i.test(e.message);
 
 /** QuickPost's numeric shipmentId: our order number when it is all digits, else a stable 9-digit number from our order id. */
 export function shipmentIdFor(req: { vishwashipOrderId: string; orderNumber: string }): number {
@@ -256,7 +258,9 @@ export const quickpostAdapter: ShippingAdapter = {
       address: clean([w.line1, w.line2].filter(Boolean).join(", "), 300), pinCode: w.pincode, city: clean(w.city, 60), state: clean(w.state, 60),
     });
     // 409 "Duplicate address" = already registered. Orders carry the full pickup address, so the ref is our own code.
-    if (!r.ok && !/duplicate|already|exist/i.test(r.error.message)) return r;
+    // A saved pickup address without a house / flat / plot number is refused only here, in QuickPost's address book; orders
+    // accept it. The address book is not needed to book, so that refusal must not stop the booking (owner 2026-12-21).
+    if (!r.ok && !/duplicate|already|exist/i.test(r.error.message) && !needsHouseNumber(r.error)) return r;
     return { ok: true, value: { ref: `VS-${w.code}` } };
   },
 
