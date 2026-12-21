@@ -176,4 +176,19 @@ describe("QuickPost label, tracking, cancel, NDR, pickup address", () => {
     const r = await qp.registerWarehouse!(ctx, { code: "W1", label: "Main", contactName: "Ravi", mobile: "9876543210", line1: "Plot 1", pincode: "249402", city: "Haridwar", state: "Uttarakhand" });
     expect(r.ok && r.value.ref).toBe("VS-W1");
   });
+
+  it("pickup address without a house number does not stop the booking; other refusals still do", async () => {
+    const w = { code: "W1", label: "Main", contactName: "Ravi", mobile: "9876543210", line1: "Near Shiv Mandir Main Road", pincode: "249402", city: "Haridwar", state: "Uttarakhand" };
+    const text = fakeCtx(() => ({ status: 400, json: { success: false, message: "Please add House No / Flat No / Plot No in the pickup address. The pickup address cannot be only text." } }));
+    const r = await qp.registerWarehouse!(text.ctx, w);
+    expect(r.ok && r.value.ref).toBe("VS-W1");
+    const pin = fakeCtx(() => ({ status: 400, json: { success: false, message: "Invalid pincode" } }));
+    expect((await qp.registerWarehouse!(pin.ctx, w)).ok).toBe(false);
+    const down = fakeCtx(() => ({ status: 502, json: { message: "Bad gateway" } }));
+    expect((await qp.registerWarehouse!(down.ctx, w)).ok).toBe(false);
+    // the order itself carries the address exactly as the customer saved it
+    const b = fakeCtx(routes());
+    expect((await qp.book(b.ctx, { ...BREQ, pickup: { ...BREQ.pickup, line1: w.line1 } })).ok).toBe(true);
+    expect(b.hits.find((h) => h.path === "/createOrder")!.body).toMatchObject({ pickupAddress: { address: "Near Shiv Mandir Main Road" } });
+  });
 });
