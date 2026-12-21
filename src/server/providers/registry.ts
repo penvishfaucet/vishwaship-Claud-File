@@ -16,6 +16,7 @@ import { ekartAdapter } from "./ekart";
 import { dtdcAdapter } from "./dtdc";
 import { quickpostAdapter } from "./quickpost";
 import { quickpostB2bAdapter } from "./quickpost-b2b";
+import { blitzshipzAdapter } from "./blitzshipz";
 import type { ProviderContext, ShippingAdapter } from "./types";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 
@@ -33,6 +34,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
   dtdc: dtdcAdapter,
   quickpost: quickpostAdapter,
   quickpost_b2b: quickpostB2bAdapter,
+  blitzshipz: blitzshipzAdapter,
 };
 
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
@@ -49,6 +51,7 @@ export const PROVIDER_CATALOG = [
   { adapter: "dtdc", category: "shipping", name: "DTDC Direct (B2C)", status: "implemented" },
   { adapter: "quickpost", category: "shipping", name: "QuickPost (B2C)", status: "implemented" },
   { adapter: "quickpost_b2b", category: "shipping", name: "QuickPost Cargo (B2B)", status: "implemented" },
+  { adapter: "blitzshipz", category: "shipping", name: "BlitzShipz (B2C)", status: "implemented" },
   { adapter: "tci", category: "shipping", name: "TCI Express", status: "adapter_required" },
   { adapter: "bluedart", category: "shipping", name: "Blue Dart", status: "adapter_required" },
   { adapter: "demo", category: "shipping", name: "Demo network (fixtures)", status: "demo" },

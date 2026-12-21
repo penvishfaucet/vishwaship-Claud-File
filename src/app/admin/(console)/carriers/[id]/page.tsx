@@ -206,6 +206,10 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
             ...(a.adapter === "quickpost_b2b" ? [
               { name: "courierIds", label: "Offer only these QuickPost B2B services, named as in the Rate check (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },
             ] : []),
+            ...(a.adapter === "blitzshipz" ? [
+              { name: "gstTreatment", label: "BlitzShipz totals are (change only if a Rate check differs from their panel by exactly 18%)", type: "select" as const, value: cfg.gstTreatment === "exclusive" ? "exclusive" : "inclusive", options: [["inclusive", "Including GST (as in their panel)"], ["exclusive", "Excluding GST (Vishwaship adds 18%)"]] as Array<[string, string]> },
+              { name: "courierIds", label: "Offer only these couriers, by code or name as in the Rate check, e.g. DT, DL, Shadowfax (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },
+            ] : []),
             ...(a.adapter === "ekart" ? [
               { name: "gstTreatment", label: "When Ekart's rate shows no GST, its rates are", type: "select" as const, value: String(cfg.gstTreatment ?? "exclusive"), options: [["exclusive", "Excluding GST (Vishwaship adds 18%)"], ["inclusive", "Including GST"]] as Array<[string, string]> },
               { name: "sellerGstin", label: "Seller GSTIN sent on bookings (optional)", value: String(cfg.sellerGstin ?? "") },

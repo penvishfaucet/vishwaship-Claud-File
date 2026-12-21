@@ -876,6 +876,13 @@
       "when": 1800530000000,
       "tag": "0124_dtdc_default_margin",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1800540000000,
+      "tag": "0125_blitzshipz_default_margin",
+      "breakpoints": true
     }
   ]
 }

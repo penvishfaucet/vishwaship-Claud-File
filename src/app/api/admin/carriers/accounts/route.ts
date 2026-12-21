@@ -19,6 +19,7 @@ import { ekartRaw } from "@/server/providers/ekart";
 import { dtdcRaw } from "@/server/providers/dtdc";
 import { quickpostRaw } from "@/server/providers/quickpost";
 import { quickpostB2bRaw } from "@/server/providers/quickpost-b2b";
+import { blitzshipzRaw } from "@/server/providers/blitzshipz";
 import { indiaPostRaw } from "@/server/providers/indiapost";
 import { delhiveryB2bRaw } from "@/server/providers/delhivery-b2b";
 import { refreshFromCarrier } from "@/server/tracking/service";
@@ -218,6 +219,10 @@ export async function POST(req: Request) {
       if (acct.adapter === "quickpost_b2b") {
         patch.courierIds = b.courierIds.split(/[\n,]+/).map((x) => x.trim().replace(/[<>"`]/g, "")).filter((x) => x.length > 0 && x.length <= 80).slice(0, 60);
       }
+      if (acct.adapter === "blitzshipz") {
+        patch.gstTreatment = b.gstTreatment === "exclusive" ? "exclusive" : "inclusive";
+        patch.courierIds = b.courierIds.split(/[\n,]+/).map((x) => x.trim().replace(/[<>"`]/g, "")).filter((x) => x.length > 0 && x.length <= 80).slice(0, 60);
+      }
       if (acct.adapter === "shiporax") {
         patch.gstTreatment = b.gstTreatment === "auto" ? null : b.gstTreatment;
         patch.courierIds = b.courierIds.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
@@ -272,6 +277,7 @@ export async function POST(req: Request) {
         : acct.adapter === "dtdc" ? await dtdcRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "quickpost" ? await quickpostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "quickpost_b2b" ? await quickpostB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "blitzshipz" ? await blitzshipzRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "indiapost" ? await indiaPostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "delhivery_b2b" ? await delhiveryB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message })) : null;
       const r = await adapter!.quote(pctx, req);
@@ -286,7 +292,7 @@ export async function POST(req: Request) {
       const rows = r.value.map((q) => {
         const pre = q.components.reduce((t, c) => t + (q.taxInclusive ? Math.round((c.amount * 10000) / (10000 + q.taxRateBps)) : c.amount), 0);
         const withGst = pre + Math.round((pre * q.taxRateBps) / 10000);
-        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("dtdc:") ? q.providerQuoteRef.slice(5).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : null;
+        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("dtdc:") ? q.providerQuoteRef.slice(5).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("blitzshipz:") ? q.providerQuoteRef.split(":")[1].toLowerCase() : null;
         const key = [courierId, q.serviceName.toLowerCase(), q.carrierName.toLowerCase()].find((k) => k && panel.has(k)) ?? null;
         const panelPaise = key ? Math.round(panel.get(key)! * 100) : null;
         const cmp = b.panelIncludesGst ? withGst : pre;

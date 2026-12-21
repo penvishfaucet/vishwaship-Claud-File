@@ -283,6 +283,28 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2B: "Multi-box cargo, Prepaid or COD, owner's risk. Services come from your QuickPost B2B plan; restrict them below if needed." },
   },
+  blitzshipz: {
+    adapter: "blitzshipz", name: "BlitzShipz", route: "aggregator", services: ["B2C"], build: "implemented",
+    hosts: { test: ["open.blitzshipz.com"], live: ["open.blitzshipz.com"] },
+    defaultBaseUrl: { test: "https://open.blitzshipz.com/api/v1", live: "https://open.blitzshipz.com/api/v1" },
+    fields: [
+      { key: "apiKey", label: "Access key", secret: true, help: "BlitzShipz panel → Settings → Profile → Access Key → Generate Key" },
+      { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Goes into the webhook URL you add in BlitzShipz → Settings → Webhooks" },
+    ],
+    sandbox: false,
+    webhooks: "Tracking push supported (ORDER_STATUS_UPDATE): add the webhook URL shown on this page in BlitzShipz → Settings → Webhooks. Needed in practice: BlitzShipz allows 100 requests per 15 minutes, so polling alone is slow with many shipments.",
+    docs: "BlitzShipz Open API documentation (www.app.blitzshipz.com/open-api/documentation, read 2026-12-21): serviceability-rates, warehouses, orders, rates, generate-awb, track, cancel, labels/thermal, webhooks.",
+    missing: {
+      general: "No sandbox: every call runs on the live BlitzShipz account and bookings spend its wallet. Keep \"Auto Live\" switched off in the BlitzShipz panel, or it may ship orders on its own.",
+      quote: "Live rates by PIN code, cached 20 minutes per lane and 0.5 kg step (limit: 100 requests per 15 minutes for everything). Totals are read as including GST, as in their panel; confirm with one prepaid and one COD Rate check. Not offered for values of ₹50,000 or more (no e-way bill field in the API).",
+      book: "Pickup address (at its first booking) → order → priced again → AWB. Nothing is booked if the courier now costs more than quoted. An unclear answer stays on hold and is read back from BlitzShipz.",
+      pickup: "No pickup call in the API: confirm on the first live booking that the courier comes by itself.",
+      cancel: "By AWB, before pickup.",
+      ndr: "The API document gives no action or remark for NDR — act in the BlitzShipz panel.",
+      reverse: "Reverse orders exist in the API; not connected yet.",
+    },
+    serviceNotes: { B2C: "Single-package parcels, Prepaid and COD. Couriers (e.g. DTDC Surface, Delhivery Surface, Shadowfax) come from the rate reply; restrict them below if needed. Freight (B2B) is not in the BlitzShipz API." },
+  },
   tci: {
     adapter: "tci", name: "TCI Express", route: "direct", services: ["B2B"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -352,6 +374,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "ekart:B2C": "VIEK001B2C",
   "dtdc:B2C": "VIDT001B2C",
   "quickpost:B2C": "VIQP001B2C", "quickpost_b2b:B2B": "VIQP002B2B",
+  "blitzshipz:B2C": "VIBZ001B2C",
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

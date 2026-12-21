@@ -113,6 +113,15 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Pickup `/generatePickup` runs automatically after booking; label PDF `/generateLabel/{id}?format=pdf`; no NDR call. Prepaid and COD, owner's risk only (not in SECURE_ADAPTERS).
 - Webhook: `/api/webhooks/tracking/<account id>/?token=<webhook token>` for Tracking and Shipment Details, authentication None.
 
+## BlitzShipz (implemented, `src/server/providers/blitzshipz.ts`, 2026-12-21)
+- Aggregator (hidden from customers), B2C "Express" only; Freight (B2B) is in their panel but not in the Open API. Documentation: `www.app.blitzshipz.com/open-api/documentation`; base `https://open.blitzshipz.com/api/v1`, header `x-api-key`. No sandbox.
+- **Limit: 100 requests per 15 minutes for the account.** Rates (`/serviceability-rates`) are cached 20 minutes per lane + 0.5 kg step (+ amount for COD). Rates stop at 55 requests in the window and tracking at 70, so bookings always have room. The counter lives in the running process.
+- `totalAmount` is read as **including GST** with the COD charge inside (panel, 249401 → 400001, 0.5 kg: DTDC Surface prepaid 46.00 + 8.28 = 54.28; COD ₹1,000: 75.50 + 13.59 = 89.09). Switch in Service settings if a Rate check says otherwise.
+- Booking: pickup address (registered at its first booking, name = hash of the address) → `/orders` → `/rates` for that order → `/generate-awb` only if it costs no more than the quote (+₹1). An order already live answers 409 with its waybill, so a repeat never ships twice. Unclear answers stay pending; `lookupBooking` reads the track call. providerOrderRef `BZ:<orderId>`.
+- Not offered: ₹50,000 and above (no e-way bill field), several boxes, FOD, reverse. Not in the API document: pickup request, NDR action details.
+- Label `/labels/thermal` (PDF), cancel by AWB, webhook `ORDER_STATUS_UPDATE` → `/api/webhooks/tracking/<account id>/?token=<webhook token>` (switched off by them after 5 failures in a row).
+- Partner code VIBZ001B2C, margin key `blitzshipz`, default 20% (migration 0125).
+
 ## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
 Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
 - **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.
