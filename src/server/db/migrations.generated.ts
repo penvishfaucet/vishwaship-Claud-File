@@ -2108,5 +2108,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800540000000,
   "hash": "d3ba0e775305a7d83943a14860597a94f82ab7a5954780f2377aad3b4bd5d797"
+ },
+ {
+  "tag": "0126_store_linked_listings",
+  "sql": [
+   "-- Linked listings (2026-12-21): separate products of one store shown as each other's colours / designs, like on Amazon or Flipkart.\n-- Listings with the same link_group are linked; link_info = {\"option\": \"Colour\", \"value\": \"Black\", \"sort\": 0}. Existing products are not changed.\nALTER TABLE \"store_products\" ADD COLUMN IF NOT EXISTS \"link_group\" text;",
+   "\nALTER TABLE \"store_products\" ADD COLUMN IF NOT EXISTS \"link_info\" jsonb;",
+   "\nCREATE INDEX IF NOT EXISTS \"store_products_link_idx\" ON \"store_products\" (\"store_id\", \"link_group\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800550000000,
+  "hash": "07b8eb9ab46d1b1de42cd7e76de747c7e4f1e01dbb683cc5d005770639264860"
  }
 ];

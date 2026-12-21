@@ -1,5 +1,6 @@
 import "server-only";
 import { ProductAttributes, ProductDetails } from "@/lib/store-product-details";
+import { LinkedInput, linkProblem, readLinkInfo } from "@/lib/store-links";
 import { OptionStyles, comboKey } from "@/lib/store-variants";
 import { featureConfig } from "./features";
 import { catalogChanged } from "./meta-catalog";
@@ -71,6 +72,8 @@ export const ProductInput = z.object({
   /** Filterable attributes + product page details (undefined = keep as they are). */
   attributes: ProductAttributes.optional(),
   details: ProductDetails.optional(),
+  /** Listings of the same item in other colours / designs. Undefined = keep; no items = not linked. */
+  linked: LinkedInput.optional(),
   /** Cost per piece (owner 2026-11-23). productRupees = purchase cost (no variants only; null = leave as it is). */
   costs: z.object({
     productRupees: z.number().min(0).max(10_00_000).nullable().default(null),
@@ -149,6 +152,11 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
       .where(and(eq(schema.storeProducts.storeId, s.id), inArray(schema.storeProducts.id, addonIds)));
     if (rows.length !== addonIds.length) throw new StoreError("An add-on product was not found in your store");
   }
+  const linked = input.linked ? { ...input.linked, items: input.linked.items.filter((x, i, a) => x.id !== id && a.findIndex((y) => y.id === x.id) === i) } : undefined;
+  if (linked?.items.length) {
+    const bad = linkProblem(linked, input.options);
+    if (bad) throw new StoreError(bad);
+  }
   const limits = (await featureConfig()).limits;
   if (input.images.length > limits.maxImages) throw new StoreError(`You can add up to ${limits.maxImages} photos to a product`);
   if (input.variants.length > limits.maxVariants) throw new StoreError(`A product can have up to ${limits.maxVariants} variants. Remove some combinations.`);
@@ -220,10 +228,48 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
     const gone = [...known].filter((x) => !kept.has(x));
     // sort -1 = removed in the editor (not only switched off): the editor does not show it again
     if (gone.length) await tx.update(schema.storeProductVariants).set({ archived: true, sort: -1 }).where(inArray(schema.storeProductVariants.id, gone));
+    if (linked) await saveLinks(tx, s.id, pid, linked);
   });
   if (input.status === "active") await markStep(orgId, 3);
   await catalogChanged(s.id, pid);
   return { id: pid, slug };
+}
+
+type Tx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
+
+/** Writes the whole family of linked listings: this product plus `l.items`. Listings left out are unlinked; a family of one is dissolved. */
+async function saveLinks(tx: Tx, storeId: string, pid: string, l: LinkedInput) {
+  const P = schema.storeProducts;
+  const ids = [pid, ...l.items.map((i) => i.id)];
+  const rows = await tx.select({ id: P.id, title: P.title, options: P.options, group: P.linkGroup, info: P.linkInfo }).from(P).where(and(eq(P.storeId, storeId), inArray(P.id, ids)));
+  if (rows.length !== ids.length) throw new StoreError("A linked listing was not found in your store");
+  const clash = l.items.length ? rows.find((r) => r.id !== pid && (r.options as string[]).some((o) => o.trim().toLowerCase() === l.option.toLowerCase())) : null;
+  if (clash) throw new StoreError(`"${clash.title}" already has ${l.option} variants, so it cannot be linked by ${l.option}`);
+  const touched = [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))];
+  const mine = rows.find((r) => r.id === pid)!;
+  const group = l.items.length ? mine.group ?? newId("lg") : null;
+  if (mine.group) await tx.update(P).set({ linkGroup: null, linkInfo: null }).where(and(eq(P.storeId, storeId), eq(P.linkGroup, mine.group)));
+  if (group) {
+    // the listing being saved keeps its place in the row, so buyers see the same order on every page of the family
+    const others = l.items.map((i) => ({ id: i.id, value: i.value }));
+    const at = readLinkInfo(mine.info)?.sort ?? (mine.group ? 0 : others.length);
+    others.splice(Math.min(at, others.length), 0, { id: pid, value: l.value });
+    for (const [sort, x] of others.entries()) await tx.update(P).set({ linkGroup: group, linkInfo: { option: l.option, value: x.value, sort } }).where(and(eq(P.id, x.id), eq(P.storeId, storeId)));
+  }
+  for (const g of touched) {
+    const left = await tx.select({ id: P.id }).from(P).where(and(eq(P.storeId, storeId), eq(P.linkGroup, g)));
+    if (left.length === 1) await tx.update(P).set({ linkGroup: null, linkInfo: null }).where(eq(P.id, left[0].id));
+  }
+}
+
+/** The listings of one family, in the order buyers see them. */
+export async function linkedFamily(orgId: string, group: string | null) {
+  if (!group) return [];
+  const s = await requireStore(orgId);
+  const db = await getDb();
+  const rows = await db.select({ id: schema.storeProducts.id, info: schema.storeProducts.linkInfo }).from(schema.storeProducts)
+    .where(and(eq(schema.storeProducts.storeId, s.id), eq(schema.storeProducts.linkGroup, group)));
+  return rows.map((r) => ({ id: r.id, value: readLinkInfo(r.info)?.value ?? "", sort: readLinkInfo(r.info)?.sort ?? 0 })).sort((a, b) => a.sort - b.sort);
 }
 
 export async function productVariants(orgId: string, productId: string, opts: { withInactive?: boolean } = {}) {

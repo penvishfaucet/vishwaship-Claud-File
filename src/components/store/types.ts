@@ -32,11 +32,14 @@ export type SfProduct = {
   sold: number;
   /** Add-ons: merchant-chosen compatible products first, then products often bought in the same order. */
   addons: string[];
+  /** Listings of the same item in other colours / designs, this one included (at least 2), in the merchant's order. */
+  linked?: SfLinked | null;
   /** ISO time the product was added (Newest sort). */
   createdAt: string;
   /** Filterable attributes (Finish = Chrome…) and product page details. */
   attributes: Array<{ name: string; value: string }>;
   details: { highlights: string; specs: Array<{ label: string; value: string }>; usage: string; inBox: string; care: string; warranty: string };
 };
+export type SfLinked = { option: string; items: Array<{ id: string; slug: string; title: string; value: string; image: string | null; pricePaise: number; inStock: boolean }> };
 /** Small product card data for the cart drawer and add-on rows (client components). */
 export type SfMini = { id: string; slug: string; title: string; image: string | null; pricePaise: number; comparePaise: number | null; hasOptions: boolean; inStock: boolean };

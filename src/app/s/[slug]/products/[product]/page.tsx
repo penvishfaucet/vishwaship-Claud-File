@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AddToCart, DeliveryCheck, ProductGallery, ReviewForm } from "@/components/store/StoreClient";
+import { AddToCart, DeliveryCheck, LinkedListings, ProductGallery, ReviewForm } from "@/components/store/StoreClient";
 import { productReviews } from "@/server/store/reviews";
 import { Price, ProductCard, Stars, StoreShell } from "@/components/store/Storefront";
 import { MiniRow } from "@/components/store/CartDrawer";
@@ -29,7 +29,7 @@ export default async function ProductPage({ params, searchParams }: { params: P;
   // Frequently bought together: merchant-chosen compatible add-ons first, then often bought in the same order
   const addons = p.addons.map((id) => sf.products.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x && x.inStock).slice(0, 3);
   // You may also like: same category (best sellers first), never the product itself or its add-ons; thin categories fill up with store best sellers
-  const skip = new Set([p.id, ...addons.map((x) => x.id)]);
+  const skip = new Set([p.id, ...addons.map((x) => x.id), ...(p.linked?.items ?? []).map((x) => x.id)]);
   const sameCat = p.categorySlug ? bestSellers(sf.products, 24, p.categorySlug).filter((x) => !skip.has(x.id)) : [];
   const related = [...sameCat, ...bestSellers(sf.products, 12).filter((x) => !skip.has(x.id) && !sameCat.includes(x))].slice(0, 4);
   const keep = keepQs(sf) ? `?${keepQs(sf)}` : "";
@@ -56,7 +56,8 @@ export default async function ProductPage({ params, searchParams }: { params: P;
             {p.options.length === 0 && <Price p={p} />}
             {p.options.length === 0 && <p className="sf-note" style={{ marginTop: 4 }}>Inclusive of all taxes</p>}
             {p.details.highlights.trim() && <ul className="sf-hl">{p.details.highlights.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8).map((x) => <li key={x}>{x}</li>)}</ul>}
-            <AddToCart store={sf.slug} base={sf.base} product={{ id: p.id, slug: p.slug, title: p.title, image: p.images[0] ?? null, pricePaise: p.pricePaise, comparePaise: p.comparePaise, inStock: p.inStock, options: p.options, variants: p.variants, optionStyles: p.optionStyles }} />
+            {p.linked && <LinkedListings linked={p.linked} current={p.id} base={sf.base} q={keep} />}
+            <AddToCart store={sf.slug} base={sf.base} product={{ id: p.id, slug: p.slug, title: p.title, image: p.images[0] ?? null, pricePaise: p.pricePaise, comparePaise: p.comparePaise, inStock: p.inStock, options: p.options, variants: p.variants, optionStyles: p.optionStyles, linked: p.linked?.items.map((x) => x.id) }} />
             {addons.length > 0 && (
               <div className="sf-recs sf-fbt"><h3>Frequently bought together</h3>{addons.map((x) => <MiniRow key={x.id} store={sf.slug} base={sf.base} p={mini(x)} list="pdp_bought_together" />)}</div>
             )}

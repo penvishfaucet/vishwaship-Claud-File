@@ -121,7 +121,7 @@ export function ProductCard({ p, base, q = "" }: { p: SfProduct; base: string; q
       <span className="t">{p.title}</span>
       {p.rating && <Stars avg={p.rating.avg} count={p.rating.count} />}
       <Price p={p} />
-      {!p.inStock ? <span className="sf-oos">Out of stock</span> : p.options.length > 0 ? <span className="sf-note">{p.variants.length} options</span> : null}
+      {!p.inStock ? <span className="sf-oos">Out of stock</span> : p.options.length > 0 || p.linked ? <span className="sf-note">{[p.linked ? `${p.linked.items.length} ${p.linked.option.toLowerCase()} choices` : "", p.options.length ? `${p.variants.length} options` : ""].filter(Boolean).join(" · ")}</span> : null}
     </a>
   );
 }

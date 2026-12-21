@@ -47,6 +47,7 @@ const NAMED: Record<string, string> = {
   grey: "#8a8f98", gray: "#8a8f98", brown: "#7b4a2a", beige: "#e8dcc4", maroon: "#7a1f2b", copper: "#b87333", bronze: "#9c6b30",
   cream: "#f5efdc", teal: "#14857f", "sky blue": "#7cc4f0", olive: "#708238", mustard: "#d9a514", peach: "#f6b48f", lavender: "#b9a3e3",
 };
+export const colourNames = Object.keys(NAMED);
 export const guessSwatch = (value: string) => NAMED[value.trim().toLowerCase()] ?? null;
 
 /** Every combination of option values (e.g. Colour 3 × Size 4 = 12). */

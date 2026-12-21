@@ -1748,6 +1748,9 @@ export const storeProducts = pgTable("store_products", {
   imageAlts: jsonb("image_alts").notNull().default({}),
   /** Brand for catalogues (Meta); null = the store name. */
   brand: text("brand"),
+  /** Linked listings (same item, other colour / design): products with the same group; linkInfo = {option, value, sort}. */
+  linkGroup: text("link_group"),
+  linkInfo: jsonb("link_info"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [uniqueIndex("store_products_slug").on(t.storeId, t.slug), index("store_products_store").on(t.storeId, t.status)]);

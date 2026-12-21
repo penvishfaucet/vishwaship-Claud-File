@@ -3,7 +3,7 @@ import { CheckCircle2, Menu, Minus, Plus, Search, ShoppingBag, Star, Trash2, Tru
 import { useEffect, useRef, useState } from "react";
 import { BUY_ACTIVE, MAX_QTY, addToCart, captureAttribution, cartCount, clearBuyNow, clearCart, openCart, readCart, setBuyNow, useCartState, writeCart } from "./cart";
 import { MiniRow, type RecData, bestMinis, pickAddons } from "./CartDrawer";
-import type { SfOptionStyles, SfVariant } from "./types";
+import type { SfLinked, SfOptionStyles, SfVariant } from "./types";
 export { useCartState };
 
 import { rupees } from "@/lib/store-themes";
@@ -89,9 +89,50 @@ export function AttributionCapture({ store }: { store: string }) {
   return null;
 }
 
-type AddProduct = { id: string; slug: string; title: string; image: string | null; images?: string[]; pricePaise: number; comparePaise: number | null; inStock: boolean; options: string[]; variants: SfVariant[]; optionStyles?: SfOptionStyles; sku?: string | null };
+type AddProduct = { id: string; slug: string; title: string; image: string | null; images?: string[]; pricePaise: number; comparePaise: number | null; inStock: boolean; options: string[]; variants: SfVariant[]; optionStyles?: SfOptionStyles; sku?: string | null; linked?: string[] };
 const offPct = (price: number, compare: number | null) => (compare && compare > price ? Math.round((1 - price / compare) * 100) : 0);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const PICK = "sf-pick";
+type Pick = { id: string; sel: Record<string, string> };
+const readPick = (): Pick | null => { try { const x = JSON.parse(sessionStorage.getItem(PICK) ?? "null") as Pick | null; return x?.id && x.sel ? x : null; } catch { return null; } };
+const savePick = (id: string, options: string[], sel: string[]) => { try { sessionStorage.setItem(PICK, JSON.stringify({ id, sel: Object.fromEntries(options.map((o, i) => [o.toLowerCase(), (sel[i] ?? "").toLowerCase()])) })); } catch { /* private mode */ } };
+
+/**
+ * Linked listings: the same item in other colours / designs, each its own listing. One tap opens that listing. The pages are fetched
+ * ahead when the buyer points at or touches a photo (browsers that support it), so the change feels immediate.
+ */
+export function LinkedListings({ linked, current, base, q }: { linked: SfLinked; current: string; base: string; q: string }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const href = (slug: string) => `${base}/products/${slug}/${q}`;
+  const others = linked.items.filter((x) => x.id !== current).map((x) => href(x.slug)).join(" ");
+  useEffect(() => {
+    if (!HTMLScriptElement.supports?.("speculationrules")) return;
+    const s = document.createElement("script");
+    s.type = "speculationrules";
+    s.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: others.split(" "), eagerness: "moderate" }] });
+    document.head.appendChild(s);
+    return () => s.remove();
+  }, [others]);
+  const now = linked.items.find((x) => x.id === current);
+  return (
+    <div className="sf-linked" role="group" aria-label={linked.option}>
+      <div className="sf-note">{linked.option}: <b style={{ color: "var(--sf-text)" }}>{hover ?? now?.value}</b></div>
+      <div className="sf-vvals image">
+        {linked.items.map((x) => {
+          const on = x.id === current;
+          return (
+            <a key={x.id} href={href(x.slug)} className={`sf-vval th${on ? " on" : ""}${x.inStock ? "" : " oos"}`} aria-current={on ? "page" : undefined} aria-label={`${linked.option} ${x.value}${x.inStock ? "" : ", out of stock"}`} title={x.title}
+              onClick={(e) => { if (on) e.preventDefault(); }} onMouseEnter={() => setHover(x.value)} onMouseLeave={() => setHover(null)}>
+              {x.image ? <img src={sized(x.image, 128)} alt="" /> : <span className="ph">{x.value.slice(0, 2)}</span>}
+              <small>{x.value}</small><small className="p">{x.inStock ? rupees(x.pricePaise) : "Sold out"}</small>
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Buy box: variant picker (buttons, colour swatches, photo thumbnails or dropdown, as the merchant chose), live price /
@@ -111,8 +152,13 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("variant");
     const v = id ? product.variants.find((x) => x.id === id) : null;
-    if (v) setSel(v.values);
-  }, [product.variants]);
+    if (v) { setSel(v.values); return; }
+    // came from a linked listing (other colour): keep the size the buyer had picked there
+    const was = readPick();
+    if (!was || was.id === product.id || !product.linked?.includes(was.id)) return;
+    const like = product.variants.find((x) => product.options.every((o, i) => was.sel[o.toLowerCase()] === (x.values[i] ?? "").toLowerCase()));
+    if (like) setSel(like.values);
+  }, [product.variants]); // eslint-disable-line react-hooks/exhaustive-deps
   // phones: once the buy buttons scroll away, a slim bar with price + buttons stays at the bottom
   useEffect(() => {
     const el = buyRef.current; if (!el || typeof IntersectionObserver === "undefined") return;
@@ -159,6 +205,7 @@ export function AddToCart({ store, base, product }: { store: string; base: strin
               // no such combination: switch to the closest one that has this value (prefer in stock)
               if (!find(next)) { const alt = product.variants.filter((v) => same(v.values[oi] ?? "", val)).sort((a, b) => Number(b.inStock) - Number(a.inStock))[0]; if (alt) next = alt.values; }
               setSel(next);
+              if (product.linked) savePick(product.id, product.options, next);
             };
             const info = (val: string) => { const v = find(sel.map((s, i) => (i === oi ? val : s))); return { exists: !!v || product.variants.some((x) => same(x.values[oi] ?? "", val)), inStock: !!v?.inStock, exact: v }; };
             if (st.style === "dropdown") {

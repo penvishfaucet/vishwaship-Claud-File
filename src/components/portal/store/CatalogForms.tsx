@@ -3,8 +3,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Msg, api } from "./ui";
+import { linkProblem } from "@/lib/store-links";
 import { PhotoManager } from "./PhotoManager";
 import { type OptionStyleMap, type VariantRow, VariantEditor } from "./VariantEditor";
+import { type LinkedValue, LinkedListingsEditor } from "./LinkedListingsEditor";
 export type { VariantRow } from "./VariantEditor";
 
 type Cat = { id: string; name: string };
@@ -19,13 +21,15 @@ export type ProductFormValue = {
   costs?: { product: string; packaging: string; labour: string; other: string; overhead: string };
   /** "Frequently bought together" add-on product ids */
   addonIds?: string[];
+  /** Listings of the same item in other colours / designs */
+  linked?: LinkedValue;
   /** Filterable attributes (Finish, Material, Size…) and product page details */
   attributes?: Array<{ name: string; value: string }>;
   details?: { highlights: string; specs: Array<{ label: string; value: string }>; usage: string; inBox: string; care: string; warranty: string };
 };
 const NO_DETAILS = { highlights: "", specs: [] as Array<{ label: string; value: string }>, usage: "", inBox: "", care: "", warranty: "" };
 const ATTR_SUGGEST = ["Brand", "Finish", "Material", "Size", "Colour", "Shape", "Surface type", "Pack size", "Fragrance", "Fabric", "Fit", "Capacity", "Power", "Warranty"];
-export type CatalogItem = { id: string; title: string; sku: string | null; status: string };
+export type CatalogItem = { id: string; title: string; sku: string | null; status: string; image?: string | null; linkGroup?: string; linkOption?: string; linkValue?: string };
 const NO_COSTS = { product: "", packaging: "", labour: "", other: "", overhead: "" };
 
 const GST = ["0", "0.25", "3", "5", "12", "18", "28"];
@@ -83,6 +87,7 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
       ...(f.imageAlts ? { imageAlts: Object.fromEntries(Object.entries(f.imageAlts).filter(([k, v]) => f.images.includes(k) && v.trim())) } : {}),
       ...(f.brand !== undefined ? { brand: f.brand } : {}),
       addonIds: f.addonIds ?? [],
+      ...(f.linked ? { linked: { option: f.linked.option.trim() || "Colour", value: f.linked.value.trim(), items: f.linked.items } } : {}),
       attributes: (f.attributes ?? []).map((a) => ({ name: a.name.trim(), value: a.value.trim() })).filter((a) => a.name && a.value),
       details: { ...(f.details ?? NO_DETAILS), specs: (f.details?.specs ?? []).map((x) => ({ label: x.label.trim(), value: x.value.trim() })).filter((x) => x.label && x.value) },
       costs: { productRupees: !hasVariants && cs.product.trim() ? Number(cs.product) || 0 : null, packagingRupees: Number(cs.packaging) || 0, labourRupees: Number(cs.labour) || 0, otherRupees: Number(cs.other) || 0, overheadRupees: Number(cs.overhead) || 0 },
@@ -94,6 +99,8 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
     if (hasVariants && f.options.some((o, i) => !o.trim() || f.options.findIndex((x) => x.trim().toLowerCase() === o.trim().toLowerCase()) !== i)) { setBusy(false); setMsg({ err: "Give every option a different name" }); return; }
     if (!(body.priceRupees > 0) || !Number.isFinite(body.priceRupees)) { setBusy(false); setMsg({ err: "Enter a price more than 0" }); return; }
     if (!(body.weightGrams > 0)) { setBusy(false); setMsg({ err: "Enter the packed weight in grams" }); return; }
+    const badLink = f.linked && linkProblem(f.linked, f.options);
+    if (badLink) { setBusy(false); setMsg({ err: badLink }); return; }
     const r = await api<{ id: string; slug: string }>(id ? "PUT" : "POST", id ? `/api/portal/store/products/${id}` : "/api/portal/store/products", body);
     setBusy(false);
     if (!r.ok) { setMsg({ err: r.error }); return; }
@@ -139,6 +146,11 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
           <VariantEditor value={{ options: f.options, variants: f.variants, optionStyles: f.optionStyles ?? {} }} onChange={(v) => setF((cur) => ({ ...cur, ...v }))}
             photos={f.images} maxVariants={limits.maxVariants} base={{ title: f.title, sku: f.sku, price: f.price, compare: f.compare, weight: f.weight }} />
         </div>
+        {f.linked && <div className="card mb12" style={{ padding: 20 }}>
+          <h3 style={{ marginBottom: 4 }}>Linked listings (other colours)</h3>
+          <p className="small muted" style={{ marginTop: 0 }}>Is another colour or design of this product a separate listing? Link them. Buyers see all colours on each page, and one tap opens that colour&apos;s own listing with its photos and price, like on Amazon or Flipkart.</p>
+          <LinkedListingsEditor id={id} title={f.title} image={f.images[0] ?? null} ownOptions={f.options} catalog={catalog} value={f.linked} onChange={(linked) => setF((cur) => ({ ...cur, linked }))} />
+        </div>}
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 4 }}>Cost per piece</h3>
           <p className="small muted" style={{ marginTop: 0 }}>Used for each order&apos;s profit &amp; loss. Packaging and the other costs are added to every piece sold. Update many products at once from Inventory → Export / Import CSV.</p>
@@ -183,7 +195,7 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
               : <div className="row" style={{ gap: 6, marginTop: 6 }}><input className="input" style={{ flex: 1, minWidth: 0 }} autoFocus maxLength={60} placeholder="Category name" aria-label="New category name" value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addCat(); } else if (e.key === "Escape") setNewCat(null); }} />
                 <button type="button" className="btn btn-outline btn-sm" disabled={newCat.trim().length < 2} onClick={() => void addCat()}>Add</button></div>}</div>
           <label className="row" style={{ gap: 8, marginTop: 12, fontWeight: 500 }}><input type="checkbox" checked={f.featured} onChange={(e) => set("featured", e.target.checked)} /> Show in Featured products</label>
-          {catalog.length > 0 && <AddonPicker catalog={catalog.filter((c) => c.id !== id)} value={f.addonIds ?? []} onChange={(v) => set("addonIds", v)} />}
+          {catalog.length > 0 && <AddonPicker catalog={catalog.filter((c) => c.id !== id && c.status !== "archived")} value={f.addonIds ?? []} onChange={(v) => set("addonIds", v)} />}
           <Msg m={msg} />
           <button className="btn btn-orange" style={{ width: "100%", marginTop: 14 }} disabled={busy}>{busy ? "Saving…" : id ? "Save product" : "Add product"}</button>
           {id && f.status !== "archived" && <button type="button" className="btn btn-outline" style={{ width: "100%", marginTop: 8 }} onClick={archive}>Archive</button>}

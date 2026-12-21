@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { readSession } from "@/server/auth/session";
 import { type StoreSettings, type ThemeConfig, defaultTheme, readSettings, readTheme, themeByKey } from "@/lib/store-themes";
-import type { SfCategory, SfProduct } from "@/components/store/types";
+import { readLinkInfo } from "@/lib/store-links";
+import type { SfCategory, SfLinked, SfProduct } from "@/components/store/types";
 import { planState } from "@/lib/store-plan";
 import { couponText, saleFor, salePrice } from "@/lib/store-sale";
 import { activeSales } from "./sales";
@@ -80,8 +81,10 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
   const rate = new Map(ratings.map((r) => [r.productId, { avg: Math.round(r.avg * 10) / 10, count: r.n }]));
   const { sold, together } = await salesSignals(s.id);
   const activeIds = new Set(prods.map((p) => p.id));
+  const pctOf = (id: string, cat: string | null) => saleFor(sales, id, cat)?.percentOff ?? null;
   const salePair = (price: number, compare: number | null, pct: number | null) =>
     pct ? { pricePaise: salePrice(price, pct), comparePaise: Math.max(compare ?? 0, price) } : { pricePaise: price, comparePaise: compare };
+  const families = linkedFamilies(prods, (p) => (pctOf(p.id, p.categoryId) ? salePrice(p.pricePaise, pctOf(p.id, p.categoryId)!) : p.pricePaise));
   const banner = [...sales].sort((a, b) => b.percentOff - a.percentOff)[0] ?? null;
   return {
     id: s.id, name: s.name, slug: s.slug, status: s.status, settings: readSettings(s.settings),
@@ -111,6 +114,7 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
         imageAlts: Object.fromEntries(Object.entries(alts).map(([k, v]) => [mediaUrl(k), v])), brand: p.brand ?? null,
         sold: sold.get(p.id) ?? 0, createdAt: p.createdAt.toISOString(),
         attributes: readAttributes(p.attributes), details: readDetails(p.details),
+        linked: p.linkGroup ? families.get(p.linkGroup) ?? null : null,
         addons: [...new Set([...((p.addonIds as string[] | null) ?? []), ...(together.get(p.id) ?? [])])].filter((x) => x !== p.id && activeIds.has(x)).slice(0, 6),
       };
     }),
@@ -122,6 +126,19 @@ export const loadStorefront = cache(async (slug: string, opts: { preview?: boole
     features: await (async () => { const f = await storeFeatures(s.id); return { variants: f.variants, gallery: f.gallery, announcement: f.announcement, meta_catalog: f.meta_catalog, meta_events: f.meta_events }; })(),
   };
 });
+
+/** Families of linked listings, visible listings only. One visible listing alone is no choice, so it is left out. */
+function linkedFamilies(prods: Array<typeof schema.storeProducts.$inferSelect>, priceOf: (p: typeof schema.storeProducts.$inferSelect) => number) {
+  const groups = new Map<string, Array<{ sort: number; option: string; item: SfLinked["items"][number] }>>();
+  for (const p of prods) {
+    const l = p.linkGroup ? readLinkInfo(p.linkInfo) : null;
+    if (!l) continue;
+    const img = (p.images as string[])[0];
+    const row = { sort: l.sort, option: l.option, item: { id: p.id, slug: p.slug, title: p.title, value: l.value, image: img ? mediaUrl(img) : null, pricePaise: priceOf(p), inStock: p.stock > 0 } };
+    groups.set(p.linkGroup!, [...(groups.get(p.linkGroup!) ?? []), row]);
+  }
+  return new Map<string, SfLinked>([...groups].filter(([, g]) => g.length > 1).map(([k, g]) => [k, { option: g[0].option, items: g.sort((a, b) => a.sort - b.sort).map((x) => x.item) }]));
+}
 
 /**
  * Best-seller counts (units, last 90 days) and "bought together" pairs (last 180 days) from placed store orders.
@@ -216,6 +233,9 @@ function demoStore(themeKey?: string): Storefront {
     p.options = ["Size"];
     p.variants = ["S", "M", "L", "XL"].map((sz, i) => ({ id: `${p.id}-${sz.toLowerCase()}`, title: sz, values: [sz], pricePaise: p.pricePaise + (sz === "XL" ? 10_000 : 0), comparePaise: p.comparePaise, inStock: i !== 0 }));
   }
+  // the two kurtas are linked listings: tapping a colour opens the other listing
+  const kurtas = products.filter((x) => x.categorySlug === "kurtas");
+  for (const p of kurtas) p.linked = { option: "Colour", items: kurtas.map((k) => ({ id: k.id, slug: k.slug, title: k.title, value: k.id.startsWith("indigo") ? "Indigo" : "Mustard", image: k.images[0], pricePaise: k.pricePaise, inStock: k.inStock })) };
   const settings = readSettings({
     tagline: "Handmade goods from Indian artisans",
     about: "Vishwa Crafts is a sample store that shows what your online store can look like. Products, prices and reviews here are examples.",
