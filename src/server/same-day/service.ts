@@ -81,6 +81,8 @@ export async function createSameDay(a: CreateInput): Promise<{ ok: true; id: str
   if (dup) return { ok: true, id: dup.id };
   const ob = await onboardingState(a.orgId);
   if (ob.step !== "active") return fail("forbidden", ACTIVATION_MESSAGE[ob.step]);
+  const unsigned = await (await import("@/server/client-agreement")).agreementBookingBlock(a.orgId);
+  if (unsigned) return fail("forbidden", unsigned);
   const gate = await walletGate(a.orgId);
   if (gate.blocked) return fail("insufficient_balance", gate.message);
   if (a.warehouseId) {

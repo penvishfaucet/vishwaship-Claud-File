@@ -7,11 +7,12 @@ import { portalContext } from "@/server/portal/context";
 import { accountPlanBadge } from "@/server/plans";
 import { PLAN_LABEL } from "@/lib/plans";
 import { PlanBadge } from "@/components/PlanBadge";
+import { agreementState } from "@/server/client-agreement";
 
 export default async function ProfilePage() {
   const ctx = await portalContext();
   const o = ctx.org;
-  const [avatar, plan] = await Promise.all([readAvatar(ctx.session.userId), accountPlanBadge(ctx.org.id)]);
+  const [avatar, plan, agr] = await Promise.all([readAvatar(ctx.session.userId), accountPlanBadge(ctx.org.id), agreementState(ctx.org)]);
   return (
     <>
       <div className="page-h"><h1>My Profile</h1><div className="actions"><Link className="btn btn-orange" href="/portal/support/new/?category=other&order=Profile%20change">Edit Profile</Link></div></div>
@@ -43,6 +44,18 @@ export default async function ProfilePage() {
         </section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>Contact</h2><dl className="kv-list"><dt>Name</dt><dd>{ctx.session.name}</dd><dt>Email</dt><dd>{ctx.session.email ?? "—"}</dd></dl></section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>KYC</h2><p className="small">Status: <span className="chip c-pending">{o.kycStatus.replace("_", " ")}</span></p><Link className="link small" href="/portal/kyc/">Manage KYC documents →</Link></section>
+        {(agr.latest || agr.ask) && ctx.session.impersonatorKind !== "franchise" && (
+          <section className="card" style={{ padding: 16 }} id="agreement"><h2 className="b small" style={{ marginTop: 0 }}>Client Agreement</h2>
+            {agr.latest
+              ? <p className="small" style={{ marginTop: 0 }}><span className="chip c-active">Signed</span> {agr.latest.number} · {agr.latest.signedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" })}{agr.ask ? " · A new version is ready to sign." : ""}</p>
+              : <p className="small" style={{ marginTop: 0 }}>Read and sign your agreement with Vishwaship.</p>}
+            <div className="row wrap" style={{ gap: 8 }}>
+              {agr.ask && <Link className="btn btn-sm btn-orange" href="/portal/agreement/">Read &amp; Sign</Link>}
+              {agr.latest && <a className="btn btn-sm btn-outline" href={`/api/portal/agreement/${agr.latest.id}/?download=1`} download>Download PDF</a>}
+              {agr.latest && <Link className="link small" href="/portal/agreement/">View</Link>}
+            </div>
+          </section>
+        )}
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>API Keys — connect your store</h2><p className="small" style={{ marginTop: 0 }}>Generate an API key so orders from your website or software are placed on Vishwaship automatically.</p><div className="row wrap" style={{ gap: 8 }}><Link className="btn btn-sm btn-orange" href="/portal/profile/api/">Generate / manage keys</Link><a className="btn btn-sm btn-outline" href="/api/v1/docs/" download>Download API PDF</a></div></section>
         <section className="card" style={{ padding: 16 }}><h2 className="b small" style={{ marginTop: 0 }}>Bank (for COD remittance)</h2><dl className="kv-list"><dt>Account</dt><dd>{o.bankAccountMasked ?? "Not added"}</dd><dt>IFSC</dt><dd>{o.bankIfsc ?? "—"}</dd></dl><p className="tiny muted">Bank details come from your verified cancelled cheque in KYC.</p></section>
       </div>

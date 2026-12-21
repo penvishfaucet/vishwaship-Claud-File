@@ -2119,5 +2119,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800550000000,
   "hash": "07b8eb9ab46d1b1de42cd7e76de747c7e4f1e01dbb683cc5d005770639264860"
+ },
+ {
+  "tag": "0127_client_agreements",
+  "sql": [
+   "-- Client Services Agreement signed online by the customer (owner 2026-12-22). New table and number series only; nothing existing changes.\n-- One row per customer and agreement version. Rows are never edited: agreement_text is the exact text accepted, pdf_base64 the signed copy.\n-- Rollback: rollback/0127_client_agreements.down.sql\nCREATE SEQUENCE IF NOT EXISTS \"client_agreement_no\" START 1;",
+   "\nCREATE TABLE IF NOT EXISTS \"client_agreements\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"number\" text NOT NULL,\n\t\"org_id\" text NOT NULL REFERENCES \"orgs\"(\"id\"),\n\t\"version\" text NOT NULL,\n\t\"party\" jsonb NOT NULL,\n\t\"declarations\" jsonb NOT NULL,\n\t\"agreement_text\" text NOT NULL,\n\t\"text_sha256\" text NOT NULL,\n\t\"pdf_base64\" text NOT NULL,\n\t\"pdf_sha256\" text NOT NULL,\n\t\"signed_by_user_id\" text NOT NULL,\n\t\"signed_name\" text NOT NULL,\n\t\"signed_at\" timestamp with time zone NOT NULL,\n\t\"ip\" text,\n\t\"user_agent\" text,\n\t\"evidence\" jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"client_agreements_number\" ON \"client_agreements\" (\"number\");",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"client_agreements_org_version\" ON \"client_agreements\" (\"org_id\", \"version\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800560000000,
+  "hash": "f710c522562ddd9819c1a4a1172f1182e915da18ff373938d9035983ab32f966"
  }
 ];

@@ -1,4 +1,5 @@
 import { HandoffCard } from "@/components/admin/HandoffCard";
+import { AgreementCard } from "@/components/admin/AgreementCard";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -322,6 +323,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         </>
       )}
       {tab === "pnl" && can(s.role, "shipments.cost.read") && <PnlTab orgId={id} sp={sp} />}
+      {tab === "kyc" && <AgreementCard orgId={id} />}
       {tab === "kyc" && <HandoffCard orgId={id} />}
       {tab === "kyc" && <KycBilling orgId={id} org={org} showDocs={perms.docs} reasons={ob.reasons} canApprove={can(s.role, "kyc.review")} canBill={can(s.role, "finance.adjust")} approve={approveKyc} msg={sp.kycmsg} err={sp.kycerr} />}
       {tab === "pricing" && (

@@ -30,6 +30,7 @@ import { AppBeta } from "@/components/app/AppBeta";
 import { redirect } from "next/navigation";
 import { needsSignupDetails } from "@/server/auth/signup-details";
 import { WalletHoldBanner } from "@/components/portal/WalletHoldBanner";
+import { AgreementBanner } from "@/components/portal/AgreementBanner";
 import { walletHoldSummary } from "@/server/wallet-hold";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +60,7 @@ export default async function PortalLayout({ children }: { children: React.React
   // Sign-up details (mobile, business, parcels per day) are required once — Google / mobile-OTP sign-ups give them on /welcome/.
   if (!viewingAsAdmin && me && needsSignupDetails(me, ctx.org)) redirect("/welcome/");
   const storeOn = f.modules.online_store.enabled;
-  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan, pickupAsks] = await Promise.all([
+  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan, pickupAsks, agreement] = await Promise.all([
     import("@/server/early-cod").then((m) => m.earlyCodOffered(orgId)).catch(() => false),
     Promise.all(Object.keys(NAV_LABEL_DEFAULTS).filter((id) => `nav.${id}` in CONTENT_KEYS).map(async (id) => [id, await t(`nav.${id}`)])).then((x) => Object.fromEntries(x)),
     db.select({ id: schema.tickets.id, number: schema.tickets.number, subject: schema.tickets.subject, status: schema.tickets.status, createdAt: schema.tickets.createdAt,
@@ -78,6 +79,8 @@ export default async function PortalLayout({ children }: { children: React.React
     accountPlanBadge(orgId),
     // Owner 2026-12-17: Pickup Guarantee question waiting for an answer (only accounts with the module)
     f.modules.pickup_guarantee.enabled ? import("@/server/pickup-guarantee").then((m) => m.openQuestions(orgId)).then((q) => q.length).catch(() => 0) : 0,
+    // Owner 2026-12-22: Client Services Agreement not signed yet
+    import("@/server/client-agreement").then((m) => m.agreementState(ctx.org)).catch(() => null),
   ]);
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
   const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
@@ -120,6 +123,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <Link className="btn btn-orange btn-sm" href="/portal/pickup-check/">Answer now</Link>
         </div>
       )}
+      {agreement?.ask && !viewingAsAdmin && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
       {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}

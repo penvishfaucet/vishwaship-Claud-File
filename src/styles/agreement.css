@@ -1,0 +1,32 @@
+/* Client Services Agreement: signing page (portal) — owner 2026-12-22 */
+.agr{max-width:860px}
+.agr-card{padding:18px}
+.agr-card h2{font-size:16px;margin:0 0 4px}
+.agr-card>p{margin:0 0 12px}
+.agr-signed{padding:16px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.agr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.agr-grid>*{min-width:0}
+.agr-wide{grid-column:1/-1}
+.agr .input,.agr .select{width:100%}
+.agr [aria-invalid=true]{border-color:#b91c1c}
+.agr-err{color:#b91c1c;font-size:13px;display:block;margin:4px 0}
+.agr-bar{height:6px;border-radius:6px;background:#e6ebf2;overflow:hidden;margin-bottom:8px}
+.agr-bar i{display:block;height:100%;background:#E5540C}
+.agr-doc{height:min(62vh,560px);overflow-y:auto;border:1px solid #d5dce7;border-radius:10px;padding:18px 20px;background:#fff;color:#1b2333;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.agr-doc:focus-visible{outline:2px solid #E5540C;outline-offset:2px}
+.agr-doc .agr-title{font-size:19px;margin:0}
+.agr-doc h4{font-size:15px;margin:20px 0 6px;color:#051C46}
+.agr-doc ol{margin:0;padding-left:22px;list-style:decimal}
+.agr-doc li{margin:0 0 7px}
+.agr-doc dl{margin:12px 0 0;border:1px solid #e1e7f0;border-radius:8px}
+.agr-doc dl div{display:grid;grid-template-columns:minmax(100px,180px) 1fr;gap:10px;padding:6px 10px;border-bottom:1px solid #e1e7f0}
+.agr-doc dl div:last-child{border-bottom:0}
+.agr-doc dt{color:#5a6579}
+.agr-doc dd{margin:0;font-weight:500}
+.agr-end{text-align:center;color:#5a6579;margin:22px 0 0}
+.agr-wait{background:#fff5ee;border-radius:8px;padding:10px 12px}
+.agr fieldset{border:0;margin:0;padding:0;min-width:0}
+.agr fieldset:disabled{opacity:.55}
+.agr-tick{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:14px;line-height:1.5}
+.agr-tick input{width:18px;height:18px;margin-top:2px;flex:none}
+.agr-sign{max-width:420px;margin:12px 0}
