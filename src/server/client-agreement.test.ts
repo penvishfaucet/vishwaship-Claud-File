@@ -37,9 +37,9 @@ beforeAll(async () => {
 }, 90_000);
 
 describe("details", () => {
-  const base = { businessName: "Asha Store", addresses: [""], name: "Asha Verma", mobile: "9812345678", email: "asha@example.com" };
+  const base = { merchantId: "287298", businessName: "Asha Store", addresses: [""], name: "Asha Verma", mobile: "9812345678", email: "asha@example.com" };
   it("fill themselves from the account; a name is asked only when it is not in English letters", () => {
-    expect(accountParty({ ...base, gstLegalName: "ASHA VERMA", gstin: "05czspp7978k3z3", addresses: ["", "12 Main Road, Haridwar - 249401"] })).toEqual({ ask: [], party: { legalName: "ASHA VERMA", tradeName: "Asha Store", gstin: "05CZSPP7978K3Z3", address: "12 Main Road, Haridwar - 249401", signatoryName: "Asha Verma", mobile: "9812345678", email: "asha@example.com" } });
+    expect(accountParty({ ...base, gstLegalName: "ASHA VERMA", gstin: "05czspp7978k3z3", addresses: ["", "12 Main Road, Haridwar - 249401"] })).toEqual({ ask: [], party: { merchantId: "287298", legalName: "ASHA VERMA", tradeName: "Asha Store", gstin: "05CZSPP7978K3Z3", address: "12 Main Road, Haridwar - 249401", signatoryName: "Asha Verma", mobile: "9812345678", email: "asha@example.com" } });
     expect(accountParty({ ...base, gstin: "05CZSPP7978K3Z4" }).party.gstin).toBe(""); // a wrong GSTIN is never printed
     expect(accountParty({ ...base, businessName: "डिस्पोजेबल पतल दोना" })).toMatchObject({ ask: ["legalName"], party: { legalName: "" } });
     expect(accountParty({ ...base, businessName: "आशा" }, { legalName: " Asha  Traders " }).party.legalName).toBe("Asha Traders");
@@ -82,6 +82,8 @@ describe("signing", () => {
     const a = rows[0];
     expect(a.textSha256).toBe(createHash("sha256").update(a.agreementText).digest("hex"));
     expect(a.agreementText).toContain("Client: Shop a");
+    const [org] = await db.select().from(schema.orgs).where(eq(schema.orgs.id, "a"));
+    expect(a.agreementText).toContain(`Merchant ID: ${org.merchantId}`); expect(a.party).toMatchObject({ merchantId: org.merchantId });
     expect(a).toMatchObject({ ip: "203.0.113.9", userAgent: "Test Phone", signedName: "User a" });
     expect(await C.agreementBookingBlock("a")).toBeNull();
     expect((await C.agreementFile(a.id, "a"))!.pdf.subarray(0, 5).toString()).toBe("%PDF-");

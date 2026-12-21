@@ -60,7 +60,7 @@ export async function agreementInit(org: typeof schema.orgs.$inferSelect, userId
     db.select({ name: schema.users.name, mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)),
     db.select({ line1: w.line1, line2: w.line2, city: w.city, state: w.state, pincode: w.pincode }).from(w).where(and(eq(w.orgId, org.id), eq(w.active, true))).orderBy(desc(w.isDefault), w.createdAt).limit(1),
   ]);
-  return accountParty({ businessName: org.businessName, gstLegalName: org.gstLegalName, gstin: org.gstin, addresses: [formatAddress(org.address as Addr | null), formatAddress(homes[0])], name: u?.name, mobile: u?.mobile, email: u?.email }, typed);
+  return accountParty({ merchantId: org.merchantId, businessName: org.businessName, gstLegalName: org.gstLegalName, gstin: org.gstin, addresses: [formatAddress(org.address as Addr | null), formatAddress(homes[0])], name: u?.name, mobile: u?.mobile, email: u?.email }, typed);
 }
 
 /** Before every booking: the message when the customer still has to sign, otherwise null. An older signed version is enough. */

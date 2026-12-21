@@ -33,6 +33,8 @@ export const LIABILITY = { b2cRupees: 2_500, b2bRupees: 5_000 } as const;
 /** The client as printed on the agreement. The optional fields are on copies signed with the first form (2026-12-22). */
 export type Party = {
   legalName: string; tradeName: string; gstin: string; address: string; signatoryName: string; mobile: string; email: string;
+  /** Not on copies signed before the Merchant ID was printed (2026-12-22). */
+  merchantId?: string;
   businessType?: string; designation?: string; goods?: string;
 };
 export type Section = { h: string; items: string[] };
@@ -45,7 +47,7 @@ export type AskField = "legalName" | "signatoryName";
 export const ASK_LABEL: Record<AskField, string> = { legalName: "Business name in English letters", signatoryName: "Your full name in English letters" };
 export const nameOk = (x: unknown) => { const v = tidy(x); return v.length >= 2 && v.length <= 160 && latin.test(v) && /[A-Za-z]/.test(v); };
 
-type Account = { businessName: string; gstLegalName?: string | null; gstin?: string | null; addresses: Array<string | null | undefined>; name?: string | null; mobile?: string | null; email?: string | null };
+type Account = { merchantId: string; businessName: string; gstLegalName?: string | null; gstin?: string | null; addresses: Array<string | null | undefined>; name?: string | null; mobile?: string | null; email?: string | null };
 /** Owner 2026-12-22: the details fill themselves from the account. `ask` lists the names that still have to be typed. */
 export function accountParty(a: Account, typed: Partial<Record<AskField, unknown>> = {}): { party: Party; ask: AskField[] } {
   const ask: AskField[] = [];
@@ -58,7 +60,7 @@ export function accountParty(a: Account, typed: Partial<Record<AskField, unknown
   const legalName = pick("legalName", [a.gstLegalName, a.businessName]), trade = tidy(a.businessName);
   const gstin = tidy(a.gstin).toUpperCase();
   return { ask, party: {
-    legalName, tradeName: nameOk(trade) && trade !== legalName ? trade : "", gstin: gstin && !gstinProblem(gstin) ? gstin : "",
+    merchantId: a.merchantId, legalName, tradeName: nameOk(trade) && trade !== legalName ? trade : "", gstin: gstin && !gstinProblem(gstin) ? gstin : "",
     address: a.addresses.map(tidy).find((x) => x.length >= 10 && latin.test(x))?.slice(0, 400) ?? "",
     signatoryName: pick("signatoryName", [a.name]), mobile: tidy(a.mobile), email: latin.test(tidy(a.email)) ? tidy(a.email) : "",
   } };
@@ -250,7 +252,7 @@ export const AGREEMENT_SECTIONS: Section[] = [
 
 /** Client details as printed at the top of the agreement. */
 export const partyRows = (p: Party): Array<[string, string]> => ([
-  ["Client", p.legalName], ["Trade name", p.tradeName], ["Type of business", p.businessType], ["GSTIN", p.gstin || "Not given in the Client's account"],
+  ["Client", p.legalName], ["Merchant ID", p.merchantId], ["Trade name", p.tradeName], ["Type of business", p.businessType], ["GSTIN", p.gstin || "Not given in the Client's account"],
   ["Business address", p.address || "As in the Client's Vishwaship account and KYC"], ["Goods shipped", p.goods],
   ["Accepted by", [p.signatoryName, p.designation].filter(Boolean).join(", ")], ["Mobile", p.mobile], ["Email", p.email],
 ] as Array<[string, string | undefined]>).filter((x): x is [string, string] => !!x[1]);
