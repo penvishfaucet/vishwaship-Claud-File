@@ -277,5 +277,6 @@ export async function franchiseDocPdf(d: typeof schema.billingDocuments.$inferSe
   const db = await getDb();
   const [orig] = d.originalDocId ? await db.select({ number: schema.billingDocuments.number }).from(schema.billingDocuments).where(eq(schema.billingDocuments.id, d.originalDocId)) : [];
   const tax = docTax(d, company, { businessName: d.recipientName ?? "", gstin: d.recipientGstin, address: null });
-  return documentPdf({ ...d, tax, originalNumber: orig?.number ?? null }, company);
+  const [org] = d.orgId ? await db.select({ merchantId: schema.orgs.merchantId }).from(schema.orgs).where(eq(schema.orgs.id, d.orgId)) : [];
+  return documentPdf({ ...d, merchantId: org?.merchantId, tax, originalNumber: orig?.number ?? null }, company);
 }

@@ -111,6 +111,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   // ---- parties ----
   const colW = (W - 2 * M - 14) / 2, xR = M + colW + 14;
   const left: Array<[string, PDFFont, number]> = [["BILL TO", bold, 6.5], [t.recipientName ?? "-", bold, 10]];
+  if (doc.merchantId) left.push([`Merchant ID: ${doc.merchantId}`, bold, 8]);
   for (const l of wrap(t.recipientAddress ?? "", colW - 12, 8)) left.push([l, font, 8]);
   left.push([`GSTIN: ${t.recipientGstin ?? "Unregistered"}`, bold, 8]);
   if (t.recipientState) left.push([`State: ${stateName(t.recipientState)} (${t.recipientState})`, font, 8]);

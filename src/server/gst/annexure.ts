@@ -72,7 +72,7 @@ export async function annexureXlsx(doc: DocRow): Promise<Buffer> {
   const info2: Array<[string, string]> = [
     ["Tax invoice", doc.number], ["Invoice date", day(doc.docDate)], ["Billing period", doc.periodFrom ? `${day(doc.periodFrom)} to ${day(doc.periodTo)}` : "—"],
     ["Supplier", `Vishwaship Technology Solutions · GSTIN ${t.supplierGstin ?? "not set"}`], ["Bill to", `${t.recipientName ?? ""} · GSTIN ${t.recipientGstin ?? "Unregistered"}`],
-    ["Billing address", t.recipientAddress ?? ""], ["Place of supply", t.placeOfSupply ? `${stateName(t.placeOfSupply)} (${t.placeOfSupply})` : "—"], ["SAC", t.sac],
+    ...(doc.merchantId ? [["Merchant ID", doc.merchantId] as [string, string]] : []), ["Billing address", t.recipientAddress ?? ""], ["Place of supply", t.placeOfSupply ? `${stateName(t.placeOfSupply)} (${t.placeOfSupply})` : "—"], ["SAC", t.sac],
     ["AWBs on this invoice", String(byAwb.size)],
   ];
   for (const [k, v] of info2) { const r = sm.addRow([k, safe(v)]); r.getCell(1).font = { bold: true }; }

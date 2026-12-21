@@ -12,14 +12,15 @@ import { companyTax, docTax, recipientOf, type DocLine, type DocTax } from "./po
  * Date basis: documents → document date; payments → payment date; delivered shipments → delivery date.
  */
 type Doc = typeof schema.billingDocuments.$inferSelect;
-export type DocRow = Doc & { tax: DocTax; originalNumber: string | null };
+/** merchantId: the customer's Merchant ID printed under "Bill to" (owner 2026-12-22); it never changes, so it is read, not snapshotted. */
+export type DocRow = Doc & { tax: DocTax; originalNumber: string | null; merchantId?: string | null };
 const ZERO: GstSplit = { cgstPaise: 0, sgstPaise: 0, utgstPaise: 0, igstPaise: 0 };
 const add = (a: GstSplit, b: GstSplit, sign = 1): GstSplit => ({ cgstPaise: a.cgstPaise + sign * b.cgstPaise, sgstPaise: a.sgstPaise + sign * b.sgstPaise, utgstPaise: a.utgstPaise + sign * b.utgstPaise, igstPaise: a.igstPaise + sign * b.igstPaise });
 
 async function orgOf(orgId: string) {
   const db = await getDb();
-  const [o] = await db.select({ businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
-  return o ?? { businessName: "", gstin: null, address: null };
+  const [o] = await db.select({ merchantId: schema.orgs.merchantId, businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+  return o ?? { merchantId: null, businessName: "", gstin: null, address: null };
 }
 
 /** Posted documents in the period (document date), each with its GST split and the original invoice number for notes. */
@@ -32,7 +33,7 @@ export async function documents(orgId: string, from: Date, to: Date, q?: string)
   const company = await companyTax(), org = await orgOf(orgId);
   const origIds = [...new Set(docs.map((d) => d.originalDocId).filter((x): x is string => !!x))];
   const orig = origIds.length ? await db.select({ id: schema.billingDocuments.id, number: schema.billingDocuments.number }).from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, orgId), inArray(schema.billingDocuments.id, origIds))) : [];
-  return docs.map((d) => ({ ...d, tax: docTax(d, company, org), originalNumber: orig.find((o) => o.id === d.originalDocId)?.number ?? (d.refType === "invoice" ? d.refId : null) }));
+  return docs.map((d) => ({ ...d, merchantId: org.merchantId, tax: docTax(d, company, org), originalNumber: orig.find((o) => o.id === d.originalDocId)?.number ?? (d.refType === "invoice" ? d.refId : null) }));
 }
 
 /** One posted document with its GST view; orgId (when given) scopes it to that customer. */
@@ -40,9 +41,9 @@ export async function documentById(id: string, orgId?: string): Promise<DocRow |
   const db = await getDb();
   const [d] = await db.select().from(schema.billingDocuments).where(orgId ? and(eq(schema.billingDocuments.id, id), eq(schema.billingDocuments.orgId, orgId)) : eq(schema.billingDocuments.id, id));
   if (!d) return null;
-  const org = d.orgId ? await orgOf(d.orgId) : { businessName: d.recipientName ?? "", gstin: d.recipientGstin, address: null };
+  const org = d.orgId ? await orgOf(d.orgId) : { merchantId: null, businessName: d.recipientName ?? "", gstin: d.recipientGstin, address: null };
   const [orig] = d.originalDocId ? await db.select({ number: schema.billingDocuments.number }).from(schema.billingDocuments).where(eq(schema.billingDocuments.id, d.originalDocId)) : [];
-  return { ...d, tax: docTax(d, await companyTax(), org), originalNumber: orig?.number ?? (d.refType === "invoice" ? d.refId : null) };
+  return { ...d, merchantId: org.merchantId, tax: docTax(d, await companyTax(), org), originalNumber: orig?.number ?? (d.refType === "invoice" ? d.refId : null) };
 }
 
 // money paid into the wallet: recharges, and dues paid from the client's COD (a cancelled payout reverses it)

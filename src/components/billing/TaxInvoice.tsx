@@ -80,6 +80,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
         <div>
           <div className="ti-lbl">Bill to</div>
           <div className="ti-name2">{t.recipientName ?? "—"}</div>
+          {doc.merchantId && <div><b>Merchant ID:</b> <span className="mono">{doc.merchantId}</span></div>}
           {t.recipientAddress && <div>{t.recipientAddress}</div>}
           <div><b>GSTIN:</b> <span className="mono">{t.recipientGstin ?? "Unregistered"}</span></div>
           {t.recipientState && <div><b>State:</b> {stateName(t.recipientState)} ({t.recipientState})</div>}

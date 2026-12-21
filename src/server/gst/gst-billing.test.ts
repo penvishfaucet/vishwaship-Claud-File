@@ -121,6 +121,12 @@ describe("per-shipment GST tax invoice", () => {
     const doc = await documentById(r.docId, "org_m");
     expect(doc?.tax).toMatchObject({ igstPaise: 1800, cgstPaise: 0, placeOfSupply: "27", recipientName: "Mumbai Mart", recipientState: "27" });
     expect(await documentById(r.docId, "org_s")).toBeNull(); // another customer cannot open it
+    // owner 2026-12-22: the Merchant ID is under "Bill to", on screen and in the PDF
+    const [mo] = await db.select({ m: schema.orgs.merchantId }).from(schema.orgs).where(eq(schema.orgs.id, "org_m"));
+    expect(doc!.merchantId).toBe(mo.m);
+    vi.stubGlobal("React", await import("react"));
+    const { TaxInvoice } = await import("@/components/billing/TaxInvoice"), { renderToStaticMarkup } = await import("react-dom/server");
+    expect(renderToStaticMarkup(TaxInvoice({ doc: doc!, company: await companyTax() }))).toContain(`Merchant ID:</b> <span class="mono">${mo.m}</span>`);
     const pdf = await documentPdf(doc!, await companyTax());
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     expect(pdf.length).toBeGreaterThan(1500);
