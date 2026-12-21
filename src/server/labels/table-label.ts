@@ -1,6 +1,7 @@
 import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { code128Bars } from "@/lib/code128";
+import { BRAND_LINE, layoutBrandText } from "@/lib/label-brand";
 import { LABEL_TERMS } from "@/lib/order-view";
 import { B2B_HANDOVER, type Box, PT } from "./sheet";
 
@@ -52,8 +53,8 @@ export function wrap(s: string, font: PDFFont, size: number, max: number): strin
 /** True when a box has room for the table layout; smaller rolls use the compact label. */
 export const tableFits = (box: Box) => box.w / PT >= 70 && box.h / PT >= 95;
 
-/** The shipper's own mark on the label: its uploaded logo, or its brand name in bold; `scale` = share of the cell it fills. */
-export type SellerMark = { img: PDFImage | null; text: string; scale: number };
+/** The shipper's own mark on the label: its uploaded logo, or its brand name in its chosen look; `scale` = share of the cell it fills. */
+export type SellerMark = { img: PDFImage | null; text: string; scale: number; font?: PDFFont; color?: string; caps?: boolean; underline?: boolean };
 
 /**
  * Draws the shipper's mark inside `area` (points, bottom-left origin), scaled down by its size choice.
@@ -67,28 +68,19 @@ export function drawSellerMark(page: PDFPage, bold: PDFFont, m: SellerMark, area
     page.drawImage(m.img, { x: align === "center" ? area.x + (area.w - iw) / 2 : area.x, y: area.y + (area.h - ih) / 2, width: iw, height: ih });
     return iw;
   }
-  const t = ansi(m.text).toUpperCase();
+  const plain = ansi(m.text), t = m.caps === false ? plain : ansi(plain.toUpperCase());
   if (!t) return 0;
-  const fit1 = Math.min(h * 0.78, (w / bold.widthOfTextAtSize(t, 10)) * 10);
-  let lines = [t], size = fit1;
-  if (fit1 < h * 0.4 && t.includes(" ")) {
-    // long names: two lines, as large as fits
-    const words = t.split(/\s+/);
-    let best: string[] = [t], bestSize = fit1;
-    for (let i = 1; i < words.length; i++) {
-      const two = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
-      const sz = Math.min(h * 0.78 / 2 / 1.05, ...two.map((l) => (w / bold.widthOfTextAtSize(l, 10)) * 10));
-      if (sz > bestSize) { best = two; bestSize = sz; }
-    }
-    lines = best; size = bestSize;
-  }
-  size = Math.max(MIN_FONT, size);
-  const lh = size * 1.05, total = lh * lines.length;
+  const font = m.font ?? bold;
+  const { lines, size } = layoutBrandText(t, area.w, area.h, m.scale, (x) => font.widthOfTextAtSize(x, 10));
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt((m.color ?? "#000000").slice(i, i + 2), 16) / 255);
+  const color = rgb(r, g, b);
+  const lh = size * BRAND_LINE, total = lh * lines.length;
   let used = 0;
   lines.forEach((l, i) => {
-    const tw = bold.widthOfTextAtSize(l, size); used = Math.max(used, tw);
-    const ly = area.y + (area.h + total) / 2 - lh * (i + 1) + size * 0.2;
-    page.drawText(l, { x: align === "center" ? area.x + (area.w - tw) / 2 : area.x, y: ly, size, font: bold, color: rgb(0, 0, 0) });
+    const tw = font.widthOfTextAtSize(l, size); used = Math.max(used, tw);
+    const lx = align === "center" ? area.x + (area.w - tw) / 2 : area.x, ly = area.y + (area.h + total) / 2 - lh * (i + 1) + size * 0.2;
+    page.drawText(l, { x: lx, y: ly, size, font, color });
+    if (m.underline) page.drawRectangle({ x: lx, y: ly - size * 0.14, width: tw, height: size * 0.06, color });
   });
   return used;
 }

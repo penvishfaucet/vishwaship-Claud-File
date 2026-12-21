@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiCustomer } from "@/server/auth/session";
+import { LABEL_BRAND_STYLE } from "@/lib/org-settings";
 import { apiError, parseJson } from "@/server/http";
 import { renderSampleLabel } from "@/server/labels/render";
 import { rateLimit } from "@/server/security/rate-limit";
@@ -10,6 +11,7 @@ const Body = z.object({
   brandMode: z.enum(["logo", "text"]).default("logo"),
   brandText: z.string().trim().max(40).default(""),
   logoSize: z.enum(["s", "m", "l"]).default("l"),
+  ...LABEL_BRAND_STYLE,
 });
 
 /** POST /api/portal/labels/preview — a sample label (made-up order) with the logo / brand name being set up, before it is saved. */

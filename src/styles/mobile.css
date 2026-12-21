@@ -121,3 +121,7 @@ html .gst-card.hl { border-color: #f3b38f; background: linear-gradient(180deg, #
 html .gst-card.hl b { color: #C2410C; }
 @media (max-width: 900px) { html .gst-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { html .gst-cards { grid-template-columns: minmax(0, 1fr); } html .gst-card b { font-size: 18px; } }
+
+/* Label Setting: the label row is repeated under the size slider where the preview card sits below the form */
+.lbl-near{display:none}
+@media (max-width:900px){.lbl-near{display:block}}

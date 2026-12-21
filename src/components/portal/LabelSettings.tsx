@@ -1,12 +1,40 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { BRAND_FONTS, BRAND_LINE, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont, brandScale, layoutBrandText, tooLight } from "@/lib/label-brand";
 import { LABEL_FORMATS } from "@/lib/org-settings";
 import { PRINT_HINT } from "@/lib/order-view";
 
-type V = { format: string; showSellerAddress: boolean; showProducts: boolean; showCodAmount: boolean; showOrderValue: boolean; showSellerPhone: boolean; showLogo: boolean; logo: string; brandMode: "logo" | "text"; brandText: string; logoSize: "s" | "m" | "l" };
-const SIZES = [["s", "Small"], ["m", "Medium"], ["l", "Large"]] as const;
-/** Share of the logo cell the mark fills (same as LABEL_BRAND_SCALE on the label). */
-const SCALE = { s: 0.55, m: 0.78, l: 1 } as const;
+type V = { format: string; showSellerAddress: boolean; showProducts: boolean; showCodAmount: boolean; showOrderValue: boolean; showSellerPhone: boolean; showLogo: boolean; logo: string; brandMode: "logo" | "text"; brandText: string; logoSize: "s" | "m" | "l"; brandFont: BrandFont; brandBold: boolean; brandItalic: boolean; brandUnderline: boolean; brandCaps: boolean; brandColor: string; brandScale?: number };
+const COLORS = [["#000000", "Black"], ["#0b1f3a", "Navy"], ["#1d4ed8", "Blue"], ["#047857", "Green"], ["#b91c1c", "Red"], ["#c2410c", "Orange"], ["#7e22ce", "Purple"], ["#be185d", "Pink"]] as const;
+const PLAIN = { brandFont: "modern", brandBold: true, brandItalic: false, brandUnderline: false, brandCaps: true, brandColor: "#000000", brandScale: 100 } as const;
+/** The label's logo cell in points (48 x 11 mm, 1.4 mm padding), so the preview has the printed proportions. */
+const CELL = { w: 136, h: 31.2, pad: 4 };
+
+/** The brand name drawn as the label PDF draws it (same layout code), measured with the screen's own font. */
+function BrandText({ v, text }: { v: V; text: string }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []); // text is measured in the browser only
+  if (!ready) return null;
+  const css = BRAND_FONTS.find((f) => f.key === v.brandFont)!.css;
+  const weight = v.brandBold ? 700 : 400, style = v.brandItalic ? "italic" : "normal";
+  const g = document.createElement("canvas").getContext("2d")!;
+  g.font = `${style} ${weight} 100px ${css}`;
+  const { lines, size } = layoutBrandText(v.brandCaps ? text.toUpperCase() : text, CELL.w - 2 * CELL.pad, CELL.h - 2 * CELL.pad, brandScale(v), (s) => g.measureText(s).width / 10);
+  const lh = size * BRAND_LINE, top = (CELL.h - lh * lines.length) / 2;
+  return (
+    <svg viewBox={`0 0 ${CELL.w} ${CELL.h}`} width="100%" height="100%" role="img" aria-label={text} style={{ display: "block" }}>
+      {lines.map((l, i) => {
+        const y = top + lh * (i + 1) - size * 0.2, w = (g.measureText(l).width / 100) * size;
+        return (
+          <g key={i} fill={v.brandColor}>
+            <text x={CELL.w / 2} y={y} textAnchor="middle" style={{ fontFamily: css, fontSize: `${size}px`, fontWeight: weight, fontStyle: style, letterSpacing: 0 }}>{l}</text>
+            {v.brandUnderline && <rect x={(CELL.w - w) / 2} y={y + size * 0.08} width={w} height={size * 0.06} />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 /** Max size of the stored logo (the PNG data URL), matching the server's limit. */
 const MAX_LOGO_CHARS = 400_000;
@@ -46,14 +74,16 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
   const shownLogo = v.showLogo && v.brandMode === "logo" ? v.logo : "";
   const shownText = v.showLogo && v.brandMode === "text" ? v.brandText.trim() : "";
   const active = !!(shownLogo || shownText);
-  const scale = SCALE[v.logoSize];
+  const scale = brandScale(v), pct = Math.round(scale * 100);
+  const setPct = (n: number) => set("brandScale", Math.min(BRAND_SCALE_MAX, Math.max(BRAND_SCALE_MIN, Math.round(n))));
+  const styleButtons = [["brandBold", "Bold", { fontWeight: 700 }], ["brandItalic", "Italic", { fontStyle: "italic" }], ["brandUnderline", "Underline", { textDecoration: "underline" }], ["brandCaps", "CAPITALS", {}]] as const;
 
   /** Opens the sample label PDF in a new tab (as Download Label does): the tab opens on the click so it is not blocked. */
   async function openPreview(format: "a4_4up" | "thermal_4x6" | "full_a4_4up" | "full_4x6") {
     setPreview({ busy: true, error: "" });
     const win = window.open("about:blank", "_blank");
     try {
-      const r = await fetch("/api/portal/labels/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format, logo: shownLogo, brandMode: v.brandMode, brandText: shownText, logoSize: v.logoSize }) });
+      const r = await fetch("/api/portal/labels/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, format, logo: shownLogo, brandText: shownText }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message ?? "Preview not available");
       const url = URL.createObjectURL(await r.blob());
       if (win) win.location.href = url; else window.open(url, "_blank");
@@ -75,9 +105,32 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
   }
   async function save() {
     setState("saving"); setErr("");
-    const r = await fetch("/api/portal/settings/label_settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(v) });
+    const r = await fetch("/api/portal/settings/label_settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, brandScale: pct }) });
     if (r.ok) setState("saved"); else { setState("error"); setErr((await r.json().catch(() => ({}))).error?.message ?? "Could not save"); }
   }
+  // the label's first row, as it prints: the customer's mark large on the left, Vishwaship small beside the date
+  const topRow = (
+        <div className="mt8" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
+          {/* the picture is drawn inside a fixed box (as on the label): it can never spill out of its cell */}
+          <div style={{ borderRight: "1.5px solid #111", aspectRatio: `${CELL.w} / ${CELL.h}`, position: "relative", overflow: "hidden", minWidth: 0 }}>
+            <div style={{ position: "absolute", inset: shownText ? 0 : 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ display: "block", width: `${scale * 100}%`, height: `${scale * 100}%`, objectFit: "contain" }} />
+                : shownText ? <BrandText v={v} text={shownText} />
+                /* eslint-disable-next-line @next/next/no-img-element */
+                : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ display: "block", width: "90%", height: "70%", objectFit: "contain" }} />}
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
+            <div style={{ borderBottom: "1.5px solid #111", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", fontSize: 11 }}>
+              <span>Date: {new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {active && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 16, width: "auto", maxWidth: "45%", objectFit: "contain" }} />}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", padding: "0 6px", fontSize: 11, fontWeight: 700 }}>AWB: 1234567890123</div>
+          </div>
+        </div>
+  );
   return (
     <div className="split" style={{ gap: 16, alignItems: "start" }}>
       <div style={{ display: "grid", gap: 16 }}>
@@ -109,16 +162,47 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
               <label htmlFor="lbl-text">Brand name to print</label>
               <input id="lbl-text" className="input" maxLength={40} placeholder="e.g. Shree Handicrafts" value={v.brandText}
                 onChange={(e) => { const t = e.target.value; setV((o) => ({ ...o, brandText: t, showLogo: !!t.trim() })); setState("idle"); }} />
-              <span className="tiny muted">Up to 40 letters. Printed in bold capitals; long names go on two lines.</span>
+              <span className="tiny muted">Up to 40 letters. Long names go on two lines.</span>
+              {/[^\x20-\x7E\xA0-\xFF‘’“”–—₹]/.test(v.brandText) && <span className="tiny t-debit" role="alert">Only English letters can be printed as text. For Hindi or symbols, upload your name as a logo picture.</span>}
+
+              <span className="small mt12" id="lbl-font">Font style</span>
+              <div className="row wrap" style={{ gap: 8 }} role="group" aria-labelledby="lbl-font">
+                {BRAND_FONTS.map((x) => (
+                  <button key={x.key} type="button" className={`btn btn-sm ${v.brandFont === x.key ? "btn-orange" : "btn-outline"}`} aria-pressed={v.brandFont === x.key} onClick={() => set("brandFont", x.key)}><span style={{ fontFamily: x.css }}>{x.name}</span></button>
+                ))}
+              </div>
+              <div className="row wrap mt8" style={{ gap: 8 }} role="group" aria-label="Text style">
+                {styleButtons.map(([k, n, css]) => (
+                  <button key={k} type="button" className={`btn btn-sm ${v[k] ? "btn-orange" : "btn-outline"}`} aria-pressed={v[k]} onClick={() => set(k, !v[k])}><span style={css}>{n}</span></button>
+                ))}
+              </div>
+
+              <span className="small mt12" id="lbl-color">Colour</span>
+              <div className="row wrap" style={{ gap: 8, alignItems: "center" }} role="group" aria-labelledby="lbl-color">
+                {COLORS.map(([c, n]) => (
+                  <button key={c} type="button" title={n} aria-label={n} aria-pressed={v.brandColor === c} onClick={() => set("brandColor", c)}
+                    style={{ width: 28, height: 28, padding: 0, borderRadius: "50%", background: c, border: "2px solid #fff", boxShadow: v.brandColor === c ? "0 0 0 2px var(--orange)" : "0 0 0 1px var(--line)", cursor: "pointer" }} />
+                ))}
+                <label className="small row" style={{ gap: 6, alignItems: "center" }}>
+                  <input type="color" value={v.brandColor} onChange={(e) => set("brandColor", e.target.value)} style={{ width: 36, height: 28, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#fff", cursor: "pointer" }} /> Any colour
+                </label>
+              </div>
+              {tooLight(v.brandColor) && <span className="tiny t-debit" role="alert">This colour is very light and will be hard to read on the white label.</span>}
+              <span className="tiny muted">Colour prints on A4 labels with a colour printer. Thermal labels always print in black.</span>
             </div>
           )}
 
           <div className="row wrap mt12" style={{ gap: 8, alignItems: "center" }}>
-            <span className="small">Size on the label</span>
-            {SIZES.map(([k, n]) => (
-              <button key={k} type="button" className={`btn btn-sm ${v.logoSize === k ? "btn-orange" : "btn-outline"}`} aria-pressed={v.logoSize === k} onClick={() => set("logoSize", k)}>{n}</button>
-            ))}
+            <label className="small" htmlFor="lbl-size">Size in the box</label>
+            <div className="row" style={{ gap: 8, alignItems: "center", flex: "1 1 260px", maxWidth: 420 }}>
+            <button type="button" className="btn btn-sm btn-outline" aria-label="Smaller" disabled={pct <= BRAND_SCALE_MIN} onClick={() => setPct(pct - 5)}>−</button>
+            <input id="lbl-size" type="range" min={BRAND_SCALE_MIN} max={BRAND_SCALE_MAX} step={1} value={pct} aria-valuetext={`${pct}%`} onChange={(e) => setPct(Number(e.target.value))} style={{ flex: 1, minWidth: 0, accentColor: "var(--orange)" }} />
+            <button type="button" className="btn btn-sm btn-outline" aria-label="Bigger" disabled={pct >= BRAND_SCALE_MAX} onClick={() => setPct(pct + 5)}>+</button>
+            <b className="small" style={{ minWidth: 42 }}>{pct}%</b>
+            </div>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setV((o) => ({ ...o, ...(o.brandMode === "text" ? PLAIN : { brandScale: 100 }) })); setState("idle"); }}>Reset</button>
           </div>
+          <div className="lbl-near" aria-hidden="true">{topRow}</div>
           <label className="check small mt12"><input type="checkbox" checked={v.showLogo} disabled={v.brandMode === "logo" ? !v.logo : !v.brandText.trim()} onChange={(e) => set("showLogo", e.target.checked)} /> Print my {v.brandMode === "logo" ? "logo" : "brand name"} on labels</label>
           {v.brandMode === "logo" && <p className="tiny muted mt8">PNG, JPG or WebP. A wide logo on a white or transparent background prints best. On thermal printers it prints in black and white.</p>}
           {logoErr && <p className="small t-debit" role="alert">{logoErr}</p>}
@@ -147,27 +231,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
 
       <section className="card" style={{ padding: 14 }} aria-label="Label preview">
         <b className="small">Top of your label</b>
-        {/* the label's first row, as it prints: your logo large on the left, Vishwaship small beside the date */}
-        <div className="mt8" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
-          {/* the picture is drawn inside a fixed box (as on the label): it can never spill out of its cell */}
-          <div style={{ borderRight: "1.5px solid #111", height: 72, position: "relative", overflow: "hidden", minWidth: 0 }}>
-            <div style={{ position: "absolute", inset: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ display: "block", width: `${scale * 100}%`, height: `${scale * 100}%`, objectFit: "contain" }} />
-                : shownText ? <b style={{ fontSize: Math.max(9, Math.min(30, (150 / Math.max(shownText.length, 4)) * 1.6)) * scale, lineHeight: 1.05, textAlign: "center", textTransform: "uppercase", wordBreak: "break-word" }}>{shownText}</b>
-                /* eslint-disable-next-line @next/next/no-img-element */
-                : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ display: "block", width: "90%", height: "70%", objectFit: "contain" }} />}
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
-            <div style={{ borderBottom: "1.5px solid #111", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", fontSize: 11 }}>
-              <span>Date: {new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {active && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 16, width: "auto", maxWidth: "45%", objectFit: "contain" }} />}
-            </div>
-            <div style={{ display: "flex", alignItems: "center", padding: "0 6px", fontSize: 11, fontWeight: 700 }}>AWB: 1234567890123</div>
-          </div>
-        </div>
+        {topRow}
         <p className="tiny muted mt8">{active ? `Your ${shownText ? "brand name" : "logo"} is the main mark; Vishwaship stays small at the side.` : "Upload your logo or type your brand name to put it here in place of the Vishwaship logo."}</p>
         <b className="small" style={{ display: "block", marginTop: 12 }}>See the full sample label</b>
         <div className="row wrap mt8" style={{ gap: 8 }}>

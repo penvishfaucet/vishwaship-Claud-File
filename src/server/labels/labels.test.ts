@@ -5,6 +5,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import { PDFDocument, PDFName, PDFRawStream, rgb } from "pdf-lib";
 import * as schema from "@/server/db/schema";
+import { layoutBrandText } from "@/lib/label-brand";
 
 const client = new PGlite();
 const db = drizzle(client, { schema });
@@ -23,7 +24,8 @@ vi.mock("@/server/providers/registry", async (orig) => ({ ...(await orig<object>
 const files = new Map<string, () => Response>();
 vi.mock("@/server/security/safe-fetch", () => ({ safeFetch: async (url: string) => (files.get(url) ?? (() => new Response("missing", { status: 404 })))() }));
 
-const { renderLabels } = await import("./render");
+const { renderLabels, renderSampleLabel, sellerMarkFor } = await import("./render");
+type LabelBrandSetting = import("./render").LabelBrandSetting;
 const { delhiveryB2bAdapter } = await import("@/server/providers/delhivery-b2b");
 const PT = 72 / 25.4;
 const ORG = "org_lbl", OTHER = "org_lbl2";
@@ -953,5 +955,38 @@ describe("courier label images: true size, our account name replaced", { timeout
     const d = decodePng(Buffer.from(await png(400, 247, [[CLIENT, 146, 133], [other, 20, 200]]), "base64"));
     expect(findBrandInImage("delhivery_b2b", d.rgba, d.width, d.height)).toEqual([{ x: 146, y: 133, w: 66, h: 8, bold: true }]);
     expect(findBrandInImage("shipmozo", d.rgba, d.width, d.height)).toEqual([]);
+  });
+});
+
+describe("brand name look (Label setting): font, bold, italic, capitals, colour, size %", () => {
+  const brand = { showLogo: true, brandMode: "text", brandText: "Hello Courier And Cargo" };
+  /** The brand name's text runs in the PDF: text and size. */
+  const runs = async (b: LabelBrandSetting, format: "a4_4up" | "thermal_4x6" | "full_a4_4up" = "a4_4up") =>
+    (await pdfPages(await renderSampleLabel(format, b)))[0].items.filter((i) => /hello|courier and|cargo/i.test(i.str)).map((i) => ({ str: i.str, size: Math.hypot(i.transform[2], i.transform[3]) }));
+
+  it("an older save (Small / Medium / Large, no look) keeps its size and capitals", async () => {
+    const [old] = await runs({ ...brand, logoSize: "m" }), [now] = await runs({ ...brand, brandScale: 78 });
+    expect(old.str).toBe(old.str.toUpperCase());
+    expect(old.size).toBeCloseTo(now.size, 3);
+  });
+  it("the percentage makes the name bigger and smaller; capitals can be switched off", async () => {
+    const [a] = await runs({ ...brand, brandScale: 50, brandCaps: false }), [b] = await runs({ ...brand, brandScale: 100, brandCaps: false });
+    expect(b.size).toBeGreaterThan(a.size * 1.5);
+    expect(b.str).toMatch(/Hello/);
+  });
+  it("every font, bold and italic choice uses its own PDF font; colour is A4 only", async () => {
+    const seen = new Set<string>();
+    for (const brandFont of ["modern", "classic", "typewriter"]) for (const brandBold of [true, false]) for (const brandItalic of [true, false]) {
+      const m = await sellerMarkFor(await PDFDocument.create(), { ...brand, brandFont, brandBold, brandItalic });
+      seen.add(m!.font!.name);
+    }
+    expect(seen.size).toBe(12);
+    const doc = await PDFDocument.create();
+    expect((await sellerMarkFor(doc, { ...brand, brandColor: "#b91c1c" }))!.color).toBe("#b91c1c");
+    expect((await sellerMarkFor(doc, { ...brand, brandColor: "#b91c1c" }, undefined, true))!.color).toBe("#000000");
+  });
+  it("a name of 40 letters without spaces never leaves its box", () => {
+    const { lines, size } = layoutBrandText("W".repeat(40), 128, 23, 0.3, (s) => s.length * 9.44);
+    expect((lines[0].length * 9.44 * size) / 10).toBeLessThanOrEqual(128.01);
   });
 });

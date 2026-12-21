@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DAILY_WORK_SCHEMA } from "./client-daily";
+import { BRAND_FONTS, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont } from "./label-brand";
 
 /** Per-account settings stored in org_settings, validated identically on client and server. */
 const code = z.string().regex(/^[a-z0-9-]{2,40}$/);
@@ -8,8 +9,16 @@ const logo = z.string().max(210_000).regex(/^$|^data:image\/(png|jpeg|webp);base
 /** Label logos are drawn into the label PDF, which takes PNG or JPG only (the upload converts any image to PNG). */
 const labelLogo = z.string().max(400_000).regex(/^$|^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, "Logo must be PNG or JPG");
 
-/** Share of the label's logo cell the customer's logo / text fills, by size. */
-export const LABEL_BRAND_SCALE = { s: 0.55, m: 0.78, l: 1 } as const;
+/** Look of the brand name on the label (fonts, bold, italic, underline, capitals, colour) and the size of the mark in %. */
+export const LABEL_BRAND_STYLE = {
+  brandFont: z.enum(BRAND_FONTS.map((f) => f.key) as [BrandFont, ...BrandFont[]]).default("modern"),
+  brandBold: z.boolean().default(true), brandItalic: z.boolean().default(false), brandUnderline: z.boolean().default(false),
+  brandCaps: z.boolean().default(true),
+  /** Used on A4 labels; thermal printers print black only. */
+  brandColor: hex.default("#000000"),
+  /** Percent of the box the logo / name fills; missing on older saves, which use logoSize. */
+  brandScale: z.number().int().min(BRAND_SCALE_MIN).max(BRAND_SCALE_MAX).optional(),
+};
 
 /** Invoice looks the customer can pick. */
 export const INVOICE_TEMPLATES = [
@@ -40,8 +49,9 @@ export const ORG_SETTING_SCHEMAS = {
     /** "logo" = the uploaded picture; "text" = the brand name typed below, printed in bold instead of a picture. */
     brandMode: z.enum(["logo", "text"]).default("logo"),
     brandText: z.string().trim().max(40).default(""),
-    /** How large the logo / text prints in its cell. */
+    /** Older size choice, used when brandScale is not set. */
     logoSize: z.enum(["s", "m", "l"]).default("l"),
+    ...LABEL_BRAND_STYLE,
   }),
   invoice_settings: z.object({
     businessName: z.string().trim().min(2).max(80), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN").default(""),

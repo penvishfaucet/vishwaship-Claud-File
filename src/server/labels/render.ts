@@ -20,7 +20,7 @@ import { orgSetting } from "@/server/couriers";
 import { collectsCod, paymentLabel } from "@/lib/payment";
 import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
-import { LABEL_BRAND_SCALE } from "@/lib/org-settings";
+import { type BrandFont, brandScale } from "@/lib/label-brand";
 import { type FullExtras, drawFullLabel } from "./full-label";
 import { COURIER_PROVIDER_LABEL_ORGS } from "./account-overrides";
 export { B2B_HANDOVER };
@@ -115,7 +115,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const sellerLogos = new Map<string, SellerMark | null>();
   for (const oid of new Set(rows.map((r) => r.org.id))) {
     const ls = (await orgSetting<LabelBrandSetting>(oid, "label_settings")) ?? {};
-    sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo));
+    sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo, thermal));
   }
   // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
   const wantFull = isFullLabel(format);
@@ -423,15 +423,28 @@ export async function embedLogo(doc: PDFDocument, dataUrl: string | null | undef
   }
 }
 
-export type LabelBrandSetting = { showLogo?: boolean; logo?: string; brandMode?: string; brandText?: string; logoSize?: string };
+export type LabelBrandSetting = { showLogo?: boolean; logo?: string; brandMode?: string; brandText?: string; logoSize?: string;
+  brandFont?: string; brandBold?: boolean; brandItalic?: boolean; brandUnderline?: boolean; brandCaps?: boolean; brandColor?: string; brandScale?: number };
+
+/** The PDF's built-in fonts: [regular, bold, italic, bold italic]. */
+const BRAND_PDF_FONTS: Record<BrandFont, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
+  modern: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
+  classic: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
+  typewriter: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique],
+};
 
 /** The shipper's mark from its Label setting: its logo (else its invoice logo) or its brand name; null = Vishwaship's label as before. */
-export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fallbackLogo?: string): Promise<SellerMark | null> {
+export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fallbackLogo?: string, mono = false): Promise<SellerMark | null> {
   if (!ls.showLogo) return null;
-  const scale = LABEL_BRAND_SCALE[(ls.logoSize as keyof typeof LABEL_BRAND_SCALE) ?? "l"] ?? 1;
+  const scale = brandScale(ls);
   if (ls.brandMode === "text") {
     const text = (ls.brandText ?? "").trim();
-    return text ? { img: null, text, scale } : null;
+    if (!text) return null;
+    const set = BRAND_PDF_FONTS[ls.brandFont as BrandFont] ?? BRAND_PDF_FONTS.modern;
+    const font = await doc.embedFont(set[(ls.brandBold === false ? 0 : 1) + (ls.brandItalic ? 2 : 0)]);
+    // thermal printers have no colour: a coloured name would print as faint dots, so it is black there
+    const color = !mono && /^#[0-9a-f]{6}$/i.test(ls.brandColor ?? "") ? ls.brandColor! : "#000000";
+    return { img: null, text, scale, font, color, caps: ls.brandCaps !== false, underline: !!ls.brandUnderline };
   }
   const img = await embedLogo(doc, ls.logo || fallbackLogo);
   return img ? { img, text: "", scale } : null;
@@ -450,7 +463,7 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
   const vsLogo = await doc.embedPng(Buffer.from(thermal ? VISHWASHIP_LOGO.mono : VISHWASHIP_LOGO.color, "base64"));
   const carrierLogo = carrierLogoFor("Delhivery");
   const carrier = carrierLogo ? await doc.embedPng(Buffer.from(thermal ? carrierLogo.mono : carrierLogo.color, "base64")) : null;
-  const seller = await sellerMarkFor(doc, brand);
+  const seller = await sellerMarkFor(doc, brand, undefined, thermal);
   const box = thermal ? { x: 0, y: 0, w: 101.6 * PT, h: 152.4 * PT } : (() => { const b = gridBoxes(2, 2, 0, 297)[0]; return { x: 0, y: 0, w: b.w, h: b.h }; })();
   const page = doc.addPage([box.w, box.h]);
   const sample: BrandedLabel = {
