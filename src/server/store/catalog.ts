@@ -218,7 +218,8 @@ export async function saveProduct(orgId: string, input: ProductInput, id?: strin
     }
     if (!hasVariants && input.stock !== (before?.stock ?? 0)) await move(tx, { storeId: s.id, orgId }, { productId: pid, variantId: null }, before ? "edit" : "opening", { available: input.stock - (before?.stock ?? 0) }, { reason: before ? "Changed in the product editor" : "New product" });
     const gone = [...known].filter((x) => !kept.has(x));
-    if (gone.length) await tx.update(schema.storeProductVariants).set({ archived: true }).where(inArray(schema.storeProductVariants.id, gone));
+    // sort -1 = removed in the editor (not only switched off): the editor does not show it again
+    if (gone.length) await tx.update(schema.storeProductVariants).set({ archived: true, sort: -1 }).where(inArray(schema.storeProductVariants.id, gone));
   });
   if (input.status === "active") await markStep(orgId, 3);
   await catalogChanged(s.id, pid);
@@ -237,7 +238,7 @@ export async function productVariants(orgId: string, productId: string, opts: { 
   return rows.filter((r) => {
     const k = comboKey(r.optionValues as string[]);
     if (!r.archived) return true;
-    if (live.has(k) || seen.has(k)) return false;
+    if (r.sort < 0 || live.has(k) || seen.has(k)) return false;
     seen.add(k); return true;
   });
 }

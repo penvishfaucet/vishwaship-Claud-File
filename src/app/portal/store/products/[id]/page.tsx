@@ -17,7 +17,8 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   if (!p) notFound();
   const cats = await listCategories(ctx.org.id);
   const seo = (p.seo ?? {}) as { title?: string; description?: string };
-  const variants = await productVariants(ctx.org.id, p.id, { withInactive: true });
+  // rows from before an option was added or taken away do not fit the product any more
+  const variants = (await productVariants(ctx.org.id, p.id, { withInactive: true })).filter((v) => (v.optionValues as string[]).length === (p.options as string[]).length);
   const { limits } = await featureConfig();
   const cm = (mm: number | null) => (mm ? String(mm / 10) : "");
   const catalog = (await listProducts(ctx.org.id, { limit: 2000 })).filter((x) => x.status !== "archived").map((x) => ({ id: x.id, title: x.title, sku: x.sku, status: x.status }));

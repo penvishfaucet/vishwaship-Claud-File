@@ -604,8 +604,19 @@
 .os-photos .acts{display:flex;gap:4px;justify-content:space-between}
 .os-photos .alt{height:30px;font-size:12px}
 .os-opt{border:1px solid var(--line-2,#e5e7eb);border-radius:12px;padding:10px 12px;margin-bottom:8px}
-.os-swatch{display:inline-flex;align-items:center;gap:4px;font-size:12px;border:1px solid var(--line-2,#e5e7eb);border-radius:999px;padding:2px 8px 2px 2px}
-.os-swatch input{width:22px;height:22px;border:0;padding:0;background:none;border-radius:999px;cursor:pointer}
+.os-vals{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--line,#d7dce3);border-radius:10px;padding:6px 8px;background:#fff;min-height:44px}
+.os-vals:focus-within{border-color:var(--navy,#0b2c6a)}
+.os-vals>input{flex:1;min-width:150px;border:0;outline:0;background:none;font:inherit;padding:4px}
+.os-val{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;background:var(--gray-soft,#f3f4f6);border-radius:999px;padding:4px 6px 4px 10px}
+.os-val input[type=color]{width:20px;height:20px;border:0;padding:0;margin-left:-4px;background:none;cursor:pointer}
+.os-val button{display:grid;place-items:center;width:22px;height:22px;border:0;background:none;border-radius:999px;cursor:pointer;color:var(--muted)}
+.os-val button:hover{background:#0001}
+.os-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.os-sugg button{border:1px dashed var(--line,#cbd5e1);background:none;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;color:inherit}
+.os-sugg button:hover{border-color:var(--orange,#f97316)}
+.os-valph{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--line-2,#e5e7eb);border-radius:10px;padding:4px 6px}
+.os-valph .select{height:30px;width:124px;font-size:12px}
+.os-valph span.os-vthumb{display:block;background:var(--gray-soft,#f3f4f6)}
 .os-vbulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding:8px 10px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa}
 .os-vbulk .input{height:32px;width:96px}
 .os-vtable tr.off td{opacity:.55}

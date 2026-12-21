@@ -35,6 +35,17 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(null);
+  const [cats, setCats] = useState(categories);
+  const [newCat, setNewCat] = useState<string | null>(null);
+  async function addCat() {
+    const name = (newCat ?? "").trim();
+    if (name.length < 2) return;
+    const had = cats.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    if (had) { setF((cur) => ({ ...cur, categoryId: had.id })); setNewCat(null); return; }
+    const r = await api<{ id: string }>("POST", "/api/portal/store/categories", { name });
+    if (!r.ok) { setMsg({ err: r.error }); return; }
+    setCats((cur) => [...cur, { id: r.data.id, name }]); setF((cur) => ({ ...cur, categoryId: r.data.id })); setNewCat(null); setMsg(null);
+  }
   const set = <K extends keyof ProductFormValue>(k: K, v: ProductFormValue[K]) => setF({ ...f, [k]: v });
   const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
   const hasVariants = f.options.length > 0;
@@ -76,6 +87,8 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
       details: { ...(f.details ?? NO_DETAILS), specs: (f.details?.specs ?? []).map((x) => ({ label: x.label.trim(), value: x.value.trim() })).filter((x) => x.label && x.value) },
       costs: { productRupees: !hasVariants && cs.product.trim() ? Number(cs.product) || 0 : null, packagingRupees: Number(cs.packaging) || 0, labourRupees: Number(cs.labour) || 0, otherRupees: Number(cs.other) || 0, overheadRupees: Number(cs.overhead) || 0 },
     };
+    const empty = f.options.findIndex((_, i) => !f.variants.some((v) => v.values[i]?.trim()));
+    if (hasVariants && (empty >= 0 || f.variants.some((v) => v.values.some((x) => !x.trim())))) { setBusy(false); setMsg({ err: `Add at least one value for ${f.options[Math.max(empty, 0)]?.trim() || "every option"}, or remove that option` }); return; }
     if (hasVariants && variants.some((v) => !(v.priceRupees > 0))) { setBusy(false); setMsg({ err: "Enter a price for every variant" }); return; }
     if (hasVariants && !onSale.length) { setBusy(false); setMsg({ err: "Switch on at least one variant, or remove the options" }); return; }
     if (hasVariants && f.options.some((o, i) => !o.trim() || f.options.findIndex((x) => x.trim().toLowerCase() === o.trim().toLowerCase()) !== i)) { setBusy(false); setMsg({ err: "Give every option a different name" }); return; }
@@ -101,7 +114,6 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
           <div className="field"><label htmlFor="pt">Product name <span className="req">*</span></label><input id="pt" className="input" maxLength={140} value={f.title} onChange={(e) => set("title", e.target.value)} required /></div>
           <div className="field" style={{ marginTop: 12 }}><label htmlFor="pd">Description</label><textarea id="pd" className="input" rows={6} maxLength={5000} value={f.description} onChange={(e) => set("description", e.target.value)} /></div>
         </div>
-        <DetailsCard value={f} onChange={(patch) => setF((cur) => ({ ...cur, ...patch }))} />
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 8 }}>Photos</h3>
           <PhotoManager images={f.images} alts={f.imageAlts ?? {}} max={limits.maxImages}
@@ -122,6 +134,12 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
           </div>
         </div>
         <div className="card mb12" style={{ padding: 20 }}>
+          <h3 style={{ marginBottom: 4 }}>Variants (size, colour…)</h3>
+          <p className="small muted" style={{ marginTop: 0 }}>Is this product sold in more than one size, colour, design or material? Tap an option and add its values. Each variant has its own price, stock, SKU and photos. {id && f.variants.length > 0 && <a href={`/portal/store/variants/?product=${id}`}>Edit many variants at once →</a>}</p>
+          <VariantEditor value={{ options: f.options, variants: f.variants, optionStyles: f.optionStyles ?? {} }} onChange={(v) => setF((cur) => ({ ...cur, ...v }))}
+            photos={f.images} maxVariants={limits.maxVariants} base={{ title: f.title, sku: f.sku, price: f.price, compare: f.compare, weight: f.weight }} />
+        </div>
+        <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 4 }}>Cost per piece</h3>
           <p className="small muted" style={{ marginTop: 0 }}>Used for each order&apos;s profit &amp; loss. Packaging and the other costs are added to every piece sold. Update many products at once from Inventory → Export / Import CSV.</p>
           <div className="grid2">
@@ -135,12 +153,7 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
           <p className="small" style={{ margin: "8px 0 0" }}><b>Total cost per piece: ₹{costTotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b>
             {priceNow > 0 && Number.isFinite(priceNow) && costTotal > 0 && <span className={priceNow - costTotal < 0 ? "red" : "muted"}> · margin before shipping &amp; GST ₹{(priceNow - costTotal).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>}</p>
         </div>
-        <div className="card mb12" style={{ padding: 20 }}>
-          <h3 style={{ marginBottom: 4 }}>Variants</h3>
-          <p className="small muted" style={{ marginTop: 0 }}>Sizes, colours or other options. Each variant has its own price, stock, SKU and photos. {id && f.variants.length > 0 && <a href={`/portal/store/variants/?product=${id}`}>Edit many variants at once →</a>}</p>
-          <VariantEditor value={{ options: f.options, variants: f.variants, optionStyles: f.optionStyles ?? {} }} onChange={(v) => setF((cur) => ({ ...cur, ...v }))}
-            photos={f.images} maxVariants={limits.maxVariants} base={{ title: f.title, sku: f.sku, price: f.price, compare: f.compare, weight: f.weight }} />
-        </div>
+        <DetailsCard value={f} onChange={(patch) => setF((cur) => ({ ...cur, ...patch }))} />
         <div className="card mb12" style={{ padding: 20 }}>
           <h3 style={{ marginBottom: 8 }}>Tax & box size</h3>
           <div className="grid3">
@@ -165,7 +178,10 @@ export function ProductForm({ id, initial, categories, storeSlug, catalog = [], 
           <div className="field"><label htmlFor="pst">Status</label>
             <select id="pst" className="input select" value={f.status} onChange={(e) => set("status", e.target.value as ProductFormValue["status"])}><option value="active">Active (visible)</option><option value="draft">Draft (hidden)</option>{id && <option value="archived">Archived</option>}</select></div>
           <div className="field" style={{ marginTop: 10 }}><label htmlFor="pca">Category</label>
-            <select id="pca" className="input select" value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)}><option value="">No category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <select id="pca" className="input select" value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)}><option value="">No category</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            {newCat === null ? <button type="button" className="link small" style={{ marginTop: 6 }} onClick={() => setNewCat("")}>+ New category</button>
+              : <div className="row" style={{ gap: 6, marginTop: 6 }}><input className="input" style={{ flex: 1, minWidth: 0 }} autoFocus maxLength={60} placeholder="Category name" aria-label="New category name" value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addCat(); } else if (e.key === "Escape") setNewCat(null); }} />
+                <button type="button" className="btn btn-outline btn-sm" disabled={newCat.trim().length < 2} onClick={() => void addCat()}>Add</button></div>}</div>
           <label className="row" style={{ gap: 8, marginTop: 12, fontWeight: 500 }}><input type="checkbox" checked={f.featured} onChange={(e) => set("featured", e.target.checked)} /> Show in Featured products</label>
           {catalog.length > 0 && <AddonPicker catalog={catalog.filter((c) => c.id !== id)} value={f.addonIds ?? []} onChange={(v) => set("addonIds", v)} />}
           <Msg m={msg} />
@@ -190,7 +206,7 @@ function DetailsCard({ value, onChange }: { value: ProductFormValue; onChange: (
   return (
     <div className="card mb12" style={{ padding: 20 }}>
       <h3 style={{ marginBottom: 4 }}>Details &amp; filters</h3>
-      <p className="small muted" style={{ margin: "0 0 10px" }}>Attributes become shop filters for this category (e.g. Finish, Material, Size for taps; Surface, Pack size for cleaners) and show under Specifications.</p>
+      <p className="small muted" style={{ margin: "0 0 10px" }}>Attributes become shop filters for this category (e.g. Finish, Material, Size for taps; Surface, Pack size for cleaners) and show under Specifications. To sell different sizes or colours, use Variants above.</p>
       <datalist id="attr-names">{ATTR_SUGGEST.map((x) => <option key={x} value={x} />)}</datalist>
       {attrs.map((a, i) => (
         <div key={i} className="row" style={{ gap: 6, marginBottom: 6 }}>

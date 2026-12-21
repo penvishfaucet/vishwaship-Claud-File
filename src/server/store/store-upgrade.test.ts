@@ -59,6 +59,19 @@ describe("advanced variants", () => {
     expect(p.pricePaise).toBe(39900); // cheapest variant on sale (the ₹599 one is off)
     expect(p.stock).toBe(5);
   });
+  it("a combination removed in the editor does not come back there or in the bulk table; a switched-off one stays", async () => {
+    const v = (size: string, x: object = {}) => ({ values: [size], priceRupees: 100, stock: 3, ...x });
+    const base = { title: "Removed sizes", priceRupees: 100, stock: 0, weightGrams: 50, status: "active", options: ["Size"] };
+    const pid = (await cat.saveProduct(B, cat.ProductInput.parse({ ...base, variants: [v("S"), v("M"), v("L", { active: false })] }))).id;
+    const rows = await cat.productVariants(B, pid, { withInactive: true });
+    const keep = rows.filter((r) => r.title !== "M").map((r) => v(r.title, { id: r.id, active: !r.archived }));
+    await cat.saveProduct(B, cat.ProductInput.parse({ ...base, variants: keep }), pid);
+    expect((await cat.productVariants(B, pid, { withInactive: true })).map((r) => r.title)).toEqual(["S", "L"]);
+    expect((await vr.listVariants(B, { status: "inactive", productId: pid })).rows).toHaveLength(1);
+    const all = await db.select().from(schema.storeProductVariants).where(eq(schema.storeProductVariants.productId, pid));
+    expect(all).toHaveLength(3); // the removed row is kept for past orders
+    await cat.archiveProduct(B, pid);
+  });
   it("rejects a variant photo that belongs to another store or product", async () => {
     await expect(cat.saveProduct(A, cat.ProductInput.parse({ title: "Bad", priceRupees: 10, stock: 0, weightGrams: 10, status: "draft", images: [img1], options: ["Size"],
       variants: [{ values: ["S"], priceRupees: 10, stock: 1, images: [img2] }] }))).rejects.toThrow(/not one of this product's photos/);

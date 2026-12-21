@@ -45,7 +45,7 @@ export default async function StoreProducts({ searchParams }: { searchParams: SP
                   return (
                     <tr key={p.id}>
                       <td>{img ? <img src={`/api/store-media/${img}/`} alt="" style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 8 }} /> : <span style={{ display: "block", width: 44, height: 44, borderRadius: 8, background: "var(--gray-soft)" }} />}</td>
-                      <td><a className="orange" style={{ fontWeight: 600 }} href={`/portal/store/products/${p.id}/`}>{p.title}</a>{p.featured && <span className="tiny muted"> · featured</span>}</td>
+                      <td><a className="orange" style={{ fontWeight: 600 }} href={`/portal/store/products/${p.id}/`}>{p.title}</a>{p.featured && <span className="tiny muted"> · featured</span>}{(p.options as string[]).length > 0 && <div className="tiny muted">Variants: {(p.options as string[]).join(", ")}</div>}</td>
                       <td>{rupees(p.pricePaise)}</td>
                       <td className={p.stock <= p.lowStockAt ? "red" : ""}>{p.stock}{p.stock > 0 && p.stock <= p.lowStockAt && <div className="tiny">Low stock</div>}</td>
                       <td>{p.categoryId ? catName.get(p.categoryId) ?? "—" : "—"}</td>

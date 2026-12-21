@@ -35,7 +35,8 @@ export async function listVariants(orgId: string, f: { q?: string; status?: "act
   const s = await requireStore(orgId);
   const db = await getDb();
   const size = Math.min(Math.max(f.size ?? 50, 10), 200), page = Math.max(f.page ?? 1, 1);
-  const conds = [eq(V.storeId, s.id), sql`${P.status} <> 'archived'`, sql`jsonb_array_length(${P.options}) > 0`];
+  // sort -1 = removed in the product editor (kept for past orders only)
+  const conds = [eq(V.storeId, s.id), sql`${V.sort} >= 0`, sql`${P.status} <> 'archived'`, sql`jsonb_array_length(${P.options}) > 0`];
   const q = (f.q ?? "").trim().replace(/[%_]/g, "").slice(0, 60);
   if (f.productId && /^[A-Za-z0-9_-]{4,64}$/.test(f.productId)) conds.push(eq(V.productId, f.productId));
   if (q) conds.push(or(ilike(P.title, `%${q}%`), ilike(V.title, `%${q}%`), ilike(V.sku, `%${q}%`), ilike(V.barcode, `%${q}%`))!);
@@ -156,7 +157,7 @@ export async function exportVariantsCsv(orgId: string) {
   const s = await requireStore(orgId);
   const db = await getDb();
   const rows = await db.select({ v: V, title: P.title }).from(V).innerJoin(P, eq(P.id, V.productId))
-    .where(and(eq(V.storeId, s.id), sql`${P.status} <> 'archived'`, sql`jsonb_array_length(${P.options}) > 0`)).orderBy(asc(P.title), asc(V.sort)).limit(20_000);
+    .where(and(eq(V.storeId, s.id), sql`${V.sort} >= 0`, sql`${P.status} <> 'archived'`, sql`jsonb_array_length(${P.options}) > 0`)).orderBy(asc(P.title), asc(V.sort)).limit(20_000);
   const cm = (mm: number | null) => (mm ? mm / 10 : "");
   return toCsv([...VARIANT_CSV_HEADERS], rows.map(({ v, title }) => [
     v.id, title, v.title, v.sku ?? "", v.barcode ?? "", v.pricePaise / 100, v.comparePaise ? v.comparePaise / 100 : "", v.unitCostPaise === null ? "" : v.unitCostPaise / 100,

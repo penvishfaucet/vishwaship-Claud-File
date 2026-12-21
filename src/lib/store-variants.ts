@@ -72,3 +72,65 @@ export function priceRange(prices: number[]) {
 
 /** Key of a variant's values, case-insensitive (duplicate check). */
 export const comboKey = (values: string[]) => values.map((v) => v.trim().toLowerCase()).join("|");
+
+/** Colour-like options get swatches and one photo per value. */
+export const isColourOption = (name: string) => /colou?r|shade|metal/i.test(name);
+
+/** One-tap values offered under an option. */
+export function valueSuggestions(option: string): string[] {
+  const o = option.trim().toLowerCase();
+  if (isColourOption(o)) return ["Black", "White", "Red", "Blue", "Green", "Yellow", "Pink", "Gold", "Silver"];
+  if (/pack/.test(o)) return ["Pack of 1", "Pack of 2", "Pack of 3", "Pack of 5"];
+  if (/size/.test(o)) return ["XS", "S", "M", "L", "XL", "XXL", "Free Size"];
+  if (/weight/.test(o)) return ["100 g", "250 g", "500 g", "1 kg", "2 kg", "5 kg"];
+  if (/capacity/.test(o)) return ["250 ml", "500 ml", "1 L", "2 L", "5 L"];
+  if (/material/.test(o)) return ["Cotton", "Polyester", "Silk", "Wood", "Steel", "Brass", "Plastic"];
+  return [];
+}
+
+/** "S, M, L" → S / M / L: trimmed, no repeats (any letter case), at most 50 of 40 letters. */
+export function mergeValues(list: string[], text: string): string[] {
+  const out = [...list];
+  for (const raw of text.split(/[,;\n]/)) {
+    const v = raw.trim().slice(0, 40);
+    if (v && out.length < 50 && !out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v);
+  }
+  return out;
+}
+
+type Row = { id: string | null; values: string[] };
+const eq = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** A removed combination stays removed; a blank in it (its option had no value yet) covers every value. */
+const covers = (gone: string[], vals: string[]) => gone.length === vals.length && gone.every((g, i) => !g || eq(g, vals[i]));
+
+/**
+ * The variant rows for the option values, keeping what the merchant already typed. An option without a value yet counts
+ * as one blank value, so adding "Size" to a product with colours keeps every colour's row. A row (and its saved id)
+ * moves to a new combination only by filling such a blank; any other new row comes from make(), with its closest row.
+ * `original` = the saved rows: a value that was removed and added again gets its saved row back.
+ */
+export function rebuildVariants<T extends Row>(lists: string[][], current: T[], original: T[], removed: string[][], make: (values: string[], like: T | null) => T): T[] {
+  if (!lists.some((l) => l.length)) return [];
+  const combos = combinations(lists.map((l) => (l.length ? l : [""]))).filter((v) => !removed.some((g) => covers(g, v)));
+  const byKey = new Map(current.map((r) => [comboKey(r.values), r]));
+  const saved = new Map(original.map((r) => [comboKey(r.values), r]));
+  const exact = combos.map((v) => byKey.get(comboKey(v)));
+  const used = new Set(exact.flatMap((r) => (r?.id ? [r.id] : [])));
+  const filled = new Set<T>();
+  return combos.map((vals, i) => {
+    const old = saved.get(comboKey(vals));
+    const oldFree = old?.id && !used.has(old.id) ? old : null;
+    const same = exact[i];
+    if (same) {
+      if (same.id || !oldFree) return { ...same, values: vals };
+      used.add(oldFree.id!);
+      return { ...same, id: oldFree.id, values: vals };
+    }
+    const blank = current.find((r) => !filled.has(r) && !(r.id && used.has(r.id)) && r.values.some((x) => !x) && covers(r.values, vals));
+    if (blank) { filled.add(blank); if (blank.id) used.add(blank.id); return { ...blank, values: vals }; }
+    if (oldFree) { used.add(oldFree.id!); return { ...oldFree, values: vals }; }
+    let like: T | null = null, best = -1;
+    for (const r of current) { const n = r.values.filter((x, j) => eq(x, vals[j] ?? "")).length; if (n > best) { best = n; like = r; } }
+    return make(vals, like);
+  });
+}

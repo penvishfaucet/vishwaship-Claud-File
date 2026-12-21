@@ -1,7 +1,7 @@
 "use client";
-import { ChevronDown, ChevronUp, Copy, Search, Trash2, Wand2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Plus, Search, Trash2, Wand2, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { OPTION_PRESETS, OPTION_STYLES, type OptionStyleKey, autoSku, comboCount, comboKey, combinations, guessSwatch } from "@/lib/store-variants";
+import { OPTION_PRESETS, OPTION_STYLES, type OptionStyleKey, autoSku, comboCount, comboKey, combinations, guessSwatch, isColourOption, mergeValues, rebuildVariants, valueSuggestions } from "@/lib/store-variants";
 import { mediaSrc } from "./ui";
 
 export type VariantRow = {
@@ -14,18 +14,24 @@ type V = { options: string[]; variants: VariantRow[]; optionStyles: OptionStyleM
 const num = (s: string) => s.replace(/[^0-9.]/g, "");
 const int = (s: string) => s.replace(/\D/g, "");
 const PAGE = 25;
+const QUICK = ["Colour", "Size", "Material", "Design"];
 
 /**
- * Variant editor inside the product form: options (Colour, Size …) with their values and how buyers see them, the
- * generated combinations, and a spreadsheet-style table with select-all, bulk changes, auto SKU, per-variant photos,
- * box size, barcode and cost. Removing a combination hides it from buyers; past orders keep it.
+ * Variant editor inside the product form, as merchants know it from Shopify: tap "Colour" or "Size", add the values one
+ * by one, and the combinations appear by themselves with their own price, stock, SKU and photos. The bar above the table
+ * changes all (or the ticked) variants at once. Removing a combination hides it from buyers; past orders keep it.
  */
 export function VariantEditor({ value, onChange, photos, base, maxVariants }: {
   value: V; onChange: (v: V) => void; photos: string[];
   base: { title: string; sku: string; price: string; compare: string; weight: string }; maxVariants: number;
 }) {
   const { options, variants, optionStyles } = value;
-  const [texts, setTexts] = useState<string[]>(options.map((_, i) => [...new Map(variants.map((v) => v.values[i]).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].join(", ")));
+  // the values of each option, in the order buyers see them
+  const [lists, setLists] = useState<string[][]>(() => options.map((_, i) => [...new Map(variants.map((v) => v.values[i]).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()]));
+  const [original] = useState(() => variants.filter((v) => v.id));
+  // combinations the merchant took out on purpose: they must not come back when another value is added
+  const [removed, setRemoved] = useState<string[][]>(() => { const have = new Set(variants.map((v) => comboKey(v.values))); return combinations(lists).filter((v) => !have.has(comboKey(v))); });
+  const [draft, setDraft] = useState<string[]>(options.map(() => ""));
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
@@ -33,30 +39,57 @@ export function VariantEditor({ value, onChange, photos, base, maxVariants }: {
   const [bulk, setBulk] = useState({ price: "", compare: "", stock: "", weight: "", cost: "" });
   const [warn, setWarn] = useState("");
 
-  const lists = texts.map((t) => [...new Map(t.split(",").map((s) => s.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x.slice(0, 40)])).values()].slice(0, 50));
-  const willMake = comboCount(lists.slice(0, options.length));
   const set = (patch: Partial<V>) => onChange({ ...value, ...patch });
 
-  function generate() {
-    const ls = lists.slice(0, options.length);
-    if (!options.length || ls.some((l) => !l.length)) { setWarn("Type at least one value for every option"); return; }
-    if (willMake > maxVariants) { setWarn(`That makes ${willMake} combinations. The limit is ${maxVariants} — use fewer values.`); return; }
+  /** Rebuild the table for new options / values; false when it would be more than the limit. */
+  function rebuild(next: { lists: string[][]; options?: string[]; current?: VariantRow[]; removed?: string[][]; styles?: OptionStyleMap }) {
+    const opts = next.options ?? options, gone = next.removed ?? removed;
+    const n = comboCount(next.lists.map((l) => (l.length ? l : [""])));
+    if (n > maxVariants) { setWarn(`That makes ${n} combinations. The limit is ${maxVariants}, so use fewer values.`); return false; }
     setWarn("");
-    const next = combinations(ls).map((vals) => {
-      const old = variants.find((v) => comboKey(v.values) === comboKey(vals));
-      return old ?? { id: null, values: vals, sku: "", price: base.price, compare: base.compare, stock: "0", weight: "", active: true };
+    const colour = opts.findIndex(isColourOption);
+    const make = (values: string[], like: VariantRow | null): VariantRow => ({
+      id: null, values, sku: "", price: like?.price || base.price, compare: like ? like.compare : base.compare, stock: "0", weight: like?.weight ?? "", cost: like?.cost,
+      lengthCm: like?.lengthCm, breadthCm: like?.breadthCm, heightCm: like?.heightCm, lowStockAt: like?.lowStockAt, active: true,
+      // a new size of the same colour keeps that colour's photos
+      ...(like && colour >= 0 && values[colour] && like.values[colour]?.toLowerCase() === values[colour].toLowerCase() ? { image: like.image, images: like.images } : {}),
     });
-    // swatch colours for colour-like values the merchant has not picked yet
-    const styles = { ...optionStyles };
-    options.forEach((o, i) => {
-      const st = styles[o] ?? { style: /colou?r|shade|metal/i.test(o) ? "swatch" as const : "buttons" as const, swatches: {} };
+    const styles = { ...(next.styles ?? optionStyles) };
+    opts.forEach((o, i) => {
+      const st = styles[o] ?? { style: isColourOption(o) ? "swatch" as const : "buttons" as const, swatches: {} };
       const sw = { ...st.swatches };
-      for (const v of ls[i]) if (!sw[v]) { const g = guessSwatch(v); if (g) sw[v] = g; }
+      for (const v of next.lists[i] ?? []) if (!sw[v]) { const g = guessSwatch(v); if (g) sw[v] = g; }
       styles[o] = { ...st, swatches: sw };
     });
-    setSel(new Set()); setPage(0);
-    set({ variants: next, optionStyles: styles });
+    setLists(next.lists); setRemoved(gone); setSel(new Set()); setPage(0); setOpen(null);
+    set({ options: opts, optionStyles: styles, variants: rebuildVariants(next.lists, next.current ?? variants, original, gone, make) });
+    return true;
   }
+  function addOption(name: string) {
+    if (rebuild({ lists: [...lists, []], options: [...options, name], current: variants.map((v) => ({ ...v, values: [...v.values, ""] })), removed: removed.map((r) => [...r, ""]) })) setDraft([...draft, ""]);
+  }
+  function removeOption(i: number) {
+    if (lists[i]?.length && !confirm(`Remove the option "${options[i] || i + 1}" and its values?`)) return;
+    const drop = <T,>(a: T[]) => a.filter((_, j) => j !== i);
+    // one row is left per remaining combination, with the stock of the rows it replaces added up
+    const merged = new Map<string, VariantRow>();
+    for (const v of variants) {
+      const values = drop(v.values), k = comboKey(values), was = merged.get(k);
+      merged.set(k, was ? { ...was, stock: String((Number(was.stock) || 0) + (Number(v.stock) || 0)), active: was.active !== false || v.active !== false } : { ...v, id: null, values, sku: "", barcode: "" });
+    }
+    if (rebuild({ lists: drop(lists), options: drop(options), current: [...merged.values()], removed: [] })) setDraft(drop(draft));
+  }
+  function addValues(i: number, text: string) {
+    const next = mergeValues(lists[i] ?? [], text);
+    if (next.length !== (lists[i]?.length ?? 0) && !rebuild({ lists: lists.map((l, j) => (j === i ? next : l)) })) return;
+    setDraft(draft.map((d, j) => (j === i ? "" : d)));
+  }
+  function removeValue(i: number, val: string) {
+    // added again later, the value comes back with all its combinations
+    rebuild({ lists: lists.map((l, j) => (j === i ? l.filter((x) => x !== val) : l)), removed: removed.filter((r) => r[i]?.toLowerCase() !== val.toLowerCase()) });
+  }
+  const hasValue = (v: VariantRow, i: number, val: string) => v.values[i]?.toLowerCase() === val.toLowerCase();
+  const setValuePhoto = (i: number, val: string, m: string) => set({ variants: variants.map((v) => (hasValue(v, i, val) ? { ...v, image: m || null, images: m ? [m] : [] } : v)) });
   const upd = (i: number, patch: Partial<VariantRow>) => set({ variants: variants.map((v, j) => (j === i ? { ...v, ...patch } : v)) });
 
   const shown = useMemo(() => {
@@ -66,11 +99,11 @@ export function VariantEditor({ value, onChange, photos, base, maxVariants }: {
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageRows = shown.slice(page * PAGE, page * PAGE + PAGE);
   const allOnPage = pageRows.length > 0 && pageRows.every(({ i }) => sel.has(i));
-  const targets = sel.size ? [...sel] : [];
+  const noStock = variants.length > 0 && variants.every((v) => v.active === false || !(Number(v.stock) > 0));
 
+  /** Change the ticked variants, or all of them when none is ticked. */
   function applyBulk(patch: Partial<VariantRow>) {
-    if (!targets.length) return;
-    set({ variants: variants.map((v, j) => (sel.has(j) ? { ...v, ...patch } : v)) });
+    set({ variants: variants.map((v, j) => (!sel.size || sel.has(j) ? { ...v, ...patch } : v)) });
   }
   function bulkFields() {
     const p: Partial<VariantRow> = {};
@@ -84,71 +117,79 @@ export function VariantEditor({ value, onChange, photos, base, maxVariants }: {
       <datalist id="opt-presets">{OPTION_PRESETS.map((o) => <option key={o} value={o} />)}</datalist>
       {options.map((o, i) => {
         const st = optionStyles[o] ?? { style: "buttons" as OptionStyleKey, swatches: {} };
+        const vals = lists[i] ?? [];
+        const more = valueSuggestions(o).filter((s) => !vals.some((v) => v.toLowerCase() === s.toLowerCase()));
         return (
           <div key={i} className="os-opt">
-            <div className="grid2">
-              <div className="field"><label htmlFor={`on${i}`}>Option {i + 1} name</label>
-                <input id={`on${i}`} className="input" list="opt-presets" value={o} maxLength={30} placeholder="Colour"
-                  onChange={(e) => { const name = e.target.value; const styles = { ...optionStyles }; if (styles[o]) { styles[name] = styles[o]; delete styles[o]; } set({ options: options.map((x, j) => (j === i ? name : x)), optionStyles: styles }); }} /></div>
-              <div className="field"><label htmlFor={`ov${i}`}>Values (comma separated)</label>
-                <div className="row" style={{ gap: 6 }}>
-                  <input id={`ov${i}`} className="input" style={{ flex: 1, minWidth: 0 }} value={texts[i] ?? ""} onChange={(e) => setTexts(texts.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i === 0 ? "Gold, Silver, Rose Gold" : "6, 7, 8, 9"} />
-                  <button type="button" className="os-ic" aria-label={`Remove option ${o || i + 1}`} onClick={() => {
-                    if (!confirm(`Remove the option "${o || i + 1}"? Its combinations are rebuilt from the other options.`)) return;
-                    const opts = options.filter((_, j) => j !== i), tx = texts.filter((_, j) => j !== i);
-                    setTexts(tx);
-                    if (!opts.length) { set({ options: [], variants: [] }); return; }
-                    const ls = tx.map((t) => [...new Set(t.split(",").map((s) => s.trim()).filter(Boolean))]);
-                    set({ options: opts, variants: combinations(ls).slice(0, maxVariants).map((vals) => ({ id: null, values: vals, sku: "", price: base.price, compare: base.compare, stock: "0", weight: "", active: true })) });
-                  }}><Trash2 size={14} /></button>
-                </div></div>
+            <div className="row" style={{ gap: 6, alignItems: "end" }}>
+              <div className="field" style={{ flex: 1, minWidth: 0, maxWidth: 260 }}><label htmlFor={`on${i}`}>Option name</label>
+                <input id={`on${i}`} className="input" list="opt-presets" value={o} maxLength={30} placeholder="Colour, Size, Design…"
+                  onChange={(e) => { const name = e.target.value; const styles = { ...optionStyles }; if (styles[o]) { if (vals.length) styles[name] = styles[o]; delete styles[o]; } set({ options: options.map((x, j) => (j === i ? name : x)), optionStyles: styles }); }} /></div>
+              <button type="button" className="os-ic" style={{ marginLeft: "auto" }} aria-label={`Remove option ${o || i + 1}`} onClick={() => removeOption(i)}><Trash2 size={16} /></button>
             </div>
-            <div className="row wrap" style={{ gap: 10, alignItems: "center", marginTop: 6 }}>
+            <div className="field" style={{ marginTop: 8 }}><label htmlFor={`ov${i}`}>{o.trim() || "Option"} values</label>
+              <div className="os-vals">
+                {vals.map((val) => (
+                  <span key={val} className="os-val">
+                    {st.style === "swatch" && <input type="color" value={st.swatches[val] ?? guessSwatch(val) ?? "#cccccc"} aria-label={`Colour for ${val}`} title={`Colour buyers see for ${val}`}
+                      onChange={(e) => set({ optionStyles: { ...optionStyles, [o]: { ...st, swatches: { ...st.swatches, [val]: e.target.value } } } })} />}
+                    {val}<button type="button" aria-label={`Remove ${val}`} onClick={() => removeValue(i, val)}><X size={13} /></button>
+                  </span>
+                ))}
+                <input id={`ov${i}`} value={draft[i] ?? ""} placeholder={vals.length ? "Add another" : "Type a value and press Enter"} enterKeyHint="done" autoComplete="off"
+                  onChange={(e) => { const t = e.target.value; if (/[,;\n]/.test(t)) addValues(i, t); else setDraft(draft.map((d, j) => (j === i ? t : d))); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addValues(i, draft[i] ?? ""); } }}
+                  onBlur={() => { if (draft[i]?.trim()) addValues(i, draft[i]); }} />
+              </div></div>
+            {more.length > 0 && <div className="os-sugg" role="group" aria-label={`Common ${o} values`}>{more.map((s) => <button key={s} type="button" onClick={() => addValues(i, s)}>+ {s}</button>)}</div>}
+            {vals.length > 0 && <div className="row wrap" style={{ gap: 10, alignItems: "center", marginTop: 8 }}>
               <label className="small" htmlFor={`os${i}`}>Show buyers as</label>
               <select id={`os${i}`} className="input select" style={{ width: 180, height: 32 }} value={st.style} onChange={(e) => set({ optionStyles: { ...optionStyles, [o]: { ...st, style: e.target.value as OptionStyleKey } } })}>
                 {(Object.keys(OPTION_STYLES) as OptionStyleKey[]).map((k) => <option key={k} value={k}>{OPTION_STYLES[k]}</option>)}
               </select>
-              {st.style === "swatch" && lists[i]?.map((val) => (
-                <label key={val} className="os-swatch" title={val}>
-                  <input type="color" value={st.swatches[val] ?? guessSwatch(val) ?? "#cccccc"} aria-label={`Colour for ${val}`}
-                    onChange={(e) => set({ optionStyles: { ...optionStyles, [o]: { ...st, swatches: { ...st.swatches, [val]: e.target.value } } } })} />
-                  <span>{val}</span>
-                </label>
-              ))}
-              {st.style === "image" && <span className="tiny muted">Each value shows the first photo of its variants (set photos in the table).</span>}
-            </div>
+            </div>}
+            {vals.length > 0 && (isColourOption(o) || st.style === "image") && (photos.length > 0 ? (
+              <div style={{ marginTop: 8 }}><p className="small" style={{ margin: "0 0 4px" }}>Photo for each {o.toLowerCase()} <span className="tiny muted">(buyers see it when they pick that {o.toLowerCase()})</span></p>
+                <div className="row wrap" style={{ gap: 8 }}>{vals.map((val) => {
+                  const mine = variants.find((v) => hasValue(v, i, val) && (v.images?.length || v.image));
+                  const m = mine?.images?.[0] ?? mine?.image ?? "";
+                  return <label key={val} className="os-valph">{m ? <img className="os-vthumb" src={mediaSrc(m)} alt="" /> : <span className="os-vthumb" />}<span>{val}</span>
+                    <select className="input select" value={m} aria-label={`Photo for ${val}`} onChange={(e) => setValuePhoto(i, val, e.target.value)}><option value="">Product photo</option>{photos.map((x, k) => <option key={x} value={x}>Photo {k + 1}</option>)}</select></label>;
+                })}</div></div>
+            ) : <p className="tiny muted" style={{ margin: "8px 0 0" }}>Add photos above to choose one for each {o.toLowerCase()}.</p>)}
           </div>
         );
       })}
-      <div className="row wrap" style={{ gap: 8, marginTop: 4 }}>
-        {options.length < 3 && <button type="button" className="btn btn-outline btn-sm" onClick={() => { const pick = OPTION_PRESETS.find((p) => !options.includes(p)) ?? "Option"; set({ options: [...options, pick] }); setTexts([...texts, ""]); }}>+ Add option</button>}
-        {options.length > 0 && <button type="button" className="btn btn-orange btn-sm" onClick={generate}>{variants.length ? "Update combinations" : "Create combinations"}{willMake > 0 ? ` (${willMake})` : ""}</button>}
-      </div>
+      {options.length < 3 && <div className="row wrap" style={{ gap: 8, marginTop: 4, alignItems: "center" }}>
+        {QUICK.filter((p) => !options.some((o) => o.toLowerCase() === p.toLowerCase())).map((p) => <button key={p} type="button" className="btn btn-outline btn-sm" onClick={() => addOption(p)}><Plus size={13} aria-hidden /> {p}</button>)}
+        {!options.includes("") && <button type="button" className="btn btn-outline btn-sm" onClick={() => addOption("")}><Plus size={13} aria-hidden /> Other option</button>}
+      </div>}
       {warn && <p className="small red" role="alert" style={{ margin: "6px 0 0" }}>{warn}</p>}
-      {willMake > maxVariants && !warn && <p className="small red" style={{ margin: "6px 0 0" }}>{willMake} combinations is more than the limit of {maxVariants}.</p>}
 
+      {removed.length > 0 && options.length > 0 && <p className="small muted" style={{ margin: "8px 0 0" }}>Some combinations are left out. <button type="button" className="link" onClick={() => rebuild({ lists, removed: [] })}>Bring back all combinations</button></p>}
       {variants.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <div className="row wrap between" style={{ gap: 8, alignItems: "center" }}>
             <b className="small">{variants.filter((v) => v.active !== false).length} of {variants.length} variants on sale</b>
             {variants.length > 8 && <label className="row small" style={{ gap: 6, alignItems: "center" }}><Search size={14} aria-hidden /><input className="input" style={{ height: 30, width: 200 }} placeholder="Find a variant or SKU" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} aria-label="Find a variant" /></label>}
           </div>
-          {sel.size > 0 && (
-            <div className="os-vbulk" role="group" aria-label="Change selected variants">
-              <b className="small">{sel.size} selected</b>
-              <input className="input" placeholder="Price ₹" inputMode="decimal" value={bulk.price} onChange={(e) => setBulk({ ...bulk, price: num(e.target.value) })} aria-label="Price for selected" />
-              <input className="input" placeholder="MRP ₹" inputMode="decimal" value={bulk.compare} onChange={(e) => setBulk({ ...bulk, compare: num(e.target.value) })} aria-label="MRP for selected" />
-              <input className="input" placeholder="Stock" inputMode="numeric" value={bulk.stock} onChange={(e) => setBulk({ ...bulk, stock: int(e.target.value) })} aria-label="Stock for selected" />
-              <input className="input" placeholder="Cost ₹" inputMode="decimal" value={bulk.cost} onChange={(e) => setBulk({ ...bulk, cost: num(e.target.value) })} aria-label="Cost for selected" />
-              <input className="input" placeholder="Weight g" inputMode="numeric" value={bulk.weight} onChange={(e) => setBulk({ ...bulk, weight: int(e.target.value) })} aria-label="Weight for selected" />
+          {noStock && <p className="small" role="status" style={{ margin: "6px 0 0", color: "#9a3412" }}>Stock is 0, so buyers see &quot;Out of stock&quot;. Type the stock below and press Apply.</p>}
+          {variants.length > 1 && (
+            <div className="os-vbulk" role="group" aria-label="Change many variants at once">
+              <b className="small">{sel.size ? `${sel.size} selected` : `All ${variants.length} variants`}</b>
+              <input className="input" placeholder="Price ₹" inputMode="decimal" value={bulk.price} onChange={(e) => setBulk({ ...bulk, price: num(e.target.value) })} aria-label="Price for these variants" />
+              <input className="input" placeholder="MRP ₹" inputMode="decimal" value={bulk.compare} onChange={(e) => setBulk({ ...bulk, compare: num(e.target.value) })} aria-label="MRP for these variants" />
+              <input className="input" placeholder="Stock" inputMode="numeric" value={bulk.stock} onChange={(e) => setBulk({ ...bulk, stock: int(e.target.value) })} aria-label="Stock for these variants" />
+              <input className="input" placeholder="Cost ₹" inputMode="decimal" value={bulk.cost} onChange={(e) => setBulk({ ...bulk, cost: num(e.target.value) })} aria-label="Cost for these variants" />
+              <input className="input" placeholder="Weight g" inputMode="numeric" value={bulk.weight} onChange={(e) => setBulk({ ...bulk, weight: int(e.target.value) })} aria-label="Weight for these variants" />
               <button type="button" className="btn btn-sm btn-orange" onClick={bulkFields}>Apply</button>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => set({ variants: variants.map((v, j) => (sel.has(j) ? { ...v, sku: autoSku(base.sku || base.title, v.values) } : v)) })}><Wand2 size={13} /> Auto SKU</button>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => applyBulk({ active: true })}>Switch on</button>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => applyBulk({ active: false })}>Switch off</button>
-              {photos.length > 0 && <select className="input select" style={{ height: 32, width: 150 }} value="" aria-label="Photo for selected" onChange={(e) => { if (e.target.value) applyBulk({ images: [e.target.value], image: e.target.value }); }}>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => set({ variants: variants.map((v, j) => (!sel.size || sel.has(j) ? { ...v, sku: autoSku(base.sku || base.title, v.values) } : v)) })}><Wand2 size={13} /> Auto SKU</button>
+              {sel.size > 0 && <><button type="button" className="btn btn-sm btn-outline" onClick={() => applyBulk({ active: true })}>Switch on</button>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => applyBulk({ active: false })}>Switch off</button></>}
+              {photos.length > 0 && <select className="input select" style={{ height: 32, width: 150 }} value="" aria-label="Photo for selected" onChange={(e) => { if (e.target.value) applyBulk(e.target.value === "__none" ? { images: [], image: null } : { images: [e.target.value], image: e.target.value }); }}>
                 <option value="">Set photo…</option>{photos.map((m, k) => <option key={m} value={m}>Photo {k + 1}</option>)}<option value="__none">(Product photos)</option></select>}
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => { if (!confirm(`Remove ${sel.size} combination${sel.size === 1 ? "" : "s"}? They disappear from the store; past orders keep them.`)) return; set({ variants: variants.filter((_, j) => !sel.has(j)) }); setSel(new Set()); }}>Remove</button>
-              <button type="button" className="link small" onClick={() => setSel(new Set())}>Clear</button>
+              {sel.size > 0 && <><button type="button" className="btn btn-sm btn-outline" onClick={() => { if (!confirm(`Remove ${sel.size} combination${sel.size === 1 ? "" : "s"}? They disappear from the store; past orders keep them.`)) return; setRemoved([...removed, ...variants.filter((_, j) => sel.has(j)).map((v) => v.values)]); set({ variants: variants.filter((_, j) => !sel.has(j)) }); setSel(new Set()); }}>Remove</button>
+              <button type="button" className="link small" onClick={() => setSel(new Set())}>Clear</button></>}
             </div>
           )}
           <div className="tbl-wrap" style={{ marginTop: 8 }}>
@@ -158,7 +199,7 @@ export function VariantEditor({ value, onChange, photos, base, maxVariants }: {
                 <th>On</th><th>Variant</th><th>Price ₹</th><th>MRP ₹</th><th>Stock</th><th>SKU</th><th>Photo</th><th></th>
               </tr></thead>
               <tbody>{pageRows.map(({ v, i }) => {
-                const label = v.values.join(" / ");
+                const label = v.values.filter(Boolean).join(" / ");
                 const imgs = v.images?.length ? v.images : v.image ? [v.image] : [];
                 return [
                   <tr key={`r-${i}`} className={v.active === false ? "off" : ""}>
