@@ -30,3 +30,11 @@
 .agr-tick{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:14px;line-height:1.5}
 .agr-tick input{width:18px;height:18px;margin-top:2px;flex:none}
 .agr-sign{max-width:420px;margin:12px 0}
+/* the agreement as a popup on the portal */
+.agr-pop{border:0;border-radius:16px;padding:0;width:min(900px,calc(100vw - 24px));max-width:900px;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--bg,#f4f7fb);color:var(--text,#1b2333);box-shadow:0 24px 60px rgba(5,28,70,.35)}
+.agr-pop::backdrop{background:rgba(5,28,70,.6)}
+.agr-pop header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:#fff;color:#051C46;border-bottom:1px solid #d5dce7}
+.agr-pop header h2{font-size:18px;margin:0;outline:none}
+.agr-pop-x{border:0;background:transparent;color:#4a5a78;min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:8px;cursor:pointer}
+.agr-pop-body{padding:16px 18px 18px}
+@media(max-width:600px){.agr-pop header{padding:6px 6px 6px 14px}.agr-pop header h2{font-size:16px}.agr-pop-body{padding:12px}.agr-pop .agr-card{padding:14px}.agr-pop .agr-doc{padding:14px}}

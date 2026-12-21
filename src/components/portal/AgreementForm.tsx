@@ -7,7 +7,7 @@ import { AGREEMENT_SECTIONS, AGREEMENT_SUBTITLE, AGREEMENT_TITLE, BUSINESS_TYPES
  * 1. the client's details, 2. the agreement in a scroll box, 3. accept and sign (opens only at the end of the text).
  * The server checks everything again and stores the text, the PDF and the signing record.
  */
-export function AgreementForm({ version, init }: { version: string; init: Party }) {
+export function AgreementForm({ version, init, onSigned }: { version: string; init: Party; onSigned?: (a: { id: string; number: string }) => void }) {
   const router = useRouter();
   const [p, setP] = useState<Party>(init);
   const [noGst, setNoGst] = useState(false);
@@ -52,6 +52,7 @@ export function AgreementForm({ version, init }: { version: string; init: Party 
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { fail(j.error?.message ?? "It could not be signed. Please try again.", j.error?.field); return; }
+      if (onSigned) return onSigned({ id: j.id, number: j.number });
       router.refresh();
       window.scrollTo({ top: 0 });
     } catch { fail("No internet connection. Please try again."); }

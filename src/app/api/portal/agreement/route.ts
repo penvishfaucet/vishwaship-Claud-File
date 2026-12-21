@@ -13,5 +13,5 @@ export async function POST(req: Request) {
   if (!body || typeof body !== "object") return apiError(400, "validation_error", "Please try again");
   const r = await signAgreement(body, { orgId: s.orgId, userId: s.userId, impersonatorId: s.impersonatorId, ip: clientIp(req), userAgent: req.headers.get("user-agent") ?? "" });
   if (!r.ok) return apiError(r.code === "forbidden" ? 403 : r.code === "conflict" ? 409 : 422, r.code, r.message, { field: r.field });
-  return Response.json({ ok: true, number: r.number });
+  return Response.json({ ok: true, id: r.id, number: r.number });
 }

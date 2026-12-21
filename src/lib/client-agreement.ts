@@ -276,8 +276,8 @@ export const AGREEMENT_SETTING = "client_agreement";
 export type AgreementSetting = { mode: AgreementMode; /** ISO time the "new customers" rule started */ since: string | null };
 export const MODE_TEXT: Record<AgreementMode, { label: string; help: string }> = {
   off: { label: "Off", help: "Customers do not see the agreement. Use this while you and your lawyer read it." },
-  ask: { label: "Ask everyone", help: "Every customer is asked to sign. Bookings are not stopped." },
-  new: { label: "Must for new customers", help: "Customers who join from now on must sign before their first booking. Old customers are only asked." },
+  ask: { label: "Ask everyone", help: "Every customer gets the agreement as a popup in the portal, once a day until it is signed. Bookings are not stopped." },
+  new: { label: "Must for new customers", help: "Customers who join from now on must sign before their first booking. Old customers only get the popup." },
   all: { label: "Must for everyone", help: "No customer can book a shipment until the agreement is signed." },
 };
 export const BOOKING_MESSAGE = "Please read and sign the Client Services Agreement first: Profile > Client Agreement. Then you can book shipments.";

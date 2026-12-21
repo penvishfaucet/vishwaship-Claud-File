@@ -1,11 +1,8 @@
 import "@/styles/agreement.css";
-import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { AgreementForm } from "@/components/portal/AgreementForm";
 import { AGREEMENT_TITLE, AGREEMENT_VERSION, type Party } from "@/lib/client-agreement";
-import { type Addr, formatAddress } from "@/lib/company";
-import { agreementsOf, agreementState } from "@/server/client-agreement";
-import { getDb, schema } from "@/server/db/client";
+import { agreementInit, agreementsOf, agreementState } from "@/server/client-agreement";
 import { portalContext } from "@/server/portal/context";
 
 export const metadata = { title: "Client Agreement — Vishwaship" };
@@ -15,16 +12,7 @@ const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", 
 export default async function AgreementPage() {
   const ctx = await portalContext();
   if (ctx.session.impersonatorKind === "franchise") redirect("/portal/?franchise=blocked");
-  const db = await getDb();
-  const [state, signed, [u]] = await Promise.all([
-    agreementState(ctx.org), agreementsOf(ctx.org.id),
-    db.select({ mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, ctx.session.userId)),
-  ]);
-  const o = ctx.org, legal = o.gstLegalName || o.businessName;
-  const init: Party = {
-    legalName: legal, tradeName: legal === o.businessName ? "" : o.businessName, businessType: "", gstin: o.gstin ?? "", address: formatAddress(o.address as Addr | null),
-    signatoryName: ctx.session.name ?? "", designation: "", mobile: u?.mobile ?? "", email: u?.email ?? "", goods: "",
-  };
+  const [state, signed, init] = await Promise.all([agreementState(ctx.org), agreementsOf(ctx.org.id), agreementInit(ctx.org, ctx.session)]);
   return (
     <div className="agr">
       <div className="page-h"><h1>Client Agreement</h1></div>

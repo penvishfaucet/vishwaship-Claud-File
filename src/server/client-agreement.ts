@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { AGREEMENT_SETTING, AGREEMENT_VERSION, type AgreementMode, type AgreementSetting, agreementText, BOOKING_MESSAGE, checkParty, DECLARATIONS, MODE_TEXT, type Party } from "@/lib/client-agreement";
+import { type Addr, formatAddress } from "@/lib/company";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
@@ -52,6 +53,17 @@ export async function agreementState(org: { id: string; createdAt: Date }) {
   return { mode: setting.mode, latest, current, ask: setting.mode !== "off" && !current, must: !latest && mustSign(setting, org.createdAt) };
 }
 
+/** The signing form, filled with what the account already has. */
+export async function agreementInit(org: typeof schema.orgs.$inferSelect, user: { userId: string; name?: string | null }): Promise<Party> {
+  const db = await getDb();
+  const [u] = await db.select({ mobile: schema.users.mobile, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, user.userId));
+  const legal = org.gstLegalName || org.businessName;
+  return {
+    legalName: legal, tradeName: legal === org.businessName ? "" : org.businessName, businessType: "", gstin: org.gstin ?? "", address: formatAddress(org.address as Addr | null),
+    signatoryName: user.name ?? "", designation: "", mobile: u?.mobile ?? "", email: u?.email ?? "", goods: "",
+  };
+}
+
 /** Before every booking: the message when the customer still has to sign, otherwise null. An older signed version is enough. */
 export async function agreementBookingBlock(orgId: string): Promise<string | null> {
   const s = await agreementSetting();
@@ -65,7 +77,7 @@ export async function agreementBookingBlock(orgId: string): Promise<string | nul
 
 export type SignInput = { version?: unknown; party?: unknown; accepted?: unknown; readToEnd?: unknown; signature?: unknown; readSeconds?: unknown };
 type Signer = { orgId: string; userId: string; impersonatorId: string | null; ip: string; userAgent: string };
-export type SignResult = { ok: true; number: string } | { ok: false; code: "validation_error" | "forbidden" | "conflict"; message: string; field?: string };
+export type SignResult = { ok: true; id: string; number: string } | { ok: false; code: "validation_error" | "forbidden" | "conflict"; message: string; field?: string };
 
 export async function signAgreement(i: SignInput, by: Signer): Promise<SignResult> {
   const no = (message: string, field?: string, code: "validation_error" | "forbidden" | "conflict" = "validation_error"): SignResult => ({ ok: false, code, message, field });
@@ -86,8 +98,8 @@ export async function signAgreement(i: SignInput, by: Signer): Promise<SignResul
     db.select().from(schema.users).where(and(eq(schema.users.id, by.userId), eq(schema.users.orgId, by.orgId))),
   ]);
   if (!org || !user) return no("Please log in again.", undefined, "forbidden");
-  const [done] = await db.select({ number: A.number }).from(A).where(and(eq(A.orgId, org.id), eq(A.version, AGREEMENT_VERSION)));
-  if (done) return { ok: true, number: done.number };
+  const [done] = await db.select({ id: A.id, number: A.number }).from(A).where(and(eq(A.orgId, org.id), eq(A.version, AGREEMENT_VERSION)));
+  if (done) return { ok: true, ...done };
 
   const signedAt = new Date(), text = agreementText(party), textSha256 = hash(text);
   const seq = await db.execute(sql`select nextval('client_agreement_no')::int as n`) as unknown as { rows?: Array<{ n: number }> } & Array<{ n: number }>;
@@ -104,9 +116,9 @@ export async function signAgreement(i: SignInput, by: Signer): Promise<SignResul
     // scroll and time are what the customer's browser reported
     evidence: { scrolledToEnd: true, readSeconds, accountName: org.businessName, accountEmail: user.email, accountMobile: user.mobile, emailVerifiedAt: user.emailVerifiedAt, mobileVerifiedAt: user.mobileVerifiedAt, accountGstin: org.gstin, kycStatus: org.kycStatus },
   }).onConflictDoNothing({ target: [A.orgId, A.version] }).returning({ number: A.number });
-  if (!row) { const l = await latestAgreement(org.id); return { ok: true, number: l!.number }; } // pressed twice: the first copy counts
+  if (!row) { const l = await latestAgreement(org.id); return { ok: true, id: l!.id, number: l!.number }; } // pressed twice: the first copy counts
   await audit({ actorUserId: user.id, actorKind: "customer", orgId: org.id, action: "client_agreement.signed", targetType: "client_agreement", targetId: id, details: { number, version: AGREEMENT_VERSION, textSha256, ip: by.ip } });
-  return { ok: true, number };
+  return { ok: true, id, number };
 }
 
 /** The stored PDF, checked against its hash. `orgId` limits it to that customer. */
@@ -117,6 +129,21 @@ export async function agreementFile(id: string, orgId?: string): Promise<{ numbe
   const pdf = Buffer.from(r.b64, "base64");
   if (hash(pdf) !== r.sha) throw new Error(`Agreement ${r.number}: the stored PDF does not match its hash`);
   return { number: r.number, pdf };
+}
+
+/** Every signed PDF for one download, named with the agreement number and the client. A copy that fails its hash check is left out and a note says so. */
+export async function allAgreementFiles(): Promise<Array<{ name: string; data: Buffer | string }>> {
+  const db = await getDb();
+  const rows = await db.select({ number: A.number, party: A.party, b64: A.pdfBase64, sha: A.pdfSha256 }).from(A).orderBy(A.number);
+  return rows.map((r) => {
+    const data = Buffer.from(r.b64, "base64");
+    if (hash(data) !== r.sha) {
+      console.error(`[agreement] ${r.number}: the stored PDF does not match its hash`);
+      return { name: `${r.number} NOT INCLUDED.txt`, data: `The stored PDF of ${r.number} does not match its saved SHA-256 (${r.sha}), so it was left out.` };
+    }
+    const who = (r.party as Party).legalName.replace(/[^\p{L}\p{M}\p{N} ._-]/gu, "").trim().slice(0, 60);
+    return { name: `${r.number}${who ? ` ${who}` : ""}.pdf`, data };
+  });
 }
 
 /** Admin list: every customer with their latest signed agreement; not-signed first is up to the page's filter. */

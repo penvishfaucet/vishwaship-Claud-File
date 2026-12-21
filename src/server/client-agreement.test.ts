@@ -114,8 +114,10 @@ describe("pages and links", () => {
     await expect(page()).rejects.toThrow(/blocked/);
     who.imp = who.kind = null;
     expect((await post({ ...good, party: { ...good.party, mobile: "1" } })).status).toBe(422);
-    expect((await post(good)).status).toBe(200);
+    const signedBy = await post(good), told = await signedBy.json();
+    expect(signedBy.status).toBe(200);
     const [row] = await C.agreementsOf("old");
+    expect(told).toEqual({ ok: true, id: row.id, number: row.number }); // the popup links the PDF with it
     expect(row.ip).toBe("198.51.100.7");
     expect(await page()).toContain(row.number);
     expect(await profile()).toContain("Download PDF");
@@ -124,10 +126,15 @@ describe("pages and links", () => {
     expect((await get(adminFile, row.id)).status).toBe(200);
     who.org = "b"; expect((await get(file, row.id)).status).toBe(404);
     who.org = ""; expect((await get(file, row.id)).status).toBe(401);
-    who.staff = false; expect((await get(adminFile, "sample")).status).toBe(403); who.staff = true;
+    who.staff = false; for (const x of ["sample", "all"]) expect((await get(adminFile, x)).status).toBe(403); who.staff = true;
+    const all = await get(adminFile, "all"), bytes = Buffer.from(await all.arrayBuffer());
+    expect([all.status, all.headers.get("content-type"), bytes.subarray(0, 2).toString()]).toEqual([200, "application/zip", "PK"]);
+    expect(bytes.readUInt16LE(bytes.length - 12)).toBe(3); // one file per signed customer
+    expect(bytes.includes("NOT INCLUDED.txt")).toBe(true); // the copy damaged by the test above
+    expect(bytes.includes(`${row.number} `)).toBe(true);
     expect((await get(adminFile, "sample")).status).toBe(200);
     const admin = renderToStaticMarkup(await (await import("@/app/admin/(console)/client-agreements/page")).default({ searchParams: Promise.resolve({ show: "signed" }) }));
-    expect(admin).toContain(row.number); expect(admin).toContain("3 of 3 customers have signed");
+    expect(admin).toContain(row.number); expect(admin).toContain("3 of 3 customers have signed"); expect(admin).toContain("Download all signed (ZIP)");
   });
 });
 

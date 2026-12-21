@@ -36,7 +36,10 @@ export default async function ClientAgreementsPage({ searchParams }: { searchPar
     <div className="stack" style={{ gap: 16 }}>
       <div className="row between wrap" style={{ gap: 12 }}>
         <div><h1 style={{ margin: 0 }}>Client Agreements</h1><p className="small muted" style={{ margin: "4px 0 0" }}>{signedN} of {all.length} customers have signed. Current version: {AGREEMENT_VERSION}.</p></div>
-        <a className="btn btn-outline" href="/api/admin/agreements/sample/" target="_blank" rel="noreferrer">Read the agreement (PDF)</a>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {signedN > 0 && <a className="btn btn-orange" href="/api/admin/agreements/all/" download>Download all signed (ZIP)</a>}
+          <a className="btn btn-outline" href="/api/admin/agreements/sample/" target="_blank" rel="noreferrer">Read the agreement (PDF)</a>
+        </div>
       </div>
       <section className="card" style={{ padding: 16 }}>
         <h2 className="b" style={{ fontSize: 15, margin: "0 0 8px" }}>Who must sign</h2>
