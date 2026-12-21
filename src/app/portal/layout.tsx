@@ -101,7 +101,7 @@ export default async function PortalLayout({ children }: { children: React.React
   const support = { label: supportText[0], phone: supportText[1], hours: supportText[2] };
   return (
     <PortalShell
-      user={{ name: ctx.session.name, orgName: ctx.org.businessName, kycStatus: ctx.org.kycStatus, email: ctx.session.email, avatar, profileStep: ob.step, plan }}
+      user={{ name: ctx.session.name, orgName: ctx.org.businessName, merchantId: ctx.org.merchantId, kycStatus: ctx.org.kycStatus, email: ctx.session.email, avatar, profileStep: ob.step, plan }}
       walletPaise={ctx.walletAvailable}
       credits={ctx.credits}
       tickets={tickets}

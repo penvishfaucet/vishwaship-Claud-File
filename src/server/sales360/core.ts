@@ -640,7 +640,7 @@ export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { tea
     const no = q.replace(/^#?vs-?/i, "");
     const digits = q.replace(/\D/g, "");
     c.push(or(ilike(L.name, like), ilike(L.company, like), ilike(L.email, like), ilike(L.city, like), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined, /^\d{1,9}$/.test(no) ? eq(L.leadNo, Number(no)) : undefined,
-      eq(L.id, q), eq(L.orgId, q), sql`exists (select 1 from orgs o where o.id = ${L.orgId} and o.business_name ilike ${like})`)); // lead ID, customer ID, account name
+      eq(L.id, q), eq(L.orgId, q), sql`exists (select 1 from orgs o where o.id = ${L.orgId} and (o.business_name ilike ${like} or o.merchant_id = ${q}))`)); // merchant ID, lead ID, customer ID, account name
   }
   return and(...c);
 }

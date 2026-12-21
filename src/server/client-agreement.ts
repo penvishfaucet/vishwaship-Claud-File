@@ -149,7 +149,7 @@ export async function allAgreementFiles(): Promise<Array<{ name: string; data: B
 export async function agreementRows() {
   const db = await getDb();
   const [orgs, signed] = await Promise.all([
-    db.select({ id: schema.orgs.id, businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, kycStatus: schema.orgs.kycStatus, createdAt: schema.orgs.createdAt }).from(schema.orgs).orderBy(desc(schema.orgs.createdAt)),
+    db.select({ id: schema.orgs.id, merchantId: schema.orgs.merchantId, businessName: schema.orgs.businessName, gstin: schema.orgs.gstin, kycStatus: schema.orgs.kycStatus, createdAt: schema.orgs.createdAt }).from(schema.orgs).orderBy(desc(schema.orgs.createdAt)),
     db.select(brief).from(A).orderBy(desc(A.signedAt)),
   ]);
   const by = new Map<string, (typeof signed)[number]>();

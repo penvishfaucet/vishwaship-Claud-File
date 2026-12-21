@@ -23,7 +23,7 @@ export default async function AdminWarehouses({ searchParams }: { searchParams: 
   const db = await getDb();
   const q = sp.q?.trim();
   const rows = await db.select({ w: schema.warehouses, org: schema.orgs }).from(schema.warehouses).innerJoin(schema.orgs, eq(schema.orgs.id, schema.warehouses.orgId))
-    .where(q ? or(ilike(schema.warehouses.label, `%${q}%`), ilike(schema.warehouses.pincode, `%${q}%`), ilike(schema.warehouses.city, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), ilike(schema.warehouses.code, `%${q}%`)) : undefined)
+    .where(q ? or(ilike(schema.warehouses.label, `%${q}%`), ilike(schema.warehouses.pincode, `%${q}%`), ilike(schema.warehouses.city, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), eq(schema.orgs.merchantId, q), ilike(schema.warehouses.code, `%${q}%`)) : undefined)
     .orderBy(desc(schema.warehouses.createdAt)).limit(200);
   return (
     <>

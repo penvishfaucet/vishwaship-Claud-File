@@ -14,14 +14,14 @@ export default async function FranchiseCustomers({ searchParams }: { searchParam
   const finance = perms.has("customers.finance");
   const all = await franchiseCustomers(f.id);
   const term = q?.trim().toLowerCase().slice(0, 60);
-  const rows = term ? all.filter((r) => [r.businessName, r.name, r.email ?? "", r.mobile ?? ""].some((s) => s.toLowerCase().includes(term))) : all;
+  const rows = term ? all.filter((r) => [r.merchantId, r.businessName, r.name, r.email ?? "", r.mobile ?? ""].some((s) => s.toLowerCase().includes(term))) : all;
   return (
     <>
       <div className="page-h"><div><h1>My customers</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Customers who signed up with your referral link or were linked to you by Vishwaship. Keep their details confidential.</p></div></div>
       {ok && <p className="ok-box small mb12" role="status">{ok}</p>}
       {err && <p className="err-box small mb12" role="alert">{err}</p>}
       <form className="row wrap mb12" style={{ gap: 8 }} method="get">
-        <input name="q" className="input" placeholder="Search name, email, mobile" defaultValue={q ?? ""} style={{ flex: "1 1 240px", width: "auto" }} aria-label="Search customers" />
+        <input name="q" className="input" placeholder="Search merchant ID, name, email, mobile" defaultValue={q ?? ""} style={{ flex: "1 1 240px", width: "auto" }} aria-label="Search customers" />
         <button className="btn btn-outline">Search</button>
       </form>
       {rows.length === 0 ? (
@@ -31,7 +31,7 @@ export default async function FranchiseCustomers({ searchParams }: { searchParam
           <thead><tr><th>Customer</th><th>Contact</th><th>Joined</th><th>KYC</th>{finance && <th>Wallet</th>}<th>This month</th><th>Last shipment</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.orgId}>
-              <td className="small"><a href={`/franchise/customers/${r.orgId}/`}><b>{r.businessName}</b></a>{r.status !== "active" && <div className="tiny red">{r.status}</div>}</td>
+              <td className="small"><a href={`/franchise/customers/${r.orgId}/`}><b>{r.businessName}</b></a><div className="tiny muted mono">{r.merchantId}</div>{r.status !== "active" && <div className="tiny red">{r.status}</div>}</td>
               <td className="small">{r.name}<div className="tiny muted">{[r.mobile, r.email].filter(Boolean).join(" · ")}</div></td>
               <td className="small">{day(r.linkedAt ?? r.createdAt)}<div className="tiny muted">{r.source === "admin" ? "Linked by Vishwaship" : r.source === "transfer" ? "Moved to you by Vishwaship" : "Referral link"}</div></td>
               <td className="small">{KYC[r.kycStatus] ?? r.kycStatus}</td>

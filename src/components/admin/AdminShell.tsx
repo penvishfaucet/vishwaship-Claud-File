@@ -51,7 +51,7 @@ export function AdminShell({ user, allowed, logout, children, bell, markSeen, na
         <header className="top">
           <button className="icon-btn show-sm-flex" aria-label={drawer ? "Close menu" : "Open menu"} onClick={() => setDrawer((d) => !d)}>{drawer ? <X size={20} /> : <Menu size={20} />}</button>
           <form className="search" role="search" style={{ display: "flex" }} onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get("q"); if (q) router.push(`/admin/shipments/?q=${encodeURIComponent(String(q))}`); }}>
-            <Search size={16} aria-hidden /><label htmlFor="aq" className="sr-only">Search</label><input id="aq" name="q" placeholder="Customer, order, AWB / LR" />
+            <Search size={16} aria-hidden /><label htmlFor="aq" className="sr-only">Search</label><input id="aq" name="q" placeholder="Merchant ID, customer, order, AWB / LR" />
           </form>
           <div className="grow" />
           {bell && (

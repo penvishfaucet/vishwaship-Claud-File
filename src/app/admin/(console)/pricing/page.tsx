@@ -185,7 +185,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const now = new Date();
   const global = pickMarkup(rows.filter((r) => r.provider === GLOBAL_MARKUP_KEY), "-", "B2C", null, now);
   const activeDefault = (key: string) => rows.filter((r) => r.provider === key && r.orgId === null && !r.clearedAt).sort((a, b) => b.version - a.version)[0];
-  const orgs = await db.select({ id: schema.orgs.id, businessName: schema.orgs.businessName }).from(schema.orgs);
+  const orgs = await db.select({ id: schema.orgs.id, merchantId: schema.orgs.merchantId, businessName: schema.orgs.businessName }).from(schema.orgs);
   const plans = (await plansConfig()).value;
   const planSettings = await db.select({ value: schema.orgSettings.value }).from(schema.orgSettings).where(and(eq(schema.orgSettings.key, "plan")));
   const isStd = (v: unknown) => { const x = v as { mode?: string; plan?: string }; return x.mode ? x.mode === "standard" : x.plan === "standard"; };
@@ -195,7 +195,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const pick = await partnerPickSetting();
   const nk = { ...NON_KYC_DEFAULT, ...(await getSetting<NonKycMarkup>("non_kyc_markup", NON_KYC_DEFAULT)).value };
   const [{ n: nonKycAccounts }] = await db.select({ n: count() }).from(schema.orgs).where(ne(schema.orgs.kycStatus, "approved"));
-  const list = orgs.filter((o) => !sp.q || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
+  const list = orgs.filter((o) => !sp.q || o.merchantId === sp.q.trim() || o.businessName.toLowerCase().includes(sp.q.toLowerCase())).map((o) => {
     const own = rows.filter((x) => x.orgId === o.id && !x.clearedAt && x.effectiveFrom <= now).sort((a, b) => b.version - a.version);
     // one active rule per provider key (newest version)
     const byKey = new Map<string, (typeof own)[number]>();

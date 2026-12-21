@@ -210,7 +210,7 @@ export async function listCourierTickets(f: { status?: "open" | "closed" | "all"
   if (f.provider) conds.push(eq(T.provider, f.provider));
   if (f.shipmentId) conds.push(eq(T.shipmentId, f.shipmentId));
   const q = (f.q ?? "").trim().replace(/^#/, "").replace(/[%_\\]/g, "").slice(0, 60);
-  if (q) conds.push(or(ilike(T.awb, `%${q}%`), ilike(T.number, `%${q}%`), ilike(T.partnerRef, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`))!);
+  if (q) conds.push(or(ilike(T.awb, `%${q}%`), ilike(T.number, `%${q}%`), ilike(T.partnerRef, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), eq(schema.orgs.merchantId, q))!);
   const rows = await db.select({ t: T, org: schema.orgs.businessName, orgName: schema.orgs.name, carrier: schema.shipments.carrierName, st: schema.shipments.status }).from(T)
     .innerJoin(schema.shipments, eq(schema.shipments.id, T.shipmentId)).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
     .where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(f.limit ?? 200);

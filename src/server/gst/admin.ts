@@ -15,7 +15,7 @@ export async function outward(from: Date, to: Date, f: { orgId?: string; gstin?:
   const conds = [gte(schema.billingDocuments.docDate, from), lte(schema.billingDocuments.docDate, to), isNull(schema.billingDocuments.issuerFranchiseId)];
   if (f.orgId) conds.push(eq(schema.billingDocuments.orgId, f.orgId));
   const q = f.q?.trim().replace(/[%_]/g, "").slice(0, 60);
-  if (q) conds.push(or(ilike(schema.billingDocuments.number, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), ilike(schema.billingDocuments.recipientName, `%${q}%`))!);
+  if (q) conds.push(or(ilike(schema.billingDocuments.number, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), eq(schema.orgs.merchantId, q), ilike(schema.billingDocuments.recipientName, `%${q}%`))!);
   const rows = await db.select({ d: schema.billingDocuments, org: { businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address } })
     .from(schema.billingDocuments).leftJoin(schema.orgs, eq(schema.orgs.id, schema.billingDocuments.orgId)).where(and(...conds)).orderBy(desc(schema.billingDocuments.docDate)).limit(5000);
   const company = await companyTax();

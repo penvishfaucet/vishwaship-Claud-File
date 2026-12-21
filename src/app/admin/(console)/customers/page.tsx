@@ -43,10 +43,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const starts = `${term}%`, word = `% ${term}%`;
   const first = (col: "name" | "email" | "mobile") => sql<string | null>`(select u.${sql.raw(col)} from ${U} u where u.org_id = ${O.id} and u.kind = 'customer' order by u.created_at limit 1)`;
   const contact = first("name");
-  const rank = sql`case when ${O.businessName} ilike ${starts} or ${contact} ilike ${starts} then 0 when ${O.businessName} ilike ${word} or ${contact} ilike ${word} then 1 else 2 end`;
+  const rank = sql`case when ${O.merchantId} = ${term} or ${O.businessName} ilike ${starts} or ${contact} ilike ${starts} then 0 when ${O.businessName} ilike ${word} or ${contact} ilike ${word} then 1 else 2 end`;
   const digits = sp.q?.replace(/\D/g, "") ?? "";
   const where = and(
-    q ? or(ilike(O.businessName, q), ilike(O.id, q), ilike(O.gstin, q),
+    q ? or(ilike(O.businessName, q), ilike(O.merchantId, starts), ilike(O.id, q), ilike(O.gstin, q),
       sql`exists (select 1 from ${U} u where u.org_id = ${O.id} and (u.email ilike ${q} or u.name ilike ${q}${digits.length >= 4 ? sql` or u.mobile like ${`%${digits.slice(-10)}%`}` : sql``}))`) : undefined,
     isKyc(sp.kyc) ? (sp.kyc === "fix" ? inArray(O.kycStatus, ["changes_requested", "rejected"]) : eq(O.kycStatus, sp.kyc)) : undefined,
     sp.reg === "pending" ? isNull(O.profileCompletedAt) : sp.reg === "complete" ? isNotNull(O.profileCompletedAt) : undefined,
@@ -119,7 +119,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       )}
       {/* key: the dropdowns follow a tapped box or plan */}
       <LiveFilterForm key={[sp.kyc, sp.reg, sp.rate, sp.status, sp.sort].join("|")} action="/admin/customers/" className="card cu-filters cd-filters mb12">
-        <div className="field cu-q"><label htmlFor="cq">Search</label><input id="cq" name="q" className="input" defaultValue={sp.q} placeholder="Start typing: name, company, customer ID, GSTIN, email or mobile" autoComplete="off" /></div>
+        <div className="field cu-q"><label htmlFor="cq">Search</label><input id="cq" name="q" className="input" defaultValue={sp.q} placeholder="Start typing: merchant ID, name, company, GSTIN, email or mobile" autoComplete="off" /></div>
         <div className="field"><label htmlFor="ck">KYC</label><select id="ck" name="kyc" className="select" defaultValue={sp.kyc ?? ""}><option value="">Any KYC</option>{Object.entries(KYC_FILTER).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
         <div className="field"><label htmlFor="cg">Registration</label><select id="cg" name="reg" className="select" defaultValue={sp.reg ?? ""}><option value="">Any</option><option value="complete">Complete</option><option value="pending">Not complete</option></select></div>
         <div className="field"><label htmlFor="cr">Active plan</label><select id="cr" name="rate" className="select" defaultValue={sp.rate ?? ""}><option value="">Any plan</option>{planList.map(([k, p]) => <option key={k} value={k}>{p.label} ({p.n})</option>)}</select></div>
@@ -132,7 +132,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
         <div className="cc-grid">
           {rows.map((r) => {
             const c: CustomerRow = {
-              id: r.o.id, businessName: r.o.businessName, status: r.o.status, kycStatus: r.o.kycStatus, profileDone: !!r.o.profileCompletedAt, createdAt: r.o.createdAt,
+              id: r.o.id, merchantId: r.o.merchantId, businessName: r.o.businessName, status: r.o.status, kycStatus: r.o.kycStatus, profileDone: !!r.o.profileCompletedAt, createdAt: r.o.createdAt,
               contactName: r.contactName, email: r.email, mobile: r.mobile, emoji: r.emoji, waitingDocs: Number(r.waitingDocs),
               available: Number(r.available), reserved: r.reserved ?? 0, shipments: Number(r.shipments), last: r.last ? new Date(r.last) : null,
             };

@@ -21,7 +21,7 @@ async function findOrg(q: string) {
   const like = `%${t.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
   const rows = await db.selectDistinct({ id: schema.orgs.id, name: schema.orgs.businessName }).from(schema.orgs)
     .leftJoin(schema.users, eq(schema.users.orgId, schema.orgs.id))
-    .where(or(eq(schema.orgs.id, t), ilike(schema.orgs.businessName, like), eq(sql`lower(${schema.users.email})`, t.toLowerCase()), ...(digits.length === 10 ? [sql`right(regexp_replace(coalesce(${schema.users.mobile}, ''), '\\D', '', 'g'), 10) = ${digits}`] : [])))
+    .where(or(eq(schema.orgs.id, t), eq(schema.orgs.merchantId, t), ilike(schema.orgs.businessName, like), eq(sql`lower(${schema.users.email})`, t.toLowerCase()), ...(digits.length === 10 ? [sql`right(regexp_replace(coalesce(${schema.users.mobile}, ''), '\\D', '', 'g'), 10) = ${digits}`] : [])))
     .limit(5);
   return rows.length === 1 ? rows[0] : rows.find((r) => r.name.toLowerCase() === t.toLowerCase()) ?? (rows.length ? { many: rows } : null);
 }

@@ -20,6 +20,8 @@ export const kycStatus = pgEnum("kyc_status", ["not_started", "pending", "approv
 
 export const orgs = pgTable("orgs", {
   id: id(),
+  /** Merchant ID: 6 digits, given once by the database, never edited (migration 0128). Shown to the customer; staff search with it. */
+  merchantId: text("merchant_id").notNull().default(sql`(100000 + (nextval('merchant_no') * 387973) % 900000)::text`),
   name: text("name").notNull(),
   businessName: text("business_name").notNull(),
   gstin: text("gstin"),
@@ -46,7 +48,7 @@ export const orgs = pgTable("orgs", {
   salesUserId: text("sales_user_id"),
   salesFrom: ts("sales_from"),
   createdAt: created(),
-}, (t) => [index("orgs_franchise").on(t.franchiseId), index("orgs_sales_user").on(t.salesUserId)]);
+}, (t) => [uniqueIndex("orgs_merchant_id").on(t.merchantId), index("orgs_franchise").on(t.franchiseId), index("orgs_sales_user").on(t.salesUserId)]);
 
 export const users = pgTable("users", {
   id: id(),

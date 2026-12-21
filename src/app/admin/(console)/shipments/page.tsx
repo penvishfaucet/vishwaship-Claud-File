@@ -5,6 +5,7 @@ import { contentMap, type ContentKey } from "@/server/content";
 import { requireStaff } from "@/server/auth/session";
 import { normalizeLabelFormat } from "@/server/labels/formats";
 import { adminFilterOptions, listOrderRows, parseOrderFilters, tabCounts } from "@/server/orders/view";
+import { merchantById } from "@/server/admin/merchant";
 import { getSetting } from "@/server/quotes/service";
 import { findSupportShipments } from "@/server/admin/awb-lookup";
 import { SupportShipmentCard } from "@/components/admin/SupportShipmentCard";
@@ -24,7 +25,7 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const staff = await requireStaff("shipments.read");
   const f = parseOrderFilters(sp);
-  const [list, counts, opts, found] = await Promise.all([listOrderRows(null, f), tabCounts(null, f), adminFilterOptions(), sp.q ? findSupportShipments(sp.q, 3) : Promise.resolve([])]);
+  const [list, counts, opts, found, merchant] = await Promise.all([listOrderRows(null, f), tabCounts(null, f), adminFilterOptions(), sp.q ? findSupportShipments(sp.q, 3) : Promise.resolve([]), merchantById(sp.q)]);
   // Courier cost + profit on every order (owner 2026-12-12): staff who may see Profit & Loss only
   const costs = can(staff.role, "finance.adjust") ? await costsForShipments(null, list.rows.map((r) => r.shipment?.id)).catch(() => ({})) : undefined;
   const keys = [
@@ -55,6 +56,12 @@ export default async function AdminShipments({ searchParams }: { searchParams: P
           <p className="small muted" style={{ margin: "4px 0 0" }}>Every customer&apos;s orders with the same tabs and statuses customers see · {list.total.toLocaleString("en-IN")} match.</p>
         </div>
       </div>
+      {merchant && (
+        <div className="card mb12 row wrap between" style={{ padding: "12px 16px", gap: 10 }}>
+          <span>Merchant ID <b className="mono">{merchant.merchantId}</b> · <b>{merchant.businessName}</b></span>
+          <Link className="btn btn-sm btn-orange" href={`/admin/customers/${merchant.id}/`}>Open customer</Link>
+        </div>
+      )}
       <nav className="as-quick" aria-label="Admin shortcuts">
         <span className="small muted">Exceptions:</span>
         {quick.map(([label, p, on]) => <Link key={label} href={qs(p)} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>{label}</Link>)}

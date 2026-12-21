@@ -75,7 +75,7 @@ export default async function AdminOnlineStores({ searchParams }: { searchParams
   if (sp.status && ["draft", "live", "paused", "suspended"].includes(sp.status)) conds.push(eq(schema.stores.status, sp.status));
   if (sp.step && /^[1-7]$/.test(sp.step)) conds.push(eq(schema.stores.onboardingStep, Number(sp.step)));
   const q = sp.q?.trim().replace(/[%_]/g, "").slice(0, 60);
-  if (q) conds.push(or(ilike(schema.stores.name, `%${q}%`), ilike(schema.stores.slug, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`))!);
+  if (q) conds.push(or(ilike(schema.stores.name, `%${q}%`), ilike(schema.stores.slug, `%${q}%`), ilike(schema.orgs.businessName, `%${q}%`), eq(schema.orgs.merchantId, q))!);
   const paid = sql`(${schema.stores.paidUntil} is not null and ${schema.stores.paidUntil} > now())`;
   if (sp.plan === "active") conds.push(paid);
   if (sp.plan === "trial") conds.push(sql`not ${paid} and (${schema.stores.trialEndsAt} is null or ${schema.stores.trialEndsAt} > now())`);

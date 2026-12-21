@@ -34,7 +34,7 @@ export default async function MorePage() {
     <>
       <h1 style={{ fontSize: 22, margin: "0 0 12px" }}>More</h1>
       <MoreMenu
-        user={{ name: ctx.session.name, email: u?.email ?? ctx.session.email ?? null, mobile: u?.mobile ?? null, role: ctx.session.impersonatorId ? "Viewed by Vishwaship staff" : "Account owner", orgName: ctx.org.businessName, plan }}
+        user={{ name: ctx.session.name, email: u?.email ?? ctx.session.email ?? null, mobile: u?.mobile ?? null, role: ctx.session.impersonatorId ? "Viewed by Vishwaship staff" : "Account owner", orgName: ctx.org.businessName, merchantId: ctx.org.merchantId, plan }}
         avatar={avatar} summary={{ walletPaise: ctx.walletAvailable, status: STATUS[ob.step] ?? null }}
         modules={modules} labels={labels} supportPhone={phone} logout={customerLogout}
       />

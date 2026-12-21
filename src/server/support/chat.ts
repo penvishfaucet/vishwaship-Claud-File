@@ -211,7 +211,7 @@ export async function staffInbox(a: { filter?: InboxFilter; q?: string; limit?: 
   if ((a.filter ?? "open") === "open") conds.push(notInArray(T.status, ["resolved", "closed"]));
   if (a.filter === "closed") conds.push(inArray(T.status, ["resolved", "closed"]));
   const q = (a.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
-  if (q) { const like = `%${q}%`; conds.push(or(ilike(T.number, like), ilike(T.awb, like), ilike(T.orderNumber, like), ilike(schema.orgs.businessName, like))!); }
+  if (q) { const like = `%${q}%`; conds.push(or(ilike(T.number, like), ilike(T.awb, like), ilike(T.orderNumber, like), ilike(schema.orgs.businessName, like), eq(schema.orgs.merchantId, q))!); }
   const rows = await db.select({ t: T, business: schema.orgs.businessName, unread: unreadForStaff }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
     .where(and(...conds)).orderBy(desc(T.updatedAt)).limit(a.limit ?? 200);
   const last = await lastMessages(rows.map((r) => r.t.id));

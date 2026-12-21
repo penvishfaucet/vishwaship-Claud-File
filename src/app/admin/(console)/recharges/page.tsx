@@ -51,7 +51,7 @@ export default async function RechargesAdmin({ searchParams }: { searchParams: P
   if (sp.to && /^\d{4}-\d{2}-\d{2}$/.test(sp.to)) conds.push(lte(R.createdAt, new Date(`${sp.to}T23:59:59+05:30`)));
   if (sp.q?.trim()) {
     const q = `%${sp.q.trim().replace(/[%_]/g, "")}%`;
-    conds.push(or(ilike(R.requestNumber, q), ilike(R.utr, q), ilike(R.razorpayPaymentId, q), ilike(R.providerPaymentId, q), ilike(R.providerOrderId, q), ilike(R.razorpayOrderId, q), ilike(O.businessName, q), ilike(O.id, q))!);
+    conds.push(or(ilike(R.requestNumber, q), ilike(R.utr, q), ilike(R.razorpayPaymentId, q), ilike(R.providerPaymentId, q), ilike(R.providerOrderId, q), ilike(R.razorpayOrderId, q), ilike(O.businessName, q), eq(O.merchantId, sp.q.trim()), ilike(O.id, q))!);
   }
   const rows = await db.select({ r: R, o: O }).from(R).innerJoin(O, eq(O.id, R.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(R.createdAt)).limit(300);
   const pending = await pendingManualCount();

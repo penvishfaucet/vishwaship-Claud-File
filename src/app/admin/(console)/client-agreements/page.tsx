@@ -28,7 +28,7 @@ export default async function ClientAgreementsPage({ searchParams }: { searchPar
   const show = sp.show === "signed" || sp.show === "pending" ? sp.show : "all", q = (sp.q ?? "").trim().toLowerCase();
   const signedN = all.filter((r) => r.agreement).length;
   const rows = all.filter((r) => (show === "all" || (show === "signed") === !!r.agreement)
-    && (!q || [r.businessName, r.gstin, r.id, r.agreement?.number, r.agreement?.signedName, (r.agreement?.party as Party | undefined)?.legalName].some((x) => x?.toLowerCase().includes(q))));
+    && (!q || [r.businessName, r.merchantId, r.gstin, r.id, r.agreement?.number, r.agreement?.signedName, (r.agreement?.party as Party | undefined)?.legalName].some((x) => x?.toLowerCase().includes(q))));
   const pages = Math.max(1, Math.ceil(rows.length / PER)), page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
   const href = (o: { show?: string; page?: number }) => `/admin/client-agreements/?${new URLSearchParams({ show: o.show ?? show, ...(q ? { q } : {}), ...(o.page && o.page > 1 ? { page: String(o.page) } : {}) })}`;
   const write = can(s.role, "customers.write");
@@ -56,7 +56,7 @@ export default async function ClientAgreementsPage({ searchParams }: { searchPar
           <div className="row wrap" style={{ gap: 6 }}>
             {([["all", `All (${all.length})`], ["signed", `Signed (${signedN})`], ["pending", `Not signed (${all.length - signedN})`]] as const).map(([k, l]) => <Link key={k} className={`btn btn-sm ${show === k ? "btn-navy" : "btn-outline"}`} href={href({ show: k })}>{l}</Link>)}
           </div>
-          <form className="row" style={{ gap: 6 }}><input type="hidden" name="show" value={show} /><input className="input" type="search" name="q" defaultValue={sp.q} placeholder="Customer, GSTIN or agreement no." aria-label="Search agreements" /><button className="btn btn-sm btn-outline">Search</button></form>
+          <form className="row" style={{ gap: 6 }}><input type="hidden" name="show" value={show} /><input className="input" type="search" name="q" defaultValue={sp.q} placeholder="Customer, merchant ID, GSTIN or agreement no." aria-label="Search agreements" /><button className="btn btn-sm btn-outline">Search</button></form>
         </div>
         {rows.length ? (
           <div style={{ overflowX: "auto" }}>
@@ -67,7 +67,7 @@ export default async function ClientAgreementsPage({ searchParams }: { searchPar
                   const a = r.agreement, p = a?.party as Party | undefined;
                   return (
                     <tr key={r.id}>
-                      <td><Link className="link" href={`/admin/customers/${r.id}/?tab=kyc`}>{r.businessName}</Link>{p && p.legalName !== r.businessName && <div className="tiny muted">{p.legalName}</div>}</td>
+                      <td><Link className="link" href={`/admin/customers/${r.id}/?tab=kyc`}>{r.businessName}</Link><div className="tiny muted mono">{r.merchantId}</div>{p && p.legalName !== r.businessName && <div className="tiny muted">{p.legalName}</div>}</td>
                       <td className="mono">{(p ? p.gstin : r.gstin) || "—"}</td>
                       <td>{a ? <><b>{a.number}</b>{!STILL_VALID.includes(a.version) && <div className="tiny muted">Old version {a.version}</div>}</> : <span className="chip c-pending">Not signed</span>}</td>
                       <td>{a ? <>{a.signedName}<div className="tiny muted">{[p?.designation, p?.mobile].filter(Boolean).join(" · ")}</div></> : "—"}</td>

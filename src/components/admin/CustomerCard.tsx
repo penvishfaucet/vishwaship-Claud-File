@@ -26,7 +26,7 @@ export const kycHref = (orgId: string, waitingDocs: number, canReview: boolean) 
 export const customerName = (business: string, contact: string | null) => (/^(na|n\/a|other|none|-)?$/i.test(business.trim()) && contact?.trim() ? contact : business);
 
 export type CustomerRow = {
-  id: string; businessName: string; status: string; kycStatus: string; profileDone: boolean; createdAt: Date;
+  id: string; merchantId: string; businessName: string; status: string; kycStatus: string; profileDone: boolean; createdAt: Date;
   contactName: string | null; email: string | null; mobile: string | null; emoji: string | null;
   waitingDocs: number; available: number; reserved: number; shipments: number; last: Date | null;
 };
@@ -53,7 +53,7 @@ export function CustomerCard({ c, rate, perms }: { c: CustomerRow; rate: Account
     <article className="cc">
       <div className="cc-top" style={{ "--h": hue } as React.CSSProperties}>
         <span className={`cc-av${c.emoji ? " emoji" : ""}`} aria-hidden>{c.emoji ?? initials}</span>
-        <div className="cc-who"><Link href={url}>{name}</Link>{person && <span>{person}</span>}<span>Joined {day(c.createdAt)}</span></div>
+        <div className="cc-who"><Link href={url}>{name}</Link>{person && <span>{person}</span>}<span>Merchant ID <b className="mono">{c.merchantId}</b></span><span>Joined {day(c.createdAt)}</span></div>
         <span className={`cc-state${c.status === "active" ? "" : " off"}`}>{c.status === "active" ? "Active" : "Suspended"}</span>
       </div>
       {rate && (

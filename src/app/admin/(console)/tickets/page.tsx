@@ -32,7 +32,7 @@ export default async function AdminTickets({ searchParams }: { searchParams: Pro
   if (tab === "open") conds.push(notInArray(T.status, ["resolved", "closed"]));
   if (tab === "resolved") conds.push(inArray(T.status, ["resolved"]));
   if (tab === "closed") conds.push(inArray(T.status, ["closed"]));
-  if (q) { const like = `%${q.replace(/^#/, "").replace(/[%_\\]/g, "")}%`; conds.push(or(ilike(T.number, like), ilike(T.orderNumber, like), ilike(T.awb, like), ilike(schema.orgs.businessName, like))!); }
+  if (q) { const like = `%${q.replace(/^#/, "").replace(/[%_\\]/g, "")}%`; conds.push(or(ilike(T.number, like), ilike(T.orderNumber, like), ilike(T.awb, like), ilike(schema.orgs.businessName, like), eq(schema.orgs.merchantId, q))!); }
   const all = await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(T.updatedAt)).limit(200);
   const [openRow] = sp.open ? await db.select({ t: T, o: schema.orgs }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(eq(T.id, sp.open)) : [];
   const msgs = openRow ? await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, openRow.t.id)).orderBy(asc(schema.ticketMessages.createdAt)) : [];

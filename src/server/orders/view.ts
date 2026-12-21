@@ -103,7 +103,7 @@ function baseConditions(orgId: string | null, f: OrderFilters): SQL[] {
   if (f.ref) c.push(or(ilike(O.orderNumber, like(f.ref)), ilike(O.externalOrderId, like(f.ref)), ilike(O.invoiceNumber, like(f.ref)))!);
   if (f.awb) c.push(or(ilike(S.awb, like(f.awb)), ilike(S.lrNumber, like(f.awb)))!);
   if (f.q) c.push(or(ilike(O.orderNumber, like(f.q)), ilike(S.awb, like(f.q)), ilike(S.lrNumber, like(f.q)), sql`${O.consignee}->>'mobile' ilike ${like(f.q)}`,
-    ...(orgId ? [] : [sql`exists (select 1 from ${schema.orgs} g where g.id = ${O.orgId} and (g.business_name ilike ${like(f.q)} or g.id = ${f.q}))`]))!);
+    ...(orgId ? [] : [sql`exists (select 1 from ${schema.orgs} g where g.id = ${O.orgId} and (g.business_name ilike ${like(f.q)} or g.id = ${f.q} or g.merchant_id = ${f.q.trim()}))`]))!);
   if (f.courier) c.push(eq(S.carrierCode, f.courier));
   if (f.type === "B2B") c.push(eq(O.mode, "B2B"));
   if (f.type === "B2C") c.push(and(eq(O.mode, "B2C"), sql`${boxesSql} <= 1`)!);

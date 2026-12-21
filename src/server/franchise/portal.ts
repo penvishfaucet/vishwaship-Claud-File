@@ -136,7 +136,7 @@ export function monthStartIst(now = new Date()) {
 }
 
 export type CustomerRow = {
-  orgId: string; businessName: string; name: string; email: string | null; mobile: string | null; kycStatus: string; status: string;
+  orgId: string; merchantId: string; businessName: string; name: string; email: string | null; mobile: string | null; kycStatus: string; status: string;
   linkedAt: Date | null; source: string | null; createdAt: Date; walletPaise: number; shipmentsMonth: number; valueMonthPaise: number; shipmentsTotal: number; lastShipmentAt: Date | null;
 };
 
@@ -163,7 +163,7 @@ export async function franchiseCustomers(franchiseId: string, now = new Date()):
     const w = wallets.find((x) => x.orgId === o.id);
     const s = stats.find((x) => x.orgId === o.id);
     return {
-      orgId: o.id, businessName: o.businessName, name: u?.name ?? o.name, email: u?.email ?? null, mobile: u?.mobile ?? null, kycStatus: o.kycStatus, status: o.status,
+      orgId: o.id, merchantId: o.merchantId, businessName: o.businessName, name: u?.name ?? o.name, email: u?.email ?? null, mobile: u?.mobile ?? null, kycStatus: o.kycStatus, status: o.status,
       linkedAt: o.franchiseLinkedAt, source: o.franchiseLinkSource, createdAt: o.createdAt, walletPaise: w ? w.posted - w.reserved : 0,
       shipmentsMonth: s?.month ?? 0, valueMonthPaise: Number(s?.value ?? 0), shipmentsTotal: s?.total ?? 0, lastShipmentAt: s?.last ? new Date(s.last) : null,
     };

@@ -20,7 +20,7 @@ import { AppNudge, AppRuntime } from "@/components/app/AppPanel";
 import type { PlanKey } from "@/lib/plans";
 
 interface Props {
-  user: { name: string; orgName: string; kycStatus: string; email?: string | null; avatar: AvatarData; profileStep: string; plan?: PlanKey | null };
+  user: { name: string; orgName: string; merchantId: string; kycStatus: string; email?: string | null; avatar: AvatarData; profileStep: string; plan?: PlanKey | null };
   walletPaise: number;
   credits: number;
   unreadAlerts: Array<{ id: string; title: string; href: string | null; createdAt: string }>;
@@ -251,7 +251,7 @@ export function PortalShell({ user, walletPaise, credits, unreadAlerts, tickets,
               <div className="dropdown acct-dd" role="menu">
                 <div className="acct-h">
                   <UserAvatar name={user.name} avatar={user.avatar} size={48} />
-                  <div style={{ minWidth: 0 }}><div className="b small" style={{ overflowWrap: "anywhere" }}>{user.name}</div><div className="tiny muted">Account owner · {user.orgName}</div>{user.email && <div className="tiny muted" style={{ overflowWrap: "anywhere" }}>{user.email}</div>}{user.plan && <Link href="/portal/plan/" onClick={() => setMenu(null)} style={{ display: "inline-block", marginTop: 6 }} aria-label="My Plan"><PlanBadge plan={user.plan} size="sm" /></Link>}</div>
+                  <div style={{ minWidth: 0 }}><div className="b small" style={{ overflowWrap: "anywhere" }}>{user.name}</div><div className="tiny muted">Account owner · {user.orgName}</div><div className="tiny">Merchant ID: <b className="mono">{user.merchantId}</b></div>{user.email && <div className="tiny muted" style={{ overflowWrap: "anywhere" }}>{user.email}</div>}{user.plan && <Link href="/portal/plan/" onClick={() => setMenu(null)} style={{ display: "inline-block", marginTop: 6 }} aria-label="My Plan"><PlanBadge plan={user.plan} size="sm" /></Link>}</div>
                 </div>
                 <div className="acct-sum">
                   <Link href="/portal/recharge/"><span className="tiny muted">Wallet balance</span><b>{formatINR(walletPaise)}</b></Link>
