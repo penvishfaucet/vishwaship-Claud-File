@@ -282,8 +282,12 @@ export async function createComplaint(a: ComplaintInput) {
     toEmails: to, ccEmails: cc, subject, body: withSignature(withAccount(mail.body, f.provider, settings), settings.signature), language: "English", status: "draft", aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
   await audit({ actorUserId: a.by.startsWith("system:") ? null : a.by, actorKind: a.by.startsWith("system:") ? "system" : "staff", orgId: f.orgId, action: "support_agent.complaint_drafted", targetType: "partner_escalation", targetId: escId, details: { awb: f.awb, issue, ai, ticket: a.ticketId ?? null } });
+  if (issue === "rto_request") await panelReturn(f.shipmentId);
   return { ok: true as const, escalationId: escId, messageId: msgId, ref };
 }
+
+/** A partner that takes returns only in its panel: the mail alone is not enough, staff are told at once. */
+const panelReturn = async (shipmentId: string) => (await import("@/server/ndr/panel-return")).queuePanelReturn(shipmentId);
 
 const noAddressNote = (provider: string) => `No escalation email set for ${partnerLabel(provider)} — raise it in the partner's panel and press “Raised in partner's panel”, or add their email in Settings → Escalation contacts.`;
 
@@ -299,6 +303,7 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
     const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: AGENT_USER, ticketId: a.ticketId, note: a.note, draft: a.mail, useAi: false, pictures: a.pictures });
     return c.ok ? c.messageId : null;
   }
+  if (a.issueType === "rto_request" && !open.partnerRef) await panelReturn(a.f.shipmentId);
   // the partner's news goes to the ticket the customer wrote on last
   if (open.ticketId !== a.ticketId) await db.update(E).set({ ticketId: a.ticketId, updatedAt: new Date() }).where(eq(E.id, open.id));
   if (!a.mail?.body.trim()) return null;

@@ -163,3 +163,67 @@ describe("NDR WhatsApp to the buyer", () => {
     expect(((await caseOf(id)).requestPayload as { whatsapp?: { state: string } }).whatsapp?.state).toBe("skipped");
   });
 });
+
+describe("RTO on a partner that takes returns only in its panel (Shipmozo)", () => {
+  const alerts = async (sid: string) => db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.id, `rtop_${sid}`));
+  const pushes = async (sid: string) => (await db.select().from(schema.crmNotifications)).filter((x) => x.dedupeKey?.startsWith(`rto-panel:${sid}:`)).map((x) => x.userId).sort();
+  async function shipmozo(status = "ndr") {
+    const sid = await shipment("delhivery_b2b");
+    await db.update(schema.shipments).set({ provider: "shipmozo", status }).where(eq(schema.shipments.id, sid));
+    return sid;
+  }
+  beforeAll(async () => {
+    await db.insert(schema.users).values([
+      { id: "st_owner", kind: "staff", name: "Owner", email: "o@x.test", staffRole: "owner" },
+      { id: "st_support", kind: "staff", name: "Support", email: "s@x.test", staffRole: "support" },
+      { id: "st_sales", kind: "staff", name: "Sales", email: "sa@x.test", staffRole: "sales" },
+      { id: "st_gone", kind: "staff", name: "Gone", email: "g@x.test", staffRole: "owner", active: false },
+    ]);
+  });
+
+  it("asked on a ticket: waits in the push queue; bell + phone once, not to sales or former staff", async () => {
+    const { queuePanelReturn } = await import("./panel-return");
+    const sid = await shipmozo();
+    const id = (await openNdrCase(sid))!;
+    expect(await queuePanelReturn(sid)).toBe(true);
+    expect(await caseOf(id)).toMatchObject({ status: "action_requested", requestedAction: "rto", requestPayload: { manual: true } });
+    const [al] = await alerts(sid);
+    expect(al.title).toContain("press Return in the Shipmozo panel");
+    expect(al.title).toContain("NDR Test Store");
+    expect(await pushes(sid)).toEqual(["st_owner", "st_support"]);
+    expect(await queuePanelReturn(sid)).toBe(false); // the customer writes again
+    await markPushed(id, "st_owner");
+    expect(await queuePanelReturn(sid)).toBe(false); // done already
+    expect(await alerts(sid)).toHaveLength(1);
+  });
+
+  it("the customer's own Return click gives the same alert; a re-attempt does not", async () => {
+    const a = await shipmozo(), b = await shipmozo();
+    await requestNdrAction({ caseId: (await openNdrCase(a))!, orgId: ORG, kind: "rto", source: "client" });
+    await requestNdrAction({ caseId: (await openNdrCase(b))!, orgId: ORG, kind: "reattempt", source: "client" });
+    expect(await alerts(a)).toHaveLength(1);
+    expect(await alerts(b)).toHaveLength(0);
+  });
+
+  it("a return after a re-attempt request, or with no failed attempt on record, still reaches the queue", async () => {
+    const { queuePanelReturn } = await import("./panel-return");
+    const a = await shipmozo(), b = await shipmozo("in_transit");
+    const id = (await openNdrCase(a))!;
+    await requestNdrAction({ caseId: id, orgId: ORG, kind: "reattempt", source: "client" });
+    await markPushed(id, "st_owner");
+    expect(await queuePanelReturn(a)).toBe(true);
+    const c = await caseOf(id);
+    expect(c).toMatchObject({ status: "action_requested", requestedAction: "rto" });
+    expect((c.requestPayload as { pushedAt?: string }).pushedAt).toBeUndefined();
+    expect(await queuePanelReturn(b)).toBe(true);
+    expect((await db.select().from(schema.ndrCases).where(eq(schema.ndrCases.shipmentId, b)))[0]).toMatchObject({ status: "action_requested", requestedAction: "rto" });
+  });
+
+  it("nothing for other partners, or for a parcel already returning or delivered", async () => {
+    const { queuePanelReturn } = await import("./panel-return");
+    for (const sid of [await shipment("delhivery_b2b"), await shipmozo("rto_initiated"), await shipmozo("delivered")]) {
+      expect(await queuePanelReturn(sid)).toBe(false);
+      expect(await alerts(sid)).toHaveLength(0);
+    }
+  });
+});

@@ -821,3 +821,27 @@ describe("partner replies and follow-ups", () => {
     expect(MB.stripQuoted("Line 1\n> quoted\nLine 2")).toBe("Line 1\nLine 2");
   });
 });
+
+describe("RTO asked for on a Shipmozo parcel (returns only in their panel)", () => {
+  it("the complaint also puts it in the push queue and alerts staff at once, before any mail is sent", async () => {
+    await db.insert(schema.shipments).values({ id: "shpRTO", orgId: ORG, orderId: "ord1002", providerAccountId: "pa_sm", provider: "shipmozo", carrierCode: "bluedart", carrierName: "Blue Dart",
+      serviceName: "Surface", awb: "AWBRTO1", bookingStatus: "confirmed", status: "ndr", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500 });
+    const mail = { subject: "RTO request", body: "Dear Team, please return this parcel." };
+    expect((await A.createComplaint({ shipmentId: "shpRTO", issueType: "rto_request", by: A.AGENT_USER, draft: mail, useAi: false })).ok).toBe(true);
+    const cases = await db.select().from(schema.ndrCases).where(eq(schema.ndrCases.shipmentId, "shpRTO"));
+    expect(cases).toHaveLength(1);
+    expect(cases[0]).toMatchObject({ status: "action_requested", requestedAction: "rto" });
+    expect(await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.id, "rtop_shpRTO"))).toHaveLength(1);
+  });
+  it("also when another complaint is already running on that parcel; other issues do not alert", async () => {
+    await db.insert(schema.shipments).values({ id: "shpRTO2", orgId: ORG, orderId: "ord1002", providerAccountId: "pa_sm", provider: "shipmozo", carrierCode: "bluedart", carrierName: "Blue Dart",
+      serviceName: "Surface", awb: "AWBRTO2", bookingStatus: "confirmed", status: "ndr", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500 });
+    const mail = { subject: "Late", body: "Dear Team, please check." };
+    await A.createComplaint({ shipmentId: "shpRTO2", issueType: "delivery_delayed", by: A.AGENT_USER, draft: mail, useAi: false });
+    const n = async () => (await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.id, "rtop_shpRTO2"))).length;
+    expect(await n()).toBe(0);
+    const { shipmentFacts } = await import("./context");
+    await A.raiseWithPartner({ f: (await shipmentFacts("shpRTO2"))!, ticketId: "tk_x", issueType: "rto_request", mail });
+    expect(await n()).toBe(1);
+  });
+});
