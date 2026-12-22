@@ -88,7 +88,7 @@ export default async function PortalLayout({ children }: { children: React.React
       const s = await m.agreementState(ctx.org);
       return { ...s, init: s.ask && !viewingAsAdmin ? await m.agreementInit(ctx.org, ctx.session.userId) : null };
     }).catch(() => null),
-    apologyFor(ctx.org, ctx.session.userId, viewingAsAdmin).catch(() => false),
+    apologyFor(orgId, viewingAsAdmin).catch(() => false),
   ]);
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
   const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
@@ -132,7 +132,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {agreement?.ask && !viewingAsAdmin && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
-      {apology && <ApologyPopup name={ctx.session.name ?? ""} staffView={viewingAsAdmin} />}
+      {!viewingAsAdmin && <ApologyPopup show={apology} name={ctx.session.name ?? ""} orgId={orgId} />}
       {/* one message at a time: the others follow once the apology is closed */}
       {agreement?.init && !apology && <AgreementPopup version={AGREEMENT_VERSION} party={agreement.init.party} ask={agreement.init.ask} must={agreement.must} updated={!!agreement.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology} />}

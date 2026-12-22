@@ -1,5 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/server/db/schema";
@@ -19,17 +20,22 @@ beforeAll(async () => {
     await db.insert(schema.shipments).values({ id: `s_${id}`, orgId: id, orderId: `o_${id}`, providerAccountId: "pa", provider, carrierCode: "c", carrierName: "C", serviceName: "S", awb: `A${id}`, providerOrderRef: id, bookingStatus: "confirmed", status, quoteId: "q", sellPaise: 1, costPaise: 1, chargeableWeightGrams: 500, createdAt: new Date(`${at}T04:00:00Z`) });
     await db.insert(schema.shipmentEvents).values({ id: `e_${id}`, shipmentId: `s_${id}`, dedupeKey: id, status: status === "cancelled" ? "in_transit" : status, occurredAt: new Date(`${at}T04:30:00Z`), source: "poll" });
   }
-  await db.insert(schema.users).values({ id: "u1", email: "a@b.test", name: "A", kind: "customer", prefs: { ordersPageSize: 50 } });
+  await db.insert(schema.users).values([
+    { id: "u1", orgId: "hit", email: "a@b.test", name: "A", kind: "customer" },
+    { id: "u2", orgId: "hit", email: "b@b.test", name: "B", kind: "customer" },
+  ]);
 });
 
-it("only customers who had the problem, plus the two check accounts; once per user", async () => {
-  const f = (id: string, name = id, staff = false) => apologyFor({ id, businessName: name }, "u1", staff, NOW);
+it("only customers who had the problem, one time per account, never in the staff view", async () => {
+  const f = (id: string, staff = false, now = NOW) => apologyFor(id, staff, now);
   expect([await f("hit"), await f("other"), await f("later"), await f("waiting"), await f("gone")]).toEqual([true, false, false, false, false]);
-  expect([await f("other", "GANGA SUPER COLLECTION"), await f("other", "Penvish Bath Fitting ")]).toEqual([true, true]);
-  await apologySeen("u1");
-  expect([await f("hit"), await f("other", "Penvish Bath Fitting")]).toEqual([false, false]);
-  expect([await f("hit", "hit", true), await f("other", "Penvish Bath Fitting", true)]).toEqual([false, true]); // staff view: check accounts only
-  const [u] = await db.select().from(schema.users);
-  expect((u.prefs as { ordersPageSize: number }).ordersPageSize).toBe(50);
-  expect(await apologyFor({ id: "hit", businessName: "hit" }, "u2", false, new Date("2027-02-01"))).toBe(false);
+  expect([await f("hit", true), await f("hit", false, new Date("2027-02-01"))]).toEqual([false, false]);
+  // closed by one login while it was still saved per login: the whole account is done
+  await db.update(schema.users).set({ prefs: { apologyStatus202612: "2026-12-22T18:00:00Z" } }).where(eq(schema.users.id, "u2"));
+  expect(await f("hit")).toBe(false);
+  await db.update(schema.users).set({ prefs: {} }).where(eq(schema.users.id, "u2"));
+  expect(await f("hit")).toBe(true);
+  await apologySeen("hit", "u1");
+  await apologySeen("hit", "u2"); // a second call changes nothing
+  expect(await f("hit")).toBe(false);
 });

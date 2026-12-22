@@ -41,28 +41,45 @@ function SorryPanda() {
   );
 }
 
-/** `staffView`: opened with "Login as customer" — shown once per browser session, and nothing is saved for the customer. */
-export function ApologyPopup({ name, staffView }: { name: string; staffView: boolean }) {
+/**
+ * One time per customer account. Saved on the server the moment it is on the screen, and noted in this browser too, so a
+ * lost connection cannot bring it back. Always mounted: a page refresh while it is being read does not take it away.
+ */
+export function ApologyPopup({ show, name, orgId }: { show: boolean; name: string; orgId: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null), head = useRef<HTMLHeadingElement>(null);
+  const saved = useRef<Promise<boolean> | null>(null);
   const router = useRouter();
-  const key = "vs:apology:staff";
+  const key = `vs:apology:${orgId}`;
+  const save = () => fetch("/api/portal/apology/", { method: "POST", keepalive: true }).then((r) => r.ok).catch(() => false);
   useEffect(() => {
-    try { if (staffView && sessionStorage.getItem(key)) return; } catch { /* storage blocked: show it */ }
-    const t = setTimeout(() => setOpen(true), 500);
+    if (!show || saved.current) return;
+    let shown = false;
+    try { shown = !!localStorage.getItem(key); } catch { /* storage blocked: the server decides */ }
+    if (shown) {
+      // shown before but not saved on the server (no connection then): save now, show nothing
+      saved.current = save();
+      void saved.current.then((ok) => { if (ok) router.refresh(); });
+      return;
+    }
+    const t = setTimeout(() => {
+      setOpen(true);
+      try { localStorage.setItem(key, "1"); } catch { /* ignore */ }
+      saved.current = save();
+    }, 500);
     return () => clearTimeout(t);
-  }, [staffView]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show]);
   useEffect(() => {
     if (!open || !ref.current || ref.current.open) return;
     ref.current.showModal();
     head.current?.focus();
   }, [open]);
 
-  function closed() {
+  async function closed() {
     setOpen(false);
-    if (staffView) { try { sessionStorage.setItem(key, "1"); } catch { /* ignore */ } return; }
     // saved, then the page's other messages (agreement, KYC) may show
-    void fetch("/api/portal/apology/", { method: "POST", keepalive: true }).then((r) => { if (r.ok) router.refresh(); }).catch(() => undefined);
+    if ((await saved.current) || (await save())) router.refresh();
   }
   if (!open) return null;
   const close = () => ref.current?.close();
