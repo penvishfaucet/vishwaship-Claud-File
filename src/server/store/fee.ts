@@ -12,7 +12,8 @@ import { FREE_TRIAL_DEFAULTS, type FreeTrialConfig, inFreeTrial } from "@/lib/fr
  * plus GST, once per order. RTO, lost and cancelled orders are never charged.
  *   prepaid  the buyer paid into the merchant's own gateway, so the fee is taken from the Vishwaship wallet (sweep below)
  *   COD      Vishwaship holds the cash: the fee is deducted from the COD remittance (codFeesFor, paid D+5)
- * The rate is the setting "store_fee_bps" (default 150 = 1.5%).
+ * The rate is the setting "store_fee_bps" (default 150 = 1.5%), unless Admin set a rate for the customer or the store plan
+ * (store_fee_rules). The rate in force when the buyer ordered applies, and is kept on the order (fee_bps, fee_base_paise).
  */
 export const STORE_FEE_DEFAULT_BPS = 150;
 
@@ -23,6 +24,14 @@ export function storeFee(orderPaise: number, feeBps: number, gstBps: number) {
   return { feePaise: fee, gstPaise: gst, totalPaise: fee + gst };
 }
 
+export type FeeRates = { feeBps: number; gstBps: number; rules: Array<typeof schema.storeFeeRules.$inferSelect>; planOf: Map<string, string> };
+/** Pure: customer rule, else plan rule, else the standard rate; the latest rule in force on the order date. */
+export function feeBpsFor(r: Pick<FeeRates, "feeBps" | "rules" | "planOf">, orgId: string, at: Date): { bps: number; rule: string } {
+  const hit = (scope: string, id?: string) => (id ? r.rules.filter((x) => x.scope === scope && x.scopeId === id && x.effectiveFrom <= at).sort((a, b) => +b.effectiveFrom - +a.effectiveFrom || +b.createdAt - +a.createdAt)[0] : undefined);
+  const x = hit("org", orgId) ?? hit("plan", r.planOf.get(orgId));
+  return x ? { bps: x.feeBps, rule: x.id } : { bps: r.feeBps, rule: "standard" };
+}
+
 /** Background: charge the fee from the wallet for every delivered PREPAID store order not yet charged. */
 export async function sweepStoreFees(limit = 200) {
   const db = await getDb();
@@ -30,10 +39,10 @@ export async function sweepStoreFees(limit = 200) {
   const rows = await db.select({ o: O }).from(O).innerJoin(S, eq(S.orderId, O.shippingOrderId))
     .where(and(isNull(O.feeChargedAt), eq(O.status, "placed"), ne(O.paymentMethod, "cod"), eq(S.status, "delivered"), eq(S.bookingStatus, "confirmed"))).limit(limit);
   if (!rows.length) return 0;
-  const feeBps = (await getSetting<number>("store_fee_bps", STORE_FEE_DEFAULT_BPS)).value;
-  const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
+  const rates = await feeRates(), gstBps = rates.gstBps;
   let n = 0;
   for (const { o } of rows) {
+    const { bps: feeBps, rule } = feeBpsFor(rates, o.orgId, o.createdAt);
     // orders placed in the client's free first month carry no platform fee
     const f = (await orgInFreeTrial(o.orgId, o.createdAt)) ? { feePaise: 0, gstPaise: 0, totalPaise: 0 } : storeFee(o.totalPaise, feeBps, gstBps);
     if (f.totalPaise <= 0) {
@@ -50,7 +59,7 @@ export async function sweepStoreFees(limit = 200) {
         walletId: w.id, amount: f.totalPaise, kind: "store_fee", allowNegative: true, idempotencyKey: `storefee:${o.id}`, refType: "store_order", refId: o.id,
         memo: `Online Store fee ${feeBps / 100}% on delivered order ${o.number} (incl. GST)`,
       });
-      await tx.update(O).set({ feeChargedAt: new Date(), feePaise: f.totalPaise, feeGstPaise: f.gstPaise, feeVia: "wallet" }).where(eq(O.id, o.id));
+      await tx.update(O).set({ feeChargedAt: new Date(), feePaise: f.totalPaise, feeGstPaise: f.gstPaise, feeVia: "wallet", feeBps, feeBasePaise: o.totalPaise, feeRule: rule }).where(eq(O.id, o.id));
       n++;
     });
   }
@@ -73,17 +82,19 @@ type Q = Awaited<ReturnType<typeof getDb>> | Parameters<Parameters<Awaited<Retur
  * With `mark`, the orders are recorded as charged through the remittance (inside the caller's transaction).
  */
 /** Fee rates, read before a transaction (a setting read inside one would use a second connection). */
-export async function feeRates() {
-  return { feeBps: (await getSetting<number>("store_fee_bps", STORE_FEE_DEFAULT_BPS)).value, gstBps: (await getSetting<number>("gst_bps", 1800)).value };
+export async function feeRates(): Promise<FeeRates> {
+  const db = await getDb();
+  const [rules, plans] = await Promise.all([db.select().from(schema.storeFeeRules), db.select({ orgId: schema.stores.orgId, planId: schema.stores.planId }).from(schema.stores)]);
+  return { rules, planOf: new Map(plans.filter((p) => p.planId).map((p) => [p.orgId, p.planId!])), feeBps: (await getSetting<number>("store_fee_bps", STORE_FEE_DEFAULT_BPS)).value, gstBps: (await getSetting<number>("gst_bps", 1800)).value };
 }
 
-export async function codFeesFor(q: Q, shipmentIds: string[], rates: { feeBps: number; gstBps: number }, mark = false) {
+export async function codFeesFor(q: Q, shipmentIds: string[], rates: FeeRates, mark = false) {
   if (!shipmentIds.length) return { totalPaise: 0, gstPaise: 0, orders: 0 };
   const O = schema.storeOrders, S = schema.shipments;
   const rows = await q.select({ o: O }).from(O).innerJoin(S, eq(S.orderId, O.shippingOrderId))
     .where(and(inArray(S.id, shipmentIds), eq(O.status, "placed"), eq(O.paymentMethod, "cod"), or(isNull(O.feeChargedAt), eq(O.feeVia, "cod"))));
   if (!rows.length) return { totalPaise: 0, gstPaise: 0, orders: 0 };
-  const { feeBps, gstBps } = rates;
+  const { gstBps } = rates;
   // free first month — read through q: callers run this inside a transaction (a second connection would wait on it)
   const [ftRow] = await q.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, "free_trial"));
   const ft: FreeTrialConfig = { ...FREE_TRIAL_DEFAULTS, ...((ftRow?.value as Partial<FreeTrialConfig> | undefined) ?? {}) };
@@ -96,10 +107,11 @@ export async function codFeesFor(q: Q, shipmentIds: string[], rates: { feeBps: n
       if (mark) await q.update(O).set({ feeChargedAt: new Date(), feePaise: 0, feeGstPaise: 0, feeVia: "cod" }).where(eq(O.id, o.id));
       continue;
     }
+    const { bps: feeBps, rule } = feeBpsFor(rates, o.orgId, o.createdAt);
     const f = o.feeVia === "cod" && o.feePaise !== null ? { totalPaise: o.feePaise, gstPaise: o.feeGstPaise ?? 0 } : storeFee(o.totalPaise, feeBps, gstBps);
     if (f.totalPaise <= 0) continue;
     total += f.totalPaise; gst += f.gstPaise; n++;
-    if (mark && o.feeVia !== "cod") await q.update(O).set({ feeChargedAt: new Date(), feePaise: f.totalPaise, feeGstPaise: f.gstPaise, feeVia: "cod" }).where(eq(O.id, o.id));
+    if (mark && o.feeVia !== "cod") await q.update(O).set({ feeChargedAt: new Date(), feePaise: f.totalPaise, feeGstPaise: f.gstPaise, feeVia: "cod", feeBps, feeBasePaise: o.totalPaise, feeRule: rule }).where(eq(O.id, o.id));
   }
   return { totalPaise: total, gstPaise: gst, orders: n };
 }

@@ -32,13 +32,17 @@ export function previousMonth(now = new Date()) {
 }
 
 /** Customers with anything billable in the period: confirmed shipments, RTO charges, or non-shipment services. */
-async function candidates(from: Date, to: Date) {
+export async function candidates(from: Date, to: Date) {
   const db = await getDb();
   const ids = new Set<string>();
   for (const r of await db.selectDistinct({ id: schema.shipments.orgId }).from(schema.shipments).where(and(eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.rtoCharges.orgId }).from(schema.rtoCharges).where(and(gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.wallets.orgId }).from(schema.ledgerEntries).innerJoin(schema.wallets, eq(schema.wallets.id, schema.ledgerEntries.walletId))
     .where(and(inArray(schema.ledgerEntries.kind, ["credits_purchase", "store_plan", "store_fee"]), gte(schema.ledgerEntries.createdAt, from), lte(schema.ledgerEntries.createdAt, to)))) if (r.id) ids.add(r.id);
+  // fees taken from COD payouts and Same Day deliveries
+  for (const r of await db.selectDistinct({ id: schema.storeOrders.orgId }).from(schema.storeOrders).where(and(eq(schema.storeOrders.feeVia, "cod"), gte(schema.storeOrders.feeChargedAt, from), lte(schema.storeOrders.feeChargedAt, to)))) ids.add(r.id);
+  for (const r of await db.selectDistinct({ id: schema.codRemittances.orgId }).from(schema.codRemittances).where(and(eq(schema.codRemittances.earlyCod, true), eq(schema.codRemittances.status, "paid"), gte(schema.codRemittances.paidAt, from), lte(schema.codRemittances.paidAt, to)))) ids.add(r.id);
+  for (const r of await db.selectDistinct({ id: schema.sameDayOrders.orgId }).from(schema.sameDayOrders).where(and(eq(schema.sameDayOrders.fareFinal, true), gte(schema.sameDayOrders.updatedAt, from), lte(schema.sameDayOrders.updatedAt, to)))) ids.add(r.id);
   return [...ids];
 }
 
@@ -48,6 +52,14 @@ export async function runMonthlyInvoices(now = new Date()) {
   if (!(await companyTax()).autoMonthlyInvoice) return { skipped: "Monthly invoices are switched off", queued: 0 };
   const p = previousMonth(now);
   if (p.key < AUTO_FROM) return { skipped: `Automatic invoices start with ${AUTO_FROM}`, queued: 0 };
+  // statutory billing starts only after the CA's approvals and the owner's switch (Admin → GST Accounts → CA approvals)
+  const { liveState, alertOnce, TOPICS } = await import("@/server/fin/approvals");
+  const live = await liveState();
+  if (!live.on) {
+    const day = new Date(now.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    await alertOnce(`monthly_wait:${day}`, `${p.label} invoices are waiting: ${live.missing.length ? `CA approval needed for ${live.missing.map((m) => TOPICS[m].title).join(", ")}` : "switch on live billing"}`, "/admin/gst-accounts/?tab=approvals");
+    return { skipped: "Waiting for CA approval", queued: 0 };
+  }
   const { getSetting } = await import("@/server/quotes/service");
   const doneKey = `monthly_invoices:${p.key}`;
   if ((await getSetting<{ at?: string } | null>(doneKey, null)).value?.at) return { skipped: "Already queued", queued: 0 };
@@ -67,17 +79,18 @@ export async function monthlyInvoiceFor(orgId: string, month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false as const, reason: "bad month" };
   const [y, m] = month.split("-").map(Number);
   const p = previousMonth(new Date(Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 10)));
-  const r = await generatePeriodInvoice(orgId, p.from, p.to, { actor: null, docDate: p.to });
+  const { approvedChoice } = await import("@/server/fin/approvals");
+  const r = await generatePeriodInvoice(orgId, p.from, p.to, { actor: null, docDate: (await approvedChoice("invoice_date"))?.choice === "issue_date" ? new Date() : p.to });
   if (!r.ok) return r;
   const db = await getDb();
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId, kind: "billing", title: `${p.label} tax invoice ${r.number} issued: ${formatINR(r.taxablePaise + r.gstPaise)}`, href: `/portal/billing/document/${r.id}/` });
   const { enqueue } = await import("@/server/jobs/runner");
-  await enqueue("billing.invoice_email", { docId: r.id }, { dedupeKey: `billing.invoice_email:${r.id}` });
+  for (const id of [r.id, ...r.also.map((x) => x.id)]) await enqueue("billing.invoice_email", { docId: id }, { dedupeKey: `billing.invoice_email:${id}` });
   return r;
 }
 
 /** Email one issued invoice to the seller (PDF + AWB Excel attached, link to the invoice and the ZIP). */
-export async function sendInvoiceEmail(docId: string): Promise<{ status: string; error?: string }> {
+export async function sendInvoiceEmail(docId: string, again?: string): Promise<{ status: string; error?: string }> {
   const { documentById } = await import("./reports");
   const doc = await documentById(docId);
   if (!doc?.orgId || doc.kind !== "invoice" || doc.issuerFranchiseId) return { status: "skipped", error: "Not a Vishwaship invoice to a customer" };
@@ -86,7 +99,7 @@ export async function sendInvoiceEmail(docId: string): Promise<{ status: string;
   if (!to) return { status: "skipped", error: "Customer has no email" };
   const { sendEmail } = await import("@/server/email/service");
   const r = await sendEmail({
-    event: "gst_invoice_issued", to, toKind: "client", orgId: doc.orgId, dedupeKey: `gst_invoice_issued:${doc.id}`,
+    event: "gst_invoice_issued", to, toKind: "client", orgId: doc.orgId, dedupeKey: `gst_invoice_issued:${doc.id}${again ? `:${again}` : ""}`,
     vars: await invoiceEmailVars(doc.id), attachments: await invoiceAttachments(doc.id),
   });
   return { status: r.status, error: r.error };

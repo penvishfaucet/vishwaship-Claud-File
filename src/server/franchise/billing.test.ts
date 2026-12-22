@@ -75,7 +75,7 @@ describe("two-step invoicing", () => {
     expect(await bill.issueFranchisePurchaseInvoices(ADMIN, "2026-10")).toBe(0);
     const [d] = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.recipientFranchiseId, "fr_n"));
     expect(d.orgId).toBeNull();
-    expect(d.number).toMatch(/^VS\/INV\//);
+    expect(d.number).toMatch(/^VS\/26-27\/\d{5}$/);
     expect(d).toMatchObject({ taxablePaise: 24_000, gstPaise: 4_320, recipientGstin: "27AAAPL1234C1Z5", igstPaise: 4_320 }); // 2 × (₹100 + 20%)
   });
 
@@ -92,7 +92,7 @@ describe("two-step invoicing", () => {
     const notes = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.kind, "debit_note"));
     expect(notes).toHaveLength(2);
     expect(notes.find((n) => n.issuerFranchiseId === "fr_n")?.number).toBe("NGP1D/2627/0001");
-    expect(notes.find((n) => n.recipientFranchiseId === "fr_n")?.number).toMatch(/^VS\/DN\//);
+    expect(notes.find((n) => n.recipientFranchiseId === "fr_n")?.number).toMatch(/^VD\/\d{2}-\d{2}\/\d{5}$/);
   });
 });
 

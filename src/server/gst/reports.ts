@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, ilike, inArray, lt, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { splitGst, type GstSplit } from "@/lib/gst";
 import type { PricedQuote } from "@/server/pricing/engine";
@@ -17,6 +17,9 @@ export type DocRow = Doc & { tax: DocTax; originalNumber: string | null; merchan
 const ZERO: GstSplit = { cgstPaise: 0, sgstPaise: 0, utgstPaise: 0, igstPaise: 0 };
 const add = (a: GstSplit, b: GstSplit, sign = 1): GstSplit => ({ cgstPaise: a.cgstPaise + sign * b.cgstPaise, sgstPaise: a.sgstPaise + sign * b.sgstPaise, utgstPaise: a.utgstPaise + sign * b.utgstPaise, igstPaise: a.igstPaise + sign * b.igstPaise });
 
+/** What a customer may see: platform documents, and uploaded external ones once published. */
+export const VISIBLE = () => or(eq(schema.billingDocuments.source, "system"), isNotNull(schema.billingDocuments.publishedAt))!;
+
 async function orgOf(orgId: string) {
   const db = await getDb();
   const [o] = await db.select({ merchantId: schema.orgs.merchantId, businessName: schema.orgs.businessName, gstLegalName: schema.orgs.gstLegalName, gstin: schema.orgs.gstin, address: schema.orgs.address }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
@@ -27,6 +30,7 @@ async function orgOf(orgId: string) {
 export async function documents(orgId: string, from: Date, to: Date, q?: string): Promise<DocRow[]> {
   const db = await getDb();
   const conds = [eq(schema.billingDocuments.orgId, orgId), gte(schema.billingDocuments.docDate, from), lte(schema.billingDocuments.docDate, to)];
+  conds.push(VISIBLE());
   const term = q?.trim().slice(0, 60);
   if (term) conds.push(ilike(schema.billingDocuments.number, `%${term.replace(/[%_]/g, "")}%`));
   const docs = await db.select().from(schema.billingDocuments).where(and(...conds)).orderBy(desc(schema.billingDocuments.docDate)).limit(2000);
@@ -39,7 +43,7 @@ export async function documents(orgId: string, from: Date, to: Date, q?: string)
 /** One posted document with its GST view; orgId (when given) scopes it to that customer. */
 export async function documentById(id: string, orgId?: string): Promise<DocRow | null> {
   const db = await getDb();
-  const [d] = await db.select().from(schema.billingDocuments).where(orgId ? and(eq(schema.billingDocuments.id, id), eq(schema.billingDocuments.orgId, orgId)) : eq(schema.billingDocuments.id, id));
+  const [d] = await db.select().from(schema.billingDocuments).where(orgId ? and(eq(schema.billingDocuments.id, id), eq(schema.billingDocuments.orgId, orgId), VISIBLE()) : eq(schema.billingDocuments.id, id));
   if (!d) return null;
   const org = d.orgId ? await orgOf(d.orgId) : { merchantId: null, businessName: d.recipientName ?? "", gstin: d.recipientGstin, address: null };
   const [orig] = d.originalDocId ? await db.select({ number: schema.billingDocuments.number }).from(schema.billingDocuments).where(eq(schema.billingDocuments.id, d.originalDocId)) : [];
@@ -135,7 +139,7 @@ export async function awbCharges(orgId: string, from: Date, to: Date, view: AwbV
   if (view === "cancelled") ships = ships.filter(({ s }) => s.bookingStatus === "cancelled" || s.status === "cancelled");
 
   // every posted document of this customer, indexed by the shipment / AWB its lines mention
-  const docs = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.orgId, orgId));
+  const docs = await db.select().from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, orgId), VISIBLE()));
   const byShip = new Map<string, Array<{ d: Doc; l: DocLine }>>();
   const nonShipment: AwbRow[] = [];
   for (const d of docs) for (const l of (d.lines as DocLine[]) ?? []) {

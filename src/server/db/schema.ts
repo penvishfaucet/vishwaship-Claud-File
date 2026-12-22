@@ -15,7 +15,7 @@ const created = () => ts("created_at").notNull().default(sql`now()`);
 const paise = (n: string) => bigint(n, { mode: "number" });
 
 // ---------- identity ----------
-export const staffRole = pgEnum("staff_role", ["owner", "operations", "finance", "support", "readonly", "sales"]);
+export const staffRole = pgEnum("staff_role", ["owner", "operations", "finance", "support", "readonly", "sales", "ca"]);
 export const kycStatus = pgEnum("kyc_status", ["not_started", "pending", "approved", "changes_requested", "rejected"]);
 
 export const orgs = pgTable("orgs", {
@@ -1320,8 +1320,23 @@ export const billingDocuments = pgTable("billing_documents", {
   /** GST return period the document belongs to (YYYY-MM, IST). */
   taxPeriod: text("tax_period"),
   taxSnapshotAt: ts("tax_snapshot_at"),
+  /** Migration 0129. system | external (issued outside the platform, original file kept). A DB trigger blocks every change and delete except publishedAt and the IRN fields. */
+  source: text("source").notNull().default("system"),
+  fileKey: text("file_key"),
+  fileSha256: text("file_sha256"),
+  /** External documents: when the customer may see it (system documents are visible at once). */
+  publishedAt: ts("published_at"),
+  /** Company details (name, address, bank, terms) printed on the document, kept so every later download is the same. */
+  issuer: jsonb("issuer"),
+  /** How the invoice was paid at issue: {walletPaise, codPaise, duePaise}. */
+  settlement: jsonb("settlement"),
+  /** E-invoice: only ever what the Invoice Registration Portal returned. */
+  irn: text("irn"),
+  irnAckNo: text("irn_ack_no"),
+  irnAckAt: ts("irn_ack_at"),
+  irnQr: text("irn_qr"),
   createdAt: created(),
-}, (t) => [index("billing_docs_org").on(t.orgId, t.kind, t.docDate)]);
+}, (t) => [index("billing_docs_org").on(t.orgId, t.kind, t.docDate), index("billing_documents_date").on(t.docDate)]);
 
 // ---------- Courier purchases (input GST): bills Vishwaship receives from Delhivery and other couriers ----------
 export const courierBills = pgTable("courier_bills", {
@@ -1881,6 +1896,10 @@ export const storeOrders = pgTable("store_orders", {
   feeChargedAt: ts("fee_charged_at"),
   /** How the fee is collected: "wallet" (prepaid: the money went to the merchant's own gateway) or "cod" (deducted from the COD remittance). */
   feeVia: text("fee_via"),
+  /** Rate, order value and rule the fee was worked out with (migration 0129), so a later rate change never alters it. */
+  feeBps: integer("fee_bps"),
+  feeBasePaise: paise("fee_base_paise"),
+  feeRule: text("fee_rule"),
   /** Goods that came back (RTO or customer return), counted once: [{index, sellable, damaged, missing}] + who / when. */
   returnInspection: jsonb("return_inspection"),
   returnInspectedAt: ts("return_inspected_at"),
@@ -3213,3 +3232,90 @@ export * from "./schema-dept";
 export * from "./schema-owner";
 export * from "./schema-signup";
 export * from "./schema-agreement";
+
+// ---------- GST billing, accounting and reconciliation (migration 0129; docs/gst-finance/) ----------
+
+/** Last number used per document series, e.g. "VS/26-27/" (one row lock per number: no duplicates, no gaps). */
+export const docSequences = pgTable("doc_sequences", { series: text("series").primaryKey(), last: integer("last").notNull().default(0), updatedAt: ts("updated_at").notNull().default(sql`now()`) });
+
+/** Tax rule of a service from a date (IST, YYYY-MM-DD). A rate change is a new row, so earlier supplies keep their rate. */
+export const gstServiceConfigs = pgTable("gst_service_configs", {
+  id: id(), service: text("service").notNull(), name: text("name").notNull(), category: text("category").notNull(), sac: text("sac").notNull(), rateBps: integer("rate_bps").notNull(),
+  priceBasis: text("price_basis").notNull().default("exclusive"), // exclusive | inclusive
+  taxability: text("taxability").notNull().default("taxable"), // taxable | nil | exempt | non_gst
+  posRule: text("pos_rule").notNull().default("recipient"), // recipient | transport_goods
+  mechanism: text("mechanism").notNull().default("forward"), // forward | reverse
+  effectiveFrom: text("effective_from").notNull(), effectiveTo: text("effective_to"), notificationRef: text("notification_ref"),
+  caStatus: text("ca_status").notNull().default("pending"), // pending | approved | rejected
+  caBy: text("ca_by"), caAt: ts("ca_at"), note: text("note"), createdBy: text("created_by"), createdAt: created(),
+}, (t) => [uniqueIndex("gst_service_configs_from").on(t.service, t.effectiveFrom)]);
+
+/** GST registrations of a customer. The default one is mirrored on orgs (gstin, gst_legal_name, address), which invoices read. */
+export const orgGstRegistrations = pgTable("org_gst_registrations", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), gstin: text("gstin").notNull(), legalName: text("legal_name").notNull(), tradeName: text("trade_name"), address: jsonb("address").notNull().default({}),
+  billingEmail: text("billing_email"), contactName: text("contact_name"), contactPhone: text("contact_phone"), businessStatus: text("business_status"), isDefault: boolean("is_default").notNull().default(false),
+  status: text("status").notNull().default("unverified"), // unverified | verified | invalid (set by staff after checking the GST portal)
+  verifiedBy: text("verified_by"), verifiedAt: ts("verified_at"), verifyNote: text("verify_note"), active: boolean("active").notNull().default(true), createdAt: created(), updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("org_gst_registrations_gstin").on(t.orgId, t.gstin)]);
+
+/** Invoice prepared but not issued: draft → approved → issued (or rejected). Has no number and is not a tax invoice. */
+export const invoiceDrafts = pgTable("invoice_drafts", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), periodFrom: ts("period_from").notNull(), periodTo: ts("period_to").notNull(), status: text("status").notNull().default("draft"),
+  taxablePaise: paise("taxable_paise").notNull(), gstPaise: paise("gst_paise").notNull(), lines: integer("lines").notNull(), linesHash: text("lines_hash").notNull(), note: text("note"), docId: text("doc_id"),
+  createdBy: text("created_by"), approvedBy: text("approved_by"), approvedAt: ts("approved_at"), createdAt: created(),
+}, (t) => [index("invoice_drafts_org").on(t.orgId, t.status)]);
+
+/** Double-entry journal. Append-only (DB trigger). One source record = one or more journals (seq 2+ are corrections by difference). */
+export const accJournals = pgTable("acc_journals", {
+  id: id(), entryDate: ts("entry_date").notNull(), period: text("period").notNull(), sourceType: text("source_type").notNull(), sourceId: text("source_id").notNull(), seq: integer("seq").notNull().default(1),
+  memo: text("memo").notNull(), orgId: text("org_id"), createdBy: text("created_by"), createdAt: created(),
+}, (t) => [uniqueIndex("acc_journals_source").on(t.sourceType, t.sourceId, t.seq), index("acc_journals_date").on(t.entryDate)]);
+export const accLines = pgTable("acc_lines", {
+  id: id(), journalId: text("journal_id").notNull().references(() => accJournals.id), account: text("account").notNull(),
+  party: text("party"), // org:<id> | franchise:<id> | supplier:<name>
+  debitPaise: paise("debit_paise").notNull().default(0), creditPaise: paise("credit_paise").notNull().default(0),
+}, (t) => [index("acc_lines_journal").on(t.journalId), index("acc_lines_account").on(t.account, t.party)]);
+
+/** Monthly closing: open → reviewed → approved (CA) → locked. */
+export const finPeriods = pgTable("fin_periods", {
+  period: text("period").primaryKey(), status: text("status").notNull().default("open"), checks: jsonb("checks").notNull().default([]), checkedAt: ts("checked_at"), reviewedBy: text("reviewed_by"), reviewedAt: ts("reviewed_at"),
+  approvedBy: text("approved_by"), approvedAt: ts("approved_at"), lockedBy: text("locked_by"), lockedAt: ts("locked_at"), note: text("note"),
+});
+/** Return preparation: draft → verified → ca_approved → exported → filed (needs the ARN) → reconciled. The platform never files a return. */
+export const gstFilings = pgTable("gst_filings", {
+  id: id(), returnType: text("return_type").notNull(), period: text("period").notNull(), status: text("status").notNull().default("draft"), figures: jsonb("figures"), arn: text("arn"), filedOn: text("filed_on"), evidenceKey: text("evidence_key"),
+  history: jsonb("history").notNull().default([]), updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("gst_filings_period").on(t.returnType, t.period)]);
+/** CA decisions, append-only; the latest row of a topic counts. */
+export const caApprovals = pgTable("ca_approvals", {
+  id: id(), topic: text("topic").notNull(), decision: text("decision").notNull(), choice: text("choice"), caName: text("ca_name").notNull(), caMembership: text("ca_membership"), reference: text("reference").notNull(), note: text("note"), evidenceKey: text("evidence_key"),
+  recordedBy: text("recorded_by").notNull(), recordedRole: text("recorded_role").notNull(), createdAt: created(),
+}, (t) => [index("ca_approvals_topic").on(t.topic, t.createdAt)]);
+export const finImports = pgTable("fin_imports", {
+  id: id(), kind: text("kind").notNull(), name: text("name").notNull(), sha256: text("sha256").notNull(), rows: integer("rows").notNull(), added: integer("added").notNull(), period: text("period"), fileKey: text("file_key"), createdBy: text("created_by"), createdAt: created(),
+}, (t) => [uniqueIndex("fin_imports_file").on(t.kind, t.sha256)]);
+/** GSTR-2B rows from a file downloaded from the GST portal by the business / CA. */
+export const gstr2bLines = pgTable("gstr2b_lines", {
+  id: id(), importId: text("import_id").notNull().references(() => finImports.id), period: text("period").notNull(), supplierGstin: text("supplier_gstin").notNull(), supplierName: text("supplier_name"), kind: text("kind").notNull().default("invoice"), number: text("number").notNull(), docDate: text("doc_date"),
+  taxablePaise: paise("taxable_paise").notNull(), cgstPaise: paise("cgst_paise").notNull().default(0), sgstPaise: paise("sgst_paise").notNull().default(0), igstPaise: paise("igst_paise").notNull().default(0), itcAvailable: boolean("itc_available"),
+  status: text("status").notNull().default("missing_in_books"), billId: text("bill_id"), note: text("note"),
+}, (t) => [uniqueIndex("gstr2b_lines_doc").on(t.period, t.supplierGstin, t.kind, t.number)]);
+/** Bank statement rows (amount + = money in, − = money out). */
+export const bankLines = pgTable("bank_lines", {
+  id: id(), importId: text("import_id").notNull().references(() => finImports.id), account: text("account").notNull(), txnDate: ts("txn_date").notNull(), narration: text("narration").notNull(), reference: text("reference"), amountPaise: paise("amount_paise").notNull(), balancePaise: paise("balance_paise"),
+  rowHash: text("row_hash").notNull().unique(), status: text("status").notNull().default("unmatched"), matchType: text("match_type"), matchIds: jsonb("match_ids").notNull().default([]), differencePaise: paise("difference_paise").notNull().default(0), note: text("note"), matchedBy: text("matched_by"), matchedAt: ts("matched_at"),
+}, (t) => [index("bank_lines_date").on(t.txnDate, t.status)]);
+/** Receipt vouchers (GST on advances) and refund vouchers. Written only after the CA approves the "advance" treatment. Append-only. */
+export const gstVouchers = pgTable("gst_vouchers", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), kind: text("kind").notNull(), number: text("number").notNull().unique(), voucherDate: ts("voucher_date").notNull(), period: text("period").notNull(), amountPaise: paise("amount_paise").notNull(), taxablePaise: paise("taxable_paise").notNull(),
+  cgstPaise: paise("cgst_paise").notNull().default(0), sgstPaise: paise("sgst_paise").notNull().default(0), utgstPaise: paise("utgst_paise").notNull().default(0), igstPaise: paise("igst_paise").notNull().default(0), rateBps: integer("rate_bps").notNull(), placeOfSupply: text("place_of_supply"), snapshot: jsonb("snapshot").notNull(),
+  sourceKey: text("source_key").notNull().unique(), createdAt: created(),
+}, (t) => [index("gst_vouchers_period").on(t.period, t.orgId)]);
+/** Online Store fee rate for one customer (scope org) or store plan (scope plan); no rule = the "store_fee_bps" setting. */
+export const storeFeeRules = pgTable("store_fee_rules", {
+  id: id(), scope: text("scope").notNull(), scopeId: text("scope_id").notNull(), feeBps: integer("fee_bps").notNull(), effectiveFrom: ts("effective_from").notNull(), note: text("note"), createdBy: text("created_by"), createdAt: created(),
+}, (t) => [index("store_fee_rules_scope").on(t.scope, t.scopeId, t.effectiveFrom)]);
+export const exportJobs = pgTable("export_jobs", {
+  id: id(), orgId: text("org_id"), kind: text("kind").notNull(), params: jsonb("params").notNull(), status: text("status").notNull().default("queued"), fileKey: text("file_key"), fileName: text("file_name"), sizeBytes: integer("size_bytes"), error: text("error"), requestedBy: text("requested_by").notNull(),
+  createdAt: created(), finishedAt: ts("finished_at"),
+}, (t) => [index("export_jobs_org").on(t.orgId, t.createdAt)]);

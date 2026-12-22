@@ -96,7 +96,7 @@ export async function rechargesOf(orgId: string) {
 
 export async function documentsOf(orgId: string, kind: "invoice" | "credit_note" | "debit_note") {
   const db = await getDb();
-  return db.select().from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, orgId), eq(schema.billingDocuments.kind, kind))).orderBy(desc(schema.billingDocuments.docDate)).limit(500);
+  return db.select().from(schema.billingDocuments).where(and(eq(schema.billingDocuments.orgId, orgId), eq(schema.billingDocuments.kind, kind), sql`(${schema.billingDocuments.source} = 'system' or ${schema.billingDocuments.publishedAt} is not null)`)).orderBy(desc(schema.billingDocuments.docDate)).limit(500);
 }
 
 export async function creditHistory(orgId: string) {
@@ -115,13 +115,14 @@ export async function creditHistory(orgId: string) {
   });
 }
 
-/** Next document number per kind and financial year: VS/INV/2026-27/00001. */
-export async function nextDocNumber(kind: "invoice" | "credit_note" | "debit_note", at = new Date()) {
-  const db = await getDb();
-  const y = at.getMonth() >= 3 ? at.getFullYear() : at.getFullYear() - 1;
-  const prefix = `VS/${kind === "invoice" ? "INV" : kind === "credit_note" ? "CN" : "DN"}/${y}-${String(y + 1).slice(2)}/`;
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.billingDocuments).where(sql`${schema.billingDocuments.number} like ${prefix + "%"}`);
-  return `${prefix}${String((r?.n ?? 0) + 1).padStart(5, "0")}`;
+/**
+ * Next document number, 14 characters (GST allows 16): VS/26-27/00001 invoice, VC/26-27/00001 credit note, VD/26-27/00001
+ * debit note. Pass the transaction that inserts the document as `q`, so a failed insert does not leave a gap.
+ * Documents issued before 2026-12-22 keep their old numbers (VS/INV/2026-27/00001).
+ */
+export async function nextDocNumber(kind: "invoice" | "credit_note" | "debit_note", at = new Date(), q?: import("@/server/fin/sequence").Q) {
+  const { nextNumber } = await import("@/server/fin/sequence");
+  return nextNumber(q ?? (await getDb()), kind, at);
 }
 
 /** Vishwaship company details printed on invoices / notes (Admin → Billing documents). */

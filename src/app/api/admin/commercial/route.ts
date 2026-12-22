@@ -229,7 +229,8 @@ export async function POST(req: Request) {
       if (!r.ok) return apiError(409, "conflict", r.reason === "overlap" ? "An invoice already covers part of this period" : "Nothing billable in this period (or it is already on an invoice)");
       await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: b.orgId, kind: "billing", title: `Invoice ${r.number} issued`, href: `/portal/billing/document/${r.id}/` });
       await (await import("@/server/jobs/runner")).enqueue("billing.invoice_email", { docId: r.id }, { dedupeKey: `billing.invoice_email:${r.id}` });
-      return done(`Invoice ${r.number} issued: ${r.shipments} shipments, ${r.lines} lines`, { number: r.number, taxable: r.taxablePaise, gst: r.gstPaise }, b.orgId);
+      for (const x of r.also) await (await import("@/server/jobs/runner")).enqueue("billing.invoice_email", { docId: x.id }, { dedupeKey: `billing.invoice_email:${x.id}` });
+      return done(`Invoice ${[r.number, ...r.also.map((x) => x.number)].join(", ")} issued: ${r.shipments} shipments, ${r.lines} lines`, { number: r.number, taxable: r.taxablePaise, gst: r.gstPaise }, b.orgId);
     }
     case "note_issue": {
       if (!(await orgOk(b.orgId))) return apiError(404, "not_found", "Customer not found");

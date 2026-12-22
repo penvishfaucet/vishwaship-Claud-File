@@ -13,6 +13,8 @@ import { snapshotFor } from "./posting";
 export async function postNote(a: {
   orgId: string; kind: "credit_note" | "debit_note"; totalPaise: number; reason: string;
   refType: string; refId: string | null; actor?: string | null; chargeType?: string;
+  /** Service the note is about when it is not shipping, and the invoice it corrects when the caller knows it. */
+  service?: "store" | "notifications" | "same_day"; originalDocId?: string | null;
 }) {
   const db = await getDb();
   const { getSetting } = await import("@/server/quotes/service");
@@ -20,7 +22,7 @@ export async function postNote(a: {
   const rate = (await getSetting<number>("gst_bps", 1800)).value;
   const { taxablePaise, gstPaise } = fromInclusive(a.totalPaise, rate);
 
-  let shipment: { id: string; awb: string | null } | null = null, originalDocId: string | null = null;
+  let shipment: { id: string; awb: string | null } | null = null, originalDocId: string | null = a.originalDocId ?? null;
   // "dispute_topup" = a courier revision debited on top of a weight discrepancy: refId "<dispute id>:<new total>"
   const isDispute = a.refType === "dispute" || a.refType === "dispute_topup";
   if (a.refId && (a.refType === "shipment" || isDispute)) {
@@ -38,15 +40,25 @@ export async function postNote(a: {
   }
 
   const docDate = new Date();
+  // the note follows the invoice it corrects: same SAC, rate and place of supply; else today's shipping rule
+  const [orig] = originalDocId ? await db.select({ sac: schema.billingDocuments.sac, pos: schema.billingDocuments.placeOfSupply }).from(schema.billingDocuments).where(eq(schema.billingDocuments.id, originalDocId)) : [];
+  const { configOn, serviceConfigs } = await import("@/server/fin/tax");
+  const sac = orig?.sac && !orig.sac.includes(",") ? orig.sac : configOn(await serviceConfigs(), a.service ?? "shipping", docDate).sac;
   const line = {
+    sac, ...(a.service ? { service: a.service } : {}),
     description: a.reason, ref: shipment?.awb ?? a.refId, taxablePaise, gstPaise, rateBps: rate,
-    chargeType: a.chargeType ?? (isDispute ? "weight" : "other"), awb: shipment?.awb ?? null, shipmentId: shipment?.id ?? null,
+    chargeType: a.service ? "non_shipment" : a.chargeType ?? (isDispute ? "weight" : "other"), awb: shipment?.awb ?? null, shipmentId: shipment?.id ?? null,
   };
-  const snap = await snapshotFor(a.orgId, [line], docDate);
-  const id = newId("doc"), number = await nextDocNumber(a.kind, docDate);
-  await db.insert(schema.billingDocuments).values({
+  const snap = await snapshotFor(a.orgId, [line], docDate, orig?.pos);
+  const id = newId("doc");
+  await (await import("@/server/fin/periods")).assertOpen(docDate);
+  const number = await db.transaction(async (tx) => {
+   const number = await nextDocNumber(a.kind, docDate, tx);
+   await tx.insert(schema.billingDocuments).values({
     id, orgId: a.orgId, kind: a.kind, number, docDate, taxablePaise, gstPaise, totalPaise: a.totalPaise, reason: a.reason,
     refType: a.refType, refId: a.refId || null, lines: snap.lines, createdBy: a.actor ?? null, originalDocId, ...snap.fields,
+   });
+   return number;
   });
   return { id, number, taxablePaise, gstPaise };
 }

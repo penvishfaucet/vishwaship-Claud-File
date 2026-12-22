@@ -66,6 +66,7 @@ export async function issueShipmentInvoice(orgId: string, shipmentId: string, ac
   const gstBps = (await getSetting<number>("gst_bps", 1800)).value;
   const db = await getDb();
   const { nextDocNumber } = await import("@/server/billing");
+  const { assertOpen } = await import("@/server/fin/periods");
   for (let attempt = 0; attempt < 3; attempt++) {
     // everything is read before the transaction; inside it only the lock, the re-check and the insert (PGlite runs
     // one connection, so no other query may run while the transaction is open)
@@ -75,13 +76,15 @@ export async function issueShipmentInvoice(orgId: string, shipmentId: string, ac
     const docDate = new Date();
     const snap = await snapshotFor(orgId, raw, docDate);
     const taxable = raw.reduce((t, l) => t + l.taxablePaise, 0), gst = raw.reduce((t, l) => t + l.gstPaise, 0);
-    const id = newId("doc"), number = await nextDocNumber("invoice", docDate);
+    const id = newId("doc");
+    await assertOpen(docDate);
     try {
       return await db.transaction(async (tx) => {
         // one issuer at a time per shipment: a double click or two tabs cannot issue two invoices
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`shipinv:${shipmentId}`}))`);
         const again = await existing(orgId, row.s, tx);
         if (again) return { ok: true as const, docId: again.id, number: again.number, created: false };
+        const number = await nextDocNumber("invoice", docDate, tx);
         await tx.insert(schema.billingDocuments).values({
           id, orgId, kind: "invoice", number, docDate, taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst,
           refType: "shipment", refId: row.s.id, lines: snap.lines, createdBy: actor, ...snap.fields,

@@ -29,7 +29,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
   const raw = (doc.lines as DocLine[] | null) ?? [];
   const lines = splitLines(raw.length ? raw : [{ description: doc.reason ?? TITLE[doc.kind], ref: doc.refId, taxablePaise: doc.taxablePaise, gstPaise: doc.gstPaise }] as DocLine[], { supplierState: supState, pos, rateBps: doc.rateBps });
   // a tax invoice shows one entry per service (all AWBs in one); every AWB is in the annexure. Notes keep their lines.
-  type Row = { description: string; sub?: string; taxablePaise: number; gstPaise: number; cgstPaise: number; sgstPaise: number; utgstPaise: number; igstPaise: number; rate: number };
+  type Row = { description: string; sub?: string; taxablePaise: number; gstPaise: number; cgstPaise: number; sgstPaise: number; utgstPaise: number; igstPaise: number; rate: number; sac?: string | null };
   const rows: Row[] = doc.kind === "invoice"
     ? sections(lines).map((x) => ({ ...x, description: x.title, sub: x.service === "shipping" ? `${x.awbs} AWB${x.awbs === 1 ? "" : "s"} · ${x.note}` : `${x.items} item${x.items === 1 ? "" : "s"} · ${x.note}` }))
     : lines.map((l) => ({ ...l, sub: l.awb ? `AWB ${l.awb}` : l.ref ?? undefined }));
@@ -87,7 +87,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
         </div>
         <div>
           <div className="ti-lbl">Supply</div>
-          <div><b>SAC:</b> {t.sac} — Courier and logistics services</div>
+          <div><b>SAC:</b> {t.sac}</div>
           <div><b>Tax:</b> {intra ? `CGST + ${halfLabel} (same state)` : "IGST (inter-state)"}</div>
           <div><b>GST period:</b> {t.taxPeriod}</div>
           {doc.reason && <div><b>Reason:</b> {doc.reason}</div>}
@@ -106,7 +106,7 @@ export function TaxInvoice({ doc, company, awbHref }: { doc: DocRow; company: Co
             <tr key={i}>
               <td>{i + 1}</td>
               <td><span className={doc.kind === "invoice" ? "b" : undefined}>{l.description}</span>{l.sub ? <div className="ti-muted">{l.sub}</div> : null}</td>
-              <td>{t.sac}</td>
+              <td>{l.sac ?? t.sac}</td>
               <td className="r">{n(l.taxablePaise)}</td>
               {intra
                 ? <><td className="r">{n(l.cgstPaise)}<div className="ti-muted">@{pct(l.rate / 2)}</div></td><td className="r">{n(l.sgstPaise + l.utgstPaise)}<div className="ti-muted">@{pct(l.rate / 2)}</div></td></>

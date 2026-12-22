@@ -99,7 +99,7 @@ describe("per-shipment GST tax invoice", () => {
     const d = docs[0];
     expect(d).toMatchObject({ supplierGstin: VS_GSTIN, recipientGstin: CUST_GSTIN, recipientName: "Sharma Enterprises Pvt Ltd", recipientState: "07", placeOfSupply: "07", totalPaise: 11800, taxablePaise: 10000, cgstPaise: 900, sgstPaise: 900, igstPaise: 0, periodFrom: null });
     expect(d.recipientAddress).toBe("12 Main Road, New Delhi, Delhi - 110001");
-    expect(d.number).toMatch(/^VS\/INV\/\d{4}-\d{2}\/\d{5}$/);
+    expect(d.number).toMatch(/^VS\/\d{2}-\d{2}\/\d{5}$/);
     expect((await shipmentInvoiceState("org_s", id)).kind).toBe("issued");
   });
 
@@ -164,6 +164,11 @@ describe("monthly tax invoice (1st of the month)", () => {
     for (const [kind, amt, memo] of [["credits_purchase", -59000, "WhatsApp credits x1000"], ["store_plan", -35400, "Online Store plan (Dec)"]] as const)
       await db.insert(schema.ledgerEntries).values({ id: `le_mo${++k}`, walletId: w.id, kind, amountPaise: amt, idempotencyKey: `mo${k}`, balanceAfterPaise: 0, reservedAfterPaise: 0, memo, createdAt: IST("2026-12-15T12:00:00") });
 
+    // nothing is issued by itself before the CA's decisions are recorded and the owner switches it on
+    expect(await runMonthlyInvoices(IST("2027-01-01T00:13:00"))).toMatchObject({ skipped: expect.stringMatching(/CA approval/) });
+    const { recordApproval, setLive } = await import("@/server/fin/approvals");
+    for (const [topic, choice] of [["tax_classification"], ["wallet_advance", "advance"], ["eco", "not_applicable"], ["historical_migration"]] as const) await recordApproval({ userId: "ca", role: "ca" }, { topic, choice, decision: "approved", caName: "CA Test", reference: "Letter" });
+    await setLive("owner", true);
     const q = await runMonthlyInvoices(IST("2027-01-01T00:13:00"));
     expect(q).toMatchObject({ month: "2026-12" });
     const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, "billing.monthly_org:2026-12:org_mo"));
@@ -183,7 +188,7 @@ describe("monthly tax invoice (1st of the month)", () => {
     expect((doc.cgstPaise ?? 0) + (doc.sgstPaise ?? 0)).toBe(doc.gstPaise);
     const { sections, splitLines } = await import("./sections");
     const secs = sections(splitLines(doc.lines as never[], { supplierState: "07", pos: "07", rateBps: 1800 }));
-    expect(secs.map((x) => [x.service, x.awbs || x.items, x.taxablePaise + x.gstPaise])).toEqual([["shipping", 2, 17700], ["notifications", 1, 59000], ["store", 1, 35400]]);
+    expect(secs.map((x) => [x.service, x.awbs || x.items, x.taxablePaise + x.gstPaise])).toEqual([["shipping", 2, 17700], ["notifications", 1, 59000], ["subscription", 1, 35400]]);
     const ids = (doc.lines as Array<{ shipmentId?: string }>).map((l) => l.shipmentId).filter(Boolean);
     expect(new Set(ids)).toEqual(new Set([a1, a2]));
 

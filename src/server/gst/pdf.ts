@@ -28,7 +28,10 @@ async function logo(pdf: PDFDocument): Promise<PDFImage | null> {
 
 type Vish = Pick<Company, "legalName" | "gstin" | "address" | "email"> & Partial<Company>;
 
-export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8Array> {
+export async function documentPdf(doc: DocRow, current: Vish, o: { draft?: boolean } = {}): Promise<Uint8Array> {
+  // an external document is downloaded as the original file that was uploaded, never redrawn
+  if (doc.source === "external" && doc.fileKey) return new Uint8Array(await (await import("@/server/storage")).getPrivate(doc.fileKey));
+  const vishwaship: Vish = doc.issuer ? { ...current, ...(doc.issuer as Partial<Company>) } : current;
   // a franchise's own invoice / note to its customer: the franchise is the supplier on the document
   const franchise = !!doc.supplierName;
   const co: Partial<Company> & Vish = franchise ? { legalName: doc.supplierName!, gstin: doc.supplierGstin ?? "", address: doc.supplierAddress ?? "", email: "" } : vishwaship;
@@ -71,6 +74,8 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   y = H - 34; right(TITLE[doc.kind] ?? doc.kind, W - M, 20, bold, rgb(1, 1, 1));
   { const lbl = doc.kind === "invoice" ? "ORIGINAL FOR RECIPIENT" : "UNDER SECTION 34, CGST ACT", w = bold.widthOfTextAtSize(lbl, 7) + 14;
     page.drawRectangle({ x: W - M - w, y: H - 56, width: w, height: 13, color: orange }); y = H - 52; right(lbl, W - M - 7, 7, bold, rgb(1, 1, 1)); }
+
+  if (o.draft) { y = H - 70; right("DRAFT - NOT A TAX INVOICE", W - M, 9, bold, rgb(1, 1, 1)); }
 
   // ---- supplier (left) and its GST ids (right) ----
   y = H - bandH - 24;
@@ -115,7 +120,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   for (const l of wrap(t.recipientAddress ?? "", colW - 12, 8)) left.push([l, font, 8]);
   left.push([`GSTIN: ${t.recipientGstin ?? "Unregistered"}`, bold, 8]);
   if (t.recipientState) left.push([`State: ${stateName(t.recipientState)} (${t.recipientState})`, font, 8]);
-  const rightC: Array<[string, PDFFont, number]> = [["SUPPLY", bold, 6.5], [`SAC: ${t.sac} - Courier and logistics services`, font, 8],
+  const rightC: Array<[string, PDFFont, number]> = [["SUPPLY", bold, 6.5], [`SAC: ${t.sac}`, font, 8],
     [`Tax: ${intra ? `CGST + ${half} (same state)` : "IGST (inter-state)"}`, font, 8], [`GST period: ${t.taxPeriod}`, font, 8]];
   if (doc.reason) for (const l of wrap(`Reason: ${doc.reason}`, colW - 12, 8)) rightC.push([l, font, 8]);
   if (t.derived) for (const l of wrap("GST split worked out from current company and customer details (issued before GST snapshots).", colW - 12, 7)) rightC.push([l, font, 7]);
@@ -151,7 +156,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
     const sub = l.sub ? wrap(l.sub, X.sac - X.d - 8, 7) : [];
     const h = desc.length * 10 + sub.length * 9 + 6;
     if (y - h < M + 34) { newPage(); header(); }
-    text(i + 1, X.n, 8); text(t.sac, X.sac, 8); right(money(l.taxablePaise), X.tx, 8);
+    text(i + 1, X.n, 8); text(l.sac ?? t.sac, X.sac, 8); right(money(l.taxablePaise), X.tx, 8);
     if (intra) { right(money(l.cgstPaise), X.a, 8); right(money(l.sgstPaise + l.utgstPaise), X.b, 8); } else { right(pct(l.rate), X.a, 8); right(money(l.igstPaise), X.b, 8); }
     right(money(l.taxablePaise + l.gstPaise), X.amt, 8);
     desc.forEach((d, k) => { text(d, X.d, 8.5, l.strong ? bold : font, l.strong ? navy : ink); if (k < desc.length - 1) y -= 10; });
@@ -180,7 +185,7 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   const words = wrap(rupeesInWords(doc.totalPaise), 290, 8.5, bold);
   const bank = !franchise && co.bankAccountNo ? co : null;
   const bankLines = bank ? [bank.bankAccountName || name, [bank.bankName, bank.bankBranch].filter(Boolean).join(", "), `A/c no. ${bank.bankAccountNo}${bank.bankIfsc ? `   IFSC ${bank.bankIfsc}` : ""}`, bank.upiId ? `UPI ${bank.upiId}` : ""].filter(Boolean) as string[] : [];
-  need(Math.max(tots.length * 14 + 22, 22 + words.length * 11 + (bankLines.length ? 18 + bankLines.length * 10 : 0)));
+  need(Math.max(tots.length * 14 + 22, 80 + words.length * 11 + (bankLines.length ? 18 + bankLines.length * 10 : 0)));
   const yS = y, tx0 = 360;
   tots.forEach(([k, v]) => { text(k, tx0, 9); right(`Rs. ${money(v)}`, W - M, 9); y -= 14; });
   y -= 6;
@@ -189,6 +194,12 @@ export async function documentPdf(doc: DocRow, vishwaship: Vish): Promise<Uint8A
   const yT = y - 16;
   y = yS; text("AMOUNT IN WORDS", M, 6.5, bold, orange); y -= 11;
   for (const w of words) { text(w, M, 8.5, bold); y -= 11; }
+  const st = doc.settlement as { walletPaise?: number; codPaise?: number; duePaise?: number } | null;
+  if (st) {
+    const parts = [st.walletPaise ? `Paid from prepaid wallet Rs. ${money(st.walletPaise)}` : "", st.codPaise ? `Adjusted from COD payout Rs. ${money(st.codPaise)}` : "", st.duePaise ? `Balance due Rs. ${money(st.duePaise)}` : "Balance due Rs. 0.00"].filter(Boolean);
+    y -= 4; text("PAYMENT STATUS", M, 6.5, bold, orange); y -= 11; for (const w of wrap(parts.join("  |  "), 300, 8)) { text(w, M, 8); y -= 10; }
+  }
+  if (doc.irn) { y -= 4; text("IRN (Invoice Registration Portal)", M, 6.5, bold, orange); y -= 11; for (const w of [doc.irn.slice(0, 64), `Ack no. ${doc.irnAckNo ?? "-"}${doc.irnAckAt ? `, ${day(doc.irnAckAt)}` : ""}`]) { text(w, M, 7); y -= 9; } }
   if (bankLines.length) { y -= 6; text("BANK DETAILS", M, 6.5, bold, orange); y -= 11; for (const b of bankLines) { text(b, M, 8); y -= 10; } }
   y = Math.min(y, yT) - 10; rule(); y -= 14;
 

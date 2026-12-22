@@ -17,6 +17,8 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
   // sales staff (CRM only) land on their leads
   const me = await requireStaff();
   if (!can(me.role, "shipments.read") && can(me.role, "crm.read")) redirect("/admin/sales360/");
+  // the chartered accountant has no shipment access and lands on the GST accounts
+  if (me.role === "ca") redirect("/admin/gst-accounts/");
   const s = await requireStaff("shipments.read");
   // the owner's own accounts are left out of the figures (they still show in their own customer pages)
   const own = await ownAccountIds();

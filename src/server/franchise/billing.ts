@@ -92,11 +92,11 @@ export async function saveBillingSettings(actor: string, franchiseId: string, in
 
 // ---------------- numbering ----------------
 /** Franchise's own series: PREFIX/2627/0001 (invoice), PREFIXC/… (credit note), PREFIXD/… (debit note) — at most 16 characters. */
-export async function franchiseDocNumber(prefix: string, kind: "invoice" | "credit_note" | "debit_note", at = new Date()) {
+export async function franchiseDocNumber(prefix: string, kind: "invoice" | "credit_note" | "debit_note", at = new Date(), q?: import("@/server/fin/sequence").Q) {
   const ist = new Date(at.getTime() + 5.5 * 3600_000);
   const y = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
   const head = `${prefix}${kind === "invoice" ? "" : kind === "credit_note" ? "C" : "D"}/${String(y).slice(2)}${String(y + 1).slice(2)}/`;
-  const db = await getDb();
+  const db = q ?? (await getDb());
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.billingDocuments).where(sql`${schema.billingDocuments.number} like ${head + "%"}`);
   return `${head}${String((r?.n ?? 0) + 1).padStart(4, "0")}`;
 }
@@ -106,10 +106,11 @@ const supplierOf = (f: Franchise) => ({ gstin: f.gstin ?? "", state: gstinState(
 const recipientFranchise = (f: Franchise) => ({ businessName: f.legalName || f.businessName, gstin: f.gstin, address: { state: (f.address as { state?: string } | null)?.state ?? "" } });
 
 /** Insert a document, retrying the number once if two posts raced for it. */
-async function insertDoc(values: typeof schema.billingDocuments.$inferInsert, nextNumber: () => Promise<string>) {
+async function insertDoc(values: typeof schema.billingDocuments.$inferInsert, nextNumber: (q: import("@/server/fin/sequence").Q) => Promise<string>) {
   const db = await getDb();
+  await (await import("@/server/fin/periods")).assertOpen(values.docDate);
   for (let i = 0; i < 3; i++) {
-    try { await db.insert(schema.billingDocuments).values({ ...values, number: await nextNumber() }); return; }
+    try { await db.transaction(async (tx) => { await tx.insert(schema.billingDocuments).values({ ...values, number: await nextNumber(tx) }); }); return; }
     catch (e) { if (i === 2 || !/unique|duplicate/i.test(String((e as Error).message) + String((e as { cause?: { message?: string } }).cause?.message ?? ""))) throw e; }
   }
 }
@@ -149,7 +150,7 @@ export async function issueCustomerInvoices(actor: { userId: string; kind: "staf
     const snap = snapshotFrom(sup, o, lines, docDate);
     const taxable = lines.reduce((t, l) => t + l.taxablePaise, 0), gst = lines.reduce((t, l) => t + l.gstPaise, 0);
     await insertDoc({ id: newId("doc"), orgId: o.id, issuerFranchiseId: f.id, supplierName: sup.name, supplierAddress: sup.address, kind: "invoice", number: "", docDate, periodFrom: from, periodTo: to,
-      taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: actor.userId, ...snap.fields }, () => franchiseDocNumber(f.invoicePrefix!, "invoice", docDate));
+      taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: actor.userId, ...snap.fields }, (q) => franchiseDocNumber(f.invoicePrefix!, "invoice", docDate, q));
     await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: o.id, kind: "billing", title: `Invoice from ${sup.name} for ${period}`, href: "/portal/billing/invoices/" });
     made++;
   }
@@ -215,7 +216,7 @@ export async function issueFranchisePurchaseInvoices(actor: string, period: stri
     const snap = snapshotFrom(company, recipientFranchise(f), lines, docDate);
     const taxable = lines.reduce((t, l) => t + l.taxablePaise, 0), gst = lines.reduce((t, l) => t + l.gstPaise, 0);
     await insertDoc({ id: newId("doc"), orgId: null, recipientFranchiseId: f.id, kind: "invoice", number: "", docDate, periodFrom: from, periodTo: to,
-      taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: actor, ...snap.fields }, () => nextDocNumber("invoice", docDate));
+      taxablePaise: taxable, gstPaise: gst, totalPaise: taxable + gst, lines: snap.lines, createdBy: actor, ...snap.fields }, (q) => nextDocNumber("invoice", docDate, q));
     await audit({ actorUserId: actor, actorKind: "staff", action: "franchise.purchase_invoice", targetType: "franchise", targetId: f.id, details: { period, taxablePaise: taxable, gstPaise: gst } });
     made++;
   }
@@ -246,10 +247,10 @@ export async function franchiseNotes(a: { orgId: string; shipmentId: string; kin
   const sup = supplierOf(f);
   const toCustomer = snapshotFrom(sup, s.o, [line], docDate);
   await insertDoc({ id: newId("doc"), orgId: a.orgId, issuerFranchiseId: f.id, supplierName: sup.name, supplierAddress: sup.address, kind: a.kind, number: "", docDate, taxablePaise, gstPaise, totalPaise: a.totalPaise,
-    reason: a.reason, refType: a.refType, refId: a.refId, lines: toCustomer.lines, createdBy: a.actor ?? null, originalDocId: inv?.id ?? null, ...toCustomer.fields }, () => franchiseDocNumber(f.invoicePrefix!, a.kind, docDate));
+    reason: a.reason, refType: a.refType, refId: a.refId, lines: toCustomer.lines, createdBy: a.actor ?? null, originalDocId: inv?.id ?? null, ...toCustomer.fields }, (q) => franchiseDocNumber(f.invoicePrefix!, a.kind, docDate, q));
   const toFranchise = snapshotFrom(await companyTax(), recipientFranchise(f), [{ ...line, key: `f${line.key}` }], docDate);
   await insertDoc({ id: newId("doc"), orgId: null, recipientFranchiseId: f.id, kind: a.kind, number: "", docDate, taxablePaise, gstPaise, totalPaise: a.totalPaise,
-    reason: `${a.reason} (${s.o.businessName})`, refType: a.refType, refId: a.refId, lines: toFranchise.lines, createdBy: a.actor ?? null, ...toFranchise.fields }, () => nextDocNumber(a.kind, docDate));
+    reason: `${a.reason} (${s.o.businessName})`, refType: a.refType, refId: a.refId, lines: toFranchise.lines, createdBy: a.actor ?? null, ...toFranchise.fields }, (q) => nextDocNumber(a.kind, docDate, q));
   return true;
 }
 

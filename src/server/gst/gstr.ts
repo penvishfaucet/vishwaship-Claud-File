@@ -35,6 +35,19 @@ export function rateBuckets(d: Pick<Doc, "taxablePaise" | "gstPaise" | "rateBps"
   });
 }
 
+/** Like rateBuckets, but per SAC too (GSTR-1 Table 12). Documents whose lines carry no SAC use the document's. */
+export function sacBuckets(d: Parameters<typeof rateBuckets>[0]): Array<Bucket & { sac: string }> {
+  const lines = Array.isArray(d.lines) ? (d.lines as DocLine[]) : [];
+  const sacs = [...new Set(lines.map((l) => l.sac ?? d.tax.sac))];
+  if (sacs.length <= 1) return rateBuckets(d).map((b) => ({ ...b, sac: sacs[0] ?? d.tax.sac }));
+  const m = new Map<string, Bucket & { sac: string }>();
+  for (const l of splitLines(lines, { supplierState: d.supplierState, pos: d.tax.placeOfSupply, rateBps: d.rateBps })) {
+    const sac = l.sac ?? d.tax.sac, k = `${sac}|${l.rate}`, c = m.get(k) ?? { sac, rate: l.rate, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+    c.taxable += l.taxablePaise; c.cgst += l.cgstPaise; c.sgst += l.sgstPaise + l.utgstPaise; c.igst += l.igstPaise; m.set(k, c);
+  }
+  return [...m.values()];
+}
+
 export async function gstrWorkbook(docs: Doc[], o: { period: string; gstin: string; name: string; supplierState: string; itc?: { taxable: number; cgst: number; sgst: number; igst: number; bills: number } }) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -100,7 +113,7 @@ export async function gstrWorkbook(docs: Doc[], o: { period: string; gstin: stri
   // ---- hsn summary ----
   const hsn = (name: string, ds: Doc[]) => {
     const m = new Map<string, Bucket & { sac: string }>();
-    for (const d of ds) for (const b of rateBuckets(d)) { const k = `${d.tax.sac}|${b.rate}`; const c = m.get(k) ?? { sac: d.tax.sac, rate: b.rate, taxable: 0, cgst: 0, sgst: 0, igst: 0 }; add(c, b, sign(d)); m.set(k, c); }
+    for (const d of ds) for (const b of sacBuckets(d)) { const k = `${b.sac}|${b.rate}`; const c = m.get(k) ?? { sac: b.sac, rate: b.rate, taxable: 0, cgst: 0, sgst: 0, igst: 0 }; add(c, b, sign(d)); m.set(k, c); }
     const ws = sheet(name, ["HSN", "Description", "UQC", "Total Quantity", "Total Value", "Rate", "Taxable Value", "Integrated Tax Amount", "Central Tax Amount", "State/UT Tax Amount", "Cess Amount"], [10, 30, 7, 9, 14, 7, 14, 13, 13, 13, 9]);
     for (const c of m.values()) ws.addRow([c.sac, c.sac === "996812" ? "Courier services" : "Services", "NA", 0, R(c.taxable + c.cgst + c.sgst + c.igst), c.rate / 100, R(c.taxable), R(c.igst), R(c.cgst), R(c.sgst), 0]);
     return m;
@@ -110,8 +123,9 @@ export async function gstrWorkbook(docs: Doc[], o: { period: string; gstin: stri
   // ---- docs issued ----
   const ds = sheet("docs", ["Nature of Document", "Sr. No. From", "Sr. No. To", "Total Number", "Cancelled"], [40, 24, 24, 12, 10]);
   for (const [label, kind] of [["Invoices for outward supply", "invoice"], ["Credit Note", "credit_note"], ["Debit Note", "debit_note"]] as const) {
-    const nums = docs.filter((d) => d.kind === kind).map((d) => d.number).sort();
-    if (nums.length) ds.addRow([label, nums[0], nums[nums.length - 1], nums.length, 0]);
+    // one row per number series (documents issued before 22 Dec 2026 use the older, longer series)
+    const all = docs.filter((d) => d.kind === kind).map((d) => d.number).sort();
+    for (const series of [...new Set(all.map((n) => n.replace(/[^/]*$/, "")))]) { const nums = all.filter((n) => n.replace(/[^/]*$/, "") === series); ds.addRow([label, nums[0], nums[nums.length - 1], nums.length, 0]); }
   }
 
   // ---- GSTR-3B ----

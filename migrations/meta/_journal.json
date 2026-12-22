@@ -904,6 +904,13 @@
       "when": 1800570000000,
       "tag": "0128_merchant_id",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1800580000000,
+      "tag": "0129_gst_finance",
+      "breakpoints": true
     }
   ]
 }

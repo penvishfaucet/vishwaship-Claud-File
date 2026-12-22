@@ -88,10 +88,10 @@ export function taxPeriodOf(d: Date) {
 }
 
 // ---------- period presets (India time, April–March financial year) ----------
-export type PresetKey = "this_week" | "last_week" | "this_month" | "last_month" | "this_quarter" | "last_quarter" | "this_fy" | "last_fy" | "custom";
+export type PresetKey = "this_week" | "last_week" | "this_month" | "last_month" | "this_quarter" | "last_quarter" | "last_3_months" | "this_fy" | "last_fy" | "custom";
 export const PRESETS: Array<{ key: PresetKey; label: string }> = [
   { key: "this_week", label: "This Week" }, { key: "last_week", label: "Last Week" }, { key: "this_month", label: "This Month" },
-  { key: "last_month", label: "Last Month" }, { key: "this_quarter", label: "This Quarter" }, { key: "last_quarter", label: "Last Quarter" },
+  { key: "last_month", label: "Last Month" }, { key: "this_quarter", label: "This Quarter" }, { key: "last_quarter", label: "Last Quarter" }, { key: "last_3_months", label: "Last 3 Months" },
   { key: "this_fy", label: "Financial Year" }, { key: "last_fy", label: "Last Financial Year" }, { key: "custom", label: "Custom Range" },
 ];
 const ymd = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
@@ -110,6 +110,7 @@ export function presetRange(key: PresetKey, now = new Date(), custom?: { from?: 
     case "last_month": return { from: ymd(y, m - 1, 1), to: ymd(y, m, 0), label };
     case "this_quarter": return { from: ymd(qStartYear, qStartMonth, 1), to: ymd(y, m, d), label };
     case "last_quarter": { const s = new Date(Date.UTC(qStartYear, qStartMonth - 3, 1)); return { from: ymd(s.getUTCFullYear(), s.getUTCMonth(), 1), to: ymd(qStartYear, qStartMonth, 0), label }; }
+    case "last_3_months": return { from: ymd(y, m - 3, 1), to: ymd(y, m, 0), label };
     case "this_fy": return { from: ymd(fyStart, 3, 1), to: ymd(y, m, d), label: `FY ${fyStart}-${String(fyStart + 1).slice(2)}` };
     case "last_fy": return { from: ymd(fyStart - 1, 3, 1), to: ymd(fyStart, 2, 31), label: `FY ${fyStart - 1}-${String(fyStart).slice(2)}` };
     default: {

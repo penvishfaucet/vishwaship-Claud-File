@@ -125,3 +125,22 @@ html .gst-card.hl b { color: #C2410C; }
 /* Label Setting: the label row is repeated under the size slider where the preview card sits below the form */
 .lbl-near{display:none}
 @media (max-width:900px){.lbl-near{display:block}}
+
+/* GST Accounts: charts, step lists (owner 2026-12-22) */
+html .fin-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html .fin-chart { margin: 0; padding: 14px; min-width: 0; }
+html .fin-chart figcaption { display: flex; flex-direction: column; gap: 2px; color: #051C46; margin-bottom: 8px; }
+html .fin-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+html .fin-legend i, html .fin-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+html .fin-plot { position: relative; }
+html .fin-plot svg { width: 100%; height: auto; display: block; }
+html .fin-tip { position: absolute; top: 0; transform: translateX(-50%); background: #fff; border: 1px solid #dbe3ee; border-radius: 8px; box-shadow: 0 6px 18px rgba(5,28,70,.14); padding: 8px 10px; font-size: 12px; display: grid; gap: 3px; pointer-events: none; white-space: nowrap; color: #22304a; }
+html .fin-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+html .fin-bars li { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+html .fin-bars li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html .fin-track { height: 14px; }
+html .fin-track i { display: block; height: 14px; border-radius: 0 4px 4px 0; min-width: 1px; }
+html .fin-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 10px; }
+html .fin-steps li { font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #eef2f8; color: #4b5872; }
+html .fin-steps li.on { background: #051C46; color: #fff; }
+@media (max-width: 900px) { html .fin-charts { grid-template-columns: minmax(0, 1fr); } }

@@ -48,6 +48,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/cod-remittance/", label: "COD & Early COD", icon: BadgeIndianRupee, perm: "finance.read" },
     { href: "/admin/billing-documents/", label: "Invoices & Notes", icon: FileSpreadsheet, perm: "finance.read" },
     { href: "/admin/finance-gst/", label: "Finance & GST", icon: Landmark, perm: "finance.read" },
+    { href: "/admin/gst-accounts/", label: "GST Accounts", icon: Landmark, perm: "finance.read" },
     { href: "/admin/couriers/", label: "Couriers & Rate Cards", icon: TruckIcon, perm: "pricing.read" },
     { href: "/admin/rate-charts/", label: "Rate Charts (PDF)", icon: FileDown, perm: "pricing.read" },
     { href: "/admin/rate-calculator/", label: "Rate Calculator", icon: Scale, perm: "pricing.read" },
