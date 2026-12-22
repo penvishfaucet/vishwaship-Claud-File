@@ -197,7 +197,7 @@ describe("RTO on a partner that takes returns only in its panel (Shipmozo)", () 
     expect(await alerts(sid)).toHaveLength(1);
   });
 
-  it("the customer's own Return click gives the same alert; a re-attempt does not", async () => {
+  it("the customer's own Return click gives the same alert; a re-attempt does not give the RTO one", async () => {
     const a = await shipmozo(), b = await shipmozo();
     await requestNdrAction({ caseId: (await openNdrCase(a))!, orgId: ORG, kind: "rto", source: "client" });
     await requestNdrAction({ caseId: (await openNdrCase(b))!, orgId: ORG, kind: "reattempt", source: "client" });
@@ -217,6 +217,31 @@ describe("RTO on a partner that takes returns only in its panel (Shipmozo)", () 
     expect((c.requestPayload as { pushedAt?: string }).pushedAt).toBeUndefined();
     expect(await queuePanelReturn(b)).toBe(true);
     expect((await db.select().from(schema.ndrCases).where(eq(schema.ndrCases.shipmentId, b)))[0]).toMatchObject({ status: "action_requested", requestedAction: "rto" });
+  });
+
+  it("a re-attempt rings the bell and the phones once per failed attempt, with the panel's button; also when asked on a ticket", async () => {
+    const { queuePanelReattempt } = await import("./panel-return");
+    const sid = await shipmozo();
+    const bell = async (id: string) => db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.id, `ndrp_${id}`));
+    const rang = async (id: string) => (await db.select().from(schema.crmNotifications)).filter((x) => x.dedupeKey?.startsWith(`ndr-panel:${id}:`)).map((x) => x.userId).sort();
+    const first = (await openNdrCase(sid))!;
+    expect(await queuePanelReattempt(sid)).toBe(true);
+    expect(await caseOf(first)).toMatchObject({ status: "action_requested", requestedAction: "reattempt", requestPayload: { manual: true } });
+    expect((await bell(first))[0].title).toContain("press Re-Attempt in the Shipmozo panel");
+    expect(await rang(first)).toEqual(["st_owner", "st_support"]);
+    expect(await queuePanelReattempt(sid)).toBe(false); // written again
+    expect(await rang(first)).toHaveLength(2);
+    await markPushed(first, "st_owner");
+    const second = (await openNdrCase(sid))!; // the courier fails again
+    await requestNdrAction({ caseId: second, orgId: ORG, kind: "reattempt", source: "whatsapp" });
+    expect(await rang(second)).toEqual(["st_owner", "st_support"]);
+    // another partner without an API: alerted too, without the Shipmozo steps
+    const other = (await openNdrCase(await shipment("delhivery_b2b")))!;
+    await requestNdrAction({ caseId: other, orgId: ORG, kind: "update_address", payload: { line1: "2 New Road" }, source: "client" });
+    expect((await bell(other))[0].title).toMatch(/^New address: pass it to the courier/);
+    expect(await rang(other)).toHaveLength(2);
+    // no failed attempt waiting: nothing
+    expect(await queuePanelReattempt(await shipmozo("in_transit"))).toBe(false);
   });
 
   it("nothing for other partners, or for a parcel already returning or delivered", async () => {

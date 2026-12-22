@@ -95,8 +95,9 @@ export async function requestNdrAction(a: { caseId: string; orgId?: string; kind
   }
   // no API / refused: the operations team passes it on
   await db.update(schema.ndrCases).set({ requestPayload: { ...base, manual: true, ...(r && !r.ok && r.error.category !== "unsupported" ? { note: hideProviders(r.error.message).slice(0, 200) } : {}) } }).where(eq(schema.ndrCases.id, a.caseId));
-  const { PANEL_RETURN, alertPanelReturn } = await import("./panel-return");
+  const { PANEL_RETURN, alertPanelReattempt, alertPanelReturn } = await import("./panel-return");
   if (a.kind === "rto" && PANEL_RETURN[row.sh.provider]) await alertPanelReturn(row.sh);
+  else if (a.kind !== "rto") await alertPanelReattempt(row.sh, a.caseId, a.kind, a.source === "ai_call" ? " — buyer said so on the AI call" : a.source === "whatsapp" ? " — buyer chose it on WhatsApp" : "");
   else await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ndr_push", title: `NDR ${a.kind.replace("_", " ")} to push to the courier — AWB ${row.sh.awb ?? ""}${a.source === "ai_call" ? " (buyer said so on the AI call)" : a.source === "whatsapp" ? " (buyer chose it on WhatsApp)" : ""}`.slice(0, 200), href: "/admin/ndr/?queue=push", perm: "shipments.read" });
   return { ok: true, status: "queued", message: a.kind === "reattempt" ? "Re-attempt request received — Vishwaship is passing it to the courier" : a.kind === "rto" ? "Return request received — Vishwaship is passing it to the courier" : "New address received — Vishwaship is passing it to the courier" };
 }

@@ -12,14 +12,45 @@ import type { CasePayload } from "./service";
  * Wherever the customer asks (NDR page, ticket, chat, WhatsApp, AI call), the request waits in Admin → NDR / RTO →
  * "Push to courier" until staff mark it pushed, and staff are told at once: admin bell + push on their phone. No email.
  */
+/** Steps for a re-attempt (and a new address, typed in the same form) in the same panel. */
+export const PANEL_REATTEMPT: typeof PANEL_RETURN = {
+  shipmozo: { label: "Shipmozo", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Re-Attempt" },
+};
 export const PANEL_RETURN: Record<string, { label: string; url: string; how: string }> = {
   shipmozo: { label: "Shipmozo", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Return → “Yes, Return”" },
 };
 const QUEUE = "/admin/ndr/?queue=push";
 const OVER = ["delivered", "cancelled", "lost"];
 
+type Sh = { id: string; orgId: string; provider: string; awb: string | null };
+
+async function phones(title: string, body: string, key: string) {
+  const db = await getDb();
+  const staff = await db.select({ id: schema.users.id, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
+  const who = staff.filter((u) => u.role && ROLE_PERMISSIONS[u.role as keyof typeof ROLE_PERMISSIONS]?.includes("tickets.write")).map((u) => u.id);
+  const { notify } = await import("@/server/crm-app/notify");
+  await notify(who, "escalation", title, body, QUEUE, key);
+}
+
+/**
+ * A re-attempt or new address that no API could pass on (owner 2026-12-22: requests waited in the queue for days while the
+ * courier used up its attempts): bell + phone push at once, once per failed attempt, for every partner.
+ */
+export async function alertPanelReattempt(sh: Sh, caseId: string, kind: "reattempt" | "update_address", saidBy = "") {
+  try {
+    const db = await getDb();
+    const [o] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, sh.orgId));
+    const p = PANEL_REATTEMPT[sh.provider], what = kind === "reattempt" ? "Re-attempt" : "New address";
+    const title = `${what}: ${p ? `press Re-Attempt in the ${p.label} panel` : "pass it to the courier"} — AWB ${sh.awb ?? ""} (${o?.name ?? "customer"})${saidBy}`.slice(0, 200);
+    const made = await db.insert(schema.staffAlerts).values({ id: `ndrp_${caseId}`, kind: "ndr_push", title, href: QUEUE, perm: "shipments.read" }).onConflictDoNothing().returning({ id: schema.staffAlerts.id });
+    if (!made.length) return false;
+    await phones(p ? `${what}: press Re-Attempt in ${p.label}` : `${what}: pass it to the courier`, `AWB ${sh.awb ?? ""} · ${o?.name ?? "customer"}. Do it today, before the courier sends it back.`, `ndr-panel:${caseId}`);
+    return true;
+  } catch (e) { console.error("[reattempt alert]", (e as Error).message); return false; }
+}
+
 /** Bell + phone push, once per shipment. An alert that fails never stops the request itself. */
-export async function alertPanelReturn(sh: { id: string; orgId: string; provider: string; awb: string | null }) {
+export async function alertPanelReturn(sh: Sh) {
   const p = PANEL_RETURN[sh.provider];
   if (!p) return false;
   try {
@@ -28,12 +59,23 @@ export async function alertPanelReturn(sh: { id: string; orgId: string; provider
     const title = `RTO: press Return in the ${p.label} panel — AWB ${sh.awb ?? ""} (${o?.name ?? "customer"})`.slice(0, 200);
     const made = await db.insert(schema.staffAlerts).values({ id: `rtop_${sh.id}`, kind: "rto_panel", title, href: QUEUE, perm: "shipments.read" }).onConflictDoNothing().returning({ id: schema.staffAlerts.id });
     if (!made.length) return false;
-    const staff = await db.select({ id: schema.users.id, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
-    const who = staff.filter((u) => u.role && ROLE_PERMISSIONS[u.role as keyof typeof ROLE_PERMISSIONS]?.includes("tickets.write")).map((u) => u.id);
-    const { notify } = await import("@/server/crm-app/notify");
-    await notify(who, "escalation", `RTO: press Return in ${p.label}`, `AWB ${sh.awb ?? ""} · ${o?.name ?? "customer"}. ${p.label} takes returns only in its panel.`, QUEUE, `rto-panel:${sh.id}`);
+    await phones(`RTO: press Return in ${p.label}`, `AWB ${sh.awb ?? ""} · ${o?.name ?? "customer"}. ${p.label} takes returns only in its panel.`, `rto-panel:${sh.id}`);
     return true;
   } catch (e) { console.error("[rto panel alert]", (e as Error).message); return false; }
+}
+
+/** A re-attempt asked for on a ticket / chat: the open failed attempt joins the push queue. Nothing without one, or when it is asked already. */
+export async function queuePanelReattempt(shipmentId: string) {
+  try {
+    const db = await getDb();
+    const C = schema.ndrCases;
+    const [sh] = await db.select({ provider: schema.shipments.provider, status: schema.shipments.status }).from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
+    if (!sh || !PANEL_REATTEMPT[sh.provider] || sh.status !== "ndr") return false;
+    const [c] = await db.select({ id: C.id, status: C.status }).from(C).where(and(eq(C.shipmentId, shipmentId), eq(C.kind, "ndr"))).orderBy(desc(C.createdAt)).limit(1);
+    if (c?.status !== "open") return false;
+    const { requestNdrAction } = await import("./service");
+    return (await requestNdrAction({ caseId: c.id, kind: "reattempt", source: "client" })).ok;
+  } catch (e) { console.error("[reattempt queue]", shipmentId, (e as Error).message); return false; }
 }
 
 /** An RTO asked for on a ticket / chat, or raised by staff as a complaint: put it in the push queue and tell staff. */
