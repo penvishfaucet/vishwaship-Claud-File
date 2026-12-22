@@ -16,6 +16,9 @@ import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
 import { staffUnread } from "@/server/support/chat";
 import { s360Role, stageCounts } from "@/server/sales360/core";
 
+/** The "N tickets pending" corner popup: paused by the owner 2026-12-22. The red count on Tickets in the menu stays. */
+const PENDING_TICKETS_POPUP: boolean = false;
+
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin — Vishwaship" };
 
@@ -48,7 +51,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {children}
       {!s.impersonatorId && <StaffHeartbeat />}
       {can(s.role, "tickets.read") && <SupportChatWatcher />}
-      {tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}
+      {PENDING_TICKETS_POPUP && tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}
     </AdminShell>
   );
 }

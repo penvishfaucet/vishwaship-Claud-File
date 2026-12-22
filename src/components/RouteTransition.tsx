@@ -30,6 +30,9 @@ function isInternalNav(e: MouseEvent): string | null {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
   const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
   if (!a || a.hasAttribute("download") || a.dataset.noTransition !== undefined) return null;
+  // a button inside a link (a cross, a copy icon) does its own thing and opens no page
+  const b = (e.target as Element).closest("button,[role=button]");
+  if (b && b !== a && a.contains(b)) return null;
   if (a.target && a.target !== "_self") return null;
   const url = new URL(a.href, location.href);
   if (url.origin !== location.origin) return null;

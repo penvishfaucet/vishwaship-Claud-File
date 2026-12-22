@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { STATE_LABEL } from "@/lib/support";
 import type { ChatSummary } from "@/lib/support-chat";
 import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
+import { SwipeToast } from "./SwipeToast";
 
 /**
  * Admin → Support Chat (owner 2026-12-06): WhatsApp-Web-like inbox. Chats on the left (unread first-class), the
@@ -298,10 +299,9 @@ export function SupportChatWatcher() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 12_000); return () => clearTimeout(t); }, [toast]);
   if (!toast || path?.startsWith("/admin/support-chat")) return null;
   return (
-    <Link href={`/admin/support-chat/?c=${toast.ticketId}`} className="wa-toast admin" onClick={() => setToast(null)} aria-live="polite">
+    <SwipeToast key={toast.id} href={`/admin/support-chat/?c=${toast.ticketId}`} className="wa-toast admin" onClose={() => setToast(null)}>
       <span className="wa-av" style={{ width: 36, height: 36, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{toast.business.slice(0, 1).toUpperCase()}</span>
       <span className="wa-toast-t"><b>💬 {toast.business}{toast.awb ? ` · AWB ${toast.awb}` : ""}</b><span>{toast.body}</span></span>
-      <span className="wa-toast-x" role="button" aria-label="Dismiss" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setToast(null); }}><X size={16} /></span>
-    </Link>
+    </SwipeToast>
   );
 }

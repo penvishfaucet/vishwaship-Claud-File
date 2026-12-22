@@ -109,7 +109,9 @@
 .wai-status.open{background:#d9fdd3;color:#008069}
 @media (max-width:1180px){.wai{grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.wai-info{display:none}.wai.info .wai-info{display:block;position:fixed;right:0;top:0;bottom:0;width:300px;z-index:1300;box-shadow:-8px 0 24px rgba(0,0,0,.18)}}
 @media (max-width:760px){.wai{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 120px)}.wai.chat .wai-side{display:none}.wai:not(.chat) .wai-main{display:none}}
-.wa-toast.admin{bottom:auto;top:70px}
+.wa-toast.admin{bottom:auto;top:70px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.wa-toast-go{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:10px 0 10px 12px;color:inherit;text-decoration:none;-webkit-touch-callout:none}
+.wa-toast.admin .wa-toast-x{flex:none;width:48px;height:48px;margin-right:4px;padding:0;border:0;background:none;cursor:pointer}
 .wai .hide-desk{display:none}
 @media (max-width:760px){.wai .hide-desk{display:grid}}
 .wa-dup{display:block;background:#fff6ec;color:#8a3a00;font-weight:600;font-size:13px;padding:9px 12px;text-align:center;flex:0 0 auto}
