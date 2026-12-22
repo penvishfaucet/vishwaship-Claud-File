@@ -1,0 +1,18 @@
+.apo{width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);margin:auto;padding:0;border:0;border-radius:22px;background:#fff;color:#051C46;text-align:center;overflow:auto;box-shadow:0 30px 70px rgba(5,28,70,.4);animation:apoIn .35s ease-out both}
+.apo::backdrop{background:rgba(5,28,70,.6)}
+.apo-top{position:relative;padding:18px 16px 0;background:linear-gradient(180deg,#FFE9DB,#FFF6F0);border-bottom:1px solid #f6dccb}
+.apo-top>svg{display:block;width:min(230px,62vw);height:auto;margin:0 auto}
+.apo-x{position:absolute;right:10px;top:10px;width:40px;height:40px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.85);color:#051C46;cursor:pointer}
+.apo-body{padding:18px 24px 24px}
+.apo h2{margin:0 0 10px;font-size:25px;line-height:1.2;color:#051C46;outline:none}
+.apo p{margin:0 0 11px;font-size:15px;line-height:1.55;color:#33415c}
+.apo p b{color:#051C46}
+.apo .apo-ty{margin:14px 0 18px;font-weight:700;color:#B8420A}
+.apo-btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.apo-btns .btn{min-height:44px}
+.apo-bow{transform-origin:130px 205px;animation:apoBow 3.4s ease-in-out infinite}
+.apo-tear{animation:apoTear 3.4s ease-in infinite}
+@keyframes apoIn{from{opacity:0;transform:translateY(14px) scale(.97)}}
+@keyframes apoBow{0%,35%,100%{transform:none}55%,75%{transform:translateY(9px) scaleY(.955)}}
+@keyframes apoTear{0%,30%{opacity:0;transform:none}45%{opacity:1}85%,100%{opacity:0;transform:translateY(17px)}}
+@media (prefers-reduced-motion:reduce){.apo,.apo-bow,.apo-tear{animation:none}}

@@ -32,6 +32,8 @@ import { needsSignupDetails } from "@/server/auth/signup-details";
 import { WalletHoldBanner } from "@/components/portal/WalletHoldBanner";
 import { AgreementBanner } from "@/components/portal/AgreementBanner";
 import { AgreementPopup } from "@/components/portal/AgreementPopup";
+import { ApologyPopup } from "@/components/portal/ApologyPopup";
+import { apologyFor } from "@/server/apology";
 import { AGREEMENT_VERSION } from "@/lib/client-agreement";
 import { walletHoldSummary } from "@/server/wallet-hold";
 
@@ -62,7 +64,7 @@ export default async function PortalLayout({ children }: { children: React.React
   // Sign-up details (mobile, business, parcels per day) are required once — Google / mobile-OTP sign-ups give them on /welcome/.
   if (!viewingAsAdmin && me && needsSignupDetails(me, ctx.org)) redirect("/welcome/");
   const storeOn = f.modules.online_store.enabled;
-  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan, pickupAsks, agreement] = await Promise.all([
+  const [earlyCod, labels, tk, ob, wc, storePending, storeLow, toPrint, store, hold, supportText, avatar, plan, pickupAsks, agreement, apology] = await Promise.all([
     import("@/server/early-cod").then((m) => m.earlyCodOffered(orgId)).catch(() => false),
     Promise.all(Object.keys(NAV_LABEL_DEFAULTS).filter((id) => `nav.${id}` in CONTENT_KEYS).map(async (id) => [id, await t(`nav.${id}`)])).then((x) => Object.fromEntries(x)),
     db.select({ id: schema.tickets.id, number: schema.tickets.number, subject: schema.tickets.subject, status: schema.tickets.status, createdAt: schema.tickets.createdAt,
@@ -86,6 +88,7 @@ export default async function PortalLayout({ children }: { children: React.React
       const s = await m.agreementState(ctx.org);
       return { ...s, init: s.ask && !viewingAsAdmin ? await m.agreementInit(ctx.org, ctx.session.userId) : null };
     }).catch(() => null),
+    apologyFor(ctx.org, ctx.session.userId, viewingAsAdmin).catch(() => false),
   ]);
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
   const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
@@ -129,10 +132,12 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       )}
       {agreement?.ask && !viewingAsAdmin && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
-      {agreement?.init && <AgreementPopup version={AGREEMENT_VERSION} party={agreement.init.party} ask={agreement.init.ask} must={agreement.must} updated={!!agreement.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
-      {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
-      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin} />}
-      {kycPending && !viewingAsAdmin && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
+      {apology && <ApologyPopup name={ctx.session.name ?? ""} staffView={viewingAsAdmin} />}
+      {/* one message at a time: the others follow once the apology is closed */}
+      {agreement?.init && !apology && <AgreementPopup version={AGREEMENT_VERSION} party={agreement.init.party} ask={agreement.init.ask} must={agreement.must} updated={!!agreement.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
+      {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology} />}
+      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology} />}
+      {kycPending && !viewingAsAdmin && !apology && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
       {!viewingAsAdmin && <AppBeta where="portal" />}
