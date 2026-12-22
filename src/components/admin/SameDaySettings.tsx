@@ -8,9 +8,10 @@ export type SettingsView = { enabled: boolean; mode: string; liveHint: string | 
 
 const Note = ({ m }: { m: Msg }) => (m ? <p className={`small ${m.ok ? "t-credit b" : "err"}`} role="status" style={{ margin: 0 }}>{m.message}</p> : null);
 
-export function SameDaySettings({ v, save, test, toggle }: { v: SettingsView; save: Act; test: Act; toggle: Act }) {
+export function SameDaySettings({ v, save, test, ip, toggle }: { v: SettingsView; save: Act; test: Act; ip: Act; toggle: Act }) {
   const [sm, saveA, saving] = useActionState(save, null);
   const [tm, testA, testing] = useActionState(test, null);
+  const [im, ipA, checking] = useActionState(ip, null);
   const [om, toggleA, toggling] = useActionState(toggle, null);
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -33,9 +34,10 @@ export function SameDaySettings({ v, save, test, toggle }: { v: SettingsView; sa
       </form>
       <div className="row wrap" style={{ gap: 8 }}>
         <form action={testA}><button className="btn btn-sm btn-outline" disabled={testing}>{testing ? "Testing…" : "Test connection"}</button></form>
+        <form action={ipA}><button className="btn btn-sm btn-outline" disabled={checking}>{checking ? "Checking…" : "Check server IP"}</button></form>
         <form action={toggleA}><input type="hidden" name="on" value={v.enabled ? "0" : "1"} /><button className={`btn btn-sm ${v.enabled ? "btn-outline" : "btn-navy"}`} disabled={toggling}>{v.enabled ? "Stop bookings" : "Start bookings"}</button></form>
       </div>
-      <Note m={tm ?? (v.lastTestMessage ? { ok: !!v.lastTestOk, message: v.lastTestMessage } : null)} /><Note m={om} />
+      <Note m={tm ?? (v.lastTestMessage ? { ok: !!v.lastTestOk, message: v.lastTestMessage } : null)} /><Note m={im} /><Note m={om} />
     </div>
   );
 }

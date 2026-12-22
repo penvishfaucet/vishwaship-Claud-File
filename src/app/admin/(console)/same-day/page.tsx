@@ -4,6 +4,7 @@ import { SameDayFix, SameDaySettings, type Msg } from "@/components/admin/SameDa
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { enterFinalFare, resolveCheck, sameDayBoard } from "@/server/same-day/service";
+import { serverIp } from "@/server/same-day/server-ip";
 import { isReady, sameDaySettings, saveSettings, setEnabled, testConnection, webhookToken } from "@/server/same-day/settings";
 import { formatINR } from "@/lib/money";
 import { STATUS, type SameDayStatus, priceFor } from "@/lib/same-day";
@@ -21,6 +22,11 @@ async function test(): Promise<Msg> {
   "use server";
   const st = await requireStaff("integrations.write");
   const r = await testConnection(st.userId); revalidatePath(PATH); return r;
+}
+async function ip(): Promise<Msg> {
+  "use server";
+  await requireStaff("integrations.write");
+  return serverIp();
 }
 async function toggle(_: Msg, fd: FormData): Promise<Msg> {
   "use server";
@@ -77,7 +83,7 @@ export default async function SameDayAdmin() {
       </section>
       {setup && <section className="card mt16" style={{ padding: 16 }}>
         <h2 className="b" style={{ margin: "0 0 10px", fontSize: 15 }}>Connection and price</h2>
-        <SameDaySettings save={save} test={test} toggle={toggle} v={{ enabled: cfg.enabled, mode: cfg.mode, liveHint: cfg.liveKeyHint, testHint: cfg.testKeyHint, marginPct: cfg.marginBps / 100, minMarginRupees: cfg.minMarginPaise / 100, rcmPct: cfg.rcmBps / 100, vehicles: cfg.vehicles, lastTestOk: cfg.lastTestOk, lastTestMessage: cfg.lastTestMessage }} />
+        <SameDaySettings save={save} test={test} ip={ip} toggle={toggle} v={{ enabled: cfg.enabled, mode: cfg.mode, liveHint: cfg.liveKeyHint, testHint: cfg.testKeyHint, marginPct: cfg.marginBps / 100, minMarginRupees: cfg.minMarginPaise / 100, rcmPct: cfg.rcmBps / 100, vehicles: cfg.vehicles, lastTestOk: cfg.lastTestOk, lastTestMessage: cfg.lastTestMessage }} />
         <h3 className="small b" style={{ margin: "18px 0 6px" }}>Status updates from Porter (give these to Porter)</h3>
         <dl className="kv-list"><dt>URL</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{site}/api/webhooks/porter/</dd><dt>Method</dt><dd>POST</dd><dt>Header name</dt><dd className="mono">x-api-key</dd><dt>Header value</dt><dd><details><summary className="link-navy">Show</summary><span className="mono" style={{ wordBreak: "break-all" }}>{token}</span></details></dd></dl>
         <p className="tiny muted" style={{ margin: "8px 0 0" }}>Deliveries update every minute even without this.</p>
