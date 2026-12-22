@@ -2,14 +2,14 @@ import { HelpTip } from "@/components/portal/daily/HelpTip";
 import { CopyBtn } from "@/components/portal/orders/ui";
 import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/components/IdLinks";
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { NdrActions } from "@/components/portal/NdrActions";
 import { carrierLogo } from "@/lib/site";
 import { StatusChip } from "@/lib/status";
 import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 import { NdrAiCalling } from "@/components/portal/NdrAiCalling";
-import { aiCallingEnabled, ndrCallCredits, ndrCallSettings, type CasePayload } from "@/server/ndr/service";
+import { aiCallingEnabled, canAskAgain, ndrCallCredits, ndrCallSettings, type CasePayload } from "@/server/ndr/service";
 import { bolnaAccount } from "@/server/ndr/ai-call";
 import { NdrWhatsapp } from "@/components/portal/NdrWhatsapp";
 import { creditCost, ndrWhatsappOn, whatsappMode } from "@/server/whatsapp/service";
@@ -17,6 +17,8 @@ import { creditCost, ndrWhatsappOn, whatsappMode } from "@/server/whatsapp/servi
 const WA_TEXT: Record<string, string> = { sent: "WhatsApp sent", failed: "WhatsApp not sent", skipped: "WhatsApp not sent" };
 const CALL_TEXT: Record<string, string> = { queued: "AI call queued", calling: "AI calling the buyer…", completed: "AI call done", no_answer: "Buyer did not pick up", failed: "AI call failed", skipped: "AI call not made" };
 const OUTCOME: Record<string, string> = { reattempt: "Buyer wants the parcel", rto: "Buyer does not want it", unclear: "Answer unclear" };
+
+const over = (s: string) => ["delivered", "cancelled", "lost"].includes(s) || s.startsWith("rto");
 
 export default async function NdrPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string }> }) {
   const sp = await searchParams;
@@ -30,6 +32,13 @@ export default async function NdrPage({ searchParams }: { searchParams: Promise<
     .innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.ndrCases.orgId, ctx.org.id), eq(schema.ndrCases.kind, tab))).orderBy(desc(schema.ndrCases.createdAt));
   const done = (st: string) => (tab === "ndr" ? st === "delivered" : st === "rto_delivered");
+  const newest = new Set<string>(); // the last failed attempt of each parcel: only that one can be asked again
+  const seen = new Set<string>();
+  for (const r of rows) if (!seen.has(r.s.id)) { seen.add(r.s.id); newest.add(r.c.id); }
+  const mailIds = rows.map((r) => ((r.c.requestPayload ?? {}) as CasePayload).mailId).filter((x): x is string => !!x);
+  const M = schema.supportAgentMessages, E = schema.partnerEscalations;
+  const mails = new Map((mailIds.length ? await db.select({ id: M.id, status: M.status, sentAt: M.sentAt, repliedAt: E.lastReplyAt, ticketId: E.ticketId }).from(M).innerJoin(E, eq(E.id, M.escalationId)).where(inArray(M.id, mailIds)) : []).map((m) => [m.id, m]));
+  const when = (d: Date | string) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const tabCount = { all: rows.filter((r) => !done(r.s.status)).length, delivered: rows.filter((r) => done(r.s.status)).length };
   const inView = rows.filter((r) => (view.endsWith("_delivered") ? done(r.s.status) : !done(r.s.status)));
   const filtered = sp.status ? inView.filter((r) => r.c.status === sp.status) : inView;
@@ -68,7 +77,19 @@ export default async function NdrPage({ searchParams }: { searchParams: Promise<
                     {(() => { const pl = (c.requestPayload ?? {}) as CasePayload; const w = pl.whatsapp; return pl.source === "whatsapp" && c.requestedAction
                       ? <div><b>Buyer chose on WhatsApp: {c.requestedAction === "rto" ? "Return the order" : "Deliver again"}</b></div>
                       : w ? <div className="tiny">{WA_TEXT[w.state]}{w.note && w.state !== "sent" && <span className="muted"> — {w.note}</span>}</div> : null; })()}</td>
-                  <td>{tab === "ndr" && c.status === "open" ? <NdrActions caseId={c.id} /> : c.status === "action_requested" && ((c.requestPayload ?? {}) as CasePayload).manual ? <span className="tiny">Vishwaship is passing it to the courier</span> : <span className="tiny muted">—</span>}</td>
+                  <td>{(() => {
+                    const pl = (c.requestPayload ?? {}) as CasePayload, m = pl.mailId ? mails.get(pl.mailId) : undefined;
+                    if (tab !== "ndr") return <span className="tiny muted">—</span>;
+                    if (c.status === "open") return over(s.status) ? <span className="tiny muted">—</span> : <NdrActions caseId={c.id} />;
+                    if (!c.requestedAction) return <span className="tiny muted">—</span>;
+                    const sentAt = m?.status === "sent" && m.sentAt ? m.sentAt : pl.pushedAt;
+                    return <div className="tiny" style={{ display: "grid", gap: 2 }}>
+                      <span>✓ {c.requestedAction === "rto" ? "Return" : c.requestedAction === "reattempt" ? "Re-attempt" : "New address"} requested{pl.requestedAt ? ` · ${when(pl.requestedAt)}` : ""}</span>
+                      {sentAt ? <span>✓ Sent to the courier · {when(sentAt)}</span> : <span className="muted">Going to the courier…</span>}
+                      {m?.repliedAt && m.sentAt && m.repliedAt > m.sentAt ? <span>✓ Courier replied{m.ticketId ? <> · <Link className="link" href={`/portal/support/${m.ticketId}/`}>Read</Link></> : null}</span> : null}
+                      {newest.has(c.id) && canAskAgain(c, s.status) ? <><span className="muted">Still not delivered? Ask again:</span><NdrActions caseId={c.id} /></> : null}
+                    </div>;
+                  })()}</td>
                 </tr>
               ))}
             </tbody>

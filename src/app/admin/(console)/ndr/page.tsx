@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { StatusChip } from "@/lib/status";
 import { audit } from "@/server/audit";
 import { can } from "@/server/auth/rbac";
@@ -42,6 +42,8 @@ export default async function AdminNdr({ searchParams }: { searchParams: Promise
   const rows = await db.select({ c: schema.ndrCases, s: schema.shipments, o: schema.orgs }).from(schema.ndrCases)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.ndrCases.shipmentId)).innerJoin(schema.orgs, eq(schema.orgs.id, schema.ndrCases.orgId))
     .where(queue ? pushQueueCondition() : eq(schema.ndrCases.kind, kind)).orderBy(desc(schema.ndrCases.createdAt)).limit(300);
+  const mailIds = queue ? rows.map((r) => ((r.c.requestPayload ?? {}) as CasePayload).mailId).filter((x): x is string => !!x) : [];
+  const mailed = new Set((mailIds.length ? await db.select({ id: schema.supportAgentMessages.id }).from(schema.supportAgentMessages).where(and(inArray(schema.supportAgentMessages.id, mailIds), eq(schema.supportAgentMessages.status, "sent"))) : []).map((m) => m.id));
   const pending = (await db.select({ id: schema.ndrCases.id }).from(schema.ndrCases).where(pushQueueCondition()).limit(500)).length;
   const [cfg, credits, bolna] = await Promise.all([ndrCallSettings(), ndrCallCredits(), bolnaAccount()]);
   const write = can(st.role, "shipments.write");
@@ -76,6 +78,7 @@ export default async function AdminNdr({ searchParams }: { searchParams: Promise
           const panel = queue && s.status === "ndr" ? (c.requestedAction === "rto" ? PANEL_RETURN : PANEL_REATTEMPT)[s.provider] : undefined;
           return <tr key={c.id}><td className="small">{o.businessName}</td><td><Link className="mono tiny link-navy" href={`/admin/shipments/${s.id}/`}>{s.awb}</Link><div className="tiny muted">{s.carrierName}</div></td><td className="small">{c.reason}</td><td>{c.attempt}</td><td className={overdue ? "small err" : "small"}>{c.deadlineAt?.toLocaleString("en-IN") ?? "—"}</td><td><StatusChip status={s.status} /></td>
             <td className="small">{c.status}{c.requestedAction ? ` · ${c.requestedAction}` : ""}{pl.source ? <div className="tiny muted">by {pl.source.replace("_", " ")}{pl.manual ? " · manual push" : ""}</div> : null}{pl.line1 ? <div className="tiny muted">New address: {pl.line1}</div> : null}
+              {pl.mailId && mailed.has(pl.mailId) ? <div className="tiny muted">Courier mailed automatically</div> : pl.mailNote ? <div className="tiny err">Courier mail not sent: {pl.mailNote}</div> : null}
               {panel ? <div className="tiny" style={{ marginTop: 4 }}><a className="link" href={panel.url} target="_blank" rel="noreferrer"><b>Open the {panel.label} panel</b></a>: {panel.how}. Then press Mark pushed here.</div> : null}</td>
             <td className="small">{pl.aiCall ? <>{CALL[pl.aiCall.state] ?? pl.aiCall.state}{pl.aiCall.outcome ? ` · ${pl.aiCall.outcome}` : ""}{pl.aiCall.preferredDate ? <div className="tiny muted">{pl.aiCall.preferredDate}</div> : null}</> : "—"}</td>
             {queue && write && <td><form action={pushed}><input type="hidden" name="id" value={c.id} /><button className="btn btn-sm btn-navy">Mark pushed</button></form></td>}</tr>;

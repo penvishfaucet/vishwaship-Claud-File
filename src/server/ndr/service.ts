@@ -23,7 +23,20 @@ export type AiCall = {
   note?: string; durationSec?: number; credits?: number; chargedKey?: string; updatedAt: string;
 };
 export type NdrWhatsapp = { state: "sent" | "failed" | "skipped"; note?: string; updatedAt: string };
-export type CasePayload = { line1?: string; mobile?: string; source?: "client" | "ai_call" | "admin" | "whatsapp"; manual?: boolean; pushedAt?: string; aiCall?: AiCall; whatsapp?: NdrWhatsapp; buyerSaid?: string };
+export type CasePayload = { line1?: string; mobile?: string; source?: "client" | "ai_call" | "admin" | "whatsapp"; manual?: boolean; pushedAt?: string; aiCall?: AiCall; whatsapp?: NdrWhatsapp; buyerSaid?: string;
+  /** Preferred delivery date (YYYY-MM-DD) and a message for the courier, both optional. */
+  date?: string; comments?: string;
+  /** When this decision was made; the mail made for it (ndr/courier-mail.ts), and why it has not left. */
+  requestedAt?: string; mailFor?: string; mailId?: string; mailNote?: string };
+
+/** The courier did not come after a request: the customer can ask again after this many hours. */
+export const ASK_AGAIN_HOURS = 12;
+const OVER = (s: string) => ["delivered", "cancelled", "lost"].includes(s) || s.startsWith("rto");
+export function canAskAgain(c: { status: string; requestedAction: string | null; requestPayload: unknown; createdAt: Date }, shipmentStatus: string, now = Date.now()) {
+  if (!["action_requested", "acknowledged"].includes(c.status) || c.requestedAction === "rto" || shipmentStatus !== "ndr") return false;
+  const p = (c.requestPayload ?? {}) as CasePayload;
+  return now - new Date(p.requestedAt ?? p.pushedAt ?? c.createdAt).getTime() >= ASK_AGAIN_HOURS * 3600_000;
+}
 
 export type NdrCallSettings = { pricePaise: number; maxAttempts: number; retryMinutes: number };
 export const NDR_CALL_DEFAULTS: NdrCallSettings = { pricePaise: 500, maxAttempts: 2, retryMinutes: 120 };
@@ -69,18 +82,26 @@ export async function openNdrCase(shipmentId: string) {
  * Apply a decision to an open case: courier API first; if the courier has no NDR API (or refuses), the request
  * waits for the Vishwaship operations team, who push it to the courier. Returns what happened, in client words.
  */
-export async function requestNdrAction(a: { caseId: string; orgId?: string; kind: NdrKind; payload?: { line1?: string; mobile?: string; buyerSaid?: string }; source: "client" | "ai_call" | "admin" | "whatsapp"; actorUserId?: string }): Promise<{ ok: boolean; status: "acknowledged" | "queued" | "error"; message: string }> {
+export async function requestNdrAction(a: { caseId: string; orgId?: string; kind: NdrKind; payload?: { line1?: string; mobile?: string; buyerSaid?: string; date?: string; comments?: string }; source: "client" | "ai_call" | "admin" | "whatsapp"; actorUserId?: string; /** false: the caller writes to the courier itself (a ticket) */ mail?: boolean }): Promise<{ ok: boolean; status: "acknowledged" | "queued" | "error"; message: string }> {
   const db = await getDb();
   const [row] = await db.select({ c: schema.ndrCases, sh: schema.shipments }).from(schema.ndrCases)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.ndrCases.shipmentId))
     .where(and(eq(schema.ndrCases.id, a.caseId), a.orgId ? eq(schema.ndrCases.orgId, a.orgId) : undefined));
   if (!row) return { ok: false, status: "error", message: "NDR case not found" };
-  if (row.c.status !== "open") return { ok: false, status: "error", message: "An action was already requested for this attempt" };
+  if (OVER(row.sh.status)) return { ok: false, status: "error", message: row.sh.status.startsWith("rto") ? "This parcel is already coming back" : `This parcel is already ${row.sh.status}` };
+  let again = false;
+  if (row.c.status !== "open" && a.source === "client" && canAskAgain(row.c, row.sh.status)) {
+    const [last] = await db.select({ id: schema.ndrCases.id }).from(schema.ndrCases).where(and(eq(schema.ndrCases.shipmentId, row.sh.id), eq(schema.ndrCases.kind, "ndr"))).orderBy(desc(schema.ndrCases.createdAt)).limit(1);
+    again = last?.id === row.c.id;
+  }
+  if (row.c.status !== "open" && !again) return { ok: false, status: "error", message: "An action was already requested for this attempt" };
   const prev = (row.c.requestPayload ?? {}) as CasePayload;
-  const base: CasePayload = { ...prev, ...(a.payload ?? {}), source: a.source };
+  const requestedAt = new Date().toISOString();
+  const { manual: _m, pushedAt: _p, mailFor: _f, mailId: _i, mailNote: _n, date: _d, comments: _c, ...kept } = prev;
+  const base: CasePayload = { ...kept, ...(a.payload ?? {}), source: a.source, requestedAt };
   // claim the case first, so a client click and an AI answer can never both act
   const claimed = await db.update(schema.ndrCases).set({ status: "action_requested", requestedAction: a.kind, requestPayload: base })
-    .where(and(eq(schema.ndrCases.id, a.caseId), eq(schema.ndrCases.status, "open"))).returning({ id: schema.ndrCases.id });
+    .where(and(eq(schema.ndrCases.id, a.caseId), eq(schema.ndrCases.status, row.c.status), sql`coalesce(${schema.ndrCases.requestPayload}->>'requestedAt', '') = ${prev.requestedAt ?? ""}`)).returning({ id: schema.ndrCases.id });
   if (!claimed.length) return { ok: false, status: "error", message: "An action was already requested for this attempt" };
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, row.sh.providerAccountId));
   const adapter = acct ? adapterFor(acct) : null;
@@ -89,15 +110,20 @@ export async function requestNdrAction(a: { caseId: string; orgId?: string; kind
     try { r = await adapter.ndrAction(await providerContext(acct!), { awb: row.sh.awb, providerOrderRef: row.sh.providerOrderRef }, { kind: a.kind, payload: a.payload }); } catch (e) { r = { ok: false, error: { category: "upstream", message: (e as Error).message, retryable: true } }; }
   }
   await audit({ actorUserId: a.actorUserId, actorKind: a.source === "client" ? "customer" : a.source === "admin" ? "staff" : "system", orgId: row.c.orgId, action: `ndr.${a.kind}`, targetType: "ndr_case", targetId: a.caseId, details: { source: a.source, api: r ? r.ok : null } });
+  // the courier partner is mailed as well, by a job: a busy mailbox never holds up the customer's click
+  const mail = async () => { if (a.mail !== false) await enqueue("ndr.courier_mail", { caseId: a.caseId, asked: requestedAt }, { dedupeKey: `ndr.courier_mail:${a.caseId}:${requestedAt}` }).catch((e) => console.error("[ndr mail]", (e as Error).message)); };
   if (r?.ok && r.value.acknowledged) {
     await db.update(schema.ndrCases).set({ status: "acknowledged", requestPayload: { ...base, pushedAt: new Date().toISOString() } }).where(eq(schema.ndrCases.id, a.caseId));
+    await mail();
     return { ok: true, status: "acknowledged", message: a.kind === "reattempt" ? "Re-attempt requested with the courier" : a.kind === "rto" ? "Return requested with the courier" : "New address sent to the courier" };
   }
   // no API / refused: the operations team passes it on
   await db.update(schema.ndrCases).set({ requestPayload: { ...base, manual: true, ...(r && !r.ok && r.error.category !== "unsupported" ? { note: hideProviders(r.error.message).slice(0, 200) } : {}) } }).where(eq(schema.ndrCases.id, a.caseId));
-  const { PANEL_RETURN, alertPanelReattempt, alertPanelReturn } = await import("./panel-return");
+  await mail();
+  const { PANEL_REATTEMPT, PANEL_RETURN, alertPanelReattempt, alertPanelReturn } = await import("./panel-return");
   if (a.kind === "rto" && PANEL_RETURN[row.sh.provider]) await alertPanelReturn(row.sh);
-  else if (a.kind !== "rto") await alertPanelReattempt(row.sh, a.caseId, a.kind, a.source === "ai_call" ? " — buyer said so on the AI call" : a.source === "whatsapp" ? " — buyer chose it on WhatsApp" : "");
+  else if (a.kind !== "rto" && a.mail !== false && !PANEL_REATTEMPT[row.sh.provider]) { /* the mail does it; courier-mail.ts alerts staff when it cannot leave */ }
+  else if (a.kind !== "rto") await alertPanelReattempt(row.sh, a.caseId, a.kind, a.source === "ai_call" ? " — buyer said so on the AI call" : a.source === "whatsapp" ? " — buyer chose it on WhatsApp" : again ? " — asked again" : "", again ? requestedAt : "");
   else await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ndr_push", title: `NDR ${a.kind.replace("_", " ")} to push to the courier — AWB ${row.sh.awb ?? ""}${a.source === "ai_call" ? " (buyer said so on the AI call)" : a.source === "whatsapp" ? " (buyer chose it on WhatsApp)" : ""}`.slice(0, 200), href: "/admin/ndr/?queue=push", perm: "shipments.read" });
   return { ok: true, status: "queued", message: a.kind === "reattempt" ? "Re-attempt request received — Vishwaship is passing it to the courier" : a.kind === "rto" ? "Return request received — Vishwaship is passing it to the courier" : "New address received — Vishwaship is passing it to the courier" };
 }

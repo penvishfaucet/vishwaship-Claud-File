@@ -17,7 +17,8 @@ export const HELP_TIPS = {
     "Nothing is booked or charged until you confirm.",
   ] },
   ndr: { title: "What to do with a failed delivery", points: [
-    "Reattempt: the courier tries again on the next working day.",
+    "Reattempt: we send your request to the courier at once. You can add another phone number, a date and a message.",
+    "The Action column shows when it reached the courier and when they replied. Not delivered after 12 hours? You can ask again.",
     "Update address: give a better address or phone number, then the courier tries again.",
     "Return: the parcel comes back to you. Return charges apply as per your rate card.",
     "Act before the time in the “Act by” column. After that the courier usually returns the parcel.",

@@ -66,6 +66,8 @@ export function knownSender(from: string, known: string[]) {
 
 /** Author of the automatic "not picked up" complaints (support-agent/pickup-watch.ts); its ticket notes are not emailed to the customer. */
 export const PICKUP_BOT = "system:pickup-watch";
+/** Author of the mails made from the customer's NDR buttons (ndr/courier-mail.ts); its ticket notes are not emailed either. */
+export const NDR_BOT = "system:ndr";
 export const PICKUP_WATCH_HOURS = 8;
 
 export type AgentMode = "approve" | "auto";

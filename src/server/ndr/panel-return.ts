@@ -36,15 +36,15 @@ async function phones(title: string, body: string, key: string) {
  * A re-attempt or new address that no API could pass on (owner 2026-12-22: requests waited in the queue for days while the
  * courier used up its attempts): bell + phone push at once, once per failed attempt, for every partner.
  */
-export async function alertPanelReattempt(sh: Sh, caseId: string, kind: "reattempt" | "update_address", saidBy = "") {
+export async function alertPanelReattempt(sh: Sh, caseId: string, kind: "reattempt" | "update_address", saidBy = "", again = "") {
   try {
     const db = await getDb();
     const [o] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, sh.orgId));
     const p = PANEL_REATTEMPT[sh.provider], what = kind === "reattempt" ? "Re-attempt" : "New address";
     const title = `${what}: ${p ? `press Re-Attempt in the ${p.label} panel` : "pass it to the courier"} — AWB ${sh.awb ?? ""} (${o?.name ?? "customer"})${saidBy}`.slice(0, 200);
-    const made = await db.insert(schema.staffAlerts).values({ id: `ndrp_${caseId}`, kind: "ndr_push", title, href: QUEUE, perm: "shipments.read" }).onConflictDoNothing().returning({ id: schema.staffAlerts.id });
+    const made = await db.insert(schema.staffAlerts).values({ id: `ndrp_${caseId}${again ? `_${again}` : ""}`, kind: "ndr_push", title, href: QUEUE, perm: "shipments.read" }).onConflictDoNothing().returning({ id: schema.staffAlerts.id });
     if (!made.length) return false;
-    await phones(p ? `${what}: press Re-Attempt in ${p.label}` : `${what}: pass it to the courier`, `AWB ${sh.awb ?? ""} · ${o?.name ?? "customer"}. Do it today, before the courier sends it back.`, `ndr-panel:${caseId}`);
+    await phones(p ? `${what}: press Re-Attempt in ${p.label}` : `${what}: pass it to the courier`, `AWB ${sh.awb ?? ""} · ${o?.name ?? "customer"}. Do it today, before the courier sends it back.`, `ndr-panel:${caseId}${again ? `:${again}` : ""}`);
     return true;
   } catch (e) { console.error("[reattempt alert]", (e as Error).message); return false; }
 }
@@ -74,7 +74,7 @@ export async function queuePanelReattempt(shipmentId: string) {
     const [c] = await db.select({ id: C.id, status: C.status }).from(C).where(and(eq(C.shipmentId, shipmentId), eq(C.kind, "ndr"))).orderBy(desc(C.createdAt)).limit(1);
     if (c?.status !== "open") return false;
     const { requestNdrAction } = await import("./service");
-    return (await requestNdrAction({ caseId: c.id, kind: "reattempt", source: "client" })).ok;
+    return (await requestNdrAction({ caseId: c.id, kind: "reattempt", source: "client", mail: false })).ok;
   } catch (e) { console.error("[reattempt queue]", shipmentId, (e as Error).message); return false; }
 }
 
@@ -90,7 +90,7 @@ export async function queuePanelReturn(shipmentId: string) {
     if (c?.requestedAction === "rto" && ["action_requested", "acknowledged"].includes(c.status)) return false; // waiting already, or done
     if (c?.status === "open") {
       const { requestNdrAction } = await import("./service");
-      return (await requestNdrAction({ caseId: c.id, kind: "rto", source: "client" })).ok;
+      return (await requestNdrAction({ caseId: c.id, kind: "rto", source: "client", mail: false })).ok;
     }
     // no failed attempt on record, or an earlier re-attempt request: the return replaces it
     const payload: CasePayload = { ...((c?.requestPayload ?? {}) as CasePayload), source: "client", manual: true, pushedAt: undefined };

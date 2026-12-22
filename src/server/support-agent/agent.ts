@@ -7,7 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, NDR_BOT, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -279,7 +279,7 @@ export async function createComplaint(a: ComplaintInput) {
   await db.insert(schema.partnerEscalations).values({ id: escId, ref, shipmentId: f.shipmentId, awb: f.awb, provider: f.provider, carrierCode: f.carrierCode, ticketId: a.ticketId ?? null,
     issueType: issue, status: "draft", mailboxId: mailbox?.id ?? null, subject, createdBy: a.by });
   const msgId = newId("sam");
-  const files = await customerFiles(a.ticketId, null, a.by === AGENT_USER ? a.pictures ?? [] : null);
+  const files = await customerFiles(a.ticketId, null, a.by === AGENT_USER || a.by === NDR_BOT ? a.pictures ?? [] : null);
   await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
     toEmails: to, ccEmails: cc, subject, body: withSignature(withAccount(mail.body, f.provider, settings), settings.signature), language: "English", status: "draft", aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
@@ -330,6 +330,35 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
   await db.insert(M).values({ id, kind: "partner_update", escalationId: open.id, ticketId: a.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
     subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body, attachments, language: "English", status: "draft", aiGenerated: true, aiNote, createdBy: AGENT_USER });
   return id;
+}
+
+/**
+ * One automatic mail about a shipment to its courier partner: on the thread of the complaint already running, else as a new
+ * complaint. A draft that waits there is left alone. Sent at once in auto mode; otherwise it waits in "To approve".
+ */
+export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; mail: { subject: string; body: string }; onlyIfAddress?: boolean }): Promise<{ messageId: string | null; sent: boolean; note: string }> {
+  const settings = await getAgentSettings();
+  if (!settings.enabled) return { messageId: null, sent: false, note: "The support agent is switched off" };
+  const { to, cc, mailbox } = await addressing(a.f.provider, a.f.carrierCode, settings);
+  if (!to.length && a.onlyIfAddress) return { messageId: null, sent: false, note: `No escalation email set for ${partnerLabel(a.f.provider)}` };
+  const db = await getDb();
+  const E = schema.partnerEscalations;
+  const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, ["awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
+  let messageId: string;
+  if (open) {
+    messageId = newId("sam");
+    await db.insert(schema.supportAgentMessages).values({ id: messageId, kind: "partner_update", escalationId: open.id, ticketId: open.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
+      subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body: withSignature(withAccount(a.mail.body, a.f.provider, settings), settings.signature), language: "English", status: "draft",
+      aiNote: to.length ? null : noAddressNote(a.f.provider), createdBy: NDR_BOT });
+  } else {
+    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: NDR_BOT, draft: a.mail, useAi: false });
+    if (!c.ok) return { messageId: null, sent: false, note: c.message };
+    messageId = c.messageId;
+  }
+  if (!to.length) return { messageId, sent: false, note: noAddressNote(a.f.provider) };
+  if (settings.mode !== "auto") return { messageId, sent: false, note: "Waiting for approval in Support Agent" };
+  const r = await sendDraft(messageId, {}, NDR_BOT);
+  return { messageId, sent: r.ok, note: r.ok ? "" : r.message.slice(0, 200) };
 }
 
 const istStamp = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -486,7 +515,7 @@ export async function ticketForComplaint(escId: string): Promise<string | null> 
   await db.update(E).set({ ticketId: t.id, updatedAt: new Date() }).where(and(eq(E.id, e.id), sql`${E.ticketId} is null`));
   await db.update(schema.supportAgentMessages).set({ ticketId: t.id }).where(and(eq(schema.supportAgentMessages.escalationId, e.id), sql`${schema.supportAgentMessages.ticketId} is null`));
   if (created) {
-    const r = await addMessage({ ticketId: t.id, userId: e.createdBy === PICKUP_BOT ? PICKUP_BOT : AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: e.createdBy === PICKUP_BOT || e.createdBy === NDR_BOT ? e.createdBy : AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number}: we raised AWB ${f.awb} with the courier`, href: `/portal/support/${t.id}/` });
     await audit({ actorKind: "system", orgId: f.orgId, action: "support_agent.ticket_for_complaint", targetType: "ticket", targetId: t.id, details: { escalation: e.id, awb: f.awb } });
   }
@@ -507,7 +536,7 @@ async function tellCustomerRaised(escalationId: string) {
     const R = schema.supportAgentMessages;
     const [ai] = await db.select({ language: R.language }).from(R).where(and(eq(R.ticketId, t.id), eq(R.kind, "customer_reply"), isNotNull(R.language))).orderBy(desc(R.createdAt)).limit(1);
     const { addMessage } = await import("@/server/support/tickets");
-    const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" "), ai?.language, t.category === CHAT_CATEGORY), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: e.createdBy === NDR_BOT ? NDR_BOT : AGENT_USER, authorKind: "staff", body: raisedText(e.awb, e.ref, said.map((m) => m.body).join(" "), ai?.language, t.category === CHAT_CATEGORY), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${t.number}: your complaint has been raised with the courier team`, href: `/portal/support/${t.id}/` });
   } catch (e) { console.error("[support-agent] raised notice", (e as Error).message); }
 }

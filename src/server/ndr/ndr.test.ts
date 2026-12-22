@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
 
 // Real SQL on in-memory PGlite: NDR case opening, the AI-call answer, credits and the manual push queue.
@@ -12,6 +12,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 
 const { openNdrCase, requestNdrAction, markPushed } = await import("./service");
+const { mailNdrRequest } = await import("./courier-mail");
+const mailJob = async (id: string) => mailNdrRequest(id, ((await caseOf(id)).requestPayload as { requestedAt: string }).requestedAt);
 const { handleBolnaWebhook, decisionOf } = await import("./ai-call");
 
 const ORG = "org_ndr";
@@ -59,6 +61,8 @@ describe("NDR cases", () => {
     const c = await caseOf(id);
     expect(c.status).toBe("action_requested");
     expect((c.requestPayload as { manual?: boolean }).manual).toBe(true);
+    expect((await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "ndr.courier_mail"))).map((j) => (j.payload as { caseId: string }).caseId)).toContain(id);
+    expect(await mailJob(id)).toBe("waiting"); // the mail cannot leave here: staff are told
     expect((await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.kind, "ndr_push"))).length).toBeGreaterThan(0);
     // a second click (or a late AI answer) cannot act again
     expect((await requestNdrAction({ caseId: id, orgId: ORG, kind: "rto", source: "ai_call" })).ok).toBe(false);
@@ -222,7 +226,7 @@ describe("RTO on a partner that takes returns only in its panel (Shipmozo)", () 
   it("a re-attempt rings the bell and the phones once per failed attempt, with the panel's button; also when asked on a ticket", async () => {
     const { queuePanelReattempt } = await import("./panel-return");
     const sid = await shipmozo();
-    const bell = async (id: string) => db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.id, `ndrp_${id}`));
+    const bell = async (id: string) => db.select().from(schema.staffAlerts).where(like(schema.staffAlerts.id, `ndrp_${id}%`));
     const rang = async (id: string) => (await db.select().from(schema.crmNotifications)).filter((x) => x.dedupeKey?.startsWith(`ndr-panel:${id}:`)).map((x) => x.userId).sort();
     const first = (await openNdrCase(sid))!;
     expect(await queuePanelReattempt(sid)).toBe(true);
@@ -238,6 +242,8 @@ describe("RTO on a partner that takes returns only in its panel (Shipmozo)", () 
     // another partner without an API: alerted too, without the Shipmozo steps
     const other = (await openNdrCase(await shipment("delhivery_b2b")))!;
     await requestNdrAction({ caseId: other, orgId: ORG, kind: "update_address", payload: { line1: "2 New Road" }, source: "client" });
+    expect(await bell(other)).toHaveLength(0); // the mail first
+    await mailJob(other);
     expect((await bell(other))[0].title).toMatch(/^New address: pass it to the courier/);
     expect(await rang(other)).toHaveLength(2);
     // no failed attempt waiting: nothing

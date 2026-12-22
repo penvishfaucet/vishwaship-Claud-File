@@ -478,6 +478,12 @@ registerHandler("support.pickup_watch", async (): Promise<JobResult> => {
   await (await import("@/server/support-agent/pickup-watch")).sweepPickupWatch();
   return { done: true };
 });
+/** ndr.courier_mail — the customer's re-attempt / new address / return goes to the courier partner by mail. */
+registerHandler("ndr.courier_mail", async (p): Promise<JobResult> => {
+  const j = p as { caseId?: string; asked?: string };
+  await (await import("@/server/ndr/courier-mail")).mailNdrRequest(String(j.caseId ?? ""), String(j.asked ?? ""));
+  return { done: true };
+});
 registerHandler("support.followups", async (): Promise<JobResult> => {
   const { retryFailedMails, sweepFollowUps } = await import("@/server/support-agent/agent");
   await retryFailedMails();
