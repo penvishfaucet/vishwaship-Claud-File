@@ -37,6 +37,7 @@ export async function candidates(from: Date, to: Date) {
   const ids = new Set<string>();
   for (const r of await db.selectDistinct({ id: schema.shipments.orgId }).from(schema.shipments).where(and(eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.rtoCharges.orgId }).from(schema.rtoCharges).where(and(gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)))) ids.add(r.id);
+  for (const r of await db.selectDistinct({ id: schema.courierExtraCharges.orgId }).from(schema.courierExtraCharges).where(and(eq(schema.courierExtraCharges.state, "charged"), gte(schema.courierExtraCharges.chargedAt, from), lte(schema.courierExtraCharges.chargedAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.wallets.orgId }).from(schema.ledgerEntries).innerJoin(schema.wallets, eq(schema.wallets.id, schema.ledgerEntries.walletId))
     .where(and(inArray(schema.ledgerEntries.kind, ["credits_purchase", "store_plan", "store_fee"]), gte(schema.ledgerEntries.createdAt, from), lte(schema.ledgerEntries.createdAt, to)))) if (r.id) ids.add(r.id);
   // fees taken from COD payouts and Same Day deliveries

@@ -925,6 +925,20 @@
       "when": 1800600000000,
       "tag": "0131_quickpost_dtdc_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1800610000000,
+      "tag": "0132_rto_courier_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1800620000000,
+      "tag": "0133_courier_extra_charges",
+      "breakpoints": true
     }
   ]
 }

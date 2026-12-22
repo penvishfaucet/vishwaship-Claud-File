@@ -45,6 +45,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/secure-fund/", label: "Secure Fund", icon: ShieldCheck, perm: "finance.read" },
     { href: "/admin/recharges/", label: "Wallet Recharges", icon: Banknote, perm: "finance.read" },
     { href: "/admin/partner-wallets/", label: "Courier Wallets", icon: Wallet, perm: "finance.read" },
+    { href: "/admin/rto-charges/", label: "RTO Charges", icon: CornerUpLeft, perm: "finance.read" },
     { href: "/admin/cod-remittance/", label: "COD & Early COD", icon: BadgeIndianRupee, perm: "finance.read" },
     { href: "/admin/billing-documents/", label: "Invoices & Notes", icon: FileSpreadsheet, perm: "finance.read" },
     { href: "/admin/finance-gst/", label: "Finance & GST", icon: Landmark, perm: "finance.read" },

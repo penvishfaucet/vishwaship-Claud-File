@@ -396,6 +396,9 @@ export async function scheduleSweeps() {
   // Courier partner wallets: Velocity per-AWB charges every 6 hours; once a day a reminder for wallets with no fresh balance
   try { await enqueue("finance.partner_wallets", {}, { dedupeKey: `finance.partner_wallets:${Math.floor((minute + 240) / 360)}` }); }
   catch (e) { console.error("[partner wallets]", (e as Error).message); }
+  // Owner 2026-12-22: RTO charges, automatic — courier's real return charge → customer wallet. Velocity every 30 minutes, Shipmozo panel every 3 hours
+  try { const slot = Math.floor((minute + 7) / 30); await enqueue("rto.auto_charge", { shipmozo: slot % 6 === 0 }, { dedupeKey: `rto.auto_charge:${slot}` }); }
+  catch (e) { console.error("[rto auto]", (e as Error).message); }
   // COD payouts are created by staff from the payout calendar on their due day (owner 2026-12-05) — no daily auto run.
   // AI support agent: partner replies every 3 minutes (a partner asking for proof must reach the customer quickly), follow-ups every 30 minutes (only while the agent is on)
   if (minute % 3 === 1 || minute % 30 === 17 || minute % 10 === 5 || minute % 10 === 8) {
@@ -713,6 +716,13 @@ registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
 registerHandler("shipments.partner_cancel_sync", async (): Promise<JobResult> => {
   // no retries: a failed panel login must not be tried again and again (account lock); next run is in 3 hours
   await (await import("@/server/shipments/partner-cancel")).sweepShipmozoCancels({ commit: true });
+  return { done: true };
+});
+
+/** rto.auto_charge — server/rto/auto.ts. No job retries (Shipmozo login lock); the next round tries again. */
+registerHandler("rto.auto_charge", async (p): Promise<JobResult> => {
+  const r = await (await import("@/server/rto/auto")).runRtoAuto({ shipmozo: !!(p as { shipmozo?: boolean }).shipmozo });
+  if (r.debited || r.errors.length) console.log("[rto auto]", JSON.stringify(r));
   return { done: true };
 });
 

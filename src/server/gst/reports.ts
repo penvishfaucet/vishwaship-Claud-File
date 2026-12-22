@@ -53,11 +53,11 @@ export async function documentById(id: string, orgId?: string): Promise<DocRow |
 // money paid into the wallet: recharges, and dues paid from the client's COD (a cancelled payout reverses it)
 const PAY_KINDS = ["recharge_credit", "cod_offset", "cod_offset_reversal"];
 const USE: Record<string, string> = {
-  reserve_settle: "Shipment charges", weight_charge: "Weight charges", rto_charge: "RTO charges", credits_purchase: "Notification credits",
+  reserve_settle: "Shipment charges", weight_charge: "Weight charges", rto_charge: "RTO charges", courier_charge: "Additional courier charges", credits_purchase: "Notification credits",
   store_plan: "Online Store plan", store_fee: "Online Store fees", adjustment_debit: "Debit adjustments", refund_debit: "Refund reversals", store_deposit: "Refundable deposits (not a service)",
 };
 const BACK: Record<string, string> = {
-  refund_credit: "Refunds (cancelled shipments)", rto_credit: "RTO charge reductions", weight_reversal: "Weight charges reversed",
+  refund_credit: "Refunds (cancelled shipments)", rto_credit: "RTO charge reductions", courier_charge_refund: "Additional courier charges returned", weight_reversal: "Weight charges reversed",
   adjustment_credit: "Credit adjustments", store_deposit_refund: "Deposit refunds",
 };
 

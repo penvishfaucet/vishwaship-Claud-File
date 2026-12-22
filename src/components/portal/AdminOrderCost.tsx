@@ -14,10 +14,10 @@ export function AdminOrderCost({ x }: { x: ShipPnl }) {
       <table className="tbl small" style={{ marginTop: 8 }}>
         <tbody>
           <tr><td colSpan={2} className="tiny muted b">Charged to the customer (incl. GST)</td></tr>
-          {line("Freight", x.chFreight)}{line("Weight discrepancy", x.chWeight)}{line("RTO", x.chRto)}{line("WhatsApp messages", x.chMessages)}{line("AI calls", x.chAiCalls)}
+          {line("Freight", x.chFreight)}{line("Weight discrepancy", x.chWeight)}{line("RTO", x.chRto)}{line("Other courier charges", x.chOther)}{line("WhatsApp messages", x.chMessages)}{line("AI calls", x.chAiCalls)}
           <tr><td className="b">Total charged</td><td className="b" style={{ textAlign: "right" }}>{formatINR(x.charged)}</td></tr>
           <tr><td colSpan={2} className="tiny muted b" style={{ paddingTop: 10 }}>Cost to Vishwaship (incl. GST){x.billed ? " · courier bill" : " · quoted / confirmed, courier bill not in yet"}</td></tr>
-          {line(`Courier (${x.carrierName})`, x.coCourier)}{line("Weight discrepancy", x.coWeight)}{line("RTO", x.coRto)}{line("WhatsApp messages", x.coMessages)}{line("AI calls", x.coAiCalls)}
+          {line(`Courier (${x.carrierName})`, x.coCourier)}{line("Weight discrepancy", x.coWeight)}{line("RTO", x.coRto)}{line("Other courier charges", x.coOther)}{line("WhatsApp messages", x.coMessages)}{line("AI calls", x.coAiCalls)}
           <tr><td className="b">Total cost</td><td className="b" style={{ textAlign: "right" }}>{formatINR(x.cost)}</td></tr>
           <tr><td>GST payable (collected {formatINR(x.gst)} − input {formatINR(x.gstIn)})</td><td style={{ textAlign: "right" }}>{formatINR(x.gstNet)}</td></tr>
           <tr><td className="b" style={{ color: x.profit < 0 ? "#b91c1c" : "#166534" }}>{x.profit < 0 ? "Loss" : "Profit"}{pct != null ? ` (${pct}%)` : ""}</td><td className="b" style={{ textAlign: "right", color: x.profit < 0 ? "#b91c1c" : "#166534" }}>{formatINR(Math.abs(x.profit))}</td></tr>

@@ -231,10 +231,10 @@ describe("Velocity cancel, NDR, warehouse, COD", () => {
   it("reads COD remittance (UTR only when paid) and shipping charges", async () => {
     const { ctx } = fakeCtx((h) => h.path === "/cod-remittance"
       ? { json: { data: [{ tracking_number: "AWB1", delivery_date: "2026-07-20", cod_amount: 499.0, remittance_date: "2026-07-29", utr_no: "UTR1" }, { tracking_number: "P1", error: "AWB P1 is a prepaid order." }] } }
-      : { json: { data: [{ tracking_number: "AWB1", charges: [{ event_type: "shipment_debit", transaction_type: "debit", amount_without_gst: 85.5, amount_with_gst: 100.89 }, { event_type: "platform_fee", transaction_type: "debit", amount_without_gst: 5, amount_with_gst: 5.9 }] }] } });
+      : { json: { data: [{ tracking_number: "AWB1", charges: [{ event_type: "shipment_debit", transaction_type: "debit", amount_without_gst: 85.5, amount_with_gst: 100.89 }, { event_type: "platform_fee", transaction_type: "debit", amount_without_gst: 5, amount_with_gst: 5.9 }, { event_type: "shipment_rto_debit", transaction_type: "debit", amount_without_gst: 29, amount_with_gst: 34.22 }] }] } });
     const c = await V.velocityCodRemittance(ctx, ["AWB1", "P1"]);
     expect(c.ok && c.value).toEqual([{ awb: "AWB1", codPaise: 49900, deliveredOn: "2026-07-20", remittanceDate: "2026-07-29", utr: "UTR1" }, { awb: "P1", codPaise: 0, deliveredOn: null, remittanceDate: null, utr: null, error: "AWB P1 is a prepaid order." }]);
     const s = await V.velocityShippingCharges(ctx, ["AWB1"]);
-    expect(s.ok && s.value[0]).toMatchObject({ awb: "AWB1", debitPreTaxPaise: 9050, creditPreTaxPaise: 0 });
+    expect(s.ok && s.value[0]).toMatchObject({ awb: "AWB1", debitPreTaxPaise: 11950, creditPreTaxPaise: 0, rto: [{ event: "shipment_rto_debit", prePaise: 2900, at: null }] });
   });
 });

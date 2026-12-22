@@ -91,6 +91,20 @@ export async function collectInvoiceLines(orgId: string, from: Date, to: Date, d
     lines.push({ key, chargeType: "rto", awb, shipmentId: r.shipmentId, ref: awb ?? r.shipmentId, description: `RTO charge — ${carrier}`, taxablePaise: r.chargedPaise - gst, gstPaise: gst, rateBps: defaultBps, sac: sacOf("shipping", r.updatedAt) });
   }
 
+  // any other courier charge debited in the period (rto/extra.ts)
+  const X = schema.courierExtraCharges;
+  const extra = await db.select({ x: X, awb: schema.shipments.awb, carrier: schema.shipments.carrierName, bookedAt: schema.shipments.createdAt, owner: schema.shipments.franchiseId }).from(X)
+    .innerJoin(schema.shipments, eq(schema.shipments.id, X.shipmentId)).where(and(eq(X.orgId, orgId), eq(X.state, "charged"), gte(X.chargedAt, from), lte(X.chargedAt, to)));
+  if (extra.length) {
+    const billerX = await shipmentBiller(extra.map((e) => ({ franchiseId: e.owner, createdAt: e.bookedAt })));
+    for (const { x, awb, carrier, bookedAt, owner } of extra) {
+      const b = billerX({ franchiseId: owner, createdAt: bookedAt }), key = `extra:${x.id}`;
+      if ((scope === "franchise" ? !(b && b === franchiseId) : !!b) || keys.has(key)) continue;
+      const { taxablePaise, gstPaise } = fromInclusive(x.chargePaise, defaultBps);
+      lines.push({ key, chargeType: "other", awb, shipmentId: x.shipmentId, ref: awb ?? x.shipmentId, description: `Additional courier charge — ${carrier}`, taxablePaise, gstPaise, rateBps: defaultBps, sac: sacOf("shipping", x.chargedAt ?? x.updatedAt) });
+    }
+  }
+
   const [w] = scope === "franchise" ? [] : await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
   if (w) {
     const led = await db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, w.id), inArray(schema.ledgerEntries.kind, Object.keys(NON_SHIPMENT)), gte(schema.ledgerEntries.createdAt, from), lte(schema.ledgerEntries.createdAt, to)));

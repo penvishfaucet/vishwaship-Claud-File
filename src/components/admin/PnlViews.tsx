@@ -17,6 +17,7 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
     ["Freight", r.chFreight, `${r.shipments.toLocaleString("en-IN")} shipments`],
     ["Weight discrepancy charged", r.chWeight],
     ["RTO charged", r.chRto],
+    ["Other courier charges", r.chOther],
     ["WhatsApp messages", r.chMessages, `${r.messages.toLocaleString("en-IN")} messages`],
     ["AI calls", r.chAiCalls],
   ];
@@ -24,6 +25,7 @@ export function PnlSummary({ r, scope }: { r: PnlRow; scope: string }) {
     ["Courier", r.coCourier, `${r.billedShipments.toLocaleString("en-IN")} of ${r.shipments.toLocaleString("en-IN")} from courier bills`],
     ["Weight discrepancy (courier)", r.coWeight],
     ["RTO (courier)", r.coRto],
+    ["Other courier charges", r.coOther],
     ["WhatsApp provider", r.coMessages],
     ["AI-calling provider", r.coAiCalls, mins(r.aiSeconds)],
   ];
@@ -121,8 +123,8 @@ export function PnlShipmentTable({ rows, names }: { rows: ShipPnl[]; names?: Map
           {names ? <td className="small"><Link className="link-navy" href={`/admin/customers/${s.orgId}/?tab=pnl`}>{names.get(s.orgId) ?? s.orgId}</Link></td> : null}
           <td className="small"><Link className="link-navy" href={`/admin/shipments/${s.id}/`}>{s.awb ?? s.id}</Link>{s.billed ? <div className="tiny muted">courier bill</div> : null}</td>
           <td className="small">{s.carrierName}<div className="tiny muted">{s.serviceName}{s.fod ? " · FOD" : ""}</div></td>
-          <td className="num">{formatINR(s.charged)}<div className="tiny muted">{parts([["freight", s.chFreight], ["weight", s.chWeight], ["RTO", s.chRto], ["msgs", s.chMessages], ["AI", s.chAiCalls]])}</div></td>
-          <td className="num">{formatINR(s.cost)}<div className="tiny muted">{parts([["courier", s.coCourier], ["weight", s.coWeight], ["RTO", s.coRto], ["msgs", s.coMessages], ["AI", s.coAiCalls]])}</div></td>
+          <td className="num">{formatINR(s.charged)}<div className="tiny muted">{parts([["freight", s.chFreight], ["weight", s.chWeight], ["RTO", s.chRto], ["other", s.chOther], ["msgs", s.chMessages], ["AI", s.chAiCalls]])}</div></td>
+          <td className="num">{formatINR(s.cost)}<div className="tiny muted">{parts([["courier", s.coCourier], ["weight", s.coWeight], ["RTO", s.coRto], ["other", s.coOther], ["msgs", s.coMessages], ["AI", s.coAiCalls]])}</div></td>
           <td className="num">{signed(s.gstNet)}<div className="tiny muted">{formatINR(s.gst)} − {formatINR(s.gstIn)}</div></td>
           <td className={`num b ${tone(s.profit)}`}>{signed(s.profit)}{s.pendingRecovery > 0 ? <div className="tiny t-debit" style={{ fontWeight: 400 }}><Link className="link" href="/admin/disputes/">{formatINR(s.pendingRecovery)} courier revision not yet debited — approve</Link></div> : null}</td>
         </tr>

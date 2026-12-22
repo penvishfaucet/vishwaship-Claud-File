@@ -195,6 +195,14 @@ export async function franchisePurchaseLines(f: Franchise, from: Date, to: Date,
     const gst = r.gstPaise != null && r.finalPaise === r.chargedPaise ? r.gstPaise : fromInclusive(r.chargedPaise, bps).gstPaise;
     lines.push({ key, chargeType: "rto", awb: s.awb, shipmentId: s.id, ref: s.awb ?? s.id, description: `RTO charge — ${s.carrierName} — ${o.businessName}`, taxablePaise: r.chargedPaise - gst, gstPaise: gst, rateBps: bps });
   }
+  const X = schema.courierExtraCharges;
+  for (const { x, s, o } of await db.select({ x: X, s: schema.shipments, o: schema.orgs }).from(X).innerJoin(schema.shipments, eq(schema.shipments.id, X.shipmentId)).innerJoin(schema.orgs, eq(schema.orgs.id, X.orgId))
+    .where(and(eq(schema.shipments.franchiseId, f.id), eq(X.state, "charged"), gte(X.chargedAt, from), lte(X.chargedAt, to)))) {
+    const start = franchiseBillingStart(f), key = `fextra:${x.id}`;
+    if (!start || s.createdAt < start || done.has(key)) continue;
+    const { taxablePaise, gstPaise } = fromInclusive(x.chargePaise, bps);
+    lines.push({ key, chargeType: "other", awb: s.awb, shipmentId: s.id, ref: s.awb ?? s.id, description: `Additional courier charge — ${s.carrierName} — ${o.businessName}`, taxablePaise, gstPaise, rateBps: bps });
+  }
   return lines;
 }
 

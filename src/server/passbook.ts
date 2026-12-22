@@ -46,6 +46,8 @@ const KIND: Record<string, { type: PassbookType; title: string; narration: strin
   weight_charge: { type: "shipment", title: "Weight Charge", narration: "Courier Weight shipping amount Deducted" },
   rto_charge: { type: "shipment", title: "RTO Charge", narration: "Order RTO amount Deducted" },
   rto_credit: { type: "refund", title: "RTO Charge Reduced", narration: "Order RTO amount Received back" },
+  courier_charge: { type: "shipment", title: "Additional Courier Charge", narration: "Additional courier charge Deducted" },
+  courier_charge_refund: { type: "refund", title: "Additional Charge Returned", narration: "Additional courier charge Received back" },
   refund_credit: { type: "refund", title: "Refund", narration: "Order Cancel amount Received" },
   weight_reversal: { type: "refund", title: "Weight Charge Reversed", narration: "Courier Weight shipping amount Received back" },
   refund_debit: { type: "refund", title: "Refund Reversal", narration: "Refund amount Deducted again" },
@@ -200,6 +202,8 @@ export function explain(kind: string, amount: number, memo: string | null, x: { 
     case "weight_reversal": return { reason: `Weight charge returned to your wallet${ref ? ` for ${ref}` : ""}: ${(memo ?? "").replace(/^Weight discrepancy refunded\s*[—-]\s*/, "") || "dispute accepted"}.`, breakdown: [] };
     case "rto_charge": return { reason: `The parcel${ref ? ` (${ref})` : ""} is being returned to you (RTO); the courier charges freight for the return.`, breakdown: gstSplit(amount, "Return (RTO) freight") };
     case "rto_credit": return { reason: `The RTO charge${ref ? ` for ${ref}` : ""} was lowered; the difference is returned to your wallet.`, breakdown: [] };
+    case "courier_charge": return { reason: `The courier took an additional charge${ref ? ` for ${ref}` : ""} after booking.`, breakdown: gstSplit(amount, "Additional courier charge") };
+    case "courier_charge_refund": return { reason: `The additional courier charge${ref ? ` for ${ref}` : ""} was returned to your wallet.`, breakdown: [] };
     case "refund_credit": return { reason: `${ref ? `The shipment ${ref}` : "A shipment"} was cancelled; its shipping charge was returned to your wallet.`, breakdown: [] };
     case "refund_debit": return { reason: "A refund given earlier was reversed.", breakdown: [] };
     case "adjustment_credit": case "adjustment_debit": return { reason: `${kind === "adjustment_credit" ? "Added to your wallet" : "Deducted"} by the Vishwaship team: ${(memo ?? "").replace(/^Adjustment:\s*/, "") || "manual correction"}.`, breakdown: [] };

@@ -2215,5 +2215,30 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800600000000,
   "hash": "262fbf081149976ce7f0a5c3486599a84aae7f6efe805c00ce343846f77c75ff"
+ },
+ {
+  "tag": "0132_rto_courier_charge",
+  "sql": [
+   "-- RTO charges, automatic (owner 2026-12-22): what the courier partner really took for the return, line by line, next to\n-- what the customer paid. courier_lines = [{id, at, prePaise, gstPaise, text}] (− = given back). Existing rows are not changed.\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"courier_pre_paise\" bigint;",
+   "\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"courier_gst_paise\" bigint;",
+   "\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"courier_at\" timestamp with time zone;",
+   "\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"courier_lines\" jsonb DEFAULT '[]'::jsonb NOT NULL;",
+   "\nALTER TABLE \"rto_charges\" ADD COLUMN IF NOT EXISTS \"hold_reason\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800610000000,
+  "hash": "7679f3821228dd5cf15c0128abe5b201dff0a520e100b8b7c5e4f86e08327e7d"
+ },
+ {
+  "tag": "0133_courier_extra_charges",
+  "sql": [
+   "-- Any other charge a courier partner takes for a shipment (owner 2026-12-23): one row per courier line, debited once with margin.\n-- state: pending | charged | held (a person decides) | dismissed | refunded. Rollback: migrations/rollback/0133_courier_extra_charges.down.sql\nCREATE TABLE IF NOT EXISTS \"courier_extra_charges\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"org_id\" text NOT NULL,\n  \"shipment_id\" text NOT NULL,\n  \"line_id\" text NOT NULL,\n  \"kind\" text DEFAULT 'other' NOT NULL,\n  \"label\" text NOT NULL,\n  \"courier_at\" timestamp with time zone NOT NULL,\n  \"courier_pre_paise\" bigint NOT NULL,\n  \"courier_gst_paise\" bigint NOT NULL,\n  \"charge_paise\" bigint DEFAULT 0 NOT NULL,\n  \"state\" text NOT NULL,\n  \"hold_reason\" text,\n  \"charged_at\" timestamp with time zone,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"courier_extra_line\" ON \"courier_extra_charges\" (\"line_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"courier_extra_shipment\" ON \"courier_extra_charges\" (\"shipment_id\");",
+   "\nCREATE INDEX IF NOT EXISTS \"courier_extra_org\" ON \"courier_extra_charges\" (\"org_id\", \"charged_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800620000000,
+  "hash": "80835280bce06d2d9330687caa30f3031143002a6cb657a1edc1235f0a70e8ec"
  }
 ];

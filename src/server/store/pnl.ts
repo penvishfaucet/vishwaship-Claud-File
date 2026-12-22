@@ -70,7 +70,7 @@ async function compute(orgId: string, r: Range) {
     .where(and(eq(schema.weightDisputes.orgId, orgId), inArray(schema.weightDisputes.shipmentId, shipIds))) : [];
   // RTO charges settled in the wallet after booking (debits are negative, reductions positive)
   const rtoL = shipIds.length ? await db.select({ id: schema.ledgerEntries.refId, amt: schema.ledgerEntries.amountPaise }).from(schema.ledgerEntries)
-    .where(and(eq(schema.ledgerEntries.refType, "shipment"), inArray(schema.ledgerEntries.refId, shipIds), inArray(schema.ledgerEntries.kind, ["rto_charge", "rto_credit"]))) : [];
+    .where(and(eq(schema.ledgerEntries.refType, "shipment"), inArray(schema.ledgerEntries.refId, shipIds), inArray(schema.ledgerEntries.kind, ["rto_charge", "rto_credit", "courier_charge", "courier_charge_refund"]))) : [];
   const orderIds = rows.map((x) => x.o.id);
   const tagged = orderIds.length ? await db.select().from(schema.storeExpenses).where(and(inArray(schema.storeExpenses.storeOrderId, orderIds), isNull(schema.storeExpenses.deletedAt))) : [];
   // current unit costs, only as an estimate for orders shipped before costs were captured

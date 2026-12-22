@@ -35,9 +35,9 @@ import { creditPrice } from "@/server/notifications/credits";
 export type ShipPnl = {
   id: string; orgId: string; orderId: string; awb: string | null; carrierName: string; serviceName: string; createdAt: Date; fod: boolean; billed: boolean;
   /** Charged to the customer, incl. GST. */
-  chFreight: number; chWeight: number; chRto: number; chMessages: number; chAiCalls: number; charged: number;
+  chFreight: number; chWeight: number; chRto: number; chOther: number; chMessages: number; chAiCalls: number; charged: number;
   /** Cost to Vishwaship, incl. GST. */
-  coCourier: number; coWeight: number; coRto: number; coMessages: number; coAiCalls: number; cost: number;
+  coCourier: number; coWeight: number; coRto: number; coOther: number; coMessages: number; coAiCalls: number; cost: number;
   /** GST collected from the customer (output), GST paid on the costs (input credit), GST payable = output − input. */
   gst: number; gstIn: number; gstNet: number;
   /** Vishwaship Secure fee (pre-tax) collected on this shipment: it goes to the Secure Fund, so it is NOT in charged / gst / profit. */
@@ -50,7 +50,7 @@ export type ShipPnl = {
   pendingRecovery: number;
 };
 
-const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "gstInFod", "coCourier", "coWeight", "coRto", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds", "pendingRecovery"] as const;
+const SHIP_SUMS = ["chFreight", "chWeight", "chRto", "chOther", "chMessages", "chAiCalls", "charged", "gst", "gstIn", "gstNet", "gstInFod", "coCourier", "coWeight", "coRto", "coOther", "coMessages", "coAiCalls", "cost", "profit", "messages", "aiCredits", "aiSeconds", "pendingRecovery"] as const;
 type ShipSums = Record<(typeof SHIP_SUMS)[number], number>;
 
 export type PnlRow = ShipSums & {
@@ -117,7 +117,8 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
         sum(case when bl.charge_type <> 'weight' then 0 when b.kind = 'credit_note' then -bl.gst_paise else bl.gst_paise end) as wt_gst,
         sum(case when bl.charge_type <> 'rto' then 0 when b.kind = 'credit_note' then -bl.gst_paise else bl.gst_paise end) as rto_gst,
         count(*) filter (where bl.charge_type not in ('weight', 'rto')) as fwd_lines,
-        count(*) filter (where bl.charge_type = 'weight') as wt_lines
+        count(*) filter (where bl.charge_type = 'weight') as wt_lines,
+        count(*) filter (where bl.charge_type = 'rto') as rto_lines
       from courier_bill_lines bl join courier_bills b on b.id = bl.bill_id
       where bl.shipment_id in (select id from s) group by bl.shipment_id),
     wd as (
@@ -135,7 +136,10 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
         -- FoD: not our cost, but the courier's GST on it is claimed as input credit (owner 2026-12-02)
         sum(case when status <> 'waived' and calc->>'fod' = 'true' then coalesce(courier_extra_paise, (calc->>'extraCostPreTax')::numeric, 0) else 0 end) as fod_extra
       from weight_disputes where shipment_id in (select id from s) group by shipment_id),
-    rc as (select shipment_id, sum(charged_paise) as charged from rto_charges where shipment_id in (select id from s) group by shipment_id),
+    rc as (select shipment_id, sum(charged_paise) as charged, sum(courier_pre_paise) as co_pre, sum(courier_gst_paise) as co_gst from rto_charges where shipment_id in (select id from s) group by shipment_id),
+    -- other courier charges (rto/extra.ts): what the courier took is a cost even while a line waits for a person
+    xc as (select shipment_id, sum(case when state = 'charged' then charge_paise else 0 end) as charged, sum(case when kind = 'credit' or hold_reason in ('Charged as RTO', 'Charged as a weight discrepancy') then 0 else courier_pre_paise end) as co_pre,
+      sum(case when kind = 'credit' or hold_reason in ('Charged as RTO', 'Charged as a weight discrepancy') then 0 else courier_gst_paise end) as co_gst from courier_extra_charges where shipment_id in (select id from s) group by shipment_id),
     wa as (
       select s2.id as shipment_id, sum(m.credits_charged) as credits, count(*) as msgs
       from whatsapp_messages m join s s2 on s2.id = m.shipment_id or (m.shipment_id is null and m.order_id = s2.order_id)
@@ -149,9 +153,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       where shipment_id in (select id from s) and request_payload->'aiCall'->>'state' = 'completed' and coalesce((request_payload->'aiCall'->>'credits')::numeric, 0) > 0
       group by shipment_id)
     select s.*, bl.fwd, bl.wt, bl.rto, bl.fwd_gst, bl.wt_gst, bl.rto_gst, coalesce(bl.fwd_lines, 0) as fwd_lines, coalesce(bl.wt_lines, 0) as wt_lines,
-      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(wd.pending, 0) as wd_pending, coalesce(wd.fod_extra, 0) as wd_fod_extra, coalesce(rc.charged, 0) as rto_charged,
+      coalesce(wd.charged, 0) as wd_charged, coalesce(wd.extra, 0) as wd_extra, coalesce(wd.pending, 0) as wd_pending, coalesce(wd.fod_extra, 0) as wd_fod_extra, coalesce(rc.charged, 0) as rto_charged, coalesce(bl.rto_lines, 0) as rto_lines, coalesce(rc.co_pre, 0) as rto_co_pre, coalesce(rc.co_gst, 0) as rto_co_gst, coalesce(xc.charged, 0) as xc_charged, coalesce(xc.co_pre, 0) as xc_pre, coalesce(xc.co_gst, 0) as xc_gst,
       coalesce(wa.credits, 0) as wa_credits, coalesce(wa.msgs, 0) as wa_msgs, coalesce(ai.credits, 0) as ai_credits, coalesce(aisec.secs, 0) as ai_secs
-    from s left join bl on bl.shipment_id = s.id left join wd on wd.shipment_id = s.id left join rc on rc.shipment_id = s.id
+    from s left join bl on bl.shipment_id = s.id left join wd on wd.shipment_id = s.id left join rc on rc.shipment_id = s.id left join xc on xc.shipment_id = s.id
       left join wa on wa.shipment_id = s.id left join ai on ai.shipment_id = s.id left join aisec on aisec.shipment_id = s.id
     order by s.created_at desc`);
 
@@ -166,9 +170,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     const sell = n(x.sell) - secureIncl, wdCharged = n(x.wd_charged), rtoCharged = n(x.rto_charged);
     const msg = creditsCharge(n(x.wa_credits)), ai = creditsCharge(Math.max(n(x.ai_credits), 0));
     // charged, incl. GST, and the GST inside it
-    const chFreight = sell, chWeight = wdCharged, chRto = rtoCharged, chMessages = msg.base + msg.gst, chAiCalls = ai.base + ai.gst;
-    const charged = chFreight + chWeight + chRto + chMessages + chAiCalls;
-    const gst = (sell - pre(sell)) + (wdCharged - pre(wdCharged)) + (rtoCharged - pre(rtoCharged)) + msg.gst + ai.gst;
+    const chFreight = sell, chWeight = wdCharged, chRto = rtoCharged, chOther = n(x.xc_charged), chMessages = msg.base + msg.gst, chAiCalls = ai.base + ai.gst;
+    const charged = chFreight + chWeight + chRto + chOther + chMessages + chAiCalls;
+    const gst = (sell - pre(sell)) + (wdCharged - pre(wdCharged)) + (rtoCharged - pre(rtoCharged)) + (chOther - pre(chOther)) + msg.gst + ai.gst;
     // cost: pre-GST amount + the GST paid on it (the courier bill's GST where billed, else the standard rate)
     const at = (paise: number) => Math.round((paise * gstBps) / 10_000);
     const fwdBilled = n(x.fwd_lines) > 0, wtBilled = n(x.wt_lines) > 0;
@@ -180,18 +184,22 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     const courierPre = fwdBilled ? n(x.fwd) : fodPass ? pre(recv) : n(x.carrier_charge_paise ?? x.cost_paise);
     const courierGst = fwdBilled ? n(x.fwd_gst) : fodPass ? recv - courierPre : at(courierPre);
     const weightPre = wtBilled ? n(x.wt) : n(x.wd_extra), weightGst = wtBilled ? n(x.wt_gst) : at(weightPre);
-    const rtoPre = n(x.rto), rtoGst = n(x.rto_gst);
+    // RTO: the courier's bill once imported, else what the courier partner really took (rto/auto.ts)
+    const rtoBilled = n(x.rto_lines) > 0;
+    const rtoPre = rtoBilled ? n(x.rto) : n(x.rto_co_pre), rtoGst = rtoBilled ? n(x.rto_gst) : n(x.rto_co_gst);
+    // a courier bill already lists these inside its own "other" lines
+    const otherPre = fwdBilled ? 0 : n(x.xc_pre), otherGst = fwdBilled ? 0 : n(x.xc_gst);
     const messages = n(x.wa_msgs), aiSeconds = n(x.ai_secs);
     const msgPre = messages * costs.whatsappMsgPaise, aiPre = Math.round((aiSeconds * costs.aiCallMinutePaise) / 60);
-    const coCourier = courierPre + courierGst, coWeight = weightPre + weightGst, coRto = rtoPre + rtoGst, coMessages = msgPre + at(msgPre), coAiCalls = aiPre + at(aiPre);
-    const cost = coCourier + coWeight + coRto + coMessages + coAiCalls;
+    const coCourier = courierPre + courierGst, coWeight = weightPre + weightGst, coRto = rtoPre + rtoGst, coOther = otherPre + otherGst, coMessages = msgPre + at(msgPre), coAiCalls = aiPre + at(aiPre);
+    const cost = coCourier + coWeight + coRto + coOther + coMessages + coAiCalls;
     // FoD weight charge: its GST is claimed (owner 2026-12-02). With fodPass it is already inside the courier GST above.
     const gstInFod = fodPass ? Math.min(at(n(x.wd_fod_extra)), courierGst) : at(n(x.wd_fod_extra));
-    const gstIn = courierGst + weightGst + rtoGst + at(msgPre) + at(aiPre) + (fodPass ? 0 : gstInFod);
+    const gstIn = courierGst + weightGst + rtoGst + otherGst + at(msgPre) + at(aiPre) + (fodPass ? 0 : gstInFod);
     return {
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
-      chFreight, chWeight, chRto, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coMessages, coAiCalls, cost,
+      chFreight, chWeight, chRto, chOther, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coOther, coMessages, coAiCalls, cost,
       gst, gstIn, gstInFod, gstNet: gst - gstIn, secureFund: securePre, profit: charged - cost - (gst - gstIn), messages, aiCredits: Math.max(n(x.ai_credits), 0), aiSeconds,
       pendingRecovery: n(x.wd_pending),
     };

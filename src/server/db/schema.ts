@@ -2002,9 +2002,37 @@ export const rtoCharges = pgTable("rto_charges", {
   /** Forward + RTO plan: RTO cost (pre-tax) taken from the client's RTO cover pool for this return; 0 = not covered. */
   coverPaise: paise("cover_paise").notNull().default(0),
   history: jsonb("history").notNull().default([]),
+  /** What the courier partner really took for the return (net of refunds), its lines and the latest line's time. server/rto/auto.ts */
+  courierPrePaise: paise("courier_pre_paise"),
+  courierGstPaise: paise("courier_gst_paise"),
+  courierAt: ts("courier_at"),
+  courierLines: jsonb("courier_lines").notNull().default([]),
+  /** Not passed on automatically: why a person must look first. */
+  holdReason: text("hold_reason"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().default(sql`now()`),
 }, (t) => [uniqueIndex("rto_charges_shipment").on(t.shipmentId), index("rto_charges_org").on(t.orgId, t.state)]);
+
+/** Any other courier charge of a shipment, one row per courier line. server/rto/extra.ts (owner 2026-12-23) */
+export const courierExtraCharges = pgTable("courier_extra_charges", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull(),
+  shipmentId: text("shipment_id").notNull(),
+  lineId: text("line_id").notNull(),
+  kind: text("kind").notNull().default("other"),
+  label: text("label").notNull(),
+  courierAt: ts("courier_at").notNull(),
+  courierPrePaise: paise("courier_pre_paise").notNull(),
+  courierGstPaise: paise("courier_gst_paise").notNull(),
+  /** Customer pays, incl. GST. */
+  chargePaise: paise("charge_paise").notNull().default(0),
+  /** pending | charged | held | dismissed | refunded */
+  state: text("state").notNull(),
+  holdReason: text("hold_reason"),
+  chargedAt: ts("charged_at"),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().default(sql`now()`),
+}, (t) => [uniqueIndex("courier_extra_line").on(t.lineId), index("courier_extra_shipment").on(t.shipmentId), index("courier_extra_org").on(t.orgId, t.chargedAt)]);
 
 /** A merchant's question about the COD money of one shipment (Vishwaship staff resolve it). */
 export const codDisputes = pgTable("cod_disputes", {

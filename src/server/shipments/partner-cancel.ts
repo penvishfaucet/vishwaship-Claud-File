@@ -40,7 +40,8 @@ export function cancelledAwbsIn(rows: Array<Record<string, unknown>>, awbs: stri
   return out;
 }
 
-async function passbookRows(token: string, days: number, f: typeof fetch) {
+/** Every passbook line of the last `days` days (also read by rto/auto.ts). */
+export async function passbookRows(token: string, days: number, f: typeof fetch) {
   const day = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const now = Date.now();
   const q = (page: number) => new URLSearchParams({ page: String(page), date: `${day(new Date(now - days * 86400_000))} to ${day(new Date(now + 86400_000))}`, from: "WEB", auth_key: token });

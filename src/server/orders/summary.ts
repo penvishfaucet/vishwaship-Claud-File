@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { statusLabel } from "@/lib/status";
 import { partnerCodeFor } from "@/server/carriers/specs";
@@ -88,6 +88,8 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     else if (diff) lines.push({ label: "Courier freight revised — FoD, receiver pays (incl. GST)", amount: diff, note: "not debited from your wallet" });
   }
   if (rto && rto.chargedPaise > 0) lines.push({ label: "RTO charges (incl. GST)", amount: rto.chargedPaise });
+  const extras = shipment ? await db.select().from(schema.courierExtraCharges).where(and(eq(schema.courierExtraCharges.shipmentId, shipment.id), eq(schema.courierExtraCharges.state, "charged"))) : [];
+  if (extras.length) lines.push({ label: "Additional courier charges (incl. GST)", amount: extras.reduce((t, x) => t + x.chargePaise, 0) });
   const charged = lines.reduce((t, l) => t + l.amount, 0);
   // who pays the total (FoD only): the receiver at delivery, the rest from the client's wallet
   const split: SummaryLine[] = shipment && fodShip ? [
@@ -104,6 +106,8 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
       activity.push({ label: "Weight discrepancy raised", at: d.createdAt, note: `${kg(d.declaredGrams)} → ${kg(d.carrierGrams)}` });
       if (d.chargedAt) activity.push({ label: "Weight discrepancy debited from wallet", at: d.chargedAt });
     }
+    for (const h of (rto?.history as Array<{ at: string; walletDeltaPaise: number }> | undefined) ?? []) if (h.walletDeltaPaise)
+      activity.push({ label: h.walletDeltaPaise > 0 ? "RTO charge debited from wallet" : "RTO charge returned to wallet", at: new Date(h.at), note: `₹${(Math.abs(h.walletDeltaPaise) / 100).toFixed(2)} incl. GST` });
     if (shipment.deliveredAt) activity.push({ label: "Delivered", at: shipment.deliveredAt });
   }
   if (order.status === "cancelled") activity.push({ label: "Cancelled", at: shipment?.lastEventAt ?? order.createdAt });

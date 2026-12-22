@@ -1,3 +1,4 @@
+import { isReturnEvent } from "@/lib/courier-events";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName } from "./shipmozo";
@@ -269,9 +270,12 @@ export async function velocityCodRemittance(ctx: ProviderContext, awbs: string[]
   return { ok: true, value: out };
 }
 
+/** One charge (+) or refund (−), pre-tax. */
+export type VelocityRtoLine = { event: string; prePaise: number; at: string | null };
+
 /** What Velocity charged per AWB (Finance → Shipping charges), pre-tax paise, for reconciliation. */
-export async function velocityShippingCharges(ctx: ProviderContext, awbs: string[]): Promise<Result<Array<{ awb: string; debitPreTaxPaise: number; creditPreTaxPaise: number; events: string[]; error?: string }>>> {
-  const out: Array<{ awb: string; debitPreTaxPaise: number; creditPreTaxPaise: number; events: string[]; error?: string }> = [];
+export async function velocityShippingCharges(ctx: ProviderContext, awbs: string[]): Promise<Result<Array<{ awb: string; debitPreTaxPaise: number; creditPreTaxPaise: number; events: string[]; rto: VelocityRtoLine[]; extra: VelocityRtoLine[]; error?: string }>>> {
+  const out: Array<{ awb: string; debitPreTaxPaise: number; creditPreTaxPaise: number; events: string[]; rto: VelocityRtoLine[]; extra: VelocityRtoLine[]; error?: string }> = [];
   for (let i = 0; i < awbs.length; i += 100) {
     const r = await call(ctx, "/shipping-charges", { awbs: awbs.slice(i, i + 100) });
     if (!r.ok) return r;
@@ -279,8 +283,17 @@ export async function velocityShippingCharges(ctx: ProviderContext, awbs: string
       const awb = String(x.tracking_number ?? "").trim();
       if (!awb) continue;
       const ch = (Array.isArray(x.charges) ? x.charges : []) as Array<Record<string, unknown>>;
+      const isMove = (c: Record<string, unknown>) => /^(debit|credit)$/i.test(String(c.transaction_type)) && amountToPaise(c.amount_without_gst) > 0;
+      const line = (c: Record<string, unknown>): VelocityRtoLine => {
+        const d = firstString(c, ["created_at", "transaction_date", "date"]), t = d ? new Date(d) : null;
+        return { event: String(c.event_type), prePaise: (/^debit$/i.test(String(c.transaction_type)) ? 1 : -1) * amountToPaise(c.amount_without_gst), at: t && !Number.isNaN(t.getTime()) ? t.toISOString() : null };
+      };
       const sum = (t: string) => ch.filter((c) => String(c.transaction_type).toLowerCase() === t).reduce((s, c) => s + amountToPaise(c.amount_without_gst), 0);
-      out.push({ awb, debitPreTaxPaise: sum("debit"), creditPreTaxPaise: sum("credit"), events: ch.map((c) => String(c.event_type ?? "")).filter(Boolean), ...(x.error ? { error: String(x.error).slice(0, 200) } : {}) });
+      out.push({ awb, debitPreTaxPaise: sum("debit"), creditPreTaxPaise: sum("credit"), events: ch.map((c) => String(c.event_type ?? "")).filter(Boolean),
+        // return charges only, e.g. "shipment_rto_debit"; COD reversals and the "rto_risk" fee are not a return charge
+        rto: ch.filter((c) => isReturnEvent(String(c.event_type)) && isMove(c)).map(line),
+        // everything else with a name; server/rto/extra.ts leaves out freight and COD
+        extra: ch.filter((c) => c.event_type && !isReturnEvent(String(c.event_type)) && isMove(c)).map(line), ...(x.error ? { error: String(x.error).slice(0, 200) } : {}) });
     }
   }
   return { ok: true, value: out };
