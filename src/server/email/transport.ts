@@ -13,6 +13,8 @@ export async function resendKey() {
  */
 export type OutgoingEmail = {
   from: string; replyTo?: string | null; to: string; subject: string; html: string; text: string;
+  /** Visible copies. */
+  cc?: string[];
   /** Hidden copies (the recipient does not see them). */
   bcc?: string[];
   /** Files sent with the email; content is base64. */
@@ -41,7 +43,7 @@ export async function deliver(m: OutgoingEmail): Promise<DeliveryResult> {
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({
         from: m.from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}),
-        ...(m.bcc?.length ? { bcc: m.bcc } : {}), ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+        ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc?.length ? { bcc: m.bcc } : {}), ...(m.attachments?.length ? { attachments: m.attachments } : {}),
       }),
     });
     const j = (await r.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };

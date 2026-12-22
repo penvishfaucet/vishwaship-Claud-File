@@ -200,3 +200,21 @@ describe("shipment Picked Up emails", () => {
     expect(o.html).not.toContain("<script>x</script>"); // values are escaped
   });
 });
+
+describe("the owner's CC", () => {
+  it("is on ticket received / solved mails, on replies only when switched on, and never on codes", async () => {
+    const { saveAgentSettings } = await import("@/server/support-agent/agent");
+    await saveAgentSettings({ copyEmails: ["me@example.com"] }, "s1");
+    const send = async (event: Parameters<typeof svc.sendEmail>[0]["event"], to: string) => {
+      expect((await svc.sendEmail({ event, to, toKind: event === "signup_otp" ? "signup" : "client", vars: SAMPLE_VARS, ignoreRule: true })).status).toBe("sent");
+      return devOutbox.find((x) => x.to === to)?.cc;
+    };
+    expect(await send("ticket_received", "cc1@example.com")).toEqual(["me@example.com"]);
+    expect(await send("ticket_resolved", "cc2@example.com")).toEqual(["me@example.com"]);
+    expect(await send("ticket_reply", "cc3@example.com")).toBeUndefined();
+    expect(await send("signup_otp", "cc4@example.com")).toBeUndefined();
+    await saveAgentSettings({ copyReplies: true }, "s1");
+    expect(await send("ticket_reply", "cc5@example.com")).toEqual(["me@example.com"]);
+    expect(await send("ticket_received", "me@example.com")).toBeUndefined();
+  });
+});

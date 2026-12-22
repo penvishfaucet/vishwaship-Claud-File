@@ -7,7 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, PICKUP_BOT, knownSender, type IssueType, issueEnglish, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -56,6 +56,8 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     instantAck: v.instantAck ?? cur.instantAck,
     knowledge: String(v.knowledge ?? cur.knowledge).slice(0, 8000),
     teamEmails: v.teamEmails !== undefined ? parseEmails(v.teamEmails).slice(0, 10) : cur.teamEmails,
+    copyEmails: v.copyEmails !== undefined ? parseEmails(v.copyEmails).slice(0, 5) : cur.copyEmails,
+    copyReplies: v.copyReplies ?? cur.copyReplies,
     dailyDigest: v.dailyDigest ?? cur.dailyDigest,
     carry: v.carry ?? cur.carry,
     pickupWatch: v.pickupWatch ?? cur.pickupWatch,
@@ -395,7 +397,9 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
   const messageId = newMessageId(mailbox.email, esc.ref);
   let files: MailFile[] = [], fileError: string | null = null;
   try { files = await loadFiles((m.attachments as TicketAttachment[]) ?? []); } catch (e) { fileError = `Could not read the attached files: ${(e as Error).message}`.slice(0, 300); }
-  const r = fileError ? { ok: false as const, error: fileError } : await sendFromMailbox(mailbox, { to, cc, subject, text: body, messageId, inReplyTo: refs.at(-1) ?? null, references: refs, attachments: files });
+  // the owner's copies go on the mail only: ccEmails stays the partner's people, whose replies are trusted
+  const copies = ownerCopies(settings, [mailbox.email, ...to, ...cc]);
+  const r = fileError ? { ok: false as const, error: fileError } : await sendFromMailbox(mailbox, { to, cc: [...cc, ...copies], subject, text: body, messageId, inReplyTo: refs.at(-1) ?? null, references: refs, attachments: files });
   if (!r.ok) {
     await db.update(schema.supportAgentMessages).set({ status: "failed", error: r.error }).where(eq(schema.supportAgentMessages.id, id));
     await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: "support_agent.partner_mail_failed", targetType: "partner_escalation", targetId: esc.id, details: { message: id, error: r.error } });
@@ -408,7 +412,7 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
     lastSentAt: now, followUps: m.kind === "partner_followup" ? esc.followUps + 1 : esc.followUps,
     nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now,
   }).where(eq(schema.partnerEscalations.id, esc.id));
-  await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: m.kind === "partner_followup" ? "support_agent.followup_sent" : "support_agent.partner_mail_sent", targetType: "partner_escalation", targetId: esc.id, details: { message: id, from: mailbox.email, to, cc, awb: esc.awb } });
+  await audit({ actorUserId: by.startsWith("system:") ? null : by, actorKind: by.startsWith("system:") ? "system" : "staff", action: m.kind === "partner_followup" ? "support_agent.followup_sent" : "support_agent.partner_mail_sent", targetType: "partner_escalation", targetId: esc.id, details: { message: id, from: mailbox.email, to, cc, copies, awb: esc.awb } });
   if (m.kind === "partner_email") await tellCustomerRaised(esc.id);
   return { ok: true };
 }
@@ -862,7 +866,7 @@ export async function pollInboxes() {
   let read = 0;
   const boxes = await listMailboxes();
   // our own mails reach our other mailboxes too (CC): never read them as a partner's reply
-  const ours = new Set([...boxes.map((m) => m.email.toLowerCase()), ...Object.values(settings.accountEmails ?? {}), ...(settings.senderEmail ? [settings.senderEmail] : [])]);
+  const ours = new Set([...boxes.map((m) => m.email.toLowerCase()), ...Object.values(settings.accountEmails ?? {}), ...(settings.senderEmail ? [settings.senderEmail] : []), ...parseEmails(settings.copyEmails)]);
   for (const m of boxes) {
     if (!m.active || !m.secretsEnc) continue;
     for (const mail of await readNewMail(m)) {

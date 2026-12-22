@@ -95,6 +95,10 @@ export type AgentSettings = {
   knowledge: string;
   /** Who gets "new ticket" emails and the 9 AM pending-tickets email (empty = staff who can answer tickets). */
   teamEmails: string[];
+  /** The owner's own addresses: in CC of every mail to a courier partner and of the customer's ticket received / solved mails. */
+  copyEmails: string[];
+  /** Also CC them on every single reply mail to a customer (many a day: each copy counts in the email provider's daily limit). */
+  copyReplies: boolean;
   /** 9 AM IST: bell alert + email listing the tickets still pending. */
   dailyDigest: boolean;
   /** Carry every ticket to closed: check quiet tickets, chase the customer / courier, mark solved, close (support-agent/carry.ts). */
@@ -116,8 +120,14 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], dailyDigest: true, carry: false, pickupWatch: true,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, dailyDigest: true, carry: false, pickupWatch: true,
 };
+
+/** The owner's copies for one mail, without the addresses already on it. */
+export function ownerCopies(s: Pick<AgentSettings, "copyEmails">, already: Array<string | null | undefined>): string[] {
+  const on = new Set(already.filter(Boolean).map((e) => e!.trim().toLowerCase()));
+  return parseEmails(s.copyEmails).filter((e) => !on.has(e));
+}
 
 export const MAILBOX_KINDS = [
   { key: "gmail", label: "Gmail / Google Workspace (App Password)" },

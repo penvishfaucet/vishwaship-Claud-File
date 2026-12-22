@@ -143,7 +143,12 @@ describe("Admin AWB complaint: AI drafts, owner sends from own mailbox", () => {
     expect(await A.sendDraft(r.messageId, {}, OWNER)).toMatchObject({ ok: false, message: expect.stringContaining("550") });
     expect((await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, r.messageId)))[0]).toMatchObject({ status: "failed" });
     failSend = false;
+    // the owner's copies are in CC of the mail (never the sending address itself), but not saved as the partner's people
+    await A.saveAgentSettings({ copyEmails: ["Contact@Vishwaship.in", "me@example.com", "owner@gmail.com", "bad"] }, OWNER);
     expect(await A.sendDraft(r.messageId, {}, OWNER)).toEqual({ ok: true });
+    expect(sent.at(-1)!.cc).toEqual(["kam@shipmozo.com", "contact@vishwaship.in", "me@example.com"]);
+    expect((await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, r.messageId)))[0].ccEmails).toEqual(["kam@shipmozo.com"]);
+    await A.saveAgentSettings({ copyEmails: [] }, OWNER);
   });
   it("unknown AWB and missing recipients are explained", async () => {
     expect(await A.createComplaint({ awb: "NOPE9999", issueType: "lost", by: OWNER })).toMatchObject({ ok: false, message: expect.stringContaining("not found") });

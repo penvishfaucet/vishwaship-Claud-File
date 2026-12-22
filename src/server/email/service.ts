@@ -1,5 +1,6 @@
 import "server-only";
 import { asc, desc, eq, ne } from "drizzle-orm";
+import { ownerCopies } from "@/lib/support-agent";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { AUTH_DEFAULTS, type AuthSettings, DEFAULT_SENDER, EMAIL_EVENTS, type EmailEventKey, eventDef, fillPlaceholders } from "@/lib/email-events";
@@ -145,7 +146,7 @@ export async function sendEmail(a: SendArgs): Promise<{ status: "sent" | "failed
     if (/unique|duplicate/i.test((e as Error).message) || (e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505") return { status: "duplicate" };
     throw e;
   }
-  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}) }, a.toKind);
+  return attempt(id, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to, subject: m.subject, html: m.html, text: m.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}) }, a.toKind, a.event);
 }
 
 /**
@@ -159,13 +160,27 @@ async function deliverToPartner(id: string, mail: Parameters<typeof deliver>[0])
   const box = settings.senderEmail ? await partnerMailbox(settings) : null;
   if (!box || box.email.toLowerCase() !== settings.senderEmail) return null;
   const messageId = newMessageId(box.email, id);
-  const r = await sendFromMailbox(box, { to: [mail.to], cc: [], subject: mail.subject, text: mail.text, messageId, attachments: mail.attachments?.map((f) => ({ filename: f.filename, content: Buffer.from(f.content, "base64") })) });
+  const r = await sendFromMailbox(box, { to: [mail.to], cc: (mail.cc ?? []).filter((e) => e !== box.email.toLowerCase()), subject: mail.subject, text: mail.text, messageId, attachments: mail.attachments?.map((f) => ({ filename: f.filename, content: Buffer.from(f.content, "base64") })) });
   if (r.ok) await (await getDb()).update(schema.emailLogs).set({ senderEmail: box.email }).where(eq(schema.emailLogs.id, id));
   return r.ok ? { ok: true, providerId: messageId } : { ok: false, error: r.error, retryable: true };
 }
 
-async function attempt(id: string, mail: Parameters<typeof deliver>[0], toKind: string) {
+/**
+ * The owner's CC (Support Agent → Settings, owner 2026-12-22): every mail to a courier partner and the customer's ticket
+ * received / solved mails. Replies to customers only when switched on: each copy uses the daily limit that OTP mails need.
+ * Never on codes, invoices or tracking mails.
+ */
+async function copiesFor(event: string, toKind: string, to: string): Promise<string[]> {
+  if (toKind !== "courier" && !["ticket_received", "ticket_resolved", "ticket_reply"].includes(event)) return [];
+  const { getAgentSettings } = await import("@/server/support-agent/agent");
+  const s = await getAgentSettings();
+  return event === "ticket_reply" && !s.copyReplies ? [] : ownerCopies(s, [to]);
+}
+
+async function attempt(id: string, bare: Parameters<typeof deliver>[0], toKind: string, event: string) {
   const db = await getDb();
+  const cc = await copiesFor(event, toKind, bare.to);
+  const mail = cc.length ? { ...bare, cc } : bare;
   const r = (toKind === "courier" ? await deliverToPartner(id, mail) : null) ?? (await deliver(mail));
   const [cur] = await db.select({ attempts: schema.emailLogs.attempts }).from(schema.emailLogs).where(eq(schema.emailLogs.id, id));
   if (r.ok) {
@@ -188,7 +203,7 @@ export async function retryEmail(logId: string) {
   const m = renderEmail(event, await template(event), l.vars as Record<string, string>);
   await db.update(schema.emailLogs).set({ senderEmail: sender.email, subject: m.subject }).where(eq(schema.emailLogs.id, logId));
   const att = await attachmentsFor(l.event, l.vars as Record<string, string>);
-  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text, ...(att?.length ? { attachments: att } : {}) }, l.toKind);
+  const r = await attempt(logId, { from: `${sender.displayName} <${sender.email}>`, replyTo: sender.replyTo, to: l.toEmail, subject: m.subject, html: m.html, text: m.text, ...(att?.length ? { attachments: att } : {}) }, l.toKind, l.event);
   return r.status === "sent" ? { ok: true as const } : { ok: false as const, message: r.error ?? "Failed again" };
 }
 
