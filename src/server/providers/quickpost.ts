@@ -213,6 +213,12 @@ function scanClock(times: string[], ist: boolean): (t: string) => number {
   return shifted ? asIst : (t) => Date.parse(t);
 }
 
+/** DTDC scans come as a short code ("DLV", "OUTDLV", "CDIN") with the words in `instructions`: an unknown code is read from its words. */
+function scanStatus(raw: string, remark: string): NormalizedStatus {
+  const s = mapQuickpostStatus(raw);
+  return s === "booked" && remark && /^[A-Z][A-Z0-9]{1,9}$/.test(raw.trim()) ? mapQuickpostStatus(remark) : s;
+}
+
 export function parseQuickpostTrack(j: unknown, awb: string, opts: { ist?: boolean } = {}) {
   const d = ((j as Record<string, unknown>)?.data ?? {}) as Record<string, unknown>;
   const list = (Array.isArray(d.tracking) ? d.tracking : []) as Array<Record<string, unknown>>;
@@ -223,7 +229,7 @@ export function parseQuickpostTrack(j: unknown, awb: string, opts: { ist?: boole
     const t = clock(firstString(e, ["dateTime"]) ?? "");
     if (!raw || !Number.isFinite(t)) continue;
     const remark = clean(firstString(e, ["instructions"]), 200);
-    events.push({ status: mapQuickpostStatus(raw), rawStatus: raw.slice(0, 200), occurredAt: new Date(t).toISOString(), ...(firstString(e, ["location"]) ? { location: clean(firstString(e, ["location"]), 120) } : {}), ...(remark && remark.toLowerCase() !== raw.toLowerCase() ? { remark } : {}) });
+    events.push({ status: scanStatus(raw, remark ?? ""), rawStatus: raw.slice(0, 200), occurredAt: new Date(t).toISOString(), ...(firstString(e, ["location"]) ? { location: clean(firstString(e, ["location"]), 120) } : {}), ...(remark && remark.toLowerCase() !== raw.toLowerCase() ? { remark } : {}) });
   }
   events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
   const current = firstString(d, ["status"]) ?? "";

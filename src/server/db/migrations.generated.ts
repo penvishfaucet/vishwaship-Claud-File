@@ -2205,5 +2205,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800590000000,
   "hash": "e7668d0fec08eb9c430013863f503a5fdfe6bd54638fe5262dc1c077322f02a2"
+ },
+ {
+  "tag": "0131_quickpost_dtdc_codes",
+  "sql": [
+   "-- DTDC scans through QuickPost come as short codes; they were stored as \"booked\". Give the stored ones their real status\n-- (key kept in the app's form shipment:status:raw:time) and take the delivery time from the delivery scan.\nUPDATE \"shipment_events\" e SET\n  \"status\" = CASE e.\"raw_status\" WHEN 'DLV' THEN 'delivered' WHEN 'OUTDLV' THEN 'out_for_delivery' WHEN 'FDMA' THEN 'at_delivery_center' WHEN 'CDIN' THEN 'in_transit' WHEN 'CDOUT' THEN 'in_transit' WHEN 'IBMN' THEN 'in_transit' WHEN 'OBMN' THEN 'in_transit' WHEN 'INSCAN' THEN 'in_transit' WHEN 'PCUP' THEN 'picked_up' WHEN 'PCAW' THEN 'pickup_pending' WHEN 'PCRA' THEN 'pickup_pending' WHEN 'PCSC' THEN 'pickup_pending' WHEN 'SPL' THEN 'pickup_pending' END,\n  \"dedupe_key\" = e.\"shipment_id\" || ':' || (CASE e.\"raw_status\" WHEN 'DLV' THEN 'delivered' WHEN 'OUTDLV' THEN 'out_for_delivery' WHEN 'FDMA' THEN 'at_delivery_center' WHEN 'CDIN' THEN 'in_transit' WHEN 'CDOUT' THEN 'in_transit' WHEN 'IBMN' THEN 'in_transit' WHEN 'OBMN' THEN 'in_transit' WHEN 'INSCAN' THEN 'in_transit' WHEN 'PCUP' THEN 'picked_up' WHEN 'PCAW' THEN 'pickup_pending' WHEN 'PCRA' THEN 'pickup_pending' WHEN 'PCSC' THEN 'pickup_pending' WHEN 'SPL' THEN 'pickup_pending' END) || ':' || e.\"raw_status\" || ':' || to_char(e.\"occurred_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\nFROM \"shipments\" s\nWHERE s.\"id\" = e.\"shipment_id\" AND s.\"provider\" = 'quickpost' AND e.\"source\" = 'poll' AND e.\"status\" = 'booked' AND e.\"raw_status\" IN ('DLV', 'OUTDLV', 'FDMA', 'CDIN', 'CDOUT', 'IBMN', 'OBMN', 'INSCAN', 'PCUP', 'PCAW', 'PCRA', 'PCSC', 'SPL')\n  AND NOT EXISTS (SELECT 1 FROM \"shipment_events\" o WHERE o.\"id\" <> e.\"id\" AND o.\"shipment_id\" = e.\"shipment_id\" AND o.\"raw_status\" = e.\"raw_status\" AND o.\"occurred_at\" = e.\"occurred_at\");\n",
+   "\nUPDATE \"shipments\" s SET \"delivered_at\" = (SELECT min(e.\"occurred_at\") FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\" AND e.\"status\" = 'delivered' AND e.\"source\" = 'poll')\nWHERE s.\"provider\" = 'quickpost' AND s.\"status\" = 'delivered' AND EXISTS (SELECT 1 FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\" AND e.\"status\" = 'delivered' AND e.\"source\" = 'poll');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800600000000,
+  "hash": "262fbf081149976ce7f0a5c3486599a84aae7f6efe805c00ce343846f77c75ff"
  }
 ];

@@ -134,4 +134,24 @@ describe("QuickPost", () => {
     await db.update(schema.shipments).set({ lastSyncError: "No tracking data yet" }).where(eq(schema.shipments.id, "q1"));
     expect(await alertBrokenTracking(new Date(Date.now() + 86400_000))).toBe(0);
   });
+
+  it("DTDC through QuickPost: short scan codes are read from their words, and migration 0131 repairs the stored ones", async () => {
+    const words: Array<[string, string, string]> = [["DLV", "Delivered", "delivered"], ["OUTDLV", "Out for Delivery", "out_for_delivery"], ["FDMA", "Reached at Delivery Centre", "at_delivery_center"],
+      ["CDIN", "In Transit", "in_transit"], ["CDOUT", "In Transit", "in_transit"], ["IBMN", "In Transit", "in_transit"], ["OBMN", "In Transit", "in_transit"], ["INSCAN", "At Processing Center", "in_transit"], ["PCUP", "Picked up", "picked_up"],
+      ["PCAW", "Pickup Awaited", "pickup_pending"], ["PCRA", "Pickup Rescheduled", "pickup_pending"], ["PCSC", "Pickup scheduled", "pickup_pending"], ["SPL", "Pickup Requested", "pickup_pending"], ["BKD", "Shipment Booked", "booked"], ["new", "Order created successfully via API", "booked"]];
+    const got = words.map(([status, instructions]) => parseQuickpostTrack({ data: { tracking: [{ status, instructions, dateTime: "2026-12-22T10:00:00.000Z" }] } }, "1", { ist: true }).events[0].status);
+    expect(words.map((w, i) => [w[0], got[i]])).toEqual(words.map((w) => [w[0], w[2]]));
+    // "Scheduled for Delivery" is not a delivery
+    expect(["delivered", "out_for_delivery"]).not.toContain(parseQuickpostTrack({ data: { tracking: [{ status: "PREPERD", instructions: "Scheduled for Delivery", dateTime: "2026-12-22T10:00:00.000Z" }] } }, "1").events[0].status);
+
+    await db.delete(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, "q1"));
+    await db.update(schema.shipments).set({ provider: "quickpost", providerAccountId: "pa_qp", status: "delivered", deliveredAt: new Date("2026-12-22T17:25:00Z") }).where(eq(schema.shipments.id, "q1"));
+    await db.insert(schema.shipmentEvents).values(words.map(([raw], i) => ({ id: `d${i}`, shipmentId: "q1", dedupeKey: `d${i}`, status: "booked", rawStatus: raw, occurredAt: new Date(Date.UTC(2026, 11, 22, 9, 59 - i)), source: "poll" })));
+    for (const stmt of readFileSync("migrations/0131_quickpost_dtdc_codes.sql", "utf8").split("--> statement-breakpoint")) await client.exec(stmt);
+    const ev = await db.select().from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, "q1"));
+    expect(Object.fromEntries(ev.map((e) => [e.rawStatus, e.status]))).toEqual(Object.fromEntries(words.map((w) => [w[0], w[2]])));
+    expect(ev.find((e) => e.rawStatus === "DLV")?.dedupeKey).toBe("q1:delivered:DLV:2026-12-22T09:59:00.000Z");
+    const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "q1"));
+    expect(sh.deliveredAt?.toISOString()).toBe("2026-12-22T09:59:00.000Z");
+  });
 });
