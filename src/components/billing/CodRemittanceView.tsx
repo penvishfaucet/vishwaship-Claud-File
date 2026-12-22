@@ -77,7 +77,7 @@ export function CodRemittanceView({ d, base, csv, pdf, admin, filters, hideTiles
             })}</tbody>
           </table></div>
         )}
-        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Wednesday and Saturday — the first one after the courier pays Vishwaship, not before 7 days after delivery{early ? "; Early COD on its D+N day (fee + GST)" : ""}. A negative wallet balance is recovered from the payout (Wallet Used).</p>
+        <p className="tiny muted" style={{ padding: "8px 16px" }}>Showing {d.rows.length} payout{d.rows.length === 1 ? "" : "s"}. COD is paid every Wednesday and Saturday — the first one once the courier's payment is received by Vishwaship{early ? "; Early COD on its D+N day (fee + GST)" : ""}. A negative wallet balance is recovered from the payout (Wallet Used).</p>
       </section>
     </div>
   );

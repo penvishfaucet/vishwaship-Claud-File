@@ -93,6 +93,7 @@ describe("Shipmozo COD from the panel", () => {
     const r3 = await sc.syncShipmozoCod({ fetchImpl: f, now: new Date(NOW.getTime() + 20 * 3600_000), fileReader: read });
     expect(r3).toMatchObject({ reportsRead: 0, requested: 0 });
 
+    await db.update(schema.codReceipts).set({ createdAt: new Date("2026-12-01T12:00:00+05:30") }); // the pay day counts from the day it was recorded
     const lines = await cc.codLines({ orgId: O, now: new Date("2026-12-08T12:00:00+05:30") });
     expect(lines[0].bucket).toBe("ready"); // courier paid → in the next Tuesday / Friday payout
   }, 60_000);

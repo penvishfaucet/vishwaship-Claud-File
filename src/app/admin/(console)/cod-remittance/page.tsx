@@ -31,7 +31,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00
  *      recorded automatically any more.
  *   4. Who is paid how much on which date?  — the payout calendar; on its date staff press "Create payout", then
  *      transfer (NEFT file) and enter the UTR ("Pay to customer"). No payout is created automatically.
- * Money rules are unchanged (cod/payouts.ts): paid on the next Wed / Sat after the courier pays, Early COD on D+N, with
+ * Money rules are unchanged (cod/payouts.ts): paid on the first Wed / Sat from the upload day (that day included), Early COD on D+N, with
  * the Online Store fee, Early COD fee + GST and negative-wallet dues deducted; each shipment is paid once.
  */
 export default async function AdminCodRemittance({ searchParams }: { searchParams: Promise<{ stage?: string; org?: string; period?: string; from?: string; to?: string }> }) {
@@ -129,7 +129,7 @@ export default async function AdminCodRemittance({ searchParams }: { searchParam
   return (
     <>
       <div className="page-h"><div><h1>COD Remittance</h1><p className="small muted" style={{ margin: "4px 0 0" }}>
-        COD is counted as <b>received</b> only when you upload the courier&apos;s COD file. Each customer is then due on the next Wednesday / Saturday (Early COD on its day). On that date press <b>Create payout</b>, transfer with the NEFT file, and enter the UTR.
+        COD is counted as <b>received</b> only when you upload the courier&apos;s COD file. Each customer is then due on the first Wednesday / Saturday from the upload day: upload on Tuesday or Wednesday → pay on Wednesday; Thursday to Saturday → Saturday (Early COD on its day). On that date press <b>Create payout</b>, transfer with the NEFT file, and enter the UTR.
       </p></div></div>
 
       <CodPeriodBar action="/admin/cod-remittance/" range={range} excel={x("all")} />

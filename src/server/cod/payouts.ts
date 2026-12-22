@@ -12,8 +12,9 @@ import { newId } from "@/server/util/ids";
  * Paying clients their COD.
  *
  * When (owner 2026-12-05; before: Tue / Fri, D+7): COD is paid out twice a week, on WEDNESDAY and SATURDAY (IST).
- *   - Standard clients: on the next Wednesday / Saturday after delivery, once the courier has paid the AWB's COD to
- *     Vishwaship (the first Wed / Sat after both the delivery day and the day the courier paid). No fee.
+ *   - Standard clients: on the first Wednesday / Saturday from the day staff UPLOAD the courier's COD file, that day
+ *     included (owner 2026-12-22: the upload means the COD is received). Uploaded Tue or Wed -> Wed; Thu, Fri or Sat ->
+ *     Sat; Sun or Mon -> Wed. The remittance date inside the file does not move the pay day. No fee.
  *   - Early COD clients: D+N after delivery (their subscription's cycle, e.g. D+2), any day, without waiting for the
  *     courier; the Early COD fee + GST applies.
  * A daily job (codAutoRun) creates the payouts that are due, so the list is ready without a click; staff then upload the
@@ -51,11 +52,8 @@ export function payoutDayOnOrAfter(day: string) {
   for (let i = 0; i < 7; i++) { const d = addDays(day, i); if (PAYOUT_WEEKDAYS.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) return d; }
   return day;
 }
-/** Standard client: the next Wednesday / Saturday after delivery, once the courier has paid (after both days). */
-export function standardPayOn(receivedAt: Date, deliveredAt: Date) {
-  const a = addDays(istDay(receivedAt), 1), b = addDays(istDay(deliveredAt), 1);
-  return payoutDayOnOrAfter(a > b ? a : b);
-}
+/** Standard client: the first Wednesday / Saturday from the day the courier's COD file was uploaded (that day included). */
+export const standardPayOn = (uploadedAt: Date) => payoutDayOnOrAfter(istDay(uploadedAt));
 
 const DAY = 86_400_000;
 
@@ -93,7 +91,7 @@ export async function payoutPreview(now = new Date(), orgIds?: string[], q?: Q):
       const base = { shipmentId: s.id, awb: s.awb, orderNumber: o.orderNumber };
       let x: PayoutShipment | null = null;
       if (e) x = { ...base, codPaise: paid && r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "early", payOn: istDay(new Date(+deliveredAt + e.cycleDays * DAY)) };
-      else if (paid) x = { ...base, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier", payOn: standardPayOn(r!.remittedOn ?? r!.createdAt, deliveredAt) };
+      else if (paid) x = { ...base, codPaise: r!.status === "accepted" ? r!.amountPaise : o.codAmountPaise, basis: "courier", payOn: standardPayOn(r!.createdAt) };
       if (!x) { awaiting++; awaitingPaise += o.codAmountPaise; continue; }
       (x.payOn <= today ? ships : upcoming).push(x);
     }

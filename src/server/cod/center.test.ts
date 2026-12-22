@@ -44,15 +44,17 @@ describe("COD Center buckets, payout, statement and email", () => {
     s.transit = await ship({ cod: 10_000, status: "in_transit" });
     s.ofd = await ship({ cod: 15_000, status: "out_for_delivery" });
     s.waiting = await ship({ cod: 20_000 }); // delivered, courier not paid
-    s.due = await ship({ cod: 40_000, delivered: "2026-11-20" }); // courier paid 24 Nov → payday Wed 25 Nov → due now
+    s.due = await ship({ cod: 40_000, delivered: "2026-11-20" }); // file uploaded 24 Nov → payday Wed 25 Nov → due now
     s.fodcod = await ship({ cod: 30_000, delivered: "2026-11-20", payment: "fod" }); // FOD + COD, courier paid → due now
-    s.later = await ship({ cod: 25_000, delivered: "2026-11-30" }); // courier pays 2 Dec (today) → the next Wed / Sat after that: Sat 5 Dec
+    s.later = await ship({ cod: 25_000, delivered: "2026-11-30" }); // file uploaded Thu 3 Dec → Sat 5 Dec
     await ship({ cod: 99_000, status: "rto_delivered" });
     await ship({ cod: 99_000, status: "cancelled" });
     await ship({ cod: 99_000, payment: "prepaid" });
     const rows = [s.due, s.fodcod, s.later].map((x, i) => ({ line: i + 2, awb: x.awb, amountPaise: [40_000, 30_000, 25_000][i], utr: "DELH1", remittedOn: at(i === 2 ? "2026-12-02" : "2026-11-24") }));
     const imp = await rc.importCodReceipts(rows, { source: "courier_file", actorUserId: "st", commit: true });
     expect(imp.rows.map((r) => r.status)).toEqual(["matched", "matched", "matched"]); // FOD + COD is a COD order
+    await db.update(schema.codReceipts).set({ createdAt: at("2026-11-24") });
+    await db.update(schema.codReceipts).set({ createdAt: at("2026-12-03") }).where(eq(schema.codReceipts.awb, s.later.awb));
 
     const lines = await cc.codLines({ orgId: X, now: NOW });
     const bucket = Object.fromEntries(lines.map((l) => [l.shipmentId, l.bucket]));
