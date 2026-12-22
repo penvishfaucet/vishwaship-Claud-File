@@ -49,7 +49,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "privateKey", label: "Private key", secret: true },
     ],
     sandbox: false,
-    webhooks: "Not in the supplied guide — tracking is polled every 30 minutes until Shipmozo supplies a signed webhook contract.",
+    webhooks: "Not in the supplied guide — tracking is polled every 10 minutes until Shipmozo supplies a signed webhook contract.",
     docs: "Shipmozo API Setup Guide (PDF supplied 2026-11-18): info, push-order, assign-courier, schedule-pickup, cancel-order, get-order-detail, rate-calculator, pincode-serviceability, get-order-label, track-order, create/get-warehouses.",
     missing: {
       general: "Shipmozo has no sandbox in the guide: every test call runs on the live account. Confirm the base URL and that API access is enabled for your account.",
@@ -67,7 +67,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     hosts: { test: ["staging-express.delhivery.com", "express-dev-test.delhivery.com"], live: ["track.delhivery.com"] },
     fields: [{ key: "apiToken", label: "API token", secret: true, help: "Delhivery ONE → Settings → API setup" }],
     sandbox: true,
-    webhooks: "Delhivery pushes scans only after its webhook form is approved for your client — polled every 30 minutes until then.",
+    webhooks: "Delhivery pushes scans only after its webhook form is approved for your client — polled every 10 minutes until then.",
     docs: "Delhivery One B2C developer portal (one.delhivery.com/developer-portal/documents/b2c).",
     missing: { quote: "Confirm whether your contract is billed from the Shipping Cost API or a contracted rate card (set the rate source on the Delhivery settings page)." },
   },
@@ -76,7 +76,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     hosts: { test: ["ltl-clients-api-dev.delhivery.com"], live: ["ltl-clients-api.delhivery.com"] },
     fields: [{ key: "username", label: "B2B API username", secret: true }, { key: "password", label: "B2B API password", secret: true }],
     sandbox: true,
-    webhooks: "Status push needs Delhivery's webhook form approval — polled every 30 minutes until then.",
+    webhooks: "Status push needs Delhivery's webhook form approval — polled every 10 minutes until then.",
     docs: "Delhivery One B2B developer portal + B2B API reference (apidocs.delhivery.in).",
     missing: { quote: "Confirm Freight Estimator access or supply the contracted B2B rate card (set on the Delhivery settings page)." },
   },
@@ -89,7 +89,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you give Shipora X" },
     ],
     sandbox: false,
-    webhooks: "Tracking push supported: give Shipora X the webhook URL shown on this page (it carries your webhook token). Payload { waybillDetails: { waybill, currentStatus, statusDate } }. Tracking is also polled every 30 minutes.",
+    webhooks: "Tracking push supported: give Shipora X the webhook URL shown on this page (it carries your webhook token). Payload { waybillDetails: { waybill, currentStatus, statusDate } }. Tracking is also polled every 10 minutes.",
     docs: "Endpoint list from the owner (2026-11-18) + live read-only checks: GET /api/couriers, POST /api/orders/calc-rate (weight kg, pickup_pincode, delivery_pincode, length/breadth/height cm), webhook payload.",
     missing: {
       general: "Ask Shipora X whether they sign webhooks (header + secret); until then the token in the URL authenticates pushes.",
@@ -109,7 +109,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "password", label: "API user password", secret: true },
     ],
     sandbox: false,
-    webhooks: "Tracking is polled every 30 minutes (Shiprocket webhooks are set per account in its panel; not wired yet).",
+    webhooks: "Tracking is polled every 10 minutes (Shiprocket webhooks are set per account in its panel; not wired yet).",
     docs: "Shiprocket API (apiv2.shiprocket.in/v1/external): auth/login (token 240 h), courier/serviceability, orders/create/adhoc, courier/assign/awb, courier/generate/pickup, courier/generate/label, courier/track/awb, orders/cancel, settings/company/pickup + addpickup.",
     missing: {
       general: "No sandbox: every call runs on the live Shiprocket account and bookings spend its wallet. Keep the Shiprocket wallet recharged; a new pickup address may need OTP verification in the Shiprocket panel before its first booking.",
@@ -126,7 +126,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in Velocity → Settings → Webhooks (authentication: None)" },
     ],
     sandbox: false,
-    webhooks: "Tracking push supported: add the webhook URL shown on this page in Velocity → Settings → Webhooks (it carries your webhook token). Payload { event, event_id, event_timestamp, data { tracking_number, status, sub_status } }. Velocity switches a webhook off after 5 failed tries; tracking is also polled every 30 minutes.",
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in Velocity → Settings → Webhooks (it carries your webhook token). Payload { event, event_id, event_timestamp, data { tracking_number, status, sub_status } }. Velocity switches a webhook off after 5 failed tries; tracking is also polled every 10 minutes.",
     docs: "Velocity Shipping API (velocity.in/shipping-faq/api, read 2026-12-03): rates, forward-order + forward-order-shipment, order-tracking, cancel-order, reattempt / initiate-rto, warehouse, shipments (order details), cod-remittance, shipping-charges, webhooks.",
     missing: {
       general: "No sandbox: every call runs on the live Velocity account and bookings spend its balance. The guide's samples disagree on the 'Bearer' prefix — Vishwaship tries Bearer first and remembers the form that works.",
@@ -149,7 +149,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in Shypfy → Webhooks (topic track_updated; Shypfy also asks for a secret of 8–30 characters — any text)" },
     ],
     sandbox: false,
-    webhooks: "Tracking push supported: add the webhook URL shown on this page in Shypfy (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 30 minutes.",
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in Shypfy (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 10 minutes.",
     docs: "Shypfy API Docs v3.8.2 + Shypfy B2B API Docs v1.0.0 (OpenAPI files from the owner, 2026-12-04): auth token, v3 serviceability with rates, package create / cancel / label, B2B shipment + label, track, NDR v2, address v2, manifest v2, webhooks v2.",
     missing: {
       general: "No sandbox: every call runs on the live Shypfy account and bookings spend its balance. B2B must be switched on for the account by the Shypfy account manager.",
@@ -185,7 +185,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Give India Post the webhook URL shown on this page; they also whitelist a static IP" },
     ],
     sandbox: true,
-    webhooks: "India Post pushes tracking events to a webhook URL you give them (URL shown on this page, with your webhook token); they need a static IP to be whitelisted. Payload { article_number, event_code, event_description, event_date, event_time, event_office_name, … }. Tracking is also polled every 30 minutes (bulk tracking API).",
+    webhooks: "India Post pushes tracking events to a webhook URL you give them (URL shown on this page, with your webhook token); they need a static IP to be whitelisted. Payload { article_number, event_code, event_description, event_date, event_time, event_office_name, … }. Tracking is also polled every 10 minutes (bulk tracking API).",
     docs: "India Post – External Integrations – Approach Document (updated 30.07.2026, from the owner 2026-12-08): access/login token (15 min), pincode-search, Speed Post / Business Parcel / 24 & 48 hr tariffs, process-articles booking, label/create/domestic, tracking/bulk, webhook payload.",
     missing: {
       general: "UAT (sandbox) first: India Post issues sandbox credentials, you test token, tariff, booking and tracking, both sides sign off, then production credentials + the production API address are issued (your server's IP must be whitelisted).",
@@ -208,7 +208,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Put it in the webhook URL you add in the Ekart panel → Webhooks (topic track_updated; Ekart also asks for a secret of 6–30 characters — any text)" },
     ],
     sandbox: false,
-    webhooks: "Tracking push supported: add the webhook URL shown on this page in the Ekart panel (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 30 minutes.",
+    webhooks: "Tracking push supported: add the webhook URL shown on this page in the Ekart panel (topic track_updated). Payload { id, wbn, status, desc, location, ctime, edd }. Tracking is also polled every 10 minutes.",
     docs: "Ekart API Docs v3.8.10 (OpenAPI file from the owner, 2026-12-13; app.elite.ekartlogistics.in): auth token, v3 serviceability with rates, package create / cancel / label, track, NDR v2, address v2, manifest v2, webhooks v2.",
     missing: {
       general: "No sandbox: every call runs on the live Ekart account. Ekart runs on the same platform as Shypfy, so this adapter shares Shypfy's tested client.",
@@ -229,7 +229,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "hubCode", label: "DTDC hub code (optional)", help: "Only if DTDC says no hub was found for your pickup PIN — ask DTDC for the code of your branch" },
     ],
     sandbox: false,
-    webhooks: "Not in the DTDC API guide — tracking is polled every 30 minutes.",
+    webhooks: "Not in the DTDC API guide — tracking is polled every 10 minutes.",
     docs: "API guide in the DTDC customer portal (customer.dtdc.in, read 2026-12-18): softdata upload v2 (booking), shipping label, track, cancel. No rate, pickup, PIN check or NDR API.",
     missing: {
       general: "No sandbox: every booking is made on the live DTDC account.",
@@ -249,10 +249,10 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "password", label: "Panel password", secret: true },
     ],
     sandbox: false,
-    webhooks: "No webhook in the API document — tracking is polled every 30 minutes (trackOrder needs your QuickPost user id, set below).",
+    webhooks: "No webhook in the API document — tracking is polled every 10 minutes (trackOrder needs your QuickPost user id: panel → Profile → User ID, set below).",
     docs: "QuickPost B2C API (Postman collection from the owner, 2026-12-13; base https://api.shipexindia.com/v1/api/external): generateToken, createOrder, serviceableCourierServices/rate, orderBooking, generateLabel, cancelledOrder, trackOrder, exceptionList, ndr/create, createPickupAddress, generateManifest.",
     missing: {
-      general: "No sandbox: every call runs on the live QuickPost account and bookings spend its wallet. Ask QuickPost for the userId used by trackOrder and how long a token lasts.",
+      general: "No sandbox: every call runs on the live QuickPost account and bookings spend its wallet. Ask QuickPost how long a token lasts.",
       quote: "QuickPost has no pincode-based rate API: rates exist only for a created order. With \"Live rates by rate-check order\" on, each new shipment shape creates one sample order (status new, never booked, cached 30 min). Ask QuickPost whether that is fine, or for a rate API by pincode / their rate card. Whether forward.charges includes the COD charge is not documented — COD rates add codCharges on top (verify with one COD Rate check).",
       book: "createOrder → rates for that order → orderBooking with the quoted courier. Booking stops (nothing booked) if the courier now costs more than quoted. The first live booking verifies the AWB, label and pickup.",
       pickup: "No pickup API: the courier partner schedules the pickup on booking.",
@@ -270,7 +270,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
       { key: "webhookToken", label: "Webhook token (any long random text you choose)", secret: true, help: "Goes into the webhook URL you paste in QuickPost → Cargo → Settings → API & Webhooks" },
     ],
     sandbox: false,
-    webhooks: "Tracking push supported: paste the webhook URL shown on this page as both the Tracking and the Shipment Details callback URL in QuickPost's Cargo panel (authentication: None — the token in the URL is the check). Tracking is also polled every 30 minutes.",
+    webhooks: "Tracking push supported: paste the webhook URL shown on this page as both the Tracking and the Shipment Details callback URL in QuickPost's Cargo panel (authentication: None — the token in the URL is the check). Tracking is also polled every 10 minutes.",
     docs: "QuickPost B2B API Documentation (PDF) + Postman collection from the owner, 2026-12-17: services, rateCalculator, createOrder, serviceableCourierServices/rate, orderBooking, order, trackOrder, cancelOrder, generatePickup, generateLabel, webhooks.",
     missing: {
       general: "No sandbox: every call runs on the live QuickPost account and bookings spend its Cargo wallet. The account needs an active B2B plan and completed KYC at QuickPost.",

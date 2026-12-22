@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { statusLabel } from "@/lib/status";
 import { COD_DISPLAY, codDisplay } from "@/lib/order-view";
@@ -35,6 +35,14 @@ export function TrackDialog({ shipmentId, onClose, onChanged, admin }: { shipmen
     if (r.ok) { setD(j); setErr(null); } else setErr(j.error?.message ?? "Could not load tracking");
   }, [shipmentId, api]);
   useEffect(() => { void load(); }, [load]);
+  // opened with an answer older than 3 minutes: ask the courier now, so the status here is the one on the courier's website
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!d || asked.current || !d.awb || d.demo || ["delivered", "rto_delivered", "cancelled", "lost"].includes(d.status)) return;
+    asked.current = true;
+    if (d.lastSyncAt && Date.now() - new Date(d.lastSyncAt).getTime() < 3 * 60_000) return;
+    void fetch(`${api}/shipments/${shipmentId}/refresh`, { method: "POST" }).then((r) => (r.ok ? load() : undefined)).catch(() => undefined);
+  }, [d, api, shipmentId, load]);
   async function retry() {
     setBusy(true); setNote(null);
     const r = await fetch(`${api}/shipments/${shipmentId}/refresh`, { method: "POST" });

@@ -24,12 +24,12 @@ const OVER = ["delivered", "cancelled", "lost"];
 
 type Sh = { id: string; orgId: string; provider: string; awb: string | null };
 
-async function phones(title: string, body: string, key: string) {
+export async function phones(title: string, body: string, key: string, href = QUEUE) {
   const db = await getDb();
   const staff = await db.select({ id: schema.users.id, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
   const who = staff.filter((u) => u.role && ROLE_PERMISSIONS[u.role as keyof typeof ROLE_PERMISSIONS]?.includes("tickets.write")).map((u) => u.id);
   const { notify } = await import("@/server/crm-app/notify");
-  await notify(who, "escalation", title, body, QUEUE, key);
+  await notify(who, "escalation", title, body, href, key);
 }
 
 /**

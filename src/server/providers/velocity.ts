@@ -120,9 +120,9 @@ export function mapVelocityStatus(raw: string): NormalizedStatus {
   if (/out_for_delivery|^ofd$/.test(s)) return "out_for_delivery";
   if (/undeliver|ndr|not_delivered|delivery_attempt/.test(s)) return "ndr";
   if (/^delivered$|_delivered$|^delivered_/.test(s)) return "delivered";
-  if (/out_for_pickup|pickup_(scheduled|assigned|generated|pending)/.test(s)) return "pickup_pending";
+  if (/out_for_pickup|pickup_?failed|pickup_reattempt|pickup_(scheduled|assigned|generated|pending)/.test(s)) return "pickup_pending";
   if (/picked_up|^pickup_done|shipment_picked/.test(s)) return "picked_up";
-  if (/in_transit|^shipped$|dispatched|reached|arrived|connected|departed/.test(s)) return "in_transit";
+  if (/in_transit|^shipped$|dispatched|reached|arrived|connected|departed|added_to_(bag|trip)|vehicle_delayed|delayed_due_to/.test(s)) return "in_transit";
   if (/\blost\b/.test(s)) return "lost";
   return "booked";
 }

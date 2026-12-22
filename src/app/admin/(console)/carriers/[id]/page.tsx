@@ -198,7 +198,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
               ] : []),
             ] : []),
             ...(a.adapter === "quickpost" ? [
-              { name: "qpUserId", label: "QuickPost user id (needed for tracking — ask QuickPost)", value: String(cfg.userId ?? "") },
+              { name: "qpUserId", label: "QuickPost user id (needed for tracking — QuickPost panel → Profile → User ID)", value: String(cfg.userId ?? "") },
               { name: "probeQuotes", label: "Live rates by rate-check order: each new shipment shape creates one sample order in QuickPost (status new, never booked) to read its rates. Without this, QuickPost gives no rates.", type: "checkbox" as const, value: cfg.probeQuotes === true, wide: true },
               { name: "probePhone", label: "Phone used on rate-check orders (optional, 10 digits)", value: String(cfg.probePhone ?? "") },
               { name: "courierIds", label: "Offer only these courier services or courierIds (comma-separated; blank = all)", value: ((cfg.courierIds as string[] | undefined) ?? []).join(", "), wide: true },

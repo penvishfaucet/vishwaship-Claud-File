@@ -579,7 +579,7 @@ registerHandler("pickup.auto", async (p, attempt): Promise<JobResult> => {
 });
 
 /**
- * tracking.poll — refresh every live-courier shipment that is still moving, every 30 minutes (≤500 per slot keeps us
+ * tracking.poll — refresh every live-courier shipment that is still moving, every POLL_MIN minutes (≤600 per slot keeps us
  * inside provider rate limits). Paused accounts keep syncing: pausing only stops new quotes and bookings.
  * Demo shipments are refreshed on demand only.
  */
@@ -612,15 +612,17 @@ registerHandler("pod.fetch", async (p): Promise<JobResult> => {
   return { done: true };
 });
 
-registerHandler("tracking.poll", async (p): Promise<JobResult> => {
+registerHandler("tracking.poll", async (p, attempt): Promise<JobResult> => {
   const { refreshFromCarrier } = await import("@/server/tracking/service");
-  await refreshFromCarrier(String(p.shipmentId)).catch(() => null);
+  // rate limit / no answer: ask again in about a minute (3 more times) instead of leaving the old status until the next slot
+  const r = await refreshFromCarrier(String(p.shipmentId), { willRetry: attempt < 4 }).catch(() => null);
+  if (r && !r.ok && "retry" in r && r.retry) return { retryInSec: 40 + Math.floor(Math.random() * 50), error: r.message };
   return { done: true };
 });
 
 let lastPollSlot = -1;
 /** Active shipments are asked for new scans every POLL_MIN minutes; the least recently checked go first. */
-export const POLL_MIN = 15;
+export const POLL_MIN = 10;
 export const ACTIVE_STATUSES = ["booked", "pickup_pending", "picked_up", "in_transit", "at_delivery_center", "out_for_delivery", "ndr", "rto_initiated", "rto_in_transit"];
 export async function scheduleTrackingPolls(now = new Date()) {
   const slot = Math.floor(now.getTime() / (POLL_MIN * 60_000));
@@ -628,16 +630,19 @@ export async function scheduleTrackingPolls(now = new Date()) {
   lastPollSlot = slot;
   const db = await getDb();
   const S = schema.shipments;
-  // skip ones checked in the last 10 minutes (webhook, manual Refresh); bookings older than 45 days that never moved past
+  // skip ones checked in the last 5 minutes (webhook, manual Refresh); bookings older than 45 days that never moved past
   // "booked" are asked only every 6 hours so they cannot crowd out live parcels
-  const fresh = new Date(now.getTime() - 10 * 60_000), sixH = new Date(now.getTime() - 6 * 3600_000), old = new Date(now.getTime() - 45 * 86400_000);
+  const fresh = new Date(now.getTime() - 5 * 60_000), sixH = new Date(now.getTime() - 6 * 3600_000), old = new Date(now.getTime() - 45 * 86400_000);
   const live = await db.select({ id: S.id }).from(S)
     .where(and(eq(S.bookingStatus, "confirmed"), ne(S.provider, "demo"), isNotNull(S.awb), inArray(S.status, ACTIVE_STATUSES),
       or(isNull(S.lastSyncAt), lt(S.lastSyncAt, fresh)),
       or(gte(S.createdAt, old), notInArray(S.status, ["booked", "pickup_pending"]), isNull(S.lastSyncAt), lt(S.lastSyncAt, sixH))))
     .orderBy(sql`${S.lastSyncAt} asc nulls first`)
     .limit(600);
-  for (const s of live) await enqueue("tracking.poll", { shipmentId: s.id }, { dedupeKey: `track:${s.id}:${slot}` });
+  // spread over up to 4 minutes: all at once made the courier partners answer "rate limit reached" (2026-12-22)
+  const step = Math.min(1500, 240_000 / Math.max(1, live.length));
+  for (const [i, s] of live.entries()) await enqueue("tracking.poll", { shipmentId: s.id }, { dedupeKey: `track:${s.id}:${slot}`, runAt: new Date(now.getTime() + Math.round(i * step)) });
+  try { await (await import("@/server/tracking/health")).alertBrokenTracking(now); } catch (e) { console.error("[tracking alert]", (e as Error).message); }
   const { jobsHeartbeat } = await import("./heartbeat");
   jobsHeartbeat.trackingSlotAt = now; jobsHeartbeat.trackingQueued = live.length;
   // Bookings the carrier accepted but has not numbered yet (LR/AWB pending), and timed-out attempts: keep asking the

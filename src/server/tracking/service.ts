@@ -1,7 +1,7 @@
 import "server-only";
 import { STATUS_TO_JOURNEY } from "@/lib/journey-templates";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { adapterFor, providerContext } from "@/server/providers/registry";
@@ -26,6 +26,12 @@ export function isProgress(current: string, next: string) {
   return (RANK[next] ?? 0) >= (RANK[current] ?? 0);
 }
 
+/**
+ * After a failed attempt (or a day out for delivery) the courier may move the parcel on again: "In transit" is then the
+ * truth, and "NDR" / "Out for delivery" would differ from the courier's website. Only for a scan newer than that attempt.
+ */
+const MOVED_ON = ["ndr", "out_for_delivery"];
+
 /** Unguessable public reference for buyer tracking links. Created lazily, never changes. */
 export async function ensurePublicRef(shipmentId: string): Promise<string> {
   const db = await getDb();
@@ -40,8 +46,10 @@ export async function ensurePublicRef(shipmentId: string): Promise<string> {
 /**
  * Save carrier events (deduped), advance the shipment status only forward, and fire side effects
  * (WhatsApp Out-for-Delivery) exactly once per status via job dedupe keys.
+ * `said` = the courier's own current status. It is decided together with the scans, so one update changes the status (and
+ * tells the customer) at most once, however much the two differ.
  */
-export async function ingestEvents(shipmentId: string, events: TrackingEvent[], source: "webhook" | "poll" | "manual", etaDate?: string) {
+export async function ingestEvents(shipmentId: string, events: TrackingEvent[], source: "webhook" | "poll" | "manual", etaDate?: string, said?: NormalizedStatus) {
   const db = await getDb();
   const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
   if (!sh) return { inserted: 0, status: null as string | null };
@@ -57,7 +65,7 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   // newest line the courier itself sent before this update: our own lines ("Pickup scheduled", "Pickup requested",
   // written at booking time) must never hide a later courier scan whose clock runs behind ours (Shipmozo 2026-12-08)
   const [carrierPrev] = source === "manual" ? [] : await db.select({ at: sql<Date | string | null>`max(${schema.shipmentEvents.occurredAt})` })
-    .from(schema.shipmentEvents).where(and(eq(schema.shipmentEvents.shipmentId, shipmentId), sql`${schema.shipmentEvents.source} <> 'manual'`));
+    .from(schema.shipmentEvents).where(and(eq(schema.shipmentEvents.shipmentId, shipmentId), sql`${schema.shipmentEvents.source} <> 'manual' and ${schema.shipmentEvents.occurredAt} <= now()`));
   const carrierLastAt = carrierPrev?.at ? new Date(carrierPrev.at) : null;
   for (const e of [...valid].sort((a, b) => time(a) - time(b))) {
     const at = new Date(e.occurredAt);
@@ -80,15 +88,28 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   let status = sh.status;
   const patch: Partial<typeof schema.shipments.$inferInsert> = {};
   if (etaDate && !Number.isNaN(new Date(etaDate).getTime())) patch.etaDate = new Date(etaDate);
+  // a scan text we do not know is stored as "booked": the newest scan we do know decides the status
+  const known = valid.filter((e) => e.status !== "booked").sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0];
+  let at = latestAt;
   if (latest && current) {
     if (newer) patch.lastEventAt = latestAt!;
     if (latest.location) patch.lastLocation = latest.location.slice(0, 200);
-    if (isProgress(sh.status, latest.status)) {
-      status = latest.status;
-      patch.status = status;
-      if (status === "delivered" || status === "rto_delivered") patch.deliveredAt = latestAt!;
-      if (["picked_up", "in_transit", "at_delivery_center"].includes(status)) patch.pickupStatus = "picked_up";
+    if (known && isProgress(status, known.status)) { status = known.status; at = new Date(known.occurredAt); }
+    else if (known?.status === "in_transit" && source !== "manual" && MOVED_ON.includes(status)) {
+      const [a] = await db.select({ at: sql<Date | string | null>`max(${schema.shipmentEvents.occurredAt})` }).from(schema.shipmentEvents)
+        .where(and(eq(schema.shipmentEvents.shipmentId, shipmentId), inArray(schema.shipmentEvents.status, MOVED_ON)));
+      if (a?.at && new Date(known.occurredAt) > new Date(a.at)) status = "in_transit";
     }
+  }
+  // the courier's own current status is the truth when its scan lines did not carry the shipment that far (a scan text we
+  // do not know, a clock behind ours). Never back to "booked", and a failed attempt seen in the scans is never skipped.
+  if (said && said !== "booked" && said !== status && isProgress(status, said) && ((RANK[said] ?? 0) > (RANK[status] ?? 0) || said === "ndr" || (status === sh.status && known?.status !== status))) {
+    status = said; at = new Date();
+  }
+  if (status !== sh.status) {
+    patch.status = status;
+    if (status === "delivered" || status === "rto_delivered") patch.deliveredAt = at ?? new Date();
+    if (["picked_up", "in_transit", "at_delivery_center"].includes(status)) patch.pickupStatus = "picked_up";
   }
   if (Object.keys(patch).length) await db.update(schema.shipments).set(patch).where(eq(schema.shipments.id, shipmentId));
   if (status !== sh.status) await onStatusChange(sh.orgId, sh.orderId, shipmentId, status as NormalizedStatus);
@@ -141,8 +162,11 @@ async function onStatusChange(orgId: string, orderId: string, shipmentId: string
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId, kind: "tracking", title: `Shipment ${status.replace(/_/g, " ")}`, href: `/portal/orders/${orderId}/` }).onConflictDoNothing();
 }
 
-/** Ask the carrier for the latest scans ("Refresh", "Retry sync" and the scheduled poll). Records sync health. */
-export async function refreshFromCarrier(shipmentId: string) {
+/**
+ * Ask the carrier for the latest scans ("Refresh", "Retry sync" and the scheduled poll). Records sync health.
+ * willRetry: the caller asks again in a minute, so a passing refusal (rate limit, timeout) is not recorded as a failure.
+ */
+export async function refreshFromCarrier(shipmentId: string, opts: { willRetry?: boolean } = {}) {
   const db = await getDb();
   const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
   if (!sh?.awb) return { ok: false as const, message: "No AWB yet" };
@@ -152,21 +176,12 @@ export async function refreshFromCarrier(shipmentId: string) {
   if (!ad.implemented.includes("track")) return syncFailed(shipmentId, `${acct.label} tracking is not available through Vishwaship yet`);
   let r;
   try { r = await ad.track(await providerContext(acct), sh.awb); } catch (e) { return syncFailed(shipmentId, (e as Error).message); }
-  if (!r.ok) return syncFailed(shipmentId, r.error.message);
-  const res = await ingestEvents(shipmentId, r.value.events, "poll", r.value.etaDate);
-  // the courier's own current status is the truth: when its scan lines did not carry the shipment that far (a scan text we
-  // do not know, a clock behind ours), take the status itself. Still forward only — never back to "booked".
-  const said = r.value.status;
-  if (said && said !== "booked" && res.status && said !== res.status && isProgress(res.status, said)) {
-    const at = new Date();
-    await db.update(schema.shipments).set({
-      status: said,
-      ...(["picked_up", "in_transit", "at_delivery_center"].includes(said) ? { pickupStatus: "picked_up" } : {}),
-      ...(said === "delivered" || said === "rto_delivered" ? { deliveredAt: at } : {}),
-    }).where(eq(schema.shipments.id, shipmentId));
-    await onStatusChange(sh.orgId, sh.orderId, shipmentId, said);
-    res.status = said;
+  if (!r.ok) {
+    const passing = ["rate_limited", "timeout", "upstream"].includes(r.error.category);
+    if (passing && opts.willRetry) return { ok: false as const, message: r.error.message, retry: true };
+    return syncFailed(shipmentId, r.error.message);
   }
+  const res = await ingestEvents(shipmentId, r.value.events, "poll", r.value.etaDate, r.value.status);
   await markSynced(shipmentId);
   if (r.value.chargedWeightGrams && r.value.chargedWeightGrams !== sh.carrierWeightGrams) {
     try { const { raiseWeightDiscrepancy } = await import("@/server/weight/service"); await raiseWeightDiscrepancy({ shipmentId, carrierGrams: r.value.chargedWeightGrams, source: "api" }); }

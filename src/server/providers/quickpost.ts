@@ -202,13 +202,25 @@ export function mapQuickpostStatus(raw: string): NormalizedStatus {
   return mapShipmozoStatus(raw);
 }
 
-export function parseQuickpostTrack(j: unknown, awb: string) {
+/**
+ * QuickPost's B2C scan times are Indian time with a "Z" (UTC) at the end: a scan of 8:38 pm in their panel comes as
+ * "…T20:38:00Z" (live 2026-12-22, all 18 parcels). `ist` reads them as Indian time. Otherwise (Cargo, not seen live yet)
+ * they are read as written, unless that puts a scan in the future, which only Indian time marked as UTC can do.
+ */
+function scanClock(times: string[], ist: boolean): (t: string) => number {
+  const asIst = (t: string) => { const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:Z|\+00:?00)?$/i.exec(t.trim()); return Date.parse(m ? `${m[1]}T${m[2]}+05:30` : t); };
+  const shifted = ist || times.some((t) => Date.parse(t) > Date.now() + 10 * 60_000);
+  return shifted ? asIst : (t) => Date.parse(t);
+}
+
+export function parseQuickpostTrack(j: unknown, awb: string, opts: { ist?: boolean } = {}) {
   const d = ((j as Record<string, unknown>)?.data ?? {}) as Record<string, unknown>;
   const list = (Array.isArray(d.tracking) ? d.tracking : []) as Array<Record<string, unknown>>;
   const events: TrackingEvent[] = [];
+  const clock = scanClock(list.map((e) => firstString(e, ["dateTime"]) ?? ""), !!opts.ist);
   for (const e of list) {
     const raw = firstString(e, ["status"]) ?? "";
-    const t = Date.parse(firstString(e, ["dateTime"]) ?? "");
+    const t = clock(firstString(e, ["dateTime"]) ?? "");
     if (!raw || !Number.isFinite(t)) continue;
     const remark = clean(firstString(e, ["instructions"]), 200);
     events.push({ status: mapQuickpostStatus(raw), rawStatus: raw.slice(0, 200), occurredAt: new Date(t).toISOString(), ...(firstString(e, ["location"]) ? { location: clean(firstString(e, ["location"]), 120) } : {}), ...(remark && remark.toLowerCase() !== raw.toLowerCase() ? { remark } : {}) });
@@ -217,6 +229,15 @@ export function parseQuickpostTrack(j: unknown, awb: string) {
   const current = firstString(d, ["status"]) ?? "";
   const status = current ? mapQuickpostStatus(current) : events.at(-1)?.status ?? "booked";
   return { awb: firstString(d, ["awb_number"]) ?? awb, status, events, courier: firstString(d, ["courierServiceName"]) };
+}
+
+/** The user id inside QuickPost's own login token (a JWT), when it carries one: tracking then works without the setting. */
+export function userIdFromToken(jwt: string): string {
+  try {
+    const p = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8")) as unknown;
+    const id = firstString(p, ["userId", "user_id", "id", "user.id", "user.userId", "data.id", "data.userId"]) ?? "";
+    return /^\d{1,12}$/.test(id) ? id : "";
+  } catch { return ""; }
 }
 
 export const quickpostAdapter: ShippingAdapter = {
@@ -308,11 +329,12 @@ export const quickpostAdapter: ShippingAdapter = {
   async schedulePickup() { return unsupported("pickup (the courier partner schedules the pickup when the order is booked)"); },
 
   async track(ctx, awb) {
-    const userId = String(ctx.config.userId ?? ctx.secrets.userId ?? "").trim();
-    if (!userId) return fail("validation", "Enter the courier partner user id in Service settings (needed for tracking)");
+    let userId = String(ctx.config.userId ?? ctx.secrets.userId ?? "").trim();
+    if (!userId) { const t = await token(ctx); if (!t.ok) return t; userId = userIdFromToken(t.value); }
+    if (!userId) return fail("validation", "Enter the courier partner user id in Service settings (needed for tracking; QuickPost panel → Profile → User ID)");
     const r = await call(ctx, "POST", "/trackOrder", { userId, awb });
     if (!r.ok) return r;
-    const t = parseQuickpostTrack(r.value.json, awb);
+    const t = parseQuickpostTrack(r.value.json, awb, { ist: true });
     if (!t.events.length && t.status === "booked" && !((r.value.json as Record<string, unknown>)?.data)) return fail("not_found", "No tracking data yet", true);
     return { ok: true, value: { awb: t.awb, carrierName: t.courier ? carrierFromName(t.courier).name : "Courier", status: t.status, events: t.events } };
   },

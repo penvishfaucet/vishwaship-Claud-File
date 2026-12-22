@@ -2194,5 +2194,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800580000000,
   "hash": "0e7a0e04c474b280db5932d1469f66129f878619abe78e33582aab15d7c09b0b"
+ },
+ {
+  "tag": "0130_quickpost_scan_times",
+  "sql": [
+   "-- QuickPost B2C scan times are Indian time marked as UTC, so they were stored 5 h 30 min late (partly in the future), which\n-- would hold back the next real scans. Shift the stored scans to the real time and rewrite the dedupe key in the app's form\n-- (shipment:status:raw:ISO time). A unique temporary key first, so no step can trip the unique index and stop the release.\nUPDATE \"shipment_events\" e SET\n  \"occurred_at\" = e.\"occurred_at\" - interval '5 hours 30 minutes',\n  \"dedupe_key\" = 'qp-fix:' || e.\"id\"\nFROM \"shipments\" s\nWHERE s.\"id\" = e.\"shipment_id\" AND s.\"provider\" = 'quickpost' AND e.\"source\" = 'poll';\n",
+   "\nUPDATE \"shipment_events\" e SET\n  \"dedupe_key\" = e.\"shipment_id\" || ':' || e.\"status\" || ':' || coalesce(e.\"raw_status\", 'undefined') || ':' || to_char(e.\"occurred_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\nWHERE e.\"dedupe_key\" LIKE 'qp-fix:%'\n  AND NOT EXISTS (\n    SELECT 1 FROM \"shipment_events\" o\n    WHERE o.\"dedupe_key\" = e.\"shipment_id\" || ':' || e.\"status\" || ':' || coalesce(e.\"raw_status\", 'undefined') || ':' || to_char(e.\"occurred_at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n  );\n",
+   "\nUPDATE \"shipments\" s SET\n  \"last_event_at\" = (SELECT max(e.\"occurred_at\") FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\"),\n  \"delivered_at\" = CASE WHEN s.\"delivered_at\" IS NULL THEN NULL ELSE coalesce((SELECT min(e.\"occurred_at\") FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\" AND e.\"status\" = s.\"status\" AND e.\"source\" = 'poll'), s.\"delivered_at\") END,\n  \"last_sync_at\" = NULL\nWHERE s.\"provider\" = 'quickpost' AND EXISTS (SELECT 1 FROM \"shipment_events\" e WHERE e.\"shipment_id\" = s.\"id\" AND e.\"source\" = 'poll');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800590000000,
+  "hash": "e7668d0fec08eb9c430013863f503a5fdfe6bd54638fe5262dc1c077322f02a2"
  }
 ];

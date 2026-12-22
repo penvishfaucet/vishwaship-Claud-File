@@ -911,6 +911,13 @@
       "when": 1800580000000,
       "tag": "0129_gst_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1800590000000,
+      "tag": "0130_quickpost_scan_times",
+      "breakpoints": true
     }
   ]
 }
