@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -19,6 +19,8 @@ vi.mock("@/server/email/service", () => ({ sendEmail: async (a: { event: string 
 const A = await import("./agent");
 const MB = await import("./mailbox");
 const W = await import("./pickup-watch");
+const P = await import("./pickup-timing");
+const { shipmentFacts } = await import("./context");
 const { sendTicketNotice } = await import("@/server/support/notify");
 const sent: OutMail[] = [];
 MB.__setMailFactory({ transport: () => ({ verify: async () => undefined, send: async (m) => { sent.push(m); } }), inbox: () => ({ open: async () => ({ uidValidity: "1", uidNext: 1 }), fetchSince: async () => [], close: async () => undefined }) });
@@ -51,8 +53,41 @@ describe("when the 8 hours are over (Dec 2026: 21 = Monday, 26 = Saturday)", () 
     ["2026-12-21T20:00", null, "2026-12-22T17:00"], // evening: the courier comes the next day
     ["2026-12-26T18:00", null, "2026-12-28T17:00"], // Saturday evening: Monday
     ["2026-12-21T10:00", "2026-12-24", "2026-12-24T17:00"], // the customer chose a later day
+    ["2026-12-22T19:24", "2026-12-22", "2026-12-23T17:00"], // booked in the evening, the courier wrote the same day: still the next day
   ])("booked %s, pickup date %s → %s", (booked, day, want) =>
-    expect(W.pickupComplaintAt({ createdAt: ist(booked), pickupDate: day ? ist(`${day}T00:00`) : null })).toEqual(ist(want)));
+    expect(P.pickupComplaintAt({ createdAt: ist(booked), pickupDate: day ? ist(`${day}T00:00`) : null })).toEqual(ist(want)));
+});
+
+describe("the customer asks for a quick pickup before it is due", () => {
+  const mail = { subject: "Priority Pickup Required", body: "Dear Team,\n\nPlease pick up." };
+  afterEach(() => { vi.useRealTimers(); });
+  it("booked 7:24 PM: the AI gets the next day to tell, the courier gets no mail; the missed day is raised by itself", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: ist("2026-12-22T20:09") });
+    const id = await book("2026-12-22T19:24", { pickupDate: ist("2026-12-22T00:00") });
+    const f = (await shipmentFacts(id))!;
+    expect(P.pickupNote(f)).toMatch(/booked on 22 Dec.*Wednesday.*23 Dec.*\(tomorrow\)/);
+    const raise = (issueType: "pickup_delayed" | "other", answering?: boolean) => A.raiseWithPartner({ f, ticketId: "tk_early", issueType, mail, answering });
+    expect(await raise("pickup_delayed")).toBeNull();
+    expect(await escOf(id)).toBeUndefined();
+    expect((await W.sweepPickupWatch(ist("2026-12-23T16:50"))).sent).toBe(0);
+    expect((await W.sweepPickupWatch(ist("2026-12-23T17:00"))).sent).toBe(1);
+    expect(sent[0].subject).toContain("URGENT: Pickup not done");
+  });
+  it("after the pickup day, for another problem, or when the partner itself asked, the courier is written to", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: ist("2026-12-22T20:09") });
+    const a = await book("2026-12-22T19:24"), fa = (await shipmentFacts(a))!;
+    const first = await A.raiseWithPartner({ f: fa, ticketId: "tk_a", issueType: "other", mail });
+    expect(first).toBeTruthy();
+    await db.update(E).set({ status: "awaiting_reply" }).where(eq(E.shipmentId, a));
+    await db.update(SM).set({ status: "sent" }).where(eq(SM.id, first!));
+    expect(await A.raiseWithPartner({ f: fa, ticketId: "tk_a", issueType: "pickup_delayed", mail })).toBeNull();
+    await db.update(E).set({ status: "replied" }).where(eq(E.shipmentId, a));
+    expect(await A.raiseWithPartner({ f: fa, ticketId: "tk_a", issueType: "pickup_delayed", mail })).toBeTruthy();
+    vi.setSystemTime(ist("2026-12-23T18:00"));
+    const b = await book("2026-12-22T19:24"), fb = (await shipmentFacts(b))!;
+    expect(P.pickupNote(fb)).toBeNull();
+    expect(await A.raiseWithPartner({ f: fb, ticketId: "tk_b", issueType: "pickup_delayed", mail })).toBeTruthy();
+  });
 });
 
 describe("the sweep", () => {

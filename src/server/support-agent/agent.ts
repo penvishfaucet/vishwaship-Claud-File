@@ -12,6 +12,7 @@ import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, rea
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
 import { cancelNote, factSheet, findShipmentByAwb, guessIssue, recentShipments, type ShipmentFacts, shipmentFacts } from "./context";
+import { pickupNotDue, pickupNote } from "./pickup-timing";
 import { getMailbox, listMailboxes, type MailFile, newMessageId, readNewMail, sendFromMailbox, stripQuoted } from "./mailbox";
 
 /**
@@ -301,11 +302,14 @@ const noAddressNote = (provider: string) => `No escalation email set for ${partn
 /**
  * Take a ticket's problem to the partner. One open complaint per shipment: while it is open, news goes out on its thread;
  * a mail that has not left yet is replaced by the newer text. Returns the message to send, or null when there is nothing to say.
+ * A pickup that is not due yet is never raised (owner 2026-12-22): pickup-watch.ts does it when the pickup day is missed. Only
+ * a partner who wrote to us about it gets its answer.
  */
-export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string; pictures?: string[] }): Promise<string | null> {
+export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; issueType: IssueType; mail: { subject: string; body: string } | null; note?: string; pictures?: string[]; answering?: boolean }): Promise<string | null> {
   const db = await getDb();
   const E = schema.partnerEscalations, M = schema.supportAgentMessages;
   const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, OPEN))).orderBy(desc(E.createdAt)).limit(1);
+  if (a.issueType === "pickup_delayed" && !a.answering && open?.status !== "replied" && pickupNotDue(a.f)) return null;
   if (!open) {
     const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: AGENT_USER, ticketId: a.ticketId, note: a.note, draft: a.mail, useAi: false, pictures: a.pictures });
     return c.ok ? c.messageId : null;
@@ -733,7 +737,7 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   let others = await runningOthers(t, t.shipmentId !== row.shipmentId);
   const analyze = async (pick: boolean) => analyzeTicket({
       chat: t.category === CHAT_CATEGORY, running: await othersBrief(others),
-      late, cancelled: f ? await cancelNote(f) : null,
+      late, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f) : null,
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
@@ -1062,7 +1066,7 @@ async function answerPartner(esc: typeof schema.partnerEscalations.$inferSelect,
     await staffAlert(`${partnerLabel(esc.provider)} asks again on AWB ${esc.awb} although we answered today: please call them`, `/admin/support-agent/?esc=${esc.id}`);
     return;
   }
-  const id = await raiseWithPartner({ f, ticketId: esc.ticketId, issueType: esc.issueType as IssueType, mail: { subject: esc.subject, body } });
+  const id = await raiseWithPartner({ f, ticketId: esc.ticketId, issueType: esc.issueType as IssueType, mail: { subject: esc.subject, body }, answering: true });
   if (!id) return;
   const [m] = await db.select({ a: M.attachments }).from(M).where(eq(M.id, id));
   const files: TicketAttachment[] = [];

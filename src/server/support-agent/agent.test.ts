@@ -394,11 +394,12 @@ describe("partner replies and follow-ups", () => {
     expect(await A.sweepFollowUps()).toEqual({ drafted: 0 });
     expect((await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, esc.id)))[0]).toMatchObject({ nextFollowUpAt: null, replySummary: expect.stringContaining("please call the partner") });
   });
-  const shipment = async (n: string, provider: string) => {
+  /** Booked four days ago unless said otherwise: its pickup is overdue, so the courier may be written to. */
+  const shipment = async (n: string, provider: string, createdAt = new Date(Date.now() - 4 * 86_400_000)) => {
     await db.insert(schema.orders).values({ id: `ord${n}`, orgId: ORG, orderNumber: `VS-${n}`, mode: "B2C", paymentType: "prepaid", codAmountPaise: 0, declaredValuePaise: 50000,
       consignee: { name: "Ravi", mobile: "9876543210", city: "Jaipur", pincode: "302001" }, pickupSnapshot: { city: "Haridwar", pincode: "249403" }, status: "booked" });
     await db.insert(schema.shipments).values({ id: `shp${n}`, orgId: ORG, orderId: `ord${n}`, providerAccountId: "pa", provider, carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Surface", awb: `AWB${n}`,
-      bookingStatus: "confirmed", status: "pickup_pending", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500 });
+      bookingStatus: "confirmed", status: "pickup_pending", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500, createdAt });
   };
   const ask = { language: "English", understood: "Pickup not done.", issueType: "pickup_delayed", escalate: true, customerReply: "We are taking it up with the courier.", partnerSubject: "Pickup not done — AWB", partnerBody: "Dear Team,\n\nPlease arrange the pickup today." };
   const lastMsg = async (ticketId: string) => (await db.select().from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, ticketId))).at(-1)!;
@@ -796,6 +797,17 @@ describe("partner replies and follow-ups", () => {
     expect(chatBubbles("Ek.\n\nDo.")).toEqual(["Ek.", "Do."]);
     expect(chatBubbles("Dear A,\n\nText.\n\nWarm regards,\nVishwaship Support Team")).toHaveLength(1);
     await A.saveAgentSettings(before, OWNER);
+  });
+  it("just booked and the customer wants a quick pickup: they are told the pickup day, the courier gets no mail", async () => {
+    await shipment("2700", "shipmozo", new Date());
+    ticketAnswer = { ...ask, customerReply: "Your pickup will be on the next pickup day." }; // even when Claude asks for a mail
+    const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2700", comment: "Urgent, please pick up now", idemKey: "idem-early-2700" });
+    expect(await A.handleTicket(t.id)).toEqual({ status: "sent" });
+    expect(JSON.stringify(requests.at(-1)!.messages[0].content)).toContain("PICKUP NOT DUE YET: booked on");
+    expect(requests.at(-1)!.system).toContain("PICKUP DAY.");
+    expect((await lastMsg(t.id)).body).toContain("next pickup day");
+    expect(sent).toHaveLength(0);
+    expect(await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.awb, "AWB2700"))).toHaveLength(0);
   });
   it("Claude not connected: a pickup ticket still goes to the partner as the ready-made mail; a billing one does not", async () => {
     await shipment("2003", "shipmozo");

@@ -11,6 +11,7 @@ import { type IssueType, partnerLabel } from "@/lib/support-agent";
 import { aiReady, reviewTicket } from "./ai";
 import { AGENT_USER, accountFacts, autoSend, complaintBrief, customerName, getAgentSettings, handleTicket, raiseWithPartner, setEscalationStatus, staffAlert } from "./agent";
 import { cancelNote, factSheet, shipmentFacts } from "./context";
+import { pickupNote } from "./pickup-timing";
 
 /**
  * Every ticket is carried to closed (owner 2026-12-16). A ticket nobody has written on for a day is read again with
@@ -111,7 +112,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     const lastCustomer = msgs.filter((m) => m.authorKind === "customer").at(-1);
     const nudges = old && lastCustomer && lastCustomer.createdAt.getTime() < Date.parse(old.at) ? old.nudges : 0;
     const r = await reviewTicket({
-      chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null,
+      chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f, now) : null,
       partner: f ? partnerLabel(f.provider) : null, complaint: esc ? await complaintBrief(esc) : null, nudges,
       customerName: await customerName(t, lastCustomer?.authorUserId ?? null), account: await accountFacts(t.orgId), others: await otherNews(t, now),
       messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" })),

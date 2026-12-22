@@ -2,11 +2,11 @@ import "server-only";
 import { and, eq, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
-import { nextPickupDate } from "@/server/carriers/automation";
 import { istClock } from "@/lib/pickup-guarantee";
-import { type AgentSettings, PARTNERS, PICKUP_BOT, PICKUP_WATCH_HOURS, partnerLabel } from "@/lib/support-agent";
+import { type AgentSettings, PARTNERS, PICKUP_BOT, partnerLabel } from "@/lib/support-agent";
 import { createComplaint, getAgentSettings, sendDraft, staffAlert } from "./agent";
 import { type ShipmentFacts, shipmentFacts } from "./context";
+import { istAt as at, PICKUP_FROM_HOUR as FROM_HOUR, pickupComplaintAt, PRE_PICKUP } from "./pickup-timing";
 
 /**
  * Pickup watch (owner 2026-12-21): a booking still without a pickup scan after 8 hours is raised with the courier partner
@@ -18,21 +18,13 @@ import { type ShipmentFacts, shipmentFacts } from "./context";
  *  - Mailbox and email limits: at most PER_DAY complaints a day; the customer sees the ticket and a bell, without an email.
  */
 const H = 3600_000;
-const PRE_PICKUP = ["booked", "pickup_pending"];
-const FROM_HOUR = 9, TO_HOUR = 20;
+const TO_HOUR = 20;
 const LOOK_BACK_DAYS = 3, PER_RUN = 12, PER_DAY = 100;
 /** India Post: the sender takes the parcel to the post office, nobody is to come. */
 const WATCHED = PARTNERS.map((p) => p.key as string).filter((k) => k !== "indiapost");
 const S = schema.shipments, E = schema.partnerEscalations, M = schema.supportAgentMessages, T = schema.tickets;
 
 const istDay = (d: Date) => istClock(d).toISOString().slice(0, 10);
-const at = (day: string, hour: number) => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00+05:30`);
-
-/** When a booking without a pickup scan is raised with the courier. */
-export function pickupComplaintAt(s: { createdAt: Date; pickupDate: Date | null }) {
-  const open = at(s.pickupDate ? istDay(s.pickupDate) : nextPickupDate(s.createdAt), FROM_HOUR);
-  return new Date(Math.max(s.createdAt.getTime(), open.getTime()) + PICKUP_WATCH_HOURS * H);
-}
 
 const stamp = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const date = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
