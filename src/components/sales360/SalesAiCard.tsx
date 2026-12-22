@@ -8,6 +8,8 @@ export type AiDraftView = {
   id: string; at: string; reply: string; language: string; status: string;
   stageLabel: string; closeReason: string; quality: string; handToOwner: boolean; summaryHi: string; followUpHours: number;
   details: string;
+  /** The AI would not send this by itself: a buyer / customer question, another business's automatic message, unclear … */
+  forPerson?: boolean;
 };
 
 /**
@@ -40,6 +42,7 @@ export function SalesAiCard({ leadId, draft, windowOpen, canWork, mode }: { lead
             {draft.status !== "pending" ? ` · ${draft.status === "sent" ? "✅ भेजा गया" : draft.status === "applied" ? "✅ लागू किया" : "हटाया गया"}` : ""}
           </p>
           {draft.handToOwner && <p className="s3-note" style={{ color: "#b45309", margin: "0 0 8px" }}>🔥 मालिक को अब खुद बात करनी चाहिए</p>}
+          {draft.forPerson && <p className="s3-note" style={{ margin: "0 0 8px" }}>🙋 AI इसे खुद नहीं भेजेगा: आप देखकर जवाब दें</p>}
           {draft.summaryHi && <p style={{ margin: "0 0 8px", whiteSpace: "pre-wrap" }}><b>समरी:</b> {draft.summaryHi}</p>}
           <textarea className="input" aria-label="AI reply" rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} value={text} onChange={(e) => setText(e.target.value)} disabled={!canWork || busy} style={{ width: "100%" }} />
           <p className="s3-muted" style={{ margin: "6px 0" }}>

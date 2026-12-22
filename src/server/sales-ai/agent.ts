@@ -155,5 +155,5 @@ export function draftView(d: DraftRow | null) {
   const m = d.meta;
   const details = [m.segment ? m.segment.toUpperCase() : "", m.codNeed ? `COD: ${m.codNeed}` : "", m.monthlyShipments ? `${m.monthlyShipments}/month` : "", m.city, m.company].filter(Boolean).join(" · ");
   return { id: d.id, at: d.at.toISOString(), reply: m.reply, language: m.language, status: m.status, stageLabel: stageLabel(m.stage), closeReason: m.closeReason, quality: m.quality,
-    handToOwner: m.handToOwner, summaryHi: m.summaryHi, followUpHours: m.followUpHours, details };
+    handToOwner: m.handToOwner, summaryHi: m.summaryHi, followUpHours: m.followUpHours, details, forPerson: m.sendNow === false };
 }

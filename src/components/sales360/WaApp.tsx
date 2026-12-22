@@ -252,6 +252,7 @@ function ChatPane({ c, back, aiName }: { c: WaChatHead; back: string; aiName: st
             <small>{d.language} · {d.stageLabel} · {d.quality}{d.handToOwner ? " · 🔥 talk yourself" : ""}</small>
             <button className="wa-ic sm" onClick={() => run({ op: "ai_dismiss", draftId: d.id })} aria-label="Dismiss suggestion" title="Dismiss"><X size={16} /></button>
           </div>
+          {d.forPerson && <p className="wa-ai-sum">🙋 AI इसे खुद नहीं भेजेगा: आप देखकर जवाब दें</p>}
           {d.summaryHi && <p className="wa-ai-sum">{d.summaryHi}</p>}
           <p className="wa-ai-txt">{d.reply}</p>
           <div className="wa-ai-act">
