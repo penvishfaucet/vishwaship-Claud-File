@@ -1,7 +1,8 @@
 /**
  * AI salesman (owner 2026-12-13): Claude reads a lead's WhatsApp chat and writes the next reply in the lead's own
  * language, like a friendly Vishwaship sales executive, plus what it learnt (requirement, step, Hot/Warm/Cold, junk).
- * Phase 1 = "draft": the suggestion waits in the inbox / lead page and staff send or edit it. Nothing is sent by itself.
+ * "draft": the suggestion waits in the inbox / lead page and staff send or edit it. "auto" (owner 2026-12-23): leads that
+ * came in after the switch are answered by the AI itself; everyone else stays in "draft". Rules: server/sales-ai/auto.ts.
  * Shared by server and client code: no secrets here.
  */
 
@@ -9,6 +10,7 @@ export const SALES_AI_SETTING = "sales_ai";
 export const SALES_AI_MODES = [
   { key: "off", label: "Off — no AI suggestions" },
   { key: "draft", label: "Training mode — AI writes the reply, staff check and send it" },
+  { key: "auto", label: "Automatic for new leads — AI answers by itself; older leads and customers wait for staff" },
 ] as const;
 export type SalesAiMode = (typeof SALES_AI_MODES)[number]["key"];
 
@@ -18,6 +20,8 @@ export type SalesAiSettings = {
   persona: string;
   /** Owner-editable facts and offers the AI may use (rates, plans, facilities). */
   knowledge: string;
+  /** When automatic mode was switched on: only leads created after this are answered automatically. */
+  autoSince: string | null;
 };
 
 export const DEFAULT_SALES_KNOWLEDGE = `Vishwaship (vishwaship.com / vishwaship.in, head office Haridwar, Uttarakhand) is a pan-India shipping platform for businesses and online sellers.
@@ -27,13 +31,14 @@ Plans: our sales team shares a personal rate list (price plan such as Gold plan 
 Growth Package (online store + Meta/Google ads + shipping): refundable deposit ₹2,499 + GST, no monthly fee, 1.5% + GST on delivered orders only, ad spend paid by the seller (minimum ₹1,000 per day), minimum 3 months.
 Office hours: Monday–Saturday, 10 AM – 7 PM. Phone +91 99974 04427, email support@vishwaship.com.`;
 
-export const SALES_AI_DEFAULTS: SalesAiSettings = { mode: "draft", persona: "Rahul", knowledge: DEFAULT_SALES_KNOWLEDGE };
+export const SALES_AI_DEFAULTS: SalesAiSettings = { mode: "draft", persona: "Rahul", knowledge: DEFAULT_SALES_KNOWLEDGE, autoSince: null };
 
 export function cleanSalesAiSettings(v: Partial<SalesAiSettings> | null | undefined, cur: SalesAiSettings = SALES_AI_DEFAULTS): SalesAiSettings {
   const mode = SALES_AI_MODES.some((m) => m.key === v?.mode) ? (v!.mode as SalesAiMode) : cur.mode;
   const persona = String(v?.persona ?? cur.persona).replace(/[^\p{L} .'-]/gu, "").trim().slice(0, 30) || SALES_AI_DEFAULTS.persona;
   const knowledge = String(v?.knowledge ?? cur.knowledge).trim().slice(0, 8000) || DEFAULT_SALES_KNOWLEDGE;
-  return { mode, persona, knowledge };
+  const since = v?.autoSince === undefined ? cur.autoSince : v.autoSince;
+  return { mode, persona, knowledge, autoSince: since && !Number.isNaN(Date.parse(since)) ? since : null };
 }
 
 /** Steps the AI may suggest (Recharge Pending and Converted come only from the customer's real account). */
@@ -61,7 +66,9 @@ export type SalesAiDraft = {
   summaryHi: string;
   /** Hours until the next follow-up if they go quiet (0 = none). */
   followUpHours: number;
+  /** Automatic mode: may this reply go out without a person reading it first? */
+  sendNow: boolean;
 };
 
 /** Suggestion meta stored on the activity, plus bookkeeping. */
-export type SalesAiDraftMeta = SalesAiDraft & { forInboundAt: string; model: string; inputTokens: number; outputTokens: number; status: "pending" | "sent" | "dismissed" | "applied" };
+export type SalesAiDraftMeta = SalesAiDraft & { forInboundAt: string; model: string; inputTokens: number; outputTokens: number; status: "pending" | "sending" | "sent" | "dismissed" | "applied" };

@@ -181,7 +181,7 @@ export async function sendTemplate(leadId: string, templateName: string, by: str
 }
 
 /** Free text (with an optional photo / video link) — only within 24 hours of the lead's last WhatsApp message. */
-export async function sendSession(leadId: string, text: string, by: string, media?: { type: "image" | "video"; url: string }): Promise<SendResult> {
+export async function sendSession(leadId: string, text: string, by: string, media?: { type: "image" | "video"; url: string }, extraMeta: Record<string, unknown> = {}): Promise<SendResult> {
   const cfg = await crmWaConfig();
   if (!cfg) return { ok: false, message: "WhatsApp for CRM is not connected (Admin → API Keys & Services)" };
   const lead = await getLead(leadId);
@@ -199,7 +199,7 @@ export async function sendSession(leadId: string, text: string, by: string, medi
   const id = r.j.messages?.[0]?.id;
   if (!r.ok || !id) return { ok: false, message: metaError(r.j, r.status) };
   typingShown.delete(lead.id);
-  await recordOut(leadId, by, `${media ? (media.type === "image" ? "🖼️ " : "🎬 ") : ""}${body}`, { waMsgId: id, status: "sent", mediaType: media?.type ?? null, mediaUrl: media?.url ?? null });
+  await recordOut(leadId, by, `${media ? (media.type === "image" ? "🖼️ " : "🎬 ") : ""}${body}`, { ...extraMeta, waMsgId: id, status: "sent", mediaType: media?.type ?? null, mediaUrl: media?.url ?? null });
   return { ok: true, message: "Sent on WhatsApp" };
 }
 
@@ -387,9 +387,10 @@ export async function handleCrmWebhook(body: Record<string, unknown>, phoneNumbe
       }
       try {
         auto ??= { s: await autoReplySettings(), cfg: (await crmWaConfig()) as Cfg | null };
-        if (auto.s.enabled) await maybeAutoReply(auto.cfg, auto.s, leadId, m, profile);
+        // not when the AI salesman answers this lead itself in half a minute
+        if (auto.s.enabled && !(m.type !== "reaction" && (await (await import("@/server/sales-ai/auto")).aiWillAnswer(leadId)))) await maybeAutoReply(auto.cfg, auto.s, leadId, m, profile);
       } catch { /* the reply is a courtesy: never fail the webhook over it */ }
-      // AI salesman: draft the next reply ~30 s later (training mode: staff send it)
+      // AI salesman: draft the next reply ~30 s later (automatic mode: sent by itself to new leads)
       if (m.type !== "reaction") {
         try { await (await import("@/server/sales-ai/agent")).queueDraft(leadId); }
         catch (e) { console.error("[sales ai queue]", (e as Error).message); }

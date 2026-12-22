@@ -43,9 +43,9 @@ export default async function Automation() {
       </section>
       <section className="s3-card" aria-label="AI salesman">
         <h2>🤖 AI salesman</h2>
-        <p className="s3-muted" style={{ marginTop: -6 }}>When a lead writes on WhatsApp, Claude writes the next reply in the lead's own language and suggests the step, tag and follow-up. Training mode: nothing is sent until staff click Send in the inbox or on the lead page.</p>
+        <p className="s3-muted" style={{ marginTop: -6 }}>When a lead writes on WhatsApp, Claude writes the next reply in the lead's own language and suggests the step, tag and follow-up. Training mode: nothing is sent until staff click Send in the inbox or on the lead page. Automatic: leads that come in after you switch it on are answered by the AI itself, day and night; it stays quiet for 24 hours in a chat your team writes in, and it leaves customers, buyers asking about a parcel and anything unclear to your team (bell).{ai.mode === "auto" && ai.autoSince ? ` On since ${new Date(ai.autoSince).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.` : ""}</p>
         <SalesAiSettingsForm v={ai} modes={SALES_AI_MODES.map((m) => ({ key: m.key, label: m.label }))}
-          usage={`Last 30 days: ${aiUse.drafts} suggestions for ${aiUse.leads} leads, ${aiUse.sent} sent by staff · Claude cost about ₹${aiUse.rupees.toLocaleString("en-IN")}.`} />
+          usage={`Last 30 days: ${aiUse.drafts} suggestions for ${aiUse.leads} leads, ${aiUse.sent} sent · Claude cost about ₹${aiUse.rupees.toLocaleString("en-IN")}.`} />
       </section>
       <section className="s3-card" aria-label="Workflow">
         <h2>Workflow builder</h2>

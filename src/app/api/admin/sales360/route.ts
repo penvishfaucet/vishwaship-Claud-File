@@ -56,7 +56,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("ai_send"), id, draftId: id, text: z.string().min(1).max(4096) }),
   z.object({ op: z.literal("ai_apply"), id, draftId: id }),
   z.object({ op: z.literal("ai_dismiss"), id, draftId: id }),
-  z.object({ op: z.literal("ai_settings"), mode: z.enum(["off", "draft"]), persona: z.string().max(30), knowledge: z.string().max(8000) }),
+  z.object({ op: z.literal("ai_settings"), mode: z.enum(["off", "draft", "auto"]), persona: z.string().max(30), knowledge: z.string().max(8000) }),
 ]);
 
 /** When: a quick preset (30 min, tomorrow 11 AM …) or a typed IST date-time; empty = none. */
@@ -246,7 +246,7 @@ export async function POST(req: Request) {
         if (!s360.isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can change the AI salesman");
         const { saveSalesAiSettings } = await import("@/server/sales-ai/agent");
         const v = await saveSalesAiSettings({ mode: b.mode, persona: b.persona, knowledge: b.knowledge }, a.userId);
-        return NextResponse.json({ ok: true, message: v.mode === "off" ? "AI salesman is OFF" : `AI salesman ON in training mode as “${v.persona}”` });
+        return NextResponse.json({ ok: true, message: v.mode === "off" ? "AI salesman is OFF" : v.mode === "auto" ? `AI salesman AUTOMATIC for new leads as “${v.persona}”` : `AI salesman ON in training mode as “${v.persona}”` });
       }
     }
   } catch (e) {

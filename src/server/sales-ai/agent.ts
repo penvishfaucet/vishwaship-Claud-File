@@ -14,21 +14,26 @@ import { SalesAiError, writeNextMessage } from "./brain";
  * AI salesman, phase 1 ("training mode", owner 2026-12-13): when a lead writes on WhatsApp, Claude drafts the next
  * reply and the CRM fields; the draft is saved on the lead's timeline as kind "ai_draft" and shown in the Sales360
  * inbox and lead page. Staff send it (as is or edited), apply the suggested step / tag, or dismiss it.
- * Nothing goes to the customer without a person clicking Send.
+ * Nothing goes to the customer without a person clicking Send, except in automatic mode (auto.ts).
  */
 
 export const DRAFT_KIND = "ai_draft";
 /** Wait this long after a message before drafting, so several quick messages get one answer (like a person reads them). */
 export const DRAFT_DELAY_MS = 30_000;
+/** Who the AI's own messages and CRM changes are recorded as. */
+export const SALES_AI_USER = "system:sales_ai";
 
 export async function salesAiSettings(): Promise<SalesAiSettings> {
   return cleanSalesAiSettings((await getSetting<Partial<SalesAiSettings>>(SALES_AI_SETTING, {})).value, SALES_AI_DEFAULTS);
 }
 export async function saveSalesAiSettings(v: Partial<SalesAiSettings>, by: string) {
-  const next = cleanSalesAiSettings(v, await salesAiSettings());
+  const cur = await salesAiSettings();
+  const next = cleanSalesAiSettings({ mode: v.mode, persona: v.persona, knowledge: v.knowledge }, cur);
+  // "new leads" = from the moment the switch is turned on; saving again does not move it
+  next.autoSince = next.mode !== "auto" ? null : cur.mode === "auto" && cur.autoSince ? cur.autoSince : new Date().toISOString();
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: SALES_AI_SETTING, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
-  await audit({ actorUserId: by, actorKind: "staff", action: "sales_ai.settings", details: { mode: next.mode, persona: next.persona } });
+  await audit({ actorUserId: by, actorKind: "staff", action: "sales_ai.settings", details: { mode: next.mode, persona: next.persona, autoSince: next.autoSince } });
   return next;
 }
 
@@ -38,7 +43,7 @@ export async function queueDraft(leadId: string) {
   if (!(await (await import("@/server/support-agent/ai")).aiReady())) return; // no Claude key yet: nothing to queue
   const { enqueue } = await import("@/server/jobs/runner");
   const at = Date.now() + DRAFT_DELAY_MS;
-  await enqueue("sales.ai_draft", { leadId }, { dedupeKey: `sales.ai_draft:${leadId}:${Math.floor(at / 60_000)}`, runAt: new Date(at) });
+  await enqueue("sales.ai_draft", { leadId }, { dedupeKey: `sales.ai_draft:${leadId}:${Math.floor(at / 1000)}`, runAt: new Date(at) });
 }
 
 const istText = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
@@ -65,7 +70,7 @@ async function transcript(leadId: string, persona: string): Promise<{ text: stri
   const lines = rows.map((r) => {
     const m = (r.meta as Record<string, unknown>) ?? {};
     if (r.kind === "wa_in") lastInAt = r.at;
-    if (r.kind === "wa_out" && m.autoReply !== true) lastOut = { at: r.at, byUser: !!r.by };
+    if (r.kind === "wa_out" && m.autoReply !== true) lastOut = { at: r.at, byUser: !!r.by && r.by !== SALES_AI_USER };
     const who = r.kind === "wa_in" ? "Customer" : r.kind === "wa_out" ? (m.autoReply ? "Vishwaship (automatic reply)" : `Vishwaship (${persona})`) : r.kind === "call" ? "Call note by staff" : r.kind === "form" ? "Lead form" : "Staff note";
     return `[${istText(r.at)}] ${who}: ${(r.body ?? "").replace(/^🤖\s*/, "").slice(0, 1200)}`;
   });

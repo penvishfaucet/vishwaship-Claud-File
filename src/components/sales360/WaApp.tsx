@@ -78,7 +78,7 @@ export function WaApp({ me, rows, tab, q, counts, aiMode, aiName, chat }: {
       <aside className="wa-side" aria-label="Chats">
         <header className="wa-side-head">
           <span className="wa-av me" style={{ width: 40, height: 40, fontSize: 15 }} title={me}>{initials(me)}</span>
-          <div className="wa-side-title"><b>Vishwaship Sales</b><small>{aiMode === "off" ? "AI off" : `🤖 ${aiName} (AI) helping`}</small></div>
+          <div className="wa-side-title"><b>Vishwaship Sales</b><small>{aiMode === "off" ? "AI off" : aiMode === "auto" ? `🤖 ${aiName} (AI) answers new leads` : `🤖 ${aiName} (AI) helping`}</small></div>
           <button className="wa-ic" onClick={() => router.refresh()} aria-label="Refresh" title="Refresh"><RefreshCw size={20} /></button>
           <Link className="wa-ic" href="/admin/sales360/" aria-label="Back to Sales360" title="Back to Sales360"><ArrowLeft size={20} /></Link>
         </header>
@@ -119,7 +119,7 @@ export function WaApp({ me, rows, tab, q, counts, aiMode, aiName, chat }: {
           <div className="wa-welcome">
             <div className="wa-welcome-logo" aria-hidden>💬</div>
             <h1>Vishwaship Sales WhatsApp</h1>
-            <p>Business number +91 85320 32394. Pick a chat on the left. {aiMode !== "off" ? `${aiName} (AI) writes a reply for every new message — you check and send it.` : ""}</p>
+            <p>Business number +91 85320 32394. Pick a chat on the left. {aiMode === "auto" ? `${aiName} (AI) answers new leads by itself. Write in a chat and the AI stays quiet there for 24 hours. For older leads and customers it writes a reply — you check and send it.` : aiMode !== "off" ? `${aiName} (AI) writes a reply for every new message — you check and send it.` : ""}</p>
           </div>
         )}
       </main>

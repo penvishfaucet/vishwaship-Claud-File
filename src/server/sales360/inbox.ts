@@ -77,7 +77,7 @@ export async function chatFor(a: Actor, leadId: string) {
       const m = (x.meta as Record<string, unknown>) ?? {};
       return { id: x.id, dir: (x.kind === "wa_in" ? "in" : x.kind === "wa_out" ? "out" : "manual") as "in" | "out" | "manual", text: x.body ?? "", at: x.createdAt.toISOString(),
         status: (m.status as string) ?? null, error: (m.error as string) ?? null, mediaType: (m.mediaType as string) ?? null, mediaUrl: (m.mediaUrl as string) ?? null,
-        by: x.byUserId ? names.get(x.byUserId) ?? "Staff" : m.automation ? "Automation" : null };
+        by: m.aiAuto ? "AI" : x.byUserId ? names.get(x.byUserId) ?? "Staff" : m.automation ? "Automation" : null };
     }),
   };
 }

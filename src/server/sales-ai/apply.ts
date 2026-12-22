@@ -11,7 +11,7 @@ import { latestDraft, setDraftStatus, SalesAiError } from "./agent";
  * Hot / Warm / Cold tag, fill business details that are still empty, set the next follow-up, and — when the AI says
  * the owner should talk now — ring the admin bell. Every change goes through Sales360's normal rules and timeline.
  */
-export async function applyDraft(a: Actor, leadId: string, draftId: string): Promise<string[]> {
+export async function applyDraft(a: Actor, leadId: string, draftId: string, opts: { auto?: boolean; alertOwner?: boolean } = {}): Promise<string[]> {
   const l = await leadFor(a, leadId);
   const d = await latestDraft(l.id);
   if (!d || d.id !== draftId) throw new SalesAiError("A newer AI suggestion exists — refresh the page");
@@ -45,13 +45,14 @@ export async function applyDraft(a: Actor, leadId: string, draftId: string): Pro
     done.push(`follow-up in ${m.followUpHours} h`);
   }
 
-  if (m.handToOwner) {
+  if (opts.auto ? opts.alertOwner : m.handToOwner) {
     const { staffAlert } = await import("@/server/payments/recharge");
     await staffAlert("sales_ai_hot", `🔥 ${l.name}: ${m.summaryHi}`.slice(0, 200), `/admin/sales360/lead/${l.id}/`, "crm.manage");
     await addActivity(l.id, "status", `🔥 AI: owner should talk now — ${m.summaryHi}`.slice(0, 1000), a.userId, { salesAiHot: true });
     done.push("owner alerted");
   }
 
-  await setDraftStatus(l.id, d.id, "applied", { appliedBy: a.userId, appliedAt: new Date().toISOString() });
+  if (opts.auto) await setDraftStatus(l.id, d.id, "sent", { autoApplied: done });
+  else await setDraftStatus(l.id, d.id, "applied", { appliedBy: a.userId, appliedAt: new Date().toISOString() });
   return done;
 }
