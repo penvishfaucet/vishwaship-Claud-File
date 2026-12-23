@@ -2,6 +2,7 @@ import "@/styles/site-v2.css";
 import "@/styles/site-v3.css";
 import "@/styles/site-v4.css";
 import "@/styles/site-v5.css";
+import "@/styles/site-v6.css";
 import { SiteFooterV2, SiteHeaderV2 } from "@/components/site/SiteChromeV2";
 import { MobileTabBar } from "@/components/site/MobileTabBar";
 import { Reveal } from "@/components/site/Reveal";
@@ -35,7 +36,7 @@ export default async function PublicLayout({ children }: { children: React.React
   const signedIn = !!(auth.customer || auth.staff);
   const acct = auth.customer ? "/portal/" : auth.staff ? "/admin/" : accountHref(links.customerLogin, "/login/");
   return (
-    <div className="vs wv v4 v5">
+    <div className="vs wv v4 v5 v6">
       {/* Organization + Haridwar LocalBusiness + WebSite structured data (logo, contact, address, hours, tracking search box). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(structuredData(office)) }} />
       <a className="sr-only" href="#main">Skip to content</a>

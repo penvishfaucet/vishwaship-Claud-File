@@ -1,0 +1,130 @@
+/* Vishwaship public website v6: dark navy + white, orange only for the main button and small marks. Loaded after v5. */
+html body .wv.v5.v6{--n:#051C46;--n2:#0b2a5e;--n3:#1b3f7d;--o:#FE6519;--o2:#D14A09;--o3:#A93A06;--os:#E9EFFA;--ol:#C9D6EE;--ink:#051C46;--mut:#46557A;--ln:#D9E1EF;--bg:#fff;--bg2:#fff;--sky:#EEF3FB;--sky2:#DFE8F7;--pale:#B9CBEE;--sh:0 1px 2px rgba(5,28,70,.05),0 8px 22px rgba(5,28,70,.06);--sh2:0 24px 50px rgba(5,28,70,.16);background:#fff}
+html body .wv.v5.v6 .gp-run{background:var(--n)}
+html body .wv.v5.v6 .gp-run .it b{color:#fff}
+html body .wv.v5.v6 .v4-top{background:var(--sky);color:var(--n)}
+html body .wv.v5.v6 .v4-top a{color:var(--n)}
+html body .wv.v5.v6 .v5-news b{background:var(--n);animation:none}
+html body .wv.v5.v6 .v5-news:hover u{color:var(--n3)}
+html body .wv.v5.v6 .w-nav a:hover{background:var(--sky)}
+html body .wv.v5.v6 .w-nav a[aria-current=page]{color:var(--n);box-shadow:inset 0 -3px 0 var(--o)}
+html body .wv.v5.v6 .w-hlink:hover{color:var(--n);background:var(--sky)}
+html body .wv.v5.v6 .w-prof:hover{border-color:var(--n);color:var(--n)}
+html body .wv.v5.v6 .w-btn.pri{box-shadow:none}
+/* hero */
+html body .wv.v5.v6 .h6{background:var(--n);color:#fff}
+html body .wv.v5.v6 .h6-bg{display:none}
+html body .wv.v5.v6 .h6-in{padding-bottom:clamp(96px,9vw,140px)}
+html body .wv.v5.v6 .h6-kicker{color:var(--pale)}
+html body .wv.v5.v6 .h6-title{color:#fff;margin-bottom:.8em;font-size:clamp(44px,6vw,86px)}
+html body .wv.v5.v6 .h6-title .o{color:#fff}
+html body .wv.v5.v6 .h6-rotline{color:#fff}
+html body .wv.v5.v6 .v6-rot{color:#FF9A66}
+html body .wv.v5.v6 .v6-rot .word::after{background:#FF9A66}
+html body .wv.v5.v6 .h6-lead{color:#D5DFF3!important}
+html body .wv.v5.v6 .h6 .w-btn.sec{color:#fff!important;border-color:#fff!important}
+html body .wv.v5.v6 .h6 .w-btn.sec:hover{background:#fff!important;color:var(--n)!important}
+html body .wv.v5.v6 .h6 .h5-login{color:#D5DFF3}
+html body .wv.v5.v6 .h6 .h5-login a,html body .wv.v5.v6 .h6 .h5-track,html body .wv.v5.v6 .h6 .h5-track:hover{color:#fff}
+html body .wv.v5.v6 .h6 a:focus-visible{outline-color:#fff}
+html body .wv.v5.v6 .h6-offers li{background:transparent;border-color:rgba(255,255,255,.4);color:#D5DFF3;box-shadow:none}
+html body .wv.v5.v6 .h6-offers li:hover{border-color:#fff}
+html body .wv.v5.v6 .h6-offers b{color:#fff}
+html body .wv.v5.v6 .v4-road path[stroke="#0b1f3a"]{stroke:#fff}
+html body .wv.v5.v6 .v4-road path[stroke="#f0712c"]{stroke:var(--pale)}
+html body .wv.v5.v6 .v4-road circle[stroke="#0b1f3a"]{stroke:#fff;fill:var(--n)}
+html body .wv.v5.v6 .v4-road circle[fill="#0b1f3a"]{fill:#fff}
+html body .wv.v5.v6 .v4-road rect{stroke:#fff}
+html body .wv.v5.v6 .h6-orb .r1{border-color:rgba(255,255,255,.38)}
+html body .wv.v5.v6 .h6-orb .r2{border-top-color:#fff;border-right-color:rgba(255,255,255,.22)}
+html body .wv.v5.v6 .h6-orb .disc{background:var(--n3);box-shadow:none}
+html body .wv.v5.v6 .h6-orb .photo{box-shadow:none}
+html body .wv.v5.v6 .h6-orb .chip{color:var(--n);box-shadow:none}
+html body .wv.v5.v6 .v6-box{box-shadow:0 14px 34px rgba(0,8,28,.35)}
+html body .wv.v5.v6 .v6-box .ic{color:var(--n)}
+html body .wv.v5.v6 .v6-box .num{color:var(--n)}
+/* what is vishwaship */
+html body .wv.v5.v6 .v6-what{margin-top:-64px;border:0!important;border-radius:26px!important;padding:34px 38px;box-shadow:var(--sh2)!important}
+html body .wv.v5.v6 .v6-what p{font-size:16px;max-width:none}
+html body .wv.v5.v6 .v6-what .ic{background:var(--n);color:#fff}
+html body .wv.v5.v6 .v6-what .more{color:var(--n)}
+html body .wv.v5.v6 .v6-what .more svg,html body .wv.v5.v6 .w-svc .more svg{color:var(--o2)}
+html body .wv.v5.v6 .w-strip{border-bottom:0}
+html body .wv.v5.v6 .pc-arrow:hover,html body .wv.v5.v6 .pc-arrow:focus-visible{border-color:var(--n);color:var(--n)}
+/* growth package */
+html body .wv.v5.v6 .gp-home{background:var(--n);border-radius:34px;padding:clamp(28px,4.4vw,60px)}
+html body .wv.v5.v6 .gp-home h2{font-size:clamp(28px,3.6vw,46px);letter-spacing:-.03em}
+html body .wv.v5.v6 .gp-home .gp-eye{color:var(--pale)}
+html body .wv.v5.v6 .gp-home p span,html body .wv.v5.v6 .gp-home p b{color:#fff!important}
+html body .wv.v5.v6 .gp-btn.or{background:var(--o2);box-shadow:none}
+html body .wv.v5.v6 .gp-btn.or:hover{background:var(--o3)}
+html body .wv.v5.v6 .gp-mini div{background:#fff;border-color:#fff;color:var(--n);font-weight:700;border-radius:18px;padding:20px 10px}
+html body .wv.v5.v6 .gp-mini div:hover{background:#fff}
+html body .wv.v5.v6 .gp-mini svg{color:var(--n)}
+/* sections */
+html body .wv.v5.v6 .w-eyebrow{color:var(--n3)}
+html body .wv.v5.v6 .w-eyebrow::before{background:var(--o)}
+html body .wv.v5.v6 .w-h2{font-size:clamp(30px,4vw,54px);line-height:1.06}
+html body .wv.v5.v6 .w-svc{background:var(--sky);border:0;border-radius:30px;padding:clamp(26px,3.4vw,44px)}
+html body .wv.v5.v6 .w-svc .w-h3{font-size:clamp(24px,2.4vw,32px);letter-spacing:-.02em;font-weight:800}
+html body .wv.v5.v6 .w-svc p,html body .wv.v5.v6 .w-svc li{font-size:16px}
+html body .wv.v5.v6 .w-svc .ic{background:var(--n)!important;color:#fff!important;box-shadow:none}
+html body .wv.v5.v6 .w-svc .tag{color:var(--n)}
+html body .wv.v5.v6 .w-svc li svg{color:var(--n)}
+html body .wv.v5.v6 .w-svc a.more{color:var(--n)!important}
+html body .wv.v5.v6 .w-svc.navy{background:var(--n)}
+html body .wv.v5.v6 .w-svc.navy h3,html body .wv.v5.v6 .w-svc.navy li,html body .wv.v5.v6 .w-svc.navy a.more,html body .wv.v5.v6 .w-svc.navy li svg{color:#fff!important}
+html body .wv.v5.v6 .w-svc.navy p{color:#D5DFF3!important}
+html body .wv.v5.v6 .w-svc.navy .ic{background:#fff!important;color:var(--n)!important}
+html body .wv.v5.v6 .w-svc.navy .tag{background:#fff;color:var(--n)!important}
+html body .wv.v5.v6 .w-svc.navy .more svg{color:#FF9A66}
+html body .wv.v5.v6 .w-split .w-form{border:0;border-radius:28px;padding:clamp(22px,3vw,38px)}
+html body .wv.v5.v6 #main>.w-sec[aria-labelledby=calc-h]{background:var(--sky)}
+html body .wv.v5.v6 .w-in{border-color:#8896B4}
+/* how it works */
+html body .wv.v5.v6 .w-road::before{background:repeating-linear-gradient(90deg,#A9B9D8 0 18px,transparent 18px 30px)}
+html body .wv.v5.v6 .w-truck [fill="#0b2c6a"],html body .wv.v5.v6 .w-truck [fill="#13294b"]{fill:#051C46}
+html body .wv.v5.v6 .w-step{border:0;background:var(--sky);box-shadow:none;border-radius:24px;padding:28px}
+html body .wv.v5.v6 .w-step .num{width:52px;height:52px;border-radius:50%;background:var(--n);color:#fff;font-size:22px;font-weight:800;margin-bottom:22px}
+html body .wv.v5.v6 .w-step .w-h3 svg{display:none}
+html body .wv.v5.v6 .w-step .w-h3,html body .wv.v5.v6 .w-feat .w-h3{font-size:22px;font-weight:800;letter-spacing:-.02em}
+html body .wv.v5.v6 .w-step p,html body .wv.v5.v6 .w-feat p{font-size:15.5px}
+/* features: full navy band */
+html body .wv.v5.v6 .w-sec.dark{background:var(--n)}
+html body .wv.v5.v6 .w-sec.dark .w-eyebrow{color:var(--pale)}
+html body .wv.v5.v6 .w-sec.dark .w-h2{color:#fff}
+html body .wv.v5.v6 .w-sec.dark .w-feat{border:0;border-radius:24px;padding:28px;box-shadow:none}
+html body .wv.v5.v6 .w-sec.dark .w-feat .ic{width:56px;height:56px;border-radius:16px;background:var(--n);color:#fff;margin-bottom:22px}
+/* care, closing box, footer */
+html body .wv.v5.v6 .w-chip.o{background:var(--sky);color:var(--n);font-weight:700}
+html body .wv.v5.v6 .w-cta{background:var(--sky);border-radius:34px}
+html body .wv.v5.v6 .w-cta::after{display:none}
+html body .wv.v5.v6 .w-cta h2{color:var(--n)}
+html body .wv.v5.v6 .w-cta p{color:var(--mut)}
+html body .wv.v5.v6 .pg-hero .w-btn.sec{color:var(--n)!important;border-color:var(--n)!important}
+html body .wv.v5.v6 .pg-hero .w-btn.sec:hover{background:var(--n)!important;color:#fff!important}
+html body .wv.v5.v6 .w-cta .w-btn.sec{border-color:var(--n)!important;color:var(--n)!important}
+html body .wv.v5.v6 .w-cta .w-btn.sec:hover{background:var(--n)!important;color:#fff!important}
+html body .wv.v5.v6 .w-foot{background:var(--n);border-top:0}
+html body .wv.v5.v6 .w-foot p,html body .wv.v5.v6 .w-foot span,html body .wv.v5.v6 .w-foot small,html body .wv.v5.v6 .w-foot a,html body .wv.v5.v6 .w-foot button,html body .wv.v5.v6 .w-foot .bottom{color:#C9D6EE!important}
+html body .wv.v5.v6 .w-foot b,html body .wv.v5.v6 .w-foot a:hover,html body .wv.v5.v6 .w-foot a:focus-visible{color:#fff!important}
+html body .wv.v5.v6 .w-foot .logo img{content:url("/brand/vishwaship-logo-on-dark.png")}
+html body .wv.v5.v6 .w-foot .bottom{border-top-color:rgba(255,255,255,.2)}
+html body .wv.v5.v6 .v4-tabbar a.on{color:var(--n);background:var(--sky)}
+@media (max-width:1023px){html body .wv.v5.v6 .h6-in{padding-bottom:110px}}
+@media (max-width:719px){html body .wv.v5.v6 .h6-title{font-size:clamp(40px,12vw,54px)}html body .wv.v5.v6 .v6-what{margin-top:-52px;padding:24px 22px}html body .wv.v5.v6 .w-sec{padding-top:64px;padding-bottom:64px}html body .wv.v5.v6 .w-sec.tight{padding-top:0}html body .wv.v5.v6 .w-svc,html body .wv.v5.v6 .gp-home,html body .wv.v5.v6 .w-cta{border-radius:26px}}
+/* v4's phone rule for .rv-l/.rv-r comes later than .rv.in and kept the cards 28px off; this puts them back */
+html.rv-on body .wv.v5.v6 .rv.in{transform:none}
+@media (max-width:719px){html body .wv.v5.v6 .h6-title{margin-bottom:1.05em}html body .wv.v5.v6 .v4-road{bottom:-.95em}}
+/* animated panda in the hero circle */
+html body .wv.v5.v6 .h6-orb .disc{inset:6%;background:#DCE6F8}
+html body .wv.v5.v6 .h6-orb .r2{inset:2.6%;border-width:9px}
+html body .wv.v5.v6 .h6-orb .floor{position:absolute;left:27%;width:44%;top:84.5%;height:4.5%;border-radius:50%;background:radial-gradient(closest-side,rgba(5,28,70,.34),rgba(5,28,70,0))}
+html body .wv.v5.v6 .panda{position:absolute;z-index:2;left:16.5%;top:6%;width:67%;aspect-ratio:1122/1402;animation:v4-in-up .9s .3s both}
+html body .wv.v5.v6 .panda img{display:block;width:100%;height:100%;max-width:none}
+html body .wv.v5.v6 .panda canvas{position:absolute;left:-5.35%;top:-4.99%;width:110.7%;height:108.56%}
+html body .wv.v5.v6 .panda.live img{visibility:hidden}
+html body .wv.v5.v6 .v6-box.b1{top:-3%;left:-9%}
+html body .wv.v5.v6 .v6-box.b2{top:auto;bottom:-1%;right:-1%}
+html body .wv.v5.v6 .v6-box.b3{bottom:-1%;left:-2%}
+@media (max-width:719px){html body .wv.v5.v6 .h6-art{padding-top:58px}html body .wv.v5.v6 .v6-box.b1{top:22px;left:-2%}html body .wv.v5.v6 .v6-box.b2{display:none}html body .wv.v5.v6 .v6-box.b3{left:0}}

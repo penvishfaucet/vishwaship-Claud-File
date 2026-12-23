@@ -3,6 +3,7 @@ import { ArrowRight, Bell, Boxes, Check, IndianRupee, MapPin, Package, PackageSe
 import { CountUp, RotatingWords } from "@/components/site/HeroMotion";
 import { HeroCtas } from "@/components/site/HeroCtas";
 import { BikeRoad } from "@/components/site/BikeRoad";
+import { Panda } from "@/components/site/Panda";
 import { siteAuth } from "@/server/site/auth";
 import { PartnerCarousel } from "@/components/site/PartnerCarousel";
 import { GrowthHomeTeaser } from "@/components/site/Growth";
@@ -23,9 +24,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const regions = c.team.members.filter((m) => m.visible && m.name.trim());
   const signup = accountHref(c.links.signUp, "/signup/");
   const auth = await siteAuth();
-  // The courier-with-truck photo; a custom image uploaded in Admin → Website Content still wins.
-  const oldDefaults = ["", "/brand/hero-courier-desktop.webp", "/brand/hero-desktop.webp"];
-  const heroImg = oldDefaults.includes(h.heroPosterUrl ?? "") ? "/brand/hero.jpg" : h.heroPosterUrl;
+  // The animated panda; a custom image uploaded in Admin → Website Content still wins.
+  const oldDefaults = ["", "/brand/hero-courier-desktop.webp", "/brand/hero-desktop.webp", "/brand/hero.jpg"];
+  const heroImg = oldDefaults.includes(h.heroPosterUrl ?? "") ? null : h.heroPosterUrl;
   return (
     <>
       <section className="h6" aria-labelledby="hero-h">
@@ -50,7 +51,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <div className="ring r1" aria-hidden="true" />
               <div className="ring r2" aria-hidden="true" />
               <div className="disc" aria-hidden="true" />
-              <div className="photo"><img src={heroImg} alt="Vishwaship courier holding parcels in front of a delivery truck" width={1100} height={1100} fetchPriority="high" decoding="async" /></div>
+              {!heroImg ? <Panda /> : <div className="photo"><img src={heroImg} alt="Vishwaship courier holding parcels in front of a delivery truck" width={1100} height={1100} fetchPriority="high" decoding="async" /></div>}
               <div className="orbit" aria-hidden="true">
                 <span className="chip c1"><Truck size={20} /></span>
                 <span className="chip c2"><Package size={20} /></span>
@@ -157,7 +158,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <span className="w-eyebrow">Features</span>
           <h2 id="ft-h" className="w-h2">{h.featuresHeading}</h2>
           <div className="w-grid4">
-            <div className="w-feat"><div className="ic"><Warehouse size={22} aria-hidden="true" /></div><h3 className="w-h3">Pickup warehouses</h3><p>Save multiple pickup addresses, verify them by OTP and choose one per shipment.</p></div>
+            <div className="w-feat"><div className="ic"><Warehouse size={22} aria-hidden="true" /></div><h3 className="w-h3">Pickup warehouses</h3><p>Save multiple pickup addresses and choose one per shipment.</p></div>
             <div className="w-feat"><div className="ic"><MapPin size={22} aria-hidden="true" /></div><h3 className="w-h3">Shipment tracking</h3><p>Track by AWB, order ID or LR number, and share a tracking page with your buyers.</p></div>
             <div className="w-feat"><div className="ic"><IndianRupee size={22} aria-hidden="true" /></div><h3 className="w-h3">Cash on Delivery</h3><p>Offer COD on supported services and follow remittances from your account.</p></div>
             <div className="w-feat"><div className="ic"><Bell size={22} aria-hidden="true" /></div><h3 className="w-h3">WhatsApp notifications</h3><p>Subscription-based WhatsApp updates for your buyers, such as out-for-delivery alerts.</p></div>
