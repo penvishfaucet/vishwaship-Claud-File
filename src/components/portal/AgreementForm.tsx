@@ -61,7 +61,10 @@ export function AgreementForm({ version, party, ask, onSigned }: { version: stri
           ? <label className="agr-tick"><input type="checkbox" checked={tick} onChange={(e) => { setTick(e.target.checked); setErr(""); }} disabled={busy} /><span>{DECLARATIONS[0]}</span></label>
           : <p className="small agr-wait" role="status">Scroll to the end of the agreement to accept it.</p>}
         {err && <p className="agr-err" role="alert">{err}</p>}
+        <div className="row wrap" style={{ gap: 8 }}>
         <button className="btn btn-orange" disabled={!read || !tick || busy}>{busy ? "Saving…" : "Accept"}</button>
+        <a className="btn btn-outline" href="/api/portal/agreement/unsigned/?download=1" download>Download PDF</a>
+        </div>
       </div>
     </form>
   );

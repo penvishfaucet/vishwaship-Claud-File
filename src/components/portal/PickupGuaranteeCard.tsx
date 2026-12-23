@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 import type { PickupScore } from "@/lib/pickup-guarantee";
 import type { GuaranteeView } from "@/server/pickup-guarantee";
@@ -27,7 +28,7 @@ export function PickupGuaranteeCard({ v, showOrder = false }: { v: GuaranteeView
   async function call(what: string, body: Record<string, unknown>): Promise<Reply> {
     setBusy(what); setMsg(null);
     try {
-      const r = await fetch(`/api/portal/orders/${v.orderId}/pickup-guarantee`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const r = await bookingFetch(`/api/portal/orders/${v.orderId}/pickup-guarantee`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j: Reply = await r.json().catch(() => ({}));
       return r.ok || j.error ? j : { error: { code: "server", message: "Something went wrong. Please try again." } };
     } catch { return { error: { code: "offline", message: "No reply from the server. Refresh this page to see the latest status before trying again." } }; }

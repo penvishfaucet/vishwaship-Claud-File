@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
 import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
@@ -52,7 +53,7 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
   }
   async function book(quoteId = sel) {
     setBusy(true); setErr(null);
-    const r = await fetch(`/api/portal/orders/${orderId}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId }) });
+    const r = await bookingFetch(`/api/portal/orders/${orderId}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId }) });
     const j = await r.json(); setBusy(false);
     if (j.error?.code === "price_changed") {
       if (confirm(`${j.error.message}

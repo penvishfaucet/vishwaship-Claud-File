@@ -4,7 +4,7 @@ import { ZodError, type ZodTypeAny, type z } from "zod";
 
 export type ApiErrorCode =
   | "validation_error" | "unauthorized" | "forbidden" | "not_found" | "rate_limited"
-  | "conflict" | "insufficient_balance" | "quote_expired" | "provider_error" | "internal_error";
+  | "conflict" | "insufficient_balance" | "quote_expired" | "provider_error" | "internal_error" | "agreement_required";
 
 export function apiError(status: number, code: ApiErrorCode, message: string, extra?: Record<string, unknown>) {
   return NextResponse.json({ error: { code, message, ...extra } }, { status });

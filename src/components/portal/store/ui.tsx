@@ -1,12 +1,13 @@
 "use client";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { bookingFetch } from "@/lib/booking-fetch";
 
 export type ApiResult<T = Record<string, unknown>> = { ok: true; data: T } | { ok: false; error: string };
 
 export async function api<T = Record<string, unknown>>(method: string, url: string, body?: unknown): Promise<ApiResult<T>> {
   try {
-    const r = await fetch(url, { method, headers: body instanceof FormData ? undefined : { "content-type": "application/json" }, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body) });
+    const r = await bookingFetch(url, { method, headers: body instanceof FormData ? undefined : { "content-type": "application/json" }, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return { ok: false, error: j?.error?.message ?? "Something went wrong. Please try again." };
     return { ok: true, data: j as T };

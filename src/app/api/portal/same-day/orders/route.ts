@@ -13,6 +13,7 @@ export async function POST(req: Request) {
   if (!p.ok) return p.res;
   const r = await createSameDay({ orgId: s.orgId, userId: s.impersonatorId ?? s.userId, ...p.data });
   if (r.ok) return NextResponse.json(r, { status: 201 });
+  if (r.code === "agreement_required") return apiError(403, r.code, r.message);
   const status = { forbidden: 403, invalid: 422, insufficient_balance: 402, price_changed: 409 }[r.code as string] ?? 503;
   return apiError(status, status === 403 ? "forbidden" : status === 422 ? "validation_error" : status === 402 ? "insufficient_balance" : status === 409 ? "conflict" : "provider_error", r.message, { reason: r.code, newTotal: r.newTotal });
 }

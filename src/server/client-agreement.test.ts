@@ -122,11 +122,18 @@ describe("pages and links", () => {
     who.kind = "franchise";
     await expect(page()).rejects.toThrow(/blocked/);
     who.imp = who.kind = null;
+    // the booking popup: fresh details and a PDF to read before accepting (owner 2026-12-23)
+    expect(await (await api.GET()).json()).toMatchObject({ ask: true, version: AGREEMENT_VERSION, init: { party: { legalName: seen("old").legalName } } });
+    who.imp = "staff"; expect((await api.GET()).status).toBe(403); who.imp = null;
+    const draft = await get(file, "unsigned");
+    expect([draft.status, draft.headers.get("content-type")]).toEqual([200, "application/pdf"]);
+    expect(await C.agreementsOf("old")).toHaveLength(0);
     expect((await post({ ...good("old"), accepted: [false] })).status).toBe(422);
     expect((await post({ ...good("old"), party: { ...seen("old"), gstin: "05CZSPP7978K3Z3" } })).status).toBe(409);
     const signedBy = await post(good("old")), told = await signedBy.json();
     expect(signedBy.status).toBe(200);
     const [row] = await C.agreementsOf("old");
+    expect(await (await api.GET()).json()).toMatchObject({ ask: false });
     expect(told).toEqual({ ok: true, id: row.id, number: row.number }); // the popup links the PDF with it
     expect(row.ip).toBe("198.51.100.7");
     expect(await page()).toContain(row.number);

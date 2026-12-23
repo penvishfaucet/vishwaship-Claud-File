@@ -39,7 +39,7 @@ async function tellCustomer(o: Pick<SameDayOrder, "id" | "orgId">, title: string
   await (await getDb()).insert(schema.inAppAlerts).values({ id: newId("al"), orgId: o.orgId, kind: "same_day", title, href: `/portal/same-day/${o.id}/` });
 }
 
-export type Fail = { ok: false; code: "off" | "forbidden" | "invalid" | "rejected" | "checking" | "insufficient_balance" | "price_changed" | "not_found"; message: string; newTotal?: number };
+export type Fail = { ok: false; code: "off" | "forbidden" | "agreement_required" | "invalid" | "rejected" | "checking" | "insufficient_balance" | "price_changed" | "not_found"; message: string; newTotal?: number };
 const fail = (code: Fail["code"], message: string, newTotal?: number): Fail => ({ ok: false, code, message, ...(newTotal != null ? { newTotal } : {}) });
 
 export type SameDayOffer = { vehicleType: string; label: string; etaMins: number | null; capacityKg: number | null; sizeCm: string | null; total: number; farePaise: number; costPaise: number };
@@ -82,7 +82,7 @@ export async function createSameDay(a: CreateInput): Promise<{ ok: true; id: str
   const ob = await onboardingState(a.orgId);
   if (ob.step !== "active") return fail("forbidden", ACTIVATION_MESSAGE[ob.step]);
   const unsigned = await (await import("@/server/client-agreement")).agreementBookingBlock(a.orgId);
-  if (unsigned) return fail("forbidden", unsigned);
+  if (unsigned) return fail("agreement_required", unsigned);
   const gate = await walletGate(a.orgId);
   if (gate.blocked) return fail("insufficient_balance", gate.message);
   if (a.warehouseId) {

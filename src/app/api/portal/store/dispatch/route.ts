@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { parseJson } from "@/server/http";
+import { agreementBookingBlock } from "@/server/client-agreement";
+import { apiError, parseJson } from "@/server/http";
 import { rateLimit } from "@/server/security/rate-limit";
 import { fail, storeAudit, storeGuard } from "@/server/store/api";
 import { courierOptions, packAndBook, shipmentsFor } from "@/server/store/dispatch";
@@ -32,6 +33,9 @@ export async function POST(req: Request) {
   if (action === "mark_packed") { const r = await markPacked(g.s.orgId, g.s.userId, ids); await storeAudit(g.s, "orders.packed", undefined, r); return NextResponse.json({ ok: true, ...r }); }
   if (action === "handover") { const r = await markHandedOver(g.s.orgId, g.s.userId, ids); await storeAudit(g.s, "orders.handed_over", undefined, r); return NextResponse.json({ ok: true, ...r }); }
   if (!(await rateLimit(`store-pack:${g.s.orgId}`, 20, 300)).ok) return fail("Too many bookings at once. Please wait a few minutes.", 429);
+  // asked before anything is packed or booked; orders that already have a courier can still be printed
+  const unsigned = await agreementBookingBlock(g.s.orgId);
+  if (unsigned && (await shipmentsFor(g.s.orgId, ids)).length < new Set(ids).size) return apiError(403, "agreement_required", unsigned);
   const results = await packAndBook(g.s.orgId, g.s.userId, ids, { shipWithoutCodConfirmation: p.data.shipWithoutCodConfirmation, markPacked: action === "pack", courier: p.data.courier });
   const done = results.filter((r) => r.ok && r.shipmentId);
   await markLabelsPrinted(g.s.orgId, done.map((r) => r.id));

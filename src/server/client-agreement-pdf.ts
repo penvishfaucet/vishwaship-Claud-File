@@ -9,11 +9,11 @@ export type Signature = {
 };
 export const istTime = (d: Date) => `${d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })} IST`;
 
-/** The agreement as a PDF: details, every clause, declarations and the signing record. Without `sig` it is a sample. */
-export async function agreementPdf(party: Party, sig: Signature | null): Promise<Buffer> {
+/** The agreement as a PDF: details, every clause, declarations and the signing record. Without `sig` it is a sample, or with `toRead` the client's own copy to read before accepting. */
+export async function agreementPdf(party: Party, sig: Signature | null, toRead = false): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   const when = sig?.signedAt ?? new Date(0);
-  pdf.setTitle(`${AGREEMENT_TITLE}${sig ? ` ${sig.number}` : " (sample)"} - Vishwaship`); pdf.setAuthor(OPERATOR.name); pdf.setCreator("Vishwaship");
+  pdf.setTitle(`${AGREEMENT_TITLE}${sig ? ` ${sig.number}` : toRead ? " (not accepted yet)" : " (sample)"} - Vishwaship`); pdf.setAuthor(OPERATOR.name); pdf.setCreator("Vishwaship");
   pdf.setCreationDate(when); pdf.setModificationDate(when);
   const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const W = 595.28, H = 841.89, M = 48, navy = rgb(0.02, 0.11, 0.27), ink = rgb(0.1, 0.12, 0.17), mut = rgb(0.36, 0.4, 0.47), orange = rgb(0.9, 0.33, 0.05), soft = rgb(0.96, 0.97, 0.99), line = rgb(0.84, 0.87, 0.92), white = rgb(1, 1, 1);
@@ -54,7 +54,7 @@ export async function agreementPdf(party: Party, sig: Signature | null): Promise
   y = H - 60; for (const l of wrap(OPERATOR.address, W - 2 * M, 8, font).slice(0, 1)) page.drawText(l, { x: M, y: H - 63, size: 8, font, color: white });
   y = H - 104;
   para(AGREEMENT_TITLE, { f: bold, size: 18, color: navy }); para(AGREEMENT_SUBTITLE, { size: 10.5, color: mut, gap: 4 });
-  if (!sig) para("SAMPLE - NOT SIGNED. The client details below are only an example.", { f: bold, size: 10.5, color: orange, gap: 4 });
+  if (!sig) para(toRead ? "COPY TO READ - NOT ACCEPTED YET." : "SAMPLE - NOT SIGNED. The client details below are only an example.", { f: bold, size: 10.5, color: orange, gap: 4 });
   table([["Agreement no.", sig?.number ?? "Given when signed"], ["Date", sig ? istTime(sig.signedAt) : "Date of signing"], ["Version", AGREEMENT_VERSION], ...partyRows(party)]);
   y -= 6;
   for (const s of AGREEMENT_SECTIONS) { heading(s.h); s.items.forEach((t, i) => item(`${i + 1}.`, t)); }
@@ -77,7 +77,7 @@ export async function agreementPdf(party: Party, sig: Signature | null): Promise
   const pages = pdf.getPages();
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: M, y: 38 }, end: { x: W - M, y: 38 }, thickness: 0.6, color: line });
-    p.drawText(clean(`${sig ? sig.number : "SAMPLE"}  |  ${AGREEMENT_TITLE}  |  Version ${AGREEMENT_VERSION}`), { x: M, y: 26, size: 7.5, font, color: mut });
+    p.drawText(clean(`${sig ? sig.number : toRead ? "NOT ACCEPTED YET" : "SAMPLE"}  |  ${AGREEMENT_TITLE}  |  Version ${AGREEMENT_VERSION}`), { x: M, y: 26, size: 7.5, font, color: mut });
     const t = `Page ${i + 1} of ${pages.length}`; p.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 7.5), y: 26, size: 7.5, font, color: mut });
   });
   return Buffer.from(await pdf.save());

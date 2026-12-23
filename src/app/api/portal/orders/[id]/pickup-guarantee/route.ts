@@ -10,7 +10,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("answer"), picked: z.boolean() }),
   z.object({ action: z.literal("switch"), quoteId: z.string().min(1).max(80), maxPaise: z.number().int().min(0) }),
 ]);
-const STATUS: Record<string, number> = { not_found: 404, balance: 402, rebook: 502, team: 502 };
+const STATUS: Record<string, number> = { not_found: 404, balance: 402, rebook: 502, team: 502, agreement_required: 403 };
 
 /** Pickup Guarantee on one order: other couriers, the backup choice, the customer's answer, and the change of courier. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

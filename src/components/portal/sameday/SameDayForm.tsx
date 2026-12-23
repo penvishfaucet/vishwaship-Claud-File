@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { ALL_CITIES, type LatLng, cityOf, matchCity, vehicleLabel } from "@/lib/same-day";
 import { formatINR } from "@/lib/money";
 import { MapPin } from "./MapPin";
+import { bookingFetch } from "@/lib/booking-fetch";
 
 export type PickupChoice = { id: string; label: string; name: string; mobile: string; line1: string; line2: string | null; pincode: string; city: string; pin: (LatLng & { city: string }) | null };
 type StopForm = { name: string; mobile: string; line1: string; line2: string; landmark: string; pincode: string; at: LatLng | null };
@@ -65,7 +66,7 @@ export function SameDayForm({ pickups, walletPaise, adminView }: { pickups: Pick
   const stop = (s: StopForm) => ({ name: s.name, mobile: s.mobile, line1: s.line1, line2: s.line2 || undefined, landmark: s.landmark || undefined, pincode: s.pincode, lat: s.at?.lat, lng: s.at?.lng });
   const route = () => ({ city, pickup: stop(pickup), drop: stop(drop) });
   async function post(url: string, body: unknown) {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await bookingFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
   }
 

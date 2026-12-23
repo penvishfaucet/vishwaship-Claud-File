@@ -176,7 +176,7 @@ export async function backupOffers(orgId: string, orderId: string) {
 
 export type GuaranteeResult =
   | { ok: true; state: "saved" | "picked" | "choose" | "switched"; message: string; awb?: string | null }
-  | { ok: false; code: "not_found" | "not_yet" | "busy" | "unavailable" | "price_changed" | "balance" | "team" | "rebook"; message: string; newQuoteId?: string; newTotal?: number; needPaise?: number };
+  | { ok: false; code: "not_found" | "not_yet" | "busy" | "unavailable" | "price_changed" | "balance" | "team" | "rebook" | "agreement_required"; message: string; newQuoteId?: string; newTotal?: number; needPaise?: number };
 
 const NOT_FOUND: GuaranteeResult = { ok: false, code: "not_found", message: "This shipment is not waiting for a pickup any more" };
 
@@ -218,6 +218,9 @@ export async function switchCourier(a: { orgId: string; orderId: string; quoteId
   const v = await guaranteeFor(a.orgId, a.orderId, now);
   if (!v) return NOT_FOUND;
   if (!v.missed) return { ok: false, code: "not_yet", message: "The courier still has time today. You can change the courier after 6 PM if nobody comes." };
+  // before the old booking is cancelled: without the agreement the new one could not be booked
+  const unsigned = await (await import("@/server/client-agreement")).agreementBookingBlock(a.orgId);
+  if (unsigned) return { ok: false, code: "agreement_required", message: unsigned };
   let x = (await load(a.orgId, a.orderId))!;
 
   // a late scan: the parcel may have been collected after all

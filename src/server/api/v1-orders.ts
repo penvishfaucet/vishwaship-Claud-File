@@ -8,7 +8,7 @@ import { getDb, schema } from "@/server/db/client";
 import { rateLimit } from "@/server/security/rate-limit";
 
 /** HTTP status for each booking outcome code. */
-export const BOOK_STATUS: Record<string, number> = { not_found: 404, quote_expired: 409, quote_mismatch: 409, price_changed: 409, insufficient_balance: 402, wallet_negative: 402, cod_hold: 409, already_booked: 409, provider_failed: 502, not_serviceable: 409, ambiguous: 202, unsupported: 422 };
+export const BOOK_STATUS: Record<string, number> = { not_found: 404, quote_expired: 409, quote_mismatch: 409, price_changed: 409, insufficient_balance: 402, wallet_negative: 402, cod_hold: 409, already_booked: 409, provider_failed: 502, not_serviceable: 409, ambiguous: 202, unsupported: 422, agreement_required: 422 };
 
 /** India day (YYYY-MM-DD) — the daily order limit resets at IST midnight. */
 export const istDay = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);

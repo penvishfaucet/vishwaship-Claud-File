@@ -277,4 +277,4 @@ export const MODE_TEXT: Record<AgreementMode, { label: string; help: string }> =
   new: { label: "Must for new customers", help: "Customers who join from now on must sign before their first booking. Old customers only get the popup." },
   all: { label: "Must for everyone", help: "No customer can book a shipment until the agreement is signed." },
 };
-export const BOOKING_MESSAGE = "Please accept the Vishwaship agreement first: Profile > Client Agreement. You sign it once, then you can book shipments.";
+export const BOOKING_MESSAGE = "Please accept the Vishwaship agreement first: in the portal, Profile > Client Agreement. You sign it once, then you can book shipments.";

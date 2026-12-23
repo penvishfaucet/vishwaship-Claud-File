@@ -270,6 +270,20 @@ describe("booking through Shipmozo", () => {
     await db.update(schema.orgs).set({ kycStatus: "approved" }).where(eq(schema.orgs.id, ORG));
     expect(await debits("ord_kyc")).toBe(0);
   });
+  it("agreement not signed: its own code, nothing sent or charged; the same quote books once it is signed (owner 2026-12-23)", async () => {
+    const quoteId = await newOrder("ord_agr"), key = "client_agreement", args = { orgId: ORG, orderId: "ord_agr", quoteId, actorUserId: "usr_c" };
+    await db.insert(schema.pricingSettings).values({ key, value: { mode: "all", since: null } });
+    try {
+      const before = calls.length;
+      expect(await bookOrder(args)).toMatchObject({ ok: false, code: "agreement_required" });
+      expect(calls.length).toBe(before); expect(await debits("ord_agr")).toBe(0);
+      await db.insert(schema.clientAgreements).values({ id: "agr_t", number: "VS-AGR-T", orgId: ORG, version: "t", party: {}, declarations: [], agreementText: "t", textSha256: "t", pdfBase64: "t", pdfSha256: "t", signedByUserId: "usr_c", signedName: "T", signedAt: new Date(), ip: "t", userAgent: "t", evidence: {} } as never);
+      expect(await bookOrder(args)).not.toMatchObject({ code: "agreement_required" });
+    } finally {
+      await db.delete(schema.clientAgreements).where(eq(schema.clientAgreements.orgId, ORG));
+      await db.delete(schema.pricingSettings).where(eq(schema.pricingSettings.key, key));
+    }
+  });
   it("₹50,000 or more without a 12-digit E-Way Bill is never booked — nothing sent, nothing charged (owner 2026-12-08)", async () => {
     const quoteId = await newOrder("ord_ewb");
     await db.update(schema.orders).set({ declaredValuePaise: 50_000_00 }).where(eq(schema.orders.id, "ord_ewb"));

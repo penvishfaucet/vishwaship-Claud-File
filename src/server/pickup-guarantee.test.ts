@@ -134,6 +134,18 @@ describe("pickup guarantee", () => {
     expect((await ship(a.shipmentId)).bookingStatus).toBe("confirmed");
   });
 
+  it("agreement not signed: asked before the old booking is cancelled (owner 2026-12-23)", async () => {
+    const a = await booked(ON);
+    const bk = (await PG.backupOffers(ON, a.orderId))!.find((o) => o.carrierCode === "blue-dart")!;
+    cancel.mockClear();
+    await db.insert(schema.pricingSettings).values({ key: "client_agreement", value: { mode: "all", since: null } });
+    try {
+      expect(await PG.switchCourier({ orgId: ON, orderId: a.orderId, quoteId: bk.quoteId, maxPaise: bk.total, userId: U }, evening)).toMatchObject({ ok: false, code: "agreement_required" });
+    } finally { await db.delete(schema.pricingSettings).where(eq(schema.pricingSettings.key, "client_agreement")); }
+    expect(cancel).not.toHaveBeenCalled();
+    expect((await ship(a.shipmentId)).bookingStatus).toBe("confirmed");
+  });
+
   it("courier refuses to cancel: booking and wallet unchanged, team told", async () => {
     const a = await booked(ON);
     const bk = (await PG.backupOffers(ON, a.orderId))!.find((o) => o.carrierCode === "dtdc")!;

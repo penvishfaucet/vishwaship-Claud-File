@@ -29,7 +29,7 @@ import { newId } from "@/server/util/ids";
 
 export type BookOutcome =
   | { ok: true; shipmentId: string; awb: string | null; state: "confirmed" | "pending_async" }
-  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "wallet_negative" | "cod_hold" | "already_booked" | "provider_failed" | "not_serviceable" | "ambiguous" | "unsupported"; message: string }
+  | { ok: false; code: "not_found" | "quote_expired" | "quote_mismatch" | "insufficient_balance" | "wallet_negative" | "cod_hold" | "already_booked" | "provider_failed" | "not_serviceable" | "ambiguous" | "unsupported" | "agreement_required"; message: string }
   | { ok: false; code: "price_changed"; message: string; newQuoteId: string; oldTotal: number; newTotal: number };
 
 /**
@@ -71,7 +71,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   if (ob.step !== "active") return { ok: false, code: "unsupported", message: ACTIVATION_MESSAGE[ob.step] };
   // Owner 2026-12-22: Client Services Agreement signed first, when Admin → Client Agreements makes it a must
   const unsigned = await (await import("@/server/client-agreement")).agreementBookingBlock(args.orgId);
-  if (unsigned) return { ok: false, code: "unsupported", message: unsigned };
+  if (unsigned) return { ok: false, code: "agreement_required", message: unsigned };
 
   const [quote] = await db.select().from(schema.quotes).where(and(eq(schema.quotes.id, args.quoteId), eq(schema.quotes.orgId, args.orgId)));
   if (!quote) return { ok: false, code: "not_found", message: "Quote not found" };

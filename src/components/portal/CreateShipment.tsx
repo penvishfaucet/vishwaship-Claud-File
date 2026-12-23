@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronDown, FileText, MapPin, Minus, Package, Plus, RefreshCw, Shuffle, Trash2, Upload, X } from "lucide-react";
 import { AddressForm, type SavedWarehouse } from "@/components/portal/AddressForm";
+import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 import { DIM_UNITS, convertDim, toCm, type DimUnit } from "@/lib/dims";
 import { guessPincode } from "@/lib/pincodes";
@@ -368,14 +369,14 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       const sv = await saveOrder("ready");
       const id = sv.orderId;
       if (sv.codHold) { setDone({ awb: null, shipmentId: "", state: "cod_hold" }); return; }
-      let r = await fetch(`/api/portal/orders/${id}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId: chosen.quoteId }) });
+      let r = await bookingFetch(`/api/portal/orders/${id}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId: chosen.quoteId }) });
       let j = await r.json();
       if (j.error?.code === "price_changed") {
         // the courier's live rate moved since quoting: charge only after the customer accepts the new price
         if (!confirm(`${j.error.message}
 
 Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitted — the price changed. Choose a courier again or confirm the new price.");
-        r = await fetch(`/api/portal/orders/${id}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId: j.error.newQuoteId }) });
+        r = await bookingFetch(`/api/portal/orders/${id}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId: j.error.newQuoteId }) });
         j = await r.json();
       }
       if (r.status === 202) { setDone({ awb: null, shipmentId: "", state: "ambiguous" }); return; }

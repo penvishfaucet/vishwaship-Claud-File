@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AlertTriangle, PackageCheck, Wallet } from "lucide-react";
+import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 
 export type WalletHoldView = {
@@ -21,7 +22,7 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
   const recharge = `/portal/recharge/?amount=${Math.max(1, v.rechargeRupees)}`;
   async function bookAll() {
     setBusy(true); setMsg(null);
-    const r = await fetch("/api/portal/orders/held/book", { method: "POST" });
+    const r = await bookingFetch("/api/portal/orders/held/book", { method: "POST" });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     const lines = (j.results ?? []).map((x: { orderNumber: string; message: string }) => `${x.orderNumber}: ${x.message}`);
