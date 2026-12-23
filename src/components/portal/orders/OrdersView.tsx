@@ -627,16 +627,16 @@ function WeightMark({ r }: { r: OrderRow }) {
   const w = r.weight;
   if (!w) return null;
   const href = admin ? `/admin/disputes/?id=${encodeURIComponent(w.id)}` : `/portal/tools/weight-discrepancy/?id=${encodeURIComponent(w.id)}`;
-  const by = new Date(w.deadline).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+  const by = new Date(w.deadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
   const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
   const amount = w.receiverPays ? `receiver pays ${inr(r.receiverFreightPaise)} (FoD) · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}` : `${inr(w.chargePaise)}${w.debited ? " debited" : ""} · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}`;
   const [title, sub, tone] =
     w.status === "disputed" ? ["Weight dispute", `Under review · ${amount}`, "amber"]
-    : w.canDispute ? ["Weight discrepancy", admin ? `${amount} · client can dispute till ${by}` : `${amount} · dispute by ${by}`, "red live"]
+    : w.canDispute ? ["Weight discrepancy", admin ? `${amount} · client can dispute till ${by}` : `${amount} · ${w.debited || w.receiverPays ? "dispute" : "accept or dispute"} by ${by}`, "red live"]
     : w.status === "charged" || w.status === "accepted" ? ["Weight charge", amount, "red"]
     : ["Weight discrepancy", amount, "red"];
   return (
-    <Link className={`ov-wd ${tone}`} href={href} title={admin ? "Open in Weight Disputes" : w.canDispute ? "Open Weight Discrepancy to raise a dispute" : "Open Weight Discrepancy"}>
+    <Link className={`ov-wd ${tone}`} href={href} title={admin ? "Open in Weight Disputes" : w.canDispute ? "Open Weight Discrepancy to accept or raise a dispute" : "Open Weight Discrepancy"}>
       <span className="ov-wd-dot" aria-hidden />
       <span className="ov-wd-t"><b>{title}</b><span>{sub}</span></span>
     </Link>

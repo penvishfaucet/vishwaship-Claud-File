@@ -382,6 +382,9 @@ export async function scheduleSweeps() {
   // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
+  // QuickPost weight discrepancies from its panel list, every 30 minutes (QuickPost gives only 24 hours to dispute)
+  try { await enqueue("weight.quickpost_sync", {}, { dedupeKey: `weight.quickpost_sync:${Math.floor((minute + 11) / 30)}` }); }
+  catch (e) { console.error("[quickpost weight]", (e as Error).message); }
   // delivery history for the risk ratio: our Shiprocket accounts' orders (incl. panel bookings), once a day
   try { await enqueue("risk.partner_history_sync", {}, { dedupeKey: `risk.partner_history_sync:${Math.floor((minute + 200) / 1440)}` }); }
   catch (e) { console.error("[partner history]", (e as Error).message); }
@@ -501,6 +504,13 @@ registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
   if (!(await panelStatus()).configured) return { done: true };
   // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
   await syncShipmozoPanel({ commit: true });
+  return { done: true };
+});
+
+/** weight.quickpost_sync — raise new QuickPost weight discrepancies. Outcome shown in Admin → Weight Disputes. */
+registerHandler("weight.quickpost_sync", async (): Promise<JobResult> => {
+  const { syncQuickpostWeights } = await import("@/server/weight/quickpost-sync");
+  await syncQuickpostWeights({ scheduled: true });
   return { done: true };
 });
 

@@ -381,3 +381,79 @@ export async function quickpostManifest(ctx: ProviderContext, awbs: string[]): P
   const list = (Array.isArray((r.value.json as Record<string, unknown>)?.results) ? (r.value.json as Record<string, unknown>).results : []) as Array<Record<string, unknown>>;
   return { ok: true, value: list.map((x) => ({ awb: String(x.awb ?? ""), url: firstString(x, ["manifest"]), message: firstString(x, ["message"]) })) };
 }
+
+// ---------- weight discrepancies (QuickPost panel → Tools → Weight Discrepancy) ----------
+
+/**
+ * The external API document has no weight discrepancies and the tracking reply carries no charged weight; QuickPost only
+ * lists them in its panel (seen live 2026-12-23, AWB 52710410705445). The panel reads
+ *   GET /v1/dispreancy/getAllDiscrepancy?userSearch=<account _id>&page&limit   (their spelling; x-shipping-mode b2c | cargo)
+ *   → { total, results: [{ awbNumber, enteredWeight{applicableWeight kg}, chargedWeight{applicableWeight, deadWeight kg},
+ *       excessWeightCharges{excessCharges ₹ incl. GST, priceBreakup{freight, gst}}, adminStatus, disputeDeadline, createdAt }] }
+ * adminStatus: pending | Accepted | Discrepancy Raised | Discrepancy Declined | escalated. A row not answered within its
+ * disputeDeadline (24 hours after it is raised) is taken from the QuickPost wallet.
+ * Login: the API token first, else the panel login with the same email / password. Read only.
+ */
+const PANEL_BASE = "https://api.shipexindia.com/v1";
+export type QuickpostDiscrepancy = { awb: string; chargedGrams: number; deadGrams: number | null; extraPreTaxPaise: number; status: string; deadline: Date | null; raisedAt: Date | null };
+
+export function parseQuickpostDiscrepancy(row: Record<string, unknown>): QuickpostDiscrepancy | null {
+  const awb = String(row.awbNumber ?? "").trim();
+  const w = (row.chargedWeight ?? {}) as Record<string, unknown>, x = (row.excessWeightCharges ?? {}) as Record<string, unknown>;
+  const grams = Math.round(num(w.applicableWeight) * 1000), dead = Math.round(num(w.deadWeight) * 1000);
+  const total = num(x.excessCharges), b = (x.priceBreakup ?? {}) as Record<string, unknown>;
+  const freight = num(b.freight), gst = num(b.gst);
+  if (!awb || !(grams > 0) || !(total > 0)) return null;
+  // the breakup is used only when it adds up to the amount QuickPost takes
+  const pre = freight > 0 && gst >= 0 && Math.abs(freight + gst - total) <= 0.05 ? freight : total / 1.18;
+  const date = (v: unknown) => { const d = new Date(String(v ?? "")); return v && !Number.isNaN(d.getTime()) ? d : null; };
+  return { awb, chargedGrams: grams, deadGrams: dead > 0 ? dead : null, extraPreTaxPaise: Math.round(pre * 100), status: String(row.adminStatus ?? row.status ?? "").trim().toLowerCase(), deadline: date(row.disputeDeadline), raisedAt: date(row.createdAt) };
+}
+
+async function panelGet(ctx: ProviderContext, jwt: string, path: string, mode: "b2c" | "cargo"): Promise<Result<unknown>> {
+  let r: Response;
+  try {
+    r = await ctx.fetch(`${PANEL_BASE}${path}`, { method: "GET", timeoutMs: 25_000, headers: { accept: "application/json", authorization: `Bearer ${jwt}`, "x-shipping-mode": mode } });
+  } catch (e) { return fail("timeout", `QuickPost did not respond: ${(e as Error).message}`, true); }
+  const j = await jsonOrNull(r);
+  if (r.status === 401 || r.status === 403) return fail("auth", `QuickPost refused the login: ${qErr(j) ?? `HTTP ${r.status}`}`);
+  if (r.status >= 400) return fail(r.status >= 500 ? "upstream" : "validation", `QuickPost: ${qErr(j) ?? `HTTP ${r.status}`}`, r.status >= 500);
+  return { ok: true, value: j };
+}
+
+/** The panel's own login. With two-step verification on, QuickPost sends an OTP instead of a token: reported, never retried by itself. */
+async function panelLogin(ctx: ProviderContext): Promise<Result<string>> {
+  let r: Response;
+  try {
+    r = await ctx.fetch(`${PANEL_BASE}/external/login`, { method: "POST", timeoutMs: 15_000, headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ email: ctx.secrets.email?.trim(), password: ctx.secrets.password ?? "" }) });
+  } catch (e) { return fail("timeout", `QuickPost did not respond: ${(e as Error).message}`, true); }
+  const j = (await jsonOrNull(r)) as Record<string, unknown> | null;
+  if (r.status >= 500) return fail("upstream", `QuickPost login error HTTP ${r.status}`, true);
+  if (j?.twoFactorRequired) return fail("auth", "QuickPost asks for an OTP at login (two-step verification is on for this account)");
+  const t = typeof j?.data === "string" ? j.data : firstString(j, ["token", "data.token"]);
+  return r.status < 400 && t ? { ok: true, value: t } : fail("auth", `QuickPost login failed: ${qErr(j) ?? `HTTP ${r.status}`}`);
+}
+
+/** Every weight discrepancy on the account (B2C or Cargo). */
+export async function quickpostDiscrepancies(ctx: ProviderContext, mode: "b2c" | "cargo"): Promise<Result<QuickpostDiscrepancy[]>> {
+  let jwt = "", userId = "", refused: Result<never> = fail("auth", "QuickPost did not accept the login for its weight list");
+  for (const signIn of [token, (c: ProviderContext) => token(c, true), panelLogin]) {
+    const t = await signIn(ctx);
+    const me = t.ok ? await panelGet(ctx, t.value, "/user/getUserDetails", mode) : t;
+    if (!me.ok) { if (me.error.category !== "auth") return me; refused = me; continue; }
+    userId = firstString(me.value, ["user._id", "data.user._id", "data._id"]) ?? "";
+    if (t.ok && userId) { jwt = t.value; break; }
+  }
+  if (!userId) return refused;
+  const out: QuickpostDiscrepancy[] = [];
+  const limit = 200;
+  for (let page = 1; page <= 25; page++) {
+    const r = await panelGet(ctx, jwt, `/dispreancy/getAllDiscrepancy?${new URLSearchParams({ userSearch: userId, page: String(page), limit: String(limit) })}`, mode);
+    if (!r.ok) return r;
+    const o = (r.value ?? {}) as { total?: unknown; results?: unknown };
+    if (!Array.isArray(o.results)) return fail("upstream", "QuickPost's weight list has a new format");
+    for (const x of o.results) { const p = parseQuickpostDiscrepancy((x ?? {}) as Record<string, unknown>); if (p) out.push(p); }
+    if (!o.results.length || page * limit >= num(o.total)) break;
+  }
+  return { ok: true, value: out };
+}

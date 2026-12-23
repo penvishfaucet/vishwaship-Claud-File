@@ -22,7 +22,7 @@ export function WeightImport() {
 
   async function send(commit: boolean) {
     const rev = res?.rows.filter((r) => r.status === "revised").length ?? 0;
-    if (commit && !confirm(`Raise ${res?.rows.filter((r) => r.status === "ok").length ?? 0} weight discrepancies${rev ? ` and debit ${rev} courier revision(s)` : ""}? Clients get ${7} days to dispute; undisputed ones are then debited from their wallet.`)) return;
+    if (commit && !confirm(`Raise ${res?.rows.filter((r) => r.status === "ok").length ?? 0} weight discrepancies${rev ? ` and debit ${rev} courier revision(s)` : ""}? Clients can accept or dispute until the deadline; undisputed ones are then debited from their wallet.`)) return;
     setBusy(true); setMsg("");
     const r = await fetch("/api/admin/disputes/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ csv, commit }) });
     const j = await r.json().catch(() => ({}));

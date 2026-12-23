@@ -255,6 +255,13 @@ export function appliedGrams(row: Record<string, unknown>): number | null {
   return null;
 }
 
+/** The weight Velocity applies to one AWB now (grams), null when it states none. */
+export async function velocityAppliedGrams(ctx: ProviderContext, awb: string): Promise<number | null> {
+  const s = await findShipments(ctx, { search: awb, per_page: 5 });
+  const row = s.ok ? s.value.find((x) => firstString(x.attributes ?? x, ["tracking_number"]) === awb) : undefined;
+  return row ? appliedGrams(row) : null;
+}
+
 /** COD the courier partner has paid (or will pay) for these AWBs — Finance → COD remittance, ≤ 100 per call. */
 export async function velocityCodRemittance(ctx: ProviderContext, awbs: string[]): Promise<Result<Array<{ awb: string; codPaise: number; deliveredOn: string | null; remittanceDate: string | null; utr: string | null; error?: string }>>> {
   const out: Array<{ awb: string; codPaise: number; deliveredOn: string | null; remittanceDate: string | null; utr: string | null; error?: string }> = [];

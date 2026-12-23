@@ -57,10 +57,38 @@ export function shipmozoExtraLines(rows: Array<Record<string, unknown>>): Array<
 /** What the customer pays (incl. GST) for a courier charge of `pre`. */
 export const extraPrice = (pre: number, markupBps: number) => withGst(Math.round((pre * (10_000 + Math.max(0, markupBps))) / 10_000));
 
+/**
+ * A weight charge the partner already took (Velocity) becomes a weight discrepancy with the real amount, so the customer
+ * can accept or dispute it like any other (owner 2026-12-23: the same on every partner). Without a higher courier weight
+ * it stays a line that waits for a person.
+ */
+async function raiseWeightLines(lines: ExtraLine[]) {
+  const db = await getDb(), sum = new Map<string, number>();
+  for (const l of lines) if (l.kind === "weight") sum.set(l.shipmentId, (sum.get(l.shipmentId) ?? 0) + l.prePaise);
+  for (const [shipmentId, pre] of sum) {
+    try {
+      const [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
+      const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, shipmentId)).limit(1);
+      if (!s || (d && (d.status === "waived" || (d.courierExtraPaise ?? 0) >= pre - 100))) continue;
+      let grams = s.carrierWeightGrams ?? 0;
+      if (s.provider === "velocity" && s.awb) {
+        const [a] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, s.providerAccountId));
+        const { velocityAppliedGrams } = await import("@/server/providers/velocity");
+        const { providerContext } = await import("@/server/providers/registry");
+        grams = Math.max(grams, (a && (await velocityAppliedGrams(await providerContext(a), s.awb))) || 0);
+      }
+      if (!(grams > s.chargeableWeightGrams)) continue;
+      const { raiseWeightDiscrepancy } = await import("@/server/weight/service");
+      await raiseWeightDiscrepancy({ shipmentId, carrierGrams: grams, courierExtraPaise: pre, source: "api" });
+    } catch (e) { console.error("[weight line]", shipmentId, (e as Error).message); }
+  }
+}
+
 /** Save new lines (each once) and debit what may be debited. */
 export async function applyExtraLines(lines: ExtraLine[]): Promise<{ debited: number; debitedPaise: number; held: number }> {
   const db = await getDb(), X = schema.courierExtraCharges;
   const res = { debited: 0, debitedPaise: 0, held: 0 };
+  await raiseWeightLines(lines);
   const known = lines.length ? new Set((await db.select({ id: X.lineId }).from(X).where(inArray(X.lineId, lines.map((l) => l.id)))).map((x) => x.id)) : new Set<string>();
   for (const l of lines) {
     if (known.has(l.id)) continue; known.add(l.id);

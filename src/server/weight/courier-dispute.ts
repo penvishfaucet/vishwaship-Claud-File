@@ -42,7 +42,11 @@ export async function sendDisputeToCourier(id: string, actorUserId: string): Pro
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.weightDisputes.shipmentId)).where(eq(schema.weightDisputes.id, id));
   if (!row) return { ok: false, message: "Dispute not found" };
   const { d, s } = row;
-  const cfg = await courierMailSettings();
+  const saved = await courierMailSettings();
+  // a partner with its own complaint address (Support Agent → Escalation contacts) gets its own disputes; the box above is Delhivery's
+  const { recipientsFor } = await import("@/server/support-agent/agent");
+  const own = s.provider.startsWith("delhivery") ? null : await recipientsFor(s.provider, s.carrierCode);
+  const cfg = own?.to.length ? { to: own.to, cc: [...new Set([...own.cc, ...saved.cc])].filter((x) => !own.to.includes(x)) } : saved;
   if (!cfg.to.length) return { ok: false, message: "Save the courier's dispute email address first (box above the table)" };
   const ev = (d.evidence as Ev[]) ?? [];
   const seller = [...ev].reverse().find((e) => e.by === "seller");

@@ -11,7 +11,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 let charges: Array<Record<string, unknown>> = [];
 vi.mock("@/server/providers/registry", () => ({ providerContext: async () => ({}) }));
-vi.mock("@/server/providers/velocity", () => ({ velocityShippingCharges: async () => ({ ok: true, value: charges }) }));
+vi.mock("@/server/providers/velocity", () => ({ velocityShippingCharges: async () => ({ ok: true, value: charges }), velocityAppliedGrams: async (_c: unknown, awb: string) => applied[awb] ?? null }));
+const applied: Record<string, number> = {};
 let book: Array<Record<string, unknown>> = [];
 vi.mock("@/server/weight/shipmozo-panel", () => ({ panelSession: async () => ({ token: "t" }), PANEL_BASE: "", rowsOf: () => [] }));
 vi.mock("@/server/shipments/partner-cancel", () => ({ passbookRows: async () => book }));
@@ -89,6 +90,21 @@ describe("other courier charges", () => {
     await run(); await run();
     expect((await rows(rto.id))[0].state).toBe("dismissed");
     expect(await bal()).toBe(b0 - 7_375); // 50.00 × 1.25 + GST
+  });
+  it("a weight charge with a higher courier weight becomes a weight discrepancy the customer can accept or dispute, never a second debit", async () => {
+    const s = await ship(), b0 = await bal(); book = [];
+    applied[s.awb] = 1_000;
+    charges = [vel(s.awb, [["weight_discrepancy_debit", 1_000]])];
+    await run(); await run();
+    const all = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, s.id));
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ status: "open", carrierGrams: 1_000, courierExtraPaise: 1_000, chargePaise: 1_475 }); // 10.00 × 1.25 + GST
+    expect(await rows(s.id)).toHaveLength(0);
+    expect(await bal()).toBe(b0);
+    // charged again for the same parcel: the discrepancy grows, nothing is dropped
+    charges = [vel(s.awb, [["weight_discrepancy_debit", 1_000], ["weight_discrepancy_debit", 500]])];
+    await run();
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, s.id)))[0].courierExtraPaise).toBe(1_500);
   });
   it("a courier credit only rings the bell", async () => {
     const s = await ship(), b0 = await bal(); book = [];

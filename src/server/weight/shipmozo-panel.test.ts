@@ -62,7 +62,7 @@ describe("Shipmozo panel weight discrepancies", () => {
     const s = await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
     expect(s).toMatchObject({ ok: true, created: 1 });
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s_sm1"));
-    expect(d).toMatchObject({ carrierGrams: 21_500, courierExtraPaise: 1_500, status: "charged" }); // ₹17.70 incl. GST → ₹15.00; prepaid: debited at once
+    expect(d).toMatchObject({ carrierGrams: 21_500, courierExtraPaise: 1_500, status: "open" }); // ₹17.70 incl. GST → ₹15.00; prepaid: accept or dispute first
     expect((await pm.syncShipmozoPanel({ commit: true, fetchImpl: f })).created).toBe(0); // once
   });
 
@@ -86,6 +86,8 @@ describe("Shipmozo revises a discrepancy again", () => {
   const dispute = async () => (await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s_sm1")))[0];
 
   it("the difference is debited at once (same margin + GST), with a debit note and a client alert — once", async () => {
+    const { resolveWeightDispute } = await import("@/server/admin/disputes");
+    await resolveWeightDispute((await dispute()).id, "charge", null); // already debited
     const before = await dispute(), w0 = await wallet();
     // 21 + 9.51 = 30.51 kg; courier charge ₹556.96 incl. GST → extra (556.96 − 390.58) ÷ 1.18 = ₹141.00
     const f = fakeFetch(ok, revised("9510", "556.96"));

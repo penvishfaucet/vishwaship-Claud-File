@@ -11,6 +11,8 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { inboundSecret, recentCourierMails } from "@/server/weight/inbound-mail";
+import { quickpostSyncStatus, syncQuickpostWeights } from "@/server/weight/quickpost-sync";
+import { dueText } from "@/server/weight/service";
 import { PENDING_REASON_TEXT } from "@/server/weight/revise";
 
 /** Shipmozo panel login (encrypted) + test / sync now. */
@@ -22,6 +24,7 @@ async function panelAction(fd: FormData) {
   if (op === "save") msg = (await savePanelLogin(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""), s.userId)).message;
   else if (op === "clear") { await clearPanelLogin(s.userId); msg = "Removed"; }
   else if (op === "test" || op === "sync") msg = (await syncShipmozoPanel({ commit: op === "sync" })).message;
+  else if (op === "qp") { const r = await syncQuickpostWeights(); msg = `QuickPost: ${r.message}`; }
   else if (op === "dlv") {
     const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
     const r = await reconcileDelhiveryB2b();
@@ -55,15 +58,15 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
   const fin = can(s.role, "finance.adjust");
   const [mails, auto] = fin ? await Promise.all([recentCourierMails(), inboundSecret().then(Boolean)]) : [[], false];
   const cmail = fin ? await courierMailSettings() : { to: [], cc: [] };
-  const panel = fin ? await panelStatus() : null;
+  const [panel, qp] = fin ? await Promise.all([panelStatus(), quickpostSyncStatus()]) : [null, null];
   const waiting = allRows.flatMap((r) => { const p = (r.d.calc as { pendingRevision?: PendingRev } | null)?.pendingRevision; return p && r.d.status !== "waived" && p.chargePaise > r.d.chargePaise ? [{ ...r, p: { ...p, deltaPaise: p.chargePaise - r.d.chargePaise } }] : []; });
   return (
     <>
-      <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. Clients get 7 days to dispute; undisputed ones are debited automatically.</p></div></div>
+      <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. The client can accept (debited then) or dispute; undisputed ones are debited automatically when the time is over: up to 7 days, less where the courier partner gives less (QuickPost: 24 hours).</p></div></div>
       {fin && !focus && panel && (
         <section className="card mb12">
           <h2 className="h3" style={{ marginTop: 0 }}>Shipmozo weight discrepancies (automatic)</h2>
-          <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 6 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited from the client at once, FoD only informed. The login is stored encrypted and never shown.</p>
+          <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 6 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited when the client accepts or the time is over, FoD only informed. The login is stored encrypted and never shown.</p>
           {sp.panel && <p className="note small">{sp.panel}</p>}
           <p className="small" style={{ margin: "0 0 8px" }}>{panel.configured ? <>Login: <b>{panel.email}</b></> : <span className="t-debit">Not set up — save the Shipmozo panel login below.</span>}
             {panel.last && <span className="muted"> · Last run {new Date(panel.last.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}: <span className={panel.last.ok ? "" : "t-debit"}>{panel.last.message}</span></span>}</p>
@@ -82,6 +85,9 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
           )}
           <p className="small muted mt8" style={{ marginBottom: 6 }}>Delhivery B2B: every 6 hours the actual freight of each LR (last 60 days) is read from Delhivery (freight breakup) — a re-weigh that raised the freight becomes a discrepancy here, also when Delhivery sends no mail; a later revision debits only the difference.</p>
           <form action={panelAction}><input type="hidden" name="op" value="dlv" /><button className="btn btn-sm btn-outline">Check Delhivery B2B now</button></form>
+          <p className="small muted mt8" style={{ marginBottom: 6 }}>QuickPost (B2C + Cargo): every 30 minutes the weight discrepancies on the QuickPost account are read with its saved login. QuickPost closes a dispute after 24 hours, so the client&apos;s time ends 3 hours before that. Velocity: a weight charge it takes becomes a discrepancy here within 3 hours.</p>
+          {qp && <p className="small" style={{ margin: "0 0 6px" }}><span className="muted">Last run {dueText(new Date(qp.at))}: </span><span className={qp.ok ? "" : "t-debit"}>{qp.message}{qp.loginRefused ? " (automatic reading is stopped until Sync works again)" : ""}</span></p>}
+          <form action={panelAction}><input type="hidden" name="op" value="qp" /><button className="btn btn-sm btn-outline">Sync QuickPost now</button></form>
         </section>
       )}
       {fin && !focus && <CourierMailSettings to={cmail.to.join(", ")} cc={cmail.cc.join(", ")} />}
@@ -118,7 +124,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
       {focus && <p className="note mb12" role="status">Showing the weight discrepancy for AWB <b className="mono">{focus.sh.awb}</b> ({focus.o.businessName}). <a className="link" href="/admin/disputes/">Show all</a></p>}
       <div className="card p0 tbl-wrap only-desktop"><table className="tbl"><thead><tr><th>Customer</th><th>AWB</th><th>Declared</th><th>Carrier</th><th>Revised</th><th>Charge</th><th>Courier extra</th><th>Deadline</th><th>Status</th><th /></tr></thead>
         <tbody>{rows.map(({ d, sh, o }) => (
-          <tr key={d.id}><td className="small">{o.businessName}</td><td className="mono tiny">{sh.awb}</td><td>{d.declaredGrams / 1000} kg</td><td>{d.carrierGrams / 1000} kg</td><td>{d.revisedChargeableGrams / 1000} kg</td><td>{formatINR(d.chargePaise)}<div className="tiny muted">{d.source}</div></td><td className="small">{(() => { const c = d.calc as { extraCostPreTax?: number; basis?: string } | null; return c?.extraCostPreTax != null ? <>{formatINR(c.extraCostPreTax)}<div className="tiny muted">{c.basis === "courier" ? "from report" : "re-rated"} · pre-GST</div></> : "—"; })()}</td><td className="small">{d.deadlineAt.toLocaleDateString("en-IN")}</td><td><span className={`chip ${d.status === "disputed" ? "c-failed" : d.status === "open" ? "c-active" : "c-draft"}`}>{d.status === "disputed" ? "● client disputed" : d.status === "open" ? "● open" : d.status}</span>{(d.evidence as Array<{ by?: string; note?: string; claimedGrams?: number; urls?: string[] }>).filter((e) => e.by === "seller").map((e, i) => <div key={i} className="tiny" style={{ maxWidth: 260 }}><b>Seller:</b> {e.claimedGrams ? `${e.claimedGrams / 1000} kg — ` : ""}{e.note}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer noopener" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>)}</td>
+          <tr key={d.id}><td className="small">{o.businessName}</td><td className="mono tiny">{sh.awb}</td><td>{d.declaredGrams / 1000} kg</td><td>{d.carrierGrams / 1000} kg</td><td>{d.revisedChargeableGrams / 1000} kg</td><td>{formatINR(d.chargePaise)}<div className="tiny muted">{d.source}</div></td><td className="small">{(() => { const c = d.calc as { extraCostPreTax?: number; basis?: string } | null; return c?.extraCostPreTax != null ? <>{formatINR(c.extraCostPreTax)}<div className="tiny muted">{c.basis === "courier" ? "from report" : "re-rated"} · pre-GST</div></> : "—"; })()}</td><td className="small">{dueText(d.deadlineAt)}{(d.calc as { partnerDeadline?: string } | null)?.partnerDeadline && <div className="tiny muted">partner closes {dueText(new Date((d.calc as { partnerDeadline: string }).partnerDeadline))}</div>}</td><td><span className={`chip ${d.status === "disputed" ? "c-failed" : d.status === "open" ? "c-active" : "c-draft"}`}>{d.status === "disputed" ? "● client disputed" : d.status === "open" ? "● open" : d.status}</span>{(d.evidence as Array<{ by?: string; note?: string; claimedGrams?: number; urls?: string[] }>).filter((e) => e.by === "seller").map((e, i) => <div key={i} className="tiny" style={{ maxWidth: 260 }}><b>Seller:</b> {e.claimedGrams ? `${e.claimedGrams / 1000} kg — ` : ""}{e.note}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer noopener" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>)}</td>
             <td>{fin && d.status !== "waived" && <DisputeButtons id={d.id} status={d.status} fod={!!(d.calc as { fod?: boolean } | null)?.fod && d.chargePaise === 0} courier={sh.carrierName} canSend={cmail.to.length > 0} sentAt={[...(d.evidence as Array<{ by?: string; at?: string }>)].reverse().find((e) => e.by === "vishwaship")?.at ?? null} />}</td></tr>
         ))}</tbody></table></div>
       {/* Phone: one card per discrepancy */}
@@ -137,7 +143,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
                 <div><dt>Courier</dt><dd className="b">{d.carrierGrams / 1000} kg</dd></div>
                 <div><dt>Client charge</dt><dd className="b">{c?.fod && d.chargePaise === 0 ? "No charge (FoD)" : formatINR(d.chargePaise)}</dd></div>
                 <div><dt>Courier extra (pre-GST)</dt><dd>{c?.extraCostPreTax != null ? formatINR(c.extraCostPreTax) : "—"}</dd></div>
-                <div><dt>Dispute deadline</dt><dd>{d.deadlineAt.toLocaleDateString("en-IN")}</dd></div>
+                <div><dt>Dispute deadline</dt><dd>{dueText(d.deadlineAt)}{(d.calc as { partnerDeadline?: string } | null)?.partnerDeadline && <div className="tiny muted">partner closes {dueText(new Date((d.calc as { partnerDeadline: string }).partnerDeadline))}</div>}</dd></div>
                 <div><dt>Source</dt><dd>{d.source}</dd></div>
                 {seller.length > 0 && <div className="wd-full"><dt>Client says</dt><dd className="tiny">{seller.map((e, i) => <div key={i}>{e.claimedGrams ? `${e.claimedGrams / 1000} kg — ` : ""}{e.note}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer noopener" style={{ marginLeft: 4 }}>[photo {j + 1}]</a>)}</div>)}</dd></div>}
                 {d.resolution && <div className="wd-full"><dt>Result</dt><dd className="tiny">{d.resolution}</dd></div>}

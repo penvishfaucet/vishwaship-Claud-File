@@ -10,7 +10,10 @@ import { PENDING_REASON_TEXT, planRevision, type RevisionReport } from "./revise
 
 const APP_URL = () => (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
 
-/** Days the client has to dispute before the charge is debited automatically. */
+/**
+ * Days the client has to dispute before the charge is debited automatically (owner 2026-12-23: accept or dispute first,
+ * then debit when the time is over; replaces "debit at once" of 2026-12-01). A partner with a shorter window sets its own.
+ */
 export const DISPUTE_WINDOW_DAYS = 7;
 export const MAX_IMPORT_ROWS = 2000;
 
@@ -24,7 +27,8 @@ type Shipment = typeof schema.shipments.$inferSelect;
 
 /**
  * What the extra weight costs whom (owner, confirmed again 2026-12-01).
- *  - Sender pays (prepaid / COD): the client's wallet is charged the whole difference (calc.chargePaise), at once.
+ *  - Sender pays (prepaid / COD): the client's wallet is charged the whole difference (calc.chargePaise): when the client
+ *    accepts it, or by itself when the dispute time is over.
  *  - FoD (freight on delivery): NEVER a wallet charge. The receiver pays the higher freight at delivery — the courier's
  *    own freight (+GST), or the whole difference when FoD is at the Vishwaship rate. The client is only informed
  *    (portal, order page, alert + email: freight before → after and why).
@@ -38,7 +42,7 @@ export function splitForPayer(calc: WeightCalc, freightPayer: string, basis: str
 
 /**
  * Auto-debit safety: a courier weight more than this many times the booked weight is almost certainly a data error
- * (wrong unit, wrong AWB). Such a discrepancy is raised but waits for Admin instead of being debited at once.
+ * (wrong unit, wrong AWB). Such a discrepancy is raised but waits for Admin and is never debited by itself.
  */
 export const AUTO_CHARGE_MAX_RATIO = 5;
 
@@ -90,6 +94,8 @@ export async function reviseWeightDiscrepancy(d: Dispute, sh: Shipment, report: 
     // not debited yet (open / under review): the amount debited when it is charged becomes the courier's new figure
     await db.update(schema.weightDisputes).set({ chargePaise: plan.targetPaise, courierExtraPaise: plan.courierExtraPaise ?? d.courierExtraPaise, carrierGrams: plan.grams, revisedChargeableGrams: plan.grams,
       calc: { ...c, ...plan.calc, walletChargePaise: plan.targetPaise, pendingRevision: undefined } }).where(eq(schema.weightDisputes.id, d.id));
+    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: d.orgId, kind: "wallet", href: `/portal/tools/weight-discrepancy/?id=${d.id}`,
+      title: `Weight discrepancy on AWB ${sh.awb ?? sh.lrNumber ?? ""} revised by the courier: now ${(plan.grams / 1000).toFixed(2)} kg, extra ${formatINR(plan.targetPaise)}. Not debited yet.`.slice(0, 200) });
     await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.revised_before_charge", targetType: "weight_dispute", targetId: d.id, details: { source, grams: plan.grams, courierExtraPaise: plan.courierExtraPaise, chargePaise: plan.targetPaise } });
   } else if (plan.action === "cost") {
     // the client already pays at least the new cost: record the courier's real figure for P&L, charge nothing more
@@ -175,15 +181,18 @@ export async function approveRevision(disputeId: string, actorUserId: string): P
   return { ok: true, message: `${formatINR(delta)} debited` };
 }
 
+/** "24 Dec 2026, 06:30 pm" (India time): some partners give only a day, so the hour matters. */
+export const dueText = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+
 /**
  * The courier reported a charged weight for a shipment. Always stores it on the shipment; when it is above the
  * booked chargeable weight (or the courier states an extra amount) and no discrepancy exists yet, a weight
- * discrepancy is raised and the extra (same margin as at booking + GST) is debited from the client's wallet at once —
- * the wallet may go negative. FoD: nothing is debited; the receiver's freight is updated and the client is informed. The client is told in the portal, the passbook and by email, and can dispute within
- * 7 days with photos; if the courier accepts, the amount is refunded (waive → reversal). A weight more than
+ * discrepancy is raised with the extra (same margin as at booking + GST). The client accepts it (debited then), disputes it
+ * (nothing is debited while it is reviewed) or does nothing (debited at the deadline, chargeDueDisputes) — the wallet may go negative. FoD: nothing is debited; the receiver's freight is updated and the client is informed. The client is told in the portal, the passbook and by email, and can dispute it
+ * with photos until the deadline. A weight more than
  * AUTO_CHARGE_MAX_RATIO × the booked weight is not debited automatically: it waits for Admin.
  */
-export async function raiseWeightDiscrepancy(a: { shipmentId: string; carrierGrams: number; courierExtraPaise?: number | null; source: "csv" | "api" | "manual"; evidence?: Array<Record<string, unknown>>; actorUserId?: string | null; deadlineAt?: Date }): Promise<RaiseOutcome> {
+export async function raiseWeightDiscrepancy(a: { shipmentId: string; carrierGrams: number; courierExtraPaise?: number | null; source: "csv" | "api" | "manual"; evidence?: Array<Record<string, unknown>>; actorUserId?: string | null; deadlineAt?: Date; /** The courier partner's own last time for a dispute (staff see it). */ partnerDeadline?: Date | null }): Promise<RaiseOutcome> {
   const db = await getDb();
   const grams = Math.round(a.carrierGrams);
   const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, a.shipmentId));
@@ -209,31 +218,27 @@ export async function raiseWeightDiscrepancy(a: { shipmentId: string; carrierGra
   await db.insert(schema.weightDisputes).values({
     id, orgId: sh.orgId, shipmentId: sh.id, declaredGrams: sh.chargeableWeightGrams, carrierGrams: grams, revisedChargeableGrams: grams,
     bookedChargeableGrams: sh.chargeableWeightGrams, chargePaise: r.walletCharge, courierExtraPaise: a.courierExtraPaise ?? null,
-    calc: { ...r.calc, walletChargePaise: r.walletCharge, ...(fod ? { fod: true, receiverExtraPaise: r.receiverExtra, receiverBeforePaise: sh.receiverFreightPaise, receiverAfterPaise: recvAfter } : {}) },
+    calc: { ...r.calc, walletChargePaise: r.walletCharge, ...(a.partnerDeadline ? { partnerDeadline: a.partnerDeadline.toISOString() } : {}), ...(fod ? { fod: true, receiverExtraPaise: r.receiverExtra, receiverBeforePaise: sh.receiverFreightPaise, receiverAfterPaise: recvAfter } : {}) },
     evidence: a.evidence?.length ? a.evidence : [{ kind: "courier", label: `${label}: ${(grams / 1000).toFixed(2)} kg` }],
     deadlineAt: deadline, source: a.source,
   });
   if (fod && r.receiverExtra > 0) await db.update(schema.shipments).set({ receiverFreightPaise: recvAfter }).where(eq(schema.shipments.id, sh.id));
-  if (autoCharge) {
-    const { resolveWeightDispute } = await import("@/server/admin/disputes");
-    await resolveWeightDispute(id, "charge", null);
-  }
 
   const kgs = (g: number) => `${(g / 1000).toFixed(2)} kg`;
-  const due = deadline.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  const due = dueText(deadline);
   const receiverLine = fod && r.receiverExtra > 0 ? `Freight on delivery (FoD): the receiver pays the courier at delivery. Because the courier weighed ${kgs(grams)} instead of the booked ${kgs(sh.chargeableWeightGrams)}, the freight to be collected from the receiver goes from ${formatINR(sh.receiverFreightPaise)} to ${formatINR(recvAfter)} (incl. GST).` : "";
   const walletLine = r.walletCharge > 0
     ? (autoCharge
-      ? `Extra shipping charge: ${formatINR(r.walletCharge)} (incl. GST) — the same rate you booked at, for the courier's weight, minus what you already paid. It has been debited from your Vishwaship wallet (shown in your passbook against AWB ${sh.awb ?? ""}).`
+      ? `Extra shipping charge: ${formatINR(r.walletCharge)} (incl. GST) — the same rate you booked at, for the courier's weight, minus what you already paid. Please accept it or raise a dispute before ${due}. If you do nothing, it is debited from your Vishwaship wallet by itself after that time.`
       : `Extra shipping charge: ${formatINR(r.walletCharge)} (incl. GST). Vishwaship is checking the courier's weight before it is debited.`) + `
 
-If you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before ${due} using the button below. If the courier accepts your dispute, the amount is refunded to your wallet.`
+If you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before ${due} using the button below. Nothing is debited while a dispute is being reviewed.`
     : fod ? `Nothing is charged to your Vishwaship wallet — on FoD the receiver pays the updated freight at delivery, and the courier informs the receiver. This message is for your information, so you can let your customer know.\n\nIf you believe the courier weight is wrong, raise a dispute with photos of the packed box (on a weighing scale, with dimensions) before ${due} using the button below, and we will take it up with the courier.` : "No extra amount will be debited from your wallet.";
   const [org0] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, sh.orgId));
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "wallet", href: `/portal/tools/weight-discrepancy/?id=${id}`,
-    title: `Weight discrepancy${sh.awb ? ` on AWB ${sh.awb}` : ""}: courier weight ${kgs(grams)} vs booked ${kgs(sh.chargeableWeightGrams)}.${fod && r.receiverExtra > 0 ? ` FoD: receiver pays ${formatINR(recvAfter)} at delivery (was ${formatINR(sh.receiverFreightPaise)}); nothing debited from you.` : ""}${r.walletCharge > 0 ? (autoCharge ? ` ${formatINR(r.walletCharge)} debited from your wallet.` : ` ${formatINR(r.walletCharge)} extra charge pending review.`) : ""} Dispute by ${due} if wrong.`.slice(0, 200) });
+    title: `Weight discrepancy${sh.awb ? ` on AWB ${sh.awb}` : ""}: courier weight ${kgs(grams)} vs booked ${kgs(sh.chargeableWeightGrams)}.${fod && r.receiverExtra > 0 ? ` FoD: receiver pays ${formatINR(recvAfter)} at delivery (was ${formatINR(sh.receiverFreightPaise)}); nothing debited from you.` : ""}${r.walletCharge > 0 ? (autoCharge ? ` Extra ${formatINR(r.walletCharge)}: accept or dispute by ${due}, then it is debited.` : ` ${formatINR(r.walletCharge)} extra charge pending review. Dispute by ${due} if wrong.`) : ` Dispute by ${due} if wrong.`}`.slice(0, 200) });
   await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_discrepancy", href: "/admin/disputes/", perm: "shipments.read",
-    title: `Weight discrepancy ${org0?.name ?? ""}${sh.lrNumber ?? sh.awb ? ` · AWB ${sh.lrNumber ?? sh.awb}` : ""}: ${kgs(sh.chargeableWeightGrams)} → ${kgs(grams)}${r.walletCharge > 0 ? (autoCharge ? ` · ${formatINR(r.walletCharge)} debited` : ` · ${formatINR(r.walletCharge)} NOT debited — weight over ${AUTO_CHARGE_MAX_RATIO}× booked, check it`) : ""}${fod ? " (FoD — receiver pays, nothing debited)" : ""}`.slice(0, 200) });
+    title: `Weight discrepancy ${org0?.name ?? ""}${sh.lrNumber ?? sh.awb ? ` · AWB ${sh.lrNumber ?? sh.awb}` : ""}: ${kgs(sh.chargeableWeightGrams)} → ${kgs(grams)}${r.walletCharge > 0 ? (autoCharge ? ` · ${formatINR(r.walletCharge)} to be debited on ${due}` : ` · ${formatINR(r.walletCharge)} NOT debited — weight over ${AUTO_CHARGE_MAX_RATIO}× booked, check it`) : ""}${fod ? " (FoD — receiver pays, nothing debited)" : ""}`.slice(0, 200) });
   try {
     const { clientEmail } = await import("@/server/client-email");
     const to = await clientEmail(sh.orgId);
@@ -291,7 +296,9 @@ export async function syncFodReceiverFreight(shipmentId: string, actualPaise: nu
 export async function chargeDueDisputes(now = new Date(), limit = 100) {
   const db = await getDb();
   const due = await db.select({ id: schema.weightDisputes.id, chargePaise: schema.weightDisputes.chargePaise }).from(schema.weightDisputes)
-    .where(and(eq(schema.weightDisputes.status, "open"), lte(schema.weightDisputes.deadlineAt, now))).limit(limit);
+    // a weight over AUTO_CHARGE_MAX_RATIO × booked is most likely a data error: only Admin debits it (FoD rows are just closed)
+    .where(and(eq(schema.weightDisputes.status, "open"), lte(schema.weightDisputes.deadlineAt, now),
+      or(eq(schema.weightDisputes.chargePaise, 0), sql`${schema.weightDisputes.carrierGrams}::bigint <= coalesce(${schema.weightDisputes.bookedChargeableGrams}, ${schema.weightDisputes.declaredGrams})::bigint * ${AUTO_CHARGE_MAX_RATIO}`))).limit(limit);
   const { resolveWeightDispute } = await import("@/server/admin/disputes");
   await refundFodCharges(limit);
   let charged = 0;

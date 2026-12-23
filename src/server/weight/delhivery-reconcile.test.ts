@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 
 describe("Delhivery B2B revised freight", () => {
-  it("a re-weigh that raised the freight becomes a discrepancy and is debited (prepaid); FoD only informed; lower ignored", async () => {
+  it("a re-weigh that raised the freight becomes a discrepancy, debited when the time is over (prepaid); FoD only informed; lower ignored", async () => {
     actual = [
       { lrn: "323298570", totalPaise: 460_000, preTaxPaise: 389_830, gstPaise: 70_170, chargedGrams: 390_040 },
       { lrn: "323348651", totalPaise: 78_451, preTaxPaise: 50_000, gstPaise: 0, chargedGrams: 42_720 },
@@ -46,8 +46,11 @@ describe("Delhivery B2B revised freight", () => {
     const r = await reconcileDelhiveryB2b();
     expect(r).toMatchObject({ checked: 3, raised: 2, toppedUp: 0, lower: 1 });
     const [d1] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s1"));
-    expect(d1).toMatchObject({ status: "charged", carrierGrams: 390_040, courierExtraPaise: 389_830 - 256_363 });
-    expect(await wallet()).toBe(-d1.chargePaise); // prepaid: debited at once (wallet may go negative)
+    expect(d1).toMatchObject({ status: "open", carrierGrams: 390_040, courierExtraPaise: 389_830 - 256_363 });
+    expect(await wallet()).toBe(0); // the client may accept or dispute first (owner 2026-12-23)
+    const { resolveWeightDispute } = await import("@/server/admin/disputes");
+    await resolveWeightDispute(d1.id, "charge", null); // time over
+    expect(await wallet()).toBe(-d1.chargePaise); // prepaid: debited (wallet may go negative)
     const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s3"));
     expect(d3.chargePaise).toBe(0); // FoD: receiver pays
     const [s3] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, "s3"));

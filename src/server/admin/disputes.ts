@@ -11,7 +11,7 @@ import { credit, debit } from "@/server/ledger/wallet";
  * actorUserId null = system (undisputed discrepancy charged automatically when its dispute window closes).
  * waive after charge: compensating credit (wd-waive:<id>) + credit note. Both notes are idempotent.
  */
-export async function resolveWeightDispute(id: string, op: "charge" | "waive", actorUserId: string | null): Promise<{ ok: boolean; message: string }> {
+export async function resolveWeightDispute(id: string, op: "charge" | "waive", actorUserId: string | null, by: "customer" | null = null): Promise<{ ok: boolean; message: string }> {
   const db = await getDb();
   const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, id));
   if (!d) return { ok: false, message: "Dispute not found" };
@@ -32,7 +32,7 @@ export async function resolveWeightDispute(id: string, op: "charge" | "waive", a
     const memo = `Weight discrepancy · AWB ${info?.awb ?? info?.lr ?? "—"} · order ${info?.order ?? "—"} · ${info?.client ?? ""} · booked ${kg(d.declaredGrams)} → courier ${kg(d.carrierGrams)}`.slice(0, 250);
     await withLedger((st) => debit(st, { walletId: w.id, amount: d.chargePaise, kind: "weight_charge", idempotencyKey: `wd-charge:${id}`, refType: "weight_dispute", refId: id, memo, allowNegative: true }));
     const already = !!d.chargedAt; // debited when it was raised; a reviewed dispute only changes the status
-    await db.update(schema.weightDisputes).set({ status: "charged", chargedAt: d.chargedAt ?? new Date(), resolution: d.status === "disputed" ? "Dispute reviewed — courier weight upheld" + (already ? " (amount stays debited)" : "") : actorUserId ? "Charged per courier re-weigh" : "Debited automatically per courier re-weigh" }).where(eq(schema.weightDisputes.id, id));
+    await db.update(schema.weightDisputes).set({ status: "charged", chargedAt: d.chargedAt ?? new Date(), resolution: d.status === "disputed" ? "Dispute reviewed — courier weight upheld" + (already ? " (amount stays debited)" : "") : by === "customer" ? "Accepted by you" : actorUserId ? "Charged per courier re-weigh" : "Debited automatically per courier re-weigh" }).where(eq(schema.weightDisputes.id, id));
     await issueAutoNote({ orgId: d.orgId, kind: "debit_note", totalPaise: d.chargePaise, reason: "Weight discrepancy — carrier-measured weight higher than booked", refType: "dispute", refId: id, actor: actorUserId ?? undefined });
   } else if (op === "waive" && d.status !== "waived") {
     // debited already (at once when raised, or after review): refund it
@@ -48,6 +48,6 @@ export async function resolveWeightDispute(id: string, op: "charge" | "waive", a
       if (sh && sh.r === c.receiverAfterPaise) await db.update(schema.shipments).set({ receiverFreightPaise: c.receiverBeforePaise }).where(eq(schema.shipments.id, d.shipmentId));
     }
   } else return { ok: false, message: `Cannot ${op} a dispute that is ${d.status}` };
-  await audit({ actorUserId, actorKind: actorUserId ? "staff" : "system", orgId: d.orgId, action: `weight_dispute.${op}`, targetType: "weight_dispute", targetId: id });
+  await audit({ actorUserId, actorKind: by ?? (actorUserId ? "staff" : "system"), orgId: d.orgId, action: `weight_dispute.${op}`, targetType: "weight_dispute", targetId: id });
   return { ok: true, message: op === "charge" ? "Charged and debit note issued" : "Waived" };
 }
