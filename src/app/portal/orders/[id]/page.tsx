@@ -89,6 +89,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   return (
     <>
       {(order.status === "booking" || order.status === "needs_reconcile" || (shipment && !["delivered", "rto_delivered", "cancelled", "lost"].includes(shipment.status))) && <AutoRefresh active everyMs={60_000} />}
+      {shipment && order.status !== "cancelled" && !!(order.meta as { cancelRequest?: unknown } | null)?.cancelRequest && (
+        <section className="card mb12" role="status" style={{ padding: "10px 14px" }}><b>Cancellation in progress.</b> <span className="small">The courier has not answered yet. We keep asking by ourselves; the shipping charge comes back to your wallet once it is cancelled. Please do not hand over this parcel.</span></section>
+      )}
       {!shipment && order.status === "draft" && <section className="card mb12 row between wrap" style={{ padding: 16, gap: 8 }}><span><b>Draft</b> <span className="small muted">— finish the details, then save it to assign a courier.</span></span><Link className="btn btn-orange btn-sm" href={`/portal/orders/new/?draft=${order.id}`}>Edit draft</Link></section>}
       {!shipment && !!(order.meta as { walletHold?: unknown } | null)?.walletHold && !["booked", "cancelled"].includes(order.status) && (
         <section className="card mb12 bl-red" role="status" style={{ padding: "10px 14px" }}>

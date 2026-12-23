@@ -193,7 +193,7 @@ export const STATUS_TONE: Record<string, string> = {
   booked: "amber", pickup_pending: "amber", picked_up: "blue", in_transit: "blue", at_delivery_center: "blue", out_for_delivery: "orange",
   delivered: "green", ndr: "red", rto_initiated: "red", rto_in_transit: "red", rto_delivered: "red", cancelled: "gray", lost: "red",
 };
-type StatusInput = { orderStatus: string; shipment: null | { bookingStatus: string; status: string; pickupStatus: string; awb: string | null; lr: string | null } };
+type StatusInput = { orderStatus: string; /** cancellation sent, courier partner has not answered yet */ cancelling?: boolean; shipment: null | { bookingStatus: string; status: string; pickupStatus: string; awb: string | null; lr: string | null } };
 
 /** Booking stage text (before the courier picks up). */
 export function bookingStage(r: StatusInput): { text: string; cls: string } {
@@ -204,6 +204,7 @@ export function bookingStage(r: StatusInput): { text: string; cls: string } {
     const [text, cls] = m[r.orderStatus] ?? ["New", "gray"];
     return { text, cls };
   }
+  if (r.cancelling && ["booked", "pickup_pending"].includes(s.status)) return { text: "Cancelling", cls: "orange" };
   if (s.bookingStatus !== "confirmed") return { text: s.awb || s.lr ? "Booking Pending" : "Booked · LR/AWB pending", cls: "orange" };
   if (s.status === "booked") return s.pickupStatus === "not_scheduled" ? { text: "Courier Assigned", cls: "navy" } : { text: "Scheduled", cls: "blue" };
   if (s.status === "pickup_pending") return { text: "Scheduled", cls: "blue" };

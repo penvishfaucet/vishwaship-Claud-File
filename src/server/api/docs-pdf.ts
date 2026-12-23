@@ -121,7 +121,7 @@ function content(base: string): Block[] {
     { p: "Answer 201: shipment_id, awb, booking_state (confirmed or pending_async). 202 = we are confirming with the courier; the money is held and released if it fails." },
     { h2: "4.4 Cancel - POST /api/v1/orders/{id}/cancel/  (scope orders:write)" },
     { code: `{ "reason": "Customer cancelled" }` },
-    { p: "Works before pickup. A booked shipment is cancelled with the courier and the shipping charge is refunded to your wallet. After pickup: 409 (raise an RTO from the portal)." },
+    { p: "Works before pickup. A booked shipment is cancelled with the courier and the shipping charge is refunded to your wallet. After pickup: 409 (raise an RTO from the portal). If the courier does not answer: 202 with status cancel_requested; we keep asking and refund once it is cancelled." },
     { h2: "4.5 Order, tracking and labels" },
     { code: `GET ${B}/orders/10045/
 GET ${B}/tracking/1234567890/

@@ -199,6 +199,12 @@ registerHandler("cod.cancel", async (p, attempt): Promise<JobResult> => {
   return runCarrierCancellation(confirmationId, shipmentId, attempt);
 });
 
+/** shipment.cancel — the courier partner did not answer a cancellation (504, timeout): ask again until it does. */
+registerHandler("shipment.cancel", async (p, attempt): Promise<JobResult> => {
+  const { retryCancel } = await import("@/server/shipments/cancel");
+  return retryCancel(p as unknown as Parameters<typeof retryCancel>[0], attempt);
+});
+
 /** webhook.retry — retry failed customer webhook deliveries with backoff (max 6 attempts). */
 registerHandler("webhook.retry", async (): Promise<JobResult> => {
   const db = await getDb();
@@ -580,6 +586,9 @@ registerHandler("warehouse.sync", async (p, attempt): Promise<JobResult> => {
 
 /** pickup.auto — raise the courier pickup request right after booking (next slot: today before 2 pm IST, else tomorrow). */
 registerHandler("pickup.auto", async (p, attempt): Promise<JobResult> => {
+  // the customer asked to cancel it and the courier partner has not answered yet: no pickup meanwhile
+  const [c] = await (await getDb()).select({ meta: schema.orders.meta }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).where(eq(schema.shipments.id, String(p.shipmentId)));
+  if ((c?.meta as { cancelRequest?: unknown } | null)?.cancelRequest) return { done: true };
   const { nextPickupDate, requestPickup } = await import("@/server/carriers/automation");
   const r = await requestPickup(String(p.shipmentId), nextPickupDate(), { kind: "system" });
   if (r.ok) return { done: true };

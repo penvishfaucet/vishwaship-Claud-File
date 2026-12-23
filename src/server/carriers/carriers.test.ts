@@ -364,6 +364,60 @@ describe("booking through Shipmozo", () => {
     expect(await wh.heldOrders(ORG)).toEqual([]);
     expect(await wh.walletHoldSummary(ORG)).toBeNull();
   });
+  it("courier partner answers a cancel with 504: saved, asked again by itself, refunded once when cancelled (owner 2026-12-23)", async () => {
+    const { cancelOrder, retryCancel } = await import("@/server/shipments/cancel");
+    const cancel = vi.spyOn(shipmozoAdapter, "cancel"), track = vi.spyOn(shipmozoAdapter, "track");
+    const err = (category: string, message: string, retryable: boolean) => ({ ok: false, error: { category, message, retryable } }) as never;
+    const scan = (status: string) => ({ ok: true, value: { status, events: [{ status, rawStatus: status, occurredAt: new Date().toISOString() }] } }) as never;
+    const slow = err("upstream", "Courier partner error HTTP 504", true);
+    const posted = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0].postedPaise;
+    const walletBefore = await posted();
+    const state = async (id: string) => (await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).where(eq(schema.orders.id, id)))[0];
+    const start = async (id: string) => {
+      expect(await bookOrder({ orgId: ORG, orderId: id, quoteId: await newOrder(id), actorUserId: "usr_c" })).toMatchObject({ ok: true });
+      cancel.mockResolvedValue(slow); track.mockResolvedValue(scan("booked"));
+      const paid = await posted(), a = { orgId: ORG, orderId: id, actorUserId: "usr_c", actorKind: "customer" as const, keepTrying: true };
+      expect(await cancelOrder(a)).toMatchObject({ ok: false, state: "requested" });
+      expect(await cancelOrder(a)).toMatchObject({ ok: false, state: "requested" }); // pressed twice: still one job
+      const x = await state(id);
+      expect(x.o.meta).toHaveProperty("cancelRequest"); expect(x.s.bookingStatus).toBe("confirmed"); expect(await posted()).toBe(paid);
+      const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `shipment.cancel:${x.s.id}`));
+      expect(jobs).toHaveLength(1);
+      return { x, paid, p: jobs[0].payload as Parameters<typeof retryCancel>[0] };
+    };
+    const refunded = async (id: string, t: Awaited<ReturnType<typeof start>>) => {
+      expect(await state(id)).toMatchObject({ o: { status: "cancelled" }, s: { bookingStatus: "cancelled" } });
+      expect((await state(id)).o.meta).not.toHaveProperty("cancelRequest"); expect(await posted()).toBe(t.paid + t.x.s.sellPaise);
+    };
+    try {
+      // the partner is back at the third try
+      const a = await start("ord_c1");
+      expect(await retryCancel(a.p, 1)).toMatchObject({ retryInSec: 60 });
+      expect(await retryCancel(a.p, 2)).toMatchObject({ retryInSec: 180 });
+      cancel.mockResolvedValue({ ok: true, value: { acknowledged: true } } as never);
+      expect(await retryCancel(a.p, 3)).toEqual({ done: true }); await refunded("ord_c1", a);
+      expect(await retryCancel(a.p, 4)).toEqual({ done: true }); await refunded("ord_c1", a); // never twice
+      // the first request had gone through after all
+      const b = await start("ord_c2"); cancel.mockResolvedValue(err("validation", "Shipment already cancelled", false));
+      await retryCancel(b.p, 1); await refunded("ord_c2", b);
+      const c = await start("ord_c3"); track.mockResolvedValue(scan("cancelled"));
+      const asked = cancel.mock.calls.length; await retryCancel(c.p, 1); await refunded("ord_c3", c); expect(cancel.mock.calls.length).toBe(asked);
+      // collected meanwhile: no refund, the customer is told
+      const d = await start("ord_c4"); track.mockResolvedValue(scan("picked_up")); await retryCancel(d.p, 1);
+      expect((await state("ord_c4")).s).toMatchObject({ bookingStatus: "confirmed", status: "picked_up" }); expect(await posted()).toBe(d.paid);
+      // refused, or no answer to the last try: our team gets it, still no refund
+      const e = await start("ord_c5"); cancel.mockResolvedValue(err("validation", "Already in transit cannot cancel", false)); await retryCancel(e.p, 1);
+      const f = await start("ord_c6"); expect(await retryCancel(f.p, 8)).toEqual({ done: true });
+      expect(await posted()).toBe(f.paid);
+      expect((await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.kind, "cancel_failed"))).map((x) => /ord_c\d/.exec(x.title)?.[0]).sort()).toEqual(["ord_c5", "ord_c6"]);
+      expect((await state("ord_c6")).o.meta).not.toHaveProperty("cancelRequest");
+    } finally { cancel.mockRestore(); track.mockRestore(); await db.update(schema.wallets).set({ postedPaise: walletBefore }).where(eq(schema.wallets.id, "wal_a")); }
+  });
+  it("a web server's error page is read as its title, never as HTML", async () => {
+    const { jsonOrNull } = await import("@/server/providers/delhivery-common");
+    expect(await jsonOrNull(new Response("<html> <head><title>504 Gateway Time-out</title></head> <body><center><h1>504 Gateway Time-out</h1></center></body> </html>"))).toEqual({ raw: "504 Gateway Time-out" });
+    expect(await jsonOrNull(new Response("plain text"))).toEqual({ raw: "plain text" });
+  });
   it("wallet below zero (owner 2026-12-13, step 2): shipments not picked up are cancelled with the courier, refunded, put on hold, and booked again — and charged again — after recharge", async () => {
     const wh = await import("@/server/wallet-hold");
     const posted = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0].postedPaise;

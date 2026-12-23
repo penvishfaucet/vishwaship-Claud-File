@@ -8,7 +8,10 @@ import { deliveryModeFromText } from "@/lib/tracking-timeline";
  */
 export async function jsonOrNull(r: Response): Promise<unknown> {
   const t = await r.text();
-  try { return JSON.parse(t); } catch { return t ? { raw: t.slice(0, 500) } : null; }
+  try { return JSON.parse(t); } catch { /* not JSON */ }
+  // a web server's error page (504 Gateway Time-out): its title only, never HTML in a message
+  if (/^\s*<(!doctype|html|head|\?xml)/i.test(t)) { const h = /<title[^>]*>([^<]*)<\/title>/i.exec(t)?.[1]?.trim(); return h ? { raw: h.slice(0, 200) } : null; }
+  return t ? { raw: t.slice(0, 500) } : null;
 }
 
 /** Read the first non-empty value at any of the dotted paths (array indexes allowed: "data.0.x"). */

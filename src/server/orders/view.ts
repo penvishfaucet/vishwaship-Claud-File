@@ -234,7 +234,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
     return {
       id: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt.toISOString(), source: o.source, mode: o.mode, direction: o.direction,
       customer: org,
-      orderStatus: o.status, archived: !!o.archivedAt, externalOrderId: o.externalOrderId ?? ((o.meta ?? {}) as { referenceId?: string }).referenceId ?? null, invoiceNumber: o.invoiceNumber,
+      orderStatus: o.status, cancelling: !!((o.meta ?? {}) as { cancelRequest?: unknown }).cancelRequest, archived: !!o.archivedAt, externalOrderId: o.externalOrderId ?? ((o.meta ?? {}) as { referenceId?: string }).referenceId ?? null, invoiceNumber: o.invoiceNumber,
       products: ((o.products as Array<{ name: string; sku?: string; qty: number; unitPrice?: number }>) ?? []).map((x) => ({ name: x.name, sku: x.sku ?? "", qty: x.qty })),
       boxes, isMps: o.mode === "B2C" && boxes > 1,
       packages: p.map((x) => ({ count: x.count, l: x.lengthMm / 10, b: x.breadthMm / 10, h: x.heightMm / 10, kg: x.actualWeightGrams / 1000 })),
@@ -286,7 +286,7 @@ export async function adminOrderRows(f: OrderFilters) {
     const n = boxes.find((b) => b.orderId === o.id)?.n ?? 1;
     return {
       id: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt, customer: org,
-      type: o.mode === "B2B" ? "B2B" : n > 1 ? "MPS" : "B2C", payment: o.paymentType, orderStatus: o.status, archived: !!o.archivedAt,
+      type: o.mode === "B2B" ? "B2B" : n > 1 ? "MPS" : "B2C", payment: o.paymentType, orderStatus: o.status, cancelling: !!((o.meta ?? {}) as { cancelRequest?: unknown }).cancelRequest, archived: !!o.archivedAt,
       shipment: s ? { id: s.id, awb: s.awb, lr: s.lrNumber && s.lrNumber !== s.awb ? s.lrNumber : null, carrierCode: s.carrierCode, carrierName: s.carrierName, provider: s.provider, bookedAt: s.createdAt, status: s.status, bookingStatus: s.bookingStatus, pickupStatus: s.pickupStatus } : null,
     };
   });
