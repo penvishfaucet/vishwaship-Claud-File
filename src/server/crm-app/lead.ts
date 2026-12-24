@@ -10,6 +10,7 @@ import { telLink, waLink } from "@/lib/crm";
 import { CALL_RESULTS, DEMO_FEATURES, DEMO_STATUSES, MEETING_PLATFORMS, MEETING_PURPOSES, callResult, quickTime } from "@/lib/crm-app";
 import { commitments, remarks } from "./accountability";
 import { activityRows } from "./employee";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * The one-screen lead workspace of the CRM app and its actions. All writes go through Sales360 (core.ts), so the
@@ -195,8 +196,8 @@ export async function appLeads(a: Actor, f: core.LeadFilter & { x?: string; peri
   const p = Math.max(1, Math.min(2500, Math.floor(page)));
   const order = f.sort === "score" ? [desc(L.score), desc(L.createdAt)] : f.sort === "followup" ? [sql`${L.nextFollowUpAt} asc nulls last`] : [desc(L.createdAt)];
   const [rows, [{ n }]] = await Promise.all([
-    db.select().from(L).where(where).orderBy(...order).limit(size).offset((p - 1) * size),
-    db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),
+    db.select().from(L).where(and(SHOWN, where)).orderBy(...order).limit(size).offset((p - 1) * size),
+    db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, where)),
   ]);
   const names = await core.namesOf(rows.map((r) => r.assignedTo));
   return {
@@ -227,13 +228,13 @@ export async function nextWork(a: Actor, skip: string[] = [], now = new Date()) 
     when ${L.cadenceNextAt} is not null and ${L.cadenceNextAt} <= ${now} then 6
     when ${L.orgId} is not null and ${L.stage} in ('interested','recharge_pending') and (${L.nextFollowUpAt} is null or ${L.nextFollowUpAt} <= ${now}) then 7
     else 9 end`;
-  const rows = await db.select({ id: L.id, bucket }).from(L).where(and(mine, open, sql`${bucket} < 9`, skip.length ? sql`${L.id} not in (${sql.join(skip.slice(0, 200).map((s) => sql`${s}`), sql`, `)})` : undefined))
+  const rows = await db.select({ id: L.id, bucket }).from(L).where(and(SHOWN, mine, open, sql`${bucket} < 9`, skip.length ? sql`${L.id} not in (${sql.join(skip.slice(0, 200).map((s) => sql`${s}`), sql`, `)})` : undefined))
     .orderBy(asc(bucket), sql`${L.nextFollowUpAt} asc nulls last`, desc(L.score), asc(L.createdAt)).limit(1);
   const [counts] = await db.select({
     total: sql<number>`count(*) filter (where ${bucket} < 9)::int`,
     replies: sql<number>`count(*) filter (where ${bucket} = 1)::int`, overdue: sql<number>`count(*) filter (where ${bucket} = 2)::int`, callbacks: sql<number>`count(*) filter (where ${bucket} = 3)::int`,
     hot: sql<number>`count(*) filter (where ${bucket} = 4)::int`, fresh: sql<number>`count(*) filter (where ${bucket} = 5)::int`, promises: sql<number>`count(*) filter (where ${bucket} = 6)::int`, onboarding: sql<number>`count(*) filter (where ${bucket} = 7)::int`,
-  }).from(L).where(and(mine, open));
+  }).from(L).where(and(SHOWN, mine, open));
   const REASON: Record<number, string> = { 1: "Customer replied — answer first", 2: "Follow-up overdue", 3: "Customer asked for a callback", 4: "Hot lead", 5: "New lead — first contact", 6: "Promise / contact plan step due", 7: "Help with onboarding" };
   const r = rows[0];
   return { leadId: r?.id ?? null, reason: r ? REASON[Number(r.bucket)] : null, counts: Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, Number(v)])) };

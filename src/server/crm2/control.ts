@@ -10,6 +10,7 @@ import { istDayKey, istDayStart, lifeLabel } from "@/lib/crm2";
 import { listCounts } from "./lists";
 import { crm2Settings } from "./settings";
 import { syncHealth } from "./sync";
+import { SHOWN } from "@/server/crm/shown";
 
 /** Sales control (owner and managers): what needs attention, who is working, and the conversion funnel. Counts come from records only. */
 const L = schema.crmLeads;
@@ -35,7 +36,7 @@ export async function control(a: Actor, now = new Date()) {
       overdue: sql<number>`count(*) filter (where ${L.stage} <> 'closed' and ${L.nextFollowUpAt} < ${now})::int`, recharged: sql<number>`count(*) filter (where ${L.stage} = 'converted')::int`,
       booked: sql<number>`count(*) filter (where ${L.firstShipmentAt} is not null)::int`, conv: sql<number>`count(*) filter (where ${L.convertedAt} >= ${today})::int`,
       first: sql<number>`count(*) filter (where ${L.life} = 'first_booking')::int`,
-    }).from(L).where(inArray(L.assignedTo, none)).groupBy(L.assignedTo),
+    }).from(L).where(and(SHOWN, inArray(L.assignedTo, none))).groupBy(L.assignedTo),
     db.select({
       u: A.byUserId, leads: sql<number>`count(distinct ${A.leadId}) filter (where ${A.kind} in ('call', 'whatsapp', 'wa_out', 'note', 'follow_up'))::int`, calls: nOf("call"), wa: sql<number>`count(*) filter (where ${A.kind} in ('whatsapp', 'wa_out'))::int`,
       connected: sql<number>`count(*) filter (where ${A.kind} = 'call' and ${A.meta}->>'outcome' in (${connected}))::int`, skips: nOf("work_skip"),
@@ -91,7 +92,7 @@ export async function funnelBy(a: Actor, by: string, period: string, from?: stri
     g: group, total: sql<number>`count(*)::int`, assigned: n(sql`${L.assignedTo} is not null`), contacted: n(sql`${L.firstContactAt} is not null`),
     interested: n(sql`(${L.stage} in ('potential', 'interested', 'recharge_pending', 'converted') or ${L.orgId} is not null or ${L.signupLinkAt} is not null)`), accounts: n(sql`${L.orgId} is not null`), kyc: n(kyc),
     recharge: n(sql`${L.convertedAt} is not null`), shipment: n(sql`${L.firstShipmentAt} is not null`), active: n(sql`${L.life} in ('active', 'reactivated')`),
-  }).from(L).leftJoin(R, eq(R.userId, L.assignedTo)).where(and(a.s360 === "executive" ? eq(L.assignedTo, a.userId) : undefined, gte(L.createdAt, p.start), lt(L.createdAt, p.end))).groupBy(sql`1`).orderBy(sql`2 desc`).limit(200);
+  }).from(L).leftJoin(R, eq(R.userId, L.assignedTo)).where(and(SHOWN, a.s360 === "executive" ? eq(L.assignedTo, a.userId) : undefined, gte(L.createdAt, p.start), lt(L.createdAt, p.end))).groupBy(sql`1`).orderBy(sql`2 desc`).limit(200);
   const names = key === "person" ? await namesOf(rows.map((r) => r.g)) : new Map<string, string>();
   const label = (g: string) => key === "all" ? "All leads" : key === "person" ? (g ? names.get(g) ?? "Staff" : "Unassigned") : key === "source" ? SOURCE_LABEL[g] ?? g : key === "business" ? BUSINESS_TYPES.find((b) => b.key === g)?.label ?? "Not known" : g || (key === "team" ? "No team" : "No campaign");
   return { by: key, period: p.label, steps: [...FUNNEL_STEPS], rows: rows.map((r) => ({ label: label(r.g), v: [r.total, r.assigned, r.contacted, r.interested, r.accounts, r.kyc, r.recharge, r.shipment, r.active].map(Number) })) };
@@ -111,6 +112,6 @@ export async function leftStaff(a: Actor) {
   needMgr(a);
   const db = await getDb();
   const U = schema.users;
-  const r = await db.select({ id: U.id, name: U.name, n: sql<number>`count(*)::int` }).from(L).innerJoin(U, eq(U.id, L.assignedTo)).where(and(isNotNull(L.assignedTo), eq(U.active, false), sql`${L.stage} <> 'closed'`)).groupBy(U.id, U.name);
+  const r = await db.select({ id: U.id, name: U.name, n: sql<number>`count(*)::int` }).from(L).innerJoin(U, eq(U.id, L.assignedTo)).where(and(SHOWN, isNotNull(L.assignedTo), eq(U.active, false), sql`${L.stage} <> 'closed'`)).groupBy(U.id, U.name);
   return r.map((x) => ({ ...x, n: Number(x.n) }));
 }

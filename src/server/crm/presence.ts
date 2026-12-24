@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lt, lte, notInArray, sql } from "drizzle-o
 import { getDb, schema } from "@/server/db/client";
 import { ROLE_PERMISSIONS, can, type StaffRole } from "@/server/auth/rbac";
 import { CLOSED_STATUSES, CONNECTED_OUTCOMES, callOutcome } from "@/lib/crm";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Team Live (owner 2026-12-06): "I want to see my salesmen live — who is online, and if someone is not, call them;
@@ -81,9 +82,9 @@ export async function teamDay(day: string, now = new Date()) {
     total: sql<number>`count(*)::int`,
     overdue: sql<number>`count(*) filter (where ${L.nextFollowUpAt} <= ${now})::int`,
     untouched: sql<number>`count(*) filter (where ${L.callAttempts} = 0 and ${L.status} = 'new' and ${L.nextFollowUpAt} is null)::int`,
-  }).from(L).where(and(inArray(L.assignedTo, ids), notInArray(L.status, [...CLOSED_STATUSES]))).groupBy(L.assignedTo);
+  }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids), notInArray(L.status, [...CLOSED_STATUSES]))).groupBy(L.assignedTo);
   const won = await db.select({ who: L.assignedTo, n: sql<number>`count(*)::int` }).from(L)
-    .where(and(inArray(L.assignedTo, ids), eq(L.status, "signed_up"), gte(L.updatedAt, start), lte(L.updatedAt, end))).groupBy(L.assignedTo);
+    .where(and(SHOWN, inArray(L.assignedTo, ids), eq(L.status, "signed_up"), gte(L.updatedAt, start), lte(L.updatedAt, end))).groupBy(L.assignedTo);
 
   return staff.map((s) => {
     const p = pres.find((x) => x.userId === s.id);

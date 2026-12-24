@@ -8,6 +8,7 @@ import { OPEN_STAGES } from "@/lib/sales360";
 import { CONNECTED_OUTCOMES } from "@/lib/crm";
 import { LIVE_LABEL, type LiveState, idleMinutes, isWorkStatus, liveState } from "@/lib/crm-app";
 import { ROLE_TITLE, crmAppSettings, needAdmin, startOfIstDay, startOfIstMonth } from "./base";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Presence for the CRM app. Sources, from strongest to weakest:
@@ -84,10 +85,10 @@ export async function liveTeam(a: Actor, now = new Date()) {
       due: sql<number>`count(*) filter (where ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} > ${now})::int`,
       overdue: sql<number>`count(*) filter (where ${L.nextFollowUpAt} <= ${now})::int`,
       unanswered: sql<number>`count(*) filter (where ${L.waUnread} > 0)::int`,
-    }).from(L).where(and(inArray(L.assignedTo, ids), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo),
-    db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, ids), eq(L.stage, "converted"), gte(L.convertedAt, today))).groupBy(L.assignedTo),
+    }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo),
+    db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids), eq(L.stage, "converted"), gte(L.convertedAt, today))).groupBy(L.assignedTo),
     db.select({ u: L.assignedTo, n: sql<number>`count(*)::int`, paise: sql<number>`coalesce(sum(${L.firstRechargePaise}), 0)::bigint` }).from(L)
-      .where(and(inArray(L.assignedTo, ids), eq(L.stage, "converted"), gte(L.convertedAt, month))).groupBy(L.assignedTo),
+      .where(and(SHOWN, inArray(L.assignedTo, ids), eq(L.stage, "converted"), gte(L.convertedAt, month))).groupBy(L.assignedTo),
     db.select({ u: schema.salesCommissions.userId, paise: sql<number>`coalesce(sum(${schema.salesCommissions.amountPaise}), 0)::bigint` }).from(schema.salesCommissions)
       .where(and(inArray(schema.salesCommissions.userId, ids), eq(schema.salesCommissions.status, "earned"), gte(schema.salesCommissions.earnedAt, month))).groupBy(schema.salesCommissions.userId),
     Promise.resolve(null),

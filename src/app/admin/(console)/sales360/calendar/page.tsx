@@ -7,6 +7,7 @@ import { isMgr, salesPeople } from "@/server/sales360/core";
 import { week } from "@/server/sales360/calendar";
 import { EVENT_KINDS, istDate } from "@/lib/sales360-quote";
 import { OPEN_STAGES } from "@/lib/sales360";
+import { SHOWN } from "@/server/crm/shown";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   const db = await getDb();
   const L = schema.crmLeads;
   const leads = a.s360 === "finance" ? [] : await db.select({ id: L.id, name: L.name, company: L.company }).from(L)
-    .where(and(inArray(L.stage, OPEN_STAGES), ...(mgr ? [] : [eq(L.assignedTo, a.userId)]))).orderBy(desc(L.lastActivityAt)).limit(200);
+    .where(and(SHOWN, inArray(L.stage, OPEN_STAGES), ...(mgr ? [] : [eq(L.assignedTo, a.userId)]))).orderBy(desc(L.lastActivityAt)).limit(200);
   const days = Array.from({ length: 7 }, (_, i) => new Date(w.start.getTime() + i * 86400_000));
   const today = istDate(new Date());
   const q = (p: Record<string, string | undefined>) => { const u = new URLSearchParams(); for (const [k, v] of Object.entries({ w: sp.w, who: sp.who, ...p })) if (v) u.set(k, v); return `/admin/sales360/calendar/?${u}`; };

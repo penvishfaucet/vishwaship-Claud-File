@@ -1,4 +1,5 @@
 import "server-only";
+import { SHOWN } from "@/server/crm/shown";
 import { type SQL, and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { can, type StaffRole } from "@/server/auth/rbac";
@@ -98,7 +99,7 @@ export async function salesPeople() {
   const list = users.filter((u) => can(u.role as StaffRole, "crm.read"));
   const reps = list.length ? await db.select().from(schema.salesReps).where(inArray(schema.salesReps.userId, list.map((u) => u.id))) : [];
   const open = list.length ? await db.select({ id: schema.crmLeads.assignedTo, n: sql<number>`count(*)::int` }).from(schema.crmLeads)
-    .where(and(inArray(schema.crmLeads.assignedTo, list.map((u) => u.id)), inArray(schema.crmLeads.stage, OPEN_STAGES))).groupBy(schema.crmLeads.assignedTo) : [];
+    .where(and(SHOWN, inArray(schema.crmLeads.assignedTo, list.map((u) => u.id)), inArray(schema.crmLeads.stage, OPEN_STAGES))).groupBy(schema.crmLeads.assignedTo) : [];
   return list.map((u) => {
     const rep = reps.find((r) => r.userId === u.id);
     return { ...u, autoAssign: u.role === "sales" && rep?.autoAssign !== false, isManager: u.role === "owner" || can(u.role as StaffRole, "crm.manage") || !!rep?.isManager, openLeads: Number(open.find((o) => o.id === u.id)?.n ?? 0) };
@@ -135,7 +136,7 @@ export async function pickOwner(mode: AssignMode, exclude?: string | null, lead?
       db.select({ u: A.toUserId, at: sql<Date | null>`max(${A.createdAt})` }).from(A).where(inArray(A.toUserId, pool)).groupBy(A.toUserId),
       db.select({ u: L.assignedTo, at: sql<Date | null>`max(${L.createdAt})` }).from(L).where(inArray(L.assignedTo, pool)).groupBy(L.assignedTo),
       db.select({ u: A.toUserId, n: sql<number>`count(distinct ${A.leadId})::int` }).from(A).where(and(inArray(A.toUserId, pool), gte(A.createdAt, today))).groupBy(A.toUserId),
-      db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, pool), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo),
+      db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, inArray(L.assignedTo, pool), inArray(L.stage, OPEN_STAGES))).groupBy(L.assignedTo),
     ]);
     const at = (id: string) => Math.max(...[...last, ...legacyLast].filter((x) => x.u === id).map((x) => (x.at ? new Date(x.at).getTime() : 0)), 0);
     return chooseOwner(pool.map((id) => {
@@ -227,6 +228,7 @@ async function moveOwner(l: Lead, target: string | null, by: string | null, mode
   if (target) await moveOpenWork(db, [l.id], target);
   await db.update(schema.crmLeads).set({
     assignedTo: target, assignedAt: target ? now : null,
+    ...(target && by ? { inLeads: true } : {}), // staff gave this person to a salesman: a lead from now on
     // the contact plan starts at the first assignment; a reassigned lead keeps its place in it
     ...(target && !l.cadenceStartAt && inCadence(l.stage) ? { cadenceStartAt: now } : {}),
     // a reassigned lead nobody has contacted gets a fresh first-response time
@@ -247,7 +249,7 @@ async function moveOwner(l: Lead, target: string | null, by: string | null, mode
 export async function sweepSla(now = new Date()) {
   const db = await getDb();
   const L = schema.crmLeads;
-  const late = await db.select().from(L).where(and(inArray(L.stage, OPEN_STAGES), isNull(L.firstContactAt), isNotNull(L.slaDueAt), lte(L.slaDueAt, now), isNull(L.slaEscalatedAt))).limit(200);
+  const late = await db.select().from(L).where(and(SHOWN, inArray(L.stage, OPEN_STAGES), isNull(L.firstContactAt), isNotNull(L.slaDueAt), lte(L.slaDueAt, now), isNull(L.slaEscalatedAt))).limit(200);
   if (!late.length) return { escalated: 0, reassigned: 0 };
   const st = await s360Settings();
   const names = await namesOf(late.map((l) => l.assignedTo));
@@ -593,15 +595,17 @@ export const FU_FILTERS = [{ key: "overdue", label: "Overdue" }, { key: "today",
 const endOfTodayIst = (now = new Date()) => new Date(Math.ceil((now.getTime() + 5.5 * 3600_000) / 86400_000) * 86400_000 - 5.5 * 3600_000);
 const startOfTodayIst = (now = new Date()) => new Date(endOfTodayIst(now).getTime() - 86400_000);
 
-function scopeOf(a: Actor, teamVisible = false): SQL | undefined {
-  if (isMgr(a)) return undefined;
-  if (a.s360 === "executive") return teamVisible ? isNotNull(schema.crmLeads.assignedTo) : eq(schema.crmLeads.assignedTo, a.userId);
+/** `chats` = the WhatsApp chats page, which also lists people who are not leads (server/crm/shown.ts). */
+function scopeOf(a: Actor, teamVisible = false, chats = false): SQL | undefined {
+  const shown = chats ? undefined : SHOWN;
+  if (isMgr(a)) return shown;
+  if (a.s360 === "executive") return and(shown, teamVisible ? isNotNull(schema.crmLeads.assignedTo) : eq(schema.crmLeads.assignedTo, a.userId));
   return sql`false`;
 }
 
-export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { teamVisible?: boolean; noStage?: boolean } = {}): SQL | undefined {
+export function leadWhere(a: Actor, f: LeadFilter, now = new Date(), opts: { teamVisible?: boolean; noStage?: boolean; chats?: boolean } = {}): SQL | undefined {
   const L = schema.crmLeads;
-  const c: Array<SQL | undefined> = [scopeOf(a, opts.teamVisible)];
+  const c: Array<SQL | undefined> = [scopeOf(a, opts.teamVisible, opts.chats)];
   const view = VIEWS.some((v) => v.key === f.view) ? (f.view as View) : "all";
   if (view === "new") c.push(eq(L.stage, "new"));
   if (view === "unassigned") c.push(isNull(L.assignedTo), inArray(L.stage, OPEN_STAGES));
@@ -688,7 +692,7 @@ export async function workQueue(a: Actor, limit = 30, now = new Date()) {
     when ${L.firstContactAt} is null and ${L.nextFollowUpAt} is null then 4
     when ${L.nextFollowUpAt} is not null and ${L.nextFollowUpAt} <= ${endOfTodayIst(now)} then 5
     else 9 end`;
-  const q = (scope: SQL | undefined) => db.select({ lead: L, bucket }).from(L).where(and(scope, open, sql`${bucket} < 9`))
+  const q = (scope: SQL | undefined) => db.select({ lead: L, bucket }).from(L).where(and(SHOWN, scope, open, sql`${bucket} < 9`))
     .orderBy(asc(bucket), sql`case when ${bucket} in (1,5) then extract(epoch from ${L.nextFollowUpAt}) when ${bucket} = 3 then extract(epoch from ${L.cadenceNextAt}) else 0 end`, desc(L.score), asc(L.createdAt)).limit(limit);
   let rows = a.s360 === "finance" ? [] : await q(mine);
   if (!rows.length && isMgr(a)) rows = await q(isNull(L.assignedTo));
@@ -764,7 +768,7 @@ export async function teamTable(a: Actor, now = new Date()) {
     won: sql<number>`count(*) filter (where ${inArray(L.stage, WON_STAGES)})::int`,
     converted: sql<number>`count(*) filter (where ${eq(L.stage, "converted")})::int`,
     overdue: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)} and ${L.nextFollowUpAt} < ${now})::int`,
-  }).from(L).where(inArray(L.assignedTo, ids)).groupBy(L.assignedTo);
+  }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids))).groupBy(L.assignedTo);
   const calls = await db.select({ u: schema.crmActivities.byUserId, n: sql<number>`count(*)::int` }).from(schema.crmActivities)
     .where(and(eq(schema.crmActivities.kind, "call"), gte(schema.crmActivities.createdAt, startOfTodayIst(now)), inArray(schema.crmActivities.byUserId, ids))).groupBy(schema.crmActivities.byUserId);
   return people.map((p) => {

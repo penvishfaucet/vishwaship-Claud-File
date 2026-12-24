@@ -168,7 +168,7 @@ export async function intakeLead(input: IntakeLead, by: string | null): Promise<
   }
   // the existing CRM only knows its own source names; anything else is kept as "manual" there and exactly in source_key here
   const crmSource = ["meta_form", "whatsapp", "instagram", "website", "call", "referral", "manual"].includes(sourceKey) ? sourceKey : "manual";
-  const r = await createLead({ name, mobile, email: input.email, company: input.company, city: input.city, volume: input.volume, source: crmSource, campaign: camp?.name ?? null, note: input.note }, by ?? "system:marketing-intake");
+  const r = await createLead({ name, mobile, email: input.email, company: input.company, city: input.city, volume: input.volume, source: crmSource, campaign: camp?.name ?? null, note: input.note, fromAd: !!camp }, by ?? "system:marketing-intake");
   if (r.existing) await addActivity(r.id, "note", `Came in again${camp ? ` from campaign "${camp.name}"` : ""} (${sourceKey})`, by);
   // first touch wins: fill attribution only where it is still empty
   await db.update(schema.crmLeads).set({ campaignId: camp?.id ?? null, utmSource: input.utmSource?.slice(0, 80) ?? camp?.utmSource ?? null, utmMedium: input.utmMedium?.slice(0, 80) ?? camp?.utmMedium ?? null, utmCampaign: camp?.utmCampaign ?? input.utmCampaign?.slice(0, 120) ?? null, sourceKey })

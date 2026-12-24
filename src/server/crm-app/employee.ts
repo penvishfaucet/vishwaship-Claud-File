@@ -8,6 +8,7 @@ import { ROLE_TITLE, crmAppSettings, startOfIstMonth } from "./base";
 import { personStats, scorecard } from "./stats";
 import { liveTeam, statusMinutesToday } from "./presence";
 import { followups, remarks, commitments } from "./accountability";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Employee 360° profile (admin: anyone; a salesman: only himself — "My performance").
@@ -45,7 +46,7 @@ export async function profile(a: Actor, userId: string, tab: string, periodKey =
       return { head, tab, live, minutes, acts };
     }
     case "leads": {
-      const rows = await db.select().from(L).where(eq(L.assignedTo, userId)).orderBy(sql`case when ${L.stage} in ('new','potential','follow_up','interested','recharge_pending') then 0 else 1 end`, desc(L.score)).limit(500);
+      const rows = await db.select().from(L).where(and(SHOWN, eq(L.assignedTo, userId))).orderBy(sql`case when ${L.stage} in ('new','potential','follow_up','interested','recharge_pending') then 0 else 1 end`, desc(L.score)).limit(500);
       return { head, tab, rows: rows.map((l) => ({ id: l.id, no: l.leadNo, name: l.company || l.name, mobile: l.mobile, stage: l.stage, quality: l.quality, calls: l.callAttempts, msgs: l.waSteps, next: l.nextFollowUpAt, untouched: !l.firstContactAt })) };
     }
     case "calls": return { head, tab, acts: await activityRows({ userId, kinds: ["call", "call_dial"], from: per.start, to: per.end, limit: 400 }), period: per.label };
@@ -62,7 +63,7 @@ export async function profile(a: Actor, userId: string, tab: string, periodKey =
     case "meetings": {
       const E = schema.crmEvents;
       const rows = await db.select({ e: E, lead: L.name, company: L.company }).from(E).leftJoin(L, eq(L.id, E.leadId)).where(and(eq(E.userId, userId), gte(E.startsAt, new Date(per.start.getTime() - 30 * 86400_000)))).orderBy(desc(E.startsAt)).limit(200);
-      const demo = await db.select({ status: L.demoStatus, n: sql<number>`count(*)::int` }).from(L).where(eq(L.assignedTo, userId)).groupBy(L.demoStatus);
+      const demo = await db.select({ status: L.demoStatus, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, eq(L.assignedTo, userId))).groupBy(L.demoStatus);
       return { head, tab, rows: rows.map((r) => ({ ...r.e, lead: r.company || r.lead })), demo: Object.fromEntries(demo.map((d) => [d.status, Number(d.n)])) };
     }
     case "onboarding": {
@@ -94,7 +95,7 @@ export async function profile(a: Actor, userId: string, tab: string, periodKey =
         connected: sql<number>`count(*) filter (where ${A.kind} = 'call' and ${A.meta}->>'outcome' in ('info_sent','callback','interested','not_interested'))::int`, wa: sql<number>`count(*) filter (where ${A.kind} in ('whatsapp','wa_out'))::int` })
         .from(A).where(and(eq(A.byUserId, userId), gte(A.createdAt, since))).groupBy(sql`1`);
       const conv = await db.select({ day: sql<string>`to_char(${L.convertedAt} + interval '5 hours 30 minutes', 'YYYY-MM-DD')`, n: sql<number>`count(*)::int` }).from(L)
-        .where(and(eq(L.assignedTo, userId), gte(L.convertedAt, since))).groupBy(sql`1`);
+        .where(and(SHOWN, eq(L.assignedTo, userId), gte(L.convertedAt, since))).groupBy(sql`1`);
       for (let i = 13; i >= 0; i--) {
         const d = istDate(new Date(now.getTime() - i * 86400_000));
         const r = series.find((x) => x.day === d);

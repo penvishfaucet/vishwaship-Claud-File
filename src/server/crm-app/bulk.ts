@@ -8,6 +8,7 @@ import { OPEN_STAGES, STAGES, isStage } from "@/lib/sales360";
 import { inCadence } from "@/lib/sales360-cadence";
 import { appFilterWhere } from "./control";
 import { needAdmin } from "./base";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Bulk lead assignment for 10,000+ leads (owner spec §11). Flow: preview (how many leads, who gets how many) →
@@ -49,7 +50,7 @@ async function resolveIds(a: Actor, spec: BulkSpec): Promise<string[]> {
   const steps = (f.stages ?? "").split(",").filter(Boolean);
   if (steps.some((s) => !isStage(s))) throw new S360Error("Pick the step");
   const where = and(leadWhere(a, f), steps.length ? inArray(L.stage, steps) : undefined, appFilterWhere(f.x), ex.length ? notInArray(L.id, ex) : undefined);
-  const rows = await db.select({ id: L.id }).from(L).where(where).orderBy(desc(L.score), asc(L.createdAt)).limit(MAX + 1);
+  const rows = await db.select({ id: L.id }).from(L).where(and(SHOWN, where)).orderBy(desc(L.score), asc(L.createdAt)).limit(MAX + 1);
   if (rows.length > MAX) throw new S360Error(`More than ${MAX.toLocaleString("en-IN")} leads match — narrow the filter`);
   return rows.map((r) => r.id);
 }
@@ -60,7 +61,7 @@ export async function transferOptions(a: Actor) {
   const db = await getDb();
   const L = schema.crmLeads;
   const [rows, people] = await Promise.all([
-    db.select({ id: L.assignedTo, stage: L.stage, n: sql<number>`count(*)::int` }).from(L).where(isNotNull(L.assignedTo)).groupBy(L.assignedTo, L.stage),
+    db.select({ id: L.assignedTo, stage: L.stage, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, isNotNull(L.assignedTo))).groupBy(L.assignedTo, L.stage),
     salesPeople(),
   ]);
   const names = await namesOf(rows.map((r) => r.id));

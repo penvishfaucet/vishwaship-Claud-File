@@ -38,7 +38,27 @@ export async function addActivity(leadId: string, kind: string, body: string | n
   }).where(eq(schema.crmLeads.id, leadId));
 }
 
+/** An ad brought this visit: Meta's click ID, a campaign tag, or Meta / Google named as the source. */
+export const adVisit = (x: { source?: string | null; campaign?: string | null; fbclid?: string | null } | null | undefined) =>
+  !!x && !!(x.fbclid || x.campaign || /^(facebook|fb|instagram|ig|meta|an|msg|google_?ads)$/i.test(x.source ?? ""));
+
+/**
+ * A person who only wrote on WhatsApp becomes a lead: they came through an ad now, or staff added them by hand
+ * (owner 2026-12-24, server/crm/shown.ts). The managers are told, as for a new lead. Nothing happens for a lead.
+ */
+export async function showAsLead(id: string, by: string | null = null) {
+  const db = await getDb();
+  const L = schema.crmLeads;
+  const [l] = await db.update(L).set({ inLeads: true, updatedAt: new Date() }).where(and(eq(L.id, id), eq(L.inLeads, false))).returning({ no: L.leadNo, name: L.name, company: L.company, orgId: L.orgId });
+  if (!l || l.orgId || by) return;
+  try {
+    const [{ notify }, { salesPeople }] = await Promise.all([import("@/server/crm-app/notify"), import("@/server/sales360/core")]);
+    await notify((await salesPeople()).filter((p) => p.isManager).map((p) => p.id), "new_lead", "New lead", `#VS-${l.no} ${l.company || l.name} (came from an ad)`, `/crm/lead/${id}/`, `newlead:${id}`);
+  } catch (e) { console.error("[show as lead]", (e as Error).message); }
+}
+
 export type NewLead = {
+  /** Came from an ad (adVisit). Only these, staff's own entries and customers are listed as leads. */ fromAd?: boolean;
   name: string; mobile?: string | null; email?: string | null; city?: string | null; company?: string | null;
   source?: string; campaign?: string | null; adName?: string | null; metaLeadId?: string | null;
   interest?: string | null; volume?: string | null; currentCourier?: string | null; answers?: Array<{ q: string; a: string }>;
@@ -61,6 +81,12 @@ export async function openLeadByMobile(mobile: string) {
 }
 
 export async function createLead(input: NewLead, by: string | null): Promise<{ id: string; existing: boolean }> {
+  const inLeads = !!input.fromAd || (input.source === "meta_form" && input.meta?.isOrganic !== true) || (!!by && !by.startsWith("system:"));
+  const r = await saveLead(input, by, inLeads);
+  if (r.existing && inLeads) await showAsLead(r.id, by);
+  return r;
+}
+async function saveLead(input: NewLead, by: string | null, inLeads: boolean): Promise<{ id: string; existing: boolean }> {
   const mobile = input.mobile ? normMobile(input.mobile) : null;
   if (mobile) {
     const ex = await openLeadByMobile(mobile);
@@ -79,7 +105,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
   // leads that come in on their own (ads, WhatsApp, website) go to a salesman only when Sales360's automatic
   // assignment rules are on; otherwise they wait as "Unassigned" for a manager (owner 2026-12-14)
   let auto: { to: string; mode: string } | null = null;
-  if (!input.assignedTo && by == null) { try { auto = await s360.autoOwnerForNewLead({ businessType: cls.businessType, segment: cls.segment, source: input.source ?? "manual" }); } catch { auto = null; } }
+  if (!input.assignedTo && by == null && (inLeads || input.newAccount)) { try { auto = await s360.autoOwnerForNewLead({ businessType: cls.businessType, segment: cls.segment, source: input.source ?? "manual" }); } catch { auto = null; } }
   const autoTo = auto?.to ?? null;
   if (autoTo) input = { ...input, assignedTo: autoTo };
   await db.insert(schema.crmLeads).values({
@@ -89,7 +115,7 @@ export async function createLead(input: NewLead, by: string | null): Promise<{ i
     currentCourier: input.currentCourier?.trim() || null, answers: input.answers ?? [], assignedTo: input.assignedTo || null,
     nextFollowUpAt: input.nextFollowUpAt ?? null, preferredTime: input.preferredTime?.trim() || null, createdBy: by,
     salesChannel: input.salesChannel?.trim() || null, dailyOrders: input.dailyOrders ?? null, segment: cls.segment,
-    businessType: cls.businessType, sellChannel: cls.sellChannel, classifiedAt: new Date(),
+    businessType: cls.businessType, sellChannel: cls.sellChannel, classifiedAt: new Date(), inLeads,
     metaCampaignId: input.meta?.campaignId ?? null, metaAdsetId: input.meta?.adsetId ?? null, metaAdsetName: input.meta?.adsetName ?? null, metaAdId: input.meta?.adId ?? null,
     metaFormId: input.meta?.formId ?? null, metaFormName: input.meta?.formName ?? null, metaPlatform: input.meta?.platform ?? null, metaIsOrganic: input.meta?.isOrganic ?? null, metaCreatedAt: input.meta?.createdAt ?? null,
     lastActivityAt: new Date(), priority: leadPriority({ volume: input.volume, source: input.source, answers: input.answers }),
@@ -170,6 +196,7 @@ export async function ingestMetaLead(l: MetaLead): Promise<{ id: string; created
   if (ex) {
     await db.insert(schema.crmActivities).values({ id: newId("cra"), leadId: ex.id, kind: "form", body: summary, meta: { metaLeadId: l.id, repeat: true }, byUserId: null });
     await db.update(schema.crmLeads).set({ lastActivityAt: new Date(), updatedAt: new Date(), lastNote: summary.slice(0, 300) }).where(eq(schema.crmLeads.id, ex.id));
+    if (nl.meta?.isOrganic !== true) await showAsLead(ex.id);
     return { id: ex.id, created: false, merged: true };
   }
   const r = await createLead(nl, null);

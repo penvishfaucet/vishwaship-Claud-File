@@ -2276,5 +2276,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800650000000,
   "hash": "4e6e50514f0a731459863c61ab41a634f5017642b9bf8e062b02a3fecf1452bf"
+ },
+ {
+  "tag": "0137_ads_only_leads",
+  "sql": [
+   "-- Sales360 shows only people who came from an ad, and customers with an account (owner 2026-12-24). Nothing is deleted:\n-- a plain WhatsApp chat keeps its row and its messages (WhatsApp chats page), it is only not listed as a lead.\n-- in_leads = came from an ad, or staff added / assigned the person by hand. Shown = in_leads OR org_id is not null.\n-- Rollback: migrations/rollback/0137_ads_only_leads.down.sql\nALTER TABLE \"crm_leads\" ADD COLUMN IF NOT EXISTS \"in_leads\" boolean DEFAULT true NOT NULL;",
+   "\nUPDATE \"crm_leads\" l SET \"in_leads\" = false WHERE NOT (\n  (l.\"source\" = 'meta_form' AND l.\"meta_is_organic\" IS NOT TRUE)\n  OR (l.\"created_by\" IS NOT NULL AND l.\"created_by\" NOT LIKE 'system:%')\n  OR l.\"campaign_id\" IS NOT NULL\n  OR coalesce(l.\"campaign\", '') LIKE 'Meta ad%'\n  OR l.\"answers\" @> '[{\"q\":\"Came from\"}]'::jsonb\n  OR EXISTS (SELECT 1 FROM \"crm_activities\" a WHERE a.\"lead_id\" = l.\"id\" AND (\n    a.\"meta\" ? 'metaLeadId' OR coalesce(a.\"meta\"->>'fbclid', '') <> '' OR a.\"meta\"->>'page' IN ('start', 'b2b-whatsapp')\n    OR (a.\"meta\"->>'adReferral' = 'true' AND a.\"body\" LIKE '%Came from meta ad%'))));\n",
+   "\n-- A lead whose call was saved but not picked up stayed in \"First call pending\" (step New). It has been called, so it needs another call.\nUPDATE \"crm_leads\" SET \"stage\" = 'follow_up', \"status\" = 'follow_up', \"stage_changed_at\" = now(), \"updated_at\" = now()\n  WHERE \"stage\" = 'new' AND \"org_id\" IS NULL AND \"assigned_to\" IS NOT NULL AND \"call_attempts\" > 0 AND \"last_call_at\" > coalesce(\"stage_changed_at\", \"created_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800660000000,
+  "hash": "1dd9ac98c7ef4ccf26e3528b6f2e98217c5af48feb7be1838dfab4315bf9ded6"
  }
 ];

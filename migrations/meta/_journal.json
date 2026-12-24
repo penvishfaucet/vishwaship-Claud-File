@@ -960,6 +960,13 @@
       "when": 1800650000000,
       "tag": "0136_staff_password_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1800660000000,
+      "tag": "0137_ads_only_leads",
+      "breakpoints": true
     }
   ]
 }

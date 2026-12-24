@@ -5,6 +5,7 @@ import { OPEN_STAGES } from "@/lib/sales360";
 import { type Crm2Settings, RESULT_GROUP, istDayStart } from "@/lib/crm2";
 import { type Actor, isMgr } from "@/server/sales360/core";
 import { crm2Settings } from "./settings";
+import { SHOWN } from "@/server/crm/shown";
 
 /** Ready lists of Sales360 (spec §27). Every counter opens the list it was counted from: both use listWhere(). */
 export const LISTS = [
@@ -81,6 +82,6 @@ export async function listCounts(a: Actor, opts: { userId?: string; keys?: reado
   const keys = LISTS.filter((l) => (isMgr(a) || !("mgr" in l)) && (!opts.keys || opts.keys.includes(l.key))).map((l) => l.key);
   const scope = isMgr(a) ? (opts.userId ? eq(L.assignedTo, opts.userId) : undefined) : eq(L.assignedTo, a.userId);
   const db = await getDb();
-  const [r] = await db.select(Object.fromEntries(keys.map((k) => [k, sql<number>`count(*) filter (where ${listWhere(k, s, now)})::int`]))).from(L).where(scope);
+  const [r] = await db.select(Object.fromEntries(keys.map((k) => [k, sql<number>`count(*) filter (where ${listWhere(k, s, now)})::int`]))).from(L).where(and(SHOWN, scope));
   return Object.fromEntries(keys.map((k) => [k, Number((r as Record<string, unknown>)[k] ?? 0)]));
 }

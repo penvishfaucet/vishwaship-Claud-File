@@ -5,7 +5,7 @@ import { audit } from "@/server/audit";
 import { newId } from "@/server/util/ids";
 import { attributeReferral } from "@/server/franchise/referral";
 import type { AdSource } from "@/lib/ad-source";
-import { addActivity, createLead } from "@/server/crm/leads";
+import { addActivity, createLead, adVisit } from "@/server/crm/leads";
 
 /**
  * New customer account (email-OTP signup, first Google sign-in, or mobile OTP signup). The email is verified by the caller,
@@ -52,7 +52,7 @@ const VIA_TEXT = { email_otp: "email", google: "Google", phone_otp: "mobile OTP"
 export async function signupLead(orgId: string, d: { name: string; mobile: string; email?: string | null; business: string; dailyParcels: string; via: keyof typeof VIA_TEXT; ad?: AdSource | null }) {
   try {
     const r = await createLead({
-      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: d.ad ? d.ad.campaign ?? "Meta ad — sign-up" : "Website sign-up", adName: d.ad?.content ?? null, newAccount: true,
+      name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: d.ad ? d.ad.campaign ?? "Meta ad — sign-up" : "Website sign-up", adName: d.ad?.content ?? null, newAccount: true, fromAd: adVisit(d.ad),
       volume: `Per day: ${d.dailyParcels}`,
       answers: [{ q: "Business name", a: d.business }, { q: "Parcels per day", a: d.dailyParcels }, { q: "Signed up with", a: VIA_TEXT[d.via] },
         ...(d.ad?.source ? [{ q: "Came from", a: d.ad.source }] : []), ...(d.ad?.medium ? [{ q: "Placement", a: d.ad.medium }] : []),

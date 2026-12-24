@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { type SQL, eq, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
+import { SHOWN_L } from "@/server/crm/shown";
 import type { StaffRole } from "@/server/auth/rbac";
 import { getDb, schema } from "@/server/db/client";
 import { safeEqual, sha256 } from "@/server/security/crypto";
@@ -131,12 +132,12 @@ function summary(rows: SheetRow[], names: Map<string, string>): Array<Array<stri
 async function allRows() {
   const p = await people();
   const names = new Map(p.map((x) => [x.id, x.name]));
-  const rows = await toRows((await query(base())) as Raw[], names);
+  const rows = await toRows((await query(base(SHOWN_L))) as Raw[], names);
   return { p, names, rows };
 }
 /** Changes whenever anything the sheet shows changes; worked out inside the database so an unchanged list costs nothing. */
 async function fingerprint(p: Array<{ id: string; name: string }>) {
-  const [r] = (await query(sql`select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) as h from (${base()}) t`)) as Array<{ h: string }>;
+  const [r] = (await query(sql`select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) as h from (${base(SHOWN_L)}) t`)) as Array<{ h: string }>;
   return sha256(`v1|${r.h}|${JSON.stringify(p)}`).slice(0, 24);
 }
 

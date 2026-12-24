@@ -28,7 +28,7 @@ beforeAll(async () => {
 
 describe("assignment first", () => {
   it("default is manual: a lead from an ad waits unassigned, invisible to salesmen", async () => {
-    const { id } = await leads.createLead({ name: "Chandrahan Farm", mobile: "7888737687", source: "meta_form" }, null);
+    const { id } = await leads.createLead({ name: "Chandrahan Farm", mobile: "7888737687", source: "meta_form", fromAd: true }, null);
     const l = await get(id);
     expect(l.assignedTo).toBeNull();
     expect(l.cadenceStartAt).toBeNull();
@@ -45,21 +45,21 @@ describe("assignment first", () => {
 
   it("rules ON: share, daily cap and routes decide; OFF again = manual", async () => {
     await s360.saveS360Settings(owner, { assignMode: "round_robin", slaMinutes: 30, rules: { people: [{ userId: "u_ravi", share: 1, dailyCap: 1 }, { userId: "u_sonu", share: 1, dailyCap: null }], routes: [{ field: "ship", value: "b2b", to: ["u_ravi"] }] } });
-    const one = await leads.createLead({ name: "A", mobile: "9000000001", source: "website" }, null);
-    const two = await leads.createLead({ name: "B", mobile: "9000000002", source: "website" }, null);
+    const one = await leads.createLead({ name: "A", mobile: "9000000001", source: "website", fromAd: true }, null);
+    const two = await leads.createLead({ name: "B", mobile: "9000000002", source: "website", fromAd: true }, null);
     const owners = [(await get(one.id)).assignedTo, (await get(two.id)).assignedTo];
     expect(owners).toEqual(["u_sonu", "u_sonu"]); // Ravi already got 1 lead today = his cap
     expect((await get(one.id)).cadenceNext).toBe("msg:1");
     await expect(s360.saveS360Settings(owner, { assignMode: "smart", slaMinutes: 30, rules: { people: [], routes: [] } })).rejects.toThrow(/at least one/);
     await s360.saveS360Settings(owner, { assignMode: "manual", slaMinutes: 30 });
-    const three = await leads.createLead({ name: "C", mobile: "9000000003", source: "website" }, null);
+    const three = await leads.createLead({ name: "C", mobile: "9000000003", source: "website", fromAd: true }, null);
     expect((await get(three.id)).assignedTo).toBeNull();
   });
 });
 
 describe("contact plan", () => {
   it("Msg 1 → Call 1 → Msg 2; the first talk must move the lead; call notes are required", async () => {
-    const { id } = await leads.createLead({ name: "Plan Lead", mobile: "9000000009", source: "website" }, null);
+    const { id } = await leads.createLead({ name: "Plan Lead", mobile: "9000000009", source: "website", fromAd: true }, null);
     await s360.assignLead(owner, id, "u_ravi");
     expect(await s360.markWhatsAppOpened(ravi, id, 2)).toBe(false); // out of order: not counted
     expect(await s360.markWhatsAppOpened(ravi, id, 1)).toBe(true);
@@ -85,7 +85,7 @@ describe("contact plan", () => {
   });
 
   it("due steps show in My tasks", async () => {
-    const { id } = await leads.createLead({ name: "Task Lead", mobile: "9000000010", source: "website" }, null);
+    const { id } = await leads.createLead({ name: "Task Lead", mobile: "9000000010", source: "website", fromAd: true }, null);
     await s360.assignLead(owner, id, "u_sonu");
     await s360.markWhatsAppOpened(sonu, id, 1);
     await s360.logCall(sonu, id, "busy", null, null);

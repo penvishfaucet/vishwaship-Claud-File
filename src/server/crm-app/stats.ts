@@ -6,6 +6,7 @@ import { OPEN_STAGES } from "@/lib/sales360";
 import { CONNECTED_OUTCOMES } from "@/lib/crm";
 import { type CrmAppSettings, businessMinutes, pct, scoreTotal } from "@/lib/crm-app";
 import { crmAppSettings } from "./base";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Per-person numbers for any period, counted from records only. Used by the employee 360° overview, the daily report,
@@ -47,7 +48,7 @@ export async function personStats(userIds: string[], start: Date, end: Date, s?:
       fuOverdue: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)} and ${L.nextFollowUpAt} <= now())::int`,
       conversions: sql<number>`count(*) filter (where ${L.stage} = 'converted' and ${L.convertedAt} >= ${start} and ${L.convertedAt} < ${end})::int`,
       firstRech: sql<number>`coalesce(sum(${L.firstRechargePaise}) filter (where ${L.stage} = 'converted' and ${L.convertedAt} >= ${start} and ${L.convertedAt} < ${end}), 0)::bigint`,
-    }).from(L).where(inArray(L.assignedTo, userIds)).groupBy(L.assignedTo),
+    }).from(L).where(and(SHOWN, inArray(L.assignedTo, userIds))).groupBy(L.assignedTo),
     db.select({
       u: A.byUserId,
       calls: sql<number>`count(*) filter (where ${A.kind} = 'call')::int`,

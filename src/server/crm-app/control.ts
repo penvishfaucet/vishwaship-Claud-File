@@ -7,6 +7,7 @@ import { CONNECTED_OUTCOMES } from "@/lib/crm";
 import { pct, periodRange } from "@/lib/crm-app";
 import { liveTeam } from "./presence";
 import { rupees } from "./base";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Admin Sales Control Centre: every number is counted from the records (leads, timeline, customer accounts,
@@ -48,7 +49,7 @@ export async function controlCentre(a: Actor, periodKey = "today", now = new Dat
   const scope = mgr ? undefined : eq(L.assignedTo, a.userId);
   const byMe = mgr ? undefined : eq(A.byUserId, a.userId);
   const p = periodRange(periodKey, now, from, to);
-  const count = async (w: SQL | undefined) => Number((await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(scope, w)))[0].n);
+  const count = async (w: SQL | undefined) => Number((await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, scope, w)))[0].n);
   const inP = (col: Parameters<typeof gte>[0]) => and(gte(col, p.start), lt(col, p.end));
   const qs = `period=${periodKey}${from && to ? `&from=${from}&to=${to}` : ""}`;
 
@@ -71,7 +72,7 @@ export async function controlCentre(a: Actor, periodKey = "today", now = new Dat
     accounts: sql<number>`count(*) filter (where o.created_at >= ${p.start} and o.created_at < ${p.end})::int`,
     kyc: sql<number>`count(*) filter (where o.kyc_status = 'approved' and exists (select 1 from kyc_documents k where k.org_id = o.id and k.status = 'approved' and k.reviewed_at >= ${p.start} and k.reviewed_at < ${p.end}))::int`,
     firstShip: sql<number>`count(*) filter (where (select min(s.created_at) from shipments s where s.org_id = o.id and s.status not in ('cancelled', 'booking_failed')) >= ${p.start} and (select min(s.created_at) from shipments s where s.org_id = o.id and s.status not in ('cancelled', 'booking_failed')) < ${p.end})::int`,
-  }).from(L).innerJoin(sql`orgs o`, sql`o.id = ${L.orgId}`).where(leadOrgs);
+  }).from(L).innerJoin(sql`orgs o`, sql`o.id = ${L.orgId}`).where(and(SHOWN, leadOrgs));
   const R = schema.recharges;
   const [rech] = await db.select({ n: sql<number>`count(*)::int`, paise: sql<number>`coalesce(sum(${R.amountPaise}), 0)::bigint` }).from(R)
     .where(and(eq(R.status, "credited"), ne(R.method, "demo"), inP(sql`coalesce(${R.paidAt}, ${R.createdAt})`),
@@ -143,11 +144,11 @@ export async function funnel(a: Actor, periodKey = "month", now = new Date(), fr
     recharge: sql<number>`count(*) filter (where ${L.stage} = 'converted')::int`,
     shipment: sql<number>`count(*) filter (where exists (select 1 from shipments s where s.org_id = ${L.orgId} and s.status not in ('cancelled', 'booking_failed')))::int`,
     lost: sql<number>`count(*) filter (where ${L.stage} = 'closed')::int`,
-  }).from(L).where(and(scope, gte(L.createdAt, p.start), lt(L.createdAt, p.end)));
+  }).from(L).where(and(SHOWN, scope, gte(L.createdAt, p.start), lt(L.createdAt, p.end)));
   const steps = [
     ["Leads received", r.leads], ["Assigned", r.assigned], ["First contact", r.contacted], ["Interested", r.interested], ["Account created", r.account],
     ["KYC approved", r.kyc], ["Wallet recharge (converted)", r.recharge], ["First shipment", r.shipment],
   ].map(([label, n]) => ({ label: String(label), n: Number(n), pct: pct(Number(n), Number(r.leads)) }));
-  const lostBy = await db.select({ reason: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(scope, eq(L.stage, "closed"), gte(L.createdAt, p.start), lt(L.createdAt, p.end))).groupBy(L.lostReason);
+  const lostBy = await db.select({ reason: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, scope, eq(L.stage, "closed"), gte(L.createdAt, p.start), lt(L.createdAt, p.end))).groupBy(L.lostReason);
   return { period: p.label, steps, lost: Number(r.lost), lostBy: lostBy.map((x) => ({ reason: x.reason ?? "unknown", n: Number(x.n) })).sort((x, y) => y.n - x.n) };
 }

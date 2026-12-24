@@ -8,6 +8,7 @@ import { OPEN_STAGES } from "@/lib/sales360";
 import { COMMITMENT_KINDS, type CrmAppSettings, businessMinutes, delayBucket, fmtDelay } from "@/lib/crm-app";
 import { crmAppSettings, needAdmin } from "./base";
 import { notify } from "./notify";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Lead negligence & follow-up monitoring, the admin's "Needs your attention", remarks and customer commitments.
@@ -33,7 +34,7 @@ export async function delays(a: Actor, opts: { userId?: string; action?: string;
   const db = await getDb();
   const L = schema.crmLeads;
   const scope = isMgr(a) ? (opts.userId ? eq(L.assignedTo, opts.userId) : undefined) : eq(L.assignedTo, a.userId);
-  const rows = await db.select().from(L).where(and(scope, inArray(L.stage, OPEN_STAGES), or(
+  const rows = await db.select().from(L).where(and(SHOWN, scope, inArray(L.stage, OPEN_STAGES), or(
     and(isNotNull(L.assignedTo), isNull(L.firstContactAt)),
     and(isNotNull(L.assignedTo), isNull(L.firstMessagedAt)),
     lte(L.nextFollowUpAt, now),
@@ -135,7 +136,7 @@ export async function followups(a: Actor, tab: string, opts: { userId?: string }
       : tab === "upcoming" ? gte(L.nextFollowUpAt, eod)
         : tab === "rescheduled" ? and(isNotNull(L.nextFollowUpAt), sql`${L.fuReschedules} > 0`)
           : and(gte(L.nextFollowUpAt, now), lt(L.nextFollowUpAt, eod));
-  const rows = await db.select().from(L).where(and(owner, inArray(L.stage, OPEN_STAGES), isNotNull(L.nextFollowUpAt), w))
+  const rows = await db.select().from(L).where(and(SHOWN, owner, inArray(L.stage, OPEN_STAGES), isNotNull(L.nextFollowUpAt), w))
     .orderBy(tab === "rescheduled" ? desc(L.fuReschedules) : asc(L.nextFollowUpAt)).limit(500);
   const names = await namesOf(rows.map((r) => r.assignedTo));
   return {
@@ -231,7 +232,7 @@ export async function attention(a: Actor, now = new Date()) {
   const L = schema.crmLeads, A = schema.crmActivities;
   const s = await crmAppSettings();
   const d = await delays(a, { limit: 2000 }, now);
-  const count = async (w: SQL | undefined) => Number((await db.select({ n: sql<number>`count(*)::int` }).from(L).where(w))[0].n);
+  const count = async (w: SQL | undefined) => Number((await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, w)))[0].n);
   const [unassigned, hotNoReply, repeated] = await Promise.all([
     count(and(isNull(L.assignedTo), inArray(L.stage, OPEN_STAGES))),
     count(and(inArray(L.stage, OPEN_STAGES), eq(L.quality, "hot"), or(isNull(L.firstContactAt), sql`${L.waUnread} > 0`, lte(L.nextFollowUpAt, now)))),

@@ -6,6 +6,7 @@ import { type Actor, namesOf, salesPeople } from "@/server/sales360/core";
 import { OPEN_STAGES } from "@/lib/sales360";
 import { type NotifyCategory, isNotifyCategory, inBusinessHours } from "@/lib/crm-app";
 import { crmAppSettings, rupees } from "./base";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * CRM app notifications: one row per person in crm_notifications (the bell), sent as a push notification to the
@@ -80,7 +81,7 @@ export async function sweepNotifications(now = new Date()) {
   let sent = 0;
 
   // 1. new leads → managers (grouped)
-  const fresh = await db.select({ id: L.id, name: L.name, company: L.company, no: L.leadNo, source: L.source, assignedTo: L.assignedTo }).from(L).where(gte(L.createdAt, since)).orderBy(desc(L.createdAt)).limit(200);
+  const fresh = await db.select({ id: L.id, name: L.name, company: L.company, no: L.leadNo, source: L.source, assignedTo: L.assignedTo }).from(L).where(and(SHOWN, gte(L.createdAt, since))).orderBy(desc(L.createdAt)).limit(200);
   const unassignedFresh = fresh.filter((l) => !l.assignedTo);
   if (unassignedFresh.length > 3) sent += await notify(mgrs, "new_lead", `${unassignedFresh.length} new leads waiting`, "Assign them to a salesperson", "/crm/leads/?view=unassigned", `newlead-batch:${slot}`);
   else for (const l of unassignedFresh) sent += await notify(mgrs, "new_lead", "New lead", `#VS-${l.no} ${l.company || l.name} (${l.source})`, `/crm/lead/${l.id}/`, `newlead:${l.id}`);
@@ -105,11 +106,11 @@ export async function sweepNotifications(now = new Date()) {
 
   // 4. follow-ups: reminder 10 min before, overdue at +15 min (owner), manager at escManagerMin, owner at escAdminMin
   const soon = await db.select({ id: L.id, at: L.nextFollowUpAt, owner: L.assignedTo, name: L.name, company: L.company, no: L.leadNo }).from(L)
-    .where(and(inArray(L.stage, OPEN_STAGES), gte(L.nextFollowUpAt, now), lte(L.nextFollowUpAt, new Date(now.getTime() + 10 * 60_000)))).limit(500);
+    .where(and(SHOWN, inArray(L.stage, OPEN_STAGES), gte(L.nextFollowUpAt, now), lte(L.nextFollowUpAt, new Date(now.getTime() + 10 * 60_000)))).limit(500);
   for (const l of soon) if (l.owner) sent += await notify([l.owner], "followup", "Follow-up in 10 minutes", `#VS-${l.no} ${l.company || l.name}`, `/crm/lead/${l.id}/`, `fu-soon:${l.id}:${l.at!.getTime()}`);
   if (inBusinessHours(now, st)) {
     const late = await db.select({ id: L.id, at: L.nextFollowUpAt, owner: L.assignedTo, name: L.name, company: L.company, no: L.leadNo, q: L.quality }).from(L)
-      .where(and(inArray(L.stage, OPEN_STAGES), lte(L.nextFollowUpAt, new Date(now.getTime() - 15 * 60_000)), gte(L.nextFollowUpAt, new Date(now.getTime() - 7 * 86400_000)))).limit(2000);
+      .where(and(SHOWN, inArray(L.stage, OPEN_STAGES), lte(L.nextFollowUpAt, new Date(now.getTime() - 15 * 60_000)), gte(L.nextFollowUpAt, new Date(now.getTime() - 7 * 86400_000)))).limit(2000);
     const names = await namesOf(late.map((l) => l.owner));
     const ownerIds = await owners();
     const lvl2: typeof late = [], lvl3: typeof late = [];
@@ -147,7 +148,7 @@ export async function sweepNotifications(now = new Date()) {
   const rech = await db.select({ id: R.id, paise: R.amountPaise, orgId: R.orgId, leadId: L.id, owner: L.assignedTo, name: L.name, company: L.company }).from(R)
     .innerJoin(L, eq(L.orgId, R.orgId)).where(and(eq(R.status, "credited"), ne(R.method, "demo"), gte(R.updatedAt, since))).limit(300);
   for (const r of rech) sent += await notify([...(r.owner ? [r.owner] : []), ...mgrs], "recharge", `Recharge ${rupees(Number(r.paise))}`, `${r.company || r.name} recharged the wallet`, `/crm/lead/${r.leadId}/`, `rech:${r.id}`);
-  const conv = await db.select({ id: L.id, owner: L.assignedTo, name: L.name, company: L.company, paise: L.firstRechargePaise }).from(L).where(and(eq(L.stage, "converted"), gte(L.stageChangedAt, since))).limit(200);
+  const conv = await db.select({ id: L.id, owner: L.assignedTo, name: L.name, company: L.company, paise: L.firstRechargePaise }).from(L).where(and(SHOWN, eq(L.stage, "converted"), gte(L.stageChangedAt, since))).limit(200);
   for (const c of conv) sent += await notify([...(c.owner ? [c.owner] : []), ...mgrs], "conversion", "Customer converted 🎉", `${c.company || c.name} — first recharge ${rupees(Number(c.paise ?? 0))} · Next action: help with the first shipment booking`, `/crm/lead/${c.id}/`, `conv:${c.id}`);
 
   // 8. old read notifications: keep 60 days

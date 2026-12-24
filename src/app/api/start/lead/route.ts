@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   ];
   try {
     const r = await createLead({
-      name: v.name, mobile: v.mobile, source: "website",
+      name: v.name, mobile: v.mobile, source: "website", fromAd: true, // only our ads open this page
       campaign: v.utmCampaign || (fromAd ? "Meta ad — lead form" : "Lead form (/start)"),
       adName: v.utmContent || null, businessType: v.business, sellChannel: v.channel, segment: v.weight === "over10" ? "b2b" : "b2c", interest: v.business === "courier" ? "Courier business (franchise)" : v.weight === "over10" ? "B2B cargo (10 kg+)" : "B2C parcels", volume, answers,
     }, null);

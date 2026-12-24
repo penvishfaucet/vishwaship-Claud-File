@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiError } from "@/server/http";
-import { addActivity, createLead } from "@/server/crm/leads";
+import { addActivity, adVisit, createLead } from "@/server/crm/leads";
 import { normMobile } from "@/lib/crm";
 import { clientIp, rateLimit } from "@/server/security/rate-limit";
 
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   const body2 = `WhatsApp chat from the Check Shipping Rates page${route ? ` — checked ${route}` : ""}${v.cheapest ? ` (cheapest ${v.cheapest})` : ""}`;
   try {
     const r = await createLead({
-      name: v.name, mobile: v.mobile, source: "website",
+      name: v.name, mobile: v.mobile, source: "website", fromAd: adVisit({ source: v.utmSource, campaign: v.utmCampaign, fbclid: v.fbclid }),
       campaign: v.utmCampaign || (v.fbclid || v.utmSource ? "Meta ad — Check Shipping Rates" : "Check Shipping Rates page"),
       adName: v.utmContent || null, interest: route ? "Shipping rates" : null, answers,
     }, null);

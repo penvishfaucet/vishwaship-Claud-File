@@ -7,6 +7,7 @@ import { isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
 import { fmtMinutes, myPresenceToday } from "@/server/crm/presence";
 import { CLOSED_STATUSES, CONNECTED_OUTCOMES, istShort, leadConnection, leadPriority, leadTemp, messageKeyFor, waited } from "@/lib/crm";
+import { SHOWN } from "@/server/crm/shown";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Aaj ka kaam — CRM — Vishwaship Admin" };
@@ -32,7 +33,7 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
   const dayEnd = new Date(dayStart.getTime() + 86400_000);
   const scope: SQL[] = [notInArray(L.status, [...CLOSED_STATUSES])];
   if (mineOnly) scope.push(eq(L.assignedTo, s.userId));
-  const open = await db.select().from(L).where(and(...scope)).orderBy(asc(L.createdAt)).limit(1000);
+  const open = await db.select().from(L).where(and(SHOWN, ...scope)).orderBy(asc(L.createdAt)).limit(1000);
   const names = await staffNames([...new Set(open.map((l) => l.assignedTo).filter(Boolean) as string[])]);
   const messages = await quickMessages();
   const me = await myPresenceToday(s.userId).catch(() => ({ activeMinutes: 0, firstSeenAt: null as Date | null }));
@@ -56,8 +57,8 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
     interested: sql<number>`count(*) filter (where ${A.meta}->>'outcome' = 'interested')::int`,
   }).from(A).where(and(eq(A.kind, "call"), gte(A.createdAt, dayStart), ...by));
   const [wsent] = await db.select({ n: sql<number>`count(*)::int` }).from(A).where(and(sql`${A.kind} in ('whatsapp', 'wa_out')`, gte(A.createdAt, dayStart), ...by));
-  const [newToday] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(gte(L.createdAt, dayStart), ...(mineOnly ? [eq(L.assignedTo, s.userId)] : [])));
-  const [won] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(eq(L.status, "signed_up"), gte(L.updatedAt, dayStart), ...(mineOnly ? [eq(L.assignedTo, s.userId)] : [])));
+  const [newToday] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, gte(L.createdAt, dayStart), ...(mineOnly ? [eq(L.assignedTo, s.userId)] : [])));
+  const [won] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, eq(L.status, "signed_up"), gte(L.updatedAt, dayStart), ...(mineOnly ? [eq(L.assignedTo, s.userId)] : [])));
   const oldestFresh = fresh.reduce<Date | null>((m, l) => (!m || l.createdAt < m ? l.createdAt : m), null);
 
   const card = (l: Lead): CallCardLead => ({

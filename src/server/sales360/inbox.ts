@@ -20,7 +20,7 @@ export type InboxTab = (typeof INBOX_TABS)[number]["key"];
 export async function listInbox(a: Actor, tab: string, q = "") {
   const db = await getDb();
   const L = schema.crmLeads;
-  const c: Array<SQL | undefined> = [leadWhere(a, {}), or(isNotNull(L.lastWaInAt), isNotNull(L.lastWaOutAt))];
+  const c: Array<SQL | undefined> = [leadWhere(a, {}, new Date(), { chats: true }), or(isNotNull(L.lastWaInAt), isNotNull(L.lastWaOutAt))];
   if (tab === "unread") c.push(gt(L.waUnread, 0));
   if (tab === "reply") c.push(isNotNull(L.lastWaInAt), sql`${L.lastWaInAt} > coalesce(${L.lastWaOutAt}, 'epoch'::timestamptz)`);
   if (tab === "optout") c.push(isNotNull(L.waOptOutAt));
@@ -52,7 +52,7 @@ export async function inboxCounts(a: Actor) {
   const [r] = await db.select({
     unread: sql<number>`count(*) filter (where ${L.waUnread} > 0)::int`,
     reply: sql<number>`count(*) filter (where ${L.lastWaInAt} is not null and ${L.lastWaInAt} > coalesce(${L.lastWaOutAt}, 'epoch'::timestamptz))::int`,
-  }).from(L).where(and(leadWhere(a, {}), or(isNotNull(L.lastWaInAt), isNotNull(L.lastWaOutAt))));
+  }).from(L).where(and(leadWhere(a, {}, new Date(), { chats: true }), or(isNotNull(L.lastWaInAt), isNotNull(L.lastWaOutAt))));
   return { unread: Number(r.unread), reply: Number(r.reply) };
 }
 

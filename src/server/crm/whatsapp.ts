@@ -7,7 +7,7 @@ import { getSetting } from "@/server/quotes/service";
 import { newId } from "@/server/util/ids";
 import { normMobile } from "@/lib/crm";
 import { SITE } from "@/lib/site";
-import { addActivity, createLead, getLead } from "./leads";
+import { addActivity, createLead, getLead, showAsLead } from "./leads";
 
 /**
  * CRM WhatsApp: the business number (99974 04427) on Meta's WhatsApp Cloud API (Admin → API Keys & Services →
@@ -211,14 +211,14 @@ type WaMsg = { from?: string; id?: string; type?: string; context?: { id?: strin
   referral?: { source_type?: string; source_id?: string; source_url?: string; headline?: string; body?: string; ctwa_clid?: string } };
 
 /** "Meta ad (WhatsApp): <headline>" for a message that came from a Click-to-WhatsApp ad, else null. */
-export function adReferral(m: WaMsg): { campaign: string; adName: string | null; note: string } | null {
+export function adReferral(m: WaMsg): { campaign: string; adName: string | null; note: string; fromAd: boolean } | null {
   const r = m.referral;
   if (!r || (!r.source_id && !r.headline && !r.ctwa_clid)) return null;
   const what = r.source_type === "post" ? "Facebook / Instagram post" : "Meta ad";
   const title = (r.headline || r.body || "").trim().slice(0, 120);
   return {
     campaign: `${what} (WhatsApp)${title ? `: ${title}` : ""}`.slice(0, 200),
-    adName: r.source_id ? `ad ${r.source_id}` : null,
+    adName: r.source_id ? `ad ${r.source_id}` : null, fromAd: r.source_type !== "post",
     note: `📣 Came from ${what.toLowerCase()} → WhatsApp${title ? ` — “${title}”` : ""}${r.source_url ? ` (${r.source_url})` : ""}`.slice(0, 500),
   };
 }
@@ -255,9 +255,10 @@ async function leadFor(mobile: string, profileName: string, ad: ReturnType<typeo
   const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.mobile, m)).orderBy(desc(schema.crmLeads.updatedAt)).limit(1);
   if (l) {
     if (ad) await addActivity(l.id, "note", ad.note, null, { adReferral: true });
+    if (ad?.fromAd) await showAsLead(l.id);
     return l.id;
   }
-  const r = await createLead({ name: profileName || m, mobile: m, source: "whatsapp", campaign: ad?.campaign ?? "WhatsApp message", adName: ad?.adName ?? null }, null);
+  const r = await createLead({ name: profileName || m, mobile: m, source: "whatsapp", campaign: ad?.campaign ?? "WhatsApp message", adName: ad?.adName ?? null, fromAd: ad?.fromAd }, null);
   if (ad) await addActivity(r.id, "note", ad.note, null, { adReferral: true });
   return r.id;
 }

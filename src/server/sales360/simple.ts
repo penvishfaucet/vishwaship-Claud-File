@@ -1,6 +1,7 @@
 import "server-only";
 import { type SQL, and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
+import { SHOWN } from "@/server/crm/shown";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { BOXES, type BoxKey, MANUAL_BOXES, boxFromText, boxLabel, isBox } from "@/lib/simple-crm";
@@ -114,7 +115,7 @@ export async function excelDownload(a: Actor) {
   const db = await getDb();
   const rows = await db.select({ id: L.id, leadNo: L.leadNo, name: L.name, company: L.company, mobile: L.mobile, email: L.email, city: L.city, source: L.source, campaign: L.campaign,
     createdAt: L.createdAt, assignedTo: L.assignedTo, stage: L.stage, callAttempts: L.callAttempts, lastCallAt: L.lastCallAt, lastNote: L.lastNote, nextFollowUpAt: L.nextFollowUpAt, box: sql<string | null>`${BOX_CASE}` })
-    .from(L).orderBy(desc(L.createdAt)).limit(EXCEL_MAX);
+    .from(L).where(SHOWN).orderBy(desc(L.createdAt)).limit(EXCEL_MAX);
   const people = await salesPeople();
   const names = new Map(people.map((p) => [p.id, p.name]));
   const extra = await namesOf(rows.map((r) => r.assignedTo).filter((x) => x && !names.has(x)));

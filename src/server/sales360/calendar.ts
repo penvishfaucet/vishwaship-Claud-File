@@ -6,6 +6,7 @@ import { newId } from "@/server/util/ids";
 import { type EventKind, EVENT_KINDS, REMINDER_MIN, isEventKind, weekStartIst } from "@/lib/sales360-quote";
 import { OPEN_STAGES } from "@/lib/sales360";
 import { type Actor, S360Error, isMgr, leadFor, namesOf, salesPeople } from "./core";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Sales360 → Calendar (design p.9): a week of calls, meetings, demos and visits (crm_events) plus every lead's next
@@ -60,7 +61,7 @@ export async function week(a: Actor, startIso?: string, person?: string, now = n
   const events = await db.select().from(E).where(and(...ce)).orderBy(asc(E.startsAt));
   const cl: Array<SQL | undefined> = [isNotNull(L.nextFollowUpAt), gte(L.nextFollowUpAt, start), lt(L.nextFollowUpAt, end), inArray(L.stage, OPEN_STAGES)];
   if (who) cl.push(eq(L.assignedTo, who));
-  const fus = await db.select({ id: L.id, name: L.name, company: L.company, at: L.nextFollowUpAt, owner: L.assignedTo }).from(L).where(and(...cl)).orderBy(asc(L.nextFollowUpAt)).limit(500);
+  const fus = await db.select({ id: L.id, name: L.name, company: L.company, at: L.nextFollowUpAt, owner: L.assignedTo }).from(L).where(and(SHOWN, ...cl)).orderBy(asc(L.nextFollowUpAt)).limit(500);
   const names = await namesOf([...events.map((e) => e.userId), ...fus.map((f) => f.owner)]);
   const items: CalItem[] = [
     ...events.map((e) => ({ id: e.id, kind: e.kind as EventKind, title: e.title, at: e.startsAt, end: e.endsAt, status: e.status, leadId: e.leadId, userId: e.userId, who: names.get(e.userId) ?? "", late: e.status === "planned" && e.startsAt < now })),

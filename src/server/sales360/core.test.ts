@@ -86,7 +86,7 @@ describe("Sales360 on the CRM leads", () => {
   });
 
   it("new lead: number, stage, SLA, score; dedupe by mobile and by email", async () => {
-    const a = await leads.createLead({ name: "Rahul Sharma", mobile: "+91 98765 43210", email: "Rahul@Example.com", volume: "1,500", source: "meta_form" }, null);
+    const a = await leads.createLead({ name: "Rahul Sharma", mobile: "+91 98765 43210", email: "Rahul@Example.com", volume: "1,500", source: "meta_form", fromAd: true }, null);
     const l = await get(a.id);
     expect(l.leadNo).toBeGreaterThanOrEqual(1001);
     expect(l.stage).toBe("new");
@@ -94,15 +94,15 @@ describe("Sales360 on the CRM leads", () => {
     expect(l.emailNorm).toBe("rahul@example.com");
     expect(l.score).toBeGreaterThan(0);
     expect(l.slaDueAt!.getTime() - l.createdAt.getTime()).toBeGreaterThan(29 * 60_000);
-    expect((await leads.createLead({ name: "Same mobile", mobile: "9876543210" }, null)).existing).toBe(true);
-    const byEmail = await leads.createLead({ name: "Same email", mobile: "9111111111", email: "rahul@example.com " }, null);
+    expect((await leads.createLead({ name: "Same mobile", mobile: "9876543210", fromAd: true }, null)).existing).toBe(true);
+    const byEmail = await leads.createLead({ name: "Same email", mobile: "9111111111", email: "rahul@example.com ", fromAd: true }, null);
     expect(byEmail).toEqual({ id: a.id, existing: true });
   });
 
   it("smart / round-robin assignment with history; executives cannot assign or see others' leads", async () => {
     await setMode("smart");
-    const x = await leads.createLead({ name: "Auto One", mobile: "9000000001" }, null);
-    const y = await leads.createLead({ name: "Auto Two", mobile: "9000000002" }, null);
+    const x = await leads.createLead({ name: "Auto One", mobile: "9000000001", fromAd: true }, null);
+    const y = await leads.createLead({ name: "Auto Two", mobile: "9000000002", fromAd: true }, null);
     const [lx, ly] = [await get(x.id), await get(y.id)];
     expect(new Set([lx.assignedTo, ly.assignedTo])).toEqual(new Set(["u_ravi", "u_sonu"])); // fewest open leads first
     expect(lx.stage).toBe("new"); // owner is not a step
@@ -123,7 +123,7 @@ describe("Sales360 on the CRM leads", () => {
     expect((await get(x.id)).assignedTo).toBeNull();
     expect(await s360.bulkAssign(owner, [x.id, y.id], null, "round_robin")).toBe(2);
     await setMode("manual");
-    const z = await leads.createLead({ name: "Manual mode", mobile: "9000000003" }, null);
+    const z = await leads.createLead({ name: "Manual mode", mobile: "9000000003", fromAd: true }, null);
     expect((await get(z.id)).assignedTo).toBeNull();
   });
 

@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const campaign = v.utmCampaign || (v.fbclid || v.utmSource ? "Meta ad — B2B WhatsApp" : "B2B WhatsApp page");
   try {
     const r = await createLead({
-      name: v.name, mobile: v.mobile, source: "website", campaign, adName: v.utmContent || null, segment: "b2b", interest: "B2B cargo (10 kg+)",
+      name: v.name, mobile: v.mobile, source: "website", fromAd: true, campaign, adName: v.utmContent || null, segment: "b2b", interest: "B2B cargo (10 kg+)",
       answers: [
         { q: "Contact on", a: "WhatsApp 99974 04427" },
         ...(v.utmSource ? [{ q: "Came from", a: v.utmSource }] : []),

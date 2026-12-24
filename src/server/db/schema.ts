@@ -2694,6 +2694,8 @@ export const crmLeads = pgTable("crm_leads", {
   qual: jsonb("qual").notNull().default({}),
   firstShipmentAt: ts("first_shipment_at"),
   lastShipmentAt: ts("last_shipment_at"),
+  /** Came from an ad, or added / assigned by staff; false = only wrote on WhatsApp (migration 0137). Lists use server/crm/shown.ts. */
+  inLeads: boolean("in_leads").notNull().default(true),
 }, (t) => [
   index("crm_leads_life").on(t.assignedTo, t.life),
   index("crm_leads_org").on(t.orgId),

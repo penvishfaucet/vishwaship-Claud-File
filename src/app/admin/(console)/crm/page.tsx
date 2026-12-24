@@ -8,6 +8,7 @@ import { requireStaff } from "@/server/auth/session";
 import { crmStaff, isManager, quickMessages, staffNames } from "@/server/crm/leads";
 import { getDb, schema } from "@/server/db/client";
 import { CLOSED_STATUSES, CONNECTION_LABEL, LEAD_SOURCES, LEAD_STATUSES, SOURCE_LABEL, STATUS_LABEL, TEMPS, TEMP_LABEL, type LeadStatus, callOutcome, istShort, leadConnection, leadTemp, messageKeyFor } from "@/lib/crm";
+import { SHOWN } from "@/server/crm/shown";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "CRM Leads — Vishwaship Admin" };
@@ -56,10 +57,10 @@ export default async function CrmLeads({ searchParams }: { searchParams: Promise
     closed: inArray(L.status, ["not_interested", "lost"]),
     all: undefined,
   };
-  const rows = await db.select().from(L).where(and(...scope, tabCond[tab]))
+  const rows = await db.select().from(L).where(and(SHOWN, ...scope, tabCond[tab]))
     .orderBy(...(tab === "due" ? [asc(L.nextFollowUpAt)] : tab === "wa" ? [desc(L.lastWaInAt)] : [desc(sql`coalesce(${L.lastActivityAt}, ${L.createdAt})`)])).limit(300);
   const counts = Object.fromEntries(await Promise.all(TABS.map(async ([k]) => {
-    const [c] = await db.select({ n: count() }).from(L).where(and(...scope, tabCond[k]));
+    const [c] = await db.select({ n: count() }).from(L).where(and(SHOWN, ...scope, tabCond[k]));
     return [k, Number(c.n)] as const;
   })));
   const staff = await crmStaff();

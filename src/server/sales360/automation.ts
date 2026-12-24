@@ -7,6 +7,7 @@ import { newId } from "@/server/util/ids";
 import { AUTO_SETTING, type AutoSettings, DEFAULT_AUTO, cleanAuto, dueRule, ruleProblems, sendingHours } from "@/lib/sales360-auto";
 import { OPEN_STAGES } from "@/lib/sales360";
 import { type Actor, S360Error, isMgr } from "./core";
+import { SHOWN } from "@/server/crm/shown";
 
 /** Sales360 → Automation (design p.15). Rules in lib/sales360-auto.ts; this file stores, runs and reports them. */
 export async function autoSettings(): Promise<AutoSettings> {
@@ -59,7 +60,7 @@ export async function sweepAutomation(now = new Date(), limit = 50) {
   const L = schema.crmLeads;
   const R = schema.crmAutomationRuns;
   const week = new Date(now.getTime() - 7 * 86400_000);
-  const leads = await db.select().from(L).where(and(inArray(L.stage, OPEN_STAGES), isNotNull(L.mobile), isNull(L.waOptOutAt), ne(L.quality, "junk"),
+  const leads = await db.select().from(L).where(and(SHOWN, inArray(L.stage, OPEN_STAGES), isNotNull(L.mobile), isNull(L.waOptOutAt), ne(L.quality, "junk"),
     or(and(isNotNull(L.firstMessagedAt), gte(L.firstMessagedAt, new Date(now.getTime() - 45 * 86400_000))), gte(L.stageChangedAt, week)))).limit(1000);
   if (!leads.length) return { sent: 0, failed: 0 };
   const runs = await db.select().from(R).where(inArray(R.leadId, leads.map((l) => l.id)));

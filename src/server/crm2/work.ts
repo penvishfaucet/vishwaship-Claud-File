@@ -6,6 +6,7 @@ import { type Actor, S360Error, isMgr, leadFor, namesOf } from "@/server/sales36
 import { OPEN_STAGES } from "@/lib/sales360";
 import { type Crm2Settings, type QueueKey, SKIP_REASONS, type WorkCategory, greeting, inCategory, isWorkCategory, istDayKey, istDayStart, orderQueue, queueLabel, resultLabel, slotOf } from "@/lib/crm2";
 import { crm2Settings } from "./settings";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Start Work: one customer after the other. The session and its list live in the database, so closing the browser,
@@ -20,7 +21,7 @@ async function myLeads(userId: string) {
   return db.select({
     id: L.id, stage: L.stage, life: L.life, quality: L.quality, score: L.score, nextFollowUpAt: L.nextFollowUpAt, nextAction: L.nextAction, firstContactAt: L.firstContactAt, waUnread: L.waUnread, lastWaInAt: L.lastWaInAt,
     reviewAt: L.reviewAt, orgId: L.orgId, createdAt: L.createdAt, lastCallResult: L.lastCallResult,
-  }).from(L).where(and(eq(L.assignedTo, userId), ne(L.stage, "closed"))).limit(5000);
+  }).from(L).where(and(SHOWN, eq(L.assignedTo, userId), ne(L.stage, "closed"))).limit(5000);
 }
 
 async function openSession(userId: string, now: Date) {
@@ -157,7 +158,7 @@ export async function home(a: Actor & { name: string }, now = new Date()) {
   const { listCounts } = await import("./lists");
   const [plan, counts, [tot], sess] = await Promise.all([
     planner(a.userId, now, s), listCounts({ ...a, s360: "executive" }, { s }, now),
-    db.select({ all: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)})::int` }).from(L).where(eq(L.assignedTo, a.userId)), openSession(a.userId, now),
+    db.select({ all: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where ${inArray(L.stage, OPEN_STAGES)})::int` }).from(L).where(and(SHOWN, eq(L.assignedTo, a.userId))), openSession(a.userId, now),
   ]);
   return { greeting: greeting(now), name: a.name.trim().split(/\s+/)[0] || a.name, plan, counts, assigned: Number(tot.all), open: Number(tot.open), session: sess ? { category: sess.category, status: sess.status } : null };
 }
@@ -180,7 +181,7 @@ export async function daySummary(a: Actor, userId: string, day: string, now = ne
       waOwn: nOf("whatsapp"), waApi: nOf("wa_out"), fuSet: sql<number>`count(*) filter (where ${A.kind} = 'follow_up' or (${A.kind} = 'call' and ${A.meta}->>'followUp' is not null))::int`, notes: nOf("note"), skipped: sql<number>`count(distinct ${A.leadId}) filter (where ${A.kind} = 'work_skip')::int`,
     }).from(A).where(mine),
     db.select({ n: sql<number>`count(distinct ${AS.leadId})::int` }).from(AS).where(and(eq(AS.toUserId, userId), gte(AS.createdAt, start), lt(AS.createdAt, end))),
-    db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(eq(L.assignedTo, userId), isNotNull(L.convertedAt), gte(L.convertedAt, start), lt(L.convertedAt, end))),
+    db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, eq(L.assignedTo, userId), isNotNull(L.convertedAt), gte(L.convertedAt, start), lt(L.convertedAt, end))),
     planner(userId, now),
     db.select({ r: sql<string>`coalesce(${A.meta}->>'result', ${A.meta}->>'outcome')`, n: sql<number>`count(*)::int` }).from(A).where(and(mine, eq(A.kind, "call"))).groupBy(sql`1`),
     namesOf([userId]),
@@ -203,7 +204,7 @@ export async function followUps(a: Actor, tab: string, userId?: string, now = ne
   const alive = and(who, ne(L.stage, "closed"), isNotNull(L.nextFollowUpAt));
   const w = { overdue: lt(L.nextFollowUpAt, now), today: and(gte(L.nextFollowUpAt, now), lt(L.nextFollowUpAt, t1)), tomorrow: and(gte(L.nextFollowUpAt, t1), lt(L.nextFollowUpAt, t2)), upcoming: gte(L.nextFollowUpAt, t2) };
   const n = (c: Parameters<typeof and>[0]) => sql<number>`count(*) filter (where ${c})::int`;
-  const [cnt] = await db.select({ overdue: n(w.overdue), today: n(w.today), tomorrow: n(w.tomorrow), upcoming: n(w.upcoming) }).from(L).where(alive);
+  const [cnt] = await db.select({ overdue: n(w.overdue), today: n(w.today), tomorrow: n(w.tomorrow), upcoming: n(w.upcoming) }).from(L).where(and(SHOWN, alive));
   const counts = { overdue: Number(cnt.overdue), today: Number(cnt.today), tomorrow: Number(cnt.tomorrow), upcoming: Number(cnt.upcoming) };
   if (tab === "completed") {
     const { followups } = await import("@/server/crm-app/accountability");
@@ -211,7 +212,7 @@ export async function followUps(a: Actor, tab: string, userId?: string, now = ne
     return { tab, counts, rows: [], done: done.rows.slice(0, 200).map((r) => ({ leadId: r.leadId, name: r.lead, at: r.doneAt, due: r.dueAt, delay: r.delay, text: r.outcome, by: r.user })) };
   }
   const key = (tab in w ? tab : "today") as keyof typeof w;
-  const rows = await db.select().from(L).where(and(alive, w[key])).orderBy(L.nextFollowUpAt).limit(300);
+  const rows = await db.select().from(L).where(and(SHOWN, alive, w[key])).orderBy(L.nextFollowUpAt).limit(300);
   const names = await namesOf(rows.map((r) => r.assignedTo));
   const { card } = await import("./flow");
   return { tab: key as string, counts, done: [], rows: rows.map((l) => card(l, s, names, now)) };

@@ -24,7 +24,7 @@ const get = async (id: string) => (await db.select().from(L).where(eq(L.id, id))
 const listed = async (a: typeof owner | typeof ravi, f: Parameters<typeof s360.listLeads>[1]) => (await s360.listLeads(a, f)).rows.map((r) => r.id);
 let n = 10;
 const lead = async (stage: string, to: string | null = "u_ravi") => {
-  const { id } = await leads.createLead({ name: `Lead ${n}`, mobile: `90000001${n++}`, source: "website" }, null);
+  const { id } = await leads.createLead({ name: `Lead ${n}`, mobile: `90000001${n++}`, source: "website", fromAd: true }, null);
   if (to) await s360.assignLead(owner, id, to);
   await db.update(L).set({ stage }).where(eq(L.id, id));
   return id;

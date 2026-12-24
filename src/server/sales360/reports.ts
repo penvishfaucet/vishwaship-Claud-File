@@ -6,6 +6,7 @@ import { type Stage, QUALIFIED_STAGES, WON_STAGES, lostReasonLabel } from "@/lib
 import { BUSINESS_TYPES, SELL_CHANNELS, businessLabel, channelLabel, shipLabel } from "@/lib/sales360-class";
 import { SOURCE_LABEL } from "@/lib/crm";
 import { type Actor, namesOf } from "./core";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * Sales360 → Reports (phase 6). Leads received in a date range (IST) and how far they got — by source, owner,
@@ -61,20 +62,20 @@ export async function report(a: Actor, fromIso?: string, toIso?: string) {
   const where: Array<SQL | undefined> = [gte(L.createdAt, r.start), lt(L.createdAt, r.end)];
   if (a.s360 === "executive") where.push(eq(L.assignedTo, a.userId));
   const w = and(...where);
-  const [total] = await db.select(measures).from(L).where(w);
-  const bySource = await db.select({ key: L.source, ...measures }).from(L).where(w).groupBy(L.source).orderBy(desc(sql`count(*)`));
-  const byOwner = await db.select({ key: L.assignedTo, ...measures }).from(L).where(w).groupBy(L.assignedTo).orderBy(desc(sql`count(*)`));
+  const [total] = await db.select(measures).from(L).where(and(SHOWN, w));
+  const bySource = await db.select({ key: L.source, ...measures }).from(L).where(and(SHOWN, w)).groupBy(L.source).orderBy(desc(sql`count(*)`));
+  const byOwner = await db.select({ key: L.assignedTo, ...measures }).from(L).where(and(SHOWN, w)).groupBy(L.assignedTo).orderBy(desc(sql`count(*)`));
   const byCampaign = await db.select({ key: sql<string>`coalesce(${L.campaign}, 'No campaign')`, campaignId: sql<string | null>`max(${L.metaCampaignId})`, ...measures }).from(L)
-    .where(and(w, isNotNull(L.campaign))).groupBy(sql`coalesce(${L.campaign}, 'No campaign')`).orderBy(desc(sql`count(*)`)).limit(50);
+    .where(and(SHOWN, w, isNotNull(L.campaign))).groupBy(sql`coalesce(${L.campaign}, 'No campaign')`).orderBy(desc(sql`count(*)`)).limit(50);
   // one row per IST day and campaign (owner 2026-12-19: "date wise, how many leads are coming")
   const istDay = sql<string>`to_char(${L.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`;
   const dayRows = await db.select({ day: istDay, campaign: sql<string>`coalesce(${L.campaign}, 'No campaign')`, n: measures.leads, qualified: measures.qualified, converted: measures.converted, junk: measures.junk }).from(L)
-    .where(w).groupBy(sql`1`, sql`2`).orderBy(sql`1 desc`, desc(sql`count(*)`));
-  const lost = await db.select({ key: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(w, eq(L.stage, "closed"))).groupBy(L.lostReason).orderBy(desc(sql`count(*)`));
+    .where(and(SHOWN, w)).groupBy(sql`1`, sql`2`).orderBy(sql`1 desc`, desc(sql`count(*)`));
+  const lost = await db.select({ key: L.lostReason, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, w, eq(L.stage, "closed"))).groupBy(L.lostReason).orderBy(desc(sql`count(*)`));
   // the two classification layers (owner 2026-12-11): business type / selling channel, and shipping type
-  const byBiz = await db.select({ key: L.businessType, ...measures }).from(L).where(w).groupBy(L.businessType);
-  const byChannel = await db.select({ key: L.sellChannel, ...measures }).from(L).where(w).groupBy(L.sellChannel);
-  const byShip = await db.select({ key: L.segment, ...measures }).from(L).where(w).groupBy(L.segment);
+  const byBiz = await db.select({ key: L.businessType, ...measures }).from(L).where(and(SHOWN, w)).groupBy(L.businessType);
+  const byChannel = await db.select({ key: L.sellChannel, ...measures }).from(L).where(and(SHOWN, w)).groupBy(L.sellChannel);
+  const byShip = await db.select({ key: L.segment, ...measures }).from(L).where(and(SHOWN, w)).groupBy(L.segment);
   const order = (keys: string[]) => (x: { key: string | null }) => { const i = keys.indexOf(x.key ?? ""); return i < 0 ? 99 : i; };
   const cat = <T extends { key: string | null }>(rows: T[], keys: string[], label: (k: string | null) => string) =>
     [...rows].sort((p, q) => order(keys)(p) - order(keys)(q)).map((x) => ({ ...(numify(x) as unknown as M), key: x.key, label: label(x.key) || "Not specified" }));

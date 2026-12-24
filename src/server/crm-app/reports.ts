@@ -10,6 +10,7 @@ import { leaderboard, personStats, rate } from "./stats";
 import { attendance } from "./employee";
 import { commitments, delays, followups } from "./accountability";
 import { funnel } from "./control";
+import { SHOWN } from "@/server/crm/shown";
 
 /**
  * The 20 admin reports (owner spec §34) as plain tables, so the same data shows on screen and exports to CSV,
@@ -60,9 +61,9 @@ export async function report(a: Actor, key: string, q: { period?: string; from?:
     }
     case "whatsapp": {
       const st = await stats();
-      const un = await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, ids.length ? ids : ["-"]), sql`${L.waUnread} > 0`)).groupBy(L.assignedTo);
+      const un = await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids.length ? ids : ["-"]), sql`${L.waUnread} > 0`)).groupBy(L.assignedTo);
       return { ...base, columns: ["Employee", "Messages sent", "Customer replies", "Unanswered now", "Plan messages (Msg 1–5)"],
-        rows: await Promise.all(people.map(async (x) => { const v = st.get(x.id)!; const [w] = await db.select({ n: sql<number>`coalesce(sum(${L.waSteps}), 0)::int` }).from(L).where(eq(L.assignedTo, x.id)); return [x.name, v.wa, v.replies, Number(un.find((u) => u.u === x.id)?.n ?? 0), Number(w.n)]; })),
+        rows: await Promise.all(people.map(async (x) => { const v = st.get(x.id)!; const [w] = await db.select({ n: sql<number>`coalesce(sum(${L.waSteps}), 0)::int` }).from(L).where(and(SHOWN, eq(L.assignedTo, x.id))); return [x.name, v.wa, v.replies, Number(un.find((u) => u.u === x.id)?.n ?? 0), Number(w.n)]; })),
         links: people.map((x) => `/crm/team/${x.id}/?tab=whatsapp`), note: "Cloud API messages are verified by WhatsApp; messages sent from the salesperson's own WhatsApp are counted when the salesperson marks them sent." };
     }
     case "assignment": {
@@ -94,10 +95,10 @@ export async function report(a: Actor, key: string, q: { period?: string; from?:
           r.e.actualStartAt && r.e.actualEndAt ? `${Math.round((r.e.actualEndAt.getTime() - r.e.actualStartAt.getTime()) / 60_000)} min` : "", r.e.verifiedBy === "provider" ? "Provider" : "Staff reported"]),
         links: rows.map((r) => (r.e.leadId ? leadLink(r.e.leadId) : null)) };
       if (key === "demos") {
-        const ds = await db.select({ s: L.demoStatus, n: sql<number>`count(*)::int` }).from(L).where(only ? eq(L.assignedTo, only) : undefined).groupBy(L.demoStatus);
+        const ds = await db.select({ s: L.demoStatus, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, only ? eq(L.assignedTo, only) : undefined)).groupBy(L.demoStatus);
         const n = (k: string) => Number(ds.find((x) => x.s === k)?.n ?? 0);
         const done = n("completed");
-        const [conv] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(eq(L.demoStatus, "completed"), eq(L.stage, "converted"), only ? eq(L.assignedTo, only) : undefined));
+        const [conv] = await db.select({ n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, eq(L.demoStatus, "completed"), eq(L.stage, "converted"), only ? eq(L.assignedTo, only) : undefined));
         t.chart = DEMO_STATUSES.map((x) => ({ label: x.label, n: n(x.key) }));
         t.note = `Offered ${n("offered") + n("interested") + n("scheduled") + done + n("declined")} · accepted ${n("interested") + n("scheduled") + done} · scheduled ${n("scheduled")} · completed ${done} · pending ${n("pending") + n("reschedule")} · declined ${n("declined")} · demo-to-conversion ${rate(Number(conv.n), done)}. Demos are optional — a declined demo never lowers a score.`;
       }
@@ -105,7 +106,7 @@ export async function report(a: Actor, key: string, q: { period?: string; from?:
     }
     case "conversion": case "lost": {
       const w = key === "conversion" ? and(eq(L.stage, "converted"), gte(L.convertedAt, p.start), lt(L.convertedAt, p.end)) : and(eq(L.stage, "closed"), gte(L.stageChangedAt, p.start), lt(L.stageChangedAt, p.end));
-      const rows = await db.select().from(L).where(and(w, only ? eq(L.assignedTo, only) : undefined)).orderBy(desc(L.updatedAt)).limit(3000);
+      const rows = await db.select().from(L).where(and(SHOWN, w, only ? eq(L.assignedTo, only) : undefined)).orderBy(desc(L.updatedAt)).limit(3000);
       const names = await namesOf(rows.map((r) => r.assignedTo));
       const t: Table = { ...base, columns: key === "conversion" ? ["Converted", "Lead", "Employee", "Source", "Campaign", "First recharge", "Days to convert"] : ["Closed", "Lead", "Employee", "Reason", "Calls", "Messages", "Source"],
         rows: rows.map((l) => key === "conversion"
@@ -173,7 +174,7 @@ export async function report(a: Actor, key: string, q: { period?: string; from?:
         accounts: sql<number>`count(*) filter (where ${L.orgId} is not null)::int`, converted: sql<number>`count(*) filter (where ${L.stage} = 'converted')::int`,
         junk: sql<number>`count(*) filter (where ${L.stage} = 'closed' and ${L.lostReason} in ('junk','invalid'))::int`, first: sql<number>`coalesce(sum(${L.firstRechargePaise}), 0)::bigint`,
         campaignId: sql<string | null>`max(${L.metaCampaignId})`,
-      }).from(L).where(and(gte(L.createdAt, p.start), lt(L.createdAt, p.end), only ? eq(L.assignedTo, only) : undefined)).groupBy(sql`1`).orderBy(sql`2 desc`).limit(200);
+      }).from(L).where(and(SHOWN, gte(L.createdAt, p.start), lt(L.createdAt, p.end), only ? eq(L.assignedTo, only) : undefined)).groupBy(sql`1`).orderBy(sql`2 desc`).limit(200);
       const spend = await db.select({ id: schema.metaCampaignSpend.campaignId, paise: sql<number>`coalesce(sum(${schema.metaCampaignSpend.spendPaise}), 0)::bigint` }).from(schema.metaCampaignSpend)
         .where(and(gte(schema.metaCampaignSpend.day, istDate(p.start)), sql`${schema.metaCampaignSpend.day} <= ${istDate(new Date(p.end.getTime() - 1))}`)).groupBy(schema.metaCampaignSpend.campaignId);
       return { ...base, columns: ["Campaign / source", "Leads", "Contacted", "Qualified", "Accounts", "Converted", "Junk", "First recharges", "Ad spend (+18% GST)", "Cost per lead", "Cost per conversion"],
@@ -221,7 +222,7 @@ export async function dailyReport(a: Actor, day: string, userId?: string) {
   const db = await getDb();
   const L = schema.crmLeads;
   const tomorrow = istDayRange(istDate(new Date(end.getTime() + 3600_000)));
-  const tmr = ids.length ? await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(inArray(L.assignedTo, ids), inArray(L.stage, OPEN_STAGES), gte(L.nextFollowUpAt, tomorrow.start), lt(L.nextFollowUpAt, tomorrow.end))).groupBy(L.assignedTo) : [];
+  const tmr = ids.length ? await db.select({ u: L.assignedTo, n: sql<number>`count(*)::int` }).from(L).where(and(SHOWN, inArray(L.assignedTo, ids), inArray(L.stage, OPEN_STAGES), gte(L.nextFollowUpAt, tomorrow.start), lt(L.nextFollowUpAt, tomorrow.end))).groupBy(L.assignedTo) : [];
   const notes = ids.length ? await db.select().from(schema.crmRemarks).where(and(eq(schema.crmRemarks.about, `daily:${day}`), inArray(schema.crmRemarks.userId, ids))) : [];
   const brk = ids.length ? await db.select().from(schema.crmStatusLog).where(and(inArray(schema.crmStatusLog.userId, ids), gte(sql`coalesce(${schema.crmStatusLog.endedAt}, now())`, start), lt(schema.crmStatusLog.startedAt, end))) : [];
   const rows = people.map((p) => {
