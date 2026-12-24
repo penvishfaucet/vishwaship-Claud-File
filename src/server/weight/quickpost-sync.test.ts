@@ -55,23 +55,20 @@ describe("QuickPost weight discrepancies", () => {
     expect(quickpostClientDeadline(new Date("2026-12-23T18:00:00Z"), NOW)!.getTime()).toBe(NOW.getTime() + 24 * 3600_000);
   });
 
-  it("raises it once, open and not debited; debits our cost + margin + GST only when the time is over", async () => {
+  it("raises it once and debits our cost + margin + GST at once", async () => {
     list = [row(), row({ awbNumber: "NOTOURS" }), row({ awbNumber: "OTHERPARTNER" })];
     expect((await syncQuickpostWeights({ now: NOW })).message).toMatch(/1 new raised.*2 not Vishwaship/);
     await syncQuickpostWeights({ now: NOW });
     const all = await disputes();
     expect(all).toHaveLength(1);
-    expect(all[0]).toMatchObject({ shipmentId: "s1", status: "open", chargedAt: null, carrierGrams: 2000, courierExtraPaise: 3000, chargePaise: 4_248 }); // 30 × 1.2 × 1.18
+    expect(all[0]).toMatchObject({ shipmentId: "s1", status: "charged", carrierGrams: 2000, courierExtraPaise: 3000, chargePaise: 4_248 }); // 30 × 1.2 × 1.18
     expect(all[0].deadlineAt.toISOString()).toBe("2026-12-24T13:00:52.931Z");
     expect(JSON.stringify(all[0].evidence)).not.toMatch(/quickpost|₹/i);
-    expect(await bal()).toBe(0);
-    expect((await svc.chargeDueDisputes(new Date("2026-12-24T12:00:00Z"))).charged).toBe(0);
-    expect((await svc.chargeDueDisputes(new Date("2026-12-24T13:01:00Z"))).charged).toBe(1);
     expect((await svc.chargeDueDisputes(new Date("2026-12-24T14:01:00Z"))).charged).toBe(0);
     expect(await bal()).toBe(-4_248);
   });
 
-  it("Cargo list too; a disputed one is not debited and QuickPost's refusal rings the bell once", async () => {
+  it("Cargo list too; a disputed one is not debited twice and QuickPost's refusal rings the bell once", async () => {
     list = []; cargo = [row({ awbNumber: "CARGO1" })];
     await syncQuickpostWeights({ now: NOW });
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s2"));
@@ -80,7 +77,10 @@ describe("QuickPost weight discrepancies", () => {
     cargo = [row({ awbNumber: "CARGO1", adminStatus: "Discrepancy Declined" })];
     await syncQuickpostWeights({ now: NOW }); await syncQuickpostWeights({ now: NOW });
     expect((await db.select().from(schema.staffAlerts)).filter((a) => /declined the weight dispute/.test(a.title))).toHaveLength(1);
-    expect(await bal()).toBe(-4_248);
+    expect(await bal()).toBe(-8_496); // both charged once
+    cargo = [row({ awbNumber: "CARGO1", adminStatus: "Discrepancy Accepted" })]; // a word not seen before still reaches staff
+    await syncQuickpostWeights({ now: NOW });
+    expect((await db.select().from(schema.staffAlerts)).filter((a) => /answered "discrepancy accepted"/.test(a.title))).toHaveLength(1);
   });
 
   it("falls back to the panel login; an OTP request stops the schedule until staff syncs", async () => {

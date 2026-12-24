@@ -7,7 +7,8 @@ import { staffAlert } from "@/server/payments/recharge";
 import type { PricedQuote } from "@/server/pricing/engine";
 import { newId } from "@/server/util/ids";
 import { confirmRtoCharge, sweepRtoCharges } from "./charges";
-import { applyExtraLines, matchShipmozoExtras, readVelocityExtras, type ExtraLine } from "./extra";
+import { applyExtraLines, matchShipmozoExtras, readVelocityExtras, shipmozoWeightKept, type ExtraLine } from "./extra";
+import { courierGaveBack } from "@/server/weight/service";
 
 /**
  * RTO charges, fully automatic (owner 2026-12-22, AWB 376210599451: Velocity took ₹34.22 for the return, the customer
@@ -137,6 +138,10 @@ export async function runRtoAuto(opts: { shipmozo?: boolean; fetchImpl?: typeof 
     const book = await passbookRows(sess.token, DAYS + 2, opts.fetchImpl ?? fetch);
     const lines = shipmozoRtoLines(book);
     extras.push(...(await matchShipmozoExtras(book, account)));
+    // Shipmozo gave a weight charge back: the customer gets it back
+    const kept = shipmozoWeightKept(book);
+    if (kept.size) for (const s of await db.select({ id: schema.shipments.id, awb: schema.shipments.awb }).from(schema.shipments).where(and(eq(schema.shipments.provider, account), inArray(sql`upper(${schema.shipments.awb})`, [...kept.keys()]))))
+      await guard(`Weight refund ${s.awb}`, async () => { await courierGaveBack(s.id, kept.get(s.awb!.toUpperCase())!, "shipmozo_passbook"); });
     for (const { s } of mine) { const l = lines.get(s.awb!.toUpperCase()); if (l) add(s.id, l); }
   });
   await guard("Passbooks and bills", async () => readUploads(rows.filter((r) => !found.has(r.s.id)), add));

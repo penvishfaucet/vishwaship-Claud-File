@@ -78,25 +78,23 @@ describe("b2bChargedWeight", () => {
   });
 });
 
-describe("raise, accept or dispute, debit when the time is over", () => {
-  it("raises once per shipment, debits when the time is over (may go negative), passbook line names AWB and client", async () => {
+describe("raise, debit at once, dispute, refund", () => {
+  it("raises once per shipment and debits at once (may go negative), passbook line names AWB and client", async () => {
     await shipment("sh1", "LR1001", 50_000);
     const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 70_000, source: "api" });
     expect(r).toMatchObject({ status: "created", chargePaise: 31_860 });
     expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, "sh1")))[0].carrierWeightGrams).toBe(70_000);
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "sh1"));
-    expect(d).toMatchObject({ status: "open", chargedAt: null, source: "api", bookedChargeableGrams: 50_000, carrierGrams: 70_000 });
-    expect(d.deadlineAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 86400_000); // 7 days to accept or dispute
-    expect((await wallet()).postedPaise).toBe(0);
-    expect((await svc.chargeDueDisputes(new Date(Date.now() + 6 * 86400_000))).charged).toBe(0);
-    expect((await svc.chargeDueDisputes(new Date(Date.now() + 7.1 * 86400_000))).charged).toBe(1);
+    expect(d).toMatchObject({ status: "charged", chargedAt: expect.any(Date), source: "api", bookedChargeableGrams: 50_000, carrierGrams: 70_000 });
+    expect(d.deadlineAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 86400_000); // 7 days to dispute
+    expect((await svc.chargeDueDisputes(new Date(Date.now() + 7.1 * 86400_000))).charged).toBe(0); // the sweep never takes it again
     expect((await wallet()).postedPaise).toBe(-31_860); // wallet was empty: goes below zero
     const led = await db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.refId, d.id));
     expect(led.map((l) => l.memo)).toEqual([expect.stringMatching(/Weight discrepancy · AWB LR1001 · .* · booked 50\.00 kg → courier 70\.00 kg/)]);
     const notes = await db.select().from(schema.billingDocuments).where(eq(schema.billingDocuments.refId, d.id));
     expect(notes.map((n) => n.kind)).toEqual(["debit_note"]);
     const alerts = await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG));
-    expect(alerts.some((a) => /AWB LR1001.*accept or dispute by .*, then it is debited/.test(a.title))).toBe(true);
+    expect(alerts.some((a) => /AWB LR1001.*debited from your wallet\. Dispute by .* if wrong/.test(a.title))).toBe(true);
     // the same courier weight again: nothing more
     expect((await svc.raiseWeightDiscrepancy({ shipmentId: "sh1", carrierGrams: 70_000, source: "api" })).status).toBe("exists");
     // the courier re-weighs it again at 80 kg (owner 2026-12-05): only the difference is debited, once —
@@ -118,15 +116,35 @@ describe("raise, accept or dispute, debit when the time is over", () => {
     await shipment("sh2", "LR1002", 50_000);
     const r = await svc.raiseWeightDiscrepancy({ shipmentId: "sh2", carrierGrams: 60_000, source: "manual" });
     if (r.status !== "created") throw new Error(r.status);
-    expect((await resolveWeightDispute(r.disputeId, "charge", "u_cust", "customer")).ok).toBe(true); // the client pressed Accept
-    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId)))[0].resolution).toBe("Accepted by you");
     const after = (await wallet()).postedPaise;
     expect(after).toBe(-r.chargePaise);
     await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, r.disputeId));
     expect((await resolveWeightDispute(r.disputeId, "charge", STAFF)).ok).toBe(true); // courier weight upheld
     expect((await wallet()).postedPaise).toBe(after); // not debited again
     expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId)))[0].status).toBe("charged");
+    const titles = (await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).map((a) => a.title);
+    expect(titles.some((t) => /refunded to your wallet: the weight charge on AWB LR1001/.test(t))).toBe(true);
+    expect(titles.some((t) => /AWB LR1002\): the courier's weight stands.*stays debited/.test(t))).toBe(true);
     await resolveWeightDispute(r.disputeId, "waive", STAFF); // clean up for the next tests
+  });
+
+  it("one left open (older rule, or a debit that failed) is debited by the next sweep before its deadline, and the client is told", async () => {
+    await shipment("sh2c", "LR1004", 50_000);
+    const before = (await wallet()).postedPaise;
+    await db.insert(schema.weightDisputes).values({ id: "wd_old", orgId: ORG, shipmentId: "sh2c", declaredGrams: 50_000, bookedChargeableGrams: 50_000, carrierGrams: 60_000, revisedChargeableGrams: 60_000, chargePaise: 5_000, deadlineAt: new Date(Date.now() + 5 * 86400_000), status: "open" });
+    expect((await svc.chargeDueDisputes()).charged).toBe(1);
+    expect((await svc.chargeDueDisputes()).charged).toBe(0);
+    expect((await wallet()).postedPaise).toBe(before - 5_000);
+    expect((await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).filter((a) => /₹50\.00 debited from your wallet: weight discrepancy on AWB LR1004.*Dispute by/.test(a.title))).toHaveLength(1);
+    // the courier returns part: a person is told; all of it: refunded, once
+    await db.update(schema.weightDisputes).set({ courierExtraPaise: 4_000 }).where(eq(schema.weightDisputes.id, "wd_old"));
+    expect(await svc.courierGaveBack("sh2c", 4_000, "t")).toBe("none");
+    expect(await svc.courierGaveBack("sh2c", 1_000, "t")).toBe("partly");
+    expect(await svc.courierGaveBack("sh2c", 1_000, "t")).toBe("none");
+    expect((await wallet()).postedPaise).toBe(before - 5_000);
+    expect(await svc.courierGaveBack("sh2c", 0, "t")).toBe("refunded");
+    expect(await svc.courierGaveBack("sh2c", 0, "t")).toBe("none");
+    expect((await wallet()).postedPaise).toBe(before);
   });
 
   it("a courier weight over 5× the booked weight is not debited automatically — it waits for Admin", async () => {
@@ -301,6 +319,11 @@ describe("send dispute to the courier, badges, admin alerts", () => {
     expect((await cd.sendDisputeToCourier(r.disputeId, STAFF)).ok).toBe(false); // no address saved yet
     expect((await cd.saveCourierMailSettings({ to: "not-an-email", cc: "" }, STAFF)).ok).toBe(false);
     expect((await cd.saveCourierMailSettings({ to: "ltl.disputes@delhivery.example, b2b@delhivery.example", cc: "owner@example.com" }, STAFF)).ok).toBe(true);
+    const { putPrivate } = await import("@/server/storage");
+    await putPrivate(`dispute-evidence/${ORG}/${r.disputeId}/abcdef123456.jpg`, Buffer.from("photo"));
+    const [w2] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId));
+    const ev2 = (w2.evidence as Array<{ by?: string; urls?: string[] }>).map((e) => (e.by === "seller" ? { ...e, urls: [...e.urls!, `/api/portal/disputes/${r.disputeId}/evidence?f=abcdef123456.jpg`] } : e));
+    await db.update(schema.weightDisputes).set({ evidence: ev2 }).where(eq(schema.weightDisputes.id, r.disputeId));
     const before = devOutbox.length;
     const sent = await cd.sendDisputeToCourier(r.disputeId, STAFF);
     expect(sent).toMatchObject({ ok: true });
@@ -310,6 +333,15 @@ describe("send dispute to the courier, badges, admin alerts", () => {
     expect(mails[0].text).toMatch(/Revised charged weight \(your re-weigh\): 41\.00 kg/);
     expect(mails[0].text).toMatch(/Correct weight as per the shipper: 30\.00 kg/);
     expect(mails[0].text).toMatch(/https:\/\/example\.com\/p1\.jpg/);
+    expect(mails[0].text).toMatch(/1 file\(s\) attached/);
+    expect(mails[0].text).not.toMatch(/api\/portal/);
+    expect((mails[0] as { attachments?: Array<{ filename: string }> }).attachments?.map((f) => f.filename)).toEqual(["photo-1.jpg"]);
+    // another partner without its own address is never mailed at Delhivery's: staff is told
+    await db.update(schema.shipments).set({ provider: "ekart" }).where(eq(schema.shipments.id, "sh9"));
+    const n = devOutbox.length;
+    await cd.forwardDispute(r.disputeId);
+    expect(devOutbox.length).toBe(n);
+    expect((await db.select().from(schema.staffAlerts)).some((a) => /could not be mailed.*No complaint email/.test(a.title))).toBe(true);
     const [after] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, r.disputeId));
     expect((after.evidence as Array<{ by?: string; to?: string[] }>).some((e) => e.by === "vishwaship" && e.to?.length === 3)).toBe(true);
   });

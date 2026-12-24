@@ -30,7 +30,7 @@ async function panelAction(fd: FormData) {
   else if (op === "dlv") {
     const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
     const r = await reconcileDelhiveryB2b();
-    msg = `Delhivery B2B: ${r.checked} LR(s) checked · ${r.raised} new discrepanc${r.raised === 1 ? "y" : "ies"} · ${r.toppedUp} revised again · ${r.lower} charged lower · ${r.fodSynced} FoD freight matched to Delhivery${r.errors.length ? ` · errors: ${r.errors.slice(0, 2).join("; ")}` : ""}`;
+    msg = `Delhivery B2B: ${r.checked} LR(s) checked · ${r.raised} new discrepanc${r.raised === 1 ? "y" : "ies"} · ${r.toppedUp} revised again · ${r.lower} charged lower · ${r.refunded} refunded · ${r.fodSynced} FoD freight matched to Delhivery${r.errors.length ? ` · errors: ${r.errors.slice(0, 2).join("; ")}` : ""}`;
   }
   revalidatePath("/admin/disputes/");
   redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);
@@ -87,11 +87,11 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
   const waiting = allRows.flatMap((r) => { const p = (r.d.calc as { pendingRevision?: PendingRev } | null)?.pendingRevision; return p && r.d.status !== "waived" && p.chargePaise > r.d.chargePaise ? [{ ...r, p: { ...p, deltaPaise: p.chargePaise - r.d.chargePaise } }] : []; });
   return (
     <>
-      <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. The client can accept (debited then) or dispute; undisputed ones are debited automatically when the time is over: up to 7 days, less where the courier partner gives less (QuickPost: 24 hours).</p></div></div>
+      <div className="page-h"><div><h1>Weight Disputes</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Courier weight above the booked chargeable weight is passed on to the client: re-rated at the booking rate with the same markup, plus GST. The amount is debited from the client’s wallet at once. The client can dispute for up to 7 days (less where the courier partner gives less, QuickPost: 24 hours); the dispute is mailed to the partner by itself. When the courier returns the money the client is refunded: by itself for Velocity, Shipmozo and Delhivery B2B, with Waive for the others. A weight over 5× the booked one waits here.</p></div></div>
       {fin && !focus && panel && (
         <section className="card mb12">
           <h2 className="h3" style={{ marginTop: 0 }}>Shipmozo weight discrepancies (automatic)</h2>
-          <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 6 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited when the client accepts or the time is over, FoD only informed. The login is stored encrypted and never shown.</p>
+          <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 2 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited at once, FoD only informed. The login is stored encrypted and never shown.</p>
           {sp.panel && <p className="note small">{sp.panel}</p>}
           <PanelLoginForm acct="shipmozo" panel={panel} />
           {plus && <><h3 className="b mt8" style={{ fontSize: 14, marginBottom: 4 }}>Shipmozo Plus (second account)</h3><p className="small muted" style={{ margin: "0 0 8px" }}>Its own panel login. With it, weight discrepancies, RTO charges and orders cancelled by Shipmozo are read for this account too.</p><PanelLoginForm acct="shipmozo_plus" panel={plus} /></>}
@@ -137,7 +137,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
       <div className="card p0 tbl-wrap only-desktop"><table className="tbl"><thead><tr><th>Customer</th><th>AWB</th><th>Declared</th><th>Carrier</th><th>Revised</th><th>Charge</th><th>Courier extra</th><th>Deadline</th><th>Status</th><th /></tr></thead>
         <tbody>{rows.map(({ d, sh, o }) => (
           <tr key={d.id}><td className="small">{o.businessName}</td><td className="mono tiny">{sh.awb}</td><td>{d.declaredGrams / 1000} kg</td><td>{d.carrierGrams / 1000} kg</td><td>{d.revisedChargeableGrams / 1000} kg</td><td>{formatINR(d.chargePaise)}<div className="tiny muted">{d.source}</div></td><td className="small">{(() => { const c = d.calc as { extraCostPreTax?: number; basis?: string } | null; return c?.extraCostPreTax != null ? <>{formatINR(c.extraCostPreTax)}<div className="tiny muted">{c.basis === "courier" ? "from report" : "re-rated"} · pre-GST</div></> : "—"; })()}</td><td className="small">{dueText(d.deadlineAt)}{(d.calc as { partnerDeadline?: string } | null)?.partnerDeadline && <div className="tiny muted">partner closes {dueText(new Date((d.calc as { partnerDeadline: string }).partnerDeadline))}</div>}</td><td><span className={`chip ${d.status === "disputed" ? "c-failed" : d.status === "open" ? "c-active" : "c-draft"}`}>{d.status === "disputed" ? "● client disputed" : d.status === "open" ? "● open" : d.status}</span>{(d.evidence as Array<{ by?: string; note?: string; claimedGrams?: number; urls?: string[] }>).filter((e) => e.by === "seller").map((e, i) => <div key={i} className="tiny" style={{ maxWidth: 260 }}><b>Seller:</b> {e.claimedGrams ? `${e.claimedGrams / 1000} kg — ` : ""}{e.note}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer noopener" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>)}</td>
-            <td>{fin && d.status !== "waived" && <DisputeButtons id={d.id} status={d.status} fod={!!(d.calc as { fod?: boolean } | null)?.fod && d.chargePaise === 0} courier={sh.carrierName} canSend={cmail.to.length > 0} sentAt={[...(d.evidence as Array<{ by?: string; at?: string }>)].reverse().find((e) => e.by === "vishwaship")?.at ?? null} />}</td></tr>
+            <td>{fin && d.status !== "waived" && <DisputeButtons id={d.id} status={d.status} fod={!!(d.calc as { fod?: boolean } | null)?.fod && d.chargePaise === 0} courier={sh.carrierName} sentAt={[...(d.evidence as Array<{ by?: string; at?: string }>)].reverse().find((e) => e.by === "vishwaship")?.at ?? null} />}</td></tr>
         ))}</tbody></table></div>
       {/* Phone: one card per discrepancy */}
       <div className="wd-cards" style={{ marginTop: -8 }}>
@@ -160,7 +160,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
                 {seller.length > 0 && <div className="wd-full"><dt>Client says</dt><dd className="tiny">{seller.map((e, i) => <div key={i}>{e.claimedGrams ? `${e.claimedGrams / 1000} kg — ` : ""}{e.note}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer noopener" style={{ marginLeft: 4 }}>[photo {j + 1}]</a>)}</div>)}</dd></div>}
                 {d.resolution && <div className="wd-full"><dt>Result</dt><dd className="tiny">{d.resolution}</dd></div>}
               </dl>
-              {fin && d.status !== "waived" && <div className="wd-actions"><DisputeButtons id={d.id} status={d.status} fod={!!c?.fod && d.chargePaise === 0} courier={sh.carrierName} canSend={cmail.to.length > 0} sentAt={[...(d.evidence as Array<{ by?: string; at?: string }>)].reverse().find((e) => e.by === "vishwaship")?.at ?? null} /></div>}
+              {fin && d.status !== "waived" && <div className="wd-actions"><DisputeButtons id={d.id} status={d.status} fod={!!c?.fod && d.chargePaise === 0} courier={sh.carrierName} sentAt={[...(d.evidence as Array<{ by?: string; at?: string }>)].reverse().find((e) => e.by === "vishwaship")?.at ?? null} /></div>}
             </article>
           );
         })}

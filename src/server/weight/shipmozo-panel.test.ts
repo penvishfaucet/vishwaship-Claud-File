@@ -62,7 +62,7 @@ describe("Shipmozo panel weight discrepancies", () => {
     const s = await pm.syncShipmozoPanel({ commit: true, fetchImpl: f });
     expect(s).toMatchObject({ ok: true, created: 1 });
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s_sm1"));
-    expect(d).toMatchObject({ carrierGrams: 21_500, courierExtraPaise: 1_500, status: "open" }); // ₹17.70 incl. GST → ₹15.00; prepaid: accept or dispute first
+    expect(d).toMatchObject({ carrierGrams: 21_500, courierExtraPaise: 1_500, status: "charged" }); // ₹17.70 incl. GST → ₹15.00; prepaid: debited at once
     expect((await pm.syncShipmozoPanel({ commit: true, fetchImpl: f })).created).toBe(0); // once
   });
 

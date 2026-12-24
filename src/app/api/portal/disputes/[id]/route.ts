@@ -5,6 +5,7 @@ import { apiCustomer } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
+import { enqueue } from "@/server/jobs/runner";
 import { newId } from "@/server/util/ids";
 import { dueText } from "@/server/weight/service";
 
@@ -26,7 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = await getDb();
   const [w] = await db.select().from(schema.weightDisputes).where(and(eq(schema.weightDisputes.id, id), eq(schema.weightDisputes.orgId, s.orgId)));
   if (!w) return apiError(404, "not_found", "Discrepancy not found");
-  // open = not debited yet; charged = debited before its deadline (accepted, or an older one): a refund follows if the dispute wins
+  // charged = debited when the courier charged it: refunded if the dispute wins; open = FoD, or a weight Admin is checking
   if (w.status !== "open" && w.status !== "charged") return apiError(409, "conflict", "This discrepancy is already disputed or resolved");
   if (w.deadlineAt < new Date()) return apiError(409, "conflict", "The dispute window for this shipment has closed");
   const evidence = [...(w.evidence as Array<Record<string, unknown>>), { label: "Seller dispute", by: "seller", claimedGrams: p.data.claimedGrams, note: p.data.reason, urls: [...p.data.evidenceUrls, ...p.data.evidenceFiles.map((f) => `/api/portal/disputes/${id}/evidence?f=${f}`)], at: new Date().toISOString() }];
@@ -39,6 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const partner = last ? `Raise it in the courier partner's panel before ${dueText(new Date(last))}. ` : "";
     await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_dispute", title: `${partner}Weight dispute raised by ${o?.name ?? "a client"} — LR ${sh?.lr ?? sh?.awb ?? ""}: says ${(p.data.claimedGrams / 1000).toFixed(2)} kg vs courier ${(w.carrierGrams / 1000).toFixed(2)} kg`.slice(0, 200), href: "/admin/disputes/", perm: "shipments.read" });
   }
+  await enqueue("weight.send_dispute", { id }, { dedupeKey: `weight.send_dispute:${id}:${Date.now()}` });
   await audit({ actorUserId: s.userId, actorKind: s.impersonatorId ? "staff" : "customer", orgId: s.orgId, action: "weight.dispute", targetType: "shipment", targetId: w.shipmentId, details: { claimedGrams: p.data.claimedGrams } });
   return NextResponse.json({ ok: true, status: "disputed" });
 }

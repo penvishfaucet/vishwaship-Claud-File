@@ -374,7 +374,7 @@ export async function scheduleSweeps() {
   // franchise commission on newly delivered shipments of franchise customers (idempotent)
   try { const { accrueCommissions } = await import("@/server/franchise/commission"); await accrueCommissions(); }
   catch (e) { console.error("[franchise]", (e as Error).message); }
-  // weight discrepancies not disputed within their window: debit the client wallet (once per discrepancy)
+  // weight discrepancies not debited yet: debit the client wallet now (once per discrepancy)
   try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
   // Owner 2026-12-13: wallet below zero → cancel its shipments not picked up yet (refund covers the dues), every 5 minutes
@@ -386,8 +386,8 @@ export async function scheduleSweeps() {
   // Owner 2026-12-18: orders Shipmozo cancelled itself (passbook "Order Cancel amount Received") → cancel + refund here, every 3 hours
   try { await enqueue("shipments.partner_cancel_sync", {}, { dedupeKey: `shipments.partner_cancel_sync:${Math.floor((minute + 20) / 180)}` }); }
   catch (e) { console.error("[partner cancel]", (e as Error).message); }
-  // Shipmozo weight discrepancies from the Shipmozo panel, every 6 hours (only when the panel login is saved)
-  try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 360)}` }); }
+  // Shipmozo weight discrepancies from the Shipmozo panel, every 2 hours (only when the panel login is saved)
+  try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 120)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
   // QuickPost weight discrepancies from its panel list, every 30 minutes (QuickPost gives only 24 hours to dispute)
   try { await enqueue("weight.quickpost_sync", {}, { dedupeKey: `weight.quickpost_sync:${Math.floor((minute + 11) / 30)}` }); }
@@ -510,6 +510,12 @@ registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
   const { panelStatus, syncShipmozoPanel } = await import("@/server/weight/shipmozo-panel");
   // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
   for (const account of SHIPMOZO_ADAPTERS) if ((await panelStatus(account)).configured) await syncShipmozoPanel({ commit: true, account });
+  return { done: true };
+});
+
+/** weight.send_dispute — a weight dispute the customer raised goes to the courier partner by mail. */
+registerHandler("weight.send_dispute", async (p): Promise<JobResult> => {
+  await (await import("@/server/weight/courier-dispute")).forwardDispute(String((p as { id?: string }).id ?? ""));
   return { done: true };
 });
 

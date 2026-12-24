@@ -3,7 +3,6 @@ import { AwbLink, OrderIdLink, portalOrderHref, portalTrackHref } from "@/compon
 import Link from "next/link";
 import { CheckCircle2, Hourglass, Scale, Wallet } from "lucide-react";
 import { desc, eq, inArray } from "drizzle-orm";
-import { AcceptWeight } from "@/components/portal/AcceptWeight";
 import { dueText } from "@/server/weight/service";
 import { DisputeForm } from "@/components/portal/DisputeForm";
 import { formatINR } from "@/lib/money";
@@ -11,7 +10,7 @@ import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 
 const kg = (g: number) => `${(g / 1000).toFixed(2)} kg`;
-const STATUS: Record<string, [string, string]> = { open: ["Action needed", "c-pending"], disputed: ["Under review", "c-pending"], accepted: ["Accepted", "c-draft"], waived: ["Waived — no charge", "c-active"], charged: ["Debited", "c-failed"] };
+const STATUS: Record<string, [string, string]> = { open: ["Being checked", "c-pending"], disputed: ["Under review", "c-pending"], accepted: ["Accepted", "c-draft"], waived: ["Waived — no charge", "c-active"], charged: ["Debited", "c-failed"] };
 
 type Ev = { label: string; url?: string; urls?: string[]; note?: string; by?: string; claimedGrams?: number };
 type Calc = { before?: { total: number }; after?: { total: number }; fod?: boolean; receiverBeforePaise?: number; receiverAfterPaise?: number } | null;
@@ -43,14 +42,14 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
     const debited = !!w.chargedAt && w.status !== "waived";
     const due = open ? (debited ? `Debited from your wallet. Courier weight wrong? Dispute by ${dueText(w.deadlineAt)} — refunded if the courier accepts.`
       : fodInfo ? `Courier weight wrong? Dispute by ${dueText(w.deadlineAt)}.`
-      : `Accept or raise a dispute by ${dueText(w.deadlineAt)}. After that the amount is debited from your wallet by itself.`)
-      : w.status === "open" ? "Time to dispute is over" : w.status === "disputed" && !debited ? "Nothing is debited while the dispute is reviewed." : null;
+      : `Vishwaship is checking the courier's weight; nothing is debited yet. You can raise a dispute by ${dueText(w.deadlineAt)}.`)
+      : w.status === "open" ? "Time to dispute is over" : w.status === "disputed" ? (debited ? "Sent to the courier. The amount is refunded to your wallet if the courier accepts." : "Nothing is debited while the dispute is reviewed.") : null;
     const charge = fodInfo ? "No charge" : formatINR(w.chargePaise);
     const chargeNote = c?.fod ? `FoD: receiver pays ${formatINR(c.receiverBeforePaise ?? 0)} → ${formatINR(c.receiverAfterPaise ?? 0)} at delivery — nothing from your wallet` : c?.before && c.after ? `booked ${formatINR(c.before.total)} → courier weight ${formatINR(c.after.total)} incl. GST` : null;
     const evidence = ev.length ? ev.map((e, i) => (
       <div key={i}>{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.label}</a> : e.label}{e.by === "seller" && e.claimedGrams ? ` (you: ${kg(e.claimedGrams)})` : ""}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>
     )) : "—";
-    const form = (m: string) => (open ? <div className="row wrap" style={{ gap: 8, alignItems: "flex-start" }}>{w.status === "open" && w.chargePaise > 0 && <AcceptWeight id={w.id} amount={formatINR(w.chargePaise)} />}<DisputeForm id={w.id} idSuffix={m} startOpen={false} declaredKg={Number(((actual || w.declaredGrams) / 1000).toFixed(2))} /></div> : null);
+    const form = (m: string) => (open ? <DisputeForm id={w.id} idSuffix={m} startOpen={false} declaredKg={Number(((actual || w.declaredGrams) / 1000).toFixed(2))} /> : null);
     const nBoxes = boxes.reduce((t, b) => t + b.count, 0);
     const dims = nBoxes === 1 ? `(${boxes[0].lengthMm / 10} × ${boxes[0].breadthMm / 10} × ${boxes[0].heightMm / 10}) cm` : nBoxes > 1 ? `${nBoxes} boxes` : null;
     const excess = Math.max(0, w.revisedChargeableGrams - s.chargeableWeightGrams);
@@ -73,7 +72,7 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
         {tile(<CheckCircle2 size={18} />, "i-green", "Refunded / waived", String(cnt("waived")), "courier accepted, no charge")}
       </div>
       <details className="card mb12 bill-recharge"><summary>How weight discrepancy works</summary><div style={{ padding: "0 14px 14px" }}>
-        <p className="small muted" style={{ margin: 0 }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. Press Accept to pay it now, or Raise dispute with photos if the courier weight is wrong. The last date and time is shown on each line (up to 7 days; some couriers give only about a day). If you do nothing, the amount is debited from your wallet by itself after that time (the balance can go below zero). Nothing is debited while a dispute is reviewed. FoD (freight on delivery): nothing is charged to you — the receiver pays the updated freight at delivery; you are only informed.</p>
+        <p className="small muted" style={{ margin: 0 }}>When the courier’s measured weight is higher than what you booked, it appears here, in your wallet passbook (with the AWB) and by email. Extra charge = your same rate for the courier’s weight minus what you paid at booking, plus GST. The courier takes this amount at once, so it is debited from your wallet at once (the balance can go below zero). If the courier weight is wrong, press Raise dispute and add photos before the date and time shown on the line (up to 7 days; some couriers give only about a day). We send it to the courier, and if the courier accepts it the full amount comes back to your wallet. FoD (freight on delivery): nothing is charged to you — the receiver pays the updated freight at delivery; you are only informed.</p>
       </div></details>
       {one && (
         <div className={`note mb12 ${(one.w.status === "open" || one.w.status === "charged") && one.w.deadlineAt > now ? "wd-focus" : ""}`} role="status">

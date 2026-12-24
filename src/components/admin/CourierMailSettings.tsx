@@ -18,7 +18,7 @@ export function CourierMailSettings({ to, cc }: { to: string; cc: string }) {
       if (r.ok) router.refresh();
     }}>
       <h2 className="h3" style={{ marginTop: 0 }}>Courier dispute e-mail</h2>
-      <p className="small muted" style={{ margin: "0 0 8px" }}>When a client disputes a weight, press <b>Send to Delhivery</b> on that row: the LR, both weights, the client’s reason and photo links are e-mailed to these addresses.</p>
+      <p className="small muted" style={{ margin: "0 0 8px" }}>When a client disputes a Delhivery weight, the LR, both weights, the client’s reason and photos are e-mailed to these addresses by itself; the button on the row sends it again. Other partners get it at their own address (Support Agent → Escalation contacts).</p>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end" }}>
         <label className="col tiny" style={{ flex: "2 1 260px" }}>Courier dispute address(es) — To
           <input className="input" value={t} onChange={(e) => setT(e.target.value)} placeholder="name@delhivery.com, other@delhivery.com" required />

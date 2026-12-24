@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 
 describe("Delhivery B2B revised freight", () => {
-  it("a re-weigh that raised the freight becomes a discrepancy, debited when the time is over (prepaid); FoD only informed; lower ignored", async () => {
+  it("a re-weigh that raised the freight becomes a discrepancy, debited at once (prepaid); FoD only informed; lower ignored", async () => {
     actual = [
       { lrn: "323298570", totalPaise: 460_000, preTaxPaise: 389_830, gstPaise: 70_170, chargedGrams: 390_040 },
       { lrn: "323348651", totalPaise: 78_451, preTaxPaise: 50_000, gstPaise: 0, chargedGrams: 42_720 },
@@ -46,10 +46,7 @@ describe("Delhivery B2B revised freight", () => {
     const r = await reconcileDelhiveryB2b();
     expect(r).toMatchObject({ checked: 3, raised: 2, toppedUp: 0, lower: 1 });
     const [d1] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s1"));
-    expect(d1).toMatchObject({ status: "open", carrierGrams: 390_040, courierExtraPaise: 389_830 - 256_363 });
-    expect(await wallet()).toBe(0); // the client may accept or dispute first (owner 2026-12-23)
-    const { resolveWeightDispute } = await import("@/server/admin/disputes");
-    await resolveWeightDispute(d1.id, "charge", null); // time over
+    expect(d1).toMatchObject({ status: "charged", carrierGrams: 390_040, courierExtraPaise: 389_830 - 256_363 });
     expect(await wallet()).toBe(-d1.chargePaise); // prepaid: debited (wallet may go negative)
     const [d3] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s3"));
     expect(d3.chargePaise).toBe(0); // FoD: receiver pays
@@ -67,6 +64,11 @@ describe("Delhivery B2B revised freight", () => {
     expect(d2).toMatchObject({ carrierGrams: 454_720, courierExtraPaise: 434_978 - 256_363 });
     expect(await wallet()).toBe(before - (d2.chargePaise - d.chargePaise));
     expect((await reconcileDelhiveryB2b()).toppedUp).toBe(0); // same revision: never twice
+    // Delhivery accepts the dispute: its freight is back at the booked cost → the client gets everything back, once
+    actual = [{ lrn: "323298570", totalPaise: 302_508, preTaxPaise: 256_363, gstPaise: 46_145, chargedGrams: 259_000 }];
+    expect((await reconcileDelhiveryB2b()).refunded).toBe(1);
+    expect(await wallet()).toBe(0);
+    expect((await reconcileDelhiveryB2b()).refunded).toBe(0);
   });
 
   it("FoD: Delhivery's later, higher freight (LR 323687389, 224 kg, ₹6,761.38) becomes the receiver's freight — no wallet charge, once", async () => {

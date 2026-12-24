@@ -632,11 +632,11 @@ function WeightMark({ r }: { r: OrderRow }) {
   const amount = w.receiverPays ? `receiver pays ${inr(r.receiverFreightPaise)} (FoD) · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}` : `${inr(w.chargePaise)}${w.debited ? " debited" : ""} · ${kg(w.bookedGrams)} → ${kg(w.carrierGrams)}`;
   const [title, sub, tone] =
     w.status === "disputed" ? ["Weight dispute", `Under review · ${amount}`, "amber"]
-    : w.canDispute ? ["Weight discrepancy", admin ? `${amount} · client can dispute till ${by}` : `${amount} · ${w.debited || w.receiverPays ? "dispute" : "accept or dispute"} by ${by}`, "red live"]
+    : w.canDispute ? ["Weight discrepancy", admin ? `${amount} · client can dispute till ${by}` : `${amount} · dispute by ${by}`, "red live"]
     : w.status === "charged" || w.status === "accepted" ? ["Weight charge", amount, "red"]
     : ["Weight discrepancy", amount, "red"];
   return (
-    <Link className={`ov-wd ${tone}`} href={href} title={admin ? "Open in Weight Disputes" : w.canDispute ? "Open Weight Discrepancy to accept or raise a dispute" : "Open Weight Discrepancy"}>
+    <Link className={`ov-wd ${tone}`} href={href} title={admin ? "Open in Weight Disputes" : w.canDispute ? "Open Weight Discrepancy to raise a dispute" : "Open Weight Discrepancy"}>
       <span className="ov-wd-dot" aria-hidden />
       <span className="ov-wd-t"><b>{title}</b><span>{sub}</span></span>
     </Link>

@@ -8,6 +8,7 @@ import { staffAlert } from "@/server/payments/recharge";
 import type { PricedQuote } from "@/server/pricing/engine";
 import { isReturnEvent } from "@/lib/courier-events";
 import { newId } from "@/server/util/ids";
+import { courierGaveBack, raiseWeightDiscrepancy } from "@/server/weight/service";
 import type { CourierLine } from "./auto";
 
 /**
@@ -54,19 +55,56 @@ export function shipmozoExtraLines(rows: Array<Record<string, unknown>>): Array<
   return out;
 }
 
+const isWeightCredit = (l: { kind: ExtraKind; text: string }) => l.kind === "credit" && /weight|discrepan/i.test(l.text);
+
+/**
+ * Shipmozo's passbook on a parcel: first "Order Shipping amount Deducted", later "… Weight shipping amount Deducted" and what
+ * it gives back. Per AWB with a returned weight / shipping amount after a weight charge: what Shipmozo still keeps above the
+ * first shipping amount (pre-GST). Only when the first debit is in the rows too, and never on a cancelled parcel.
+ */
+export function shipmozoWeightKept(rows: Array<Record<string, unknown>>): Map<string, number> {
+  const by = new Map<string, Array<{ id: number; weight: boolean; amt: number }>>(), cancelled = new Set<string>(), out = new Map<string, number>();
+  for (const r of rows) {
+    const text = String(r.narration ?? r.description ?? ""), awb = String(r.awb_number ?? "").trim().toUpperCase(), type = String(r.type ?? "").toUpperCase();
+    if (!awb) continue;
+    if (/cancel/i.test(text)) { cancelled.add(awb); continue; }
+    const amt = Math.round(Number(String(r.amount ?? "").replace(/[₹,\s+-]/g, "")) * 100), id = Number(r.id);
+    const weight = /weight/i.test(text);
+    if ((!weight && !/order\s+shipping\s+amount/i.test(text)) || !(amt > 0) || !Number.isFinite(id) || (type !== "DEBIT" && type !== "CREDIT")) continue;
+    by.set(awb, [...(by.get(awb) ?? []), { id, weight, amt: type === "DEBIT" ? amt : -amt }]);
+  }
+  for (const [awb, l] of by) {
+    if (cancelled.has(awb)) continue;
+    l.sort((a, b) => a.id - b.id);
+    const first = l[0], at = l.findIndex((x) => x.weight && x.amt > 0);
+    if (first.weight || first.amt < 0 || at < 0 || !l.slice(at + 1).some((x) => x.amt < 0)) continue;
+    const net = l.reduce((t, x) => t + x.amt, 0);
+    // less than the first amount is no weight refund but something else: a person's matter
+    if (net >= first.amt - 100) out.set(awb, Math.max(0, Math.round(((net - first.amt) * 10_000) / (10_000 + GST_BPS))));
+  }
+  return out;
+}
+
 /** What the customer pays (incl. GST) for a courier charge of `pre`. */
 export const extraPrice = (pre: number, markupBps: number) => withGst(Math.round((pre * (10_000 + Math.max(0, markupBps))) / 10_000));
 
 /**
  * A weight charge the partner already took (Velocity) becomes a weight discrepancy with the real amount, so the customer
- * can accept or dispute it like any other (owner 2026-12-23: the same on every partner). Without a higher courier weight
- * it stays a line that waits for a person.
+ * is debited at once and can dispute it like any other (the same on every partner). Without a higher courier weight it stays
+ * a line that waits for a person. Velocity lists all lines of a parcel every time, so what it gave back is taken off; when
+ * nothing is left, the customer is refunded.
  */
 async function raiseWeightLines(lines: ExtraLine[]) {
   const db = await getDb(), sum = new Map<string, number>();
-  for (const l of lines) if (l.kind === "weight") sum.set(l.shipmentId, (sum.get(l.shipmentId) ?? 0) + l.prePaise);
+  const back = new Set<string>();
+  for (const l of lines) {
+    if (l.kind === "weight") sum.set(l.shipmentId, (sum.get(l.shipmentId) ?? 0) + l.prePaise);
+    else if (isWeightCredit(l)) { sum.set(l.shipmentId, (sum.get(l.shipmentId) ?? 0) - l.prePaise); back.add(l.shipmentId); }
+  }
   for (const [shipmentId, pre] of sum) {
     try {
+      if (back.has(shipmentId) && (await courierGaveBack(shipmentId, pre, "courier_charges")) !== "none") continue;
+      if (!(pre > 0)) continue;
       const [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
       const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, shipmentId)).limit(1);
       if (!s || (d && (d.status === "waived" || (d.courierExtraPaise ?? 0) >= pre - 100))) continue;
@@ -78,7 +116,6 @@ async function raiseWeightLines(lines: ExtraLine[]) {
         grams = Math.max(grams, (a && (await velocityAppliedGrams(await providerContext(a), s.awb))) || 0);
       }
       if (!(grams > s.chargeableWeightGrams)) continue;
-      const { raiseWeightDiscrepancy } = await import("@/server/weight/service");
       await raiseWeightDiscrepancy({ shipmentId, carrierGrams: grams, courierExtraPaise: pre, source: "api" });
     } catch (e) { console.error("[weight line]", shipmentId, (e as Error).message); }
   }
@@ -96,7 +133,7 @@ export async function applyExtraLines(lines: ExtraLine[]): Promise<{ debited: nu
     if (!row) continue;
     const { s, q } = row;
     if (l.kind === "rto" && s.status.startsWith("rto")) continue; // charged by rto/auto.ts
-    if (l.kind === "weight" && (await hasDispute(s.id))) continue; // charged as a weight discrepancy
+    if ((l.kind === "weight" || isWeightCredit(l)) && (await hasDispute(s.id))) continue; // charged and refunded as a weight discrepancy
     const why = l.kind === "credit" ? `The courier gave back ${inr(l.prePaise + l.gstPaise)}: check whether the customer gets it back`
       : l.kind === "rto" ? "RTO charge, but the parcel is not marked as returned: ask the courier"
       : l.kind === "weight" ? "Weight charge, but the courier has not reported a new weight"

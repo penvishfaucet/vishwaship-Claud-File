@@ -13,7 +13,7 @@ import { dueText, raiseWeightDiscrepancy } from "./service";
  *
  * Every 30 minutes the B2C and the Cargo list are read with the login saved on the QuickPost B2C account, and each new row
  * goes through raiseWeightDiscrepancy: the same path, margin and GST as every other courier partner.
- * QuickPost takes the money 24 hours after it raises a row, so the customer's time ends CLIENT_BUFFER_HOURS before that:
+ * The customer is debited at once (owner 2026-12-24). QuickPost closes a dispute after 24 hours, so the customer's time ends CLIENT_BUFFER_HOURS before that:
  * staff can still raise the dispute in QuickPost's panel.
  */
 const KEY = "quickpost_weight_sync";
@@ -64,7 +64,7 @@ export async function syncQuickpostWeights(opts: { scheduled?: boolean; now?: Da
     const S = schema.shipments;
     const [sh] = await db.select({ id: S.id }).from(S).where(and(inArray(S.provider, ["quickpost", "quickpost_b2b"]), or(eq(S.awb, x.awb), eq(S.lrNumber, x.awb)))).limit(1);
     if (!sh) { n.foreign++; return; }
-    if (!LIVE.test(x.status)) { n.odd++; return; }
+    if (!LIVE.test(x.status)) { n.odd++; await noteAnswer(sh.id, x); return; }
     const deadlineAt = quickpostClientDeadline(x.deadline, now);
     const res = await raiseWeightDiscrepancy({ shipmentId: sh.id, carrierGrams: x.chargedGrams, courierExtraPaise: x.extraPreTaxPaise, source: "api", partnerDeadline: x.deadline, ...(deadlineAt ? { deadlineAt } : {}),
       evidence: [{ kind: "courier", label: `Courier re-weigh: charged ${(x.chargedGrams / 1000).toFixed(2)} kg${x.deadGrams ? ` (scale ${(x.deadGrams / 1000).toFixed(2)} kg)` : ""}` }] });
@@ -89,8 +89,8 @@ async function noteAnswer(shipmentId: string, x: QuickpostDiscrepancy) {
   const c = (d?.calc ?? {}) as { partnerStatus?: string };
   if (!d || c.partnerStatus === x.status) return;
   await db.update(W).set({ calc: { ...c, partnerStatus: x.status } }).where(eq(W.id, d.id));
-  if (d.status !== "disputed" || !/^(accepted|discrepancy declined)$/.test(x.status)) return;
+  if (d.status !== "disputed" || /^(new|pending|discrepancy raised|escalated)$/.test(x.status)) return;
   await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_dispute", href: `/admin/disputes/?id=${d.id}`, perm: "shipments.read",
-    title: `QuickPost ${x.status === "accepted" ? "closed the weight charge as accepted" : "declined the weight dispute"} on AWB ${x.awb}: press Charge or Waive${x.deadline ? ` (its deadline was ${dueText(x.deadline)})` : ""}`.slice(0, 200) });
+    title: `QuickPost ${x.status === "accepted" ? "closed the weight charge as accepted" : x.status === "discrepancy declined" ? "declined the weight dispute" : `answered "${x.status}" to the weight dispute`} on AWB ${x.awb}: press Charge (stays debited) or Waive (refund)${x.deadline ? ` (its deadline was ${dueText(x.deadline)})` : ""}`.slice(0, 200) });
   await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.partner_answer", targetType: "weight_dispute", targetId: d.id, details: { status: x.status } });
 }

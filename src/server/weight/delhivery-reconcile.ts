@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { freightBreakup } from "@/server/providers/delhivery-b2b";
 import { providerContext } from "@/server/providers/registry";
-import { raiseWeightDiscrepancy, reviseWeightDiscrepancy, syncFodReceiverFreight } from "./service";
+import { courierGaveBack, raiseWeightDiscrepancy, reviseWeightDiscrepancy, syncFodReceiverFreight } from "./service";
 
 /**
  * Delhivery B2B revised freight, read automatically (owner 2026-12-02: LR 323298570 was re-weighed 259 → 454.72 kg
@@ -18,11 +18,11 @@ import { raiseWeightDiscrepancy, reviseWeightDiscrepancy, syncFodReceiverFreight
  * (owner 2026-12-02), so they keep `autoForPast`.
  * FoD shipments: the freight the receiver pays is kept equal to Delhivery's actual total (syncFodReceiverFreight).
  */
-export type ReconcileResult = { checked: number; raised: number; toppedUp: number; lower: number; /** FoD shipments whose receiver freight was set to Delhivery's actual figure */ fodSynced: number; errors: string[] };
+export type ReconcileResult = { checked: number; raised: number; toppedUp: number; lower: number; /** FoD shipments whose receiver freight was set to Delhivery's actual figure */ fodSynced: number; /** Delhivery took its charge back: refunded to the client */ refunded: number; errors: string[] };
 
 export async function reconcileDelhiveryB2b(now = new Date(), days = 60): Promise<ReconcileResult> {
   const db = await getDb();
-  const out: ReconcileResult = { checked: 0, raised: 0, toppedUp: 0, lower: 0, fodSynced: 0, errors: [] };
+  const out: ReconcileResult = { checked: 0, raised: 0, toppedUp: 0, lower: 0, fodSynced: 0, refunded: 0, errors: [] };
   const accts = await db.select().from(schema.providerAccounts).where(and(eq(schema.providerAccounts.adapter, "delhivery_b2b"), eq(schema.providerAccounts.status, "enabled")));
   for (const acct of accts) {
     const ships = await db.select().from(schema.shipments).where(and(eq(schema.shipments.providerAccountId, acct.id), eq(schema.shipments.bookingStatus, "confirmed"),
@@ -40,6 +40,10 @@ export async function reconcileDelhiveryB2b(now = new Date(), days = 60): Promis
       const extra = f.preTaxPaise - base;
       const d = disputes.find((x) => x.shipmentId === s.id);
       try {
+        // the freight breakup showed the higher charge before and is back at the booked cost: Delhivery accepted the dispute
+        const seen = (d?.calc as { freightRaised?: boolean } | null)?.freightRaised;
+        if (d && !seen && extra > 100) await db.update(schema.weightDisputes).set({ calc: sql`coalesce(${schema.weightDisputes.calc}, '{}'::jsonb) || '{"freightRaised":true}'::jsonb` }).where(eq(schema.weightDisputes.id, d.id));
+        if (d && seen && extra <= 100 && (await courierGaveBack(s.id, 0, "delhivery_freight")) === "refunded") out.refunded++;
         if (extra < -100) out.lower++; // Delhivery charged less
         else if (extra > 100) { // more than ₹1 above the booked cost
           if (!d) {

@@ -91,20 +91,40 @@ describe("other courier charges", () => {
     expect((await rows(rto.id))[0].state).toBe("dismissed");
     expect(await bal()).toBe(b0 - 7_375); // 50.00 × 1.25 + GST
   });
-  it("a weight charge with a higher courier weight becomes a weight discrepancy the customer can accept or dispute, never a second debit", async () => {
+  it("a weight charge with a higher courier weight becomes a weight discrepancy, debited at once, never twice; what Velocity gives back is refunded", async () => {
     const s = await ship(), b0 = await bal(); book = [];
     applied[s.awb] = 1_000;
     charges = [vel(s.awb, [["weight_discrepancy_debit", 1_000]])];
     await run(); await run();
     const all = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, s.id));
     expect(all).toHaveLength(1);
-    expect(all[0]).toMatchObject({ status: "open", carrierGrams: 1_000, courierExtraPaise: 1_000, chargePaise: 1_475 }); // 10.00 × 1.25 + GST
+    expect(all[0]).toMatchObject({ status: "charged", carrierGrams: 1_000, courierExtraPaise: 1_000, chargePaise: 1_475 }); // 10.00 × 1.25 + GST
     expect(await rows(s.id)).toHaveLength(0);
-    expect(await bal()).toBe(b0);
+    expect(await bal()).toBe(b0 - 1_475);
     // charged again for the same parcel: the discrepancy grows, nothing is dropped
     charges = [vel(s.awb, [["weight_discrepancy_debit", 1_000], ["weight_discrepancy_debit", 500]])];
     await run();
     expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, s.id)))[0].courierExtraPaise).toBe(1_500);
+    // everything given back: refunded once
+    charges = [vel(s.awb, [["weight_discrepancy_debit", 1_000], ["weight_discrepancy_debit", 500], ["weight_discrepancy_credit", -1_500]])];
+    await run(); await run();
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, s.id)))[0].status).toBe("waived");
+    expect(await rows(s.id)).toHaveLength(0);
+    expect(await bal()).toBe(b0);
+  });
+  it("Shipmozo gives a weight charge back: refunded; a re-weigh that swaps the amounts is not a refund", async () => {
+    const s = await ship({ provider: "shipmozo" }), b0 = await bal(); charges = [];
+    const { raiseWeightDiscrepancy } = await import("@/server/weight/service");
+    await raiseWeightDiscrepancy({ shipmentId: s.id, carrierGrams: 1_000, courierExtraPaise: 4_000, source: "csv" });
+    expect(await bal()).toBe(b0 - 5_900);
+    const first = [smz(31, s.awb, "Order Shipping amount Deducted", "DEBIT", "47.2"), smz(32, s.awb, "Courier Weight shipping amount Deducted", "DEBIT", "94.4"), smz(33, s.awb, "Order Shipping amount Received", "CREDIT", "47.2")];
+    book = first; await run();
+    expect(await bal()).toBe(b0 - 5_900);
+    book = [...first, smz(34, s.awb, "Courier Weight shipping amount Received", "CREDIT", "47.2")]; await run(); await run();
+    expect(await bal()).toBe(b0);
+    expect(x.shipmozoWeightKept(book.slice(1)).size).toBe(0); // the first debit is not in the rows: no proof
+    expect(x.shipmozoWeightKept([...book, smz(35, s.awb, "Order Cancel amount Received", "CREDIT", "47.2")]).size).toBe(0);
+    book = [];
   });
   it("a courier credit only rings the bell", async () => {
     const s = await ship(), b0 = await bal(); book = [];
