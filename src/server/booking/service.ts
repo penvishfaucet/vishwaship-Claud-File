@@ -27,6 +27,7 @@ function normReq(r: QuoteRequest) {
     k: r.packages.map((x) => [x.count, x.lengthMm, x.breadthMm, x.heightMm, x.actualWeightGrams]) };
 }
 import { newId } from "@/server/util/ids";
+import { modeByWeight } from "@/server/quotes/booking-quotes";
 
 export type BookOutcome =
   | { ok: true; shipmentId: string; awb: string | null; state: "confirmed" | "pending_async" }
@@ -106,8 +107,10 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   const [whNow] = order.warehouseId ? await db.select().from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
   const qreq = quote.request as QuoteRequest;
   // a B2B (LTL) service picked on a light B2C order (owner 2026-12-24): booked, and from then on kept, as a B2B order
-  const mode = bookingMode(order, qreq.mode) as "B2C" | "B2B";
+  // and an order saved with the other type is booked at the type its weight gives, as every courier list quotes it
   const pkgNow = await db.select().from(schema.packages).where(eq(schema.packages.orderId, order.id));
+  const byWeight = await modeByWeight({ packages: pkgNow, paymentType: order.paymentType as PaymentMode, rov: orderRov(order) });
+  const mode = qreq.mode === byWeight ? byWeight : bookingMode(order, qreq.mode) as "B2C" | "B2B";
   const reqNow: QuoteRequest = {
     mode, originPincode: whNow?.pincode ?? qreq.originPincode, destinationPincode: consignee.pincode, paymentType: order.paymentType as PaymentMode,
     codAmount: order.codAmountPaise, declaredValue: order.declaredValuePaise, direction: order.direction as "forward" | "reverse", rov: orderRov(order),

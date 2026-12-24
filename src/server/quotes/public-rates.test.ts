@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => { throw new Error("no db in this test"); }, schema: {} }));
 const { emptyRouteMessage, MSG, PublicRatesInput, offerCost, serviceKey, sourceName } = await import("./public-rates");
-const { boxTotals } = await import("@/components/site/RateCalcV3");
+const { boxTotals, boxesInCm } = await import("@/components/site/RateCalcV3");
 
 const O = "249402", D = "400001";
 const ns = (message: string) => ({ status: "no_service" as const, category: "not_serviceable", message });
@@ -77,5 +77,15 @@ describe("Admin view courier cost (owner 2026-12-12)", () => {
   it("cost = courier pre-GST cost + GST, per line too", () => {
     const o = { costPreTax: 10_000, gstBps: 1800, lines: [{ code: "freight", costPreTax: 9_000 }, { code: "cod", costPreTax: 1_000 }] } as unknown as Parameters<typeof offerCost>[0];
     expect(offerCost(o)).toEqual({ preTax: 10_000, gst: 1_800, total: 11_800, lines: { freight: 9_000, cod: 1_000 } });
+  });
+});
+
+describe("box sizes in inch and feet", () => {
+  it("count as the same box in cm, for the weight and the rates", () => {
+    const box = (l: string, b: string, h: string) => [{ count: "1", w: "1", l, b, h }];
+    expect(boxesInCm(box("12", "10", "8"), "in")[0]).toMatchObject({ l: "30.5", b: "25.4", h: "20.3" });
+    expect(boxesInCm(box("1", "2", "1.5"), "ft")[0]).toMatchObject({ l: "30.5", b: "61", h: "45.7" });
+    expect(boxesInCm(box("30", "20", ""), "cm")[0]).toMatchObject({ l: "30", b: "20", h: "0" });
+    expect(boxTotals(boxesInCm(box("1", "1", "1"), "ft")).vol).toBeCloseTo(boxTotals(box("30.5", "30.5", "30.5")).vol, 6);
   });
 });

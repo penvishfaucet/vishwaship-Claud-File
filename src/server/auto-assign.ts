@@ -4,7 +4,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { courierPrefs } from "@/server/couriers";
 import { getDb, schema } from "@/server/db/client";
-import { getQuotes, type QuoteOffer } from "@/server/quotes/service";
+import { bookingQuotes } from "@/server/quotes/booking-quotes";
+import type { QuoteOffer } from "@/server/quotes/service";
 import { byFeaturedThenTotal, isFeatured } from "@/lib/featured";
 
 export const RuleConditions = z.object({
@@ -77,7 +78,7 @@ export async function offersForOrder(orgId: string, orderId: string) {
   if (!wh) return { ok: false as const, message: "Order has no pickup address" };
   const pk = await db.select().from(schema.packages).where(eq(schema.packages.orderId, o.id));
   const c = o.consignee as { pincode: string };
-  const { offers } = await getQuotes({
+  const { offers } = await bookingQuotes({
     mode: o.mode as "B2C" | "B2B", originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: o.paymentType as "prepaid" | "cod" | "fod",
     codAmount: o.codAmountPaise, declaredValue: o.declaredValuePaise, direction: o.direction as "forward" | "reverse", rov: orderRov(o),
     packages: pk.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),

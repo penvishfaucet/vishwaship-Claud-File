@@ -171,6 +171,13 @@
 .rc-tot .hl{background:var(--os);outline:1px solid var(--ol)}
 .rc-tot .hl dd{color:var(--o3)}
 @media (max-width:520px){.rc-tot{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rc-units{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.rc-units>span{font-size:14px;font-weight:600;color:var(--ink)}
+.rc-units button{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid #cdd4e1;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+.rc-units button:hover{border-color:var(--n3)}
+.rc-units button.on{border-color:var(--o2);background:var(--os);color:var(--o3);box-shadow:inset 0 0 0 1px var(--o2)}
+@media (max-width:520px){.rc-units>span{flex:0 0 100%}.rc-units button{flex:1 1 0;padding:0 8px}}
+.rc-cm{margin:8px 0 0;font-size:13px;color:var(--mut)}
 .rc-pay{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .rc-pay button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid #cdd4e1;background:#fff;font:inherit;cursor:pointer;min-height:72px;color:var(--ink)}
 .rc-pay button b{font-size:14.5px}

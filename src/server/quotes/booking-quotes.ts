@@ -2,12 +2,27 @@ import "server-only";
 import { inArray } from "drizzle-orm";
 import { addB2bOffers, canAddB2b } from "@/lib/booking-offers";
 import { sortByCustomerPrice } from "@/lib/offer-order";
+import { chargeableKg } from "@/lib/payment";
+import { b2bThresholdGrams } from "@/server/site/content";
 import { getDb, schema } from "@/server/db/client";
 import type { QuoteRequest } from "@/server/providers/types";
 import { getQuotes } from "./service";
 
-/** Courier list of the booking screens and the rate calculators: getQuotes, plus the B2B (LTL) services on a light B2C parcel (src/lib/booking-offers.ts). */
-export async function bookingQuotes(req: QuoteRequest, orgId: string | null, opts: Parameters<typeof getQuotes>[2] = {}): ReturnType<typeof getQuotes> {
+/** The shipment type every courier list uses: by weight (chargeable = actual or volumetric, whichever is higher). FOD and Vishwaship Secure are B2B only. */
+export async function modeByWeight(req: Pick<QuoteRequest, "packages" | "paymentType" | "rov">): Promise<"B2C" | "B2B"> {
+  if (req.paymentType === "fod" || req.rov === "carrier") return "B2B";
+  const kg = chargeableKg(req.packages.map((p) => ({ count: p.count, lengthCm: p.lengthMm / 10, breadthCm: p.breadthMm / 10, heightCm: p.heightMm / 10, weightKg: p.actualWeightGrams / 1000 })));
+  return Math.round(kg * 1000) >= (await b2bThresholdGrams()) ? "B2B" : "B2C";
+}
+
+/**
+ * THE courier list (owner 2026-12-24: calculator and booking are one system). The rate calculators, the booking screen, a saved
+ * order's courier list, bulk booking and Auto-Assign all call this with the same shipment and so show the same rates: every
+ * rate the courier partners return, plus our margin. The type follows the weight, whatever the order was saved as; a light
+ * parcel also gets the B2B (LTL) services (src/lib/booking-offers.ts).
+ */
+export async function bookingQuotes(shipment: Omit<QuoteRequest, "mode"> & { mode?: string }, orgId: string | null, opts: Parameters<typeof getQuotes>[2] = {}): ReturnType<typeof getQuotes> {
+  const req: QuoteRequest = { ...shipment, mode: await modeByWeight(shipment) };
   if (!canAddB2b(req)) return getQuotes(req, orgId, opts);
   const [b2c, b2b] = await Promise.all([
     getQuotes(req, orgId, opts),

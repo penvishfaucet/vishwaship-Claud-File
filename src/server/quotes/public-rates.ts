@@ -11,8 +11,7 @@ import { FOD_RULE_TEXT, chargeableKg, fodAllowed } from "@/lib/payment";
 import { toQuoteRequest } from "./input";
 import { accountServes, getQuotes, type QuoteOffer, type ServiceStatus } from "./service";
 import { presentOffer } from "./present";
-import { bookingQuotes } from "./booking-quotes";
-import { b2bThresholdGrams } from "@/server/site/content";
+import { bookingQuotes, modeByWeight } from "./booking-quotes";
 
 /**
  * Rate Calculator (website, portal, franchise): the shipment type follows the weight exactly as on the booking screen
@@ -142,7 +141,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   if (Object.keys(fieldErrors).length) return { ok: false as const, fieldErrors, pins };
 
   // the type by weight, as Create Order does (chargeable = actual or volumetric, whichever is higher); FOD is B2B only
-  const heavy = v.paymentType === "fod" || chargeableKg(v.packages) * 1000 >= (await b2bThresholdGrams());
+  const heavy = (await modeByWeight(toQuoteRequest({ ...v, mode: "B2C" }))) === "B2B";
   const modes: Array<"B2C" | "B2B"> = ro.modes ?? (heavy ? ["B2B"] : v.direction === "reverse" ? ["B2C"] : ["B2C", "B2B"]);
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
   const franchise = !!ro.franchise;

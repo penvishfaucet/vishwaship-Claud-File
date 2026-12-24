@@ -6,6 +6,7 @@ import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { DIM_UNITS, type DimUnit, convertDim, toCm } from "@/lib/dims";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
 type Pay = "prepaid" | "cod" | "fod";
@@ -23,7 +24,7 @@ type Offer = {
 };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
 type RatePlan = { id: string; name: string; kind: "zone" | "flat" | "allin"; sub?: string };
-type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string };
+type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string; /** unit of the box sizes (older saves: cm) */ unit?: DimUnit };
 
 export const RC_MSG = {
   pinFormat: "Enter a valid 6-digit pincode.",
@@ -35,6 +36,9 @@ const PIN_RE = /^[1-9]\d{5}$/;
 const num = (v: string) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const blank: Box = { count: "1", w: "", l: "", b: "", h: "" };
 const kgText = (kg: number) => kg.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+/** Box sizes typed in cm, inch or feet → cm, with the same rounding as the booking screen (owner 2026-12-24). */
+export const boxesInCm = (boxes: Box[], unit: DimUnit): Box[] => boxes.map((b) => ({ ...b, l: String(toCm(b.l, unit)), b: String(toCm(b.b, unit)), h: String(toCm(b.h, unit)) }));
 
 /** Pure helper (unit-tested): actual, volumetric (L×B×H/5000) and chargeable kg across boxes. */
 export function boxTotals(boxes: Box[]) {
@@ -75,6 +79,14 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   const [oPin, setOPin] = useState<PinState>({ state: "idle" });
   const [dPin, setDPin] = useState<PinState>({ state: "idle" });
   const [boxes, setBoxes] = useState<Box[]>([{ ...blank }]);
+  // sizes are kept as typed; weights, rates and booking use cmBoxes
+  const [unit, setUnit] = useState<DimUnit>("cm");
+  const cmBoxes = boxesInCm(boxes, unit);
+  const u = DIM_UNITS.find((x) => x.id === unit)!.short;
+  const changeUnit = (to: DimUnit) => {
+    setBoxes((bs) => bs.map((b) => ({ ...b, l: convertDim(b.l, unit, to), b: convertDim(b.b, unit, to), h: convertDim(b.h, unit, to) })));
+    setUnit(to); setErrs((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !/^b\d+[lbh]$/.test(k))));
+  };
   const [pay, setPay] = useState<Pay>("prepaid");
   const [dir, setDir] = useState<"forward" | "reverse">("forward");
   const [cod, setCod] = useState("");
@@ -95,13 +107,13 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   latest.current = { origin, dest };
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  const t = boxTotals(boxes);
+  const t = boxTotals(cmBoxes);
   const fodOk = t.chargeable > FOD_MIN_KG;
 
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(storeKey) ?? localStorage.getItem(storeKey);
-      if (raw) { const s = JSON.parse(raw) as Saved; setOrigin(s.origin ?? ""); setDest(s.dest ?? ""); if (s.boxes?.length) setBoxes(s.boxes); setPay(s.pay ?? "prepaid"); setCod(s.cod ?? ""); setValue(s.value ?? ""); }
+      if (raw) { const s = JSON.parse(raw) as Saved; setOrigin(s.origin ?? ""); setDest(s.dest ?? ""); if (s.boxes?.length) { setBoxes(s.boxes); setUnit(DIM_UNITS.some((x) => x.id === s.unit) ? s.unit! : "cm"); } setPay(s.pay ?? "prepaid"); setCod(s.cod ?? ""); setValue(s.value ?? ""); }
     } catch { /* storage unavailable */ }
     const q = new URLSearchParams(window.location.search);
     const qo = q.get("o") ?? "", qd = q.get("d") ?? "", qw = q.get("w") ?? "";
@@ -113,14 +125,15 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   }, []);
   useEffect(() => {
     if (!restored) return;
-    try { sessionStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
-  }, [restored, origin, dest, boxes, pay, cod, value]);
+    try { sessionStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, unit, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
+  }, [restored, origin, dest, boxes, unit, pay, cod, value]);
 
   // FOD needs a parcel over 15 kg: move back to Prepaid when the weight drops.
   useEffect(() => { if (!fodOk && pay === "fod") setPay("prepaid"); }, [fodOk, pay]);
 
   // Any change after a result marks it out of date (results stay hidden until rechecked).
-  const sig = JSON.stringify({ origin, dest, boxes, pay, cod, value, dir, planId });
+  // the size counts in cm: changing only the unit keeps the rates
+  const sig = JSON.stringify({ origin, dest, boxes: cmBoxes, pay, cod, value, dir, planId });
   const lastSig = useRef<string | null>(null);
   useEffect(() => {
     if (lastSig.current && lastSig.current !== sig && (phase === "done" || phase === "error")) { setPhase("stale"); setBanner(null); }
@@ -157,8 +170,9 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
       if (!(num(b.w) > 0)) e[`b${i}w`] = "Enter the weight in kg.";
       else if (num(b.w) > 5000) e[`b${i}w`] = "Maximum 5000 kg per box.";
       for (const k of ["l", "b", "h"] as const) {
-        if (!(num(b[k]) > 0)) e[`b${i}${k}`] = "Enter in cm.";
-        else if (num(b[k]) > 500) e[`b${i}${k}`] = "Maximum 500 cm.";
+        const cm = num(cmBoxes[i][k]);
+        if (!(cm > 0)) e[`b${i}${k}`] = `Enter in ${u}.`;
+        else if (cm > 500) e[`b${i}${k}`] = "Maximum 500 cm.";
       }
     });
     if (!(num(value) > 0)) e.value = "Enter the invoice value.";
@@ -185,7 +199,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
           originPincode: origin, destinationPincode: dest, direction: dir, paymentType: dir === "reverse" ? "prepaid" : pay, codAmountRupees: dir !== "reverse" && pay === "cod" ? num(cod) : 0, declaredValueRupees: num(value),
-          packages: boxes.map((b) => ({ count: Math.floor(num(b.count)), lengthCm: num(b.l), breadthCm: num(b.b), heightCm: num(b.h), weightKg: num(b.w) })),
+          packages: cmBoxes.map((b) => ({ count: Math.floor(num(b.count)), lengthCm: num(b.l), breadthCm: num(b.b), heightCm: num(b.h), weightKg: num(b.w) })),
           ...(planId ? { ratePlanId: planId } : {}),
         }),
       });
@@ -219,8 +233,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
   const picked = (o: Offer) => (o.plans && Object.values(o.plans).find((v) => v && v.quoteId === pick[o.quoteId])) || o;
   function continueToBook(o: Offer) {
-    try { localStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
-    const pk = boxes.map((b) => [Math.floor(num(b.count)), num(b.l), num(b.b), num(b.h), num(b.w)].join("*")).join("~");
+    try { localStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, unit, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
+    const pk = cmBoxes.map((b) => [Math.floor(num(b.count)), num(b.l), num(b.b), num(b.h), num(b.w)].join("*")).join("~");
     const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(picked(o).total), ...(picked(o).plan ? { qp: picked(o).plan! } : {}) });
     const next = `/portal/orders/new/?${q.toString()}`;
     window.location.href = signedIn ? next : `${loginHref}${loginHref.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`;
@@ -297,6 +311,10 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
         <section className="rc-panel" aria-labelledby="rc-box-h">
           <h2 id="rc-box-h" className="rc-ph"><span className="n">2</span>Boxes</h2>
+          <div className="rc-units" role="radiogroup" aria-label="Box size unit">
+            <span>Box size in</span>
+            {DIM_UNITS.map((x) => <button key={x.id} type="button" role="radio" aria-checked={unit === x.id} className={unit === x.id ? "on" : ""} onClick={() => unit !== x.id && changeUnit(x.id)}>{x.label}</button>)}
+          </div>
           <div className="rc-boxes">
             {boxes.map((b, i) => (
               <fieldset key={i} className="rc-box">
@@ -306,11 +324,12 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                   {(["l", "b", "h"] as const).map((k) => (
                     <div key={k} className="rc-fld">
                       <label htmlFor={`rc-${k}${i}`}>{k === "l" ? "Length" : k === "b" ? "Width" : "Height"}</label>
-                      <div className="rc-unit"><input id={`rc-${k}${i}`} inputMode="decimal" placeholder="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} {...inv(`b${i}${k}`)} /><span>cm</span></div>
+                      <div className="rc-unit"><input id={`rc-${k}${i}`} inputMode="decimal" placeholder="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} {...inv(`b${i}${k}`)} /><span>{u}</span></div>
                       {err(`b${i}${k}`)}
                     </div>
                   ))}
                 </div>
+                {unit !== "cm" && (["l", "b", "h"] as const).every((k) => num(cmBoxes[i][k]) > 0) && <p className="rc-cm" aria-live="polite">= {cmBoxes[i].l} × {cmBoxes[i].b} × {cmBoxes[i].h} cm (used for the rates and booking)</p>}
                 <div className="rc-grid2 tight">
                   <div className="rc-fld">
                     <label htmlFor={`rc-w${i}`}>Weight per box</label>

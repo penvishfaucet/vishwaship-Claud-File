@@ -54,6 +54,29 @@ beforeAll(async () => {
   await db.insert(schema.packages).values({ id: "pk_bq", orderId: "ord_bq", ...pkg });
 }, 60_000);
 
+describe("one system for calculator and booking", () => {
+  it("a saved order, bulk booking and the calculator list the same rates, whatever type the order was saved as", async () => {
+    const { offersForOrder } = await import("@/server/auto-assign");
+    const line = (o: { serviceName: string; mode: string; total: number }) => `${o.serviceName} ${o.mode} ${o.total}`;
+    const weigh = async (g: number, m: "B2C" | "B2B") => {
+      await db.update(schema.packages).set({ actualWeightGrams: g }).where(eq(schema.packages.orderId, "ord_bq"));
+      await db.update(schema.orders).set({ mode: m }).where(eq(schema.orders.id, "ord_bq"));
+    };
+    for (const g of [5_000, 20_000]) for (const m of ["B2C", "B2B"] as const) {
+      await weigh(g, m);
+      const calc = await publicRates({ originPincode: "110086", destinationPincode: "560061", paymentType: "prepaid", codAmountRupees: 0, declaredValueRupees: 500, packages: [{ count: 1, lengthCm: 30, breadthCm: 18, heightCm: 12, weightKg: g / 1000 }] } as Parameters<typeof publicRates>[0], { orgId: ORG });
+      const bulk = await offersForOrder(ORG, "ord_bq");
+      if (!calc.ok || !bulk.ok) throw new Error("no rates");
+      expect(bulk.offers.length).toBeGreaterThan(1);
+      expect(bulk.offers.map(line).sort()).toEqual(calc.offers.map(line).sort());
+      // the shown rate is the one booked: no "price changed" and no "no longer available"
+      const r = await bookOrder({ orgId: ORG, orderId: "ord_bq", quoteId: bulk.offers[0].quoteId, actorUserId: "usr_bq" });
+      expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/refused/i) }); // the fake courier refuses for now
+    }
+    await weigh(5_000, "B2C");
+  });
+});
+
 describe("B2B services on a light parcel", () => {
   it("lists them next to the B2C couriers, whose price stays the same", async () => {
     const plain = await getQuotes(req, ORG);
