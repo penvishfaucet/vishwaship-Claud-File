@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { LiveSheetCard } from "./LiveSheetCard";
 
 /** Sales360 → Simple CRM screen. Every rule (who may move / assign what) is checked again on the server. */
 type Box = { key: string; label: string; hint: string; tone: string; account: boolean; n: number };
@@ -25,7 +26,7 @@ async function post(body: Record<string, unknown>, url = "/api/admin/sales360/si
   return { ok: r.ok, message: r.ok ? j.message ?? "Saved" : j.error?.message ?? "Something went wrong" };
 }
 
-export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: number; page: number; pages: number; q: string; owner: string; manager: boolean; people: Person[] }) {
+export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: number; page: number; pages: number; q: string; owner: string; manager: boolean; people: Person[]; live: { on: boolean; last: string } | null }) {
   const router = useRouter();
   const [sel, setSel] = useState<string[]>([]);
   const [to, setTo] = useState("");
@@ -65,6 +66,8 @@ export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: nu
         </div>
         {p.manager && <ExcelBar onDone={(t, ok) => { setMsg({ ok, text: t }); if (ok) router.refresh(); }} />}
       </div>
+
+      {p.live && <LiveSheetCard on={p.live.on} last={p.live.last} />}
 
       {STEPS.map((keys, i) => (
         <section key={i} className="sc-step">

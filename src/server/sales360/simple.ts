@@ -176,6 +176,9 @@ export async function excelUpload(a: Actor, data: ArrayBuffer): Promise<UploadRe
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(data); } catch { throw new S360Error("This is not an Excel (.xlsx) file"); }
+  // the workbook with one tab per position (live-sheet.ts, 2026-12-24); older one-sheet files still work below
+  const live = await import("./live-sheet");
+  if (live.isLiveWorkbook(wb)) return live.workbookUpload(a, wb);
   const ws = wb.getWorksheet("Leads") ?? wb.worksheets[0];
   if (!ws) throw new S360Error("The file has no sheet");
   const col: Record<string, number> = {};

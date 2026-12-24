@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { SimpleCrm } from "@/components/sales360/SimpleCrm";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, salesPeople } from "@/server/sales360/core";
+import { sheetStatus } from "@/server/sales360/live-sheet";
 import { boxCounts, boxList } from "@/server/sales360/simple";
 import { BOXES, isBox } from "@/lib/simple-crm";
 import { SOURCE_LABEL, istShort } from "@/lib/crm";
@@ -17,8 +18,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
   const sp = await searchParams;
   const mgr = isMgr(a);
   const box = isBox(sp.box) ? sp.box : mgr ? "ready" : "first_call";
-  const [counts, list, people] = await Promise.all([
+  const [counts, list, people, live] = await Promise.all([
     boxCounts(a), boxList(a, box, { q: sp.q, page: Number(sp.page) || 1, owner: sp.owner }), mgr ? salesPeople() : Promise.resolve([]),
+    a.s360 === "owner" ? sheetStatus() : Promise.resolve(null),
   ]);
   const rows = list.rows.map((r) => {
     const digits = String(r.mobile ?? "").replace(/\D/g, "");
@@ -33,6 +35,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
     <SimpleCrm
       boxes={BOXES.map((b) => ({ key: b.key, label: b.label, hint: b.hint, tone: b.tone, account: b.account, n: counts[b.key] }))}
       box={box} rows={rows} total={list.total} page={list.page} pages={list.pages} q={sp.q ?? ""} owner={sp.owner ?? ""}
+      live={live && { on: live.on, last: live.lastSyncAt ? istShort(new Date(live.lastSyncAt)) : "" }}
       manager={mgr} people={people.map((p) => ({ id: p.id, name: p.name, open: p.openLeads }))}
     />
   );

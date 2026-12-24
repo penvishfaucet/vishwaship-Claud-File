@@ -3,12 +3,13 @@ import { z } from "zod";
 import { apiError } from "@/server/http";
 import { apiActor } from "@/server/sales360/actor";
 import { S360Error } from "@/server/sales360/core";
-import { excelDownload, excelUpload, moveToBox } from "@/server/sales360/simple";
+import { workbookDownload } from "@/server/sales360/live-sheet";
+import { excelUpload, moveToBox } from "@/server/sales360/simple";
 import { fromIstInput } from "@/lib/crm";
 import { boxLabel } from "@/lib/simple-crm";
 
 /**
- * Simple CRM (owner 2026-12-18). GET = Excel of all leads (owner / manager). POST JSON { op: "move" } = one lead into a
+ * Simple CRM (owner 2026-12-18). GET = Excel of all leads, one tab per position (owner / manager). POST JSON { op: "move" } = one lead into a
  * box. POST form-data with "file" = the edited Excel applied. Who may do what is checked in server/sales360/simple.ts.
  */
 const Move = z.object({ op: z.literal("move"), id: z.string().min(1).max(40), box: z.string().max(20), note: z.string().max(500).optional().default(""), at: z.string().max(20).optional().default("") });
@@ -23,7 +24,7 @@ export async function GET() {
   const a = await apiActor();
   if (!a) return apiError(401, "unauthorized", "Sign in again");
   try {
-    const { buf, name } = await excelDownload(a);
+    const { buf, name } = await workbookDownload(a);
     return new Response(buf, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
   } catch (e) { return fail(e); }
 }
