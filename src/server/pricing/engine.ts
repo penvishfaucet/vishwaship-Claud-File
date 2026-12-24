@@ -236,7 +236,7 @@ export const DEFAULT_GLOBAL_BPS = 1000;
  * Owner 2026-12-18: DTDC Direct 20% (migration 0124 saves it as an editable row). BlitzShipz starts like DTDC and
  * QuickPost at 20% (migration 0125). Owner 2026-12-24: Delhivery B2C Direct 20% (migration 0134).
  */
-export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000, delhivery_b2c: 2000 };
+export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000, delhivery_b2c: 2000, shipmozo_plus: 2500 };
 /** Provider + service default key, e.g. "shipmozo:B2C". */
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 
@@ -272,6 +272,8 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "shiporax", label: "Shipora X", adapter: "shiporax", mode: "B2C" },
   { key: "shipmozo:B2B", label: "Shipmozo B2B", adapter: "shipmozo", mode: "B2B" },
   { key: "shipmozo:B2C", label: "Shipmozo B2C", adapter: "shipmozo", mode: "B2C" },
+  { key: "shipmozo_plus:B2B", label: "Shipmozo Plus B2B", adapter: "shipmozo_plus", mode: "B2B" },
+  { key: "shipmozo_plus:B2C", label: "Shipmozo Plus B2C", adapter: "shipmozo_plus", mode: "B2C" },
   { key: "velocity", label: "Velocity B2C", adapter: "velocity", mode: "B2C" },
   { key: "shypfy:B2C", label: "Shypfy B2C", adapter: "shypfy", mode: "B2C" },
   { key: "shypfy:B2B", label: "Shypfy B2B", adapter: "shypfy", mode: "B2B" },

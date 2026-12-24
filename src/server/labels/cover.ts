@@ -16,6 +16,7 @@ export const BRAND_COVER: Record<string, Region[]> = {
   // (AWB from top 0.326, order id from 0.487) and the address text (left of x 0.57) are outside it.
   // Only on that layout (297.6 × 419.5 pt): the Delhivery B2B labels Shipmozo books are another layout (A4, barcodes there).
   shipmozo: [{ x: 0.595, y: 0.105, w: 0.368, h: 0.085, page: [297.6, 419.5] }],
+  shipmozo_plus: [{ x: 0.595, y: 0.105, w: 0.368, h: 0.085, page: [297.6, 419.5] }],
 };
 
 /** Covers the branding regions on every page of `doc` (a courier's label) and puts the Vishwaship logo there. */

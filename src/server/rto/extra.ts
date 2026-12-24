@@ -193,11 +193,11 @@ export async function readVelocityExtras(round: number): Promise<ExtraLine[]> {
 }
 
 /** Shipmozo lines → our shipments. */
-export async function matchShipmozoExtras(rows: Array<Record<string, unknown>>): Promise<ExtraLine[]> {
+export async function matchShipmozoExtras(rows: Array<Record<string, unknown>>, account = "shipmozo"): Promise<ExtraLine[]> {
   const lines = shipmozoExtraLines(rows);
   if (!lines.length) return [];
   const db = await getDb(), S = schema.shipments;
-  const ships = await db.select({ id: S.id, awb: S.awb }).from(S).where(and(eq(S.provider, "shipmozo"), eq(S.bookingStatus, "confirmed"), inArray(sql`upper(${S.awb})`, [...new Set(lines.map((l) => l.awb))])));
+  const ships = await db.select({ id: S.id, awb: S.awb }).from(S).where(and(eq(S.provider, account), eq(S.bookingStatus, "confirmed"), inArray(sql`upper(${S.awb})`, [...new Set(lines.map((l) => l.awb))])));
   return lines.flatMap((l) => { const s = ships.find((x) => x.awb!.toUpperCase() === l.awb); return s ? [{ ...l, shipmentId: s.id }] : []; });
 }
 

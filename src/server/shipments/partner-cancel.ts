@@ -1,3 +1,4 @@
+import { SHIPMOZO_NAME, type ShipmozoAccount } from "@/lib/shipmozo-accounts";
 import "server-only";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { audit } from "@/server/audit";
@@ -60,14 +61,14 @@ export async function passbookRows(token: string, days: number, f: typeof fetch)
 }
 
 /** Find Shipmozo-cancelled shipments still open on our side and close + refund them. `commit: false` only reports. */
-export async function sweepShipmozoCancels(opts: { commit?: boolean; days?: number; fetchImpl?: typeof fetch } = {}): Promise<PartnerCancelResult> {
+export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: ShipmozoAccount; days?: number; fetchImpl?: typeof fetch } = {}): Promise<PartnerCancelResult> {
   const at = new Date().toISOString();
-  const commit = opts.commit ?? true;
+  const commit = opts.commit ?? true, acct = opts.account ?? "shipmozo", name = SHIPMOZO_NAME[acct];
   const db = await getDb();
   const open = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
-    .where(and(eq(schema.shipments.provider, "shipmozo"), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, PRE_PICKUP), isNotNull(schema.shipments.awb)));
-  if (!open.length) return { at, ok: true, message: "No Shipmozo shipment waiting for pickup", checked: 0, lines: 0, cancelled: [] };
-  const sess = await panelSession(opts.fetchImpl ?? fetch);
+    .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, PRE_PICKUP), isNotNull(schema.shipments.awb)));
+  if (!open.length) return { at, ok: true, message: `No ${name} shipment waiting for pickup`, checked: 0, lines: 0, cancelled: [] };
+  const sess = await panelSession(opts.fetchImpl ?? fetch, acct);
   if ("error" in sess) return { at, ok: false, message: sess.error, checked: open.length, lines: 0, cancelled: [] };
   const rows = await passbookRows(sess.token, opts.days ?? 45, opts.fetchImpl ?? fetch);
   // a cancel line may name the AWB or Shipmozo's own order id (61041AP…): either is enough
@@ -78,10 +79,10 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; days?: numb
     done.push(`${o.orderNumber} (${s.awb})`);
     if (!commit) continue;
     await closeCancelledShipment(o, s, { orgId: o.orgId, actorUserId: null, notifyBuyer: false });
-    await audit({ actorKind: "system", orgId: o.orgId, action: "shipment.partner_cancelled", targetType: "order", targetId: o.id, details: { awb: s.awb, provider: "shipmozo", refundedPaise: s.sellPaise, proof: "Shipmozo passbook: Order Cancel amount Received" } });
+    await audit({ actorKind: "system", orgId: o.orgId, action: "shipment.partner_cancelled", targetType: "order", targetId: o.id, details: { awb: s.awb, provider: acct, refundedPaise: s.sellPaise, proof: "Shipmozo passbook: Order Cancel amount Received" } });
     await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: o.orgId, kind: "tracking", title: `${o.orderNumber}: cancelled by the courier before pickup (AWB ${s.awb}) — shipping charge refunded to your wallet. Book it again to send it.`, href: `/portal/orders/${o.id}/` }).catch(() => null);
   }
-  const message = `${open.length} Shipmozo shipment(s) waiting for pickup checked against ${rows.length} passbook line(s)` + (done.length ? ` · ${commit ? "cancelled + refunded" : "would cancel + refund"}: ${done.join(", ")}` : " · none cancelled by Shipmozo");
+  const message = `${open.length} ${name} shipment(s) waiting for pickup checked against ${rows.length} passbook line(s)` + (done.length ? ` · ${commit ? "cancelled + refunded" : "would cancel + refund"}: ${done.join(", ")}` : " · none cancelled by Shipmozo");
   if (done.length || !rows.length) console.log("[shipmozo partner cancel]", message);
   return { at, ok: rows.length > 0, message, checked: open.length, lines: rows.length, cancelled: done };
 }

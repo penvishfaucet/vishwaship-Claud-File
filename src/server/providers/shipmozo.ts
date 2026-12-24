@@ -478,3 +478,14 @@ export async function shipmozoRaw(ctx: ProviderContext, req: import("./types").Q
   const show = (r: Result<Envelope>) => (r.ok ? JSON.stringify(r.value, (k, v) => (k === "image" ? undefined : v)) : `ERROR: ${r.error.message}`).slice(0, 6000);
   return { serviceability: show(svc), rates: show(rates) };
 }
+
+/** The second Shipmozo account (lib/shipmozo-accounts.ts): the same API; its rates carry its own partner key. */
+export const shipmozoPlusAdapter: ShippingAdapter = {
+  ...shipmozoAdapter,
+  key: "shipmozo_plus",
+  displayName: "Shipmozo Plus",
+  async quote(ctx, req) {
+    const r = await shipmozoAdapter.quote(ctx, req);
+    return r.ok ? { ...r, value: r.value.map((q) => ({ ...q, provider: "shipmozo_plus" })) } : r;
+  },
+};

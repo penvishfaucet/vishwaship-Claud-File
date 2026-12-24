@@ -1,3 +1,4 @@
+import { isShipmozo } from "@/lib/shipmozo-accounts";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { providerContext } from "@/server/providers/registry";
@@ -10,7 +11,7 @@ import { recordCarrierCharge } from "@/server/booking/service";
  * Only for courier partners whose API returns the bill (Shipmozo). Never shown to customers.
  */
 export async function courierBillFor(x: typeof schema.shipments.$inferSelect): Promise<{ bill: CourierBill; savedNow: boolean } | { error: string } | null> {
-  if (x.provider !== "shipmozo" || !x.providerOrderRef || !x.providerAccountId) return null;
+  if (!isShipmozo(x.provider) || !x.providerOrderRef || !x.providerAccountId) return null;
   const db = await getDb();
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, x.providerAccountId));
   if (!acct) return null;

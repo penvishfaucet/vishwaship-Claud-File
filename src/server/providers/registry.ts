@@ -4,7 +4,7 @@ import type { schema } from "@/server/db/client";
 import { decryptJson } from "@/server/security/crypto";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { demoAdapter } from "./demo";
-import { shipmozoAdapter } from "./shipmozo";
+import { shipmozoAdapter, shipmozoPlusAdapter } from "./shipmozo";
 import { delhiveryB2bAdapter } from "./delhivery-b2b";
 import { delhiveryB2cAdapter } from "./delhivery-b2c";
 import { shiporaAdapter } from "./shiporax";
@@ -23,6 +23,7 @@ import { CARRIER_SPECS } from "@/server/carriers/specs";
 const ADAPTERS: Record<string, ShippingAdapter> = {
   demo: demoAdapter,
   shipmozo: shipmozoAdapter,
+  shipmozo_plus: shipmozoPlusAdapter,
   delhivery_b2b: delhiveryB2bAdapter,
   delhivery_b2c: delhiveryB2cAdapter,
   shiporax: shiporaAdapter,
@@ -40,6 +41,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
 export const PROVIDER_CATALOG = [
   { adapter: "shipmozo", category: "shipping", name: "Shipmozo (B2C / B2B)", status: "implemented" },
+  { adapter: "shipmozo_plus", category: "shipping", name: "Shipmozo Plus (second account, B2C / B2B)", status: "implemented" },
   { adapter: "delhivery_b2c", category: "shipping", name: "Delhivery B2C Direct", status: "implemented" },
   { adapter: "delhivery_b2b", category: "shipping", name: "Delhivery Direct B2B", status: "implemented" },
   { adapter: "shiporax", category: "shipping", name: "Shipora X", status: "implemented" },

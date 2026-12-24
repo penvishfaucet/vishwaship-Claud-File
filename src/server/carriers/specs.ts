@@ -333,6 +333,9 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
   },
 };
 
+// the second Shipmozo account (lib/shipmozo-accounts.ts)
+CARRIER_SPECS.shipmozo_plus = { ...CARRIER_SPECS.shipmozo, adapter: "shipmozo_plus", name: "Shipmozo Plus" };
+
 /** "Custom" providers added from Admin reuse one of these protocols with their own brand and credentials. */
 export const REUSABLE_PROTOCOLS = ["shipmozo"] as const;
 
@@ -365,6 +368,7 @@ export const CAP_LABEL: Partial<Record<Capability, string>> = {
  */
 export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "shipmozo:B2C": "VISW001B2C", "shipmozo:B2B": "VISW002B2B",
+  "shipmozo_plus:B2C": "VPLUS01B2C", "shipmozo_plus:B2B": "VPLUS02B2B",
   "delhivery_b2c:B2C": "DHL0001B2C", "delhivery_b2b:B2B": "DHL0002B2B",
   "shiporax:B2C": "VISIPO00B2C", "shiporax:B2B": "VISIPO00B2B",
   "shiprocket:B2C": "VISR001B2C",

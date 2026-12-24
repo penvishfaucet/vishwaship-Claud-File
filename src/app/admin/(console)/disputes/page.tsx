@@ -1,3 +1,4 @@
+import { SHIPMOZO_NAME, isShipmozo, type ShipmozoAccount } from "@/lib/shipmozo-accounts";
 import { desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -20,10 +21,11 @@ async function panelAction(fd: FormData) {
   "use server";
   const s = await requireStaff("finance.adjust");
   const op = String(fd.get("op") ?? "");
+  const which = String(fd.get("account") ?? ""), acct = isShipmozo(which) ? which : "shipmozo";
   let msg = "";
-  if (op === "save") msg = (await savePanelLogin(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""), s.userId)).message;
-  else if (op === "clear") { await clearPanelLogin(s.userId); msg = "Removed"; }
-  else if (op === "test" || op === "sync") msg = (await syncShipmozoPanel({ commit: op === "sync" })).message;
+  if (op === "save") msg = (await savePanelLogin(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""), s.userId, acct)).message;
+  else if (op === "clear") { await clearPanelLogin(s.userId, acct); msg = "Removed"; }
+  else if (op === "test" || op === "sync") msg = (await syncShipmozoPanel({ commit: op === "sync", account: acct })).message;
   else if (op === "qp") { const r = await syncQuickpostWeights(); msg = `QuickPost: ${r.message}`; }
   else if (op === "dlv") {
     const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
@@ -32,6 +34,29 @@ async function panelAction(fd: FormData) {
   }
   revalidatePath("/admin/disputes/");
   redirect(`/admin/disputes/?panel=${encodeURIComponent(msg.slice(0, 300))}`);
+}
+
+/** One Shipmozo account's panel login and its last run. */
+function PanelLoginForm({ acct, panel }: { acct: ShipmozoAccount; panel: Awaited<ReturnType<typeof panelStatus>> }) {
+  return (
+    <>
+          <p className="small" style={{ margin: "0 0 8px" }}>{panel.configured ? <>Login: <b>{panel.email}</b></> : <span className="t-debit">Not set up — save the {SHIPMOZO_NAME[acct]} panel login below.</span>}
+            {panel.last && <span className="muted"> · Last run {new Date(panel.last.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}: <span className={panel.last.ok ? "" : "t-debit"}>{panel.last.message}</span></span>}</p>
+          <form action={panelAction} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
+            <input type="hidden" name="op" value="save" /><input type="hidden" name="account" value={acct} />
+            <div className="field"><label htmlFor={`sme-${acct}`}>{SHIPMOZO_NAME[acct]} login email</label><input id={`sme-${acct}`} name="email" className="input" autoComplete="off" defaultValue={panel.email ?? ""} /></div>
+            <div className="field"><label htmlFor={`smp-${acct}`}>Password</label><input id={`smp-${acct}`} name="password" type="password" className="input" autoComplete="new-password" /></div>
+            <button className="btn btn-sm">Save login</button>
+          </form>
+          {panel.configured && (
+            <div className="row wrap mt8" style={{ gap: 8 }}>
+              <form action={panelAction}><input type="hidden" name="op" value="test" /><input type="hidden" name="account" value={acct} /><button className="btn btn-sm btn-outline">Test (read only)</button></form>
+              <form action={panelAction}><input type="hidden" name="op" value="sync" /><input type="hidden" name="account" value={acct} /><button className="btn btn-sm">Sync now</button></form>
+              <form action={panelAction}><input type="hidden" name="op" value="clear" /><input type="hidden" name="account" value={acct} /><button className="btn btn-sm btn-outline">Remove login</button></form>
+            </div>
+          )}
+    </>
+  );
 }
 
 /** Owner approves a courier revision that waited (booked before automatic recovery / weight over 5× booked): debit the difference. */
@@ -58,7 +83,7 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
   const fin = can(s.role, "finance.adjust");
   const [mails, auto] = fin ? await Promise.all([recentCourierMails(), inboundSecret().then(Boolean)]) : [[], false];
   const cmail = fin ? await courierMailSettings() : { to: [], cc: [] };
-  const [panel, qp] = fin ? await Promise.all([panelStatus(), quickpostSyncStatus()]) : [null, null];
+  const [panel, plus, qp] = fin ? await Promise.all([panelStatus(), panelStatus("shipmozo_plus"), quickpostSyncStatus()]) : [null, null, null];
   const waiting = allRows.flatMap((r) => { const p = (r.d.calc as { pendingRevision?: PendingRev } | null)?.pendingRevision; return p && r.d.status !== "waived" && p.chargePaise > r.d.chargePaise ? [{ ...r, p: { ...p, deltaPaise: p.chargePaise - r.d.chargePaise } }] : []; });
   return (
     <>
@@ -68,21 +93,8 @@ export default async function Disputes({ searchParams }: { searchParams: Promise
           <h2 className="h3" style={{ marginTop: 0 }}>Shipmozo weight discrepancies (automatic)</h2>
           <p className="small muted" style={{ margin: "0 0 8px" }}>Shipmozo sends no discrepancy mail and its API has no courier weight, so Vishwaship logs in to the Shipmozo panel every 6 hours and reads Tools → Weight Discrepancy (last 30 days). New ones are raised here: prepaid / COD debited when the client accepts or the time is over, FoD only informed. The login is stored encrypted and never shown.</p>
           {sp.panel && <p className="note small">{sp.panel}</p>}
-          <p className="small" style={{ margin: "0 0 8px" }}>{panel.configured ? <>Login: <b>{panel.email}</b></> : <span className="t-debit">Not set up — save the Shipmozo panel login below.</span>}
-            {panel.last && <span className="muted"> · Last run {new Date(panel.last.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}: <span className={panel.last.ok ? "" : "t-debit"}>{panel.last.message}</span></span>}</p>
-          <form action={panelAction} className="row wrap" style={{ gap: 8, alignItems: "end" }}>
-            <input type="hidden" name="op" value="save" />
-            <div className="field"><label htmlFor="sme">Shipmozo login email</label><input id="sme" name="email" className="input" autoComplete="off" defaultValue={panel.email ?? ""} /></div>
-            <div className="field"><label htmlFor="smp">Password</label><input id="smp" name="password" type="password" className="input" autoComplete="new-password" /></div>
-            <button className="btn btn-sm">Save login</button>
-          </form>
-          {panel.configured && (
-            <div className="row wrap mt8" style={{ gap: 8 }}>
-              <form action={panelAction}><input type="hidden" name="op" value="test" /><button className="btn btn-sm btn-outline">Test (read only)</button></form>
-              <form action={panelAction}><input type="hidden" name="op" value="sync" /><button className="btn btn-sm">Sync now</button></form>
-              <form action={panelAction}><input type="hidden" name="op" value="clear" /><button className="btn btn-sm btn-outline">Remove login</button></form>
-            </div>
-          )}
+          <PanelLoginForm acct="shipmozo" panel={panel} />
+          {plus && <><h3 className="b mt8" style={{ fontSize: 14, marginBottom: 4 }}>Shipmozo Plus (second account)</h3><p className="small muted" style={{ margin: "0 0 8px" }}>Its own panel login. With it, weight discrepancies, RTO charges and orders cancelled by Shipmozo are read for this account too.</p><PanelLoginForm acct="shipmozo_plus" panel={plus} /></>}
           <p className="small muted mt8" style={{ marginBottom: 6 }}>Delhivery B2B: every 6 hours the actual freight of each LR (last 60 days) is read from Delhivery (freight breakup) — a re-weigh that raised the freight becomes a discrepancy here, also when Delhivery sends no mail; a later revision debits only the difference.</p>
           <form action={panelAction}><input type="hidden" name="op" value="dlv" /><button className="btn btn-sm btn-outline">Check Delhivery B2B now</button></form>
           <p className="small muted mt8" style={{ marginBottom: 6 }}>QuickPost (B2C + Cargo): every 30 minutes the weight discrepancies on the QuickPost account are read with its saved login. QuickPost closes a dispute after 24 hours, so the client&apos;s time ends 3 hours before that. Velocity: a weight charge it takes becomes a discrepancy here within 3 hours.</p>

@@ -35,7 +35,7 @@ export interface PlansConfig {
 }
 
 export const PLANS_DEFAULT: PlansConfig = {
-  platinum: { [GLOBAL_MARKUP_KEY]: 500, shipmozo: 500, velocity: 2500, delhivery_b2b: 1000, delhivery_b2c: 1000, shiporax: 3000, shiprocket: 1000, shypfy: 1000, dtdc: 2000, blitzshipz: 2000 },
+  platinum: { [GLOBAL_MARKUP_KEY]: 500, shipmozo: 500, velocity: 2500, delhivery_b2b: 1000, delhivery_b2c: 1000, shiporax: 3000, shiprocket: 1000, shypfy: 1000, dtdc: 2000, blitzshipz: 2000, shipmozo_plus: 2000 },
   goldAddBps: 500,
   silverAddBps: 1000,
   bronzeAddBps: 1000,

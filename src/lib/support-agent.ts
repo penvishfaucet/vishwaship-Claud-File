@@ -24,6 +24,7 @@ export const issueEnglish = (k: string) => ISSUE_TYPES.find((i) => i.key === k)?
 /** Booking partners a complaint can go to (customers never see these names). */
 export const PARTNERS = [
   { key: "shipmozo", label: "Shipmozo" },
+  { key: "shipmozo_plus", label: "Shipmozo Plus" },
   { key: "shiprocket", label: "Shiprocket" },
   { key: "velocity", label: "Velocity" },
   { key: "shypfy", label: "Shypfy" },
@@ -38,7 +39,7 @@ export const PARTNERS = [
   { key: "blitzshipz", label: "BlitzShipz" },
 ] as const;
 /** Helpdesks that answer from an address we never write to (Shipmozo's panel tickets, seen 2026-12): exact addresses only. */
-export const HELPDESK_SENDERS: Record<string, string[]> = { shipmozo: ["hello@mb.maildesq.com"] };
+export const HELPDESK_SENDERS: Record<string, string[]> = { shipmozo: ["hello@mb.maildesq.com"], shipmozo_plus: ["hello@mb.maildesq.com"] };
 /** "We only accept requests from the client panel": the mail was refused, a person must raise it there. */
 export const PANEL_ONLY_RE = /only accepting (support )?requests? from|raise this issue again on the .{0,40}panel/i;
 export const partnerLabel = (k: string) => PARTNERS.find((p) => p.key === k)?.label ?? k;

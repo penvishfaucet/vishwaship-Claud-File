@@ -1,3 +1,4 @@
+import { isShipmozo } from "@/lib/shipmozo-accounts";
 import { applySecure, secureAdapter, secureAllowed } from "@/lib/secure";
 import { modeAllowed, paymentConfig, payerSplit, type PayerSplit } from "@/server/payment-modes";
 import { shipmozoB2cTakesB2b } from "@/server/providers/shipmozo-rules";
@@ -162,7 +163,7 @@ export async function savePartnerPick(change: { all?: boolean; orgId?: string; o
 
 /** Which component rules a provider uses (Admin can override per provider via pricing_settings). */
 function defaultRules(adapter: string, global: Record<ComponentCode, ComponentRule>) {
-  if (adapter === "shipmozo") return ALL_ELIGIBLE_COMPONENT_RULES;
+  if (isShipmozo(adapter)) return ALL_ELIGIBLE_COMPONENT_RULES;
   if (adapter === "delhivery_b2b") return DELHIVERY_B2B_COMPONENT_RULES;
   return global;
 }
@@ -193,7 +194,7 @@ export function accountServes(a: Account, mode: "B2C" | "B2B", req?: Pick<QuoteR
   // A heavy (B2B-class) parcel can also go by the B2C couriers of a Shipmozo account (TCI Express, Blue Dart, Ekart,
   // Xpressbees, Amazon, Delhivery heavy …, as the Shipmozo panel shows them) — when that account can book it:
   // one box, or several once its multi-carton (MPS) booking is verified.
-  if (a.adapter === "shipmozo" && svc === "B2C" && mode === "B2B" && req) return shipmozoB2cTakesB2b(req, cfg);
+  if (isShipmozo(a.adapter) && svc === "B2C" && mode === "B2B" && req) return shipmozoB2cTakesB2b(req, cfg);
   return false;
 }
 
@@ -233,7 +234,7 @@ function secureOn(acct: Account) {
   if (!secureAdapter(acct.adapter)) return false;
   const cfg = (acct.configPublic ?? {}) as Record<string, unknown>;
   if (acct.adapter === "delhivery_b2b" && cfg.rateSource === "rate_card") return false;
-  if (acct.adapter === "shipmozo" && cfg.service !== "B2B") return false;
+  if (isShipmozo(acct.adapter) && cfg.service !== "B2B") return false;
   return true;
 }
 

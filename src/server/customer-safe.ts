@@ -9,7 +9,7 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/\bvelocity(?:\s+shipping)?\b/gi, "courier partner"],
   [/(?:https?:\/\/)?[a-z0-9.-]*shypfy\.com\S*/gi, "courier partner"],
   [/\bshyp\s*fy\b/gi, "courier partner"],
-  [/\bship\s*mozo\b/gi, "courier partner"], [/\bshipora\s*x\b/gi, "courier partner"], [/\bshiporax\b/gi, "courier partner"], [/\bshipora\b/gi, "courier partner"], [/\bship\s*rocket\b/gi, "courier partner"],
+  [/\bship\s*mozo(?:[\s_]*plus)?\b/gi, "courier partner"], [/\bshipora\s*x\b/gi, "courier partner"], [/\bshiporax\b/gi, "courier partner"], [/\bshipora\b/gi, "courier partner"], [/\bship\s*rocket\b/gi, "courier partner"],
   [/\b(shipping-api\.com|shiporax\.com)\S*/gi, "courier partner"],
   [/(?:https?:\/\/)?[a-z0-9.-]*(?:quickpost\.in|shipexindia\.com)\S*/gi, "courier partner"],
   [/(?:https?:\/\/)?[a-z0-9.-]*blitzshipz\.com\S*/gi, "courier partner"], [/\bblitz\s*shipz?\b/gi, "courier partner"],

@@ -1,3 +1,4 @@
+import { isShipmozo } from "@/lib/shipmozo-accounts";
 import { NextResponse } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -227,7 +228,7 @@ export async function POST(req: Request) {
         patch.gstTreatment = b.gstTreatment === "auto" ? null : b.gstTreatment;
         patch.courierIds = b.courierIds.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
       }
-      if (acct.adapter === "shipmozo") {
+      if (isShipmozo(acct.adapter)) {
         // Shipmozo rate-calculator: SPS (one parcel), MPS (multi-piece parcel), B2B (LTL cargo: TCI Express LTL, Gati LTL, Delhivery LTL …)
         if (b.typeOfPackage && !["SPS", "MPS", "B2B"].includes(b.typeOfPackage.toUpperCase())) return apiError(422, "validation_error", "type_of_package must be SPS, MPS or B2B");
         b.typeOfPackage = b.typeOfPackage.toUpperCase();
@@ -269,7 +270,7 @@ export async function POST(req: Request) {
         packages: [{ count: b.boxes, lengthMm: Math.round(b.lengthCm * 10), breadthMm: Math.round(b.widthCm * 10), heightMm: Math.round(b.heightCm * 10), actualWeightGrams: Math.round((b.weightKg * 1000) / b.boxes) }],
       } satisfies QuoteRequest;
       const pctx = await providerContext(acct);
-      const raw = acct.adapter === "shipmozo" ? await shipmozoRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+      const raw = isShipmozo(acct.adapter) ? await shipmozoRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shiprocket" ? await shiprocketRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "velocity" ? await velocityRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "shypfy" ? await shypfyRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))

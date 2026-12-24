@@ -1,3 +1,4 @@
+import { isShipmozo } from "@/lib/shipmozo-accounts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
@@ -223,7 +224,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
               { name: "dtdcCodFlat", label: "DTDC's COD charge — fixed ₹ before GST (blank with no % = DTDC is prepaid only)", value: String(cfg.dtdcCodFlat ?? "") },
               { name: "dtdcCodPct", label: "DTDC's COD charge — % of COD value (the higher of the two is charged)", value: String(cfg.dtdcCodPct ?? "") },
             ] : []),
-            ...(a.adapter === "shipmozo" ? [
+            ...(isShipmozo(a.adapter) ? [
               { name: "typeOfPackage", label: "type_of_package", value: String(cfg.typeOfPackage ?? (service === "B2B" ? "MPS" : "SPS")) },
               { name: "rovType", label: "rov_type", value: String(cfg.rovType ?? "ROV_OWNER") },
               { name: "gstTreatment", label: "Rate basis when GST is not in the response", type: "select" as const, value: String(cfg.gstTreatment ?? "auto"), options: [["auto", "Read from response (refuse if unclear)"], ["exclusive", "Rates exclude GST"], ["inclusive", "Rates include GST"]] as Array<[string, string]> },
@@ -299,7 +300,7 @@ export default async function CourierAccount({ params }: { params: Promise<{ id:
         </section>
         <section className="card" style={{ padding: 16 }}>
           <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Pickup warehouse mapping</h2>
-          <p className="tiny muted">Registered automatically on the first booking from each pickup address{a.adapter === "shipmozo" ? " (create-warehouse, title VS-<warehouse code>)" : ""}. Map one manually to reuse an existing provider warehouse.</p>
+          <p className="tiny muted">Registered automatically on the first booking from each pickup address{isShipmozo(a.adapter) ? " (create-warehouse, title VS-<warehouse code>)" : ""}. Map one manually to reuse an existing provider warehouse.</p>
           <ul className="plain-list">{whs.map(({ w, label, pin }) => <li key={w.id} className="row between small"><span>{label} ({pin}) → <span className="mono">{w.providerWarehouseRef ?? "—"}</span></span><span className="row" style={{ gap: 6 }}><span className={`chip ${w.status === "registered" ? "c-active" : "c-failed"}`}>{w.status}{w.lastError ? ` · ${w.lastError}` : ""}</span>{write && !docOnly && w.status !== "registered" && <AdminOpForm endpoint={EP} op="register_warehouse" submit="Register now" extra={{ id: a.id, warehouseId: w.warehouseId }} fields={[]} />}</span></li>)}{whs.length === 0 && <li className="small muted">None yet.</li>}</ul>
           {write && !docOnly && <AdminOpForm endpoint={EP} op="map_warehouse" submit="Map" extra={{ id: a.id }} fields={[{ name: "warehouseId", label: "Vishwaship warehouse ID", placeholder: "wh_…" }, { name: "providerRef", label: "Provider warehouse ID / name" }]} />}
         </section>

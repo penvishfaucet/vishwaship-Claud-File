@@ -15,9 +15,11 @@ import type { CasePayload } from "./service";
 /** Steps for a re-attempt (and a new address, typed in the same form) in the same panel. */
 export const PANEL_REATTEMPT: typeof PANEL_RETURN = {
   shipmozo: { label: "Shipmozo", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Re-Attempt. If it says “Order not available for reattempt”, open Tickets → Raise Ticket → Reattempt shipment" },
+  shipmozo_plus: { label: "Shipmozo Plus (second login)", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Re-Attempt. If it says “Order not available for reattempt”, open Tickets → Raise Ticket → Reattempt shipment" },
 };
 export const PANEL_RETURN: Record<string, { label: string; url: string; how: string }> = {
   shipmozo: { label: "Shipmozo", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Return → “Yes, Return”" },
+  shipmozo_plus: { label: "Shipmozo Plus (second login)", url: "https://panel.shipmozo.com/shipments/ndr", how: "find the AWB, then Action → Return → “Yes, Return”" },
 };
 const QUEUE = "/admin/ndr/?queue=push";
 const OVER = ["delivered", "cancelled", "lost"];

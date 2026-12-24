@@ -22,7 +22,7 @@ export const SECURE = {
 } as const;
 
 /** Couriers that book at carrier's risk through our integration (rov_type / rov_insurance). Others are not offered Secure. */
-export const SECURE_ADAPTERS = ["shipmozo", "delhivery_b2b", "demo"] as const;
+export const SECURE_ADAPTERS = ["shipmozo", "shipmozo_plus", "delhivery_b2b", "demo"] as const;
 export const secureAdapter = (adapter: string) => (SECURE_ADAPTERS as readonly string[]).includes(adapter);
 
 export type RovType = "owner" | "carrier";

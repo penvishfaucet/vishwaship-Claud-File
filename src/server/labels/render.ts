@@ -1,3 +1,4 @@
+import { isShipmozo } from "@/lib/shipmozo-accounts";
 import "server-only";
 import { PDFDocument, type PDFFont, type PDFImage, type PDFPage, StandardFonts, degrees, rgb } from "pdf-lib";
 import { and, eq, inArray } from "drizzle-orm";
@@ -255,7 +256,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         continue;
       }
       // LR bookings: Delhivery B2B direct, and Delhivery B2B booked through Shipmozo (its LRN differs from the master waybill)
-      const isLR = s.provider === "delhivery_b2b" || (s.provider === "shipmozo" && !!s.lrNumber && s.lrNumber !== s.awb);
+      const isLR = s.provider === "delhivery_b2b" || (isShipmozo(s.provider) && !!s.lrNumber && s.lrNumber !== s.awb);
       const pkgs = await db.select().from(schema.packages).where(eq(schema.packages.orderId, o.id));
       const boxes = Math.max(1, pkgs.reduce((t, x) => t + x.count, 0));
       // Delhivery B2B: one label per carton, then "MPS: Documents" (the shipment document with its own waybill)

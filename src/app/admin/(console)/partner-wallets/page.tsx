@@ -34,7 +34,7 @@ async function create(fd: FormData) {
 
 /** Partner look: Delhivery has its logo in /public/couriers; the aggregators get a coloured badge with their initials. */
 const BRAND: Record<string, { name: string; color: string; logo?: string }> = {
-  shipmozo: { name: "Shipmozo", color: "#0e7490" }, velocity: { name: "Velocity", color: "#6d28d9" }, shypfy: { name: "Shypfy", color: "#ea580c" },
+  shipmozo: { name: "Shipmozo", color: "#0e7490" }, shipmozo_plus: { name: "Shipmozo Plus", color: "#b45309" }, velocity: { name: "Velocity", color: "#6d28d9" }, shypfy: { name: "Shypfy", color: "#ea580c" },
   delhivery_b2b: { name: "Delhivery", color: "#111827", logo: "/couriers/delhivery.webp" }, delhivery_b2c: { name: "Delhivery", color: "#111827", logo: "/couriers/delhivery.webp" },
   shiprocket: { name: "Shiprocket", color: "#7c3aed" }, shiporax: { name: "Shipora X", color: "#0f766e" }, indiapost: { name: "India Post", color: "#b91c1c", logo: "/couriers/india-post.webp" },
 };

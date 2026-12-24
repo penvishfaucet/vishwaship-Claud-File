@@ -1,3 +1,4 @@
+import { SHIPMOZO_ADAPTERS } from "@/lib/shipmozo-accounts";
 import { and, eq, gte, inArray, isNotNull, isNull, lte, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
@@ -507,9 +508,8 @@ registerHandler("support.followups", async (): Promise<JobResult> => {
 /** weight.shipmozo_sync — raise new Shipmozo weight discrepancies read from the Shipmozo panel. */
 registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
   const { panelStatus, syncShipmozoPanel } = await import("@/server/weight/shipmozo-panel");
-  if (!(await panelStatus()).configured) return { done: true };
   // no retries: a wrong login must not be tried again and again (account lock); the outcome is shown in Admin
-  await syncShipmozoPanel({ commit: true });
+  for (const account of SHIPMOZO_ADAPTERS) if ((await panelStatus(account)).configured) await syncShipmozoPanel({ commit: true, account });
   return { done: true };
 });
 
@@ -735,7 +735,8 @@ registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
 
 registerHandler("shipments.partner_cancel_sync", async (): Promise<JobResult> => {
   // no retries: a failed panel login must not be tried again and again (account lock); next run is in 3 hours
-  await (await import("@/server/shipments/partner-cancel")).sweepShipmozoCancels({ commit: true });
+  const { sweepShipmozoCancels } = await import("@/server/shipments/partner-cancel");
+  for (const account of SHIPMOZO_ADAPTERS) await sweepShipmozoCancels({ commit: true, account }).catch((e) => console.error(`[${account} partner cancel]`, (e as Error).message));
   return { done: true };
 });
 

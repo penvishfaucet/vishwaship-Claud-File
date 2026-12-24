@@ -1,3 +1,4 @@
+import { SHIPMOZO_ADAPTERS, SHIPMOZO_NAME } from "@/lib/shipmozo-accounts";
 import "server-only";
 import { and, eq, gte, inArray, like, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
@@ -125,18 +126,20 @@ export async function runRtoAuto(opts: { shipmozo?: boolean; fetchImpl?: typeof 
   await guard("Velocity", async () => readVelocity(rows, add));
   // the slow round (every 3 hours) also reads every other charge (rto/extra.ts)
   if (opts.shipmozo) await guard("Velocity other charges", async () => { extras.push(...(await readVelocityExtras(Math.floor(Date.now() / (3 * 3600_000))))); });
-  if (opts.shipmozo) await guard("Shipmozo", async () => {
-    const mine = rows.filter((r) => r.s.provider === "shipmozo" && r.s.awb);
+  if (opts.shipmozo) for (const account of SHIPMOZO_ADAPTERS) await guard(SHIPMOZO_NAME[account], async () => {
+    // a return already settled from an uploaded passbook or bill is never settled again from the panel
+    const mine = rows.filter((r) => r.s.provider === account && r.s.awb && !/^(psl|bill):/.test((r.rc.courierLines as CourierLine[])[0]?.id ?? ""));
     const { panelSession } = await import("@/server/weight/shipmozo-panel");
     const { passbookRows } = await import("@/server/shipments/partner-cancel");
-    const sess = await panelSession(opts.fetchImpl ?? fetch);
+    const sess = await panelSession(opts.fetchImpl ?? fetch, account);
+    if ("error" in sess && sess.missing && account !== "shipmozo") return; // second account: its panel login is optional, uploads still work
     if ("error" in sess) throw new Error(sess.error);
     const book = await passbookRows(sess.token, DAYS + 2, opts.fetchImpl ?? fetch);
     const lines = shipmozoRtoLines(book);
-    extras.push(...(await matchShipmozoExtras(book)));
+    extras.push(...(await matchShipmozoExtras(book, account)));
     for (const { s } of mine) { const l = lines.get(s.awb!.toUpperCase()); if (l) add(s.id, l); }
   });
-  await guard("Passbooks and bills", async () => readUploads(rows, add));
+  await guard("Passbooks and bills", async () => readUploads(rows.filter((r) => !found.has(r.s.id)), add));
 
   for (const { s, rc } of rows) {
     const l = found.get(s.id) ?? [];
@@ -177,7 +180,7 @@ async function readVelocity(rows: Array<{ rc: Rc; s: Ship }>, add: (id: string, 
 
 /** Partners without a live source: RTO lines of an uploaded passbook, else of an imported courier bill (never both). */
 async function readUploads(rows: Array<{ rc: Rc; s: Ship }>, add: (id: string, l: CourierLine[]) => void) {
-  const mine = rows.filter((r) => r.s.provider !== "velocity" && r.s.provider !== "shipmozo");
+  const mine = rows.filter((r) => r.s.provider !== "velocity" && r.s.provider !== "shipmozo" && !(r.rc.courierLines as CourierLine[])[0]?.id.startsWith("smz:"));
   if (!mine.length) return;
   const db = await getDb();
   const ids = mine.map((r) => r.s.id);

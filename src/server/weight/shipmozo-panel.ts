@@ -1,3 +1,4 @@
+import { SHIPMOZO_NAME, type ShipmozoAccount } from "@/lib/shipmozo-accounts";
 import "server-only";
 import { eq, inArray } from "drizzle-orm";
 import { audit } from "@/server/audit";
@@ -17,39 +18,40 @@ import { importWeightReport } from "./service";
  * This API is not documented by Shipmozo and may change; every run's outcome is shown in Admin.
  */
 const BASE = "https://webparex.in/public/api/customer";
-const KEY = "shipmozo_panel_login";
+/** Each Shipmozo account has its own panel login. */
+const KEYS: Record<ShipmozoAccount, string> = { shipmozo: "shipmozo_panel_login", shipmozo_plus: "shipmozo_plus_panel_login" };
 export type PanelLogin = { email: string; password: string };
 export type SyncResult = { at: string; ok: boolean; message: string; rows?: number; created?: number; fields?: string[] };
 
-async function settingRow() {
+async function settingRow(acct: ShipmozoAccount) {
   const db = await getDb();
-  const [r] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, KEY));
+  const [r] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, KEYS[acct]));
   return (r?.value ?? {}) as { enc?: string; email?: string; last?: SyncResult };
 }
-async function saveSetting(v: Record<string, unknown>) {
+async function saveSetting(acct: ShipmozoAccount, v: Record<string, unknown>) {
   const db = await getDb();
-  const value = { ...(await settingRow()), ...v };
-  await db.insert(schema.pricingSettings).values({ key: KEY, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
+  const value = { ...(await settingRow(acct)), ...v };
+  await db.insert(schema.pricingSettings).values({ key: KEYS[acct], value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
 }
 
 /** What Admin sees: the saved email (never the password) and the last run. */
-export async function panelStatus() {
-  const r = await settingRow();
+export async function panelStatus(acct: ShipmozoAccount = "shipmozo") {
+  const r = await settingRow(acct);
   return { email: r.email ?? null, configured: !!r.enc, last: r.last ?? null };
 }
 
-export async function savePanelLogin(email: string, password: string, actorUserId: string) {
+export async function savePanelLogin(email: string, password: string, actorUserId: string, acct: ShipmozoAccount = "shipmozo") {
   const e = email.trim();
   if (!/^\S+@\S+\.\S+$/.test(e) && !/^\d{10}$/.test(e)) return { ok: false, message: "Enter the Shipmozo login email (or 10-digit mobile)" };
   if (password.length < 4) return { ok: false, message: "Enter the Shipmozo password" };
-  await saveSetting({ enc: encryptJson({ email: e, password } satisfies PanelLogin), email: e });
-  await audit({ actorUserId, actorKind: "staff", action: "weight.shipmozo_panel_login_saved", targetType: "setting", targetId: KEY, details: { email: e } });
+  await saveSetting(acct, { enc: encryptJson({ email: e, password } satisfies PanelLogin), email: e });
+  await audit({ actorUserId, actorKind: "staff", action: "weight.shipmozo_panel_login_saved", targetType: "setting", targetId: KEYS[acct], details: { email: e } });
   return { ok: true, message: "Saved" };
 }
 
-export async function clearPanelLogin(actorUserId: string) {
-  await saveSetting({ enc: null, email: null });
-  await audit({ actorUserId, actorKind: "staff", action: "weight.shipmozo_panel_login_cleared", targetType: "setting", targetId: KEY });
+export async function clearPanelLogin(actorUserId: string, acct: ShipmozoAccount = "shipmozo") {
+  await saveSetting(acct, { enc: null, email: null });
+  await audit({ actorUserId, actorKind: "staff", action: "weight.shipmozo_panel_login_cleared", targetType: "setting", targetId: KEYS[acct] });
 }
 
 /** First value in a nested reply whose key matches (depth-first). */
@@ -127,9 +129,9 @@ async function fetchPage(token: string, from: string, to: string, page: number, 
  * Log in, read the last `days` of discrepancies (all pages), raise the new ones. `commit: false` = only read and
  * report (Admin → Test). Safe to repeat: a shipment's discrepancy is raised once.
  */
-export async function syncShipmozoPanel(opts: { commit: boolean; days?: number; now?: Date; fetchImpl?: typeof fetch } = { commit: true }): Promise<SyncResult> {
-  const f = opts.fetchImpl ?? fetch;
-  const s = await settingRow();
+export async function syncShipmozoPanel(opts: { commit: boolean; account?: ShipmozoAccount; days?: number; now?: Date; fetchImpl?: typeof fetch } = { commit: true }): Promise<SyncResult> {
+  const f = opts.fetchImpl ?? fetch, acct = opts.account ?? "shipmozo";
+  const s = await settingRow(acct);
   const at = new Date().toISOString();
   if (!s.enc) return { at, ok: false, message: "Shipmozo panel login not saved" };
   let res: SyncResult;
@@ -167,14 +169,14 @@ export async function syncShipmozoPanel(opts: { commit: boolean; days?: number; 
       }
     }
   } catch (e) { res = { at, ok: false, message: (e as Error).message.slice(0, 300) }; }
-  await saveSetting({ last: res });
+  await saveSetting(acct, { last: res });
   return res;
 }
 
 /** A logged-in Shipmozo panel session for other readers (COD remittance). Never returns the password. */
-export async function panelSession(f: typeof fetch = fetch): Promise<{ token: string } | { error: string }> {
-  const s = await settingRow();
-  if (!s.enc) return { error: "Shipmozo panel login not saved (Admin → Weight Disputes → Shipmozo panel)" };
+export async function panelSession(f: typeof fetch = fetch, acct: ShipmozoAccount = "shipmozo"): Promise<{ token: string } | { error: string; missing?: boolean }> {
+  const s = await settingRow(acct);
+  if (!s.enc) return { missing: true, error: `${SHIPMOZO_NAME[acct]} panel login not saved (Admin → Weight Disputes → ${SHIPMOZO_NAME[acct]})` };
   try {
     const lg = await login(decryptJson<PanelLogin>(s.enc), f);
     return "error" in lg ? { error: lg.error ?? "Shipmozo login failed" } : { token: lg.token };

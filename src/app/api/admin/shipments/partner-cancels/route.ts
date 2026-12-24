@@ -11,13 +11,14 @@ import { sweepShipmozoCancels } from "@/server/shipments/partner-cancel";
 export async function GET() {
   const s = await apiStaff("integrations.write");
   if (!s) return apiError(403, "forbidden", "Not allowed");
-  return NextResponse.json(await sweepShipmozoCancels({ commit: false, days: 60 }));
+  return NextResponse.json({ ...(await sweepShipmozoCancels({ commit: false, days: 60 })), plus: await sweepShipmozoCancels({ commit: false, days: 60, account: "shipmozo_plus" }) });
 }
 
 export async function POST() {
   const s = await apiStaff("integrations.write");
   if (!s) return apiError(403, "forbidden", "Not allowed");
   const r = await sweepShipmozoCancels({ commit: true, days: 60 });
-  await audit({ actorUserId: s.userId, actorKind: "staff", action: "shipment.partner_cancel_sweep", targetType: "setting", targetId: "shipmozo", details: { message: r.message } });
-  return NextResponse.json(r);
+  const plus = await sweepShipmozoCancels({ commit: true, days: 60, account: "shipmozo_plus" });
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: "shipment.partner_cancel_sweep", targetType: "setting", targetId: "shipmozo", details: { message: r.message, plus: plus.message } });
+  return NextResponse.json({ ...r, plus });
 }

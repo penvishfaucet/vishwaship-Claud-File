@@ -37,7 +37,7 @@ describe("accountRates", () => {
     expect(m.get("a")).toMatchObject({ key: gold, kind: "list", label: "Gold plan", extras: [] });
     expect(m.get("a")!.since).toBeTruthy();
     expect(m.get("b")).toMatchObject({ key: flat, kind: "flat", extras: [] });
-    expect(m.get("c")).toMatchObject({ key: "own", kind: "own", extras: ['Changed by hand after "Gold plan"'], maxBps: 2000 });
+    expect(m.get("c")).toMatchObject({ key: "own", kind: "own", extras: ['Changed by hand after "Gold plan"'], maxBps: 2500 });
     expect(m.get("d")).toMatchObject({ key: d.id, kind: "default", since: null });
     expect(m.get("e")).toMatchObject({ kind: "default" }); // the non-KYC margin is off unless Admin switches it on
     for (const id of ["a", "b", "c", "d", "e"]) expect((await L.accountPriceList(id))?.id ?? "own").toBe(m.get(id)!.key);

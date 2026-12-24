@@ -946,6 +946,13 @@
       "when": 1800630000000,
       "tag": "0134_delhivery_b2c_direct_margin",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1800640000000,
+      "tag": "0135_shipmozo_plus_account",
+      "breakpoints": true
     }
   ]
 }

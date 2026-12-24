@@ -9,6 +9,7 @@ export const BRAND_TEXT: Record<string, string[]> = {
   delhivery_b2b: ["PENVISH B2B"],
   // the aggregator account name Shipmozo prints on the Delhivery B2B labels it books (routing box, return address)
   shipmozo: ["SHIPMOZO B2BC", "SHIPMOZO B2B", "SHIPMOZO"],
+  shipmozo_plus: ["SHIPMOZO B2BC", "SHIPMOZO B2B", "SHIPMOZO"],
 };
 export const BRAND_REPLACEMENT = "VISHWASHIP";
 

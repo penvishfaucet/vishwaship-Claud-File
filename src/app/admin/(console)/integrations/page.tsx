@@ -13,7 +13,7 @@ import { encryptJson, maskSecret } from "@/server/security/crypto";
 
 const CATS = [["shipping", "Shipping"], ["payments", "Payments"], ["messaging", "WhatsApp/SMS"], ["email", "Email"]] as const;
 const SECRET_FIELDS: Record<string, string[]> = {
-  shipmozo: ["publicKey", "privateKey"], delhivery_b2b: ["username", "password"], delhivery_b2c: ["apiToken"], razorpay: ["keyId", "keySecret", "webhookSecret"], cashfree: ["clientId", "clientSecret"], wati: ["apiEndpoint", "accessToken", "webhookToken"],
+  shipmozo: ["publicKey", "privateKey"], shipmozo_plus: ["publicKey", "privateKey"], delhivery_b2b: ["username", "password"], delhivery_b2c: ["apiToken"], razorpay: ["keyId", "keySecret", "webhookSecret"], cashfree: ["clientId", "clientSecret"], wati: ["apiEndpoint", "accessToken", "webhookToken"],
   resend: ["apiKey"], smtp: ["host", "port", "username", "password"], sms: ["apiKey", "senderId"], demo: [],
 };
 

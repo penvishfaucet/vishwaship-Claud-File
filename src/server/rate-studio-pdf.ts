@@ -22,7 +22,7 @@ const cod = (r: CourierRow) => (r.codFee != null ? `Rs.${rupees(r.codFee)}${r.co
 const group = (r: CourierRow) => ({ name: r.carrierName, logo: logoFor(r.carrierName) });
 
 /** Courier aggregator / account behind a cost, for the internal cost sheet. */
-const SOURCE: Record<string, string> = { shipmozo: "Shipmozo", velocity: "Velocity", shypfy: "Shypfy", delhivery: "Delhivery direct", delhivery_b2b: "Delhivery B2B", shiprocket: "Shiprocket", shipora: "Shipora X" };
+const SOURCE: Record<string, string> = { shipmozo: "Shipmozo", shipmozo_plus: "Shipmozo Plus", velocity: "Velocity", shypfy: "Shypfy", delhivery: "Delhivery direct", delhivery_b2b: "Delhivery B2B", shiprocket: "Shiprocket", shipora: "Shipora X" };
 const source = (adapter: string) => SOURCE[adapter] ?? SOURCE[adapter.split(/[:_]/)[0]] ?? adapter;
 const exGst = (paise: number, gstBps: number) => Math.round((paise * 10_000) / (10_000 + gstBps));
 

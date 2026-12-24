@@ -4,14 +4,14 @@ import { getDb, schema } from "@/server/db/client";
 
 /** The booking partner (aggregator / direct account) as staff call it. Customers never see this. */
 export const PARTNER_NAME: Record<string, string> = {
-  shipmozo: "Shipmozo", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
+  shipmozo: "Shipmozo", shipmozo_plus: "Shipmozo Plus", delhivery_b2c: "Delhivery B2C", delhivery_b2b: "Delhivery B2B", shiporax: "Shipora X",
   shiprocket: "Shiprocket", velocity: "Velocity", shypfy: "Shypfy", quickpost: "QuickPost B2C", quickpost_b2b: "QuickPost B2B", blitzshipz: "BlitzShipz", indiapost: "India Post", ekart: "Ekart", dtdc: "DTDC Direct", tci: "TCI Express", bluedart: "Blue Dart", demo: "Demo network",
 };
 
 export function partnerName(provider: string, mode: string | null | undefined) {
   const base = PARTNER_NAME[provider] ?? provider;
   // Shipmozo, Shipora X, Shiprocket and Velocity book both kinds through one name: say which
-  return ["shipmozo", "shiporax", "shiprocket", "velocity", "shypfy"].includes(provider) && (mode === "B2C" || mode === "B2B") ? `${base} ${mode}` : base;
+  return ["shipmozo", "shipmozo_plus", "shiporax", "shiprocket", "velocity", "shypfy"].includes(provider) && (mode === "B2C" || mode === "B2B") ? `${base} ${mode}` : base;
 }
 
 export type SupportShipment = {
