@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { apiCustomer } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { apiError } from "@/server/http";
-import { getQuotes } from "@/server/quotes/service";
+import { bookingQuotes } from "@/server/quotes/booking-quotes";
 
 /** Quote an existing (imported / unbooked) order from its stored details. */
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +19,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!wh) return apiError(422, "validation_error", "Order has no pickup address");
   const pk = await db.select().from(schema.packages).where(eq(schema.packages.orderId, id));
   const c = o.consignee as { pincode: string };
-  const { offers, errors } = await getQuotes({
+  const { offers, errors } = await bookingQuotes({
     mode: o.mode as "B2C" | "B2B", originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: o.paymentType as "prepaid" | "cod" | "fod",
     codAmount: o.codAmountPaise, declaredValue: o.declaredValuePaise, direction: o.direction as "forward" | "reverse", rov: orderRov(o),
     packages: pk.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),

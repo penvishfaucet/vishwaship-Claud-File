@@ -280,7 +280,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   async function fetchQuotes() {
     setBusy(true); setOffers(null); setSelected(null);
     try {
-      const r = await fetch("/api/portal/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      const r = await fetch("/api/portal/quote?withB2b=1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         mode, originPincode: wh.pincode, destinationPincode: c.pincode, paymentType: payment,
         codAmountRupees: codOn ? Number(cod) : 0, declaredValueRupees: declaredValue, rov: mode === "B2B" ? rov : undefined,
         packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),

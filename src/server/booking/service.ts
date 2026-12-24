@@ -1,3 +1,4 @@
+import { bookingMode } from "@/lib/booking-offers";
 import { orderRov, secureTermsAccepted } from "@/lib/secure";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { modeAllowed, paymentConfig } from "@/server/payment-modes";
@@ -104,9 +105,11 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   // Expired quote, or order details changed since quoting: re-check the same provider service before charging.
   const [whNow] = order.warehouseId ? await db.select().from(schema.warehouses).where(eq(schema.warehouses.id, order.warehouseId)) : [];
   const qreq = quote.request as QuoteRequest;
+  // a B2B (LTL) service picked on a light B2C order (owner 2026-12-24): booked, and from then on kept, as a B2B order
+  const mode = bookingMode(order, qreq.mode) as "B2C" | "B2B";
   const pkgNow = await db.select().from(schema.packages).where(eq(schema.packages.orderId, order.id));
   const reqNow: QuoteRequest = {
-    mode: order.mode as "B2C" | "B2B", originPincode: whNow?.pincode ?? qreq.originPincode, destinationPincode: consignee.pincode, paymentType: order.paymentType as PaymentMode,
+    mode, originPincode: whNow?.pincode ?? qreq.originPincode, destinationPincode: consignee.pincode, paymentType: order.paymentType as PaymentMode,
     codAmount: order.codAmountPaise, declaredValue: order.declaredValuePaise, direction: order.direction as "forward" | "reverse", rov: orderRov(order),
     packages: pkgNow.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
   };
@@ -150,7 +153,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   }
 
   // Claim the order (prevents double-submit races).
-  const claimed = await db.update(schema.orders).set({ status: "booking" })
+  const claimed = await db.update(schema.orders).set({ status: "booking", mode })
     .where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, order.status))).returning({ id: schema.orders.id });
   if (!claimed.length) return { ok: false, code: "already_booked", message: "This order is already being booked" };
 
@@ -163,7 +166,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   try {
     if (reservationId) await withLedger((s) => reserve(s, { walletId: wallet.id, amount: senderPays, reservationId, idempotencyKey: `reserve:${reservationId}`, refType: "order", refId: order.id, memo: `Hold for ${order.orderNumber}` }));
   } catch (e) {
-    await db.update(schema.orders).set({ status: order.status }).where(eq(schema.orders.id, order.id));
+    await db.update(schema.orders).set({ status: order.status, mode: order.mode }).where(eq(schema.orders.id, order.id));
     if (e instanceof InsufficientBalanceError) return { ok: false, code: "insufficient_balance", message: "Insufficient wallet balance. Recharge to continue." };
     throw e;
   }
@@ -175,7 +178,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     // booked again after a cancel: a new reference, so the courier never hands back (or refuses as duplicate) the old booking
     vishwashipOrderId: `${order.id}${rebook}`, orderNumber: order.orderNumber,
     quote: { carrierCode: quote.carrierCode, serviceName: quote.serviceName, providerQuoteRef: priced.providerQuoteRef },
-    mode: order.mode as "B2C" | "B2B", paymentType: order.paymentType as PaymentMode, codAmount: order.codAmountPaise,
+    mode, paymentType: order.paymentType as PaymentMode, codAmount: order.codAmountPaise,
     declaredValue: order.declaredValuePaise, ...((priced as { secure?: unknown }).secure ? { rov: "carrier" as const } : {}),
     pickup: { name: wh.contactName, mobile: wh.mobile, line1: wh.line1, line2: wh.line2 ?? undefined, pincode: wh.pincode, city: wh.city, state: wh.state, providerWarehouseRef },
     consignee, packages: pkgs.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
@@ -198,7 +201,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
       return { ok: false, code: "ambiguous", message: "The courier did not confirm in time. Funds stay on hold while we check with the courier — no duplicate booking will be made." };
     }
     if (reservationId) await withLedger((s) => release(s, { walletId: wallet.id, reservationId, idempotencyKey: `release:${reservationId}`, refType: "order", refId: order.id, memo: `Released: ${order.orderNumber} not booked` }));
-    await db.update(schema.orders).set({ status: "booking_failed" }).where(eq(schema.orders.id, order.id));
+    await db.update(schema.orders).set({ status: "booking_failed", mode: order.mode }).where(eq(schema.orders.id, order.id));
     // The courier quoted but refused the PIN ("Destination Center is NSZ", "Error due to serviceability for pincode …").
     // Remember it so this courier is not offered there again for a while, and tell the customer plainly what to do.
     if (isServiceabilityError(res.error.message)) {

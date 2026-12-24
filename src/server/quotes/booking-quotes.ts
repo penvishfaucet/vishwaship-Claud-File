@@ -1,0 +1,26 @@
+import "server-only";
+import { inArray } from "drizzle-orm";
+import { addB2bOffers, canAddB2b } from "@/lib/booking-offers";
+import { sortByCustomerPrice } from "@/lib/offer-order";
+import { getDb, schema } from "@/server/db/client";
+import type { QuoteRequest } from "@/server/providers/types";
+import { getQuotes } from "./service";
+
+/** Courier list of the booking screens: getQuotes, plus the B2B (LTL) services on a light B2C parcel (src/lib/booking-offers.ts). */
+export async function bookingQuotes(req: QuoteRequest, orgId: string, opts: Parameters<typeof getQuotes>[2] = {}): ReturnType<typeof getQuotes> {
+  if (!canAddB2b(req)) return getQuotes(req, orgId, opts);
+  const [b2c, b2b] = await Promise.all([
+    getQuotes(req, orgId, opts),
+    getQuotes({ ...req, mode: "B2B" }, orgId, opts).catch((e) => { console.error("[booking quotes b2b]", (e as Error).message); return null; }),
+  ]);
+  if (!b2b?.offers.length) return b2c;
+  // accounts that sell B2C: also when their B2C answer failed this time, their B2B-margin price must not take its place
+  const ids = [...new Set(b2b.offers.map((o) => o.providerAccountId).filter((x): x is string => !!x))];
+  const rows = ids.length ? await (await getDb()).select({ id: schema.providerAccounts.id, cfg: schema.providerAccounts.configPublic }).from(schema.providerAccounts).where(inArray(schema.providerAccounts.id, ids)) : [];
+  const b2cAccounts = rows.filter((r) => (r.cfg as Record<string, unknown> | null)?.service === "B2C").map((r) => r.id);
+  // "Recommended" stays the B2C list's own pick
+  const extra = b2b.offers.map((o) => (o.recommended ? { ...o, recommended: false } : o));
+  const offers = sortByCustomerPrice(addB2bOffers(b2c.offers, extra, b2cAccounts));
+  // "no B2C courier is active" makes no sense once B2B services are listed
+  return { offers, errors: b2c.offers.length ? b2c.errors : [], statuses: b2c.statuses };
+}

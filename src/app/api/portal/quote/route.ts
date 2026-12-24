@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { apiCustomer } from "@/server/auth/session";
 import { apiError, parseJson } from "@/server/http";
 import { QuoteInput, toQuoteRequest } from "@/server/quotes/input";
+import { bookingQuotes } from "@/server/quotes/booking-quotes";
 import { getQuotes } from "@/server/quotes/service";
 import { rateLimit } from "@/server/security/rate-limit";
 import { isPlanKey } from "@/lib/plans";
@@ -18,7 +19,9 @@ export async function POST(req: Request) {
   // every service at Bronze / Silver / Gold (each bookable), with this account's countdown per plan;
   // ?plan=gold: only that plan's prices (Rate Chart style comparison)
   const plan = new URL(req.url).searchParams.get("plan");
-  const { offers, errors } = await getQuotes(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : { withPlans: true });
+  // ?withB2b=1 (booking screen): a light B2C parcel also gets the B2B (LTL) services, as in the Rate Calculator (owner 2026-12-24)
+  const quote = new URL(req.url).searchParams.get("withB2b") === "1" ? bookingQuotes : getQuotes;
+  const { offers, errors } = await quote(toQuoteRequest(p.data), s.orgId, isPlanKey(plan) ? { plan } : { withPlans: true });
   const { planBook, planInfo } = await import("@/server/plans");
   const book = await planBook(s.orgId);
   // Phase 3: which offer to suggest, by the client's own rule (cheapest unless they chose otherwise). Prices are unchanged.
