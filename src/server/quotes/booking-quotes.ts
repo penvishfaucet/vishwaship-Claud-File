@@ -6,8 +6,8 @@ import { getDb, schema } from "@/server/db/client";
 import type { QuoteRequest } from "@/server/providers/types";
 import { getQuotes } from "./service";
 
-/** Courier list of the booking screens: getQuotes, plus the B2B (LTL) services on a light B2C parcel (src/lib/booking-offers.ts). */
-export async function bookingQuotes(req: QuoteRequest, orgId: string, opts: Parameters<typeof getQuotes>[2] = {}): ReturnType<typeof getQuotes> {
+/** Courier list of the booking screens and the rate calculators: getQuotes, plus the B2B (LTL) services on a light B2C parcel (src/lib/booking-offers.ts). */
+export async function bookingQuotes(req: QuoteRequest, orgId: string | null, opts: Parameters<typeof getQuotes>[2] = {}): ReturnType<typeof getQuotes> {
   if (!canAddB2b(req)) return getQuotes(req, orgId, opts);
   const [b2c, b2b] = await Promise.all([
     getQuotes(req, orgId, opts),
@@ -21,6 +21,7 @@ export async function bookingQuotes(req: QuoteRequest, orgId: string, opts: Para
   // "Recommended" stays the B2C list's own pick
   const extra = b2b.offers.map((o) => (o.recommended ? { ...o, recommended: false } : o));
   const offers = sortByCustomerPrice(addB2bOffers(b2c.offers, extra, b2cAccounts));
+  const b2bAccounts = new Set(rows.map((r) => r.id).filter((id) => !b2cAccounts.includes(id)));
   // "no B2C courier is active" makes no sense once B2B services are listed
-  return { offers, errors: b2c.offers.length ? b2c.errors : [], statuses: b2c.statuses };
+  return { offers, errors: b2c.offers.length ? b2c.errors : [], statuses: [...b2c.statuses, ...b2b.statuses.filter((s) => b2bAccounts.has(s.accountId))] };
 }

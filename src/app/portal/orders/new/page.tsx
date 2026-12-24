@@ -21,7 +21,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   const ctx = await portalContext();
   const db = await getDb();
   const warehouses = await db.select().from(schema.warehouses).where(and(eq(schema.warehouses.orgId, ctx.org.id), eq(schema.warehouses.active, true)));
-  const threshold = await getSetting<number>("b2b_threshold_grams", 10_000);
+  const threshold = await getSetting<number>("b2b_threshold_grams", 15_000);
   const otpRequired = await pickupOtpRequired();
   // Orders → Drafts → Edit draft (tenant-scoped; only orders that are not booked yet)
   let draft: DraftOrder | undefined;

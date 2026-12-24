@@ -25,8 +25,10 @@ vi.mock("@/server/security/safe-fetch", () => ({
     return ok({});
   },
 }));
+vi.mock("@/server/pincode", () => ({ lookupPincode: async () => ({ status: "found", city: "Delhi", state: "Delhi" }) }));
 const { bookingQuotes } = await import("./booking-quotes");
 const { getQuotes } = await import("./service");
+const { publicRates } = await import("./public-rates");
 const { bookOrder } = await import("@/server/booking/service");
 const { encryptJson } = await import("@/server/security/crypto");
 const { withLedger } = await import("@/server/ledger/db-store");
@@ -59,6 +61,18 @@ describe("B2B services on a light parcel", () => {
     expect(plain.offers.map((o) => o.serviceName)).toEqual(["XpressBees 5Kg"]);
     expect(all.offers.map((o) => o.serviceName)).toEqual(["XpressBees 5Kg", "Movin B2B LTL Air"]);
     expect(all.offers[0].total).toBe(plain.offers[0].total);
+  });
+  it("the Rate Calculator shows exactly the booking list: by weight, no courier twice", async () => {
+    const ask = async (weightKg: number, direction: "forward" | "reverse" = "forward") => {
+      const r = await publicRates({ originPincode: "110086", destinationPincode: "560061", paymentType: "prepaid", codAmountRupees: 0, declaredValueRupees: 500, direction, packages: [{ count: 1, lengthCm: 30, breadthCm: 18, heightCm: 12, weightKg }] } as Parameters<typeof publicRates>[0], { orgId: ORG });
+      if (!r.ok) throw new Error(JSON.stringify(r.fieldErrors));
+      return r.offers.map((o) => [o.serviceName, o.mode, o.total]);
+    };
+    const booking = (await bookingQuotes(req, ORG)).offers.map((o) => [o.serviceName, o.mode, o.total]);
+    expect(await ask(5)).toEqual(booking);
+    expect((await ask(14.9)).filter((o) => o[0] === "XpressBees 5Kg")).toEqual([["XpressBees 5Kg", "B2C", expect.any(Number)]]);
+    expect(new Set((await ask(15)).map((o) => o[1]))).toEqual(new Set(["B2B"]));
+    expect(new Set((await ask(5, "reverse")).map((o) => o[1]))).toEqual(new Set(["B2C"]));
   });
   it("a refused booking leaves a B2C order; the next one books it as B2B cargo and charges the shown price", async () => {
     const pick = async () => (await bookingQuotes(req, ORG)).offers.find((o) => o.serviceName === "Movin B2B LTL Air")!;

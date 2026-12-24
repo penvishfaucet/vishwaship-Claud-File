@@ -33,7 +33,7 @@ const creds: string[] = ["Vishwaship demo credentials (local only).", ""];
 // ---- settings ----
 await db.insert(schema.pricingSettings).values([
   { key: "gst_bps", value: 1800 },
-  { key: "b2b_threshold_grams", value: 10_000 },
+  { key: "b2b_threshold_grams", value: 15_000 },
   { key: "cod_confirmation", value: { reminderMinutes: 120, expiryMinutes: 1440, noReply: "hold_for_review", credits: 2 } },
   { key: "notification_credit_cost", value: { sms: 1, whatsapp: 1, email: 0, webhook: 0, cod_confirmation: 2 } },
   { key: "kyc_gates", value: { requireForBooking: false, requireForCod: true, requireForRemittance: true } },

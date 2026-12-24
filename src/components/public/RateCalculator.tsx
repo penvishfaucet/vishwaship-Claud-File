@@ -133,8 +133,8 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
         <button type="button" role="radio" aria-checked={f.direction === "reverse"} className={f.direction === "reverse" ? "on" : ""} onClick={() => setF((s) => ({ ...s, direction: "reverse", payment: "prepaid" }))}><b>Reverse</b><span>Return pickup from buyer</span></button>
       </div>
       <div className="seg2 mb12" role="radiogroup" aria-label="Shipment type">
-        <button type="button" role="radio" aria-checked={f.mode === "B2C"} className={f.mode === "B2C" ? "on" : ""} onClick={() => set("mode", "B2C")}><b>B2C</b><span>Under 10 kg parcel</span></button>
-        <button type="button" role="radio" aria-checked={f.mode === "B2B"} className={f.mode === "B2B" ? "on" : ""} onClick={() => set("mode", "B2B")}><b>B2B</b><span>More than 10 kg parcel</span></button>
+        <button type="button" role="radio" aria-checked={f.mode === "B2C"} className={f.mode === "B2C" ? "on" : ""} onClick={() => set("mode", "B2C")}><b>B2C</b><span>Under 15 kg parcel</span></button>
+        <button type="button" role="radio" aria-checked={f.mode === "B2B"} className={f.mode === "B2B" ? "on" : ""} onClick={() => set("mode", "B2B")}><b>B2B</b><span>15 kg and above</span></button>
       </div>
       <div className="grid2" style={{ gap: 12 }}>
         <div className="field"><label htmlFor="c-o">{f.direction === "reverse" ? "Pickup pincode (buyer)" : "Pickup pincode"}</label><input id="c-o" className="input" inputMode="numeric" maxLength={6} required value={f.origin} onChange={(e) => set("origin", e.target.value.replace(/\D/g, ""))} />{pinLookup && <PinPlace pin={f.origin} />}</div>

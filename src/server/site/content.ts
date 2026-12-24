@@ -83,5 +83,5 @@ export async function saveSection(section: SectionKey, data: unknown, userId: st
 
 /** Weight (grams) at or above which the calculator selects B2B; shared with Create Shipment. */
 export async function b2bThresholdGrams() {
-  return (await getSetting<number>("b2b_threshold_grams", 10_000)).value;
+  return (await getSetting<number>("b2b_threshold_grams", 15_000)).value;
 }

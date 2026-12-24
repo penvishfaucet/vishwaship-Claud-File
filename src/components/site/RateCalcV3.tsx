@@ -369,7 +369,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
           <button className="w-btn pri rc-go" disabled={phase === "loading"}>
             {phase === "loading" ? <><Loader2 className="rc-spin" size={20} aria-hidden="true" />Checking couriers…</> : phase === "stale" ? "Check Updated Rates" : "Check Rates"}
           </button>
-          <p>We check B2C and B2B services together. Prices include GST.</p>
+          <p>B2C or B2B rates by the weight of your shipment, the same as at booking. Prices include GST.</p>
         </div>
       </form>
 

@@ -9,8 +9,8 @@ export const MULTIBOX_MAX_CM = 306;
 export const SINGLE_MAX_CM = 500;
 
 export const PACKAGE_TYPES = [
-  { key: "parcel", label: "Parcel (below 10 kg)", mode: "B2C" as const, minChargeKg: 0.5, rov: false },
-  { key: "heavy", label: "Heavy Shipment (10 kg or above) (Single or Multiple boxes)", mode: "B2B" as const, minChargeKg: 20, rov: true },
+  { key: "parcel", label: "Parcel (below 15 kg)", mode: "B2C" as const, minChargeKg: 0.5, rov: false },
+  { key: "heavy", label: "Heavy Shipment (15 kg or above) (Single or Multiple boxes)", mode: "B2B" as const, minChargeKg: 20, rov: true },
 ] as const;
 export type PackageTypeKey = (typeof PACKAGE_TYPES)[number]["key"];
 export const ROV_TYPES = [{ key: "owner", label: "ROV Owner (owner's risk)" }, { key: "carrier", label: "ROV Carrier (carrier's risk)" }] as const;
