@@ -42,9 +42,10 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
   if (!acct || !ad || !ad.implemented.includes("cancel")) return { ok: false, state: "failed", message: "This courier does not support cancellation through Vishwaship. Contact support." };
   const r = await askCourier(ad, acct, ship, !!cancelRequestOf(order.meta));
   await audit({ actorUserId: a.actorUserId, actorKind: a.actorKind, orgId: a.orgId, action: r.ok && r.value.acknowledged ? "shipment.cancel" : "shipment.cancel_failed", targetType: "order", targetId: order.id, details: { awb: ship.awb, reason: a.reason, error: r.ok ? undefined : r.error.message } });
-  if (!r.ok && noAnswer(r.error) && a.keepTrying) {
-    await queueCancel(order.id, ship.id, a, r.error.message);
-    return { ok: false, state: "requested", message: `${ship.carrierName} is not answering right now. Your cancellation is saved and we keep asking until it goes through. The shipping charge comes back to your wallet as soon as the courier confirms.` };
+  // a refusal is not the end either (owner 2026-12-24): asked again, then the partner's team is mailed; the refund waits for proof
+  if (!r.ok && a.keepTrying && r.error.category !== "unsupported") {
+    await queueCancel(order, ship.id, a, r.error.message);
+    return { ok: false, state: "requested", message: `Your cancellation is saved. ${ship.carrierName} ${noAnswer(r.error) ? "is not answering right now" : "has not confirmed it yet"}, so we keep asking until it goes through. The shipping charge comes back to your wallet as soon as the courier confirms. Please do not hand over the parcel.` };
   }
   if (!r.ok) return { ok: false, state: "failed", message: `Courier did not cancel: ${r.error.message}` };
   if (!r.value.acknowledged) return { ok: false, state: "failed", message: "Courier did not acknowledge the cancellation. Contact support." };
@@ -53,7 +54,8 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
 }
 
 /** Waiting for the courier partner to confirm a cancellation (orders.meta.cancelRequest). */
-export type CancelRequest = { at: string; error: string };
+/** `raised`: the partner's team and ours were told to cancel it by hand. */
+export type CancelRequest = { at: string; error: string; raised?: string };
 export const cancelRequestOf = (meta: unknown) => ((meta ?? {}) as { cancelRequest?: CancelRequest }).cancelRequest ?? null;
 
 type CourierError = { category: string; message: string; retryable: boolean };
@@ -66,16 +68,21 @@ async function askCourier(ad: NonNullable<ReturnType<typeof adapterFor>>, acct: 
   let r;
   try { r = await ad.cancel(await providerContext(acct), { providerOrderRef: ship.providerOrderRef ?? ship.orderId, awb: ship.awb }); }
   catch (e) { return { ok: false as const, error: { category: "timeout" as const, message: `Courier partner did not respond: ${(e as Error).message}`, retryable: true } }; }
-  return !r.ok && askedBefore && ALREADY.test(r.error.message) ? { ok: true as const, value: { acknowledged: true } } : r;
+  // "Pick-up Request Canceled" is only the pickup: AWB D90305314199 was collected and delivered after it (21 Dec 2026)
+  return !r.ok && askedBefore && ALREADY.test(r.error.message) && !/pick\W?up/i.test(r.error.message) ? { ok: true as const, value: { acknowledged: true } } : r;
 }
 
 type By = { actorUserId: string | null; actorKind: "customer" | "staff" | "system"; reason?: string; notifyBuyer?: boolean };
 /** Minutes until the next try: about 11 hours in all, then our team is told. */
 const WAIT_MIN = [1, 3, 10, 30, 60, 180, 360];
+/** Refused this many times (about 5 minutes) → mail to the partner and alert to our team. */
+const RAISE_AT = 3;
+/** Raised ones are looked at every 6 hours for this long. */
+const WATCH_HOURS = 6, WATCH_DAYS = 7;
 
-async function queueCancel(orderId: string, shipmentId: string, by: By, error: string) {
-  const db = await getDb();
-  const req: CancelRequest = { at: new Date().toISOString(), error: error.slice(0, 200) };
+async function queueCancel(order: OrderRow, shipmentId: string, by: By, error: string) {
+  const db = await getDb(), orderId = order.id, raised = cancelRequestOf(order.meta)?.raised;
+  const req: CancelRequest = { at: new Date().toISOString(), error: error.slice(0, 200), ...(raised ? { raised } : {}) };
   await db.update(schema.orders).set({ meta: sql`coalesce(${schema.orders.meta}, '{}'::jsonb) || ${JSON.stringify({ cancelRequest: req })}::jsonb` }).where(eq(schema.orders.id, orderId));
   const payload = { orderId, shipmentId, by: { actorUserId: by.actorUserId, actorKind: by.actorKind, reason: by.reason, notifyBuyer: by.notifyBuyer } };
   // one job per shipment; pressing Cancel again starts the tries afresh
@@ -89,7 +96,7 @@ const clearRequest = async (orderId: string) => { await (await getDb()).update(s
  * Job shipment.cancel (owner 2026-12-23): the courier partner did not answer a cancellation, so ask again. Its latest
  * status is read first: cancelled there → closed and refunded here; collected meanwhile → the customer is told.
  */
-export async function retryCancel(p: { orderId: string; shipmentId: string; by: By }, attempt: number): Promise<{ done: true } | { retryInSec: number; error?: string }> {
+export async function retryCancel(p: { orderId: string; shipmentId: string; by: By; watch?: number }, attempt: number): Promise<{ done: true } | { retryInSec: number; error?: string }> {
   const db = await getDb();
   const load = async () => (await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).where(eq(schema.shipments.id, p.shipmentId)))[0];
   let x = await load();
@@ -110,12 +117,31 @@ export async function retryCancel(p: { orderId: string; shipmentId: string; by: 
     await say(`${x.o.orderNumber}: could not be cancelled, the courier has already collected it. Raise an RTO or contact support.`);
     return { done: true as const };
   };
-  const team = async (error: string) => {
+  const alertTeam = (title: string) => db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "cancel_failed", title: title.slice(0, 200), href: `/admin/shipments/?q=${encodeURIComponent(x.o.orderNumber)}`, perm: "shipments.read" });
+  /** Once per cancellation: the partner's team gets a mail (cancel + refund), ours an alert. The order stays "Cancelling". */
+  const raise = async (error: string) => {
+    const req = cancelRequestOf(x.o.meta)!;
+    if (req.raised) return;
+    const meta = { ...(x.o.meta as Record<string, unknown>), cancelRequest: { ...req, raised: new Date().toISOString() } };
+    await db.update(schema.orders).set({ meta: sql`coalesce(${schema.orders.meta}, '{}'::jsonb) || ${JSON.stringify({ cancelRequest: meta.cancelRequest })}::jsonb` }).where(eq(schema.orders.id, x.o.id));
+    x.o.meta = meta;
+    const mailed = await (await import("@/server/support-agent/cancel-mail")).mailCancel(x.s.id).catch((e) => { console.error("[cancel mail]", (e as Error).message); return false; });
+    await log("shipment.cancel_failed", { error, mailed });
     const { hideProviders } = await import("@/server/customer-safe");
-    await clearRequest(x.o.id);
-    await log("shipment.cancel_failed", { error });
     await say(`${x.o.orderNumber}: ${hideProviders(`${x.s.carrierName} has not cancelled it yet. Our team is taking it up.`)}`);
-    await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "cancel_failed", title: `Cancel by hand in the partner panel: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`.slice(0, 200), href: `/admin/shipments/?q=${encodeURIComponent(x.o.orderNumber)}`, perm: "shipments.read" });
+    await alertTeam(`Cancel by hand in the partner panel${mailed ? " (partner mailed)" : ""}: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
+  };
+  /** The job queue ends a job after 8 tries: a raised cancellation goes on in a slow follow-up job until there is proof. */
+  const keepWatching = async (error: string) => {
+    const n = (p.watch ?? 0) + 1;
+    if (n * 8 * WATCH_HOURS > WATCH_DAYS * 24) {
+      await clearRequest(x.o.id);
+      await alertTeam(`Still not cancelled after ${WATCH_DAYS} days: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
+      return { done: true as const };
+    }
+    const next = { status: "queued", attempts: 0, payload: { ...p, watch: n }, runAt: new Date(Date.now() + WATCH_HOURS * 3600_000), lastError: null };
+    await db.insert(schema.jobs).values({ id: newId("job"), queue: "shipment.cancel", dedupeKey: `shipment.cancel:${p.shipmentId}:watch:${n}`, ...next })
+      .onConflictDoUpdate({ target: schema.jobs.dedupeKey, set: next });
     return { done: true as const };
   };
 
@@ -125,12 +151,29 @@ export async function retryCancel(p: { orderId: string; shipmentId: string; by: 
   if (!PRE_PICKUP.includes(x.s.status)) return collected();
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, x.s.providerAccountId));
   const ad = acct ? adapterFor(acct) : null;
-  if (!acct || !ad) return team("Courier account unavailable");
+  if (!acct || !ad) { await raise("Courier account unavailable"); return keepWatching("Courier account unavailable"); }
   const r = await askCourier(ad, acct, x.s, true);
   if (r.ok && r.value.acknowledged) return close("courier confirmed");
   const error = r.ok ? "Courier did not acknowledge the cancellation" : r.error.message;
-  if (!r.ok && noAnswer(r.error) && attempt <= WAIT_MIN.length) return { retryInSec: WAIT_MIN[attempt - 1] * 60, error };
-  return team(error);
+  const last = attempt > WAIT_MIN.length;
+  if (last || (attempt >= RAISE_AT && (r.ok || !noAnswer(r.error)))) await raise(error);
+  if (last) return keepWatching(error);
+  return { retryInSec: p.watch ? WATCH_HOURS * 3600 : WAIT_MIN[attempt - 1] * 60, error };
+}
+
+/** Staff saw it cancelled at the partner (panel or mail): close and refund like any confirmed cancellation. */
+export async function confirmPartnerCancel(shipmentId: string, staffId: string, proof: string): Promise<{ ok: boolean; message: string }> {
+  const db = await getDb();
+  const load = async () => (await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).where(eq(schema.shipments.id, shipmentId)))[0];
+  let x = await load();
+  if (!x) return { ok: false, message: "Shipment not found" };
+  if (x.s.provider !== "demo") { await (await import("@/server/tracking/service")).refreshFromCarrier(shipmentId).catch(() => null); x = await load(); }
+  if (x.s.bookingStatus !== "confirmed" || x.o.status === "cancelled") return { ok: false, message: "This shipment is not open any more" };
+  if (![...PRE_PICKUP, "cancelled"].includes(x.s.status)) return { ok: false, message: `The courier shows it as ${x.s.status.replace(/_/g, " ")}: no cancellation refund` };
+  await closeCancelledShipment(x.o, x.s, { orgId: x.o.orgId, actorUserId: staffId });
+  await audit({ actorUserId: staffId, actorKind: "staff", orgId: x.o.orgId, action: "shipment.cancel", targetType: "order", targetId: x.o.id, details: { awb: x.s.awb, proof } });
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: x.o.orgId, kind: "tracking", title: `${x.o.orderNumber}: cancelled${x.s.sellPaise > 0 ? " — shipping charge refunded to your wallet" : ""}`, href: `/portal/orders/${x.o.id}/` });
+  return { ok: true, message: "Cancelled, and the shipping charge is refunded to the customer" };
 }
 
 type OrderRow = typeof schema.orders.$inferSelect;

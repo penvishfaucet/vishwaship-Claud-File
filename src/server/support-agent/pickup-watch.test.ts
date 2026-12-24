@@ -160,3 +160,25 @@ describe("the sweep", () => {
     expect((await W.sweepPickupWatch(ist("2026-12-21T18:30"))).sent).toBe(0);
   });
 });
+
+describe("a cancellation the courier partner did not do by API (owner 2026-12-24)", () => {
+  it("the partner is mailed once to cancel and refund; no pickup complaint; the ticket is solved when it is cancelled", async () => {
+    const { mailCancel } = await import("./cancel-mail");
+    const id = await book("2026-12-21T09:30");
+    await db.update(schema.orders).set({ meta: { cancelRequest: { at: "x", error: "y" } } }).where(eq(schema.orders.id, id.replace("s", "o")));
+    expect((await W.sweepPickupWatch(ist("2026-12-21T17:30"))).sent).toBe(0); // nobody should come for it
+    expect(await mailCancel(id)).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: ["help@shipmozo.com"] });
+    expect(sent[0].subject).toContain("Cancel shipment and refund");
+    expect(sent[0].text).toMatch(/not collected[\s\S]*Refund the full shipping charge/);
+    const e = await escOf(id);
+    await db.update(S).set({ status: "cancelled", bookingStatus: "cancelled" }).where(eq(S.id, id));
+    await W.closeCollected();
+    const [t] = await db.select().from(T).where(eq(T.id, e.ticketId!));
+    expect(t.status).toBe("resolved");
+    const notes = await db.select().from(TM).where(eq(TM.ticketId, t.id));
+    expect(notes.map((x) => x.body).join()).toMatch(/refunded to your wallet/);
+    expect(notes.map((x) => x.body).join()).not.toMatch(/shipmozo/i);
+  });
+});

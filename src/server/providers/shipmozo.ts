@@ -77,7 +77,8 @@ export function carrierFromName(name: string): { code: string; name: string } {
 export function mapShipmozoStatus(raw: string): NormalizedStatus {
   const s = raw.toLowerCase().replace(/[_-]+/g, " ").trim();
   if (!s) return "booked";
-  if (/cancel/.test(s)) return "cancelled";
+  // "Pickup cancelled" is only the pickup, the shipment can still move (Movin, 2026-12-21)
+  if (/cancel/.test(s) && !/pick ?up/.test(s)) return "cancelled";
   if (/\brto\b|return to origin|returned to (origin|seller|shipper)/.test(s)) {
     if (/deliver/.test(s)) return "rto_delivered";
     if (/initiat|marked/.test(s)) return "rto_initiated";

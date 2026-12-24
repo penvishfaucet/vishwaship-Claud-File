@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { istClock } from "@/lib/pickup-guarantee";
-import { type AgentSettings, PARTNERS, PICKUP_BOT, partnerLabel } from "@/lib/support-agent";
+import { type AgentSettings, CANCEL_BOT, PARTNERS, PICKUP_BOT, partnerLabel } from "@/lib/support-agent";
 import { createComplaint, getAgentSettings, sendDraft, staffAlert } from "./agent";
 import { type ShipmentFacts, shipmentFacts } from "./context";
 import { istAt as at, PICKUP_FROM_HOUR as FROM_HOUR, pickupComplaintAt, PRE_PICKUP } from "./pickup-timing";
@@ -49,7 +49,7 @@ export function pickupMail(f: ShipmentFacts, now = new Date()) {
 export async function closeCollected(now = new Date()) {
   const db = await getDb();
   const rows = await db.select({ e: E, status: S.status, booking: S.bookingStatus }).from(E).innerJoin(S, eq(S.id, E.shipmentId))
-    .where(and(eq(E.createdBy, PICKUP_BOT), inArray(E.status, ["draft", "awaiting_reply", "replied"]), or(notInArray(S.status, PRE_PICKUP), ne(S.bookingStatus, "confirmed")))).limit(200);
+    .where(and(inArray(E.createdBy, [PICKUP_BOT, CANCEL_BOT]), inArray(E.status, ["draft", "awaiting_reply", "replied"]), or(notInArray(S.status, PRE_PICKUP), ne(S.bookingStatus, "confirmed")))).limit(200);
   for (const { e, status, booking } of rows) {
     const cancelled = status === "cancelled" || booking !== "confirmed";
     await db.update(E).set({ status: cancelled ? "closed" : "resolved", nextFollowUpAt: null, replySummary: e.replySummary ?? (cancelled ? "The booking was cancelled" : "Picked up"), updatedAt: now }).where(eq(E.id, e.id));
@@ -62,8 +62,10 @@ export async function closeCollected(now = new Date()) {
     const [spoke] = await db.select({ id: schema.ticketMessages.id }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, t.id), eq(schema.ticketMessages.authorKind, "customer"))).limit(1);
     if (spoke) continue;
     const { addMessage } = await import("@/server/support/tickets");
-    await addMessage({ ticketId: t.id, userId: PICKUP_BOT, authorKind: "staff", status: "resolved", clientId: `picked_${e.id}`.slice(0, 64),
-      body: cancelled ? `This booking (AWB ${e.awb}) was cancelled, so we have closed the pickup complaint.` : `Good news: the courier has picked up your shipment AWB ${e.awb}. This complaint is now solved.` });
+    const cancelAsked = e.createdBy === CANCEL_BOT;
+    await addMessage({ ticketId: t.id, userId: e.createdBy, authorKind: "staff", status: "resolved", clientId: `picked_${e.id}`.slice(0, 64),
+      body: cancelAsked ? (cancelled ? `Your shipment AWB ${e.awb} is cancelled and the shipping charge has been refunded to your wallet.` : `The courier collected AWB ${e.awb} before it could be cancelled, so it is on its way. If you want it back, please ask for a return (RTO).`)
+        : cancelled ? `This booking (AWB ${e.awb}) was cancelled, so we have closed the pickup complaint.` : `Good news: the courier has picked up your shipment AWB ${e.awb}. This complaint is now solved.` });
   }
   return rows.length;
 }
@@ -71,7 +73,7 @@ export async function closeCollected(now = new Date()) {
 async function due(now: Date, limit: number) {
   const db = await getDb();
   const rows = await db.select({ id: S.id, createdAt: S.createdAt, pickupDate: S.pickupDate }).from(S)
-    .where(and(eq(S.bookingStatus, "confirmed"), inArray(S.status, PRE_PICKUP), sql`${S.awb} is not null`, inArray(S.provider, WATCHED), gte(S.createdAt, new Date(now.getTime() - 30 * 24 * H)),
+    .where(and(eq(S.bookingStatus, "confirmed"), inArray(S.status, PRE_PICKUP), sql`${S.awb} is not null`, sql`not exists (select 1 from orders o where o.id = ${S.orderId} and o.meta->'cancelRequest' is not null)`, inArray(S.provider, WATCHED), gte(S.createdAt, new Date(now.getTime() - 30 * 24 * H)),
       sql`not exists (select 1 from partner_escalations e where e.shipment_id = ${S.id} and (e.issue_type = 'pickup_delayed' or e.status in ('draft', 'awaiting_reply', 'replied')))`,
       sql`not exists (select 1 from courier_tickets c where c.shipment_id = ${S.id} and c.status = 'open' and c.issue in ('pickup_not_done', 'pickup_not_updated'))`)).orderBy(S.createdAt);
   return rows.filter((s) => { const d = pickupComplaintAt(s).getTime(); return d <= now.getTime() && d > now.getTime() - LOOK_BACK_DAYS * 24 * H; }).slice(0, limit);

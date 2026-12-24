@@ -7,7 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, NDR_BOT, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -219,6 +219,7 @@ async function storePartnerFiles(escId: string, files: MailFile[] | undefined): 
 /** Without Claude: a plain English complaint from the record. */
 export function templateMail(issue: IssueType, f: ShipmentFacts, note: string) {
   const ask: Record<IssueType, string> = {
+    cancel_request: "Please cancel this order before pickup and refund the shipping charge to our wallet.",
     pickup_delayed: "Please arrange the pickup today and share the pickup status.",
     in_transit_delayed: "Please check with the hub, move the shipment and share the current status and a delivery date.",
     delivery_delayed: "Please deliver the shipment within 24 hours or share the reason for the delay and a firm delivery date.",
@@ -519,7 +520,7 @@ export async function ticketForComplaint(escId: string): Promise<string | null> 
   await db.update(E).set({ ticketId: t.id, updatedAt: new Date() }).where(and(eq(E.id, e.id), sql`${E.ticketId} is null`));
   await db.update(schema.supportAgentMessages).set({ ticketId: t.id }).where(and(eq(schema.supportAgentMessages.escalationId, e.id), sql`${schema.supportAgentMessages.ticketId} is null`));
   if (created) {
-    const r = await addMessage({ ticketId: t.id, userId: e.createdBy === PICKUP_BOT || e.createdBy === NDR_BOT ? e.createdBy : AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
+    const r = await addMessage({ ticketId: t.id, userId: [PICKUP_BOT, NDR_BOT, CANCEL_BOT].includes(e.createdBy) ? e.createdBy : AGENT_USER, authorKind: "staff", body: staffRaisedText(f.awb, e.issueType, e.ref), clientId: `raised_${e.id}`.slice(0, 64) });
     if (!r.replay && r.orgId) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number}: we raised AWB ${f.awb} with the courier`, href: `/portal/support/${t.id}/` });
     await audit({ actorKind: "system", orgId: f.orgId, action: "support_agent.ticket_for_complaint", targetType: "ticket", targetId: t.id, details: { escalation: e.id, awb: f.awb } });
   }
@@ -821,6 +822,7 @@ export function followUpText(esc: { awb: string; ref: string; followUps: number;
   const body = [`Dear Team,`, `Reminder ${n}: we have not received a reply to our mail of ${since} about AWB ${esc.awb} (reference ${esc.ref}${esc.partnerRef ? `, your ticket ${esc.partnerRef}` : ""}).`,
     n >= 2 ? "This is now urgent: our customer is waiting. Please escalate internally and reply today with the action taken." : "Please check and reply on this mail with the current status and the action taken.",
     ...(esc.createdBy === PICKUP_BOT ? ["The parcel has still not been picked up. Please send the pickup executive today and share the pickup time."] : []),
+    ...(esc.createdBy === CANCEL_BOT ? ["Please cancel this order, make sure the parcel is not collected, and refund the shipping charge to our wallet."] : []),
     ...(account ? [account] : []),
   ].join("\n\n");
   return withSignature(body, signature);

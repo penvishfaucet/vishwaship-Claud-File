@@ -2,6 +2,7 @@
 
 export const ISSUE_TYPES = [
   { key: "pickup_delayed", label: "Pickup delayed / not picked up", en: "Pickup not done" },
+  { key: "cancel_request", label: "Cancel before pickup + refund", en: "Cancellation before pickup" },
   { key: "in_transit_delayed", label: "Stuck in transit / no movement", en: "Shipment stuck in transit" },
   { key: "delivery_delayed", label: "Delivery delayed (past EDD)", en: "Delivery delayed beyond the promised date" },
   { key: "fake_attempt", label: "Fake delivery attempt / false NDR", en: "False delivery attempt (NDR) reported" },
@@ -69,6 +70,8 @@ export function knownSender(from: string, known: string[]) {
 export const PICKUP_BOT = "system:pickup-watch";
 /** Author of the mails made from the customer's NDR buttons (ndr/courier-mail.ts); its ticket notes are not emailed either. */
 export const NDR_BOT = "system:ndr";
+/** Author of the mails for cancellations the partner did not do by API (support-agent/cancel-mail.ts); bell only as well. */
+export const CANCEL_BOT = "system:cancel";
 export const PICKUP_WATCH_HOURS = 8;
 
 export type AgentMode = "approve" | "auto";

@@ -1,6 +1,6 @@
 import { SHIPMOZO_NAME, type ShipmozoAccount } from "@/lib/shipmozo-accounts";
 import "server-only";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
@@ -17,7 +17,7 @@ import { closeCancelledShipment } from "./cancel";
  * asking the courier again, and the customer's charge is refunded with the same ledger key as any cancel (never twice).
  */
 const PRE_PICKUP = ["booked", "pickup_pending"];
-export type PartnerCancelResult = { at: string; ok: boolean; message: string; checked: number; lines: number; cancelled: string[] };
+export type PartnerCancelResult = { at: string; ok: boolean; message: string; checked: number; lines: number; cancelled: string[]; /** cancelled here, charged by the partner, no refund line in their passbook after a day */ refundMissing?: string[] };
 
 /** A passbook row that says the partner returned an order's charge because the order was cancelled. */
 export function isCancelRefundRow(row: Record<string, unknown>): boolean {
@@ -39,6 +39,20 @@ export function cancelledAwbsIn(rows: Array<Record<string, unknown>>, awbs: stri
     }
   }
   return out;
+}
+
+/** Shipments cancelled on our side that the partner charged and has not refunded (owner 2026-12-24: check that our money came back). */
+export function missingRefunds(rows: Array<Record<string, unknown>>, ships: Array<{ awb: string | null; ref: string | null; no: string }>): string[] {
+  const ids = (s: (typeof ships)[number]) => [s.awb, s.ref].filter((x): x is string => !!x);
+  const all = ships.flatMap(ids), back = cancelledAwbsIn(rows, all), text = rows.filter((r) => !isCancelRefundRow(r)).map((r) => JSON.stringify(r)).join("\n");
+  return ships.filter((s) => ids(s).some((i) => i.length >= 8 && text.includes(i)) && !ids(s).some((i) => back.has(i))).map((s) => `${s.no} (${s.awb})`);
+}
+/** One alert for each new list, not one every 3 hours. */
+async function alertMissing(name: string, list: string[]) {
+  const db = await getDb(), A = schema.staffAlerts;
+  const title = `${name} has not refunded ${list.length} cancelled shipment(s): ${list.join(", ")}`.slice(0, 200);
+  const [told] = await db.select({ id: A.id }).from(A).where(eq(A.title, title)).limit(1);
+  if (!told) await db.insert(A).values({ id: newId("sal"), kind: "partner_wallet_problem", title, href: "/admin/partner-wallets/", perm: "finance.read" });
 }
 
 /** Every passbook line of the last `days` days (also read by rto/auto.ts). */
@@ -67,12 +81,17 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
   const db = await getDb();
   const open = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, PRE_PICKUP), isNotNull(schema.shipments.awb)));
-  if (!open.length) return { at, ok: true, message: `No ${name} shipment waiting for pickup`, checked: 0, lines: 0, cancelled: [] };
+  const cancelledHere = await db.select({ awb: schema.shipments.awb, ref: schema.shipments.providerOrderRef, no: schema.orders.orderNumber }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
+    .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "cancelled"), isNotNull(schema.shipments.awb), gte(schema.shipments.createdAt, new Date(Date.now() - 30 * 86400_000)),
+      sql`not exists (select 1 from audit_log l where l.target_id = ${schema.orders.id} and l.action in ('shipment.cancel', 'shipment.partner_cancelled') and l.created_at > now() - interval '1 day')`));
+  if (!open.length && !cancelledHere.length) return { at, ok: true, message: `No ${name} shipment waiting for pickup`, checked: 0, lines: 0, cancelled: [] };
   const sess = await panelSession(opts.fetchImpl ?? fetch, acct);
   if ("error" in sess) return { at, ok: false, message: sess.error, checked: open.length, lines: 0, cancelled: [] };
   const rows = await passbookRows(sess.token, opts.days ?? 45, opts.fetchImpl ?? fetch);
   // a cancel line may name the AWB or Shipmozo's own order id (61041AP…): either is enough
   const hit = cancelledAwbsIn(rows, open.flatMap((x) => [String(x.s.awb), String(x.s.providerOrderRef ?? "")]));
+  const refundMissing = missingRefunds(rows, cancelledHere);
+  if (commit && refundMissing.length) await alertMissing(name, refundMissing);
   const done: string[] = [];
   for (const { s, o } of open) {
     if (!hit.has(String(s.awb)) && !(s.providerOrderRef && hit.has(s.providerOrderRef))) continue;
@@ -84,5 +103,5 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
   }
   const message = `${open.length} ${name} shipment(s) waiting for pickup checked against ${rows.length} passbook line(s)` + (done.length ? ` · ${commit ? "cancelled + refunded" : "would cancel + refund"}: ${done.join(", ")}` : " · none cancelled by Shipmozo");
   if (done.length || !rows.length) console.log("[shipmozo partner cancel]", message);
-  return { at, ok: rows.length > 0, message, checked: open.length, lines: rows.length, cancelled: done };
+  return { at, ok: rows.length > 0, message, checked: open.length, lines: rows.length, cancelled: done, refundMissing };
 }
