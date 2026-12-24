@@ -5,7 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { quickpostDiscrepancies, type QuickpostDiscrepancy } from "@/server/providers/quickpost";
 import { providerContext } from "@/server/providers/registry";
-import { dueText, raiseWeightDiscrepancy } from "./service";
+import { courierGaveBack, disputeWon, dueText, raiseWeightDiscrepancy } from "./service";
 
 /**
  * QuickPost weight discrepancies, read by the server (owner 2026-12-23: AWB 52710410705445 was re-weighed 1 → 2 kg and
@@ -82,7 +82,7 @@ export async function syncQuickpostWeights(opts: { scheduled?: boolean; now?: Da
   return last;
 }
 
-/** QuickPost's answer to a dispute the customer raised: staff is told once per change, the money is decided by staff. */
+/** QuickPost's answer to a dispute the customer raised: staff is told once per change; a clear answer settles the money by itself, an unclear one is decided by staff. */
 async function noteAnswer(shipmentId: string, x: QuickpostDiscrepancy) {
   const db = await getDb(), W = schema.weightDisputes;
   const [d] = await db.select().from(W).where(eq(W.shipmentId, shipmentId)).limit(1);
@@ -90,6 +90,9 @@ async function noteAnswer(shipmentId: string, x: QuickpostDiscrepancy) {
   if (!d || c.partnerStatus === x.status) return;
   await db.update(W).set({ calc: { ...c, partnerStatus: x.status } }).where(eq(W.id, d.id));
   if (d.status !== "disputed" || /^(new|pending|discrepancy raised|escalated)$/.test(x.status)) return;
+  // dispute won → refund; refused → stays debited, both by themselves (owner 2026-12-24)
+  if (disputeWon(x.status) && (await courierGaveBack(shipmentId, 0, "quickpost_status")) === "refunded") return;
+  if (x.status === "discrepancy declined" && d.chargedAt) { await (await import("@/server/admin/disputes")).resolveWeightDispute(d.id, "charge", null); return; }
   await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_dispute", href: `/admin/disputes/?id=${d.id}`, perm: "shipments.read",
     title: `QuickPost ${x.status === "accepted" ? "closed the weight charge as accepted" : x.status === "discrepancy declined" ? "declined the weight dispute" : `answered "${x.status}" to the weight dispute`} on AWB ${x.awb}: press Charge (stays debited) or Waive (refund)${x.deadline ? ` (its deadline was ${dueText(x.deadline)})` : ""}`.slice(0, 200) });
   await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.partner_answer", targetType: "weight_dispute", targetId: d.id, details: { status: x.status } });

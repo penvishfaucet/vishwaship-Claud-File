@@ -30,9 +30,10 @@ const requests: Req[] = [];
 let ticketAnswer: Record<string, unknown> = {};
 let replyAnswer: Record<string, unknown> = {};
 let formalAnswer: Record<string, unknown> = {};
+let weightAnswer: Record<string, unknown> = { decision: "none", quote: "" };
 let refuse = false;
 let duringAi: null | (() => Promise<void>) = null;
-AI.__setAgentClient({
+const fakeAi = {
   beta: { messages: { create: async (p: Req) => {
     requests.push(p);
     if (duringAi) { const f = duringAi; duringAi = null; await f(); }
@@ -40,10 +41,12 @@ AI.__setAgentClient({
     const text = p.system.includes("SPOKE") ? formalAnswer
       : p.system.includes("raised a support ticket") ? ticketAnswer
       : p.system.includes("courier partner replied") ? replyAnswer
+      : p.system.includes("weight dispute: we asked") ? weightAnswer
       : { subject: "Delivery delayed — AWB AWB1001", body: "Dear Team,\n\nAWB AWB1001 is past its delivery date. Please deliver within 24 hours." };
     return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(text) }] };
   } } },
-} as never);
+} as never;
+AI.__setAgentClient(fakeAi);
 
 // ---- fake mail servers
 const sent: OutMail[] = [];
@@ -860,5 +863,52 @@ describe("RTO asked for on a Shipmozo parcel (returns only in their panel)", () 
     const { shipmentFacts } = await import("./context");
     await A.raiseWithPartner({ f: (await shipmentFacts("shpRTO2"))!, ticketId: "tk_x", issueType: "rto_request", mail });
     expect(await n()).toBe(1);
+  });
+});
+
+describe("weight dispute, start to end with no click", () => {
+  it("goes out with the photo; an unclear, a refusing and an accepting answer settle the wallet the right way", async () => {
+    AI.__setAgentClient(fakeAi);
+    await A.saveAgentSettings({ enabled: true, mode: "auto" }, OWNER);
+    await db.insert(schema.orders).values({ id: "ord7001", orgId: ORG, orderNumber: "VS-7001", mode: "B2C", paymentType: "prepaid", declaredValuePaise: 1, status: "booked",
+      consignee: { name: "Ravi", mobile: "9876543210", line1: "12 MG Road", city: "Jaipur", state: "RJ", pincode: "302001" }, pickupSnapshot: { city: "Haridwar", pincode: "249403" } });
+    await db.insert(schema.shipments).values({ id: "shp7001", orgId: ORG, orderId: "ord7001", providerAccountId: "pa_sm", provider: "shipmozo_plus", carrierCode: "bluedart", carrierName: "Blue Dart",
+      serviceName: "Surface", awb: "AWB7001", bookingStatus: "confirmed", status: "delivered", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500 });
+    const [has] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, ORG));
+    if (!has) await db.insert(schema.wallets).values({ id: "w_s", orgId: ORG });
+    const bal = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, ORG)))[0].postedPaise;
+    const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.awb, "AWB7001"));
+    const b0 = await bal();
+    files.set(`dispute-evidence/${ORG}/wd7/abcdef123456.jpg`, Buffer.from("photo"));
+    await db.insert(schema.weightDisputes).values({ id: "wd7", orgId: ORG, shipmentId: sh.id, declaredGrams: 500, bookedChargeableGrams: 500, carrierGrams: 1000, revisedChargeableGrams: 1000, chargePaise: 4_000, deadlineAt: new Date(Date.now() + 86_400_000) });
+    const { resolveWeightDispute } = await import("@/server/admin/disputes");
+    await resolveWeightDispute("wd7", "charge", null);
+    await db.update(schema.weightDisputes).set({ status: "disputed", evidence: [{ by: "seller", claimedGrams: 500, note: "Box is 500 g", urls: ["/api/portal/disputes/wd7/evidence?f=abcdef123456.jpg"] }] }).where(eq(schema.weightDisputes.id, "wd7"));
+    const { forwardDispute } = await import("@/server/weight/courier-dispute");
+    await forwardDispute("wd7");
+    const mail = sent.find((m) => /Weight dispute — AWB AWB7001/.test(m.subject))!;
+    expect(mail.to).toEqual(["escalation@shipmozo.com"]);
+    expect(mail.attachments?.map((x) => x.filename)).toEqual(["photo-1.jpg"]);
+    expect(mail.text).toContain("Box is 500 g");
+    const d = async () => (await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wd7")))[0];
+    const thread = (await d()).calc as { disputeEsc?: string };
+    expect(thread.disputeEsc).toBeTruthy();
+    const answer = async (uid: number, text: string, from = "helpdesk@support.shipmozo.com") => A.handlePartnerMail("mbx", { uid, messageId: `<w${uid}@x>`, inReplyTo: null, references: [], subject: mail.subject, text, from });
+    replyAnswer = { outcome: "no_update", summary: "x", partnerTicketId: "", customerUpdate: "" };
+    // the AI says accepted, but the words are not in the mail: no money moves
+    weightAnswer = { decision: "accepted", quote: "dispute accepted" };
+    await answer(701, "Your ticket has been created.");
+    expect([(await d()).status, await bal()]).toEqual(["disputed", b0 - 4_000]);
+    // a stranger on the same subject moves nothing
+    await answer(702, "Dispute accepted, charge reversed", "someone@evil.com");
+    expect(await bal()).toBe(b0 - 4_000);
+    weightAnswer = { decision: "rejected", quote: "charges are valid" };
+    await answer(703, "We checked: the charges are valid.");
+    expect([(await d()).status, await bal()]).toEqual(["charged", b0 - 4_000]);
+    weightAnswer = { decision: "accepted", quote: "Dispute accepted, extra charge reversed" };
+    await answer(704, "Dear team,\nDispute accepted,  extra charge\nreversed.");
+    await answer(705, "Dispute accepted, extra charge reversed.");
+    expect([(await d()).status, await bal()]).toEqual(["waived", b0]);
+    expect((await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, thread.disputeEsc!)))[0].nextFollowUpAt).toBeNull();
   });
 });

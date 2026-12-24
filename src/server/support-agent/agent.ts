@@ -341,10 +341,10 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
  * One automatic mail about a shipment to its courier partner: on the thread of the complaint already running, else as a new
  * complaint. A draft that waits there is left alone. Sent at once in auto mode; otherwise it waits in "To approve".
  */
-export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; mail: { subject: string; body: string }; onlyIfAddress?: boolean }): Promise<{ messageId: string | null; sent: boolean; note: string }> {
+export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; mail: { subject: string; body: string }; onlyIfAddress?: boolean; files?: TicketAttachment[]; /** Instead of the saved contacts. */ address?: { to: string[]; cc: string[] } }): Promise<{ messageId: string | null; sent: boolean; note: string }> {
   const settings = await getAgentSettings();
   if (!settings.enabled) return { messageId: null, sent: false, note: "The support agent is switched off" };
-  const { to, cc, mailbox } = await addressing(a.f.provider, a.f.carrierCode, settings);
+  const found = await addressing(a.f.provider, a.f.carrierCode, settings), { mailbox } = found, { to, cc } = a.address?.to.length ? a.address : found;
   if (!to.length && a.onlyIfAddress) return { messageId: null, sent: false, note: `No escalation email set for ${partnerLabel(a.f.provider)}` };
   const db = await getDb();
   const E = schema.partnerEscalations;
@@ -360,6 +360,7 @@ export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; m
     if (!c.ok) return { messageId: null, sent: false, note: c.message };
     messageId = c.messageId;
   }
+  if (a.files?.length || a.address?.to.length) await db.update(schema.supportAgentMessages).set({ attachments: a.files ?? [], toEmails: to, ccEmails: cc, ...(to.length ? { aiNote: null } : {}) }).where(eq(schema.supportAgentMessages.id, messageId));
   if (!to.length) return { messageId, sent: false, note: noAddressNote(a.f.provider) };
   if (settings.mode !== "auto") return { messageId, sent: false, note: "Waiting for approval in Support Agent" };
   const r = await sendDraft(messageId, {}, NDR_BOT);
@@ -1034,6 +1035,14 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
   const todo = [outcome === "refused" ? "they refused, please decide the next step" : null, PANEL_ONLY_RE.test(text) ? `they did not take the email, raise it in ${partnerLabel(esc.provider)}'s panel` : null, !read && esc.ticketId ? "AI could not read it, please read it and tell the customer" : null, esc.ticketId && !customerUpdate.trim() && !partnerAnswer ? "nothing sent to the customer, please check" : null, files.length ? `${files.length} file(s) attached, please check` : null, !a.trusted && customerUpdate.trim() ? "new sender, approve the customer update" : null].filter(Boolean).join("; ");
   await staffAlert(`Courier partner replied on AWB ${esc.awb}${todo ? ` (${todo})` : ""}: ${summary}`, `/admin/support-agent/?esc=${esc.id}`);
   await audit({ actorKind: "system", action: "support_agent.partner_reply", targetType: "partner_escalation", targetId: esc.id, details: { outcome, from: a.from, pastedBy: a.by ?? null, files: files.length } });
+
+  // the answer to a weight dispute settles the customer's wallet by itself
+  if (a.trusted) {
+    try {
+      const [ours] = await db.select({ body: schema.supportAgentMessages.body }).from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.escalationId, esc.id), eq(schema.supportAgentMessages.direction, "out"), ne(schema.supportAgentMessages.kind, "customer_reply"))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(1);
+      await (await import("@/server/weight/partner-answer")).settleWeightFromReply(esc, text, ours?.body ?? esc.subject);
+    } catch (e) { console.error("[support-agent] weight answer", (e as Error).message); await staffAlert(`AWB ${esc.awb}: the weight dispute could not be settled by itself, please check`, "/admin/disputes/"); }
+  }
 
   if (customerUpdate.trim() && esc.ticketId) {
     const id = newId("sam");

@@ -293,6 +293,17 @@ const REPLY_SCHEMA = {
 const ReplyRead = z.object({ outcome: z.enum(["resolved", "action_taken", "needs_info", "refused", "no_update"]), summary: cut(600), partnerTicketId: cut(60), customerUpdate: cut(2000), partnerAnswer: cut(4000).optional() });
 export type ReplyRead = z.infer<typeof ReplyRead>;
 
+const WeightRead = z.object({ decision: z.enum(["accepted", "partly", "rejected", "none"]), quote: cut(300) });
+/** What the courier partner decided on a weight dispute. The caller moves money on it, so the exact words are asked for and checked. */
+export async function readWeightAnswer(a: { awb: string; reply: string; ourMail: string }) {
+  return ask([COMMON,
+    "The courier partner answered Vishwaship's weight dispute: we asked to take back the extra weight charge on one shipment. Read ONLY <partner_reply> and decide:",
+    "accepted: they clearly say that the dispute is accepted, or the WHOLE extra weight charge of this shipment is waived, reversed, refunded or credited, or the original weight is restored. partly: only a part is taken back, or the weight is lowered but stays above the booked weight. rejected: they clearly refuse, or say the courier's weight or charge stands. none: anything else: a ticket number, 'we have received / forwarded / are checking your request', 'dispute raised' or 'dispute accepted for review', a promise or a condition, a question, another shipment, or a refund of something else.",
+    "When in doubt answer none. quote: the exact words of the reply that say so, copied letter by letter (empty for none).",
+  ].join("\n"), `AWB: ${a.awb}\n\nOur mail:\n${a.ourMail.slice(0, 3000)}\n\n<partner_reply>\n${a.reply.slice(0, 8000)}\n</partner_reply>`,
+  { type: "object", additionalProperties: false, required: ["decision", "quote"], properties: { decision: { type: "string", enum: ["accepted", "partly", "rejected", "none"] }, quote: S } }, WeightRead);
+}
+
 export async function readPartnerReply(a: { awb: string; courier: string; ourMail: string; reply: string; customerLanguage: string | null; chat?: boolean; customerSaid?: string[]; facts?: string | null; thread?: string | null }) {
   const user = [
     `AWB: ${a.awb} · courier: ${a.courier}`,

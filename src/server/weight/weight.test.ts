@@ -347,6 +347,31 @@ describe("send dispute to the courier, badges, admin alerts", () => {
   });
 });
 
+describe("disputed before the debit, and the partner's status words", () => {
+  it("is debited while the dispute goes on; 'Dispute Accepted' in the partner's list refunds it once", async () => {
+    await shipment("sh2d", "LR1005", 50_000);
+    const before = (await wallet()).postedPaise;
+    await db.insert(schema.weightDisputes).values({ id: "wd_disp", orgId: ORG, shipmentId: "sh2d", declaredGrams: 50_000, bookedChargeableGrams: 50_000, carrierGrams: 60_000, revisedChargeableGrams: 60_000, chargePaise: 5_062, deadlineAt: new Date(Date.now() + 86400_000), status: "disputed", evidence: [{ by: "seller" }] });
+    expect((await svc.chargeDueDisputes()).charged).toBe(1);
+    expect((await svc.chargeDueDisputes()).charged).toBe(0);
+    expect((await wallet()).postedPaise).toBe(before - 5_062);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, "wd_disp")))[0]).toMatchObject({ status: "disputed", chargedAt: expect.any(Date) });
+    const cd = await import("./courier-dispute");
+    await cd.sweepUnsentDisputes(); await cd.sweepUnsentDisputes();
+    expect((await db.select().from(schema.jobs)).filter((j) => j.dedupeKey === "weight.send_dispute:wd_disp:1")).toHaveLength(1);
+    const list = (st: string) => `awb_number,courier_weight (kg),dispute_status\nLR1005,60,${st}`;
+    await svc.importWeightReport(list("Accepted"), { commit: true, actorUserId: null });
+    expect((await wallet()).postedPaise).toBe(before - 5_062);
+    await svc.importWeightReport(list("Dispute Accepted"), { commit: true, actorUserId: null });
+    await svc.importWeightReport(list("Dispute Accepted"), { commit: true, actorUserId: null });
+    expect((await wallet()).postedPaise).toBe(before);
+  });
+  it("only words that can mean nothing else count as won", () => {
+    for (const s of ["dispute accepted", "Discrepancy Accepted", "Refunded", "charge waived"]) expect(svc.disputeWon(s)).toBe(true);
+    for (const s of ["accepted", "dispute not accepted", "discrepancy declined", "refund requested", "partially refunded", "closed"]) expect(svc.disputeWon(s)).toBe(false);
+  });
+});
+
 describe("aggregator export (entered / courier weight charges)", () => {
   const csv = `order_id,order_date,order_time,updated_date,updated_time,awb_number,courier_tracking_number,courier_service_type_name,order_status,entered_dimensions,"entered_weight (kg)",entered_weight_charges,"courier_weight (kg)",courier_weight_charges,dispute_status,invoice_amount
 61041SM1862746393,"5 Nov 2026","08:36 AM","6 Nov 2026","02:15 PM",22785510906091,22785510906091,"Delhivery Surface 10kg MPS",DELIVERED,"38 x 30 x 10",10,295,12.5,369.34,"No Action Taken",500

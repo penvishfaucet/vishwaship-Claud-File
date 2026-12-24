@@ -375,7 +375,7 @@ export async function scheduleSweeps() {
   try { const { accrueCommissions } = await import("@/server/franchise/commission"); await accrueCommissions(); }
   catch (e) { console.error("[franchise]", (e as Error).message); }
   // weight discrepancies not debited yet: debit the client wallet now (once per discrepancy)
-  try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); }
+  try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); await (await import("@/server/weight/courier-dispute")).sweepUnsentDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
   // Owner 2026-12-13: wallet below zero → cancel its shipments not picked up yet (refund covers the dues), every 5 minutes
   try { await enqueue("wallet.negative_cancel", {}, { dedupeKey: `wallet.negative_cancel:${Math.floor(minute / 5)}` }); }

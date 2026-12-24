@@ -5,7 +5,7 @@ import { apiCustomer } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { apiError, parseJson } from "@/server/http";
-import { enqueue } from "@/server/jobs/runner";
+import { queueDispute } from "@/server/weight/courier-dispute";
 import { newId } from "@/server/util/ids";
 import { dueText } from "@/server/weight/service";
 
@@ -40,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const partner = last ? `Raise it in the courier partner's panel before ${dueText(new Date(last))}. ` : "";
     await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_dispute", title: `${partner}Weight dispute raised by ${o?.name ?? "a client"} — LR ${sh?.lr ?? sh?.awb ?? ""}: says ${(p.data.claimedGrams / 1000).toFixed(2)} kg vs courier ${(w.carrierGrams / 1000).toFixed(2)} kg`.slice(0, 200), href: "/admin/disputes/", perm: "shipments.read" });
   }
-  await enqueue("weight.send_dispute", { id }, { dedupeKey: `weight.send_dispute:${id}:${Date.now()}` });
+  await queueDispute(id, evidence);
   await audit({ actorUserId: s.userId, actorKind: s.impersonatorId ? "staff" : "customer", orgId: s.orgId, action: "weight.dispute", targetType: "shipment", targetId: w.shipmentId, details: { claimedGrams: p.data.claimedGrams } });
   return NextResponse.json({ ok: true, status: "disputed" });
 }

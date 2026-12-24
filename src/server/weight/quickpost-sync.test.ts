@@ -68,7 +68,7 @@ describe("QuickPost weight discrepancies", () => {
     expect(await bal()).toBe(-4_248);
   });
 
-  it("Cargo list too; a disputed one is not debited twice and QuickPost's refusal rings the bell once", async () => {
+  it("Cargo list too; a disputed one is not debited twice ; QuickPost's refusal leaves it debited, its acceptance refunds it", async () => {
     list = []; cargo = [row({ awbNumber: "CARGO1" })];
     await syncQuickpostWeights({ now: NOW });
     const [d] = await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.shipmentId, "s2"));
@@ -76,11 +76,12 @@ describe("QuickPost weight discrepancies", () => {
     expect((await svc.chargeDueDisputes(new Date("2026-12-30T00:00:00Z"))).charged).toBe(0);
     cargo = [row({ awbNumber: "CARGO1", adminStatus: "Discrepancy Declined" })];
     await syncQuickpostWeights({ now: NOW }); await syncQuickpostWeights({ now: NOW });
-    expect((await db.select().from(schema.staffAlerts)).filter((a) => /declined the weight dispute/.test(a.title))).toHaveLength(1);
+    expect((await db.select().from(schema.weightDisputes).where(eq(schema.weightDisputes.id, d.id)))[0].status).toBe("charged");
     expect(await bal()).toBe(-8_496); // both charged once
-    cargo = [row({ awbNumber: "CARGO1", adminStatus: "Discrepancy Accepted" })]; // a word not seen before still reaches staff
-    await syncQuickpostWeights({ now: NOW });
-    expect((await db.select().from(schema.staffAlerts)).filter((a) => /answered "discrepancy accepted"/.test(a.title))).toHaveLength(1);
+    await db.update(schema.weightDisputes).set({ status: "disputed" }).where(eq(schema.weightDisputes.id, d.id));
+    cargo = [row({ awbNumber: "CARGO1", adminStatus: "Discrepancy Accepted" })]; // after a second dispute
+    await syncQuickpostWeights({ now: NOW }); await syncQuickpostWeights({ now: NOW });
+    expect(await bal()).toBe(-4_248);
   });
 
   it("falls back to the panel login; an OTP request stops the schedule until staff syncs", async () => {

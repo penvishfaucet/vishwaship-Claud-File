@@ -304,10 +304,10 @@ export async function syncFodReceiverFreight(shipmentId: string, actualPaise: nu
  */
 export async function chargeDueDisputes(now = new Date(), limit = 100) {
   const db = await getDb();
-  const due = await db.select({ id: schema.weightDisputes.id, orgId: schema.weightDisputes.orgId, chargePaise: schema.weightDisputes.chargePaise, deadlineAt: schema.weightDisputes.deadlineAt, awb: schema.shipments.awb, lr: schema.shipments.lrNumber }).from(schema.weightDisputes)
+  const due = await db.select({ id: schema.weightDisputes.id, orgId: schema.weightDisputes.orgId, status: schema.weightDisputes.status, chargePaise: schema.weightDisputes.chargePaise, deadlineAt: schema.weightDisputes.deadlineAt, awb: schema.shipments.awb, lr: schema.shipments.lrNumber }).from(schema.weightDisputes)
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.weightDisputes.shipmentId))
     // a weight over AUTO_CHARGE_MAX_RATIO × booked is most likely a data error: only Admin debits it
-    .where(and(eq(schema.weightDisputes.status, "open"),
+    .where(and(or(eq(schema.weightDisputes.status, "open"), and(eq(schema.weightDisputes.status, "disputed"), sql`${schema.weightDisputes.chargedAt} is null`, sql`${schema.weightDisputes.chargePaise} > 0`)),
       or(and(eq(schema.weightDisputes.chargePaise, 0), lte(schema.weightDisputes.deadlineAt, now)), and(sql`${schema.weightDisputes.chargePaise} > 0`, sql`${schema.weightDisputes.carrierGrams}::bigint <= coalesce(${schema.weightDisputes.bookedChargeableGrams}, ${schema.weightDisputes.declaredGrams})::bigint * ${AUTO_CHARGE_MAX_RATIO}`)))).limit(limit);
   const { resolveWeightDispute } = await import("@/server/admin/disputes");
   await refundFodCharges(limit);
@@ -315,10 +315,10 @@ export async function chargeDueDisputes(now = new Date(), limit = 100) {
   for (const d of due) {
     // FoD rows (nothing to charge) are simply closed: the courier weight stands, the receiver pays at delivery.
     try {
-      if (!(await resolveWeightDispute(d.id, "charge", null)).ok || !(d.chargePaise > 0)) continue;
+      if (!(await resolveWeightDispute(d.id, "charge", null, { keepDisputed: true })).ok || !(d.chargePaise > 0)) continue;
       charged++;
       await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: d.orgId, kind: "wallet", href: `/portal/tools/weight-discrepancy/?id=${d.id}`,
-        title: `${formatINR(d.chargePaise)} debited from your wallet: weight discrepancy on AWB ${d.awb ?? d.lr ?? ""}, charged by the courier.${d.deadlineAt > now ? ` Dispute by ${dueText(d.deadlineAt)} if wrong; refunded if the courier accepts.` : ""}`.slice(0, 200) });
+        title: `${formatINR(d.chargePaise)} debited from your wallet: weight discrepancy on AWB ${d.awb ?? d.lr ?? ""}, charged by the courier.${d.status === "disputed" ? " Your dispute goes on; refunded if the courier accepts." : d.deadlineAt > now ? ` Dispute by ${dueText(d.deadlineAt)} if wrong; refunded if the courier accepts.` : ""}`.slice(0, 200) });
     }
     catch (e) { console.error("[weight]", d.id, (e as Error).message); }
   }
@@ -514,12 +514,18 @@ export function clientDeadline(raisedAt: Date | undefined, now = new Date()): Da
   return new Date(Math.min(now.getTime() + DISPUTE_WINDOW_DAYS * 86400_000, Math.max(now.getTime() + 2 * 86400_000, t)));
 }
 
+/** A partner's own status word that can only mean "the dispute was won / the charge is taken back". */
+export const disputeWon = (s: string) => /(dispute|discrepancy)\s+(accepted|approved|won)\b|\brefunded\b|\breversed\b|\bwaived\b/i.test(s) && !/\b(not|no|reject\w*|declin\w*|pending|request\w*|review|partial\w*)\b/i.test(s);
+
 /** The partner's list says a charge we already debited is settled: staff hears it once. The refund itself follows the money (courierGaveBack). */
 async function noteCourierSettled(shipmentId: string, what: string) {
   const db = await getDb(), W = schema.weightDisputes;
   const [d] = await db.select().from(W).where(eq(W.shipmentId, shipmentId)).limit(1);
   const c = (d?.calc ?? {}) as { partnerStatus?: string };
-  if (!d?.chargedAt || d.status === "waived" || c.partnerStatus === what) return;
+  if (!d?.chargedAt || d.status === "waived") return;
+  // "Dispute Accepted", refunded, reversed: the customer gets it back by itself (owner 2026-12-24). A bare "Accepted" may mean the charge was accepted.
+  if (disputeWon(what)) { await courierGaveBack(shipmentId, 0, "partner_status"); return; }
+  if (c.partnerStatus === what) return;
   await db.update(W).set({ calc: { ...c, partnerStatus: what } }).where(eq(W.id, d.id));
   const [sh] = await db.select({ awb: schema.shipments.awb }).from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
   await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "weight_dispute", href: `/admin/disputes/?id=${d.id}`, perm: "shipments.read",
