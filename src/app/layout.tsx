@@ -10,6 +10,7 @@ import "@/styles/cod-remittance.css";
 import "@/styles/mobile.css";
 import "@/styles/route-transition.css";
 import "@/styles/app-mode.css";
+import "@/styles/parcel-size.css";
 import { Suspense } from "react";
 import { TableScroll } from "@/components/TableScroll";
 import { RouteTransition } from "@/components/RouteTransition";

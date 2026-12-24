@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Boxes, ChevronDown, Clock, IndianRupee, Loader2, MapPin, MessageCircle, Package, Plus, Search, Sparkles, Trash2, Wallet } from "lucide-react";
 import { B2B_ABOVE_KG, modeForKg } from "@/lib/landing-rates";
 import { chargeableKg } from "@/lib/payment";
+import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { byCustomerPrice } from "@/lib/offer-order";
 
 type Pay = "prepaid" | "cod" | "fod";
@@ -122,6 +123,9 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
 
   const sum = boxKg(boxes);
   const kg = sum.kg;
+  const at = useDimFocus();
+  const pi = Math.min(at.box, boxes.length - 1);
+  const side = (v: string) => (n(v) > 0 ? n(v) : 0);
   const mode = kg > 0 ? modeForKg(kg) : null;
   const setBox = (i: number, k: keyof BoxRow, v: string) => setBoxes((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const fodOk = mode === "B2B";
@@ -193,19 +197,20 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
             onChange={(e) => setDest(e.target.value.replace(/\D/g, "").slice(0, 6))} aria-invalid={!!fields.dest} />
           {fields.dest && dPin.s !== "ok" ? <em>{fields.dest}</em> : <PinLine st={dPin} route={route} side="delivery" />}
         </label>
-        <div className={`lc-boxes${fields.weightKg ? " bad" : ""}`} role="group" aria-labelledby="lc-boxes-h">
+        <div className={`lc-boxes${fields.weightKg ? " bad" : ""}`} role="group" aria-labelledby="lc-boxes-h" {...at.bind}>
           <span className="lc-pay-h" id="lc-boxes-h"><Boxes size={15} aria-hidden="true" /> Boxes — quantity, weight and size</span>
+          <ParcelPicture cm={{ l: side(boxes[pi].l), b: side(boxes[pi].b), h: side(boxes[pi].h) }} active={at.dim} title={boxes.length > 1 ? `Box ${pi + 1}: how to measure` : undefined} />
           {boxes.map((r, i) => (
             <div className="lc-box" key={i}>
               <label className={`lc-f q${fields[`b${i}c`] ? " bad" : ""}`}><span>Qty</span>
                 <input inputMode="numeric" value={r.count} aria-label={`Box ${i + 1}: number of boxes`} aria-invalid={!!fields[`b${i}c`]}
                   onChange={(e) => setBox(i, "count", e.target.value.replace(/\D/g, "").slice(0, 3))} /></label>
               <label className={`lc-f w${fields[`b${i}w`] ? " bad" : ""}`}><span>Weight each (kg)</span>
-                <input inputMode="decimal" placeholder="e.g. 0.5" value={r.w} aria-label={`Box ${i + 1}: weight of each box in kg`} aria-invalid={!!fields[`b${i}w`]}
+                <input data-dim={`${i}:`} inputMode="decimal" placeholder="e.g. 0.5" value={r.w} aria-label={`Box ${i + 1}: weight of each box in kg`} aria-invalid={!!fields[`b${i}w`]}
                   onChange={(e) => setBox(i, "w", decimal(e.target.value))} /></label>
               {(["l", "b", "h"] as const).map((k) => (
                 <label key={k} className={`lc-f d${fields[`b${i}d`] ? " bad" : ""}`}><span>{k.toUpperCase()} (cm)</span>
-                  <input inputMode="decimal" placeholder={k === "l" ? "e.g. 20" : k === "b" ? "15" : "10"} value={r[k]} aria-label={`Box ${i + 1}: ${k === "l" ? "length" : k === "b" ? "breadth" : "height"} in cm`} aria-invalid={!!fields[`b${i}d`]}
+                  <input data-dim={`${i}:${k}`} inputMode="decimal" placeholder={k === "l" ? "e.g. 20" : k === "b" ? "15" : "10"} value={r[k]} aria-label={`Box ${i + 1}: ${k === "l" ? "length" : k === "b" ? "breadth" : "height"} in cm`} aria-invalid={!!fields[`b${i}d`]}
                     onChange={(e) => setBox(i, k, decimal(e.target.value, 5))} /></label>
               ))}
               {boxes.length > 1 && <button type="button" className="lc-box-x" aria-label={`Remove box ${i + 1}`} onClick={() => setBoxes((rows) => rows.filter((_, j) => j !== i))}><Trash2 size={16} aria-hidden="true" /></button>}
@@ -213,9 +218,10 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
             </div>
           ))}
           {boxes.length < 20 && <button type="button" className="lc-box-add" onClick={() => setBoxes((rows) => [...rows, { ...BLANK }])}><Plus size={15} aria-hidden="true" /> Add another box size</button>}
+          <ParcelWeights actual={sum.actual} vol={boxes.reduce((t, r) => t + side(r.count) * side(r.l) * side(r.b) * side(r.h) / 5000, 0)} count={sum.count} />
           {fields.weightKg ? <em>{fields.weightKg}</em> : kg > 0 && (
             <small className="lc-box-sum">
-              {sum.count} box{sum.count > 1 ? "es" : ""} · actual {kgText(sum.actual)} kg{sum.vol > 0 ? ` · volumetric ${kgText(sum.vol)} kg` : ""} · <b>chargeable {kgText(kg)} kg</b>
+              {sum.count} box{sum.count > 1 ? "es" : ""}
               {mode && <span className={`lc-mode ${mode}`}>{mode === "B2B" ? `B2B cargo rates (above ${B2B_ABOVE_KG} kg)` : sum.count > 1 ? "B2C + B2B cargo rates (several boxes)" : `B2C parcel rates (up to ${B2B_ABOVE_KG} kg)`}</span>}
             </small>
           )}

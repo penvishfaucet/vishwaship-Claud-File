@@ -7,6 +7,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, FileText, MapPin, Minus, Packa
 import { AddressForm, type SavedWarehouse } from "@/components/portal/AddressForm";
 import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
+import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { DIM_UNITS, convertDim, toCm, type DimUnit } from "@/lib/dims";
 import { guessPincode } from "@/lib/pincodes";
 import { FOD_RULE_TEXT, fodAllowed, paymentTypeOf } from "@/lib/payment";
@@ -115,6 +116,9 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const changeUnit = (to: DimUnit) => { if (to === unit) return; setPkgs(pkgs.map((pk) => ({ ...pk, l: convertDim(pk.l, unit, to), b: convertDim(pk.b, unit, to), h: convertDim(pk.h, unit, to) }))); setUnit(to); };
   const cmPkgs = useMemo(() => pkgs.map((p) => ({ ...p, l: toCm(p.l, unit), b: toCm(p.b, unit), h: toCm(p.h, unit) })), [pkgs, unit]);
 
+  // the animated parcel shows the box being typed (owner 2026-12-24)
+  const at = useDimFocus();
+  const pi = Math.min(at.box, pkgs.length - 1);
   const wh = whs.find((w) => w.id === warehouseId) ?? whs[0];
   const weights = useMemo(() => {
     let actual = 0, vol = 0, boxes = 0;
@@ -724,19 +728,20 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   {DIM_UNITS.map((x) => <button key={x.id} type="button" role="radio" aria-checked={unit === x.id} className={`btn btn-sm ${unit === x.id ? "btn-orange" : "btn-outline"}`} onClick={() => changeUnit(x.id)}>{x.label}</button>)}
                   {unit !== "cm" && <span className="tiny muted">Converted to cm for rates and booking</span>}
                 </div>
-                <div className="box-list mt12">
+                <div className="mt12"><ParcelPicture cm={cmPkgs[pi]} typed={{ l: Number(pkgs[pi].l) || 0, b: Number(pkgs[pi].b) || 0, h: Number(pkgs[pi].h) || 0 }} unit={u} active={at.dim} title={pkgs.length > 1 ? `Box ${pi + 1}: how to measure` : undefined} /></div>
+                <div className="box-list" {...at.bind}>
                   {pkgs.map((p, i) => {
                     const set = (k: "count" | "l" | "b" | "h" | "w", v: string) => setPkgs(pkgs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
                     return (
                       <div key={i} className="box-card" aria-label={`Box ${i + 1}`}>
                         <div className="box-card-h"><b>Box {i + 1}</b>{pkgs.length > 1 && <button type="button" className="icon-btn" aria-label={`Remove box ${i + 1}`} onClick={() => setPkgs(pkgs.filter((_, j) => j !== i))}><Trash2 size={16} /></button>}</div>
                         <div className="box-dims">
-                          <div className="field"><label htmlFor={`bl${i}`}>Length ({u})</label><input id={`bl${i}`} className="input" type="number" min="0" inputMode="decimal" value={p.l} onChange={(e) => set("l", e.target.value)} /></div>
-                          <div className="field"><label htmlFor={`bb${i}`}>Breadth ({u})</label><input id={`bb${i}`} className="input" type="number" min="0" inputMode="decimal" value={p.b} onChange={(e) => set("b", e.target.value)} /></div>
-                          <div className="field"><label htmlFor={`bh${i}`}>Height ({u})</label><input id={`bh${i}`} className="input" type="number" min="0" inputMode="decimal" value={p.h} onChange={(e) => set("h", e.target.value)} /></div>
+                          <div className="field"><label htmlFor={`bl${i}`}>Length ({u})</label><input id={`bl${i}`} data-dim={`${i}:l`} className="input" type="number" min="0" inputMode="decimal" value={p.l} onChange={(e) => set("l", e.target.value)} /></div>
+                          <div className="field"><label htmlFor={`bb${i}`}>Breadth ({u})</label><input id={`bb${i}`} data-dim={`${i}:b`} className="input" type="number" min="0" inputMode="decimal" value={p.b} onChange={(e) => set("b", e.target.value)} /></div>
+                          <div className="field"><label htmlFor={`bh${i}`}>Height ({u})</label><input id={`bh${i}`} data-dim={`${i}:h`} className="input" type="number" min="0" inputMode="decimal" value={p.h} onChange={(e) => set("h", e.target.value)} /></div>
                         </div>
                         <div className="box-dims">
-                          <div className="field"><label htmlFor={`bw${i}`}>Weight of this box (kg)</label><input id={`bw${i}`} className="input" type="number" min="0" step="0.01" inputMode="decimal" value={p.w} onChange={(e) => set("w", e.target.value)} /></div>
+                          <div className="field"><label htmlFor={`bw${i}`}>Weight of this box (kg)</label><input id={`bw${i}`} data-dim={`${i}:`} className="input" type="number" min="0" step="0.01" inputMode="decimal" value={p.w} onChange={(e) => set("w", e.target.value)} /></div>
                           <div className="field"><label htmlFor={`bc${i}`}>Same boxes</label><input id={`bc${i}`} className="input" type="number" min="1" inputMode="numeric" value={p.count} onChange={(e) => set("count", e.target.value)} /></div>
                           <div className="box-vol tiny muted">{unit !== "cm" && cmPkgs[i]?.l > 0 && cmPkgs[i]?.b > 0 && cmPkgs[i]?.h > 0 && <>{cmPkgs[i].l} × {cmPkgs[i].b} × {cmPkgs[i].h} cm · </>}Volumetric {weights.per[i]?.v.toFixed(2) ?? "0.00"} kg</div>
                         </div>
@@ -746,11 +751,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   <button type="button" className="btn btn-outline box-add" onClick={() => setPkgs([...pkgs, { count: "1", l: "", b: "", h: "", w: "" }])}><Plus size={16} /> Add box</button>
                   <p className="tiny muted" style={{ margin: 0 }}>Different size or weight? Add another box. Several identical boxes? Set “Same boxes”.</p>
                 </div>
-                <div className="row wrap mt12" style={{ gap: 16 }}>
-                  <span className="small">Boxes <b>{weights.boxes}</b></span>
-                  <span className="small">Actual <b>{weights.actual.toFixed(2)} kg</b></span>
-                  <span className="small">Volumetric <b>{weights.vol.toFixed(2)} kg</b> <span className="muted tiny">(L×B×H in cm ÷ 5000; courier divisor may differ)</span></span>
-                </div>
+                <ParcelWeights actual={weights.actual} vol={weights.vol} count={weights.boxes} />
                 <fieldset className="pay-box mt12">
                   <legend className="small b">Freight payment</legend>
                   <div className="seg2" role="radiogroup" aria-label="Who pays the freight">

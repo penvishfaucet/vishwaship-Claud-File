@@ -1,4 +1,5 @@
 import { RateCalculator, type RateCalcRow } from "@/components/admin/RateCalculator";
+import { RateCalcSize } from "@/components/admin/RateCalcSize";
 import { requireStaff } from "@/server/auth/session";
 import { QuoteInput, toQuoteRequest } from "@/server/quotes/input";
 import { getQuotes } from "@/server/quotes/service";
@@ -67,12 +68,7 @@ export default async function AdminRateCalculatorPage({ searchParams }: { search
           <div className="field"><label htmlFor="rmode">Type</label><select id="rmode" name="mode" className="select" defaultValue={mode}><option value="B2C">B2C (parcels)</option><option value="B2B">B2B (cargo)</option></select></div>
           <div className="field"><label htmlFor="rorigin">Pickup PIN</label><input id="rorigin" name="origin" className="input" inputMode="numeric" pattern="[1-9][0-9]{5}" required defaultValue={f.origin} style={{ maxWidth: 120 }} /></div>
           <div className="field"><label htmlFor="rdest">Delivery PIN</label><input id="rdest" name="dest" className="input" inputMode="numeric" pattern="[1-9][0-9]{5}" required defaultValue={f.dest} style={{ maxWidth: 120 }} /></div>
-          <div className="field"><label htmlFor="rkg">Weight (kg)</label><input id="rkg" name="kg" className="input" type="number" step="0.01" min="0.01" required defaultValue={f.kg} style={{ maxWidth: 90 }} /></div>
-          <div className="field"><label>L × B × H (cm)</label>
-            <div className="row" style={{ gap: 4 }}>
-              {(["l", "b", "h"] as const).map((k) => <input key={k} name={k} aria-label={k.toUpperCase()} className="input" type="number" step="0.1" min="0.1" required defaultValue={f[k]} style={{ maxWidth: 70 }} />)}
-            </div>
-          </div>
+          <RateCalcSize kg={f.kg} l={f.l} b={f.b} h={f.h} />
           <div className="field"><label htmlFor="rpay">Payment</label><select id="rpay" name="pay" className="select" defaultValue={pay}><option value="prepaid">Prepaid</option><option value="cod">COD</option></select></div>
           <div className="field"><label htmlFor="rcod">COD amount (₹)</label><input id="rcod" name="cod" className="input" type="number" step="1" min="0" defaultValue={f.cod || ""} style={{ maxWidth: 110 }} /></div>
           <div className="field"><label htmlFor="radj">Margin ± %</label><input id="radj" name="adj" className="input" type="number" step="0.5" min="-100" max="100" defaultValue={f.adj} style={{ maxWidth: 90 }} /></div>

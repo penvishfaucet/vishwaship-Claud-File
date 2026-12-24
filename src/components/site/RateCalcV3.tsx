@@ -6,6 +6,7 @@ import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { DIM_UNITS, type DimUnit, convertDim, toCm } from "@/lib/dims";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
@@ -108,6 +109,10 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const t = boxTotals(cmBoxes);
+  // the animated parcel shows the box being typed (owner 2026-12-24)
+  const at = useDimFocus();
+  const pi = Math.min(at.box, boxes.length - 1);
+  const sides = (b: Box) => ({ l: num(b.l), b: num(b.b), h: num(b.h) });
   const fodOk = t.chargeable > FOD_MIN_KG;
 
   useEffect(() => {
@@ -315,7 +320,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             <span>Box size in</span>
             {DIM_UNITS.map((x) => <button key={x.id} type="button" role="radio" aria-checked={unit === x.id} className={unit === x.id ? "on" : ""} onClick={() => unit !== x.id && changeUnit(x.id)}>{x.label}</button>)}
           </div>
-          <div className="rc-boxes">
+          <ParcelPicture cm={sides(cmBoxes[pi])} typed={sides(boxes[pi])} unit={u} active={at.dim} title={boxes.length > 1 ? `Box type ${pi + 1}: how to measure` : undefined} />
+          <div className="rc-boxes" {...at.bind}>
             {boxes.map((b, i) => (
               <fieldset key={i} className="rc-box">
                 <legend><Package size={16} aria-hidden="true" />{boxes.length > 1 ? `Box type ${i + 1}` : "Box details"}</legend>
@@ -323,8 +329,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                 <div className="rc-dims">
                   {(["l", "b", "h"] as const).map((k) => (
                     <div key={k} className="rc-fld">
-                      <label htmlFor={`rc-${k}${i}`}>{k === "l" ? "Length" : k === "b" ? "Width" : "Height"}</label>
-                      <div className="rc-unit"><input id={`rc-${k}${i}`} inputMode="decimal" placeholder="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} {...inv(`b${i}${k}`)} /><span>{u}</span></div>
+                      <label htmlFor={`rc-${k}${i}`}>{k === "l" ? "Length (L)" : k === "b" ? "Breadth (B)" : "Height (H)"}</label>
+                      <div className="rc-unit"><input id={`rc-${k}${i}`} data-dim={`${i}:${k}`} inputMode="decimal" placeholder="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} {...inv(`b${i}${k}`)} /><span>{u}</span></div>
                       {err(`b${i}${k}`)}
                     </div>
                   ))}
@@ -333,7 +339,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                 <div className="rc-grid2 tight">
                   <div className="rc-fld">
                     <label htmlFor={`rc-w${i}`}>Weight per box</label>
-                    <div className="rc-unit"><input id={`rc-w${i}`} inputMode="decimal" placeholder="0.5" value={b.w} onChange={(e) => setBox(i, "w", e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} {...inv(`b${i}w`)} /><span>kg</span></div>
+                    <div className="rc-unit"><input id={`rc-w${i}`} data-dim={`${i}:`} inputMode="decimal" placeholder="0.5" value={b.w} onChange={(e) => setBox(i, "w", e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} {...inv(`b${i}w`)} /><span>kg</span></div>
                     {err(`b${i}w`)}
                   </div>
                   <div className="rc-fld">
@@ -346,12 +352,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             ))}
           </div>
           {boxes.length < 10 && <button type="button" className="rc-add" onClick={() => setBoxes((bs) => [...bs, { ...blank }])}><Plus size={18} aria-hidden="true" />Add another box size</button>}
-          <dl className="rc-tot" aria-live="polite">
-            <div><dt>Boxes</dt><dd>{t.count}</dd></div>
-            <div><dt>Actual weight</dt><dd>{kgText(t.actual)} kg</dd></div>
-            <div><dt>Volumetric <span>(L×W×H ÷ 5000)</span></dt><dd>{kgText(t.vol)} kg</dd></div>
-            <div className="hl"><dt>Chargeable weight</dt><dd>{kgText(t.chargeable)} kg</dd></div>
-          </dl>
+          <ParcelWeights actual={t.actual} vol={t.vol} count={t.count} />
         </section>
 
         <section className="rc-panel" aria-labelledby="rc-pay-h">

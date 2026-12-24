@@ -163,14 +163,6 @@
 .rc-dims .rc-unit{padding:0 10px}
 .rc-add{display:inline-flex;align-items:center;gap:8px;margin-top:12px;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px dashed #b9c3d6;background:#fff;color:var(--n);font:inherit;font-weight:700;cursor:pointer;width:100%;justify-content:center}
 .rc-add:hover{border-color:var(--n);background:var(--bg)}
-.rc-tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 0}
-.rc-tot div{background:var(--bg);border-radius:12px;padding:10px 12px;min-width:0}
-.rc-tot dt{font-size:11.5px;font-weight:600;color:var(--mut)}
-.rc-tot dt span{display:block;font-weight:500;font-size:10.5px}
-.rc-tot dd{margin:4px 0 0;font-weight:800;color:var(--n);font-size:15px}
-.rc-tot .hl{background:var(--os);outline:1px solid var(--ol)}
-.rc-tot .hl dd{color:var(--o3)}
-@media (max-width:520px){.rc-tot{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .rc-units{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
 .rc-units>span{font-size:14px;font-weight:600;color:var(--ink)}
 .rc-units button{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid #cdd4e1;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}

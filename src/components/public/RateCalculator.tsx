@@ -4,6 +4,7 @@ import { formatINR } from "@/lib/money";
 import { carrierLogo } from "@/lib/site";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "./PlanPriceChart";
+import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { byCustomerPrice } from "@/lib/offer-order";
 
 export interface OfferView {
@@ -126,6 +127,9 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   }
 
   const best = offers[0];
+  const at = useDimFocus();
+  const pos = (v: string) => (Number(v) > 0 ? Number(v) : 0);
+  const cm = { l: pos(f.l), b: pos(f.b), h: pos(f.h) };
   const form = (
     <form onSubmit={submit} aria-describedby="calc-status">
       <div className="seg2 mb12" role="radiogroup" aria-label="Direction">
@@ -149,11 +153,13 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
           <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="c-cod">COD amount to collect (₹)</label><input id="c-cod" className="input" type="number" min="1" required value={f.codAmount} onChange={(e) => set("codAmount", e.target.value)} /></div>
         )}
       </div>
-      <div className="grid3 mt12">
-        <div className="field"><label htmlFor="c-l">L (cm)</label><input id="c-l" className="input" type="number" min="1" value={f.l} onChange={(e) => set("l", e.target.value)} /></div>
-        <div className="field"><label htmlFor="c-b">B (cm)</label><input id="c-b" className="input hl" type="number" min="1" value={f.b} onChange={(e) => set("b", e.target.value)} /></div>
-        <div className="field"><label htmlFor="c-h">H (cm)</label><input id="c-h" className="input" type="number" min="1" value={f.h} onChange={(e) => set("h", e.target.value)} /></div>
+      <div className="mt12"><ParcelPicture cm={cm} active={at.dim} /></div>
+      <div className="grid3" {...at.bind}>
+        <div className="field"><label htmlFor="c-l">L (cm)</label><input id="c-l" data-dim="0:l" className="input" type="number" min="1" value={f.l} onChange={(e) => set("l", e.target.value)} /></div>
+        <div className="field"><label htmlFor="c-b">B (cm)</label><input id="c-b" data-dim="0:b" className="input hl" type="number" min="1" value={f.b} onChange={(e) => set("b", e.target.value)} /></div>
+        <div className="field"><label htmlFor="c-h">H (cm)</label><input id="c-h" data-dim="0:h" className="input" type="number" min="1" value={f.h} onChange={(e) => set("h", e.target.value)} /></div>
       </div>
+      <ParcelWeights actual={pos(f.weightKg)} vol={(cm.l * cm.b * cm.h) / 5000} />
       <div className="res" id="calc-status" aria-live="polite">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="b small">{best ? `${best.featured ? "Recommended" : "Best"}: ${best.carrierName} · ${best.serviceName}` : "Check your final rate"}</div>

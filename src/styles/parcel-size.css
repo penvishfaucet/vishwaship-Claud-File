@@ -1,0 +1,45 @@
+/* Animated parcel + weights (src/components/ParcelSize.tsx), in every rate calculator and the booking (owner 2026-12-24) */
+.psz{container-type:inline-size;margin:0 0 14px;padding:10px 14px 12px;border:1px solid #D9E1EF;border-radius:14px;background:#fff;min-width:0;color:#051C46}
+.psz-in{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px}
+.psz svg{display:block;flex:1 1 230px;min-width:0;width:100%;max-width:340px;height:auto;margin:0 auto}
+.psz-sh{fill:#051C46;opacity:.09}
+.psz-dim polyline{fill:none;stroke:#9AA7BF;stroke-width:1.6;stroke-linecap:round}
+.psz-dim text{font-size:14px;font-weight:600;fill:#051C46}
+.psz-dim.on polyline{stroke:#D14A09;stroke-width:2.6}
+.psz-dim.on text{fill:#B23C04;font-weight:800}
+.psz-dim.on .psz-line,.psz-edge{stroke-dasharray:1;animation:psz-draw .75s ease-out both}
+.psz-edge{fill:none;stroke:#D14A09;stroke-width:3.4;stroke-linecap:round}
+@keyframes psz-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.psz-how{flex:1 1 190px;min-width:0;font-size:13px;line-height:1.4}
+.psz-t{display:block;font-size:14px;margin-bottom:6px}
+.psz-how ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.psz-how li{display:flex;gap:8px;align-items:flex-start;padding:4px 6px;margin:0 -6px;border-radius:8px;color:#46557A;transition:background .25s,color .25s}
+.psz-how li b{color:#051C46}
+.psz-how li i{flex:0 0 20px;height:20px;border-radius:6px;background:#E9EFFA;color:#051C46;font-style:normal;font-weight:800;font-size:12px;display:grid;place-items:center;transition:background .25s,color .25s}
+.psz-how li.on{background:#EEF3FB;color:#051C46}
+.psz-how li.on i{background:#051C46;color:#fff}
+.psz-how p{margin:6px 0 0;font-size:12.5px;color:#46557A}
+
+.pwt{margin:14px 0 0;padding:4px 16px 12px;border:1px solid #D9E1EF;border-radius:14px;background:#fff;color:#051C46;min-width:0}
+.pwt dl{margin:0}
+.pwt dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
+.pwt dt{font-size:14.5px;font-weight:500;color:#46557A;min-width:0}
+.pwt dt small{display:block;font-size:12.5px;font-weight:400;color:#5D6A86;margin-top:1px}
+.pwt dd{margin:0;font-size:15px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pwt .win dd{font-weight:800}
+.pwt .tot{border-top:1px solid #D9E1EF}
+.pwt .tot dt,.pwt .tot dd{color:#051C46;font-weight:800}
+.pwt .tot dd{font-size:17px}
+.pwt>p{display:flex;gap:7px;margin:2px 0 0;font-size:12.5px;line-height:1.4;color:#5D6A86}
+.pwt>p svg{flex:0 0 14px;margin-top:2px}
+@media (prefers-reduced-motion:reduce){.psz-dim.on .psz-line,.psz-edge{animation:none}.psz-how li,.psz-how li i{transition:none}}
+/* picture and weights side by side where there is room */
+.psz-row{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:stretch;min-width:0}
+.psz-row>.psz,.psz-row>.pwt{margin:0}
+/* narrow (phone, the calculator's side column): one line of help at a time, so the fields stay close */
+@media (prefers-reduced-motion:no-preference){@container (max-width:480px){
+  .psz-t:not(.box){display:none}
+  .psz-how{min-height:44px}
+  .psz-how li:not(.on),.psz-how:not(.has-on) ul,.psz-how.has-on p{display:none}
+  .psz-how li{margin:0}
+}}
