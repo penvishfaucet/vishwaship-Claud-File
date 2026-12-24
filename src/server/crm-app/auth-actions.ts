@@ -6,9 +6,11 @@ import { z } from "zod";
 import { audit } from "@/server/audit";
 import { crmHref, safeCrmNext } from "@/lib/crm-paths";
 import { getDb, schema } from "@/server/db/client";
-import { hashPassword, verifyPassword } from "@/server/security/crypto";
+import { verifyPassword } from "@/server/security/crypto";
 import { ipFromHeaders, rateLimit } from "@/server/security/rate-limit";
 import { STAFF_KEEP_MS, createSession, destroySession, readSession, revokeAllSessions } from "@/server/auth/session";
+import { setStaffPassword, staffPasswordChangeUrl } from "@/server/auth/staff-password";
+import { staffPasswordProblem } from "@/lib/staff-password";
 import { consumeStaffResetOtp, requestStaffResetOtp } from "@/server/auth/signup-otp";
 
 /**
@@ -37,9 +39,11 @@ export async function crmLogin(_: CrmFormState, fd: FormData): Promise<CrmFormSt
   if (!u || !ok) { await audit({ actorKind: "system", action: "auth.crm_login_failed", details: { id: id.slice(0, 80) } }); return { error: "Incorrect email / mobile or password." }; }
   if (!u.active) return { error: "Your access is suspended. Please contact the admin." };
   if (!u.staffRole) return { error: "This login has no CRM access. Ask the admin to give you a Sales role." };
+  const change = await staffPasswordChangeUrl(u);
+  if (change) redirect(change);
   await createSession(u.id, "staff", { ...m, ttlMs: remember ? STAFF_KEEP_MS : undefined });
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.staff_login", details: { via: "crm_app", remember } });
-  redirect(u.mustResetPassword ? "/admin/setup-password/" : crmHref(safeCrmNext(fd.get("next"))));
+  redirect(crmHref(safeCrmNext(fd.get("next"))));
 }
 
 export async function crmLogout() {
@@ -56,7 +60,7 @@ export async function crmLogout() {
 const Reset = z.object({
   email: z.string().trim().toLowerCase().email("Enter your work email"),
   otp: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email"),
-  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  password: z.string().max(128),
   confirm: z.string(),
 });
 
@@ -75,9 +79,12 @@ export async function crmForgot(_: CrmFormState, fd: FormData): Promise<CrmFormS
   const db = await getDb();
   const [u] = await db.select().from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.email, p.data.email)));
   if (!u || !u.active) return { error: "No active staff login uses this email." };
+  const weak = staffPasswordProblem(p.data.password, u); // before the code is used up
+  if (weak) return { error: weak, step: "code" };
   const otp = await consumeStaffResetOtp(p.data.email, p.data.otp);
   if (!otp.ok) return { error: otp.message, step: "code" };
-  await db.update(schema.users).set({ passwordHash: await hashPassword(p.data.password), mustResetPassword: false }).where(eq(schema.users.id, u.id));
+  const set = await setStaffPassword(u.id, p.data.password, { voluntary: true });
+  if (!set.ok) return { error: `${set.message} Request a new code to try again.` };
   await revokeAllSessions(u.id);
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.password_reset", details: { via: "crm_app_email_otp" } });
   await createSession(u.id, "staff", m);

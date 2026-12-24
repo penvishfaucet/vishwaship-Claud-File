@@ -63,6 +63,9 @@ export const users = pgTable("users", {
   googleSub: text("google_sub"),
   passwordHash: text("password_hash"),
   mustResetPassword: boolean("must_reset_password").notNull().default(false),
+  /** Staff password rules (migration 0136): last change and the hashes of earlier passwords. */
+  passwordChangedAt: ts("password_changed_at"),
+  passwordHistory: jsonb("password_history").notNull().default([]),
   staffRole: staffRole("staff_role"),
   mfaSecretEnc: text("mfa_secret_enc"),
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),

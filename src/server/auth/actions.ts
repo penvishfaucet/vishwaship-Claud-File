@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from "@/server/security/crypto";
 import { rateLimit, ipFromHeaders } from "@/server/security/rate-limit";
 import { newId } from "@/server/util/ids";
 import { createSession, destroySession, readSession, revokeAllSessions } from "./session";
+import { staffPasswordChangeUrl } from "./staff-password";
 import { consumeResetOtp, consumeSignupOtp } from "./signup-otp";
 import { linkPendingGoogle } from "./google";
 import { createCustomerAccount, customerMobileTaken, signupLead } from "./accounts";
@@ -187,10 +188,12 @@ export async function staffLogin(_: FormState, fd: FormData): Promise<FormState>
     await audit({ actorKind: "system", action: "auth.staff_login_failed", details: { email } });
     return { error: "Incorrect email or password." };
   }
+  const change = await staffPasswordChangeUrl(u);
+  if (change) redirect(change);
   await createSession(u.id, "staff", m);
   await audit({ actorUserId: u.id, actorKind: "staff", action: "auth.staff_login" });
   // Internal portal employees have no /admin role (staff_role is null): they land on the team portal instead.
-  redirect(u.mustResetPassword ? "/admin/setup-password/" : u.staffRole ? "/admin/" : "/team/");
+  redirect(u.staffRole ? "/admin/" : "/team/");
 }
 
 export async function staffLogout() {

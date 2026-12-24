@@ -2,6 +2,7 @@ import "server-only";
 import { createGzip, gunzipSync } from "node:zlib";
 import { getDb } from "@/server/db/client";
 import { decryptBytes, encryptBytes } from "@/server/security/crypto";
+import { BACKUP_ROW } from "@/server/stores/amazon-data";
 import { blobSize, deleteBlob, getBlob, putBlob } from "@/server/storage";
 
 /**
@@ -15,6 +16,7 @@ import { blobSize, deleteBlob, getBlob, putBlob } from "@/server/storage";
  *   #table <name>          then one row per line, exactly as PostgreSQL's row_to_json printed it
  *   #seq <name> <last value>
  */
+/** Buyer details of Amazon API orders are left out of every backup (stores/amazon-data.ts). */
 export const KEEP_DAYS = 30;
 const BATCH = 2000;
 
@@ -61,7 +63,7 @@ export async function dumpDatabase(now = new Date()): Promise<{ data: Buffer; in
     const names = (await q("select tablename from pg_tables where schemaname = 'public' order by tablename")).rows.map((r) => String(r.tablename));
     for (const name of names) {
       await write(`#table ${name}\n`);
-      await q(`declare vs_backup no scroll cursor for select row_to_json(t)::text as j from public.${ident(name)} t`);
+      await q(`declare vs_backup no scroll cursor for select ${BACKUP_ROW[name] ?? "row_to_json(t)::text"} as j from public.${ident(name)} t`);
       for (;;) {
         const batch = (await q(`fetch ${BATCH} from vs_backup`)).rows;
         if (batch.length) await write(batch.map((r) => String(r.j)).join("\n") + "\n");

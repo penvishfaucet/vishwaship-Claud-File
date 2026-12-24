@@ -58,9 +58,9 @@ export function CrmForgotForm() {
           <label className="f" htmlFor="otp">6-digit code from the email</label>
           <input id="otp" name="otp" inputMode="numeric" maxLength={6} required autoComplete="one-time-code" />
           <label className="f" htmlFor="np">New password (8+ characters)</label>
-          <input id="np" name="password" type="password" minLength={8} required autoComplete="new-password" />
+          <input id="np" name="password" type="password" minLength={12} required autoComplete="new-password" />
           <label className="f" htmlFor="cp">Confirm new password</label>
-          <input id="cp" name="confirm" type="password" minLength={8} required autoComplete="new-password" />
+          <input id="cp" name="confirm" type="password" minLength={12} required autoComplete="new-password" />
         </>)}
         {st?.error && <div className="ca-err">{st.error}</div>}
         {st?.ok && <div className="ca-ok">{st.ok}</div>}

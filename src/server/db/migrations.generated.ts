@@ -2266,5 +2266,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800640000000,
   "hash": "aa9eddb120939321613057398751f09e27371d322af913fa0f1d54bef20a9c9d"
+ },
+ {
+  "tag": "0136_staff_password_rules",
+  "sql": [
+   "-- Staff password rules (Amazon Data Protection Policy 1.4.1, owner 2026-12-24): when the password was last set, and the\n-- hashes of earlier ones so they are not used again. Rollback: rollback/0136_staff_password_rules.down.sql\nALTER TABLE \"users\" ADD COLUMN IF NOT EXISTS \"password_changed_at\" timestamp with time zone;",
+   "\nALTER TABLE \"users\" ADD COLUMN IF NOT EXISTS \"password_history\" jsonb DEFAULT '[]'::jsonb NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800650000000,
+  "hash": "4e6e50514f0a731459863c61ab41a634f5017642b9bf8e062b02a3fecf1452bf"
  }
 ];

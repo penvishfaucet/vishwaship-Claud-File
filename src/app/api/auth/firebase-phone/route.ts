@@ -6,7 +6,8 @@ import { audit } from "@/server/audit";
 import { createCustomerAccount } from "@/server/auth/accounts";
 import { PhoneTokenError, firebasePhoneConfig, verifyFirebaseGoogleToken, verifyFirebasePhoneToken } from "@/server/auth/firebase-phone";
 import { firebaseGoogleConfig, rememberPendingLink } from "@/server/auth/google";
-import { createSession } from "@/server/auth/session";
+import { createSession, passStaffMfa, readPendingStaff } from "@/server/auth/session";
+import { safeStaffNext, staffMfaOn } from "@/server/auth/staff-mfa";
 import { getDb, schema } from "@/server/db/client";
 import { referralFromCookie } from "@/server/franchise/referral";
 import { apiError, parseJson } from "@/server/http";
@@ -23,11 +24,13 @@ import { clientIp, rateLimit } from "@/server/security/rate-limit";
  *          existing account → that customer logs in with their password once to link Google; new email → new account.
  * Staff (Admin login page): staff_verify / staff_google sign in an ACTIVE staff user whose mobile / email matches exactly.
  *          They never create or link an account; an unknown number or email is refused.
+ *          With staff OTP ON (Admin → Staff) staff_verify alone is refused: staff_mfa is the second step after Google / password.
  */
 const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("verify"), idToken: z.string().min(20).max(4096), next: z.string().max(300).default("") }),
   z.object({ op: z.literal("google"), idToken: z.string().min(20).max(4096), next: z.string().max(300).default("") }),
   z.object({ op: z.literal("staff_verify"), idToken: z.string().min(20).max(4096), next: z.string().max(300).default("") }),
+  z.object({ op: z.literal("staff_mfa"), idToken: z.string().min(20).max(4096), next: z.string().max(300).default("") }),
   z.object({ op: z.literal("staff_google"), idToken: z.string().min(20).max(4096), next: z.string().max(300).default("") }),
   z.object({
     op: z.literal("signup"),
@@ -61,7 +64,30 @@ export async function POST(req: Request) {
   const db = await getDb();
   const jar = await cookies();
 
+  if (b.op === "staff_mfa") {
+    const s = await readPendingStaff();
+    if (!s) return apiError(401, "unauthorized", "Your login has ended. Please sign in again.");
+    if (!(await rateLimit(`staff-mfa:${s.userId}`, 10, 900)).ok) return apiError(429, "rate_limited", "Too many attempts. Please wait 15 minutes.");
+    let mobile: string;
+    try { ({ mobile } = await verifyFirebasePhoneToken(b.idToken, cfg.projectId)); }
+    catch (e) {
+      if (e instanceof PhoneTokenError) return apiError(401, "unauthorized", "The OTP check could not be confirmed. Please request a new OTP.");
+      console.error("[staff-mfa]", (e as Error).message);
+      return apiError(502, "provider_error", "Could not reach Google to confirm the OTP. Please try again.");
+    }
+    const [u] = await db.select({ mobile: schema.users.mobile }).from(schema.users).where(eq(schema.users.id, s.userId));
+    if (!u?.mobile || u.mobile !== mobile) {
+      await audit({ actorUserId: s.userId, actorKind: "staff", action: "auth.staff_mfa_failed", details: { mobileLast4: mobile.slice(-4) } });
+      return apiError(403, "forbidden", "This is not the mobile number saved for your staff login. Ask your owner to check it in Admin → Staff.");
+    }
+    await passStaffMfa(s.sessionId);
+    await db.update(schema.users).set({ mobileVerifiedAt: new Date() }).where(eq(schema.users.id, s.userId));
+    await audit({ actorUserId: s.userId, actorKind: "staff", action: "auth.staff_mfa_passed" });
+    return NextResponse.json({ ok: true, redirect: safeStaffNext(b.next) || (s.role ? "/admin/" : "/team/") });
+  }
+
   if (b.op === "staff_verify") {
+    if (await staffMfaOn()) return apiError(403, "forbidden", "Sign in with Google or your password first. The OTP is asked after that.");
     let mobile: string;
     try { ({ mobile } = await verifyFirebasePhoneToken(b.idToken, cfg.projectId)); }
     catch (e) {

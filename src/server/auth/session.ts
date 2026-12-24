@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { getDb, schema } from "@/server/db/client";
 import { sha256 } from "@/server/security/crypto";
 import { randomToken } from "@/server/util/ids";
-import { type Permission, type StaffRole, MFA_REQUIRED, can } from "./rbac";
+import { type Permission, type StaffRole, can } from "./rbac";
+import { staffMfaOn } from "./staff-mfa";
 
 // candidate = a job applicant in the internal portal's candidate area (/candidate), added with migration 0084
 const COOKIE = { customer: "vs_cs", staff: "vs_ss", franchise: "vs_fs", candidate: "vs_cd" } as const;
@@ -95,7 +96,7 @@ async function bearerToken(kind: Kind): Promise<string | null> {
 }
 
 /** Read once per page view (layout, page and their parts share it). Actions and API routes always read it fresh. */
-export const readSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
+const loadSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
   // Browser: the httpOnly cookie. Android app: a bearer token stored in the same sessions table (same user, same rules).
   const token = (await cookies()).get(COOKIE[kind])?.value ?? (await bearerToken(kind));
   if (!token) return null;
@@ -110,6 +111,24 @@ export const readSession = cache(async (kind: Kind): Promise<SessionUser | null>
     impersonatorKind: row.s.impersonatorId ? (row.s.impersonatorKind === "franchise" ? "franchise" : "staff") : null,
   };
 });
+
+/**
+ * The signed-in person. A staff login whose mobile OTP step is still open counts as NOT signed in everywhere
+ * (admin, CRM, team portal, APIs); only the OTP screen sees it, through readPendingStaff().
+ */
+export const readSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
+  const s = await loadSession(kind);
+  return s && kind === "staff" && !(await mfaOk(s)) ? null : s;
+});
+
+/** Staff session even before its OTP step — for the OTP screen and its API only. */
+export const readPendingStaff = () => loadSession("staff");
+
+/** The OTP was right: this session is fully signed in. */
+export async function passStaffMfa(sessionId: string) {
+  const db = await getDb();
+  await db.update(schema.sessions).set({ mfaPassed: true }).where(eq(schema.sessions.id, sessionId));
+}
 
 export async function destroySession(kind: Kind) {
   const jar = await cookies();
@@ -133,17 +152,16 @@ export async function requireCustomer(): Promise<SessionUser & { orgId: string }
   return s as SessionUser & { orgId: string };
 }
 
-function mfaOk(s: SessionUser) {
+async function mfaOk(s: SessionUser) {
   // Demo staff skip MFA only when explicitly allowed for local development — never in production, even if the flag is set.
   if (process.env.NODE_ENV !== "production" && process.env.ALLOW_DEMO_STAFF_WITHOUT_MFA === "1" && s.email?.endsWith("@demo.vishwaship.test")) return true;
-  return !MFA_REQUIRED.includes(s.role!) || s.mfaPassed;
+  return s.mfaPassed || !(await staffMfaOn());
 }
 
 /** Pages: admin area, optionally gated on a permission. */
 export async function requireStaff(perm?: Permission): Promise<SessionUser & { role: StaffRole }> {
   const s = await readSession("staff");
-  if (!s || !s.role) redirect("/admin/login/");
-  if (!mfaOk(s)) redirect("/admin/mfa/");
+  if (!s || !s.role) redirect("/admin/login/"); // sends a login waiting for its OTP on to /admin/mfa/
   if (perm && !can(s.role, perm)) redirect("/admin/?denied=" + encodeURIComponent(perm));
   return s as SessionUser & { role: StaffRole };
 }
@@ -151,7 +169,7 @@ export async function requireStaff(perm?: Permission): Promise<SessionUser & { r
 /** APIs: same checks but return null instead of redirecting. */
 export async function apiStaff(perm?: Permission) {
   const s = await readSession("staff");
-  if (!s || !s.role || !mfaOk(s)) return null;
+  if (!s || !s.role) return null;
   if (perm && !can(s.role, perm)) return null;
   return s as SessionUser & { role: StaffRole };
 }

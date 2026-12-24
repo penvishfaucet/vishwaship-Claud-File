@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { readSession } from "@/server/auth/session";
+import { readPendingStaff, readSession } from "@/server/auth/session";
 import { crmHref, safeCrmNext } from "@/lib/crm-paths";
 import { CrmLoginForm } from "@/components/crm-app/Login";
 
@@ -11,5 +11,6 @@ export default async function CrmLogin({ searchParams }: { searchParams: Promise
   const s = await readSession("staff");
   const next = safeCrmNext(q.next);
   if (s?.role && !q.denied) redirect(crmHref(next));
+  if (!s && (await readPendingStaff())) redirect(`/admin/mfa/?next=${encodeURIComponent(next)}`);
   return <CrmLoginForm next={next} denied={!!q.denied} />;
 }

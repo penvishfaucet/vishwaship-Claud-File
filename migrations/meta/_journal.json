@@ -953,6 +953,13 @@
       "when": 1800640000000,
       "tag": "0135_shipmozo_plus_account",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1800650000000,
+      "tag": "0136_staff_password_rules",
+      "breakpoints": true
     }
   ]
 }

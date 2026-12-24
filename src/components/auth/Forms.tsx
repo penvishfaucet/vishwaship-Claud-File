@@ -288,13 +288,13 @@ const STAFF_MSG: Record<string, string> = {
   google: "Google sign-in could not be completed. Please try again.",
 };
 /** Admin login: Continue with Google / Login with Mobile OTP (existing active staff only) or staff email + password. */
-export function StaffLoginForm({ googleEnabled = false, googleFirebase = null, phone = null, err }: { googleEnabled?: boolean; googleFirebase?: PhoneOtpConfig | null; phone?: PhoneOtpConfig | null; err?: string }) {
+export function StaffLoginForm({ googleEnabled = false, googleFirebase = null, phone = null, otpStep = false, err }: { otpStep?: boolean; googleEnabled?: boolean; googleFirebase?: PhoneOtpConfig | null; phone?: PhoneOtpConfig | null; err?: string }) {
   const [state, action, pending] = useActionState(staffLogin, undefined);
   return (
     <>
       <span className="pill">Admin &amp; franchise workspace</span>
       <h1 style={{ fontSize: 24, marginTop: 12 }}>Staff login</h1>
-      <p className="muted small" style={{ margin: "4px 0 18px" }}>Use the Google account, mobile number or staff ID your Vishwaship owner added for you.</p>
+      <p className="muted small" style={{ margin: "4px 0 18px" }}>{otpStep ? "Sign in with Google or your password. Then we send an OTP to your mobile." : "Use the Google account, mobile number or staff ID your Vishwaship owner added for you."}</p>
       {err && STAFF_MSG[err] && <p className="err small" role="alert">{STAFF_MSG[err]}</p>}
       <GoogleButton enabled={googleEnabled} firebase={googleFirebase} next="/admin/" label="Continue with Google" staff />
       <PhoneOtpLogin config={phone} next="/admin/" staff />

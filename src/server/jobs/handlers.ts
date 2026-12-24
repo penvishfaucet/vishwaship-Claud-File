@@ -433,6 +433,11 @@ export async function scheduleSweeps() {
     const { istDay } = await import("@/server/backup/db-backup");
     if (new Date(Date.now() + 5.5 * 3600_000).getUTCHours() >= 2) await enqueue("db.backup", {}, { dedupeKey: `db.backup:${istDay()}` });
   } catch (e) { console.error("[db backup]", (e as Error).message); }
+  // Amazon orders: buyer name, mobile and address removed 25 days after delivery (Amazon's limit is 30), once a day from 1 AM IST
+  try {
+    const { istDay } = await import("@/server/backup/db-backup");
+    if (new Date(Date.now() + 5.5 * 3600_000).getUTCHours() >= 1) await enqueue("amazon.purge", {}, { dedupeKey: `amazon.purge:${istDay()}` });
+  } catch (e) { console.error("[amazon purge]", (e as Error).message); }
   // Android push for new in-app alerts (claims each alert once; no-op sends until FCM is configured)
   try { const { dispatchPush } = await import("@/server/mobile/push"); await dispatchPush(); }
   catch (e) { console.error("[push]", (e as Error).message); }
@@ -448,6 +453,16 @@ registerHandler("db.backup", async (): Promise<JobResult> => {
   if (r.status === "busy") return { retryInSec: 300, error: "Backup still running" };
   if (r.status === "made") await audit({ actorKind: "system", action: "db.backup", details: { day: r.day, ...r.info, ms: r.ms } });
   return { done: true };
+});
+
+/** amazon.purge — remove buyer details from old Amazon API orders. */
+registerHandler("amazon.purge", async (): Promise<JobResult> => {
+  const { purgeAmazonBuyerData } = await import("@/server/stores/amazon-data");
+  try {
+    const orders = await purgeAmazonBuyerData();
+    if (orders) await audit({ actorKind: "system", action: "amazon.buyer_data_removed", details: { orders } });
+    return { done: true };
+  } catch (e) { return { retryInSec: 3600, error: (e as Error).message }; }
 });
 
 /** ticket.notify — one ticket email (customer: received / reply / resolved; team: new ticket or message). */

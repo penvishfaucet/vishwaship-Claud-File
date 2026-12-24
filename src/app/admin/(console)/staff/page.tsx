@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { ROLE_PERMISSIONS, type StaffRole } from "@/server/auth/rbac";
 import { requireStaff, revokeAllSessions } from "@/server/auth/session";
+import { firebasePhoneConfig } from "@/server/auth/firebase-phone";
+import { setStaffMfa, staffMfaOn, staffWithoutMobile } from "@/server/auth/staff-mfa";
 import { getDb, schema } from "@/server/db/client";
 import { sha256 } from "@/server/security/crypto";
 import { newId, randomToken } from "@/server/util/ids";
@@ -25,6 +27,7 @@ async function invite(fd: FormData) {
   const db = await getDb();
   const [dup] = await db.select().from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.email, email)));
   if (dup) redirect("/admin/staff/?err=exists");
+  if (!mobile && (await staffMfaOn())) redirect("/admin/staff/?err=mobile_needed");
   if (mobile) {
     const [dm] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.mobile, mobile)));
     if (dm) redirect("/admin/staff/?err=mobile_taken");
@@ -38,6 +41,17 @@ async function invite(fd: FormData) {
   redirect(`/admin/staff/?invite=${encodeURIComponent(`${process.env.APP_URL ?? "http://localhost:3000"}/admin/setup-password/?token=${token}`)}`);
 }
 
+/** Owner only: mobile OTP after Google / password for every staff login. */
+async function otpStep(fd: FormData) {
+  "use server";
+  const s = await requireStaff("staff.manage");
+  const on = fd.get("on") === "1";
+  const r = await setStaffMfa(on, s, !!(await firebasePhoneConfig()));
+  if (!r.ok) redirect(`/admin/staff/?err=otp_${r.reason}`);
+  await audit({ actorUserId: s.userId, actorKind: "staff", action: on ? "staff.otp_on" : "staff.otp_off" });
+  redirect("/admin/staff/?ok=1");
+}
+
 async function manage(fd: FormData) {
   "use server";
   const s = await requireStaff("staff.manage");
@@ -48,6 +62,7 @@ async function manage(fd: FormData) {
     // Login with Mobile OTP on the Admin login page signs in the staff user whose number this is.
     const mobile = cleanMobile(fd.get("mobile"));
     if (mobile === null) redirect("/admin/staff/?err=mobile");
+    if (!mobile && (await staffMfaOn())) redirect("/admin/staff/?err=mobile_needed");
     if (mobile) {
       const [dm] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.mobile, mobile)));
       if (dm && dm.id !== id) redirect("/admin/staff/?err=mobile_taken");
@@ -76,6 +91,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const me = await requireStaff("staff.manage");
   const db = await getDb();
+  const [otpOn, noMobile] = await Promise.all([staffMfaOn(), staffWithoutMobile()]);
   const staff = (await db.select().from(schema.users).where(eq(schema.users.kind, "staff"))).filter((u) => !sp.role || u.staffRole === sp.role);
   return (
     <>
@@ -88,8 +104,17 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
         <button className="btn btn-orange">Invite Staff</button>
       </form>
       {sp.invite && <div className="note mb12" role="status"><b>Invite created.</b> Share this single-use link securely (expires in 24 h): <span className="mono small" style={{ wordBreak: "break-all" }}>{sp.invite}</span></div>}
-      {sp.err && <p className="err small" role="alert">{{ invalid: "Check name, email and role.", exists: "A staff user with that email exists.", self: "You can’t change your own role or deactivate yourself.", mobile: "Enter a valid 10-digit Indian mobile number (or leave it empty).", mobile_taken: "Another staff user already has this mobile number." }[sp.err]}</p>}
-      <p className="small muted mb12">Staff sign in on the Admin login page with <b>Continue with Google</b> (a Google account with the email below), <b>Login with Mobile OTP</b> (the mobile below), or email + password. No authenticator app is needed.</p>
+      {sp.err && <p className="err small" role="alert">{{ invalid: "Check name, email and role.", exists: "A staff user with that email exists.", self: "You can’t change your own role or deactivate yourself.", mobile: "Enter a valid 10-digit Indian mobile number (or leave it empty).", mobile_taken: "Another staff user already has this mobile number.", mobile_needed: "OTP login is ON, so every staff member needs a mobile number.", otp_owner: "Only the owner can change this.", otp_sms: "Mobile OTP (Firebase) is switched off in API Keys & Services. Turn it on first.", otp_mobiles: "Add the mobile number of every active staff member first.", otp_self: "Check the OTP on your own mobile first." }[sp.err]}</p>}
+      <p className="small muted mb12">Staff sign in on the Admin login page with <b>Continue with Google</b> (a Google account with the email below), {otpOn ? <>or email + password, and then enter the <b>OTP sent to their mobile</b> below.</> : <><b>Login with Mobile OTP</b> (the mobile below), or email + password.</>} No authenticator app is needed.</p>
+      <section className="card mb12" style={{ padding: 14 }} aria-label="OTP on every staff login">
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+          <b>OTP on every staff login</b><span className={`chip ${otpOn ? "c-active" : "c-cancelled"}`}>{otpOn ? "ON" : "OFF"}</span>
+          {me.role === "owner" && !otpOn && !me.mfaPassed && <a className="btn btn-sm btn-outline" href="/admin/mfa/?next=/admin/staff/">1. Check OTP on my mobile</a>}
+          {me.role === "owner" && <form action={otpStep}><input type="hidden" name="on" value={otpOn ? "0" : "1"} /><button className={`btn btn-sm ${otpOn ? "btn-outline" : "btn-green"}`} disabled={!otpOn && (noMobile.length > 0 || !me.mfaPassed)}>{otpOn ? "Turn OFF" : me.mfaPassed ? "Turn ON" : "2. Turn ON"}</button></form>}
+        </div>
+        <p className="small muted" style={{ margin: "6px 0 0" }}>Only for admin, CRM and team logins. Customers are not asked. When you turn it ON, staff who are signed in now are asked for the OTP once, and old passwords must be changed at the next password login.</p>
+        {noMobile.length > 0 && <p className="err small" style={{ margin: "6px 0 0" }}>Mobile number missing: {noMobile.map((u) => u.name || u.email).join(", ")}</p>}
+      </section>
       <div className="pills mb12"><a className={!sp.role ? "pill on" : "pill"} href="/admin/staff/">All</a>{ROLES.map((r) => <a key={r} className={sp.role === r ? "pill on" : "pill"} href={`/admin/staff/?role=${r}`}>{r}</a>)}</div>
       <div className="card p0 tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Mobile (OTP login)</th><th>Actions</th></tr></thead>
         <tbody>{staff.map((u) => (
