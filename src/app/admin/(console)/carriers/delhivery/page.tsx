@@ -37,7 +37,7 @@ export default async function DelhiveryAdmin({ searchParams }: { searchParams: P
   return (
     <>
       <div className="page-h">
-        <div><p className="small muted" style={{ margin: 0 }}><Link className="link-navy" href="/admin/carriers/">Courier Integrations</Link> / Delhivery Direct</p><h1>Delhivery Direct {service.toUpperCase()}</h1>
+        <div><p className="small muted" style={{ margin: 0 }}><Link className="link-navy" href="/admin/carriers/">Courier Integrations</Link> / Delhivery Direct</p><h1>{service === "b2c" ? "Delhivery B2C Direct" : "Delhivery Direct B2B"}</h1>
           <p className="small muted" style={{ margin: "4px 0 0" }}>B2B and B2C are separate Delhivery accounts with separate credentials, payment modes and pricing.</p></div>
       </div>
       <nav className="tabs"><Link href="/admin/carriers/delhivery/?svc=b2b" className={service === "b2b" ? "on" : ""}>B2B (LTL / freight)</Link><Link href="/admin/carriers/delhivery/?svc=b2c" className={service === "b2c" ? "on" : ""}>B2C (parcel)</Link></nav>

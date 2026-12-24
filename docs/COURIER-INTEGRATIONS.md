@@ -43,7 +43,7 @@ Markup priority (`pickMarkup`, `src/server/pricing/engine.ts`): **1. customer-sp
 Comparable rate per provider:
 - **Shipmozo** — `before_tax_total_charges` (shipping + overhead charges; GST from `gst` / `gst_percentage` is removed and charged once by Vishwaship). The whole comparable rate is marked up. ₹1,000 → ₹1,250 (25%), ₹1,100 (customer 10%), ₹1,000 (customer 0%).
 - **Delhivery Direct B2B** — base freight only is marked up; fuel, docket, ROV, ODA, COD/FOD pass through at cost (earlier owner rule).
-- **Delhivery Direct B2C** — pre-tax charges; COD fee and insurance pass through (Admin can change per provider via component rules).
+- **Delhivery B2C Direct** — margin on the whole pre-tax Delhivery price, default 20% (owner 2026-12-24, migration 0134; it was 10%). Shipping Cost API allows 50 calls / 5 min, so prices are cached 30 min; embargoed PINs and PINs without pickup are not offered; NDR re-attempt, address change and return go by API.
 
 Every quote stores the provider breakdown, tax treatment, applied markup and rule, final price and 30-minute expiry. Customers see the final price and their charge lines; cost and margin are Admin-only. Each provider has its own 12-second budget, so one slow provider never hides the others. At booking an expired quote — or an order whose details changed — is re-quoted on the same account and service; if the price changed the customer must confirm the new price before anything is charged or sent.
 
@@ -141,7 +141,7 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 |---|---|---|
 | Shipmozo B2C | Public key, Private key | Production only (no sandbox in the guide) |
 | Shipmozo B2B | Public key, Private key (same or separate B2B keys — confirm with Shipmozo) | Production only |
-| Delhivery Direct B2C | API token | Sandbox + production |
+| Delhivery B2C Direct | API token | Sandbox + production |
 | Delhivery Direct B2B | B2B API username, password | Sandbox + production |
 | Shipora X B2C | API key (`X-Api-Key`), webhook token (your own random text) | Production (https://shiporax.com) |
 | Velocity B2C | API key (dashboard → Settings → API Keys), webhook token (your own random text) | Production only (no sandbox) |
@@ -155,7 +155,7 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 |---|---|---|---|
 | **Shipmozo B2C** | No sandbox exists | ✅ Authentication passed on your live account (11 warehouses). ✅ Live rate API returned 27 courier rates (122001 → 110001, 0.5 kg); response mapping confirmed from the real response; shown to a pilot customer in the portal with logos and 25% markup. | ❗ Rate check against the **Shipmozo panel** with the same inputs (enter panel amounts in Rate check). ❗ One **pilot booking** to verify push-order → assign-courier → AWB → label → pickup → tracking (creates a real Shipmozo order — not run without your go-ahead). Webhook payload + signing method if Shipmozo offers one. **Not activated.** |
 | **Shipmozo B2B** | No sandbox exists | Not tested | Shipmozo's B2B details for your account: `type_of_package` code, which courier_ids are B2B, B2B rate card, and the multi-carton push-order fields (per-box dimensions, invoice / e-way bill). Then rate check + pilot booking. **Not activated.** |
-| **Delhivery Direct B2C** | Adapter built earlier; not run (no token) | Not run | B2C API token (staging + production) from Delhivery ONE; confirm Shipping Cost API vs contract rate card. Then rate check + pilot booking. |
+| **Delhivery B2C Direct** | Adapter built earlier; not run (no token) | Not run | B2C API token (staging + production) from Delhivery ONE; confirm Shipping Cost API vs contract rate card. Then rate check + pilot booking. |
 | **Delhivery Direct B2B** | Adapter built earlier; not run (no credentials) | Not run | B2B API username/password (dev + production); confirm Freight Estimator access or supply the rate card; billing address (GST/PAN). Then rate check + pilot booking. |
 | **Shipora X B2C** | No sandbox | ✅ API key accepted (40 couriers). ✅ calc-rate returned 39 live rates (122001 → 110001, 0.5 kg); request fields confirmed (`weight` kg, `pickup_pincode`, `delivery_pincode`, `length`/`breadth`/`height` cm). ✅ Tracking webhook parsed and token-checked locally. | GST basis of `total` (set in Service settings — no rates until chosen); how COD charges are quoted (COD off until then); full body + response of `POST /api/orders/webhook/import`, `PATCH /api/orders/:id/ship` response (AWB field), label response, track-by-awb response and full status list, correct cancel route, webhook signing. Customers see Shipora X rates only after booking is built. |
 | **Velocity B2C** (2026-12-03) | No sandbox | Not run — no key saved yet | Owner saves the API key in Admin → Courier Integrations → Velocity → Credentials, then Test authentication, Rate check (GST basis) and one pilot booking. Tests: `src/server/carriers/velocity.test.ts`, `src/server/cod/velocity-cod.test.ts`. **Not activated.** |

@@ -4,8 +4,9 @@ import { type LabelFormat, type NormalizedStatus, type PodResult, type ProviderC
 import { b2cCharges, documentLinks, documentMeta, documentReply, firstString, jsonOrNull, pickupAgent, providerError, rupees } from "./delhivery-common";
 
 /**
- * Delhivery Direct B2C (Express). Endpoints from the Delhivery developer portal (docs/DELHIVERY-API-NOTES.md).
+ * Delhivery B2C Direct (Express). Endpoints from the Delhivery developer portal (docs/DELHIVERY-API-NOTES.md).
  * Secret: apiToken ("Authorization: Token <apiToken>"). Config: shippingMode "S" (Surface) | "E" (Express), rateSource, rateCard.
+ * Limits (portal 2026-12-24): Shipping Cost 50 calls / 5 min per IP, so its answers are kept for 30 minutes; the others 750+.
  * Documented payment modes: Prepaid, COD (forward), Pickup (reverse), REPL. FOD is not a documented B2C mode.
  */
 const base = (ctx: ProviderContext) => (ctx.mode === "live" ? "https://track.delhivery.com" : "https://staging-express.delhivery.com");
@@ -24,13 +25,54 @@ async function call(ctx: ProviderContext, path: string, init: RequestInit & { ti
   return { ok: true, value: { status: r.status, json } };
 }
 
+/* ---------- shipping cost, kept for 30 minutes ---------- */
+const COST_TTL_MS = 30 * 60_000, COST_PAUSE_MS = 60_000;
+type Cost = Result<{ status: number; json: unknown }>;
+const costCache = new Map<string, { until: number; answer: Promise<Cost> }>();
+const costPausedUntil = new Map<string, number>();
+export function _resetDelhiveryB2c() { costCache.clear(); costPausedUntil.clear(); }
+
+/** The same question is sent once (also when asked twice at the same moment); after a 429 nothing new is sent for a minute. */
+async function shippingCost(ctx: ProviderContext, qs: string): Promise<Cost> {
+  const now = Date.now(), owner = `${ctx.accountId}|${ctx.mode}`, key = `${owner}|${qs}`;
+  const hit = costCache.get(key);
+  if (hit && hit.until > now) return hit.answer;
+  if ((costPausedUntil.get(owner) ?? 0) > now) return { ok: false, error: { category: "rate_limited", message: "Delhivery rate limit reached — try again shortly", retryable: true } };
+  if (costCache.size > 2000) for (const [k, v] of costCache) if (v.until <= now || costCache.size > 2000) costCache.delete(k);
+  const answer = call(ctx, `/api/kinko/v1/invoice/charges/.json?${qs}`);
+  costCache.set(key, { until: now + COST_TTL_MS, answer });
+  const r = await answer;
+  if (!r.ok && r.error.category === "rate_limited") costPausedUntil.set(owner, Date.now() + COST_PAUSE_MS);
+  if (!r.ok || !b2cCharges(r.value.json)) costCache.delete(key); // only a real price is kept
+  return r;
+}
+
+type PinRow = Record<string, unknown>;
+async function pinRow(ctx: ProviderContext, pin: string): Promise<Result<PinRow | null>> {
+  const r = await call(ctx, `/c/api/pin-codes/json/?filter_codes=${pin}`);
+  if (!r.ok) return r;
+  return { ok: true, value: (r.value.json as { delivery_codes?: Array<{ postal_code?: PinRow }> })?.delivery_codes?.[0]?.postal_code ?? null };
+}
+/** Portal: remark "Embargo" = service to the PIN is stopped for now; blank = serviceable. */
+const embargoed = (pc: PinRow) => /embargo/i.test(`${pc.remarks ?? ""} ${pc.remark ?? ""}`);
+
+/** Delhivery's scan times carry no time zone: they are Indian time. Undefined when there is no readable time. */
+export function delhiveryTime(v: unknown): string | undefined {
+  const s = typeof v === "string" ? v.trim().replace(" ", "T") : "";
+  if (!s) return undefined;
+  const ms = Date.parse(/(z|[+-]\d{2}:?\d{2})$/i.test(s) && s.includes("T") ? s : s.includes("T") ? `${s}+05:30` : `${s}T00:00:00+05:30`);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
+
 /** Normalise Delhivery B2C scan status (StatusType + Status). */
 export function mapB2cStatus(type: string, status: string, instructions = ""): NormalizedStatus {
   const t = type.toUpperCase(), s = status.toLowerCase(), i = instructions.toLowerCase();
-  if (s.includes("cancel")) return "cancelled";
+  if (s.includes("cancel") || t === "CN") return "cancelled";
+  if (t === "DL" && s === "dto") return "reverse_delivered";
   if (t === "DL") return s.includes("rto") || s.includes("return") ? "rto_delivered" : "delivered";
   if (t === "RT") return "rto_in_transit";
-  if (t === "PP" || t === "PU") return s.includes("picked") ? "picked_up" : "pickup_pending";
+  if (t === "PU") return "reverse_in_transit"; // collected from the buyer, on its way to the seller
+  if (t === "PP") return s.includes("picked") && !s.includes("not picked") ? "picked_up" : "pickup_pending";
   if (s.includes("manifest")) return "booked";
   if (s.includes("not picked") || s.includes("pickup")) return "pickup_pending";
   if (s.includes("dispatch") || s.includes("out for delivery")) return "out_for_delivery";
@@ -42,8 +84,8 @@ export function mapB2cStatus(type: string, status: string, instructions = ""): N
 
 export const delhiveryB2cAdapter: ShippingAdapter = {
   key: "delhivery_b2c",
-  displayName: "Delhivery Direct B2C",
-  implemented: ["authenticate", "health", "warehouse_sync", "serviceability", "quote", "book", "booking_lookup", "label", "pickup", "track", "cancel", "pod"],
+  displayName: "Delhivery B2C Direct",
+  implemented: ["authenticate", "health", "warehouse_sync", "serviceability", "quote", "book", "booking_lookup", "label", "pickup", "track", "cancel", "ndr", "pod"],
   paymentModes: ["prepaid", "cod"],
   pickupScope: "warehouse",
 
@@ -56,9 +98,13 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
     if (req.mode !== "B2C" || req.paymentType === "fod") return { ok: true, value: [] };
     const boxes = req.packages.reduce((t, p) => t + p.count, 0);
     if (boxes !== 1) return { ok: false, error: { category: "unsupported", message: "Delhivery B2C quotes single-box shipments; use B2B for multiple cartons", retryable: false } };
-    const svc = await call(ctx, `/c/api/pin-codes/json/?filter_codes=${req.destinationPincode}`);
+    const [svc, from] = await Promise.all([pinRow(ctx, req.destinationPincode), pinRow(ctx, req.originPincode)]);
     if (!svc.ok) return svc;
-    const pc = (svc.value.json as { delivery_codes?: Array<{ postal_code?: Record<string, unknown> }> })?.delivery_codes?.[0]?.postal_code;
+    if (!from.ok) return from;
+    // the pickup address counts too: a booking Delhivery cannot collect must not be offered
+    if (!from.value || from.value.pickup === "N" || embargoed(from.value)) return { ok: false, error: { category: "not_serviceable", message: `Delhivery does not pick up from ${req.originPincode}${from.value && embargoed(from.value) ? " at the moment" : ""}`, retryable: false } };
+    const pc = svc.value;
+    if (pc && embargoed(pc)) return { ok: false, error: { category: "not_serviceable", message: `Delhivery has stopped service to ${req.destinationPincode} for now`, retryable: false } };
     if (!pc) return { ok: false, error: { category: "not_serviceable", message: `Delhivery does not deliver to ${req.destinationPincode}`, retryable: false } };
     if (req.direction !== "reverse" && pc.pre_paid === "N" && req.paymentType === "prepaid") return { ok: false, error: { category: "not_serviceable", message: `Prepaid delivery is not available to ${req.destinationPincode}`, retryable: false } };
     if (req.paymentType === "cod" && pc.cod !== "Y" && pc.cash !== "Y") return { ok: false, error: { category: "not_serviceable", message: `COD is not available to ${req.destinationPincode}`, retryable: false } };
@@ -80,7 +126,7 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
     } else {
       const qs = new URLSearchParams({ md, ss: req.direction === "reverse" ? "DTO" : "Delivered", d_pin: req.destinationPincode, o_pin: req.originPincode, cgm: String(chargeable), pt: req.paymentType === "cod" ? "COD" : "Pre-paid", l: String(Math.round(p.lengthMm / 10)), b: String(Math.round(p.breadthMm / 10)), h: String(Math.round(p.heightMm / 10)) });
       if (req.paymentType === "cod") qs.set("cod", String(rupees(req.codAmount ?? 0)));
-      const c = await call(ctx, `/api/kinko/v1/invoice/charges/.json?${qs}`);
+      const c = await shippingCost(ctx, qs.toString());
       if (!c.ok) return c;
       components = b2cCharges(c.value.json);
       if (!components) return { ok: false, error: { category: "upstream", message: "Delhivery returned no shipping cost for this route — rate unavailable (not ₹0). Retry shortly.", retryable: true } };
@@ -120,7 +166,8 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
         weight: String(p.actualWeightGrams), shipment_length: String(p.lengthMm / 10), shipment_width: String(p.breadthMm / 10), shipment_height: String(p.heightMm / 10),
         products_desc: req.products.map((x) => `${x.name} x${x.qty}`).join(", ").slice(0, 200), hsn_code: req.products.map((x) => x.hsn).filter(Boolean).join(","),
         quantity: String(req.products.reduce((t, x) => t + x.qty, 0) || 1), seller_inv: req.invoiceNumber ?? req.orderNumber, ewbn: req.ewayBill ?? "",
-        shipping_mode: ctx.config.shippingMode === "E" ? "Express" : "Surface", seller_name: req.pickup.name,
+        // the mode the customer was quoted, also when Admin changed the setting in between
+        shipping_mode: /express/i.test(req.quote.serviceName) ? "Express" : /surface/i.test(req.quote.serviceName) ? "Surface" : ctx.config.shippingMode === "E" ? "Express" : "Surface", seller_name: req.pickup.name,
       }],
     };
     const r = await call(ctx, "/api/cmu/create.json", { method: "POST", timeoutMs: 30_000, headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ format: "json", data: JSON.stringify(data) }).toString() });
@@ -166,11 +213,11 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
     const sh = (r.value.json as { ShipmentData?: Array<{ Shipment?: Record<string, unknown> }> })?.ShipmentData?.[0]?.Shipment;
     if (!sh) return { ok: false, error: { category: "not_found", message: "No tracking data yet", retryable: true } };
     const scans = ((sh.Scans as Array<{ ScanDetail?: Record<string, string> }>) ?? []).map((x) => x.ScanDetail ?? {});
-    const events: TrackingEvent[] = scans.map((d) => ({ status: mapB2cStatus(d.ScanType ?? "", d.Scan ?? "", d.Instructions ?? ""), rawStatus: [d.Scan, d.Instructions].filter(Boolean).join(" — "), location: d.ScannedLocation, occurredAt: new Date(d.ScanDateTime ?? d.StatusDateTime ?? Date.now()).toISOString(), remark: d.Instructions }));
+    const events: TrackingEvent[] = scans.map((d) => ({ d, at: delhiveryTime(d.ScanDateTime) ?? delhiveryTime(d.StatusDateTime) })).filter((x): x is { d: Record<string, string>; at: string } => !!x.at).map(({ d, at }) => ({ status: mapB2cStatus(d.ScanType ?? "", d.Scan ?? "", d.Instructions ?? ""), rawStatus: [d.Scan, d.Instructions].filter(Boolean).join(" — "), location: d.ScannedLocation, occurredAt: at, remark: d.Instructions }));
     const st = (sh.Status ?? {}) as Record<string, string>;
     const status = mapB2cStatus(st.StatusType ?? "", st.Status ?? "", st.Instructions ?? "");
-    const eta = (sh.ExpectedDeliveryDate ?? sh.PromisedDeliveryDate) as string | undefined;
-    return { ok: true, value: { awb, carrierName: "Delhivery", status, events, etaDate: eta ? new Date(eta).toISOString() : undefined, weightFields: weightFields(sh) } };
+    const etaDate = delhiveryTime(sh.ExpectedDeliveryDate) ?? delhiveryTime(sh.PromisedDeliveryDate);
+    return { ok: true, value: { awb, carrierName: "Delhivery", status, events, etaDate, weightFields: weightFields(sh) } };
   },
 
   /**
@@ -209,7 +256,17 @@ export const delhiveryB2cAdapter: ShippingAdapter = {
   },
 
   async ndrAction(ctx, ref, action) {
-    if (action.kind !== "reattempt") return unsupported(action.kind === "rto" ? "RTO request" : "Address change");
+    // Portal "Shipment Cancellation": cancelling a parcel already on its way turns it into a return (status type RT)
+    if (action.kind === "rto") return this.cancel(ctx, { awb: ref.awb, providerOrderRef: ref.providerOrderRef ?? "" });
+    if (action.kind === "update_address") {
+      const add = String(action.payload?.line1 ?? "").trim(), phone = String(action.payload?.mobile ?? "").replace(/\D/g, "").slice(-10);
+      if (!add && phone.length !== 10) return unsupported("Address change without a new address or phone number");
+      const e = await call(ctx, "/api/p/edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ waybill: ref.awb, ...(add ? { add } : {}), ...(phone.length === 10 ? { phone: [phone] } : {}) }) });
+      if (!e.ok) return e;
+      const ej = e.value.json as Record<string, unknown> | null;
+      if (ej && (ej.status === false || ej.error)) return { ok: false, error: { category: "validation", message: providerError(ej, "Delhivery refused the address change"), retryable: false } };
+      return { ok: true, value: { acknowledged: true } };
+    }
     const r = await call(ctx, "/api/p/update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: [{ waybill: ref.awb, act: "RE-ATTEMPT" }] }) });
     if (!r.ok) return r;
     const j = r.value.json as Record<string, unknown> | null;

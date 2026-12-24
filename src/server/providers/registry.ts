@@ -40,7 +40,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
 export const PROVIDER_CATALOG = [
   { adapter: "shipmozo", category: "shipping", name: "Shipmozo (B2C / B2B)", status: "implemented" },
-  { adapter: "delhivery_b2c", category: "shipping", name: "Delhivery Direct B2C", status: "implemented" },
+  { adapter: "delhivery_b2c", category: "shipping", name: "Delhivery B2C Direct", status: "implemented" },
   { adapter: "delhivery_b2b", category: "shipping", name: "Delhivery Direct B2B", status: "implemented" },
   { adapter: "shiporax", category: "shipping", name: "Shipora X", status: "implemented" },
   { adapter: "shiprocket", category: "shipping", name: "Shiprocket (B2C)", status: "implemented" },

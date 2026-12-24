@@ -234,9 +234,9 @@ export const DEFAULT_GLOBAL_BPS = 1000;
  * Built-in provider defaults, used only while Admin has saved none for that provider (Admin → Pricing → provider
  * defaults; migration 0063 saves them as editable rows). Owner 2026-12-03: Velocity 15%, every other provider 10%.
  * Owner 2026-12-18: DTDC Direct 20% (migration 0124 saves it as an editable row). BlitzShipz starts like DTDC and
- * QuickPost at 20% (migration 0125).
+ * QuickPost at 20% (migration 0125). Owner 2026-12-24: Delhivery B2C Direct 20% (migration 0134).
  */
-export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000 };
+export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000, delhivery_b2c: 2000 };
 /** Provider + service default key, e.g. "shipmozo:B2C". */
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 

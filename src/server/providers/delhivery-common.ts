@@ -112,13 +112,17 @@ export function b2bCharges(j: unknown): { components: ProviderQuoteComponent[]; 
 export function b2cCharges(j: unknown): ProviderQuoteComponent[] | null {
   const row = Array.isArray(j) ? j[0] : j;
   if (!row || typeof row !== "object") return null;
+  const gross = Number((row as Record<string, unknown>).gross_amount); // Delhivery's own total before GST
   const pairs = Object.entries(row as Record<string, unknown>).filter(([k, v]) => /^charge_/i.test(k) && Number(v) > 0).map(([k, v]) => [k, Number(v)] as [string, number]);
   let components = toComponents(pairs);
   if (!components.some((c) => c.code === "freight")) {
-    const gross = Number((row as Record<string, unknown>).gross_amount);
     if (gross > 0) components = [{ code: "freight", label: "Base freight", amount: amountToPaise(gross) - components.reduce((t, c) => t + c.amount, 0) }, ...components];
   }
-  return components.some((c) => c.code === "freight" && c.amount > 0) ? components : null;
+  if (!components.some((c) => c.code === "freight" && c.amount > 0)) return null;
+  // a charge we do not recognise is added as one line, so the cost is never lower than Delhivery's own total
+  const missing = gross > 0 ? amountToPaise(gross) - components.reduce((t, c) => t + c.amount, 0) : 0;
+  if (missing > 1) components.push({ code: "other", label: "Other Delhivery charges", amount: missing });
+  return components;
 }
 
 /** Pickup executive details, when the courier returns them with a pickup request (field names vary by API). */

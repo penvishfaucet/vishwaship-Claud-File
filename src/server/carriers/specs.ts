@@ -63,7 +63,7 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
   },
   delhivery_b2c: {
-    adapter: "delhivery_b2c", name: "Delhivery Direct B2C", route: "direct", services: ["B2C"], build: "implemented",
+    adapter: "delhivery_b2c", name: "Delhivery B2C Direct", route: "direct", services: ["B2C"], build: "implemented",
     hosts: { test: ["staging-express.delhivery.com", "express-dev-test.delhivery.com"], live: ["track.delhivery.com"] },
     fields: [{ key: "apiToken", label: "API token", secret: true, help: "Delhivery ONE → Settings → API setup" }],
     sandbox: true,

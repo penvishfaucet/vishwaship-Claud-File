@@ -2240,5 +2240,20 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800620000000,
   "hash": "80835280bce06d2d9330687caa30f3031143002a6cb657a1edc1235f0a70e8ec"
+ },
+ {
+  "tag": "0134_delhivery_b2c_direct_margin",
+  "sql": [
+   "-- Owner 2026-12-24: Delhivery B2C Direct (own Delhivery account) at a 20% margin; it was 10% and never used. Editable in Admin → Pricing.\nUPDATE \"provider_accounts\" SET \"label\" = 'Delhivery B2C Direct' WHERE \"adapter\" = 'delhivery_b2c' AND \"label\" = 'Delhivery Direct B2C';",
+   "\n-- Every replaced % is kept in the Audit Log.\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_dl' || substr(md5(random()::text || r.\"id\"), 1, 18), 'system', 'pricing.default_replaced', 'markup_rule', r.\"id\",\n  jsonb_build_object('provider', r.\"provider\", 'oldBps', r.\"bps\", 'oldVersion', r.\"version\", 'newBps', 2000)\nFROM \"markup_rules\" r WHERE r.\"org_id\" IS NULL AND r.\"cleared_at\" IS NULL AND r.\"provider\" IN ('delhivery_b2c', 'delhivery_b2c:B2C');",
+   "\nUPDATE \"markup_rules\" SET \"cleared_at\" = now() WHERE \"org_id\" IS NULL AND \"cleared_at\" IS NULL AND \"provider\" IN ('delhivery_b2c', 'delhivery_b2c:B2C');",
+   "\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dflt_dlvb2c_' || substr(md5(random()::text), 1, 6), 'delhivery_b2c', NULL, 2000,\n  coalesce((SELECT max(m.\"version\") FROM \"markup_rules\" m WHERE m.\"provider\" = 'delhivery_b2c' AND m.\"org_id\" IS NULL), 0) + 1, now(), 'system:owner-2026-12-24';",
+   "\n-- Accounts on a price list hold a copy of its margins: they follow the list to 20%. A % the owner set by hand for one\n-- account (different from its list) stays, and so do accounts on no list.\nUPDATE \"markup_rules\" m SET \"cleared_at\" = now()\nFROM \"org_settings\" s, \"price_lists\" l\nWHERE m.\"org_id\" = s.\"org_id\" AND m.\"provider\" = 'delhivery_b2c' AND m.\"cleared_at\" IS NULL\n  AND s.\"key\" = 'price_list' AND l.\"id\" = s.\"value\"->>'id' AND NOT l.\"is_default\"\n  AND m.\"bps\" = coalesce((l.\"margins\"->>'delhivery_b2c')::int, (l.\"margins\"->>'*')::int);",
+   "\nINSERT INTO \"markup_rules\" (\"id\", \"provider\", \"org_id\", \"bps\", \"version\", \"effective_from\", \"created_by\")\nSELECT 'mk_dlvb2c_' || substr(md5(random()::text || s.\"org_id\"), 1, 18), 'delhivery_b2c', s.\"org_id\", 2000,\n  coalesce((SELECT max(m.\"version\") FROM \"markup_rules\" m WHERE m.\"provider\" = 'delhivery_b2c' AND m.\"org_id\" = s.\"org_id\"), 0) + 1, now(), 'price_list:' || (s.\"value\"->>'id')\nFROM \"org_settings\" s\nWHERE s.\"key\" = 'price_list' AND s.\"value\"->>'id' IN (SELECT \"id\" FROM \"price_lists\" WHERE NOT \"is_default\")\n  AND EXISTS (SELECT 1 FROM \"markup_rules\" m WHERE m.\"org_id\" = s.\"org_id\" AND m.\"provider\" = 'velocity' AND m.\"cleared_at\" IS NULL)\n  AND NOT EXISTS (SELECT 1 FROM \"markup_rules\" m WHERE m.\"org_id\" = s.\"org_id\" AND m.\"provider\" IN ('delhivery_b2c', 'delhivery_b2c:B2C') AND m.\"cleared_at\" IS NULL);",
+   "\nUPDATE \"price_lists\" SET \"margins\" = \"margins\" || '{\"delhivery_b2c\": 2000}'::jsonb;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800630000000,
+  "hash": "35a4e642a4e408c4dc7f8458c92b4d529edc036a9eec1df9ac9beda764f172e2"
  }
 ];
