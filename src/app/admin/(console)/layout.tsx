@@ -14,6 +14,7 @@ import { pendingSummary } from "@/server/support/notify";
 import { PendingTicketsPopup } from "@/components/admin/PendingTicketsPopup";
 import { RenewalAlerts } from "@/components/admin/RenewalAlerts";
 import { renewalAlerts } from "@/server/admin/renewals";
+import { WorkPill } from "@/components/sales360/WorkPill";
 import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
 import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
 import { staffUnread } from "@/server/support/chat";
@@ -58,6 +59,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {toSign && <p className="note small" role="status">Your staff agreement is ready. <a className="link" href="/admin/joining/">Read and sign it</a></p>}
       {day?.row?.checkInAt && !day.row.checkOutAt && <p className="hr-strip" role="status"><span>Working since {day.row.checkInAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })}</span><a href="/admin/my-day/">Leaving? Take the exit selfie</a></p>}
       {children}
+      <WorkPill uid={s.userId} />
       {!s.impersonatorId && <StaffHeartbeat />}
       {can(s.role, "tickets.read") && <SupportChatWatcher />}
       {PENDING_TICKETS_POPUP && tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}

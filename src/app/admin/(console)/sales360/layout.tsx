@@ -20,7 +20,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
   const items: NavItem[] = a.s360 === "finance"
     ? [{ href: "/admin/sales360/", label: "Overview" }, { href: "/admin/crm/earnings/", label: "Commission wallet" }, { href: "/admin/sales360/targets/", label: "Targets" }, { href: "/admin/sales360/reports/", label: "Reports" }]
     : [{ href: "/admin/sales360/simple/", label: "Simple CRM" }, { href: "/admin/sales360/simple/?work=1", label: "▶ Start Work" }, { href: "/admin/sales360/accounts/", label: `Customers & plan links${kyc ? ` (${kyc} KYC)` : ""}` },
-      { href: "/admin/sales360/calculator/", label: "Rate calculator", blank: true }, { href: "/admin/chats/", label: "WhatsApp chats" }];
+      { href: "/admin/sales360/calculator/", label: "Rate calculator" }, { href: "/admin/chats/", label: "WhatsApp chats" }];
   return (
     <div className={`s3 ${a.s360 === "finance" ? "" : "s3-app"}`}>
       <div className="s3-top">
@@ -29,7 +29,7 @@ export default async function Sales360Layout({ children }: { children: React.Rea
       </div>
       <S360Nav items={items} />
       {children}
-      {a.s360 !== "finance" && <BottomNav />}
+      {a.s360 !== "finance" && <BottomNav uid={a.userId} />}
     </div>
   );
 }

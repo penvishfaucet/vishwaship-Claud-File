@@ -18,7 +18,7 @@ export default async function Page() {
   return (
     <>
       <h2 style={{ margin: "0 0 4px" }}>Rate calculator</h2>
-      <p className="s3-muted" style={{ margin: "0 0 12px" }}>Choose the plan, then the PIN codes, size and weight. These are the prices a customer on that plan pays, including GST. Keep this tab open while you call.</p>
+      <p className="s3-muted" style={{ margin: "0 0 12px" }}>Choose the plan, then the PIN codes, size and weight. These are the prices a customer on that plan pays, including GST. Your running work stays open: tap the green window to go back to the lead.</p>
       <div className="wv portal-rc">
         <RateCalcV3 logos={logos} signedIn plansOnly ratePlans={plans} endpoint="/api/admin/sales360/rates/" storeKey="vs-s360-rate-calc" fine="Live prices of the chosen plan. They are checked again when the customer books." />
       </div>

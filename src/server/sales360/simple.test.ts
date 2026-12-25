@@ -5,9 +5,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { BOXES, type BoxKey, boxFromText, boxOf } from "@/lib/simple-crm";
+import { BOXES, type BoxKey, boxFromText, boxOf, canMoveTo } from "@/lib/simple-crm";
 
-// Simple CRM (owner 2026-12-18): ten boxes, moves, Excel round trip, accounts without a lead, the fresh start.
+// Simple CRM (owner 2026-12-18): nine boxes, moves, Excel round trip, accounts without a lead, the fresh start.
 const client = new PGlite();
 const db = drizzle(client, { schema });
 vi.mock("server-only", () => ({}));
@@ -16,6 +16,7 @@ vi.mock("@/server/jobs/runner", () => ({ enqueue: async () => {} }));
 
 const s360 = await import("./core");
 const simple = await import("./simple");
+const core = await import("./core");
 
 const owner = { userId: "u_owner", role: "owner" as const, s360: "owner" as const };
 const ravi = { userId: "u_ravi", role: "sales" as const, s360: "executive" as const };
@@ -53,14 +54,18 @@ describe("box rules", () => {
     expect(f({ assigned: true, stage: "follow_up", lastCall: "callback" })).toBe("need_call");
     expect(boxFromText("Called - not connected")).toBe("not_connected");
     expect(f({ assigned: true, stage: "interested" })).toBe("potential");
-    expect(f({ stage: "closed", lostReason: "not_interested" })).toBe("not_interested");
+    expect(f({ stage: "closed", lostReason: "not_interested" })).toBe("junk");
     expect(f({ stage: "closed", lostReason: "invalid" })).toBe("junk");
     expect(f({ stage: "closed", account: { kycApproved: false, recharged: false, booked: false } })).toBe("kyc_pending");
     expect(f({ account: { kycApproved: true, recharged: true, booked: false } })).toBe("kyc_done");
     expect(f({ account: { kycApproved: true, recharged: true, booked: true } })).toBe("converted");
     expect(boxFromText(" need ANOTHER call ")).toBe("need_call");
     expect(boxFromText("Ready to Assign")).toBe("ready");
+    for (const old of ["Not interested", "Junk lead", "Not interested / Junk"]) expect(boxFromText(old)).toBe("junk");
     expect(boxFromText("nonsense")).toBeNull();
+    // a salesman goes forward or sideways, the owner anywhere
+    expect([canMoveTo("need_call", "not_connected", false), canMoveTo("potential", "junk", false), canMoveTo("potential", "need_call", false), canMoveTo("junk", "potential", false), canMoveTo("need_call", "first_call", false)]).toEqual([true, true, false, false, false]);
+    expect(canMoveTo("junk", "first_call", true)).toBe(true);
   });
 
   it("the SQL puts every lead in exactly the box boxOf says, and counts match", async () => {
@@ -77,7 +82,7 @@ describe("box rules", () => {
       [await lead({ assignedTo: "u_ravi", stage: "follow_up", lastCallOutcome: "callback", callAttempts: 1 })]: "need_call",
       [await lead({ assignedTo: "u_ravi", stage: "follow_up", lastCallOutcome: "busy", callAttempts: 1 })]: "not_connected",
       [await lead({ assignedTo: "u_ravi", stage: "potential" })]: "potential",
-      [await lead({ stage: "closed", lostReason: "not_interested" })]: "not_interested",
+      [await lead({ stage: "closed", lostReason: "not_interested" })]: "junk",
       [await lead({ stage: "closed", lostReason: "junk" })]: "junk",
       [await lead({ orgId: "org_kp", stage: "interested" })]: "kyc_pending",
       [await lead({ orgId: "org_kd", stage: "recharge_pending" })]: "kyc_done",
@@ -99,9 +104,9 @@ describe("calls and messages from the boxes (owner 2026-12-25)", () => {
     expect((await row("not_connected", id))!).toMatchObject({ callAttempts: 1, lastCallOutcome: "no_answer" });
     expect((await get(id)).nextFollowUpAt).not.toBeNull();
     expect(await simple.saveCall(ravi, id, "call_again", { note: "Busy in shop" })).toMatchObject({ calls: 2, box: "need_call" });
-    expect(await simple.saveCall(ravi, id, "potential")).toMatchObject({ calls: 3, box: "potential" });
+    expect(await simple.saveCall(ravi, id, "potential", { note: "Wants 50 a day" })).toMatchObject({ calls: 3, box: "potential" });
     expect(await simple.saveCall(ravi, id, "no_answer")).toMatchObject({ calls: 4, box: "potential" }); // not picked up: still Potential
-    expect(await simple.saveCall(ravi, id, "not_interested")).toMatchObject({ calls: 5, box: "not_interested" });
+    expect(await simple.saveCall(ravi, id, "not_interested", { note: "Has own van" })).toMatchObject({ calls: 5, box: "junk" });
     expect(await simple.saveCall(ravi, id, "no_answer")).toMatchObject({ calls: 6, box: "not_connected" }); // called again after closing
     expect(await simple.saveCall(ravi, id, "wrong_number")).toMatchObject({ calls: 7, box: "junk" });
     const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, id));
@@ -110,11 +115,12 @@ describe("calls and messages from the boxes (owner 2026-12-25)", () => {
   });
   it("an Interested lead is not moved back; bad results and past times are refused without counting", async () => {
     const id = await lead({ assignedTo: "u_ravi", stage: "interested" });
-    await simple.saveCall(ravi, id, "potential");
+    await expect(simple.saveCall(ravi, id, "potential")).rejects.toThrow(/what was discussed/);
+    await simple.saveCall(ravi, id, "potential", { note: "Will sign up" });
     expect((await get(id)).stage).toBe("interested");
     await expect(simple.saveCall(ravi, id, "nonsense")).rejects.toThrow(/Pick what happened/);
-    await expect(simple.saveCall(ravi, id, "talked")).rejects.toThrow(/does not fit/);
-    await expect(simple.saveCall(ravi, id, "call_again", { at: new Date(Date.now() - 3600_000) })).rejects.toThrow(/has passed/);
+    await expect(simple.saveCall(ravi, id, "talked", { note: "Spoke" })).rejects.toThrow(/does not fit/);
+    await expect(simple.saveCall(ravi, id, "call_again", { note: "Later", at: new Date(Date.now() - 3600_000) })).rejects.toThrow(/has passed/);
     expect((await get(id)).callAttempts).toBe(1);
     await expect(simple.saveCall(ravi, await lead(), "no_answer")).rejects.toThrow(/not found/); // not his lead
   });
@@ -127,7 +133,7 @@ describe("calls and messages from the boxes (owner 2026-12-25)", () => {
     await org("org_call", "pending");
     const id = await lead({ orgId: "org_call", stage: "interested", assignedTo: "u_ravi" });
     expect(await simple.saveCall(ravi, id, "talked", { note: "Will send PAN" })).toMatchObject({ calls: 1, box: "kyc_pending" });
-    await expect(simple.saveCall(ravi, id, "junk")).rejects.toThrow(/does not fit/);
+    await expect(simple.saveCall(ravi, id, "not_interested", { note: "Said no" })).rejects.toThrow(/does not fit/);
   });
   it("messages are counted; a double tap is one message", async () => {
     const id = await lead({ assignedTo: "u_ravi" });
@@ -177,19 +183,20 @@ describe("only the Simple CRM (owner 2026-12-26)", () => {
 });
 
 describe("moves", () => {
-  it("salesman: after the first call he picks one of four boxes; Need another call sets a follow-up", async () => {
+  it("salesman: after the first call he picks a box; Need another call sets a follow-up, Potential needs what was discussed", async () => {
     const id = await lead({ assignedTo: "u_ravi" });
     expect(await simple.moveToBox(ravi, id, "need_call")).toBe("need_call");
     const l = await get(id);
     expect(l.stage).toBe("follow_up");
     expect(l.nextFollowUpAt).not.toBeNull();
-    expect(await simple.moveToBox(ravi, id, "potential")).toBe("potential");
-    expect(await simple.moveToBox(ravi, id, "not_interested", { note: "uses Delhivery" })).toBe("not_interested");
+    await expect(simple.moveToBox(ravi, id, "potential")).rejects.toThrow(/what was discussed/);
+    expect(await simple.moveToBox(ravi, id, "potential", { note: "50 parcels a day" })).toBe("potential");
+    expect((await simple.boxTalks([id])).get(id)?.[0]).toMatchObject({ kind: "note", text: "50 parcels a day" });
+    expect(await simple.moveToBox(ravi, id, "junk", { note: "uses Delhivery" })).toBe("junk");
     expect((await get(id)).status).toBe("not_interested");
-    expect(await simple.moveToBox(ravi, id, "junk")).toBe("junk");
     // history kept on the timeline
     const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, id));
-    expect(acts.filter((x) => x.kind === "status").length).toBeGreaterThanOrEqual(4);
+    expect(acts.filter((x) => x.kind === "status").length).toBeGreaterThanOrEqual(3);
   });
 
   it("Called – not connected by hand: the 1st call is saved once, a later move corrects the last result without a new call", async () => {
@@ -204,15 +211,60 @@ describe("moves", () => {
     expect((await get(id)).callAttempts).toBe(1);
     // from Junk and from Potential too
     await simple.moveToBox(ravi, id, "junk");
-    expect(await simple.moveToBox(ravi, id, "not_connected")).toBe("not_connected");
+    expect(await simple.moveToBox(owner, id, "not_connected")).toBe("not_connected");
     l = await get(id);
     expect(l.nextFollowUpAt).not.toBeNull();
     const p = await lead({ assignedTo: "u_ravi", stage: "potential" });
-    expect(await simple.moveToBox(ravi, p, "not_connected")).toBe("not_connected");
+    expect(await simple.moveToBox(owner, p, "not_connected")).toBe("not_connected");
     const j = await lead({ assignedTo: "u_ravi", stage: "closed", lostReason: "junk" });
-    expect(await simple.moveToBox(ravi, j, "not_connected")).toBe("not_connected");
+    expect(await simple.moveToBox(owner, j, "not_connected")).toBe("not_connected");
     expect((await get(j)).nextFollowUpAt).not.toBeNull();
     await expect(simple.moveToBox(ravi, await lead(), "not_connected")).rejects.toThrow(/not found/); // not his lead
+  });
+  it("the four boxes inside a call box follow the number of calls; an account takes the lead out", async () => {
+    const q = "stepper", counts = (box: BoxKey) => simple.stepCounts(ravi, box, { q });
+    const id = await lead({ name: "Stepper One", assignedTo: "u_ravi" });
+    for (const want of [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 1]]) { await simple.saveCall(ravi, id, "no_answer"); expect(await counts("not_connected")).toEqual(want); }
+    const two = await lead({ name: "Stepper Two", assignedTo: "u_ravi" });
+    await simple.saveCall(ravi, two, "call_again", { note: "Evening" });
+    expect(await counts("need_call")).toEqual([1, 0, 0, 0]); // 2nd call pending
+    await simple.saveCall(ravi, two, "call_again", { note: "Tomorrow" });
+    expect(await counts("need_call")).toEqual([0, 1, 0, 0]); // 3rd call pending
+    expect((await simple.boxList(ravi, "need_call", { q, step: 2 })).rows.map((r) => r.id)).toEqual([two]);
+    expect((await simple.boxList(ravi, "need_call", { q, step: 1 })).total).toBe(0);
+    await org("org_step", "pending");
+    await db.update(schema.crmLeads).set({ orgId: "org_step" }).where(eq(schema.crmLeads.id, two));
+    expect(await counts("need_call")).toEqual([0, 0, 0, 0]);
+    expect((await simple.boxList(ravi, "kyc_pending", { q })).rows.map((r) => r.id)).toEqual([two]);
+  });
+  it("running work: the same leads in the same order after a break, also when one changed its box; never another salesman's", async () => {
+    const [x, y, z] = [await lead({ assignedTo: "u_ravi" }), await lead({ assignedTo: "u_ravi" }), await lead()];
+    await simple.saveCall(ravi, x, "no_answer");
+    expect((await simple.boxList(ravi, "first_call", { ids: [y, z, x] })).rows.map((r) => r.id)).toEqual([y, x]);
+    const { placeOf } = await import("@/components/sales360/work-session");
+    expect([placeOf(["a", "b", "c"], "b", ["a", "b", "c"]), placeOf(["a", "b", "c"], "b", ["a", "c"]), placeOf(["a", "b"], "b", ["a"]), placeOf([], "q", ["a"])]).toEqual([1, 1, 0, 0]);
+  });
+  it("back is for the owner / manager only, on every way a step can be changed", async () => {
+    const id = await lead({ assignedTo: "u_ravi" });
+    await simple.saveCall(ravi, id, "call_again", { note: "Evening" });
+    await simple.saveCall(ravi, id, "no_answer");
+    await simple.saveCall(ravi, id, "potential", { note: "Good volume" });
+    for (const box of ["need_call", "not_connected", "first_call", "ready"]) await expect(simple.moveToBox(ravi, id, box)).rejects.toThrow(/can move a lead back/);
+    await expect(simple.undoCall(ravi, id)).rejects.toThrow(/Only the owner/);
+    await expect(core.noStepBack(ravi, id, "follow_up")).rejects.toThrow(/can move a lead back/);
+    await core.noStepBack(ravi, id, "closed"); await core.noStepBack(owner, id, "new");
+    await simple.moveToBox(ravi, id, "junk");
+    await expect(simple.moveToBox(ravi, id, "potential", { note: "Again" })).rejects.toThrow(/can move a lead back/);
+    // the owner: back, one call fewer with the result before it, then from the start; the history stays
+    expect(await simple.moveToBox(owner, id, "need_call")).toBe("need_call");
+    expect(await simple.undoCall(owner, id)).toEqual({ calls: 2, box: "not_connected" });
+    expect(await simple.undoCall(owner, id)).toEqual({ calls: 1, box: "need_call" });
+    expect(await simple.undoCall(owner, id)).toEqual({ calls: 0, box: "first_call" });
+    await expect(simple.undoCall(owner, id)).rejects.toThrow(/No call/);
+    await simple.saveCall(ravi, id, "no_answer");
+    expect(await simple.moveToBox(owner, id, "first_call")).toBe("first_call");
+    expect(await get(id)).toMatchObject({ stage: "new", assignedTo: "u_ravi", callAttempts: 0, lastCallOutcome: null, nextFollowUpAt: null });
+    expect((await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, id))).filter((x) => x.kind === "call")).toHaveLength(4);
   });
   it("only owner / manager sends back to Ready to Assign; nobody sets an account box; salesman cannot touch others' leads", async () => {
     const id = await lead({ assignedTo: "u_ravi", stage: "follow_up" });
@@ -257,7 +309,7 @@ describe("Excel", () => {
     expect([res.assigned, res.moved, res.errors.length]).toEqual([1, 1, 1]);
     expect(res.errors[0].row).toBe(bad);
     expect((await get(a)).assignedTo).toBe("u_ravi");
-    expect([(await get(b)).stage, (await get(b)).lostReason]).toEqual(["closed", "junk"]);
+    expect([(await get(b)).stage, (await get(b)).lostReason]).toEqual(["closed", "not_interested"]);
     await expect(simple.excelDownload(ravi)).rejects.toThrow(/owner or a sales manager/);
     await expect(simple.excelUpload(owner, new TextEncoder().encode("not excel").buffer as ArrayBuffer)).rejects.toThrow(/Excel/);
   });

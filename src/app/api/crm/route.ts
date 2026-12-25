@@ -190,7 +190,7 @@ export async function POST(req: Request) {
         await core.setFollowUp(a, b.id, at, [b.reason === "customer" ? "Customer asked to postpone" : "", b.note].filter(Boolean).join(" — ") || null);
         break;
       }
-      case "stage": await core.setStage(a, b.id, b.stage, b.lostReason || null, b.note || null); break;
+      case "stage": await core.noStepBack(a, b.id, b.stage); await core.setStage(a, b.id, b.stage, b.lostReason || null, b.note || null); break;
       case "quality": {
         const { isQuality } = await import("@/lib/sales360");
         if (!isQuality(b.quality)) throw new S360Error("Pick a tag");

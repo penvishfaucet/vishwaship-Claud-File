@@ -4,7 +4,7 @@ import { apiError } from "@/server/http";
 import { apiActor } from "@/server/sales360/actor";
 import { S360Error } from "@/server/sales360/core";
 import { workbookDownload } from "@/server/sales360/live-sheet";
-import { excelUpload, moveToBox, saveCall, saveMessage } from "@/server/sales360/simple";
+import { excelUpload, moveToBox, saveCall, saveMessage, undoCall } from "@/server/sales360/simple";
 import { fromIstInput, istShort } from "@/lib/crm";
 import { boxLabel, nth } from "@/lib/simple-crm";
 
@@ -17,6 +17,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("move"), id, box: z.string().max(20), note, at: when }),
   z.object({ op: z.literal("call"), id, result: z.string().max(20), note, at: when }),
   z.object({ op: z.literal("message"), id }),
+  z.object({ op: z.literal("undo_call"), id }),
 ]);
 
 const fail = (e: unknown) => {
@@ -50,6 +51,10 @@ export async function POST(req: Request) {
     if (p.data.op === "message") {
       const r = await saveMessage(a, p.data.id);
       return NextResponse.json({ ok: true, ...r, message: r.saved ? `${nth(r.msgs)} message saved` : "This message is already saved" });
+    }
+    if (p.data.op === "undo_call") {
+      const r = await undoCall(a, p.data.id);
+      return NextResponse.json({ ok: true, ...r, message: `Call taken back · now in "${boxLabel(r.box)}"` });
     }
     const at = p.data.at ? fromIstInput(p.data.at) : null;
     if (p.data.at && !at) return apiError(400, "validation_error", "Pick a valid date and time");

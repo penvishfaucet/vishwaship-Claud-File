@@ -319,6 +319,14 @@ export async function setStage(a: Actor, leadId: string, stage: string, lostReas
   return true;
 }
 
+const STEP_RANK: Record<string, number> = { new: 0, follow_up: 1, potential: 2, interested: 3, recharge_pending: 4, converted: 5, closed: 6 };
+/** A step changed by hand: only the owner / a manager may take a lead back or open a closed one (owner 2026-12-26). */
+export async function noStepBack(a: Actor, leadId: string, stage: string) {
+  if (isMgr(a)) return;
+  const l = await leadFor(a, leadId);
+  if ((STEP_RANK[stage] ?? 0) < (STEP_RANK[l.stage] ?? 0)) throw new S360Error("Only the owner or a sales manager can move a lead back", "forbidden");
+}
+
 type Eligibility = { orgId: string | null; activated: boolean; recharge: { at: Date; paise: number } | null };
 /** What the customer's real account allows: activated = KYC approved; recharge = first credited, non-demo recharge. */
 export async function eligibility(l: Pick<Lead, "orgId">): Promise<Eligibility> {

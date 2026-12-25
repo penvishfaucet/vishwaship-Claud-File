@@ -60,3 +60,5 @@
 .sc-tools>summary{cursor:pointer;font-size:14px;font-weight:600;color:#5b6b85;padding:10px 0}
 .sc-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 @media (max-width:760px){.sc-toast{bottom:104px}.sc-call-res{display:grid;grid-template-columns:1fr 1fr}}
+.sc-sub{margin:8px 0 10px}.sc-sub .sc-box{min-height:72px;padding:10px 12px}
+.sc-said{border:1px solid #bfe5cc;background:#f1fbf5;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}.sc-said p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.sc-said small{display:block;color:#5b6b85;font-size:12px;margin-top:2px}.sc-said-no,.sc-need{color:#b42318;font-size:13px;margin:4px 0 0}

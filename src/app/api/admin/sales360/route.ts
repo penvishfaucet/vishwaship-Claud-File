@@ -86,10 +86,12 @@ export async function POST(req: Request) {
       case "bulk_stage": {
         if (!s360.isMgr(a)) return apiError(403, "forbidden", "Only the owner or a sales manager can change many leads at once");
         let n = 0;
+        for (const lid of b.ids) await s360.noStepBack(a, lid, b.stage);
         for (const lid of b.ids) if (await s360.setStage(a, lid, b.stage, b.lostReason || null)) n++;
         return NextResponse.json({ ok: true, message: `${n} lead(s) moved` });
       }
       case "stage": {
+        await s360.noStepBack(a, b.id, b.stage);
         const moved = await s360.setStage(a, b.id, b.stage, b.lostReason || null, b.note || null);
         return NextResponse.json({ ok: true, message: moved ? `Moved to ${stageLabel(b.stage)}` : "No change", nextId: b.next ? await s360.nextLeadId(a, b.id) : null });
       }
@@ -101,6 +103,7 @@ export async function POST(req: Request) {
       case "call": {
         const at = when(b.preset, b.at);
         if (at === "bad") return apiError(422, "validation_error", "Pick a valid follow-up time");
+        if (b.stage && b.outcome !== "callback") await s360.noStepBack(a, b.id, b.stage);
         const r = await s360.logCall(a, b.id, b.outcome as Parameters<typeof s360.logCall>[2], b.note || null, at, new Date(), { stage: b.stage || null, closeReason: b.closeReason || null, strict: true });
         const next = b.next ? await s360.nextLeadId(a, b.id) : null;
         return NextResponse.json({ ok: true, message: r.stage === "closed" ? "Call saved · lead closed" : `Call saved · ${stageLabel(r.stage)} → ${callListLabel(r.list)}`, stage: r.stage, nextId: next });

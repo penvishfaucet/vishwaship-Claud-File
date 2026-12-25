@@ -41,8 +41,8 @@ const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const draftKey = (id: string, kind: string) => `s3-draft:${id}:${kind}`;
 export function useDraft(id: string, kind: string): [string, (v: string) => void, () => void] {
   const [v, setV] = useState("");
-  useEffect(() => { try { setV(sessionStorage.getItem(draftKey(id, kind)) ?? ""); } catch { setV(""); } }, [id, kind]);
-  const set = (x: string) => { setV(x); try { if (x) sessionStorage.setItem(draftKey(id, kind), x); else sessionStorage.removeItem(draftKey(id, kind)); } catch { /* private mode */ } };
+  useEffect(() => { try { setV(localStorage.getItem(draftKey(id, kind)) ?? ""); } catch { setV(""); } }, [id, kind]);
+  const set = (x: string) => { setV(x); try { if (x) localStorage.setItem(draftKey(id, kind), x); else localStorage.removeItem(draftKey(id, kind)); } catch { /* private mode */ } };
   return [v, set, () => set("")];
 }
 const fill = (t: string, name: string) => t.replace(/\{name\}/g, name.split(" ")[0] || "");

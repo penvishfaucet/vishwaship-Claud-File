@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { callResultsFor, nth } from "@/lib/simple-crm";
 import { LiveSheetCard } from "./LiveSheetCard";
+import { type BoxKey, callResultsFor, canMoveTo, nth } from "@/lib/simple-crm";
+import { placeOf, readWork, saveWork, useWork } from "./work-session";
 import { AssignInline, I, Sheet, type SheetKind, Sheets, type WCard, type WorkProps, avColor, initials, useDraft } from "./S360Work";
 
 /**
- * Sales360 = Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): ten boxes, the leads of the open box
+ * Sales360 = Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): nine boxes, the leads of the open box
  * as cards, and Start Working = the leads of the box one after the other. Every rule is checked again on the server.
  */
 type Box = { key: string; label: string; hint: string; tone: string; account: boolean; n: number };
@@ -23,11 +24,12 @@ const AFTER_CALL = [
   { key: "need_call", label: "📞 Need another call" },
   { key: "not_connected", label: "📵 Called – not connected" },
   { key: "potential", label: "⭐ Potential" },
-  { key: "not_interested", label: "👎 Not interested" },
-  { key: "junk", label: "🗑 Junk lead" },
-];
+  { key: "junk", label: "👎 Not interested / Junk" },
+] as const;
+/** What was discussed, without the technical lines. */
+const saidOf = (c: SimpleCard) => c.talks.find((t) => t.kind === "note" || (t.kind === "call" && t.text.includes(" — ")));
 const STEPS = [
-  ["ready", "first_call"], ["need_call", "not_connected", "potential", "not_interested", "junk"], ["kyc_pending", "kyc_done", "converted"],
+  ["ready", "first_call"], ["need_call", "not_connected", "potential", "junk"], ["kyc_pending", "kyc_done", "converted"],
 ];
 const STEP_TITLE = ["1 · New leads", "2 · After the first WhatsApp / call", "3 · Customer account"];
 const TALK_ICON: Record<string, string> = { call: "📞", note: "📝", whatsapp: "💬", wa_out: "💬", wa_in: "📩" };
@@ -40,7 +42,7 @@ async function post(body: Record<string, unknown>, url = "/api/admin/sales360/si
 }
 
 export function SimpleCrm(p: {
-  boxes: Box[]; box: string; cards: SimpleCard[]; total: number; page: number; pages: number; q: string; owner: string; work: boolean; manager: boolean; people: Person[];
+  boxes: Box[]; steps: Array<{ n: number; label: string; count: number }>; step: number; box: string; cards: SimpleCard[]; total: number; page: number; pages: number; q: string; owner: string; work: boolean; manager: boolean; people: Person[]; uid: string;
   live: { on: boolean; last: string } | null; shared: Shared;
 }) {
   const router = useRouter();
@@ -49,24 +51,40 @@ export function SimpleCrm(p: {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sheet, setSheet] = useState<{ id: string; kind: SheetKind } | null>(null);
+  const [said, setSaid] = useState<string | null>(null); // Move → Potential: what was discussed
   const cur = p.boxes.find((b) => b.key === p.box)!;
   const canMove = !cur.account;
   const href = (o: Record<string, string | number>) => {
     const s = new URLSearchParams();
-    for (const [k, x] of Object.entries({ box: p.box, q: p.q, owner: p.owner, ...o })) if (x !== "" && !(k === "page" && Number(x) <= 1)) s.set(k, String(x));
+    for (const [k, x] of Object.entries({ box: p.box, step: p.step || "", q: p.q, owner: p.owner, ...o })) if (x !== "" && !(k === "page" && Number(x) <= 1)) s.set(k, String(x));
     return `/admin/sales360/simple/?${s}`;
   };
 
   // Start Working: the leads as they were at the start, so a lead that changed its box does not shift the others
   const [queue] = useState(p.cards);
-  const [at, setAt] = useState(0);
-  const placeKey = `sc-work:${p.box}`;
+  const [at, setAt] = useState(p.work ? -1 : 0); // -1: the place is still being looked up
+  const saved = useWork(p.uid);
+  const from = [p.box, p.step, p.q, p.owner, p.page].join("|");
+  const live = saved && !saved.paused && saved.from === from ? saved : null;
+  /** The work goes on until Pause (owner 2026-12-26): the place is kept on the phone at every step. */
+  const keep = (i: number, paused = false) => {
+    const c = queue[i];
+    saveWork(p.uid, c ? { from, href: href({ page: p.page, work: 1, leads: queue.map((x) => x.id).join(",") }), id: c.id, name: c.name, n: i + 1, total: queue.length, label: cur.label, paused } : null);
+  };
+  const started = useRef(false);
   useEffect(() => {
-    if (!p.work) return;
-    // the phone may reload the page after a call: continue at the same lead
-    try { const i = queue.findIndex((c) => c.id === sessionStorage.getItem(placeKey)); if (i > 0) setAt(i); } catch { /* private mode */ }
-  }, [p.work, placeKey, queue]);
-  const go = (i: number) => { setAt(i); try { if (queue[i]) sessionStorage.setItem(placeKey, queue[i].id); else sessionStorage.removeItem(placeKey); } catch { /* private mode */ } window.scrollTo({ top: 0 }); };
+    if (!p.work || started.current) return;
+    started.current = true;
+    const was = readWork(p.uid), u = new URLSearchParams(window.location.search), list = u.get("leads");
+    // (after Pause, Start Working in a box takes its leads of now; the yellow bar goes on with the old ones)
+    // Start Work without a list, while a work is open: go on there, never from the start
+    if (was && !list && (!u.get("box") || (was.from === from && !was.paused))) { window.location.replace(was.href); return; }
+    const i = was && list && was.from === from ? placeOf(list.split(","), was.id, queue.map((c) => c.id)) : 0;
+    setAt(i); keep(i);
+    // the address holds the leads, so a reload shows the same ones in the same order
+    if (!list && queue.length) window.history.replaceState(null, "", readWork(p.uid)?.href ?? window.location.href);
+  });
+  const go = (i: number) => { setAt(i); keep(i); window.scrollTo({ top: 0 }); };
   const fresh = (c: SimpleCard) => p.cards.find((x) => x.id === c.id) ?? c;
 
   useEffect(() => { if (!msg?.ok) return; const t = setTimeout(() => setMsg(null), 5000); return () => clearTimeout(t); }, [msg]);
@@ -74,7 +92,7 @@ export function SimpleCrm(p: {
   const done = (ok: boolean, text: string, next = false) => {
     setMsg({ ok, text }); setBusy(false);
     if (!ok) return;
-    setSel([]); setSheet(null);
+    setSel([]); setSheet(null); setSaid(null);
     if (p.work && next) go(at + 1);
     router.refresh();
   };
@@ -85,13 +103,19 @@ export function SimpleCrm(p: {
     const r = await post({ op: "bulk_assign", ids, to: person }, "/api/admin/sales360");
     done(r.ok, r.ok ? `${ids.length} lead${ids.length > 1 ? "s" : ""} given to ${p.people.find((x) => x.id === person)?.name ?? "the salesman"}` : r.message);
   }
-  async function move(ids: string[], box: string) {
+  async function move(ids: string[], box: string, note = "") {
     setBusy(true);
     let ok = 0; let err = "";
-    for (const id of ids) { const r = await post({ op: "move", id, box }); if (r.ok) ok++; else err = r.message; }
+    for (const id of ids) { const r = await post({ op: "move", id, box, note }); if (r.ok) ok++; else err = r.message; }
     const label = p.boxes.find((b) => b.key === box)?.label ?? box;
     done(!err, err ? `${ok ? `${ok} moved. ` : ""}${err}` : `${ok} lead${ok > 1 ? "s" : ""} moved to ${label}`, true);
   }
+  async function undo(id: string) {
+    setBusy(true);
+    const r = await post({ op: "undo_call", id });
+    done(r.ok, r.message);
+  }
+  const allowed = (k: BoxKey) => k !== p.box && canMoveTo(p.box as BoxKey, k, p.manager);
   async function call(id: string, result: string, note: string, when: string) {
     setBusy(true);
     const r = await post({ op: "call", id, result, note, at: when });
@@ -103,7 +127,8 @@ export function SimpleCrm(p: {
   const view = (c: SimpleCard, work = false) => (
     <LeadCard key={c.id} c={c} work={work} manager={p.manager} canMove={canMove} people={people} busy={busy}
       checked={sel.includes(c.id)} onCheck={!work && (p.manager || canMove) ? () => setSel((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id])) : undefined}
-      onSheet={(kind) => setSheet({ id: c.id, kind })} onAssigned={(t) => done(true, t, p.box === "ready")} onCall={(result, note, when) => call(c.id, result, note, when)} />
+      potential={p.box === "potential"} canBack={AFTER_CALL.some((m) => allowed(m.key)) || p.manager}
+      onSheet={(kind) => { setSaid(null); setSheet({ id: c.id, kind }); }} onAssigned={(t) => done(true, t, p.box === "ready")} onCall={(result, note, when) => call(c.id, result, note, when)} />
   );
   const sheetCard = sheet && (p.cards.find((c) => c.id === sheet.id) ?? queue.find((c) => c.id === sheet.id));
   const extras = (
@@ -112,18 +137,29 @@ export function SimpleCrm(p: {
       {sheet && sheetCard && (sheet.kind === "move" ? (
         <Sheet title={`Move · ${sheetCard.name}`} onClose={() => setSheet(null)}>
           <div className="s3w-list">
-            {AFTER_CALL.filter((m) => m.key !== p.box).map((m) => <button key={m.key} className="s3w-li" disabled={busy} onClick={() => move([sheetCard.id], m.key)}><b>{m.label}</b></button>)}
+            {said !== null ? <>
+              <b>⭐ Potential: what was discussed?</b>
+              <textarea className="input" rows={3} value={said} onChange={(e) => setSaid(e.target.value)} maxLength={500} aria-label="What was discussed" autoFocus />
+              <button className="s3-btn pri" disabled={busy || said.trim().length < 3} onClick={() => move([sheetCard.id], "potential", said)}>Move to Potential</button>
+              <button className="s3-btn" onClick={() => setSaid(null)}>Back</button>
+            </> : <>
+            {AFTER_CALL.filter((m) => allowed(m.key)).map((m) => <button key={m.key} className="s3w-li" disabled={busy} onClick={() => (m.key === "potential" ? setSaid("") : move([sheetCard.id], m.key))}><b>{m.label}</b></button>)}
+            {p.manager && sheetCard.callN > 0 && <button className="s3w-li" disabled={busy} onClick={() => undo(sheetCard.id)}><b>↩ Take back the last call</b><span>{nth(sheetCard.callN)} call was saved by mistake</span></button>}
+            {p.manager && p.box !== "ready" && p.box !== "first_call" && <button className="s3w-li" disabled={busy} onClick={() => move([sheetCard.id], "first_call")}><b>↩ First call pending</b><span>Same salesman, calls counted from the start</span></button>}
             {p.manager && p.box !== "ready" && <button className="s3w-li" disabled={busy} onClick={() => move([sheetCard.id], "ready")}><b>↩ Ready to Assign</b><span>Takes the salesman off this lead</span></button>}
+            </>}
           </div>
         </Sheet>
       ) : <Sheets key={`${sheet.id}-${sheet.kind}`} c={sheetCard} kind={sheet.kind} p={{ ...p.shared, cards: [], showOwner: p.manager, total: 0, people }} close={() => setSheet(null)} done={(_moved, text) => done(true, text)} />)}
     </>
   );
 
+  if (p.work && at < 0) return <p className="sc-note" role="status">Opening your lead…</p>;
   if (p.work) {
     const c = queue[at];
     return (
       <div className="sc">
+        {c && <p className="sc-live" role="status"><i aria-hidden />Work running</p>}
         <div className="s3w-seqbar">
           <button className="s3-btn sm" onClick={() => go(at - 1)} disabled={at === 0}>‹ Previous</button>
           <b>{c ? `Lead ${at + 1} of ${queue.length}` : "Finished"}</b>
@@ -133,7 +169,7 @@ export function SimpleCrm(p: {
         {c ? view(fresh(c), true) : (
           <div className="s3-card sc-finish"><h2>{queue.length ? "All done 🎉" : "No leads in this box"}</h2><p>{queue.length ? `You went through ${queue.length} lead${queue.length > 1 ? "s" : ""} of “${cur.label}”.` : "Choose another box."}</p></div>
         )}
-        <Link className="s3-btn sc-stop" href={href({})} prefetch={false}>{c ? "Stop working · back to the boxes" : "Back to the boxes"}</Link>
+        <Link className="s3-btn sc-stop" href={href({ page: p.page })} prefetch={false} onClick={() => { if (c) keep(at, true); }}>{c ? "⏸ Pause work" : "Back to the boxes"}</Link>
         {extras}
       </div>
     );
@@ -142,6 +178,7 @@ export function SimpleCrm(p: {
   const all = p.cards.length > 0 && sel.length === p.cards.length;
   return (
     <div className="sc">
+      {saved?.paused && <div className="sc-paused"><span>⏸ <b>Work paused</b> at lead {saved.n} of {saved.total} · {saved.name}</span><Link className="s3-btn sm pri" href={saved.href} prefetch={false}>▶ Continue</Link></div>}
       <form className="sc-search" action="/admin/sales360/simple/" role="search">
         <input className="input" name="q" defaultValue={p.q} placeholder="Search name, mobile, city, VS-1048" aria-label="Search all leads" />
         {p.manager && (
@@ -159,7 +196,7 @@ export function SimpleCrm(p: {
           <h3>{STEP_TITLE[i]}</h3>
           <div className="sc-boxes">
             {p.boxes.filter((b) => (keys as readonly string[]).includes(b.key)).map((b) => { const k = b.key; return (
-              <Link key={k} href={`${href({ box: k })}#leads`} className={`sc-box ${b.tone} ${p.box === k ? "on" : ""}`} aria-current={p.box === k ? "true" : undefined} prefetch={false}>
+              <Link key={k} href={`${href({ box: k, step: "" })}#leads`} className={`sc-box ${b.tone} ${p.box === k ? "on" : ""}`} aria-current={p.box === k ? "true" : undefined} prefetch={false}>
                 <b>{b.n.toLocaleString("en-IN")}</b><span>{b.label}</span><small>{b.hint}</small>
               </Link>
             ); })}
@@ -169,8 +206,18 @@ export function SimpleCrm(p: {
 
       <section className="sc-list" id="leads">
         <h2>{cur.label} <span className="s3-pill navy">{p.total.toLocaleString("en-IN")}</span></h2>
+        {p.steps.length > 0 && <>
+          <div className="sc-boxes sc-sub">
+            {p.steps.map((s) => (
+              <Link key={s.n} href={`${href({ step: s.n })}#leads`} className={`sc-box ${cur.tone} ${p.step === s.n ? "on" : ""}`} aria-current={p.step === s.n ? "true" : undefined} prefetch={false}>
+                <b>{s.count.toLocaleString("en-IN")}</b><span>{s.label}</span>
+              </Link>
+            ))}
+          </div>
+          {p.step > 0 && <p className="sc-note">Showing: <b>{p.steps[p.step - 1]?.label}</b>. <Link className="link" href={`${href({ step: "" })}#leads`} prefetch={false}>Show all</Link></p>}
+        </>}
         {cur.account && <p className="sc-note">This box follows the customer&apos;s real account (KYC, recharge, booking). It changes by itself.</p>}
-        {p.cards.length > 0 && <Link className="s3-btn pri s3w-start sc-start" href={href({ page: p.page, work: 1 })} prefetch={false} onClick={() => { try { sessionStorage.removeItem(placeKey); } catch { /* private mode */ } }}>▶ Start Working ({p.pages > 1 ? `${p.cards.length} of ${p.total.toLocaleString("en-IN")}` : p.total} lead{p.total === 1 ? "" : "s"})</Link>}
+        {p.cards.length > 0 && <Link className="s3-btn pri s3w-start sc-start" href={live ? live.href : href({ page: p.page, work: 1 })} prefetch={false}>▶ {live ? "Continue" : "Start"} Working ({p.pages > 1 ? `${p.cards.length} of ${p.total.toLocaleString("en-IN")}` : p.total} lead{p.total === 1 ? "" : "s"})</Link>}
 
         {p.cards.length > 0 && (p.manager || canMove) && (
           <div className="sc-bulk">
@@ -184,7 +231,7 @@ export function SimpleCrm(p: {
                 </select>
                 <button className="s3-btn sm pri" disabled={busy} onClick={() => assign(sel, to)}>Assign</button>
               </>}
-              {canMove && p.box !== "ready" && AFTER_CALL.map((m) => <button key={m.key} className="s3-btn sm" disabled={busy || m.key === p.box} onClick={() => move(sel, m.key)}>{m.label}</button>)}
+              {canMove && p.box !== "ready" && AFTER_CALL.filter((m) => m.key !== "potential" && allowed(m.key)).map((m) => <button key={m.key} className="s3-btn sm" disabled={busy} onClick={() => move(sel, m.key)}>{m.label}</button>)}
               {canMove && p.manager && p.box !== "ready" && <button className="s3-btn sm" disabled={busy} onClick={() => move(sel, "ready")}>↩ Ready to Assign</button>}
             </>}
           </div>
@@ -220,13 +267,15 @@ export function SimpleCrm(p: {
   );
 }
 
-function LeadCard({ c, work, manager, canMove, people, busy, checked, onCheck, onSheet, onAssigned, onCall }: {
-  c: SimpleCard; work: boolean; manager: boolean; canMove: boolean; people: WorkProps["people"]; busy: boolean; checked: boolean; onCheck?: () => void;
+function LeadCard({ c, work, potential, canBack, manager, canMove, people, busy, checked, onCheck, onSheet, onAssigned, onCall }: {
+  c: SimpleCard; work: boolean; potential: boolean; /** Some move is open to this person. */ canBack: boolean; manager: boolean; canMove: boolean; people: WorkProps["people"]; busy: boolean; checked: boolean; onCheck?: () => void;
   onSheet: (k: SheetKind) => void; onAssigned: (text: string) => void; onCall: (result: string, note: string, at: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(work);
   const [note, setNote, clearNote] = useDraft(c.id, "simple-call"); // kept if the phone reloads the page after the call
   const [at, setAt] = useState("");
+  const [needNote, setNeedNote] = useState(false);
+  const said = saidOf(c);
   const older = c.talks.slice(2);
   const talk = (t: SimpleCard["talks"][number], i: number) => <li key={i}><span aria-hidden>{TALK_ICON[t.kind] ?? "•"}</span> <span>{t.text}<small>{[t.at, t.kind === "wa_in" ? "customer" : t.by].filter(Boolean).join(" · ")}</small></span></li>;
   return (
@@ -248,9 +297,10 @@ function LeadCard({ c, work, manager, canMove, people, busy, checked, onCheck, o
       <p className="sc-from">{[c.ref, c.city, c.source, `came ${c.came}`].filter(Boolean).join(" · ")}</p>
       <div className={`s3w-call ${c.callN ? (c.missed ? "cl-na" : "sc-ok") : "cl-none"}`}>{c.callN ? `📞 ${nth(c.callN)} call done${c.lastCall ? ` (${c.lastCall})` : ""}` : "📞 Not called yet"}</div>
       <div className={`s3w-call ${c.msgN ? "sc-ok" : "cl-none"}`}>{c.msgN ? `💬 ${nth(c.msgN)} message sent${c.lastMsg ? ` (${c.lastMsg})` : ""}` : "💬 No message yet"}</div>
+      {potential && <div className="sc-said"><b>⭐ What was discussed</b>{said ? <p>{said.kind === "call" ? said.text.slice(said.text.indexOf(" — ") + 3) : said.text}<small>{[said.at, said.by].filter(Boolean).join(" · ")}</small></p> : <p className="sc-said-no">Not written yet. Tap Notes and write it.</p>}</div>}
       {c.talks.length > 0 && (
         <div className="sc-talks">
-          <b>What was discussed</b>
+          <b>{potential ? "All calls and notes" : "What was discussed"}</b>
           <ul>{c.talks.slice(0, 2).map(talk)}</ul>
           {older.length > 0 && <details><summary>Show {older.length} older</summary><ul>{older.map(talk)}</ul></details>}
         </div>
@@ -266,19 +316,20 @@ function LeadCard({ c, work, manager, canMove, people, busy, checked, onCheck, o
         <button className="s3w-act wa" disabled={!c.wa} onClick={() => onSheet("wa")}>{I.wa}<span>WhatsApp</span></button>
         <button className="s3w-act fu" onClick={() => onSheet("follow")}>{I.clock}<span>Follow-up</span></button>
         <button className="s3w-act nt" onClick={() => onSheet("note")}>{I.note}<span>Notes</span></button>
-        {canMove && <button className="s3w-act move" onClick={() => onSheet("move")}>{I.move}<span>Move</span></button>}
+        {canMove && canBack && <button className="s3w-act move" onClick={() => onSheet("move")}>{I.move}<span>Move</span></button>}
         <button className="s3w-act" onClick={() => onSheet("more")}>{I.more}<span>More</span></button>
       </div>
       {open ? (
         <div className="sc-call">
           <b>{nth(c.callN + 1)} call: what happened?</b>
           <div className="sc-call-in">
-            <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="What was discussed? (optional)" aria-label="Note about the call" />
+            <input className="input" value={note} onChange={(e) => { setNote(e.target.value); setNeedNote(false); }} maxLength={500} placeholder="What was discussed? (required if you talked)" aria-label="What was discussed" aria-invalid={needNote} />
+            {needNote && <p className="sc-need" role="alert">Write what was discussed first, then tap the result.</p>}
             <label>Next call (optional) <input className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></label>
           </div>
           <div className="sc-call-res">
             {callResultsFor(!!c.account).map((x) => (
-              <button key={x.key} className="s3-btn" disabled={busy} onClick={async () => { if (await onCall(x.key, note, x.time ? at : "")) { clearNote(); setAt(""); if (!work) setOpen(false); } }}>{x.label}</button>
+              <button key={x.key} className="s3-btn" disabled={busy} onClick={async () => { if (x.talk && note.trim().length < 3) { setNeedNote(true); return; } if (await onCall(x.key, note, x.time ? at : "")) { clearNote(); setAt(""); if (!work) setOpen(false); } }}>{x.label}</button>
             ))}
           </div>
           <small>One tap saves the call{canMove ? " and moves the lead to its box" : ""}{work ? ", then the next lead opens" : ""}.</small>

@@ -1,11 +1,12 @@
 import "server-only";
-import { type SQL, and, desc, eq, getTableColumns, gte, ilike, isNull, or, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, getTableColumns, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { SHOWN } from "@/server/crm/shown";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
+import { addActivity } from "@/server/crm/leads";
 import { UNANSWERED } from "@/lib/sales360-calls";
-import { BOXES, type BoxKey, CALL_RESULTS, MANUAL_BOXES, boxFromText, boxLabel, isBox } from "@/lib/simple-crm";
+import { BOXES, type BoxKey, CALL_RESULTS, MANUAL_BOXES, SUB_BOXES, boxFromText, boxLabel, canMoveTo, isBox } from "@/lib/simple-crm";
 import { OPEN_STAGES, presetTime, leadRef } from "@/lib/sales360";
 import { SOURCE_LABEL } from "@/lib/crm";
 import { type Actor, S360Error, addNote, assignLead, isMgr, leadFor, leadWhere, logCall, markWhatsAppOpened, namesOf, salesPeople, setFollowUp, setStage } from "./core";
@@ -31,8 +32,7 @@ export function boxSql(k: BoxKey): SQL {
     case "converted": return sql`(${ACCOUNT} and ${CONVERTED})`;
     case "kyc_done": return sql`(${ACCOUNT} and ${KYC_OK} and not ${CONVERTED})`;
     case "kyc_pending": return sql`(${ACCOUNT} and not ${KYC_OK})`;
-    case "not_interested": return sql`(${NO_ACCOUNT} and ${L.stage} = 'closed' and ${L.lostReason} = 'not_interested')`;
-    case "junk": return sql`(${NO_ACCOUNT} and ${L.stage} = 'closed' and ${L.lostReason} is distinct from 'not_interested')`;
+    case "junk": return sql`(${NO_ACCOUNT} and ${L.stage} = 'closed')`;
     case "ready": return sql`(${NO_ACCOUNT} and ${L.stage} in (${OPEN}, 'converted') and ${L.assignedTo} is null)`;
     case "first_call": return sql`(${NO_ACCOUNT} and ${L.stage} = 'new' and ${L.assignedTo} is not null)`;
     case "need_call": return sql`(${NO_ACCOUNT} and ${L.stage} = 'follow_up' and ${L.assignedTo} is not null and not ${MISSED})`;
@@ -45,6 +45,9 @@ const BOX_CASE = sql.join([sql`(case`, ...BOXES.map((b) => sql`when ${boxSql(b.k
 
 /** What this person may see: managers everything, a salesman their own leads (Sales360's own rule). */
 const scope = (a: Actor) => leadWhere(a, { view: "all" }, new Date(), { noStage: true });
+
+/** Step 1-4 inside a call box: calls made so far (1 or none, 2, 3, 4 or more). */
+const stepSql = (n: number) => (n === 1 ? sql`${L.callAttempts} <= 1` : n === 4 ? sql`${L.callAttempts} >= 4` : sql`${L.callAttempts} = ${n}`);
 
 type BoxFilter = { q?: string; owner?: string };
 /** Search (name, business, city, mobile) and salesman: the same for the counts and the lists. */
@@ -67,19 +70,29 @@ export async function boxCounts(a: Actor, f: BoxFilter = {}): Promise<Record<Box
   return Object.fromEntries(BOXES.map((b) => [b.key, Number((r as Record<string, unknown>)?.[b.key] ?? 0)])) as Record<BoxKey, number>;
 }
 
+/** How many leads wait in each of the four boxes inside a call box. */
+export async function stepCounts(a: Actor, box: BoxKey, f: BoxFilter = {}): Promise<number[]> {
+  const db = await getDb();
+  const cols = Object.fromEntries([1, 2, 3, 4].map((n) => [`s${n}`, sql<number>`count(*) filter (where ${stepSql(n)})::int`]));
+  const [r] = await db.select(cols).from(L).where(and(scope(a), boxSql(box), filterSql(a, f)));
+  return [1, 2, 3, 4].map((n) => Number((r as Record<string, unknown>)?.[`s${n}`] ?? 0));
+}
+
 /** A message staff sent: from their own WhatsApp (opened here) or from WhatsApp chats. Automatic messages are not counted. */
 const STAFF_MSG = sql`m.kind in ('whatsapp', 'wa_out') and m.by_user_id is not null`;
 export const BOX_PAGE = 50;
-export async function boxList(a: Actor, box: BoxKey, opts: BoxFilter & { page?: number } = {}) {
+export async function boxList(a: Actor, box: BoxKey, opts: BoxFilter & { page?: number; step?: number; /** Running work: exactly these leads, in this order, whatever box they are in now. */ ids?: string[] } = {}) {
   const db = await getDb();
-  const where = and(scope(a), boxSql(box), filterSql(a, opts));
+  const ids = opts.ids?.slice(0, BOX_PAGE);
+  const where = ids?.length ? and(scope(a), inArray(L.id, ids)) : and(scope(a), boxSql(box), opts.step && SUB_BOXES[box] ? stepSql(opts.step) : undefined, filterSql(a, opts));
   const page = Math.max(1, Math.min(200, Math.floor(opts.page ?? 1)));
   const [rows, [{ n }]] = await Promise.all([
     db.select({ ...getTableColumns(L),
       msgs: sql<number>`(select count(*)::int from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})`, lastMsgAt: sql<string | Date | null>`(select max(m.created_at) from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})` })
-      .from(L).where(where).orderBy(box === "need_call" || box === "not_connected" ? sql`${L.nextFollowUpAt} asc nulls last` : desc(L.createdAt)).limit(BOX_PAGE).offset((page - 1) * BOX_PAGE),
+      .from(L).where(where).orderBy(box === "need_call" || box === "not_connected" ? sql`${L.nextFollowUpAt} asc nulls last` : desc(L.createdAt)).limit(BOX_PAGE).offset(ids?.length ? 0 : (page - 1) * BOX_PAGE),
     db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),
   ]);
+  if (ids?.length) rows.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
   const names = await namesOf(rows.map((r) => r.assignedTo));
   return { rows: rows.map((r) => ({ ...r, ref: leadRef(r.leadNo), owner: r.assignedTo ? names.get(r.assignedTo) ?? "" : "" })), total: Number(n), page, pages: Math.max(1, Math.ceil(Number(n) / BOX_PAGE)) };
 }
@@ -115,6 +128,8 @@ async function boxOfLead(id: string): Promise<BoxKey | null> {
  * Need another call and Called – not connected (a follow-up time is set: tomorrow 11 AM unless one is given), Potential,
  * Not interested, Junk. These two differ only by the last call's result, so a move between them corrects that result; a
  * lead with no call saved yet gets its 1st call saved as "not picked up".
+ * First call pending (owner / manager) starts the lead again: its calls are counted from 0, the history stays.
+ * A salesman never moves a lead back by hand (owner 2026-12-26). Potential needs what was discussed.
  * Boxes of customers with an account follow KYC / recharge / booking and are never set by hand.
  */
 export async function moveToBox(a: Actor, id: string, box: string, opts: { note?: string | null; at?: Date | null } = {}) {
@@ -122,8 +137,14 @@ export async function moveToBox(a: Actor, id: string, box: string, opts: { note?
   const l = await leadFor(a, id);
   if (l.orgId) throw new S360Error("This customer has an account: the box follows their KYC, recharge and booking");
   const note = opts.note?.trim().slice(0, 500) || null;
+  if (!canMoveTo(await boxOfLead(id), box, isMgr(a))) throw new S360Error("Only the owner or a sales manager can move a lead back", "forbidden");
+  if (box === "first_call") {
+    if (!l.assignedTo) throw new S360Error("Give this lead to a salesman first");
+    if (l.stage !== "new") await setStage(a, id, "new", null, note ?? "Back to First call pending");
+    await (await getDb()).update(L).set({ callAttempts: 0, lastCallAt: null, lastCallOutcome: null, lastCallResult: null, naStreak: 0, reviewAt: null, nextFollowUpAt: null, nextAction: null, fuFirstDueAt: null, fuReschedules: 0, updatedAt: new Date() }).where(eq(L.id, id));
+    return boxOfLead(id);
+  }
   if (box === "ready") {
-    if (!isMgr(a)) throw new S360Error("Only the owner or a sales manager can send a lead back to Ready to Assign", "forbidden");
     if (l.assignedTo) await assignLead(a, id, null, { reason: "Back to Ready to Assign" });
     if (l.stage !== "new") await setStage(a, id, "new", null, note ?? "Back to Ready to Assign");
     return boxOfLead(id);
@@ -138,14 +159,33 @@ export async function moveToBox(a: Actor, id: string, box: string, opts: { note?
     if (missed !== (box === "not_connected")) {
       const outcome = missed ? "callback" : "no_answer";
       await (await getDb()).update(L).set({ lastCallOutcome: outcome, lastCallResult: outcome, naStreak: missed ? 0 : 1, updatedAt: new Date() }).where(eq(L.id, id));
-      await addNote(a, id, `Moved to ${boxLabel(box)}`);
+      await addActivity(id, "status", `Moved to ${boxLabel(box)}`, a.userId);
     }
     if (l.stage !== "follow_up") await setStage(a, id, "follow_up", null, note);
     const at = opts.at ?? (l.nextFollowUpAt && l.nextFollowUpAt > new Date() ? null : presetTime("tomorrow"));
     if (at) await setFollowUp(a, id, at, note);
-  } else if (box === "potential") await setStage(a, id, "potential", null, note);
-  else await setStage(a, id, "closed", box === "not_interested" ? "not_interested" : "junk", note);
+  } else if (box === "potential") {
+    if ((note ?? "").length < 3) throw new S360Error("Write what was discussed: a Potential lead needs it");
+    await addNote(a, id, note!);
+    await setStage(a, id, "potential", null);
+  } else await setStage(a, id, "closed", "not_interested", note);
   return boxOfLead(id);
+}
+
+/** A call saved by mistake is taken back (owner / manager): one call fewer, the result of the call before counts again. The history stays. */
+export async function undoCall(a: Actor, id: string) {
+  if (!isMgr(a)) throw new S360Error("Only the owner or a sales manager can take back a call", "forbidden");
+  const l = await leadFor(a, id);
+  if (l.orgId) throw new S360Error("This customer has an account: the box follows their KYC, recharge and booking");
+  if (!l.callAttempts) throw new S360Error("No call is saved on this lead");
+  const n = l.callAttempts - 1;
+  const db = await getDb(), A = schema.crmActivities;
+  const [before] = n ? await db.select({ meta: A.meta, at: A.createdAt }).from(A).where(and(eq(A.leadId, id), eq(A.kind, "call"), sql`${A.meta}->>'attempt' = ${String(n)}`)).orderBy(desc(A.createdAt)).limit(1) : [];
+  const was = (before?.meta as { outcome?: string } | null)?.outcome ?? null;
+  await db.update(L).set({ callAttempts: n, lastCallOutcome: was, lastCallResult: was, lastCallAt: before?.at ?? null, naStreak: UNANSWERED.includes(was ?? "") ? Math.max(1, l.naStreak - 1) : 0, reviewAt: null, updatedAt: new Date() }).where(eq(L.id, id));
+  await addActivity(id, "status", `Call ${l.callAttempts} taken back`, a.userId);
+  if (!n && l.stage === "follow_up") await setStage(a, id, "new", null);
+  return { calls: n, box: await boxOfLead(id) };
 }
 
 /**
@@ -156,6 +196,7 @@ export async function saveCall(a: Actor, id: string, result: string, opts: { not
   const r = CALL_RESULTS.find((x) => x.key === result);
   if (!r) throw new S360Error("Pick what happened on the call");
   if (opts.at && opts.at.getTime() < Date.now() - 60_000) throw new S360Error("The next call time has passed - pick a later one");
+  if (r.talk && (opts.note ?? "").trim().length < 3) throw new S360Error("Write what was discussed on the call");
   let l = await leadFor(a, id);
   if (l.orgId ? !r.account : r.key === "talked") throw new S360Error("This result does not fit this lead");
   if (!l.assignedTo && !l.orgId && isMgr(a) && (await salesPeople()).some((p) => p.id === a.userId)) {
@@ -168,7 +209,7 @@ export async function saveCall(a: Actor, id: string, result: string, opts: { not
     // a new lead goes to Follow-up by itself (logCall); a Potential lead that did not pick up stays Potential
     : r.box === "need_call" || r.box === "not_connected" ? (l.stage === "closed" ? "follow_up" : null) : r.box === "potential" ? "potential" : r.box ? "closed" : null;
   const at = r.time ? opts.at ?? (r.key === "call_again" ? presetTime("tomorrow") : null) : null;
-  await logCall(a, id, r.outcome, opts.note?.trim().slice(0, 500) || null, at, new Date(), { stage, closeReason: r.box === "not_interested" ? "not_interested" : r.box === "junk" ? "junk" : null });
+  await logCall(a, id, r.outcome, opts.note?.trim().slice(0, 500) || null, at, new Date(), { stage, closeReason: r.box === "junk" ? "not_interested" : null });
   const now = await leadFor(a, id);
   return { calls: now.callAttempts, box: await boxOfLead(id), next: now.nextFollowUpAt };
 }
@@ -239,7 +280,7 @@ export async function excelDownload(a: Actor) {
     "Vishwaship Simple CRM – Excel",
     "",
     "1. 'Box now' shows where each lead is today. Use the filter arrow on any column to see one box.",
-    "2. 'Move to box': pick Ready to Assign, Need another call, Called – not connected, Potential, Not interested or Junk lead.",
+    "2. 'Move to box': pick Ready to Assign, Need another call, Called – not connected, Potential (write the Note) or Not interested / Junk.",
     "3. 'Assign to salesman': pick the salesman. A lead in Ready to Assign then goes to First call pending.",
     "4. 'Note' (optional) is saved on the lead's history.",
     "5. Save the file and upload it on Sales360 → Simple CRM → Upload Excel. Only the rows you changed are applied.",
@@ -317,7 +358,6 @@ export async function excelUpload(a: Actor, data: ArrayBuffer): Promise<UploadRe
  */
 export async function linkAccounts(limit = 200) {
   const db = await getDb();
-  const { addActivity } = await import("@/server/crm/leads");
   const linked = await db.execute(sql`update crm_leads l set org_id = u.org_id, updated_at = now()
     from users u
     where l.org_id is null and u.kind = 'customer' and u.org_id is not null and l.stage <> 'closed'
