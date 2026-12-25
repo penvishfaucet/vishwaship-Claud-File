@@ -438,6 +438,14 @@ export async function pickupBlockedByCod(orderId: string): Promise<string | null
   return null;
 }
 
+/** The courier refused the buyer's cancellation: the same automatic path as any cancel (asks again, mails the partner, refunds on proof). */
+async function keepAsking(c: { id: string; orgId: string; orderId: string }, shipmentId: string): Promise<boolean> {
+  const r = await (await import("@/server/shipments/cancel")).cancelOrder({ orgId: c.orgId, orderId: c.orderId, actorUserId: null, actorKind: "system", reason: "Buyer cancelled the COD order on WhatsApp", keepTrying: true });
+  if (!r.ok && r.state === "requested") await setCancellation(c.id, "requested", "The courier has not cancelled it yet. We keep asking automatically");
+  if (!r.ok && r.state !== "requested") console.error("[cod cancel]", shipmentId, r.message);
+  return r.ok || r.state === "requested";
+}
+
 /** Job cod.cancel — ask the carrier to cancel; refund the shipping charge once on acknowledgement. */
 export async function runCarrierCancellation(confirmationId: string, shipmentId: string, attempt: number): Promise<{ done: true } | { retryInSec: number; error?: string }> {
   const db = await getDb();
@@ -462,12 +470,14 @@ export async function runCarrierCancellation(confirmationId: string, shipmentId:
   const r = await adapter.cancel(await providerContext(acct), { providerOrderRef: ship.providerOrderRef ?? ship.orderId, awb: ship.awb });
   if (!r.ok) {
     if (r.error.retryable && attempt < 5) return { retryInSec: 60 * attempt, error: r.error.message };
+    if (await keepAsking(c, ship.id)) return { done: true };
     await setCancellation(c.id, "failed", `Courier refused: ${r.error.message}`.slice(0, 300));
     await alert(c.orgId, c.orderId, `Courier did not cancel shipment ${ship.awb ?? ""}: ${r.error.message}. Cancel it manually or contact support.`);
     await audit({ actorKind: "system", orgId: c.orgId, action: "cod.cancellation_failed", targetType: "shipment", targetId: ship.id, details: { error: r.error.message } });
     return { done: true };
   }
   if (!r.value.acknowledged) {
+    if (await keepAsking(c, ship.id)) return { done: true };
     await setCancellation(c.id, "failed", "Courier did not acknowledge the cancellation");
     await alert(c.orgId, c.orderId, `Courier did not acknowledge cancellation of ${ship.awb ?? ""}. Action required.`);
     return { done: true };

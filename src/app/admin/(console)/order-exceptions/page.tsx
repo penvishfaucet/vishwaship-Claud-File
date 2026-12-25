@@ -10,7 +10,6 @@ import { getSetting } from "@/server/quotes/service";
 import { refreshFromCarrier } from "@/server/tracking/service";
 import { QUIET_HOURS, trackingOverview } from "@/server/tracking/health";
 import { openCancelled } from "@/server/shipments/refund";
-import { ConfirmPartnerCancel } from "@/components/portal/ConfirmPartnerCancel";
 import { type PrintFormat, PRINT_FORMATS } from "@/lib/order-view";
 import { statusLabel } from "@/lib/status";
 
@@ -107,11 +106,11 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
 
       <section className="mb16" id="cancel-open">
         <h2 className="b mb12" style={{ fontSize: 16 }}>Cancelled, booking still open ({halfCancelled.length})</h2>
-        <p className="small muted" style={{ marginTop: -6 }}>The courier shows these as cancelled, but the customer is not refunded yet. Check the partner panel, then confirm: the booking closes and the customer gets the charge back once. A refund already given by hand is counted.</p>
+        <p className="small muted" style={{ marginTop: -6 }}>For information only: the software cancels these at the courier partner, refunds the customer once and closes the booking by itself, within about 10 minutes.</p>
         {halfCancelled.length === 0 ? <div className="card empty"><p className="muted">Every cancelled shipment is closed.</p></div> : (
           <div className="card p0 tbl-wrap"><table className="tbl">
-            <thead><tr><th>Customer</th><th>Order</th><th>Courier / AWB</th><th>Charge</th><th>Confirm</th></tr></thead>
-            <tbody>{halfCancelled.map(({ s: x, o, org }) => <tr key={x.id}><td className="small">{org}</td><td className="small">{o.orderNumber}</td><td className="small">{x.carrierName}<div className="mono tiny"><Link className="link-navy" href={`/admin/shipments/${x.id}/`}>{x.awb ?? "—"}</Link></div></td><td className="small">{inr(x.sellPaise)}</td><td>{can(staff.role, "finance.adjust") ? <ConfirmPartnerCancel shipmentId={x.id} /> : "Ask finance"}</td></tr>)}</tbody></table></div>
+            <thead><tr><th>Customer</th><th>Order</th><th>Courier / AWB</th><th>Charge</th><th>State</th></tr></thead>
+            <tbody>{halfCancelled.map(({ s: x, o, org }) => <tr key={x.id}><td className="small">{org}</td><td className="small">{o.orderNumber}</td><td className="small">{x.carrierName}<div className="mono tiny"><Link className="link-navy" href={`/admin/shipments/${x.id}/`}>{x.awb ?? "—"}</Link></div></td><td className="small">{inr(x.sellPaise)}</td><td>{(o.meta as { cancelRequest?: unknown } | null)?.cancelRequest ? "Asking the courier again" : "In the next round"}</td></tr>)}</tbody></table></div>
         )}
       </section>
 

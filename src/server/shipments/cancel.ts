@@ -7,6 +7,8 @@ import { newId } from "@/server/util/ids";
 import { refundCancelledShipment } from "./refund";
 
 const PRE_PICKUP = ["booked", "pickup_pending"];
+/** Our software finishes every cancellation (owner 2026-12-25: no work for the team); only what it cannot do reaches the owner. */
+const OWNER_ONLY = "staff.manage";
 /** `requested`: the courier partner did not answer (504, timeout); we keep asking by ourselves. Nothing is refunded yet. */
 export type CancelResult = { ok: true; state: "cancelled"; refundedPaise: number; message: string } | { ok: false; state: "requested"; message: string } | { ok: false; state: "not_found" | "not_allowed" | "failed"; message: string };
 
@@ -33,27 +35,32 @@ export async function cancelOrder(a: { orgId: string; orderId: string; actorUser
     await audit({ actorUserId: a.actorUserId, actorKind: a.actorKind, orgId: a.orgId, action: "order.cancel", targetType: "order", targetId: order.id, details: { reason: a.reason } });
     return { ok: true, state: "cancelled", refundedPaise: 0, message: "Order cancelled" };
   }
-  if (ship.bookingStatus !== "confirmed" || !PRE_PICKUP.includes(ship.status)) {
+  if (ship.bookingStatus !== "confirmed" || ![...PRE_PICKUP, "cancelled"].includes(ship.status)) {
     return { ok: false, state: "not_allowed", message: `Shipment is ${ship.status.replace(/_/g, " ")} — the courier no longer accepts cancellation. Raise an RTO from NDR or contact support.` };
   }
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, ship.providerAccountId));
   const ad = acct ? adapterFor(acct) : null;
+  const waitMessage = `Not cancelled yet: ${ship.carrierName} has not confirmed the cancellation. We keep asking automatically. As soon as the courier cancels it, your refund comes to your wallet by itself. Please do not hand over the parcel.`;
+  if ((!acct || !ad || !ad.implemented.includes("cancel")) && a.keepTrying) {
+    await queueCancel(order, ship.id, a, "No cancellation in the partner's API");
+    return { ok: false, state: "requested", message: waitMessage };
+  }
   if (!acct || !ad || !ad.implemented.includes("cancel")) return { ok: false, state: "failed", message: "This courier does not support cancellation through Vishwaship. Contact support." };
   const r = await askCourier(ad, acct, ship, !!cancelRequestOf(order.meta));
   await audit({ actorUserId: a.actorUserId, actorKind: a.actorKind, orgId: a.orgId, action: r.ok && r.value.acknowledged ? "shipment.cancel" : "shipment.cancel_failed", targetType: "order", targetId: order.id, details: { awb: ship.awb, reason: a.reason, error: r.ok ? undefined : r.error.message } });
   // a refusal is not the end either (owner 2026-12-24): asked again, then the partner's team is mailed; the refund waits for proof
-  if (!r.ok && a.keepTrying && r.error.category !== "unsupported") {
-    await queueCancel(order, ship.id, a, r.error.message);
-    return { ok: false, state: "requested", message: `Your cancellation is saved. ${ship.carrierName} ${noAnswer(r.error) ? "is not answering right now" : "has not confirmed it yet"}, so we keep asking until it goes through. The shipping charge comes back to your wallet as soon as the courier confirms. Please do not hand over the parcel.` };
+  if (a.keepTrying && (!r.ok || !r.value.acknowledged)) {
+    await queueCancel(order, ship.id, a, r.ok ? "Courier did not acknowledge the cancellation" : r.error.message);
+    return { ok: false, state: "requested", message: waitMessage };
   }
   if (!r.ok) return { ok: false, state: "failed", message: `Courier did not cancel: ${r.error.message}` };
   if (!r.value.acknowledged) return { ok: false, state: "failed", message: "Courier did not acknowledge the cancellation. Contact support." };
-  await closeCancelledShipment(order, ship, a);
-  return { ok: true, state: "cancelled", refundedPaise: ship.sellPaise, message: `Cancelled with ${ship.carrierName}; ${ship.sellPaise > 0 ? "shipping charge refunded to wallet" : "no charge to refund"}` };
+  const { refundedPaise } = await closeCancelledShipment(order, ship, a);
+  return { ok: true, state: "cancelled", refundedPaise, message: `Cancelled with ${ship.carrierName}; ${refundedPaise > 0 ? "shipping charge refunded to wallet" : ship.sellPaise > 0 ? "the charge was already refunded" : "no charge to refund"}` };
 }
 
 /** Waiting for the courier partner to confirm a cancellation (orders.meta.cancelRequest). */
-/** `raised`: the partner's team and ours were told to cancel it by hand. */
+/** `raised`: the partner's team was asked by mail to cancel it. */
 export type CancelRequest = { at: string; error: string; raised?: string };
 export const cancelRequestOf = (meta: unknown) => ((meta ?? {}) as { cancelRequest?: CancelRequest }).cancelRequest ?? null;
 
@@ -72,12 +79,12 @@ async function askCourier(ad: NonNullable<ReturnType<typeof adapterFor>>, acct: 
 }
 
 type By = { actorUserId: string | null; actorKind: "customer" | "staff" | "system"; reason?: string; notifyBuyer?: boolean };
-/** Minutes until the next try: about 11 hours in all, then our team is told. */
+/** Minutes until the next try: about 11 hours in all, then every 2 hours. */
 const WAIT_MIN = [1, 3, 10, 30, 60, 180, 360];
-/** Refused this many times (about 5 minutes) → mail to the partner and alert to our team. */
+/** Refused this many times (about 5 minutes) → mail to the partner. */
 const RAISE_AT = 3;
-/** Raised ones are looked at every 6 hours for this long. */
-const WATCH_HOURS = 6, WATCH_DAYS = 7;
+/** Raised ones are asked again this often, for this long. */
+const WATCH_HOURS = 2, WATCH_DAYS = 30;
 
 async function queueCancel(order: OrderRow, shipmentId: string, by: By, error: string) {
   const db = await getDb(), orderId = order.id, raised = cancelRequestOf(order.meta)?.raised;
@@ -112,12 +119,14 @@ export async function retryCancel(p: { orderId: string; shipmentId: string; by: 
   };
   const collected = async () => {
     await clearRequest(x.o.id);
+    await db.update(schema.codConfirmations).set({ cancellationStatus: "action_required", cancellationReason: "The courier collected it before the cancellation went through", cancellationAt: new Date() })
+      .where(and(eq(schema.codConfirmations.orderId, x.o.id), eq(schema.codConfirmations.cancellationStatus, "requested")));
     await log("shipment.cancel_failed", { error: `Courier status: ${x.s.status}` });
     await say(`${x.o.orderNumber}: could not be cancelled, the courier has already collected it. Raise an RTO or contact support.`);
     return { done: true as const };
   };
-  const alertTeam = (title: string) => db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "cancel_failed", title: title.slice(0, 200), href: `/admin/shipments/?q=${encodeURIComponent(x.o.orderNumber)}`, perm: "shipments.read" });
-  /** Once per cancellation: the partner's team gets a mail (cancel + refund), ours an alert. The order stays "Cancelling". */
+  const alertTeam = (title: string) => db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "cancel_failed", title: title.slice(0, 200), href: `/admin/shipments/?q=${encodeURIComponent(x.o.orderNumber)}`, perm: OWNER_ONLY });
+  /** Once per cancellation: the partner's team gets a mail (cancel + refund). The order stays "Cancelling". No address to mail → the owner is told. */
   const raise = async (error: string) => {
     const req = cancelRequestOf(x.o.meta)!;
     if (req.raised) return;
@@ -127,8 +136,8 @@ export async function retryCancel(p: { orderId: string; shipmentId: string; by: 
     const mailed = await (await import("@/server/support-agent/cancel-mail")).mailCancel(x.s.id).catch((e) => { console.error("[cancel mail]", (e as Error).message); return false; });
     await log("shipment.cancel_failed", { error, mailed });
     const { hideProviders } = await import("@/server/customer-safe");
-    await say(`${x.o.orderNumber}: ${hideProviders(`${x.s.carrierName} has not cancelled it yet. Our team is taking it up.`)}`);
-    await alertTeam(`Cancel by hand in the partner panel${mailed ? " (partner mailed)" : ""}: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
+    await say(`${x.o.orderNumber}: ${hideProviders(`${x.s.carrierName} has not cancelled it yet. We asked them again and keep asking. Your refund comes automatically once it is cancelled.`)}`);
+    if (!mailed) await alertTeam(`The courier partner refuses a cancellation and could not be mailed: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
   };
   /** The job queue ends a job after 8 tries: a raised cancellation goes on in a slow follow-up job until there is proof. */
   const keepWatching = async (error: string) => {
@@ -198,6 +207,8 @@ export async function closeCancelledShipment(order: OrderRow, ship: ShipmentRow,
     }
   }
   await db.update(schema.jobs).set({ status: "done", lastError: "shipment cancelled" }).where(and(eq(schema.jobs.dedupeKey, `pickup.auto:${ship.id}`), inArray(schema.jobs.status, ["queued", "failed"])));
+  await db.update(schema.codConfirmations).set({ cancellationStatus: "cancelled", cancellationReason: "Cancelled with courier; shipping charge refunded to wallet", cancellationAt: new Date() })
+    .where(and(eq(schema.codConfirmations.orderId, order.id), eq(schema.codConfirmations.cancellationStatus, "requested")));
   await db.update(schema.orders).set({ status: "cancelled", meta: sql`coalesce(${schema.orders.meta}, '{}'::jsonb) - 'cancelRequest'` }).where(eq(schema.orders.id, order.id));
   const refunded = await refundCancelledShipment(a.orgId, ship, order.orderNumber);
   // already on a tax invoice (e.g. booked on the 31st, cancelled after the monthly invoice): the refund gets a credit note,

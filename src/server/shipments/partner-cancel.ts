@@ -47,12 +47,26 @@ export function missingRefunds(rows: Array<Record<string, unknown>>, ships: Arra
   const all = ships.flatMap(ids), back = cancelledAwbsIn(rows, all), text = rows.filter((r) => !isCancelRefundRow(r)).map((r) => JSON.stringify(r)).join("\n");
   return ships.filter((s) => ids(s).some((i) => i.length >= 8 && text.includes(i)) && !ids(s).some((i) => back.has(i))).map((s) => `${s.no} (${s.awb})`);
 }
+/** Our money did not come back: the partner is asked by mail, once per shipment and at most 5 in one round. Returns what could not be mailed. */
+async function askRefund(ships: Array<{ id: string; orderId: string; orgId: string; awb: string | null; no: string }>): Promise<string[]> {
+  const db = await getDb(), A = schema.auditLog, left: string[] = [];
+  let sent = 0;
+  for (const s of ships) {
+    const [asked] = await db.select({ id: A.id }).from(A).where(and(eq(A.targetId, s.orderId), eq(A.action, "shipment.partner_refund_asked"))).limit(1);
+    if (asked || sent >= 5) continue;
+    const mailed = await (await import("@/server/support-agent/cancel-mail")).mailRefundMissing(s.id).catch((e) => { console.error("[refund mail]", (e as Error).message); return false; });
+    if (!mailed) { left.push(`${s.no} (${s.awb})`); continue; }
+    sent++;
+    await audit({ actorKind: "system", orgId: s.orgId, action: "shipment.partner_refund_asked", targetType: "order", targetId: s.orderId, details: { awb: s.awb } });
+  }
+  return left;
+}
 /** One alert for each new list, not one every 3 hours. */
 async function alertMissing(name: string, list: string[]) {
   const db = await getDb(), A = schema.staffAlerts;
   const title = `${name} has not refunded ${list.length} cancelled shipment(s): ${list.join(", ")}`.slice(0, 200);
   const [told] = await db.select({ id: A.id }).from(A).where(eq(A.title, title)).limit(1);
-  if (!told) await db.insert(A).values({ id: newId("sal"), kind: "partner_wallet_problem", title, href: "/admin/partner-wallets/", perm: "finance.read" });
+  if (!told) await db.insert(A).values({ id: newId("sal"), kind: "partner_wallet_problem", title, href: "/admin/partner-wallets/", perm: "staff.manage" });
 }
 
 /** Every passbook line of the last `days` days (also read by rto/auto.ts). */
@@ -81,7 +95,7 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
   const db = await getDb();
   const open = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, [...PRE_PICKUP, "cancelled"]), isNotNull(schema.shipments.awb)));
-  const cancelledHere = await db.select({ awb: schema.shipments.awb, ref: schema.shipments.providerOrderRef, no: schema.orders.orderNumber }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
+  const cancelledHere = await db.select({ id: schema.shipments.id, orderId: schema.shipments.orderId, orgId: schema.shipments.orgId, awb: schema.shipments.awb, ref: schema.shipments.providerOrderRef, no: schema.orders.orderNumber }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "cancelled"), isNotNull(schema.shipments.awb), gte(schema.shipments.createdAt, new Date(Date.now() - 30 * 86400_000)),
       sql`not exists (select 1 from audit_log l where l.target_id = ${schema.orders.id} and l.action in ('shipment.cancel', 'shipment.partner_cancelled') and l.created_at > now() - interval '1 day')`));
   if (!open.length && !cancelledHere.length) return { at, ok: true, message: `No ${name} shipment waiting for pickup`, checked: 0, lines: 0, cancelled: [] };
@@ -91,7 +105,10 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
   // a cancel line may name the AWB or Shipmozo's own order id (61041AP…): either is enough
   const hit = cancelledAwbsIn(rows, open.flatMap((x) => [String(x.s.awb), String(x.s.providerOrderRef ?? "")]));
   const refundMissing = missingRefunds(rows, cancelledHere);
-  if (commit && refundMissing.length) await alertMissing(name, refundMissing);
+  if (commit && refundMissing.length) {
+    const unsent = await askRefund(cancelledHere.filter((s) => refundMissing.includes(`${s.no} (${s.awb})`)));
+    if (unsent.length) await alertMissing(name, unsent);
+  }
   const done: string[] = [];
   for (const { s, o } of open) {
     if (!hit.has(String(s.awb)) && !(s.providerOrderRef && hit.has(s.providerOrderRef))) continue;

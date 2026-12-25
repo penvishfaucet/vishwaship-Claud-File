@@ -11,13 +11,17 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 vi.mock("@/server/whatsapp/service", () => ({ queueShipmentEvent: async () => null }));
 vi.mock("@/server/tracking/service", () => ({ refreshFromCarrier: async () => ({ ok: true }) }));
-const rows: Array<Record<string, unknown>> = [];
 vi.mock("@/server/weight/shipmozo-panel", () => ({ PANEL_BASE: "https://x", panelSession: async () => ({ token: "t" }), rowsOf: (x: unknown) => (Array.isArray(x) ? x : []) }));
+
+const yes = { ok: true, value: { acknowledged: true } }, no = { ok: false, error: { category: "validation", message: "Refused", retryable: false } };
+let answer: unknown = no, asked: string[] = [], mails: string[] = [];
+vi.mock("@/server/providers/registry", () => ({ adapterFor: () => ({ key: "fake", implemented: ["cancel"], cancel: async (_c: unknown, r: { awb: string }) => { asked.push(r.awb); return answer; } }), providerContext: async () => ({}) }));
+vi.mock("@/server/support-agent/cancel-mail", () => ({ mailCancel: async (id: string) => { mails.push(`cancel ${id}`); return true; }, mailRefundMissing: async (id: string) => { mails.push(`refund ${id}`); return true; } }));
 
 const { credit, debit } = await import("@/server/ledger/wallet");
 const { withLedger } = await import("@/server/ledger/db-store");
 const { closeRefundedCancels, namesCancelled } = await import("./refund");
-const { closeCancelledShipment, confirmPartnerCancel } = await import("./cancel");
+const { cancelOrder, closeCancelledShipment, confirmPartnerCancel, retryCancel } = await import("./cancel");
 const { sweepShipmozoCancels } = await import("./partner-cancel");
 const { collectInvoiceLines } = await import("@/server/gst/invoicing");
 
@@ -42,7 +46,7 @@ beforeAll(async () => {
   await db.insert(schema.wallets).values({ id: "w", orgId: "org" });
   await db.insert(schema.providerAccounts).values({ id: "pa", adapter: "shipmozo", category: "shipping", label: "Shipmozo", status: "enabled" });
 }, 120_000);
-beforeEach(() => { rows.length = 0; });
+beforeEach(async () => { answer = no; asked = []; mails = []; await db.update(schema.shipments).set({ bookingStatus: "cancelled" }).where(eq(schema.shipments.bookingStatus, "confirmed")); });
 
 describe("refunded by hand", () => {
   it("the Ekkam case: the booking closes, nothing is paid again, however often it is asked", async () => {
@@ -80,25 +84,54 @@ describe("refunded by hand", () => {
   });
 });
 
-describe("not refunded, or not cancelled", () => {
-  it("cancelled without proof: no money moves, staff are told once", async () => {
-    const a = await ship();
-    for (let i = 0; i < 2; i++) expect((await closeRefundedCancels()).waiting).toContain(a.no);
-    expect((await get(a.id)).bookingStatus).toBe("confirmed");
+const alerts = async () => (await db.select().from(schema.staffAlerts)).length;
+const job = async (id: string) => (await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `shipment.cancel:${id}`)))[0];
+const passbook = (awb: string, narration: string) => (async () => ({ json: async () => ({ data: [{ awb_number: awb, narration }] }) })) as unknown as typeof fetch;
+
+describe("fully automatic: no work for the team (owner 2026-12-25)", () => {
+  it("the courier shows it cancelled: we press Cancel there, the refund follows, once", async () => {
+    const a = await ship(); answer = yes;
+    const before = await alerts();
+    for (let i = 0; i < 2; i++) await closeRefundedCancels();
+    expect(asked).toEqual([a.awb]);
+    expect((await get(a.id)).bookingStatus).toBe("cancelled");
+    expect(await refunds(a.id)).toEqual([25_240]);
+    expect(await alerts()).toBe(before);
+  });
+  it("customer cancels, the partner refuses: told so, asked again, partner mailed, refunded when it goes through", async () => {
+    const a = await ship({ status: "pickup_pending" }), o = (await get(a.id)).orderId, before = await alerts();
+    const r = await cancelOrder({ orgId: "org", orderId: o, actorUserId: "c", actorKind: "customer", keepTrying: true });
+    expect(r).toMatchObject({ ok: false, state: "requested", message: expect.stringMatching(/Not cancelled yet.*As soon as the courier cancels it, your refund comes/) });
+    const p = (await job(a.id)).payload as Parameters<typeof retryCancel>[0];
+    await retryCancel(p, 1); await retryCancel(p, 3);
+    expect(mails).toEqual([`cancel ${a.id}`]);
     expect(await refunds(a.id)).toEqual([]);
-    expect(await bells(`cancelopen_${a.id}`)).toBe(1);
-    // the partner's own refund line is the proof: closed and refunded once
-    const f = (async () => ({ json: async () => ({ data: [{ awb_number: a.awb, narration: "Order Cancel amount Received" }] }) })) as unknown as typeof fetch;
-    await sweepShipmozoCancels({ fetchImpl: f });
-    await sweepShipmozoCancels({ fetchImpl: f });
+    expect(await alerts()).toBe(before); // nothing for the staff
+    answer = yes;
+    await retryCancel(p, 4);
+    expect(await refunds(a.id)).toEqual([25_240]);
+    expect((await get(a.id)).bookingStatus).toBe("cancelled");
+  });
+  it("the partner's own refund line closes it and refunds the customer, once", async () => {
+    const a = await ship();
+    const f = passbook(a.awb, "Order Cancel amount Received");
+    for (let i = 0; i < 2; i++) await sweepShipmozoCancels({ fetchImpl: f });
     expect(await refunds(a.id)).toEqual([25_240]);
   });
-  it("refunded by hand while the courier still has it: booking stays, staff are told", async () => {
-    const a = await ship({ status: "in_transit" });
-    await hand(`cancelled ${a.awb}`);
-    await closeRefundedCancels();
-    expect((await get(a.id)).bookingStatus).toBe("confirmed");
-    expect(await bells(`handrefund_${a.id}`)).toBe(1);
+  it("our money did not come back: the partner is mailed by itself, once", async () => {
+    const a = await ship({ bookingStatus: "cancelled" }), before = await alerts();
+    for (let i = 0; i < 2; i++) await sweepShipmozoCancels({ fetchImpl: passbook(a.awb, "Order Shipping amount Deducted") });
+    expect(mails).toEqual([`refund ${a.id}`]);
+    expect(await alerts()).toBe(before);
+  });
+  it("refunded by hand, booking still open: cancelled at the courier; one already collected only tells the owner", async () => {
+    const a = await ship({ status: "pickup_pending" }), b = await ship({ status: "in_transit" }); answer = yes;
+    for (const x of [a, b]) await hand(`cancelled ${x.awb}`);
+    for (let i = 0; i < 2; i++) await closeRefundedCancels();
+    expect(asked).toEqual([a.awb]);
+    expect([(await get(a.id)).bookingStatus, (await get(b.id)).bookingStatus]).toEqual(["cancelled", "confirmed"]);
+    expect(await refunds(a.id)).toEqual([]);
+    expect(await bells(`handrefund_${b.id}`)).toBe(1);
   });
   it("a cancelled parcel is never on the GST invoice, a live one is", async () => {
     const a = await ship(), b = await ship({ status: "in_transit" });

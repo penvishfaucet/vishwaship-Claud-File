@@ -5,6 +5,7 @@ import { getDb, schema } from "@/server/db/client";
 import { withLedger } from "@/server/ledger/db-store";
 import { credit } from "@/server/ledger/wallet";
 import { formatINR } from "@/lib/money";
+import { newId } from "@/server/util/ids";
 
 /**
  * One cancelled parcel = one refund and one closed booking (owner rule 2026-12-25).
@@ -13,7 +14,8 @@ import { formatINR } from "@/lib/money";
  * stayed open: the monthly GST invoice would have billed it, and closing it later would have refunded it a second time.
  *   - A refund staff posted by hand counts: only what is still missing is credited.
  *   - Cancelled and refunded, booking still open → closed here, every 10 minutes.
- *   - Cancelled but not refunded, or refunded but not cancelled → staff bell, once. No money moves without proof.
+ *   - Cancelled but not refunded, or refunded but not cancelled → our software presses Cancel at the courier partner and
+ *     keeps asking (cancel.ts); the refund follows by itself on proof. No work for the team (owner 2026-12-25).
  */
 type Ship = Pick<typeof schema.shipments.$inferSelect, "id" | "awb" | "sellPaise" | "createdAt">;
 const L = schema.ledgerEntries;
@@ -51,7 +53,17 @@ export async function openCancelled() {
     .where(and(eq(S.status, "cancelled"), eq(S.bookingStatus, "confirmed"))).orderBy(S.createdAt).limit(200);
 }
 
-const bell = async (id: string, title: string, href: string) => { await (await getDb()).insert(schema.staffAlerts).values({ id, kind: "cancel_open", perm: "shipments.read", title: title.slice(0, 200), href }).onConflictDoNothing(); };
+/** Press Cancel at the courier partner for them; a refusal is asked again by the job shipment.cancel. */
+async function pressCancel(s: typeof schema.shipments.$inferSelect, o: typeof schema.orders.$inferSelect, reason: string) {
+  if ((o.meta as { cancelRequest?: unknown } | null)?.cancelRequest) return false; // being asked already
+  const r = await (await import("./cancel")).cancelOrder({ orgId: s.orgId, orderId: o.id, actorUserId: null, actorKind: "system", reason, notifyBuyer: false, keepTrying: true });
+  if (r.ok && r.refundedPaise > 0) await (await getDb()).insert(schema.inAppAlerts).values({ id: newId("al"), orgId: s.orgId, kind: "tracking", href: `/portal/orders/${o.id}/`,
+    title: `${o.orderNumber}: cancelled by the courier${s.awb ? ` (AWB ${s.awb})` : ""} — shipping charge refunded to your wallet` });
+  return r.ok;
+}
+
+/** Only for what the software cannot finish: the owner, not the team. */
+const bell = async (id: string, title: string, href: string) => { await (await getDb()).insert(schema.staffAlerts).values({ id, kind: "cancel_open", perm: "staff.manage", title: title.slice(0, 200), href }).onConflictDoNothing(); };
 
 /** Job shipments.close_cancelled, every 10 minutes. */
 export async function closeRefundedCancels(): Promise<{ closed: string[]; waiting: string[] }> {
@@ -65,8 +77,7 @@ export async function closeRefundedCancels(): Promise<{ closed: string[]; waitin
         await audit({ actorKind: "system", orgId: s.orgId, action: "shipment.cancel", targetType: "order", targetId: o.id, details: { awb: s.awb, refundedPaise: 0, proof: "Already refunded by hand (wallet adjustment)" } });
         closed.push(o.orderNumber);
       } else {
-        waiting.push(o.orderNumber);
-        await bell(`cancelopen_${s.id}`, `Cancelled by the courier, not refunded yet: ${o.orderNumber}, AWB ${s.awb ?? "-"} (${s.provider}). Check the partner panel, then confirm it`, "/admin/order-exceptions/#cancel-open");
+        (await pressCancel(s, o, "The courier shows it as cancelled") ? closed : waiting).push(o.orderNumber);
       }
     } catch (e) { console.error("[close cancelled]", o.orderNumber, (e as Error).message); }
   }
@@ -76,10 +87,16 @@ export async function closeRefundedCancels(): Promise<{ closed: string[]; waitin
   const awbs = [...new Set(notes.flatMap((n) => (n.memo ?? "").toUpperCase().split(/[^A-Z0-9]+/)).filter((x) => /\d{8,}/.test(x)))];
   if (awbs.length) {
     const S = schema.shipments;
-    const live = await db.select({ s: S, n: schema.orders.orderNumber }).from(S).innerJoin(schema.orders, eq(schema.orders.id, S.orderId))
+    const live = await db.select({ s: S, o: schema.orders }).from(S).innerJoin(schema.orders, eq(schema.orders.id, S.orderId))
       .where(and(inArray(S.awb, awbs), eq(S.bookingStatus, "confirmed"), sql`${S.status} <> 'cancelled'`));
-    for (const { s, n } of live) if (notes.some((x) => x.orgId === s.orgId && namesCancelled(x.memo ?? "", s.awb, n)))
-      await bell(`handrefund_${s.id}`, `Refunded by hand as cancelled, but the booking is open: ${n}, AWB ${s.awb} is "${s.status.replace(/_/g, " ")}" (${formatINR(s.sellPaise)}). Cancel it at the courier`, `/admin/shipments/${s.id}/`);
+    for (const { s, o } of live) {
+      const n = o.orderNumber;
+      if (!notes.some((x) => x.orgId === s.orgId && namesCancelled(x.memo ?? "", s.awb, n))) continue;
+      const [w] = await db.select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, s.orgId));
+      if (!w || s.sellPaise <= 0 || (await handRefundPaise(w.id, s, n)) < s.sellPaise) continue;
+      if (["booked", "pickup_pending"].includes(s.status)) await pressCancel(s, o, "Refunded by hand as cancelled").catch((e) => console.error("[close cancelled]", n, (e as Error).message));
+      else await bell(`handrefund_${s.id}`, `Refunded by hand as cancelled, but the courier has the parcel: ${n}, AWB ${s.awb} is "${s.status.replace(/_/g, " ")}" (${formatINR(s.sellPaise)})`, `/admin/shipments/${s.id}/`);
+    }
   }
   return { closed, waiting };
 }

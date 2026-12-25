@@ -13,7 +13,7 @@ export function CancelOrder({ orderId, booked }: { orderId: string; booked: bool
     const r = await fetch(`/api/portal/orders/${orderId}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
-    setMsg(r.ok ? { ok: true, text: j.message } : { ok: false, text: j.error?.message ?? "Cancellation failed" });
+    setMsg(r.status === 202 ? { ok: false, text: j.message } : r.ok ? { ok: true, text: j.message } : { ok: false, text: j.error?.message ?? "Cancellation failed" });
     if (r.ok) router.refresh();
   }
   return (
