@@ -51,7 +51,7 @@ export default async function Team() {
       {access && (
         <section className="s3-card" id="authority">
           <h2>Customer profile authority</h2>
-          <p className="s3-muted" style={{ marginTop: -6 }}>Only you can see and change this. Everything is off until you switch it on. Each wallet entry by a salesman comes to your bell, and every change is in the audit log.</p>
+          <p className="s3-muted" style={{ marginTop: -6 }}>Only you can see and change this. “Make rate links” is on for every salesman, new ones too; everything else is off until you switch it on. Each wallet entry by a salesman comes to your bell, and every change is in the audit log.</p>
           {access.length ? <AccessTable people={access} /> : <p className="s3-muted">No sales staff yet.</p>}
         </section>
       )}

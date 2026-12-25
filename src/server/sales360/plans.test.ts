@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
-import { NO_GRANT } from "@/lib/sales360-access";
+import { NO_GRANT, cleanGrant } from "@/lib/sales360-access";
 
 // Customers & plan links (owner 2026-12-26) on real SQL: links, who sees which account, sign-up from a link, KYC sending.
 const client = new PGlite();
@@ -54,10 +54,11 @@ beforeAll(async () => {
 beforeEach(async () => { await give({}); await give({}, "u_sana"); await give({}, "u_mgr"); });
 
 describe("plan links", () => {
-  it("need the owner's switch, use a plan exactly as it is, and stay with their salesman", async () => {
+  it("stop with the owner's switch, use a plan exactly as it is, and stay with their salesman", async () => {
     const v = { brand: "Sharma Traders", origin: "249401", listId: "saver" };
+    await give({ link: false, plan: true });
     await expect(plans.createPlanLink(ravi, v)).rejects.toThrow(/authority/);
-    await give({ plan: true }); await give({ plan: true }, "u_sana");
+    await give({});
     const l = await plans.createPlanLink(ravi, v);
     expect(l).toMatchObject({ by: "u_ravi", listId: "saver", plan: "zone", adjBps: 0 });
     await plans.createPlanLink(sana, { ...v, brand: "Sana Shop", listId: "plus" });
@@ -71,6 +72,17 @@ describe("plan links", () => {
     const before = (await listCustomerRateLinks()).length;
     await Promise.all([1, 2, 3, 4].map((i) => createCustomerRateLink({ brand: `Same time ${i}`, origin: "249401", plan: "zone", adjBps: 0 }, "u_owner")));
     expect(await listCustomerRateLinks()).toHaveLength(before + 4);
+  });
+  it("every salesman may make links from the first day, without any other right, until the owner switches it off", async () => {
+    await db.insert(schema.users).values({ id: "u_new", kind: "staff", name: "New", email: "u_new@example.test", staffRole: "sales" });
+    const fresh = { userId: "u_new", role: "sales" as const, s360: "executive" as const };
+    const m = await access.myAccess(fresh);
+    expect(m).toMatchObject({ link: true, profile: false, plan: false, pricing: false, wallet: false, kyc: false });
+    expect(await plans.createPlanLink(fresh, { brand: "First day", origin: "249401", listId: "plus" })).toMatchObject({ by: "u_new" });
+    // switches saved before the link switch existed
+    expect(cleanGrant({ profile: true, plan: false })).toMatchObject({ link: true, plan: false });
+    await expect(plans.createPlanLink({ ...fresh, s360: "finance" }, { brand: "Fin", origin: "249401", listId: "plus" })).rejects.toThrow(/reports only/);
+    await db.delete(schema.users).where(eq(schema.users.id, "u_new"));
   });
   it("the calculator's plans are the zone-wise lists, without any margin", async () => {
     const p = await plans.salesPlans();

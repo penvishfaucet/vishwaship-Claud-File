@@ -12,7 +12,7 @@ import { grantedKyc, myAccess, openableOrgs, ownedOrgs } from "./access";
 import { type Actor, S360Error, isMgr, namesOf, salesPeople } from "./core";
 
 /**
- * Sales360 → Customers & plan links (owner 2026-12-26). A salesman with the "Rate plans + links" switch makes a
+ * Sales360 → Customers & plan links (owner 2026-12-26). Every salesman (switch "Make rate links", on by default) makes a
  * customer's rate link at one of the owner's plans exactly as it is (no % of his own), sees only his own customers and
  * links, and sends a customer's KYC to the Admin or a manager. The owner and managers see everyone's.
  */
@@ -27,7 +27,7 @@ export async function salesPlans(): Promise<RatePlanOption[]> {
 // ---------------- links ----------------
 export async function createPlanLink(a: Actor, v: { brand: string; origin: string; listId: string }) {
   worker(a);
-  if (!(await myAccess(a)).plan) throw new S360Error("The owner has not given you this authority", "forbidden");
+  if (!(await myAccess(a)).link) throw new S360Error("The owner has not given you this authority", "forbidden");
   const brand = v.brand.trim();
   if (brand.length < 2 || brand.length > 80) throw new S360Error("Enter the customer's name (2 to 80 letters)");
   if (!/^[1-9]\d{5}$/.test(v.origin)) throw new S360Error("Enter a 6-digit pickup PIN code");

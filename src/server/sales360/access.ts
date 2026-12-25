@@ -10,11 +10,12 @@ import { type Actor, S360Error, isMgr, s360Role, salesPeople } from "./core";
  * Who may open and change a customer's account from Sales360 (owner 2026-12-15).
  *  - owner: everything, every customer;
  *  - a staff role that already has the permission in Admin (e.g. finance → wallet) keeps it here;
+ *  - rate links: every salesman, unless the owner switched it off for that person;
  *  - anyone else: only what the owner switched on for that person, and (unless they are a sales manager) only for
  *    customers whose lead is theirs. After a lead is transferred the old salesman loses the account at once.
  */
 export const ACCESS_SETTING = "sales360_customer_access";
-const ROLE_PERM: Record<AccessKey, Permission> = { profile: "customers.read", plan: "pricing.write", pricing: "pricing.write", wallet: "finance.adjust", kyc: "kyc.review" };
+const ROLE_PERM: Record<AccessKey, Permission> = { profile: "customers.read", link: "pricing.write", plan: "pricing.write", pricing: "pricing.write", wallet: "finance.adjust", kyc: "kyc.review" };
 
 async function allGrants(): Promise<Record<string, Grant>> {
   const { getSetting } = await import("@/server/quotes/service");

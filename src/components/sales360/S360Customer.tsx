@@ -158,7 +158,7 @@ function AccessRow({ p }: { p: { id: string; name: string; manager: boolean; gra
   const [g, setG] = useState(p.grant);
   const { busy, m, run } = useSend();
   const dirty = JSON.stringify(g) !== JSON.stringify(p.grant);
-  const toggle = (k: (typeof ACCESS_KEYS)[number]["key"], on: boolean) => setG((x) => k === "profile" && !on ? { ...x, profile: false, plan: false, pricing: false, wallet: false, kyc: false } : { ...x, [k]: on, profile: true });
+  const toggle = (k: (typeof ACCESS_KEYS)[number]["key"], on: boolean) => setG((x) => k === "link" ? { ...x, link: on } : k === "profile" && !on ? { ...x, profile: false, plan: false, pricing: false, wallet: false, kyc: false } : { ...x, [k]: on, profile: true });
   return (
     <section aria-label={p.name}>
       <div><b>{p.name}</b> <span className="s3-muted">{p.manager ? "Sales manager · all customers" : p.role.includes("profile") ? "All customers (from their staff role)" : "Only customers whose lead is assigned to them"}</span></div>

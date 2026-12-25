@@ -51,7 +51,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
       )}
 
       <section className="s3-card" aria-label="Make a rate link"><h2>Make a rate link for a customer</h2>
-        {m.plan ? <PlanLinkForm plans={plans.map((p) => ({ id: p.id, name: p.name }))} base={base} /> : <p className="s3-muted" style={{ margin: 0 }}>The owner has not given you this authority yet.</p>}
+        {m.link ? <PlanLinkForm plans={plans.map((p) => ({ id: p.id, name: p.name }))} base={base} /> : <p className="s3-muted" style={{ margin: 0 }}>The owner has switched this off for you.</p>}
       </section>
 
       <section className="s3-card" aria-label="Customers"><h2>{who ? `Customers: ${who}` : mgr ? "All customers" : "My customers"} ({list.total})</h2>
