@@ -1,0 +1,250 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Mic, PhoneCall, PhoneOff, Send } from "lucide-react";
+import { type CallFacts, type Decision, openingLine, type RahulSettings, SCENARIOS, sentences, type Turn, type Understood } from "@/lib/rahul";
+
+/**
+ * Practice call with Rahul on this computer: the browser listens and speaks, Claude thinks (api/admin/rahul).
+ * One side speaks at a time: the microphone is off while Rahul talks, otherwise he would hear himself.
+ */
+type Phase = "idle" | "speaking" | "listening" | "thinking" | "paused" | "done";
+type Rec = {
+  lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void;
+  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
+};
+type Reply = { say: string; end: boolean; understood: Understood; decision: Decision; ms: number; costUsd: number };
+
+const recClass = () => {
+  const W = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
+  return W.SpeechRecognition ?? W.webkitSpeechRecognition ?? null;
+};
+const PHASE: Record<Phase, string> = { idle: "कॉल शुरू नहीं हुई", speaking: "राहुल बोल रहा है…", listening: "सुन रहा है, आप बोलिए", thinking: "राहुल सोच रहा है…", paused: "रुका हुआ है", done: "कॉल पूरी हुई" };
+const MALE = /hemant|madhur|male|पुरुष/i;
+const VOICE_KEY = "vs-rahul-voice";
+/** Silence after the last word that means "your turn". */
+const PAUSE_MS = 1300;
+
+async function post<T>(body: unknown): Promise<T> {
+  const r = await fetch("/api/admin/rahul/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = (await r.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
+  if (!r.ok || !j) throw new Error(j?.error?.message ?? "इंटरनेट या सर्वर की दिक्कत। फिर से कोशिश करें।");
+  return j;
+}
+
+export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: RahulSettings; ready: boolean; canTalk: boolean; canTrain: boolean }) {
+  const [cfg, setCfg] = useState(settings);
+  const [pick, setPick] = useState(SCENARIOS[0].key);
+  const [facts, setFacts] = useState<CallFacts>(SCENARIOS[0].facts);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [hearing, setHearing] = useState("");
+  const [typed, setTyped] = useState("");
+  const [last, setLast] = useState<Reply | null>(null);
+  const [stats, setStats] = useState({ n: 0, ms: 0, usd: 0 });
+  const [err, setErr] = useState("");
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voice, setVoice] = useState("");
+  const run = useRef(0); // every start, stop or interruption makes older callbacks void
+  const rec = useRef<Rec | null>(null);
+  const log = useRef<Turn[]>([]);
+  const quiet = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef({ cfg, facts, voices, voice }); live.current = { cfg, facts, voices, voice };
+
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const load = () => {
+      const v = speechSynthesis.getVoices().filter((x) => /^hi/i.test(x.lang));
+      setVoices(v);
+      let saved = ""; try { saved = localStorage.getItem(VOICE_KEY) ?? ""; } catch { /* private mode */ }
+      setVoice((cur) => cur || (v.find((x) => x.name === saved) ?? v.find((x) => MALE.test(x.name)) ?? v[0])?.name || "");
+    };
+    load(); speechSynthesis.addEventListener("voiceschanged", load);
+    return () => speechSynthesis.removeEventListener("voiceschanged", load);
+  }, []);
+  useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" }); }, [turns, hearing]);
+
+  /** Silences both sides and voids everything still under way. */
+  const hush = useCallback(() => {
+    run.current++;
+    const r = rec.current; rec.current = null;
+    if (r) { r.onresult = null; r.onend = null; r.onerror = null; try { r.abort(); } catch { /* already ended */ } }
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    setHearing("");
+    return run.current;
+  }, []);
+  useEffect(() => () => { hush(); }, [hush]);
+
+  const add = (t: Turn) => { log.current = [...log.current, t]; setTurns(log.current); };
+
+  function speak(text: string, then: () => void) {
+    const mine = hush();
+    setPhase("speaking");
+    const { voices: vs, voice: name, cfg: c } = live.current;
+    const v = vs.find((x) => x.name === name);
+    const parts = "speechSynthesis" in window ? sentences(text) : [];
+    const next = (i: number) => {
+      if (mine !== run.current) return;
+      if (i >= parts.length) { then(); return; }
+      const u = new SpeechSynthesisUtterance(parts[i]);
+      if (v) u.voice = v;
+      u.lang = "hi-IN"; u.rate = c.speed;
+      let gone = false;
+      const on = () => { if (!gone) { gone = true; clearTimeout(guard); next(i + 1); } };
+      // some browsers never report the end of a sentence
+      const guard = setTimeout(on, 4000 + parts[i].length * 160 / c.speed);
+      u.onend = on; u.onerror = on;
+      speechSynthesis.speak(u);
+    };
+    next(0);
+  }
+
+  function listen() {
+    const mine = hush();
+    const SR = recClass();
+    if (!SR) { setErr("माइक से बात Google Chrome या Edge में होती है। यहाँ नीचे लिखकर जवाब दें।"); setPhase("paused"); return; }
+    const r = new SR();
+    const touch = window.matchMedia("(pointer: coarse)").matches; // Android repeats words in continuous mode
+    r.lang = "hi-IN"; r.continuous = !touch; r.interimResults = true;
+    let heard = "", timer: ReturnType<typeof setTimeout> | undefined, failed = false;
+    r.onresult = (e) => {
+      if (mine !== run.current) return;
+      heard = Array.from(e.results, (x) => x[0].transcript.trim()).join(" ").trim();
+      setHearing(heard);
+      clearTimeout(timer);
+      if (!touch) timer = setTimeout(() => { try { r.stop(); } catch { /* already ended */ } }, PAUSE_MS);
+    };
+    r.onerror = (e) => {
+      if (mine !== run.current || e.error === "no-speech" || e.error === "aborted") return;
+      failed = true;
+      setErr(e.error === "not-allowed" || e.error === "service-not-allowed" ? "माइक बंद है। ऊपर पता-पट्टी के ताले पर टैप करके माइक चालू करें।" : e.error === "audio-capture" ? "इस कंप्यूटर पर माइक नहीं मिला। नीचे लिखकर जवाब दें।" : "आवाज़ नहीं सुन पाए। फिर से बोलें या लिखें।");
+    };
+    r.onend = () => {
+      clearTimeout(timer);
+      if (mine !== run.current) return;
+      rec.current = null;
+      if (heard) { quiet.current = 0; void answer(heard); return; }
+      if (!failed && ++quiet.current < 3) { listen(); return; }
+      quiet.current = 0; setPhase("paused");
+    };
+    rec.current = r;
+    setPhase("listening");
+    try { r.start(); } catch { setErr("माइक शुरू नहीं हुआ। फिर से कोशिश करें।"); setPhase("paused"); }
+  }
+
+  /** `text` empty: ask again for the buyer's last line, after an error. */
+  async function answer(text: string) {
+    const said = text.trim().slice(0, 1000);
+    const mine = hush();
+    setErr(""); setTyped("");
+    if (said) add({ who: "buyer", text: said });
+    setPhase("thinking");
+    try {
+      const j = await post<Reply>({ op: "turn", facts: live.current.facts, turns: log.current });
+      if (mine !== run.current) return;
+      setLast(j); setStats((s) => ({ n: s.n + 1, ms: s.ms + j.ms, usd: s.usd + j.costUsd }));
+      add({ who: "rahul", text: j.say });
+      speak(j.say, () => (j.end ? setPhase("done") : listen()));
+    } catch (e) {
+      if (mine !== run.current) return;
+      setErr((e as Error).message); setPhase("paused");
+    }
+  }
+
+  function start() {
+    log.current = []; quiet.current = 0;
+    setTurns([]); setLast(null); setErr(""); setStats({ n: 0, ms: 0, usd: 0 });
+    const hello = openingLine(cfg, facts);
+    add({ who: "rahul", text: hello });
+    speak(hello, listen);
+  }
+  const stop = () => { hush(); setPhase("done"); };
+  const choose = (key: string) => { const s = SCENARIOS.find((x) => x.key === key)!; setPick(key); setFacts(s.facts); };
+
+  const on = phase !== "idle" && phase !== "done";
+  const waiting = turns[turns.length - 1]?.who === "buyer"; // an answer failed: can be asked again
+  const field = (k: keyof CallFacts, label: string, num = false) => (
+    <div className="field"><label htmlFor={`rf-${k}`}>{label}</label>
+      <input id={`rf-${k}`} className="input" type={num ? "number" : "text"} min={num ? 0 : undefined} disabled={on} value={facts[k]} onChange={(e) => setFacts({ ...facts, [k]: num ? Math.max(0, Number(e.target.value) || 0) : e.target.value })} /></div>
+  );
+
+  return (
+    <div className="rahul">
+      <section className="card rahul-side">
+        <h2>1. आप कौन-से ग्राहक बनेंगे?</h2>
+        <div className="rahul-pick">
+          {SCENARIOS.map((s) => <button key={s.key} type="button" className={pick === s.key ? "on" : ""} aria-pressed={pick === s.key} disabled={on} onClick={() => choose(s.key)}>{s.title}</button>)}
+        </div>
+        <p className="note small">{SCENARIOS.find((s) => s.key === pick)!.tip}</p>
+        <details><summary>पार्सल की जानकारी बदलें</summary>
+          <div className="rahul-facts">{field("buyerName", "ग्राहक का नाम")}{field("storeName", "दुकान")}{field("product", "सामान")}{field("courier", "कूरियर")}{field("codAmount", "COD (₹)", true)}{field("failReason", "कूरियर की बताई वजह")}{field("address", "पता")}</div>
+        </details>
+        {voices.length > 0
+          ? <div className="field"><label htmlFor="rv">राहुल की आवाज़ (टेस्ट के लिए)</label>
+            <select id="rv" className="input" value={voice} onChange={(e) => { setVoice(e.target.value); try { localStorage.setItem(VOICE_KEY, e.target.value); } catch { /* private mode */ } }}>{voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}</select></div>
+          : <p className="tiny muted">इस ब्राउज़र में हिंदी आवाज़ नहीं मिली, इसलिए राहुल शायद सुनाई न दे। Google Chrome में खोलें।</p>}
+      </section>
+
+      <section className="card rahul-call" aria-label="टेस्ट कॉल">
+        <div className="rahul-top">
+          <div className={`rahul-dot ${phase}`} aria-hidden><Mic size={22} /></div>
+          <div><b>{cfg.name}</b><div className="small muted" role="status">{PHASE[phase]}</div></div>
+          {on ? <button type="button" className="btn rahul-end" onClick={stop}><PhoneOff size={17} aria-hidden /> कॉल काटें</button>
+            : <button type="button" className="btn btn-orange" onClick={start} disabled={!ready || !canTalk || !facts.buyerName.trim()}><PhoneCall size={17} aria-hidden /> {phase === "done" ? "फिर से कॉल" : "टेस्ट कॉल शुरू करें"}</button>}
+        </div>
+        <div className="rahul-log" ref={box}>
+          {turns.length === 0 && <p className="small muted">बटन दबाइए। राहुल बोलेगा, फिर माइक अपने आप चालू होगा। माइक की अनुमति माँगे तो “Allow” करें।</p>}
+          {turns.map((t, i) => <p key={i} className={t.who}><small>{t.who === "rahul" ? cfg.name : "आप (ग्राहक)"}</small>{t.text}</p>)}
+          {hearing && <p className="buyer hearing"><small>सुन रहा है</small>{hearing}</p>}
+        </div>
+        {err && <p className="small err" role="alert">{err}</p>}
+        {on && (
+          <div className="rahul-act">
+            {phase === "speaking" && <button type="button" className="btn" onClick={listen}><Mic size={16} aria-hidden /> बीच में बोलें</button>}
+            {phase === "paused" && (waiting
+              ? <button type="button" className="btn btn-navy" onClick={() => void answer("")}>फिर से कोशिश करें</button>
+              : <button type="button" className="btn btn-navy" onClick={() => { setErr(""); listen(); }}><Mic size={16} aria-hidden /> बोलिए</button>)}
+            <form onSubmit={(e) => { e.preventDefault(); if (typed.trim() && phase !== "thinking" && !waiting) void answer(typed); }}>
+              <input className="input" aria-label="लिखकर जवाब दें" placeholder="या लिखकर जवाब दें" maxLength={1000} value={typed} onChange={(e) => setTyped(e.target.value)} />
+              <button className="btn" aria-label="भेजें" disabled={!typed.trim() || phase === "thinking" || waiting}><Send size={16} aria-hidden /></button>
+            </form>
+          </div>
+        )}
+      </section>
+
+      <section className="card rahul-side" aria-live="polite">
+        <h2>2. राहुल ने क्या समझा</h2>
+        {!last ? <p className="small muted">बात शुरू होते ही यहाँ दिखेगा।</p> : <>
+          <div className={`rahul-out ${last.decision.action}`}><b>{last.decision.title}</b>{last.decision.detail && <span>{last.decision.detail}</span>}</div>
+          {last.understood.summaryHi && <p className="small">{last.understood.summaryHi}</p>}
+          {(last.understood.newAddress || last.understood.landmark) && <p className="small"><b>नया पता:</b> {[last.understood.newAddress, last.understood.landmark].filter(Boolean).join(" · ")}</p>}
+          <p className="tiny muted">राहुल औसतन {(stats.ms / stats.n / 1000).toFixed(1)} सेकंड में जवाब दे रहा है · इस कॉल में Claude का खर्च ${stats.usd.toFixed(3)}</p>
+        </>}
+        <p className="tiny muted">यह सिर्फ़ टेस्ट है: न किसी को फ़ोन जाता है, न कूरियर या ऑर्डर में कुछ बदलता है।</p>
+        {canTrain && <Training cfg={cfg} onSaved={setCfg} disabled={on} />}
+      </section>
+    </div>
+  );
+}
+
+function Training({ cfg, onSaved, disabled }: { cfg: RahulSettings; onSaved: (s: RahulSettings) => void; disabled: boolean }) {
+  const [v, setV] = useState(cfg);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setMsg("");
+    try { const j = await post<{ settings: RahulSettings }>({ op: "settings", ...v }); setV(j.settings); onSaved(j.settings); setMsg("सेव हो गया। अगली टेस्ट कॉल में लागू होगा।"); }
+    catch (x) { setMsg((x as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <form onSubmit={save} className="rahul-train">
+      <h2>3. राहुल को सिखाएँ</h2>
+      <div className="field"><label htmlFor="rn">नाम (हिंदी में लिखें)</label><input id="rn" className="input" maxLength={30} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
+      <div className="field"><label htmlFor="rs">बोलने की रफ़्तार: {v.speed.toFixed(1)}</label><input id="rs" type="range" min={0.7} max={1.4} step={0.1} value={v.speed} onChange={(e) => setV({ ...v, speed: Number(e.target.value) })} /></div>
+      <div className="field"><label htmlFor="rt">आपके निर्देश</label><textarea id="rt" className="input" rows={5} maxLength={6000} placeholder="जैसे: ग्राहक नाराज़ हो तो पहले माफ़ी माँगो। रविवार की डिलीवरी मत बोलो।" value={v.training} onChange={(e) => setV({ ...v, training: e.target.value })} /></div>
+      <button className="btn btn-navy" disabled={busy || disabled}>{busy ? "सेव हो रहा है…" : "सेव करें"}</button>
+      {msg && <p className="small" role="status">{msg}</p>}
+    </form>
+  );
+}

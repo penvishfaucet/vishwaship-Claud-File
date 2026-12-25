@@ -25,6 +25,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/tickets/", label: "Tickets", icon: Ticket, perm: "tickets.read" },
     { href: "/admin/courier-tickets/", label: "Courier Tickets", icon: Truck, perm: "tickets.read" },
     { href: "/admin/support-agent/", label: "Support Agent (AI)", icon: Bot, perm: "tickets.read" },
+    { href: "/admin/rahul/", label: "Rahul (AI caller, test)", icon: PhoneCall, perm: "tickets.read" },
   ] },
   { group: "CUSTOMERS", items: [
     { href: "/admin/customers/", label: "Customers", icon: Users, perm: "customers.read" },

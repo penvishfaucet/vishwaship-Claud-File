@@ -1,0 +1,39 @@
+/* Admin → Rahul: practice call */
+.rahul{display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr) minmax(240px,310px);gap:14px;align-items:start}
+.rahul h2{font-size:15px;margin:0 0 10px;color:#051C46}
+.rahul-side,.rahul-call{padding:16px}
+.rahul-side .field{margin-top:12px}
+.rahul-pick{display:grid;gap:8px;margin-bottom:12px}
+.rahul-pick button{font:inherit;font-size:14px;text-align:left;min-height:42px;padding:8px 12px;border:1px solid #d5deeb;border-radius:10px;background:#fff;color:#051C46;cursor:pointer}
+.rahul-pick button.on{background:#051C46;border-color:#051C46;color:#fff}
+.rahul-pick button:disabled{cursor:default}
+.rahul-pick button:disabled:not(.on){opacity:.55}
+.rahul-side summary{cursor:pointer;font-size:13.5px;padding:8px 0;color:#051C46}
+.rahul-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rahul-top>.btn{margin-left:auto}
+.btn.rahul-end{background:#b3261e;border-color:#b3261e;color:#fff}
+.rahul-dot{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#e6ecf5;color:#051C46;flex:none}
+.rahul-dot.speaking{background:#051C46;color:#fff}
+.rahul-dot.listening{background:#15803d;color:#fff;animation:rahul-pulse 1.4s infinite}
+.rahul-dot.thinking{animation:rahul-pulse 1.4s infinite}
+@keyframes rahul-pulse{0%{box-shadow:0 0 0 0 rgba(21,128,61,.35)}100%{box-shadow:0 0 0 14px rgba(21,128,61,0)}}
+.rahul-log{height:min(52vh,460px);overflow-y:auto;margin:14px 0;padding:12px;background:#f4f7fb;border-radius:12px;display:flex;flex-direction:column;gap:10px}
+.rahul-log>p{margin:0}
+.rahul-log .rahul,.rahul-log .buyer{display:block;max-width:82%;padding:9px 13px;border-radius:14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.rahul-log .rahul{align-self:flex-start;background:#fff;border:1px solid #dbe3ef}
+.rahul-log .buyer{align-self:flex-end;background:#051C46;color:#fff}
+.rahul-log .hearing{opacity:.65}
+.rahul-log small{display:block;font-size:11.5px;opacity:.75}
+.rahul-act{display:flex;gap:8px;flex-wrap:wrap}
+.rahul-act form{display:flex;gap:8px;flex:1;min-width:220px}
+.rahul-act .input{flex:1;min-width:0}
+.rahul-out{padding:12px;border-radius:12px;background:#eef3fa;color:#051C46;display:grid;gap:4px;font-size:14px;margin-bottom:10px}
+.rahul-out.reattempt,.rahul-out.reattempt_new_address{background:#dcfce7;color:#14532d}
+.rahul-out.rto,.rahul-out.urgent_person,.rahul-out.stop_calls{background:#FDECEA;color:#8c1d18}
+.rahul-train{margin-top:16px;padding-top:14px;border-top:1px solid #e3e8f2}
+.rahul-train textarea{height:auto;min-height:110px}
+.rahul-train input[type=range]{width:100%}
+.rahul-train .btn{margin-top:12px}
+@media (max-width:1180px){.rahul{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rahul-call{grid-column:1/-1;order:-1}}
+@media (max-width:700px){.rahul{grid-template-columns:minmax(0,1fr)}.rahul-call{order:0}.rahul-top>.btn{margin-left:0;width:100%}}
+@media (prefers-reduced-motion:reduce){.rahul-dot{animation:none!important}}
