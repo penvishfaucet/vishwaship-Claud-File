@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
-import { ROLE_PERMISSIONS } from "@/server/auth/rbac";
+import { can } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
@@ -28,8 +29,8 @@ type Sh = { id: string; orgId: string; provider: string; awb: string | null };
 
 export async function phones(title: string, body: string, key: string, href = QUEUE) {
   const db = await getDb();
-  const staff = await db.select({ id: schema.users.id, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
-  const who = staff.filter((u) => u.role && ROLE_PERMISSIONS[u.role as keyof typeof ROLE_PERMISSIONS]?.includes("tickets.write")).map((u) => u.id);
+  const staff = await db.select({ id: schema.users.id, role: ROLE_COL }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
+  const who = staff.filter((u) => can(u.role, "tickets.write")).map((u) => u.id);
   const { notify } = await import("@/server/crm-app/notify");
   await notify(who, "escalation", title, body, href, key);
 }

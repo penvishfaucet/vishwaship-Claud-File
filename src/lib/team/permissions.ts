@@ -220,6 +220,9 @@ export const LEGACY_ROLE_MAP: Record<string, { role: RoleKey; department: string
   operations: { role: "department_staff", department: null },
   support: { role: "department_staff", department: null },
   readonly: { role: "department_staff", department: null },
+  manager: { role: "department_staff", department: null },
+  marketing: { role: "department_staff", department: null },
+  hr: { role: "department_staff", department: null },
 };
 
 export const roleLabel = (k: string) => k.split("_").map((w) => (w === "hr" ? "HR" : w[0].toUpperCase() + w.slice(1))).join(" ");

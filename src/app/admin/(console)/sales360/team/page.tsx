@@ -7,7 +7,7 @@ import { leftStaff } from "@/server/crm2/control";
 import { accessTable } from "@/server/sales360/access";
 import { pageActor } from "@/server/sales360/actor";
 import { isMgr, s360Settings, teamTable } from "@/server/sales360/core";
-import { can, type StaffRole } from "@/server/auth/rbac";
+import { can, hasRole, type StaffRole } from "@/server/auth/rbac";
 import { LEAD_SOURCES, SOURCE_LABEL } from "@/lib/crm";
 import { BUSINESS_TYPES, SHIP_TYPES } from "@/lib/sales360-class";
 
@@ -20,6 +20,7 @@ export default async function Team() {
   const [team, st, access, left] = await Promise.all([teamTable(a), s360Settings(), a.s360 === "owner" ? accessTable(a) : null, leftStaff(a)]);
   return (
     <>
+      {can(a.role as StaffRole, "staff.manage") && <p style={{ margin: "0 0 12px" }}><Link className="btn btn-orange" href="/admin/staff/?add=sales">+ Add staff member</Link></p>}
       {left.length > 0 && (
         <section className="s3-card" aria-label="Leads to reassign"><h2>⚠ Login is off, leads are waiting</h2>
           {left.map((p) => <p key={p.id} className="row wrap" style={{ gap: 8, alignItems: "center" }}><b>{p.name}</b><span>{p.n} leads and customers</span><TransferLeads from={p.id} label="⇄ Transfer" /></p>)}
@@ -29,7 +30,7 @@ export default async function Team() {
         <h2>Lead assignment</h2>
         <TeamControls owner={a.s360 === "owner"} settings={st}
           routeOptions={{ business: BUSINESS_TYPES.map((b) => ({ key: b.key, label: b.label })), source: LEAD_SOURCES.map((k) => ({ key: k, label: SOURCE_LABEL[k] ?? k })), ship: SHIP_TYPES.filter((x) => x.key !== "none").map((x) => ({ key: x.key, label: x.label })) }}
-          people={team.map((t) => ({ id: t.id, name: t.name, autoAssign: t.autoAssign, isManager: t.isManager, canAuto: t.role === "sales", canMgr: t.role === "sales" && !can(t.role as StaffRole, "crm.manage") }))} />
+          people={team.map((t) => ({ id: t.id, name: t.name, autoAssign: t.autoAssign, isManager: t.isManager, canAuto: hasRole(t.role, "sales"), canMgr: hasRole(t.role, "sales") && !can(t.role as StaffRole, "crm.manage") }))} />
         <p className="s3-muted" style={{ marginTop: 8 }}>
           A salesman sees a lead in his New Leads only after it is assigned to him. Round robin gives each new lead to whoever has had the fewest today (by share), then whoever got one longest ago; smart gives it to whoever has the fewest open leads.
           A lead nobody calls or messages within the response time shows as “First response overdue” for the manager. The 5 messages + 5 calls plan is set in <Link className="link" href="/admin/sales360/automation/#plan">Automation → Contact plan</Link>.

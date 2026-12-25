@@ -15,7 +15,7 @@ const created = () => ts("created_at").notNull().default(sql`now()`);
 const paise = (n: string) => bigint(n, { mode: "number" });
 
 // ---------- identity ----------
-export const staffRole = pgEnum("staff_role", ["owner", "operations", "finance", "support", "readonly", "sales", "ca"]);
+export const staffRole = pgEnum("staff_role", ["owner", "operations", "finance", "support", "readonly", "sales", "ca", "manager", "marketing", "hr"]);
 export const kycStatus = pgEnum("kyc_status", ["not_started", "pending", "approved", "changes_requested", "rejected"]);
 
 export const orgs = pgTable("orgs", {
@@ -67,6 +67,8 @@ export const users = pgTable("users", {
   passwordChangedAt: ts("password_changed_at"),
   passwordHistory: jsonb("password_history").notNull().default([]),
   staffRole: staffRole("staff_role"),
+  /** More roles of the same person (migration 0140): what they may open is all roles together. */
+  extraRoles: jsonb("extra_roles").$type<string[]>().notNull().default([]),
   mfaSecretEnc: text("mfa_secret_enc"),
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   active: boolean("active").notNull().default(true),
@@ -3287,6 +3289,7 @@ export * from "./schema-dept";
 export * from "./schema-owner";
 export * from "./schema-signup";
 export * from "./schema-agreement";
+export * from "./schema-staff-joining";
 
 // ---------- GST billing, accounting and reconciliation (migration 0129; docs/gst-finance/) ----------
 

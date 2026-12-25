@@ -48,7 +48,7 @@ export async function addExpense(actor: string, input: { category: string; date:
 }
 
 /** A closed month takes no new expense and loses none: the correction goes in the open month. */
-async function openMonth(at: Date) {
+export async function openMonth(at: Date) {
   const { periodOf } = await import("@/lib/fin");
   const [p] = await (await getDb()).select({ s: schema.finPeriods.status }).from(schema.finPeriods).where(eq(schema.finPeriods.period, periodOf(at)));
   if (p?.s === "locked") throw new ExpenseError("closed");

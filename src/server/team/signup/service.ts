@@ -7,6 +7,7 @@ import { issueOtp, verifyOtp } from "@/server/otp";
 import { decrypt, decryptJson, encrypt, encryptJson, sha256 } from "@/server/security/crypto";
 import { rateLimit } from "@/server/security/rate-limit";
 import { newId, randomToken } from "@/server/util/ids";
+import { WEEKLY_OFF } from "@/lib/staff-joining";
 import { AGREEMENT_DEFAULTS, AGREEMENT_VERSION, type AgreementTerms, agreementText } from "@/lib/team/staff-agreement";
 import { teamAudit } from "../audit";
 import { authorize, logSensitiveView, requireStepUp, type TeamContext } from "../authz";
@@ -416,7 +417,7 @@ export async function rejectSignup(ctx: TeamContext, id: string, note: string): 
 
 const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (v: string) => { const [h, m] = v.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
-export const WEEKLY_OFF = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Saturday and Sunday"];
+export { WEEKLY_OFF };
 
 /**
  * Approve: Super Admin only, with the second confirmation. Creates, together or not at all: the staff login (no /admin

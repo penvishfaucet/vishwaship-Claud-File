@@ -1,6 +1,8 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
+import { hasRole } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { pctOf } from "@/lib/money";
@@ -117,8 +119,8 @@ export async function savePayoutDetails(userId: string, upiId: string, accountNa
 /** Active sales staff who take leads automatically. */
 export async function autoAssignPool() {
   const db = await getDb();
-  const staff = await db.select({ id: schema.users.id }).from(schema.users)
-    .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true), eq(schema.users.staffRole, "sales")));
+  const staff = (await db.select({ id: schema.users.id, role: ROLE_COL }).from(schema.users)
+    .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)))).filter((u) => hasRole(u.role, "sales"));
   if (!staff.length) return [];
   const reps = await db.select().from(schema.salesReps).where(inArray(schema.salesReps.userId, staff.map((u) => u.id)));
   return staff.filter((u) => reps.find((r) => r.userId === u.id)?.autoAssign !== false).map((u) => u.id);

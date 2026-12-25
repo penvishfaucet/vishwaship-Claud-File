@@ -2,7 +2,8 @@ import "server-only";
 import { SHOWN } from "@/server/crm/shown";
 import { type SQL, and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
-import { can, type StaffRole } from "@/server/auth/rbac";
+import { can, hasRole, type StaffRole } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { nextAttemptAt, normMobile } from "@/lib/crm";
@@ -38,7 +39,7 @@ export async function s360Role(s: { userId: string; role: StaffRole }): Promise<
     const [rep] = await db.select({ m: schema.salesReps.isManager }).from(schema.salesReps).where(eq(schema.salesReps.userId, s.userId));
     return rep?.m ? "manager" : "executive";
   }
-  if (s.role === "finance") return "finance";
+  if (hasRole(s.role, "finance")) return "finance";
   return null;
 }
 export const isMgr = (a: Pick<Actor, "s360">) => a.s360 === "owner" || a.s360 === "manager";
@@ -94,7 +95,7 @@ export async function saveS360Settings(a: Actor, v: S360Settings) {
 /** Staff who can own leads: active, CRM access. */
 export async function salesPeople() {
   const db = await getDb();
-  const users = await db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole, email: schema.users.email }).from(schema.users)
+  const users = await db.select({ id: schema.users.id, name: schema.users.name, role: ROLE_COL, email: schema.users.email }).from(schema.users)
     .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
   const list = users.filter((u) => can(u.role as StaffRole, "crm.read"));
   const reps = list.length ? await db.select().from(schema.salesReps).where(inArray(schema.salesReps.userId, list.map((u) => u.id))) : [];
@@ -102,7 +103,7 @@ export async function salesPeople() {
     .where(and(SHOWN, inArray(schema.crmLeads.assignedTo, list.map((u) => u.id)), inArray(schema.crmLeads.stage, OPEN_STAGES))).groupBy(schema.crmLeads.assignedTo) : [];
   return list.map((u) => {
     const rep = reps.find((r) => r.userId === u.id);
-    return { ...u, autoAssign: u.role === "sales" && rep?.autoAssign !== false, isManager: u.role === "owner" || can(u.role as StaffRole, "crm.manage") || !!rep?.isManager, openLeads: Number(open.find((o) => o.id === u.id)?.n ?? 0) };
+    return { ...u, autoAssign: hasRole(u.role, "sales") && rep?.autoAssign !== false, isManager: u.role === "owner" || can(u.role as StaffRole, "crm.manage") || !!rep?.isManager, openLeads: Number(open.find((o) => o.id === u.id)?.n ?? 0) };
   });
 }
 export async function namesOf(ids: Array<string | null | undefined>) {

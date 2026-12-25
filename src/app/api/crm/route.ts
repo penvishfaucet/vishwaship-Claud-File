@@ -223,7 +223,10 @@ export async function POST(req: Request) {
         const [u] = await db.select({ role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.id, b.userId), eq(schema.users.kind, "staff")));
         if (!u) throw new S360Error("Staff member not found", "not_found");
         if (u.role === "owner") throw new S360Error("Owner logins are changed in Admin → Staff only", "forbidden");
-        if (b.op === "suspend") await db.update(schema.users).set({ active: !b.on }).where(eq(schema.users.id, b.userId));
+        if (b.op === "suspend") {
+          await db.update(schema.users).set({ active: !b.on }).where(eq(schema.users.id, b.userId));
+          await db.update(schema.staffJoinings).set({ lastDay: b.on ? (await import("@/lib/staff-pay")).istDate(new Date()) : null }).where(eq(schema.staffJoinings.userId, b.userId)); // the salary stops with the login
+        }
         if (b.op === "revoke_sessions" || b.on) await revokeAllSessions(b.userId);
         await audit({ actorUserId: a.userId, actorKind: "staff", action: b.op === "suspend" ? (b.on ? "staff.deactivate" : "staff.activate") : "staff.revoke", targetType: "user", targetId: b.userId, details: { via: "crm_app" } });
         break;

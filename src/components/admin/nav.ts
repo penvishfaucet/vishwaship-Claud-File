@@ -55,6 +55,11 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/franchise-rate-list/", label: "Franchise Rate List", icon: Tags, perm: "pricing.read" },
     { href: "/admin/reports/", label: "Reports", icon: FileDown, perm: "reports.export" },
   ] },
+  { group: "TEAM", items: [
+    { href: "/admin/attendance/", label: "Attendance (live)", icon: CalendarClock, perm: "staff.attendance" },
+    { href: "/admin/salary/", label: "Salary", icon: Banknote, perm: "staff.manage" },
+    { href: "/admin/staff/", label: "Staff & Roles", icon: Activity, perm: "staff.manage" },
+  ] },
   { group: "SETTINGS", items: [
     { href: "/admin/services/", label: "API Keys & Services", icon: KeyRound, perm: "integrations.read" },
     { href: "/admin/integrations/", label: "Integrations", icon: Plug, perm: "integrations.read" },
@@ -67,7 +72,6 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/website/", label: "Website Content", icon: Palette, perm: "customers.read" },
     { href: "/admin/content/", label: "Portal Text", icon: FileText, perm: "customers.read" },
     { href: "/admin/api-credentials/", label: "API Credentials", icon: KeyRound, perm: "api_keys.manage" },
-    { href: "/admin/staff/", label: "Staff & Roles", icon: Activity, perm: "staff.manage" },
     { href: "/admin/renewals/", label: "Plans & Renewals", icon: CalendarClock, perm: "integrations.read" },
     { href: "/admin/security/", label: "Security", icon: ShieldCheck, perm: "integrations.read" },
     { href: "/admin/audit/", label: "Audit Log", icon: ScrollText, perm: "audit.read" },

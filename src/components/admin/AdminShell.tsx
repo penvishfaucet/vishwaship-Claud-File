@@ -78,9 +78,9 @@ export function AdminShell({ user, allowed, logout, children, bell, markSeen, na
           <div style={{ position: "relative" }}>
             <button className="row" style={{ gap: 8, background: "none", border: 0, cursor: "pointer" }} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
               <span className="avatar">{user.name.split(" ").map((s) => s[0]).join("").slice(0, 2)}</span>
-              <span className="hide-sm" style={{ textAlign: "left" }}><span className="small b" style={{ display: "block" }}>{user.name}</span><span className="tiny muted">{user.role}</span></span>
+              <span className="hide-sm" style={{ textAlign: "left" }}><span className="small b" style={{ display: "block" }}>{user.name}</span><span className="tiny muted">{user.role.split("+").join(" + ")}</span></span>
             </button>
-            {menu && <div className="dropdown" role="menu"><form action={logout} onSubmit={clearDrafts}><button className="dd" role="menuitem">Log out</button></form></div>}
+            {menu && <div className="dropdown" role="menu"><Link href="/admin/my-day/" className="dd" role="menuitem" onClick={() => setMenu(false)}>My Day (attendance)</Link><Link href="/admin/joining/" className="dd" role="menuitem" onClick={() => setMenu(false)}>My profile &amp; agreement</Link><form action={logout} onSubmit={clearDrafts}><button className="dd" role="menuitem">Log out</button></form></div>}
           </div>
         </header>
         <div className="content" id="main">{children}</div>

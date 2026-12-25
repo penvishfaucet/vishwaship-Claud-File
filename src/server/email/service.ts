@@ -118,6 +118,10 @@ async function attachmentsFor(event: string, vars: Record<string, string>) {
     const { invoiceAttachments } = await import("@/server/gst/monthly");
     return invoiceAttachments(vars.document_id);
   }
+  if (event === "staff_agreement_signed" && vars.document_id) {
+    const { signedAgreementAttachment } = await import("@/server/staff-joining");
+    return signedAgreementAttachment(vars.document_id);
+  }
   if (event === "courier_ticket" && vars.ticket_id) {
     const { courierTicketAttachments } = await import("@/server/support/courier-tickets");
     return courierTicketAttachments(vars.ticket_id);
@@ -197,6 +201,7 @@ export async function retryEmail(logId: string) {
   const [l] = await db.select().from(schema.emailLogs).where(eq(schema.emailLogs.id, logId));
   if (!l) return { ok: false as const, message: "Email not found" };
   if (l.status === "sent") return { ok: false as const, message: "Already sent" };
+  if (l.event === "staff_joining") return { ok: false as const, message: "This mail held a one-time password link. Send a new one from Admin → Staff & Roles → Joining & pay → Send again." };
   if (!l.retryable) return { ok: false as const, message: "This email contained a one-time code and cannot be re-sent — the customer can tap Resend OTP" };
   const event = l.event as EmailEventKey;
   const sender = await senderFor(event);

@@ -2312,5 +2312,47 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800670000000,
   "hash": "c22873713832e8f5533ab8599101d3f3af4ad1ab53fa5b5e88a333959da40941"
+ },
+ {
+  "tag": "0139_staff_joining",
+  "sql": [
+   "-- Staff joining (owner 2026-12-25): joining mail, pay terms, signed agreement, and an employee ID for every staff member.\n-- Rollback: migrations/rollback/0139_staff_joining.down.sql\nCREATE TABLE IF NOT EXISTS \"staff_joinings\" (\n  \"user_id\" text PRIMARY KEY NOT NULL REFERENCES \"users\"(\"id\"),\n  \"terms_enc\" text NOT NULL,\n  \"terms_sha256\" text NOT NULL,\n  \"must_sign\" boolean DEFAULT false NOT NULL,\n  \"mail_to\" text,\n  \"mail_status\" text DEFAULT 'not_sent' NOT NULL,\n  \"mail_error\" text,\n  \"mail_count\" integer DEFAULT 0 NOT NULL,\n  \"mailed_at\" timestamp with time zone,\n  \"link_expires_at\" timestamp with time zone,\n  \"opened_at\" timestamp with time zone,\n  \"signed_at\" timestamp with time zone,\n  \"agreement_id\" text,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"staff_agreements\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"number\" text NOT NULL,\n  \"user_id\" text NOT NULL REFERENCES \"users\"(\"id\"),\n  \"employee_code\" text NOT NULL,\n  \"version\" text NOT NULL,\n  \"terms_enc\" text NOT NULL,\n  \"text_enc\" text NOT NULL,\n  \"text_sha256\" text NOT NULL,\n  \"pdf_enc\" text NOT NULL,\n  \"pdf_sha256\" text NOT NULL,\n  \"signed_name\" text NOT NULL,\n  \"signed_at\" timestamp with time zone NOT NULL,\n  \"ip\" text,\n  \"user_agent\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"staff_agreements_number\" ON \"staff_agreements\" (\"number\");",
+   "\nCREATE INDEX IF NOT EXISTS \"staff_agreements_user\" ON \"staff_agreements\" (\"user_id\", \"signed_at\");",
+   "\n-- Employee IDs for staff who have none yet, oldest first, in the same VS-0001 series the team portal uses.\nINSERT INTO \"team_counters\" (\"key\", \"value\") VALUES ('employee', 0) ON CONFLICT (\"key\") DO NOTHING;",
+   "\nUPDATE \"team_counters\" SET \"value\" = greatest(\"value\", coalesce((SELECT max(substring(\"employee_code\" from 4)::int) FROM \"employees\" WHERE \"employee_code\" ~ '^VS-[0-9]{1,8}$'), 0)) WHERE \"key\" = 'employee';",
+   "\nINSERT INTO \"employees\" (\"id\", \"employee_code\", \"user_id\", \"status\", \"source\", \"joined_at\")\nSELECT 'emp_' || md5(x.\"id\"), 'VS-' || lpad(x.\"n\"::text, greatest(4, length(x.\"n\"::text)), '0'), x.\"id\", CASE WHEN x.\"active\" THEN 'active' ELSE 'exited' END, 'existing_staff', x.\"created_at\"\nFROM (SELECT u.\"id\", u.\"active\", u.\"created_at\", c.\"value\" + row_number() OVER (ORDER BY u.\"created_at\", u.\"id\") AS \"n\"\n      FROM \"users\" u CROSS JOIN \"team_counters\" c\n      WHERE c.\"key\" = 'employee' AND u.\"kind\" = 'staff' AND NOT EXISTS (SELECT 1 FROM \"employees\" e WHERE e.\"user_id\" = u.\"id\")) x;",
+   "\nUPDATE \"team_counters\" SET \"value\" = greatest(\"value\", coalesce((SELECT max(substring(\"employee_code\" from 4)::int) FROM \"employees\" WHERE \"employee_code\" ~ '^VS-[0-9]{1,8}$'), 0)) WHERE \"key\" = 'employee';\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800680000000,
+  "hash": "43c1016667a424a14c8ebeae630d12267dc1989d118be8d0d74e294289ce66cf"
+ },
+ {
+  "tag": "0140_staff_attendance",
+  "sql": [
+   "-- Staff system (owner 2026-12-26): selfie in / out, leave and late rules, monthly salary, KYC, several roles per person.\n-- Rollback: migrations/rollback/0140_staff_attendance.down.sql\nALTER TYPE \"public\".\"staff_role\" ADD VALUE IF NOT EXISTS 'manager';",
+   "\nALTER TYPE \"public\".\"staff_role\" ADD VALUE IF NOT EXISTS 'marketing';",
+   "\nALTER TYPE \"public\".\"staff_role\" ADD VALUE IF NOT EXISTS 'hr';",
+   "\nALTER TABLE \"users\" ADD COLUMN IF NOT EXISTS \"extra_roles\" jsonb DEFAULT '[]'::jsonb NOT NULL;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"in_photo\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"out_photo\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"in_via\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"out_via\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"in_note\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"out_note\" text;",
+   "\nALTER TABLE \"attendance_days\" ADD COLUMN IF NOT EXISTS \"excused\" boolean DEFAULT false NOT NULL;",
+   "\nALTER TABLE \"staff_joinings\" ADD COLUMN IF NOT EXISTS \"attendance_from\" text;",
+   "\nALTER TABLE \"staff_joinings\" ADD COLUMN IF NOT EXISTS \"last_day\" text;",
+   "\nALTER TABLE \"staff_joinings\" ADD COLUMN IF NOT EXISTS \"kyc_required\" boolean DEFAULT false NOT NULL;",
+   "\nCREATE TABLE IF NOT EXISTS \"staff_kyc\" (\n  \"user_id\" text PRIMARY KEY NOT NULL REFERENCES \"users\"(\"id\"),\n  \"data_enc\" text,\n  \"files\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"status\" text DEFAULT 'draft' NOT NULL,\n  \"note\" text,\n  \"submitted_at\" timestamp with time zone,\n  \"reviewed_by\" text,\n  \"reviewed_at\" timestamp with time zone,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"staff_holidays\" (\n  \"day\" text PRIMARY KEY NOT NULL,\n  \"name\" text NOT NULL,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"staff_pay_months\" (\n  \"user_id\" text NOT NULL REFERENCES \"users\"(\"id\"),\n  \"month\" text NOT NULL,\n  \"status\" text DEFAULT 'open' NOT NULL,\n  \"adjust_enc\" text,\n  \"calc_enc\" text,\n  \"closed_by\" text,\n  \"closed_at\" timestamp with time zone,\n  \"paid_by\" text,\n  \"paid_at\" timestamp with time zone,\n  \"paid_on\" text,\n  \"payment_ref\" text,\n  \"expense_id\" text,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  PRIMARY KEY (\"user_id\", \"month\")\n);",
+   "\n-- Only the fixed-date holidays; the owner adds Holi, Diwali and the others with their dates.\nINSERT INTO \"staff_holidays\" (\"day\", \"name\") VALUES\n  ('2027-01-26', 'Republic Day'), ('2027-08-15', 'Independence Day'), ('2027-10-02', 'Gandhi Jayanti'), ('2027-12-25', 'Christmas')\nON CONFLICT (\"day\") DO NOTHING;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800690000000,
+  "hash": "1baab6377c9fad7693ce639d6f317a9427e2826683dae8758e120c05724af34c"
  }
 ];

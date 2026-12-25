@@ -17,8 +17,16 @@ export async function todayAttendance(userId: string, now = new Date()): Promise
   return row ?? null;
 }
 
+/** Staff with a signed agreement record attendance with a selfie at /admin/my-day/ (owner 2026-12-26), never without one here. */
+async function selfieOnly(userId: string) {
+  const db = await getDb();
+  const [j] = await db.select({ f: schema.staffJoinings.attendanceFrom }).from(schema.staffJoinings).where(eq(schema.staffJoinings.userId, userId));
+  if (j?.f) throw new WorkError("Your attendance is recorded with a selfie. Open My Day: vishwaship.in/admin/my-day/", "prerequisite");
+}
+
 export async function checkIn(ctx: TeamContext, now = new Date()): Promise<void> {
   authorize(ctx, "attendance", "create", { selfUserId: ctx.userId });
+  await selfieOnly(ctx.userId);
   const day = istDay(now);
   const existing = await todayAttendance(ctx.userId, now);
   if (existing?.status === "leave") throw new WorkError("You are on approved leave today. Ask HR if that is wrong.", "prerequisite");
@@ -31,6 +39,7 @@ export async function checkIn(ctx: TeamContext, now = new Date()): Promise<void>
 
 export async function checkOut(ctx: TeamContext, now = new Date()): Promise<{ hours: number; halfDay: boolean }> {
   authorize(ctx, "attendance", "create", { selfUserId: ctx.userId });
+  await selfieOnly(ctx.userId);
   const row = await todayAttendance(ctx.userId, now);
   if (!row?.checkInAt) throw new WorkError("Check in first.", "prerequisite");
   if (row.checkOutAt) throw new WorkError("You have already checked out today.", "duplicate");

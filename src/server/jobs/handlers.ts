@@ -320,6 +320,8 @@ export async function scheduleSweeps() {
   try { await (await import("@/server/crm-app/bulk")).sweepBulkJobs(); } catch (e) { console.error("[crm app bulk]", (e as Error).message); }
   if (minute % 5 === 1) { try { await (await import("@/server/crm-app/reports")).sweepDailyReport(); } catch (e) { console.error("[crm app daily]", (e as Error).message); } }
   if (minute % 60 === 41) { try { const h = new Date(Date.now() + 5.5 * 3600_000).toISOString(); if (h.slice(11, 13) >= "09") await enqueue("fin.daily", {}, { dedupeKey: `fin.daily:${h.slice(0, 10)}` }); } catch (e) { console.error("[fin.daily]", (e as Error).message); } }
+  // staff attendance selfies older than 180 days are deleted (the times stay)
+  if (minute % 360 === 77) { try { await (await import("@/server/staff-attendance")).sweepPhotos(); } catch (e) { console.error("[staff selfies]", (e as Error).message); } }
   if (minute % 60 === 17) { try { await (await import("@/server/sales360/quotes")).sweepQuotes(); } catch (e) { console.error("[sales360 quotes]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }

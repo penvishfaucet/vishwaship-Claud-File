@@ -678,6 +678,10 @@ export const attendanceDays = pgTable("attendance_days", {
   note: text("note"),
   correctedBy: text("corrected_by"),
   correctedAt: ts("corrected_at"),
+  // selfie attendance (migration 0140): private storage keys, how the picture was taken (live | camera_app | none) and the person's note
+  inPhoto: text("in_photo"), outPhoto: text("out_photo"), inVia: text("in_via"), outVia: text("out_via"), inNote: text("in_note"), outNote: text("out_note"),
+  /** Paid in full whatever the times say (decided by the owner or a manager). */
+  excused: boolean("excused").notNull().default(false),
   createdAt: created(),
 }, (t) => [uniqueIndex("attendance_days_user_day_unique").on(t.userId, t.day), index("attendance_days_day_idx").on(t.day)]);
 

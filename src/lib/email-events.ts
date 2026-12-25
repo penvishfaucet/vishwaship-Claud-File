@@ -5,6 +5,7 @@
  */
 export type EmailEventKey =
   | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel" | "pickup_check"
+  | "staff_joining" | "staff_agreement_ready" | "staff_agreement_signed" | "staff_payslip" | "staff_kyc_returned"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
 export type EmailEventDef = {
@@ -412,12 +413,80 @@ If a line says "renews by itself", only keep enough money on the saved card. Ren
 
 Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
+  // staff joining (owner 2026-12-25): pay is only in the agreement, never in the mail; the password link never stays in Email Logs
+  { key: "staff_joining", label: "Staff: welcome mail with the link to set the password", audience: "signup", placeholders: ["customer_name", "tracking_link", "login_link", "valid_hours"], secret: ["tracking_link"],
+    button: "Set my password", button2: { label: "Log in", var: "login_link" },
+    subject: "Welcome to Vishwaship, {{customer_name}}: set your password and sign your agreement",
+    body: `Hello {{customer_name}},
+
+Welcome to the Vishwaship team. Your joining details are below.
+
+What to do now:
+1. Tap "Set my password" and choose your own password. Your Login ID is this email address.
+2. Fill in your KYC form. Keep your photo, ID proof and bank details ready.
+3. Read your agreement. Your pay, commission, timing and leave are written in it.
+4. Type your name to sign. You get a signed PDF copy by email, and your account opens.
+
+Every working day: open "My Day", take a selfie when you start and a selfie when you leave.
+
+The link works once and for {{valid_hours}} hours. If it has expired, ask the owner to send it again. After that, use "Log in" every day.
+
+Never share your password or this link. Vishwaship will never ask for your password.
+
+If the button does not open, copy this link into your browser:
+{{tracking_link}}
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "staff_agreement_ready", label: "Staff: agreement is ready to sign (login already works)", audience: "signup", placeholders: ["customer_name", "tracking_link", "login_link"],
+    button: "Read and sign", button2: { label: "Log in", var: "login_link" },
+    subject: "Your Vishwaship staff agreement is ready to sign",
+    body: `Hello {{customer_name}},
+
+Your staff agreement with your pay and work terms is ready. Please log in with your usual login, read it and type your name to sign. You get a signed PDF copy by email.
+
+If something in it is not right, do not sign. Tell the owner first.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "staff_agreement_signed", label: "Staff: signed agreement (PDF attached)", audience: "signup", placeholders: ["customer_name", "agreement_number", "tracking_link"],
+    button: "Open my joining page",
+    subject: "Your signed Vishwaship staff agreement {{agreement_number}}",
+    body: `Hello {{customer_name}},
+
+Thank you. Your staff agreement is signed. Your copy is attached to this email as a PDF; please keep it safe. It contains your pay, so do not forward it.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "staff_payslip", label: "Staff: salary paid, payslip ready", audience: "signup", placeholders: ["customer_name", "pay_month", "tracking_link"],
+    button: "Open my payslip",
+    subject: "Your Vishwaship payslip for {{pay_month}} is ready",
+    body: `Hello {{customer_name}},
+
+Your salary for {{pay_month}} has been paid. Your payslip with your attendance, leave and any cuts is ready in My Day.
+
+If something in it is not right, please tell the owner within 30 days.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "staff_kyc_returned", label: "Staff: KYC form needs a correction", audience: "signup", placeholders: ["customer_name", "correction", "tracking_link"],
+    button: "Correct my KYC",
+    subject: "Please correct your Vishwaship KYC form",
+    body: `Hello {{customer_name}},
+
+We checked your KYC form. Please correct this and send it again:
+
+{{correction}}
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
 ];
 export const eventDef = (k: string) => EMAIL_EVENTS.find((e) => e.key === k);
 export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.status === status || (e.key === "shipment_rto" && /^rto_/.test(status) && status !== "rto_delivered"));
 
 /** Sample values for Admin preview / test email — never a real code or customer data. */
 export const SAMPLE_VARS: Record<string, string> = {
+  valid_hours: "72", login_link: "https://vishwaship.in/admin/login/", agreement_number: "VS-STAFF-2026-0001",
   customer_name: "Asha Traders", otp: "123456", otp_validity: "10 minutes", order_id: "VSMWN9IO35EA", awb_number: "1234567890123",
   courier_name: "Delhivery", pickup_time: "19 Nov 2026, 04:30 pm", status: "Picked up", tracking_link: "https://vishwaship.in/track/?awb=1234567890123",
   booked_weight: "30.00 kg", courier_weight: "41.00 kg", dispute_by: "29 Nov 2026", lr_number: "323198958", claimed_weight: "30.00 kg",

@@ -4,6 +4,7 @@ import { budgetText, planState } from "@/lib/store-plan";
 import { rupees } from "@/lib/store-themes";
 import { assignStoreStaff, extendStoreTrial, proposeAdChange, staffAdChangeAction, staffAdsChecklist, staffAdsStatus } from "@/server/admin/store-actions";
 import { can, type StaffRole } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { getDb, schema } from "@/server/db/client";
 import { CHANGE_KINDS, type ChangeKind, NEEDS_APPROVAL, adChanges, adsChecklist, depositHistory, managedAdsRow, planHistory, staffNames } from "@/server/store/billing";
 import { RefundDecision } from "../tabs";
@@ -16,7 +17,7 @@ export async function StoreBillingAdmin({ s, role }: { s: Store; role: StaffRole
   const db = await getDb();
   const [subs, m, checklist, deps, changes, staff] = await Promise.all([
     planHistory(s.id), managedAdsRow(s.id), adsChecklist(s), depositHistory(s.id), adChanges(s.id),
-    db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true))).orderBy(schema.users.name),
+    db.select({ id: schema.users.id, name: schema.users.name, role: ROLE_COL }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true))).orderBy(schema.users.name),
   ]);
   const names = await staffNames(changes.flatMap((c) => [c.proposedBy, c.decidedBy, c.appliedBy]));
   const st = planState(s);

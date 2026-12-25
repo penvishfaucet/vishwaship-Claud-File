@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getDb, schema } from "@/server/db/client";
 import { sha256 } from "@/server/security/crypto";
 import { randomToken } from "@/server/util/ids";
-import { type Permission, type StaffRole, can } from "./rbac";
+import { type Permission, type StaffRole, can, joinRoles } from "./rbac";
 import { staffMfaOn } from "./staff-mfa";
 
 // candidate = a job applicant in the internal portal's candidate area (/candidate), added with migration 0084
@@ -25,6 +25,8 @@ export interface SessionUser {
   role: StaffRole | null;
   mfaPassed: boolean;
   mustResetPassword: boolean;
+  /** New staff member whose agreement is not signed yet (staff_joinings.must_sign): only /admin/joining/ opens. */
+  mustSign?: boolean;
   /** Set when an admin is viewing this customer account via "Login as customer" (or a franchise via "Act for customer"). */
   impersonatorId: string | null;
   /** "franchise" when a franchise user opened this customer session: KYC, bank, courier keys and webhooks stay closed. */
@@ -105,24 +107,41 @@ const loadSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
     .where(and(eq(schema.sessions.id, sha256(token)), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, new Date())));
   if (!row || !row.u.active || row.u.kind !== kind) return null;
+  // staff only: customer logins never depend on the staff tables
+  const [joining] = kind === "staff" ? await db.select({ mustSign: schema.staffJoinings.mustSign }).from(schema.staffJoinings).where(eq(schema.staffJoinings.userId, row.u.id)) : [];
   return {
     sessionId: row.s.id, userId: row.u.id, kind, name: row.u.name, email: row.u.email, orgId: row.u.orgId,
-    role: row.u.staffRole, mfaPassed: row.s.mfaPassed, mustResetPassword: row.u.mustResetPassword, impersonatorId: row.s.impersonatorId ?? null,
+    role: joinRoles(row.u.staffRole, row.u.extraRoles), mfaPassed: row.s.mfaPassed, mustResetPassword: row.u.mustResetPassword, mustSign: joining?.mustSign ?? false, impersonatorId: row.s.impersonatorId ?? null,
     impersonatorKind: row.s.impersonatorId ? (row.s.impersonatorKind === "franchise" ? "franchise" : "staff") : null,
   };
 });
 
 /**
  * The signed-in person. A staff login whose mobile OTP step is still open counts as NOT signed in everywhere
- * (admin, CRM, team portal, APIs); only the OTP screen sees it, through readPendingStaff().
+ * (admin, CRM, team portal, APIs); only the OTP screen sees it, through readPendingStaff(). The same goes for a NEW
+ * staff member who has not signed their agreement: only /admin/joining/ sees them. The owner is never stopped by it.
  */
 export const readSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
   const s = await loadSession(kind);
-  return s && kind === "staff" && !(await mfaOk(s)) ? null : s;
+  return s && kind === "staff" && (needsSign(s) || !(await mfaOk(s))) ? null : s;
 });
 
-/** Staff session even before its OTP step — for the OTP screen and its API only. */
+const needsSign = (s: SessionUser) => !!s.mustSign && s.role !== "owner";
+
+/** Staff session even before its OTP / agreement step — for the OTP screen, its API and the login pages only. */
 export const readPendingStaff = () => loadSession("staff");
+
+/** The screen a signed-in staff member still has to pass: the OTP, then (new staff) the agreement. Null = none, or not signed in. */
+export async function pendingStaffStep(): Promise<"/admin/mfa/" | "/admin/joining/" | null> {
+  const s = await loadSession("staff");
+  return !s ? null : !(await mfaOk(s)) ? "/admin/mfa/" : needsSign(s) ? "/admin/joining/" : null;
+}
+
+/** /admin/joining/ and its API: the staff member after the OTP step, signed or not. Never a customer or a view as someone else. */
+export async function joiningStaff(): Promise<SessionUser | null> {
+  const s = await loadSession("staff");
+  return s && !s.impersonatorId && (await mfaOk(s)) ? s : null;
+}
 
 /** The OTP was right: this session is fully signed in. */
 export async function passStaffMfa(sessionId: string) {

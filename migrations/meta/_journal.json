@@ -974,6 +974,20 @@
       "when": 1800670000000,
       "tag": "0138_finance_center",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1800680000000,
+      "tag": "0139_staff_joining",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1800690000000,
+      "tag": "0140_staff_attendance",
+      "breakpoints": true
     }
   ]
 }

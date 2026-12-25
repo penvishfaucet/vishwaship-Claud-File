@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
-import { ROLE_PERMISSIONS, can, type StaffRole } from "@/server/auth/rbac";
+import { can } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { CLOSED_STATUSES, CONNECTED_OUTCOMES, callOutcome } from "@/lib/crm";
 import { SHOWN } from "@/server/crm/shown";
 
@@ -58,9 +59,9 @@ export const fmtMinutes = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m 
 /** Staff who work CRM leads (everyone whose role has crm.read), with their mobile for the owner's Call button. */
 async function crmStaff() {
   const db = await getDb();
-  const roles = (Object.keys(ROLE_PERMISSIONS) as StaffRole[]).filter((r) => can(r, "crm.read"));
-  return db.select({ id: schema.users.id, name: schema.users.name, mobile: schema.users.mobile, role: schema.users.staffRole }).from(schema.users)
-    .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true), inArray(schema.users.staffRole, roles)));
+  const all = await db.select({ id: schema.users.id, name: schema.users.name, mobile: schema.users.mobile, role: ROLE_COL }).from(schema.users)
+    .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
+  return all.filter((u) => can(u.role, "crm.read"));
 }
 
 export type TeamRow = Awaited<ReturnType<typeof teamDay>>[number];

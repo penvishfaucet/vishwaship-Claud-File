@@ -4,7 +4,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { StaffOtpStep } from "@/components/auth/StaffOtpStep";
 import { staffLogout } from "@/server/auth/actions";
 import { firebasePhoneConfig } from "@/server/auth/firebase-phone";
-import { readPendingStaff } from "@/server/auth/session";
+import { pendingStaffStep, readPendingStaff } from "@/server/auth/session";
 import { safeStaffNext } from "@/server/auth/staff-mfa";
 import { getDb, schema } from "@/server/db/client";
 
@@ -16,6 +16,7 @@ export default async function StaffOtpPage({ searchParams }: { searchParams: Pro
   const next = safeStaffNext((await searchParams).next);
   const s = await readPendingStaff();
   if (!s) redirect("/admin/login/");
+  if ((await pendingStaffStep()) === "/admin/joining/") redirect("/admin/joining/");
   if (s.mfaPassed) redirect(next || (s.role ? "/admin/" : "/team/"));
   const db = await getDb();
   const [[u], phone] = await Promise.all([db.select({ mobile: schema.users.mobile }).from(schema.users).where(eq(schema.users.id, s.userId)), firebasePhoneConfig()]);

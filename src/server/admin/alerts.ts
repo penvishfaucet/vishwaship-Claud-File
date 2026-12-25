@@ -1,7 +1,7 @@
 "use server";
 import { desc, eq, isNull, or, inArray } from "drizzle-orm";
 import { readSession } from "@/server/auth/session";
-import { ROLE_PERMISSIONS } from "@/server/auth/rbac";
+import { permissionsOf } from "@/server/auth/rbac";
 import { getDb, schema } from "@/server/db/client";
 
 /** Admin bell: latest alerts this staff role may see, how many are new, and pending manual recharges. */
@@ -9,7 +9,7 @@ export async function staffBell() {
   const s = await readSession("staff");
   if (!s?.role) return { items: [], unseen: 0, pendingRecharges: 0 };
   const db = await getDb();
-  const perms = ROLE_PERMISSIONS[s.role] as string[];
+  const perms = permissionsOf(s.role) as string[];
   const [items, [u], pendingRecharges] = await Promise.all([db.select().from(schema.staffAlerts).where(or(isNull(schema.staffAlerts.perm), inArray(schema.staffAlerts.perm, perms))).orderBy(desc(schema.staffAlerts.createdAt)).limit(15),
     db.select({ prefs: schema.users.prefs }).from(schema.users).where(eq(schema.users.id, s.userId)),
     perms.includes("finance.read") ? import("@/server/payments/recharge").then((m) => m.pendingManualCount()) : 0]);

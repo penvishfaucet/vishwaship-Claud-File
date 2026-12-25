@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { newId } from "@/server/util/ids";
 import { CLOSED_STATUSES, QUICK_MESSAGES_SETTING, WA_TEMPLATES, leadPriority, normMobile, upgradeQuickMessages, type QuickMessage } from "@/lib/crm";
 import { normEmail, parseMonthlyOrders } from "@/lib/sales360";
@@ -255,7 +256,7 @@ export async function crmToday(s: Staff, limit = 12) {
 /** Active staff who can be given leads (CRM access). */
 export async function crmStaff() {
   const db = await getDb();
-  const all = await db.select({ id: schema.users.id, name: schema.users.name, role: schema.users.staffRole, email: schema.users.email }).from(schema.users)
+  const all = await db.select({ id: schema.users.id, name: schema.users.name, role: ROLE_COL, email: schema.users.email }).from(schema.users)
     .where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
   return all.filter((u) => can(u.role as StaffRole, "crm.read"));
 }

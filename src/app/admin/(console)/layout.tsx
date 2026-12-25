@@ -2,9 +2,12 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { after } from "next/server";
 import { kickJobsIfIdle } from "@/server/jobs/kick";
 import { staffLogout } from "@/server/auth/actions";
-import { ROLE_PERMISSIONS, can } from "@/server/auth/rbac";
+import { can, permissionsOf } from "@/server/auth/rbac";
 import { crmToday } from "@/server/crm/leads";
 import { requireStaff } from "@/server/auth/session";
+import { agreementWaiting } from "@/server/staff-joining";
+import { myDay, needsCheckIn } from "@/server/staff-attendance";
+import { redirect } from "next/navigation";
 import { markStaffAlertsSeen, staffBell } from "@/server/admin/alerts";
 import { weightCounts } from "@/server/weight/courier-dispute";
 import { pendingSummary } from "@/server/support/notify";
@@ -26,8 +29,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // keep tracking / emails moving even if the host paused the background loop (runs after the page is sent)
   after(() => kickJobsIfIdle());
   const s = await requireStaff();
+  // Staff with selfie attendance start their day first (owner 2026-12-26). A fault here never locks anybody out.
+  if (await needsCheckIn(s).catch(() => false)) redirect("/admin/my-day/");
   // Speed (2026-12-17): the counts are asked side by side, not one after another
-  const [bell, wc, crm, newLeads, tk, chats, renewals] = await Promise.all([
+  const [bell, wc, crm, newLeads, tk, chats, renewals, toSign, day] = await Promise.all([
     staffBell().catch(() => ({ items: [], unseen: 0, pendingRecharges: 0 })),
     weightCounts().catch(() => ({ open: 0, disputed: 0 })),
     can(s.role, "crm.read") ? crmToday(s, 0).catch(() => ({ dueCount: 0, waCount: 0 })) : { dueCount: 0, waCount: 0 },
@@ -37,6 +42,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can(s.role, "tickets.read") ? staffUnread().catch(() => null) : null,
     // plans / domains / SSL about to run out (Admin → Plans & Renewals): strip from 7 days, popup from 2 days before
     can(s.role, "integrations.read") ? renewalAlerts().catch(() => []) : [],
+    agreementWaiting(s.userId).catch(() => false),
+    s.role === "owner" ? null : myDay(s.userId).catch(() => null),
   ]);
   const navBadges = {
     ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
@@ -46,8 +53,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/sales360/": newLeads ? { n: newLeads, tone: "green" as const, title: `${newLeads} new lead(s) waiting` } : { n: crm.dueCount + crm.waCount, tone: "red" as const, title: `${crm.dueCount} follow-up(s) due today · ${crm.waCount} lead(s) with new WhatsApp replies` },
   };
   return (
-    <AdminShell user={{ name: s.name, role: s.role }} allowed={ROLE_PERMISSIONS[s.role]} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>
+    <AdminShell user={{ name: s.name, role: s.role }} allowed={permissionsOf(s.role)} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>
       <RenewalAlerts alerts={renewals} />
+      {toSign && <p className="note small" role="status">Your staff agreement is ready. <a className="link" href="/admin/joining/">Read and sign it</a></p>}
+      {day?.row?.checkInAt && !day.row.checkOutAt && <p className="hr-strip" role="status"><span>Working since {day.row.checkInAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })}</span><a href="/admin/my-day/">Leaving? Take the exit selfie</a></p>}
       {children}
       {!s.impersonatorId && <StaffHeartbeat />}
       {can(s.role, "tickets.read") && <SupportChatWatcher />}

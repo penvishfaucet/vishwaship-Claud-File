@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { can, type StaffRole } from "@/server/auth/rbac";
+import { ROLE_COL } from "@/server/auth/role-column";
 import { hideProviders } from "@/server/customer-safe";
 import { newId } from "@/server/util/ids";
 import { CANCEL_BOT, NDR_BOT, parseEmails, PICKUP_BOT } from "@/lib/support-agent";
@@ -43,7 +44,7 @@ export async function ticketTeamEmails() {
   const set = parseEmails((await getAgentSettings()).teamEmails);
   if (set.length) return set;
   const db = await getDb();
-  const staff = await db.select({ email: schema.users.email, role: schema.users.staffRole }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
+  const staff = await db.select({ email: schema.users.email, role: ROLE_COL }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
   return parseEmails(staff.filter((u) => u.email && u.role && can(u.role as StaffRole, "tickets.write")).map((u) => u.email!));
 }
 

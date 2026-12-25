@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formatINR } from "@/lib/money";
 import { istShort } from "@/lib/crm";
+import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { staffNames } from "@/server/crm/leads";
 import { SalesError, accrueSalesCommissions, decidePayout, repPayouts, salesTeam, saveRepTerms, saveSalesSettings } from "@/server/crm/sales";
@@ -46,7 +47,7 @@ const OK: Record<string, string> = { settings: "Commission settings saved.", rep
 /** Admin → CRM → Sales Team: commission rules, each salesman's numbers, payout requests. Owner / CRM managers only. */
 export default async function SalesTeamPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string; n?: string }> }) {
   const sp = await searchParams;
-  await requireStaff("crm.manage");
+  const me = await requireStaff("crm.manage");
   const [{ settings, team }, payouts] = await Promise.all([salesTeam(), repPayouts(undefined, 60)]);
   const names = await staffNames([...new Set(payouts.map((p) => p.userId))]);
   const waiting = payouts.filter((p) => p.status === "requested");
@@ -59,6 +60,7 @@ export default async function SalesTeamPage({ searchParams }: { searchParams: Pr
     <>
       <p className="small"><Link className="link" href="/admin/crm/">← CRM Leads</Link></p>
       <div className="page-h"><div><h1>Sales Team</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Leads go to salesmen; when a lead becomes a customer, the salesman earns a % of that customer’s freight on delivered shipments (executive 0.5%, sales manager 1% by default), never more than Vishwaship’s profit on the shipment. Commission is counted as a cost in Profit &amp; Loss.</p></div>
+        {can(me.role, "staff.manage") && <Link className="btn btn-sm btn-orange" href="/admin/staff/?add=sales">+ Add staff member</Link>}
         <form action={runNow}><button className="btn btn-sm btn-outline" title="Runs automatically every 15 minutes">Calculate commission now</button></form>
       </div>
       {sp.ok && <p className="note small">{sp.ok === "run" ? `Commission calculated — ${sp.n ?? 0} new entr${sp.n === "1" ? "y" : "ies"}.` : OK[sp.ok] ?? "Saved."}</p>}
