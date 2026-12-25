@@ -65,12 +65,12 @@ async function settings(fd: FormData) {
   let q = "ok=settings";
   try {
     const v = await walletView(id, { limit: 1 });
-    const post = v.wallet.billing === "postpaid";
-    // Restart: "from" (India time, optional, in the past) or now. Postpaid wallets keep their kind; the figure typed is what we owe.
+    const kind = fd.get("billing") === "postpaid" ? "postpaid" as const : fd.get("billing") === "wallet" ? "wallet" as const : v.wallet.billing, post = kind === "postpaid";
+    // Restart: "from" (India time, optional, in the past) or now. For a postpaid partner the figure typed is what we owe.
     const fromT = String(fd.get("from") ?? "").trim();
     const from = fromT ? new Date(`${fromT.length === 16 ? `${fromT}:00` : fromT}+05:30`) : new Date();
     if (restart && (Number.isNaN(from.getTime()) || from.getTime() > Date.now())) throw new WalletError("The start time must be in the past");
-    await saveWallet(s.userId, { id, label: String(fd.get("label") ?? v.wallet.label), accountIds: fd.getAll("accountIds").map(String), billing: v.wallet.billing,
+    await saveWallet(s.userId, { id, label: String(fd.get("label") ?? v.wallet.label), accountIds: fd.getAll("accountIds").map(String), billing: kind,
       openingRupees: restart ? fd.get("opening") : v.wallet.openingPaise / 100, owedRupees: restart ? fd.get("opening") : -v.wallet.openingPaise / 100,
       openingAt: restart ? from : v.wallet.openingAt, lowRupees: post ? 0 : fd.get("low"), toleranceRupees: fd.get("tolerance") });
   } catch (e) { q = `err=${msg(e)}`; }
@@ -255,11 +255,12 @@ export default async function PartnerWalletPage({ params, searchParams }: { para
             <fieldset style={{ border: 0, padding: 0 }}><legend className="small">Partner accounts on this wallet</legend>
               {accts.map((a) => <label key={a.id} style={{ display: "block" }}><input type="checkbox" name="accountIds" value={a.id} defaultChecked={w.providerAccountIds.includes(a.id)} /> {a.label} <span className="tiny muted">({a.adapter})</span></label>)}
             </fieldset>
+            <label>How this partner takes money<select className="input" name="billing" defaultValue={w.billing}><option value="wallet">Prepaid wallet</option><option value="postpaid">Bills us later (postpaid)</option></select></label>
             <div style={{ display: "flex", gap: 8 }}>
               <label style={{ flex: 1 }}>Low balance alert (₹)<input className="input" name="low" defaultValue={w.lowBalancePaise / 100} /></label>
               <label style={{ flex: 1 }}>Allowed difference (₹)<input className="input" name="tolerance" defaultValue={w.tolerancePaise / 100} /></label>
             </div>
-            <label><input type="checkbox" name="restart" value="1" /> Start checking again, with {post ? "unpaid bills" : "this panel balance"} (₹): <input className="input" name="opening" inputMode="decimal" style={{ width: 140 }} /></label>
+            <label><input type="checkbox" name="restart" value="1" /> Start checking again, with {post ? "unpaid bills (or the panel balance, if you choose prepaid above)" : "this panel balance"} (₹): <input className="input" name="opening" inputMode="decimal" style={{ width: 140 }} /></label>
             <label className="small">from (India time; empty = now) <input className="input" type="datetime-local" name="from" style={{ width: 220 }} /></label>
             <span className="tiny muted">Use this only after a problem is settled with the partner. Older lines stay on record.</span>
             <button className="btn" type="submit">Save settings</button>
