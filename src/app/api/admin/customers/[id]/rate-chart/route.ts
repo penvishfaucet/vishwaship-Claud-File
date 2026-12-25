@@ -15,7 +15,7 @@ export const maxDuration = 120;
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const s = await apiStaff();
   const { id } = await params;
-  if (!s || !(can(s.role, "pricing.read") || (await staffHasGrant(s, id, "pricing")))) return apiError(403, "forbidden", "Not allowed");
+  if (!s || !(can(s.role, "pricing.read") || (await staffHasGrant(s, id, ["plan", "pricing"])))) return apiError(403, "forbidden", "Not allowed");
   const db = await getDb();
   const [org] = await db.select({ name: schema.orgs.businessName, n: schema.orgs.name }).from(schema.orgs).where(eq(schema.orgs.id, id));
   if (!org) return apiError(404, "not_found", "Customer not found");

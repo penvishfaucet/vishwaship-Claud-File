@@ -12,7 +12,7 @@ import { accountRate } from "@/server/pricing/account-rates";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { loadMarkupRows, nonKycRule } from "@/server/quotes/service";
 import { type KycDecision, reviewKycDocument } from "@/server/kyc-review";
-import { needAccess } from "./access";
+import { type MyAccess, needAccess } from "./access";
 import { type Actor, S360Error, namesOf } from "./core";
 import { quoteSettings } from "./quotes";
 
@@ -48,8 +48,20 @@ const labelOf = (k: string) => LIST_KEYS.find((x) => x.key === k)?.label ?? k;
 /** The couriers of a list that sit below the lowest margin a granted person may give. */
 const tooLow = (l: Pick<PriceList, "margins">, def: PriceList, floorBps: number) => LIST_KEYS.filter(({ key }) => l.margins[key] < lowestMargin(floorBps, def.margins[key])).map((x) => x.label);
 
+/**
+ * May this person activate this list? Owner 2026-12-26: the "Rate plans + links" switch covers every zone-wise plan
+ * (Gold, Gold Plus, Smart Saver) as the owner made it. With only the older Pricing switch a list below the minimum
+ * margin stays with the owner.
+ */
+function planBlock(m: MyAccess, l: PriceList, def: PriceList, floorBps: number): string[] | null {
+  if (!m.limited.pricing || l.isDefault || (m.plan && l.kind === "zone")) return null;
+  if (!m.pricing) return [];
+  const low = tooLow(l, def, floorBps);
+  return low.length ? low : null;
+}
+
 export async function customerPricing(a: Actor, orgId: string) {
-  const m = await needAccess(a, orgId, "pricing");
+  const m = await needAccess(a, orgId, ["plan", "pricing"]);
   const { orgSetting } = await import("@/server/couriers");
   const [rows, lists, on, def, qs, nk, flat] = await Promise.all([loadMarkupRows(), priceLists(), accountPriceList(orgId), defaultPriceList(), quoteSettings(), nonKycRule(orgId), orgSetting<{ enabled?: boolean }>(orgId, "flat_plan")]);
   const now = new Date();
@@ -62,19 +74,17 @@ export async function customerPricing(a: Actor, orgId: string) {
   margins.push({ key: GLOBAL_MARKUP_KEY, label: "All other couriers", ownBps: own(GLOBAL_MARKUP_KEY)?.bps ?? null, defaultBps: def.margins[GLOBAL_MARKUP_KEY], nowBps: own(GLOBAL_MARKUP_KEY)?.bps ?? def.margins[GLOBAL_MARKUP_KEY], upliftBps: 0,
     lowestBps: m.limited.pricing ? lowestMargin(qs.floorBps, def.margins[GLOBAL_MARKUP_KEY]) : 0 });
   return {
-    lists: lists.map((l) => ({ id: l.id, name: l.name, kind: l.kind, isDefault: l.isDefault, active: on?.id === l.id, ownerOnly: m.limited.pricing && !l.isDefault && tooLow(l, def, qs.floorBps).length > 0 })),
-    activeName: on?.name ?? null, flatOn: !!flat?.enabled, margins, nonKycBps: nk?.bps ?? null, limited: m.limited.pricing, floorBps: qs.floorBps,
+    lists: lists.map((l) => ({ id: l.id, name: l.name, kind: l.kind, isDefault: l.isDefault, active: on?.id === l.id, ownerOnly: planBlock(m, l, def, qs.floorBps) !== null })).filter((l) => m.pricing || !l.ownerOnly || l.active),
+    activeName: on?.name ?? null, flatOn: !!flat?.enabled, /** A person with only the plan switch never sees or changes a %. */ canMargins: m.pricing, margins: m.pricing ? margins : [], nonKycBps: nk?.bps ?? null, limited: m.limited.pricing, floorBps: qs.floorBps,
   };
 }
 
 export async function activateRatePlan(a: Actor, orgId: string, listId: string) {
-  const m = await needAccess(a, orgId, "pricing");
+  const m = await needAccess(a, orgId, ["plan", "pricing"]);
   const l = (await priceLists()).find((x) => x.id === listId);
   if (!l) throw new S360Error("This rate plan no longer exists — refresh the page", "not_found");
-  if (m.limited.pricing && !l.isDefault) {
-    const low = tooLow(l, await defaultPriceList(), (await quoteSettings()).floorBps);
-    if (low.length) throw new S360Error(`Only the owner can activate “${l.name}”: below the minimum margin for ${low.slice(0, 3).join(", ")}`, "forbidden");
-  }
+  const low = planBlock(m, l, await defaultPriceList(), (await quoteSettings()).floorBps);
+  if (low) throw new S360Error(`Only the owner can activate “${l.name}”${low.length ? `: below the minimum margin for ${low.slice(0, 3).join(", ")}` : ""}`, "forbidden");
   const r = await activatePriceList(orgId, listId, a.userId);
   return `“${r.name}” is active now — the customer's calculator, booking and rate PDF use it.`;
 }
@@ -174,7 +184,9 @@ export async function customerKyc(a: Actor, orgId: string) {
   const db = await getDb();
   const K = schema.kycDocuments;
   const docs = await db.select().from(K).where(eq(K.orgId, orgId)).orderBy(desc(K.createdAt));
-  const canView = m.limited.kyc || can(a.role, "kyc.documents.read");
+  // a manager can open the documents of a customer whose KYC was sent to them (owner 2026-12-26)
+  const sent = await (await import("@/server/couriers")).orgSetting<{ to?: string }>(orgId, "kyc_request");
+  const canView = m.limited.kyc || can(a.role, "kyc.documents.read") || sent?.to === a.userId;
   if (canView && docs.length) await audit({ actorUserId: a.userId, actorKind: "staff", orgId, action: "kyc.queue_viewed", details: { count: docs.length, via: "sales360" } });
   return { docs, canView, /** Approval without documents stays with the owner and KYC staff. */ canManual: !m.limited.kyc };
 }

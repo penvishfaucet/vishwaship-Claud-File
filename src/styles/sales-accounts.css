@@ -1,0 +1,20 @@
+/* Sales360 → Customers & plan links (owner 2026-12-26) */
+.spl small{display:block;color:#5b6b85;font-size:12.5px;margin-top:2px}
+.spl-plans{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.spl-plans button{flex:1 1 130px;min-height:46px;border:2px solid var(--s3-line);border-radius:12px;background:#fff;font:inherit;font-weight:700;color:var(--s3-navy);cursor:pointer}
+.spl-plans button.on{border-color:var(--s3-navy);background:var(--s3-navy);color:#fff}
+.spl-form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.spl-form label{flex:2 1 220px;font-size:13px;font-weight:600;color:#44536b;display:grid;gap:4px}
+.spl-form label+label{flex:1 1 120px}
+.spl-made,.spl-search{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.spl-made .input,.spl-search .input{flex:1 1 200px;min-width:0}
+.spl-search .input{max-width:340px}
+.spl-list,.spl-wait ul{list-style:none;margin:0;padding:0}
+.spl-list li,.spl-wait li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--s3-line)}
+.spl-who{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.spl-tags,.spl-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.spl-acts .s3-btn.sm{min-height:38px}
+.spl-acts .s3-msg{flex-basis:100%;margin:0}
+.spl-copy{flex:1 1 280px;min-width:0;max-width:460px}
+.spl-wait{border-color:#f4a261;background:#fffaf5}
+.spl-pages{display:flex;gap:10px;align-items:center;justify-content:center;font-size:13px}

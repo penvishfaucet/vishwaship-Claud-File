@@ -62,6 +62,19 @@ describe("Rate Calculator plan choice (owner 2026-12-17)", () => {
     expect(prices((await rates("org_own")).j.offers)).toEqual(own); // the account's own rates did not move
   }, 120_000);
 
+  it("the Sales360 calculator (owner 2026-12-26) shows what an account on the plan pays, never cost or margin; zone plans only", async () => {
+    vi.doMock("@/server/sales360/actor", () => ({ apiActor: async () => ({ userId: "st", role: "sales", s360: "executive", name: "Ravi" }) }));
+    const { POST } = await import("@/app/api/admin/sales360/rates/route");
+    const ask = async (ratePlanId: string) => { const r = await POST(new Request("http://x/", { method: "POST", body: JSON.stringify({ ...body, ratePlanId }) })); return { status: r.status, text: await r.text() }; };
+    for (const org of ["org_gold", "org_plus", "org_ent"]) {
+      const r = await ask(ids[org]);
+      expect(r.status).toBe(200);
+      expect(prices(JSON.parse(r.text).offers)).toEqual(prices((await rates(org)).j.offers));
+      expect(r.text).not.toMatch(/cost|margin|markup|bps/i);
+    }
+    expect((await ask(ids.org_flat)).status).toBe(422);
+  }, 120_000);
+
   it("a Flat plan: asked to wait while its chart is built, then the Flat price of an account on it", async () => {
     const first = await rates("org_own", { ratePlanId: ids.org_flat });
     expect(first.status).toBe(503);

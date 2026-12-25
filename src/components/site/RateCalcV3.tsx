@@ -56,7 +56,7 @@ const STATE_TEXT: Record<Service["state"], string> = {
   not_offered: "Not offered for this payment mode", inactive: "Not switched on yet", not_connected: "Not connected yet",
 };
 
-export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine, ratePlans }: {
+export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine, ratePlans, plansOnly = false }: {
   logos: Record<string, string>; signedIn?: boolean; loginHref?: string;
   /** Rates API: the website (default), the Franchise Rate List (margin-priced) or the Customer Portal (the account's prices). */
   endpoint?: string;
@@ -70,10 +70,12 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   fine?: string;
   /** Owner's own account only (module "rate_plan_picker"): the price lists whose rates can be shown instead of the account's own. */
   ratePlans?: RatePlan[];
+  /** Sales360 (owner 2026-12-26): only the plans, no "My account" and no booking; the first plan is chosen. */
+  plansOnly?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   /** chosen price list ("" = the account's own rates) and the one the shown results are priced at */
-  const [planId, setPlanId] = useState("");
+  const [planId, setPlanId] = useState(plansOnly ? ratePlans?.[0]?.id ?? "" : "");
   const [shownPlan, setShownPlan] = useState<RatePlan | null>(null);
   const [origin, setOrigin] = useState("");
   const [dest, setDest] = useState("");
@@ -284,7 +286,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
           <section className="rc-panel" aria-labelledby="rc-plan-h">
             <h2 id="rc-plan-h" className="rc-ph">Rates of which plan?</h2>
             <div className="rc-pay" role="radiogroup" aria-labelledby="rc-plan-h" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
-              {[{ id: "", name: "My account", kind: null }, ...ratePlans].map((p) => (
+              {[...(plansOnly ? [] : [{ id: "", name: "My account", kind: null, sub: undefined }]), ...ratePlans].map((p) => (
                 <button key={p.id || "own"} type="button" role="radio" aria-checked={planId === p.id} className={planId === p.id ? "on" : ""} onClick={() => setPlanId(p.id)}>
                   <b>{p.name}</b><span>{p.kind === null ? "The rates you book at" : p.kind === "allin" ? p.sub ?? "One all-India rate, COD + RTO included" : p.kind === "flat" ? "Flat rate plan" : "Zone-wise plan"}</span>
                 </button>
@@ -487,7 +489,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             </ul>
           </section>
         )}
-        {phase === "done" && offers.length > 0 && <p className="rc-fine">{shownPlan ? `${shownPlan.name} rates are shown for checking only. To book, choose "My account" — bookings use your account's own rates.` : fine ?? "Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login."}</p>}
+        {phase === "done" && offers.length > 0 && <p className="rc-fine">{shownPlan && !plansOnly ? `${shownPlan.name} rates are shown for checking only. To book, choose "My account" — bookings use your account's own rates.` : fine ?? "Rates are rechecked when you book. Booking needs a Vishwaship account — your details are kept through login."}</p>}
       </div>
     </div>
   );

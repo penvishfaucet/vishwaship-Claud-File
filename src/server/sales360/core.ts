@@ -242,6 +242,13 @@ async function moveOwner(l: Lead, target: string | null, by: string | null, mode
   await recompute(l.id);
 }
 
+/** A lead nobody has yet goes to the salesman whose rate plan link the customer signed up from. */
+export async function giveUnassigned(leadId: string, to: string, reason: string) {
+  const db = await getDb();
+  const [l] = await db.select().from(schema.crmLeads).where(eq(schema.crmLeads.id, leadId));
+  if (l && !l.assignedTo) await moveOwner(l, to, null, "manual", reason);
+}
+
 /**
  * Every 5 minutes: open leads whose first response time passed with no call / message are escalated ONCE — a
  * timeline entry (no email: the owner stopped these mails on 2026-12-20, they used up the daily email limit), and, when switched on with round robin /

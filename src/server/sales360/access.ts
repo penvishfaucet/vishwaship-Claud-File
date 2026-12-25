@@ -14,7 +14,7 @@ import { type Actor, S360Error, isMgr, s360Role, salesPeople } from "./core";
  *    customers whose lead is theirs. After a lead is transferred the old salesman loses the account at once.
  */
 export const ACCESS_SETTING = "sales360_customer_access";
-const ROLE_PERM: Record<AccessKey, Permission> = { profile: "customers.read", pricing: "pricing.write", wallet: "finance.adjust", kyc: "kyc.review" };
+const ROLE_PERM: Record<AccessKey, Permission> = { profile: "customers.read", plan: "pricing.write", pricing: "pricing.write", wallet: "finance.adjust", kyc: "kyc.review" };
 
 async function allGrants(): Promise<Record<string, Grant>> {
   const { getSetting } = await import("@/server/quotes/service");
@@ -67,7 +67,14 @@ export async function openableOrgs(a: Actor, orgIds: string[]): Promise<Set<stri
   const m = await myAccess(a);
   if (!m.profile) return new Set();
   // Admin → Customers already shows every customer to a role with customers.read; managers see every lead
-  if (isMgr(a) || !m.limited.profile) return new Set(ids);
+  if (!m.limited.profile) return new Set(ids);
+  return ownedOrgs(a, ids);
+}
+
+/** Of these customers, the ones this person looks after: a manager all, a salesman those whose lead is his (no switch needed). */
+export async function ownedOrgs(a: Actor, ids: string[]): Promise<Set<string>> {
+  if (a.s360 === "finance" || !ids.length) return new Set();
+  if (isMgr(a)) return new Set(ids);
   const db = await getDb();
   const L = schema.crmLeads, O = schema.orgs;
   const leads = await db.select({ org: L.orgId, to: L.assignedTo }).from(L).where(inArray(L.orgId, ids));
@@ -78,10 +85,10 @@ export async function openableOrgs(a: Actor, orgIds: string[]): Promise<Set<stri
   }).map((o) => o.id));
 }
 
-/** Throws unless this person may do `key` on this customer. Other people's customers look like they do not exist. */
-export async function needAccess(a: Actor, orgId: string, key: AccessKey): Promise<MyAccess> {
+/** Throws unless this person may do `key` (or one of the keys) on this customer. Other people's customers look like they do not exist. */
+export async function needAccess(a: Actor, orgId: string, key: AccessKey | AccessKey[]): Promise<MyAccess> {
   const m = await myAccess(a);
-  if (!m[key]) throw new S360Error("The owner has not given you this authority", "forbidden");
+  if (![key].flat().some((k) => m[k])) throw new S360Error("The owner has not given you this authority", "forbidden");
   if (!(await openableOrgs(a, [orgId])).has(orgId)) throw new S360Error("Customer not found", "not_found");
   const db = await getDb();
   const [o] = await db.select({ id: schema.orgs.id }).from(schema.orgs).where(and(eq(schema.orgs.id, orgId)));
@@ -90,8 +97,13 @@ export async function needAccess(a: Actor, orgId: string, key: AccessKey): Promi
 }
 
 /** For the existing Admin APIs (KYC upload, KYC files, rate chart PDF): does this signed-in staff person have the owner's switch for this customer? */
-export async function staffHasGrant(s: { userId: string; role: StaffRole }, orgId: string, key: AccessKey): Promise<boolean> {
+export async function staffHasGrant(s: { userId: string; role: StaffRole }, orgId: string, key: AccessKey | AccessKey[]): Promise<boolean> {
   const r = await s360Role(s);
   if (!r || !orgId) return false;
   try { await needAccess({ userId: s.userId, role: s.role, s360: r }, orgId, key); return true; } catch (e) { if (e instanceof S360Error) return false; throw e; }
+}
+
+/** People the owner gave the KYC switch. */
+export async function grantedKyc(): Promise<Set<string>> {
+  return new Set(Object.entries(await allGrants()).filter(([, g]) => g.kyc).map(([id]) => id));
 }

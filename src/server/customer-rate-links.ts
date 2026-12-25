@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 
 /**
@@ -40,10 +40,15 @@ export async function getCustomerRateLink(id: string | null | undefined): Promis
   return (await listCustomerRateLinks()).find((l) => l.id === id) ?? null;
 }
 
-async function save(list: CustomerRateLink[]) {
+/** One change at a time: salesmen make links too (owner 2026-12-26), and two at the same moment must not lose one. */
+async function change(f: (list: CustomerRateLink[]) => CustomerRateLink[]) {
   const db = await getDb();
-  await db.insert(schema.pricingSettings).values({ key: KEY, value: list })
-    .onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: list, updatedAt: new Date() } });
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${KEY}))`);
+    const [row] = await tx.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.key, KEY));
+    const value = f(Array.isArray(row?.value) ? (row.value as CustomerRateLink[]) : []);
+    await tx.insert(schema.pricingSettings).values({ key: KEY, value }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value, updatedAt: new Date() } });
+  });
 }
 
 /** URL id: the brand as a slug plus 12 random hex characters, so a link cannot be guessed. */
@@ -63,13 +68,15 @@ export async function createCustomerRateLink(input: NewLinkInput, by?: string): 
     ...(list ? { listId: list.id, listName: list.name, listMargins: { ...list.margins } } : {}),
     ...(input.plan === "net" ? { coverBps: Math.max(200, Math.min(6000, Math.round(input.coverBps ?? 2000))) } : {}),
   };
-  await save([link, ...(await listCustomerRateLinks())]);
+  await change((l) => [link, ...l]);
   return link;
 }
 
 export async function deleteCustomerRateLink(id: string) {
-  await save((await listCustomerRateLinks()).filter((l) => l.id !== id));
+  await change((l) => l.filter((x) => x.id !== id));
 }
 
+/** "Sign up" on the page of a link with no account: remembers the link, so the account goes to the salesman who sent it. */
+export const customerLinkJoin = (id: string) => `/rate-list/custom/${id}/join/`;
 /** The page address (also used by Admin to copy it). */
 export const customerLinkPath = (id: string) => `/rate-list/custom/${id}/`;

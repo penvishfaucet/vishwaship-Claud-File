@@ -8,7 +8,7 @@ import { ZoneSearch } from "@/components/ZoneSearch";
 import { accountHref } from "@/lib/site-content";
 import { formatINR } from "@/lib/money";
 import { ZONE_LABELS, type Zone } from "@/lib/rate-chart";
-import type { CustomerRateLink } from "@/server/customer-rate-links";
+import { type CustomerRateLink, customerLinkJoin } from "@/server/customer-rate-links";
 import { type ModeRates, type RatePlan, linkPricing, linkRateView } from "@/server/customer-rate-view";
 import { getSiteContent } from "@/server/site/content";
 import { ipFromHeaders, rateLimit } from "@/server/security/rate-limit";
@@ -72,11 +72,10 @@ export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp:
   const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
   const waNumber = c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
   const login = accountHref(c.links.customerLogin, "/login/");
-  const signUp = accountHref(c.links.signUp, "/signup/");
   const b2c = view.b2c;
   const origin = b2c?.origin ?? link.origin ?? "";
   const prospect = !link.orgId; // a link with no account yet (owner 2026-12-08)
-  const startHref = prospect ? signUp : login;
+  const startHref = prospect ? customerLinkJoin(link.id) : login;
 
   // Zone Search at this account's prices (rate-limited per visitor)
   const zMode = sp.mode === "B2B" ? "B2B" : "B2C";

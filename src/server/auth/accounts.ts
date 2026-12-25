@@ -6,6 +6,7 @@ import { newId } from "@/server/util/ids";
 import { attributeReferral } from "@/server/franchise/referral";
 import type { AdSource } from "@/lib/ad-source";
 import { addActivity, createLead, adVisit } from "@/server/crm/leads";
+import { rememberSignupLink, signupLinkGiveLead, signupLinkSalesman } from "@/server/signup-link";
 
 /**
  * New customer account (email-OTP signup, first Google sign-in, or mobile OTP signup). The email is verified by the caller,
@@ -32,6 +33,8 @@ export async function createCustomerAccount(a: {
   await audit({ actorUserId: userId, actorKind: "customer", orgId, action: "auth.signup", details: { via: a.via } });
   // Franchise referral link (cookie on web / code from the app). Skipped silently when unknown or not active.
   if (a.referralCode) await attributeReferral(orgId, a.referralCode);
+  // Signed up from a rate plan link: remember which one, so the account goes to the salesman who sent it
+  await rememberSignupLink(orgId);
   if (a.mobile && a.dailyParcels) await signupLead(orgId, { name: a.name, mobile: a.mobile, email: a.email, business: a.businessName ?? a.name, dailyParcels: a.dailyParcels, via: a.via, ad: a.ad });
   return userId;
 }
@@ -51,7 +54,9 @@ const VIA_TEXT = { email_otp: "email", google: "Google", phone_otp: "mobile OTP"
  */
 export async function signupLead(orgId: string, d: { name: string; mobile: string; email?: string | null; business: string; dailyParcels: string; via: keyof typeof VIA_TEXT; ad?: AdSource | null }) {
   try {
+    const salesman = await signupLinkSalesman(orgId);
     const r = await createLead({
+      ...(salesman ? { assignedTo: salesman } : {}),
       name: d.name, mobile: d.mobile, email: d.email ?? null, company: d.business, source: "website", campaign: d.ad ? d.ad.campaign ?? "Meta ad — sign-up" : "Website sign-up", adName: d.ad?.content ?? null, newAccount: true, fromAd: adVisit(d.ad),
       volume: `Per day: ${d.dailyParcels}`,
       answers: [{ q: "Business name", a: d.business }, { q: "Parcels per day", a: d.dailyParcels }, { q: "Signed up with", a: VIA_TEXT[d.via] },
@@ -60,6 +65,7 @@ export async function signupLead(orgId: string, d: { name: string; mobile: strin
     }, null);
     const db = await getDb();
     await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, r.id));
+    if (salesman && r.existing) await signupLinkGiveLead(r.id, salesman);
     await addActivity(r.id, "form", `Signed up on vishwaship.in (${VIA_TEXT[d.via]}) — ${d.business}, ${d.dailyParcels} per day. Call back to help them start shipping.`, null, { signup: true, orgId, campaign: d.ad?.campaign, ad: d.ad?.content });
     // WhatsApp welcome: complete KYC + shipping questions (replies land on this lead). Never blocks the sign-up.
     const { sendSignupWelcome } = await import("@/server/crm/onboarding-wa");

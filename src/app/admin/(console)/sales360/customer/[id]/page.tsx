@@ -30,7 +30,7 @@ export default async function S360Customer({ params, searchParams }: { params: P
   const a = await pageActor();
   const m = await myAccess(a);
   const p = await customerProfile(a, id).catch((e) => { if (e instanceof S360Error) notFound(); throw e; });
-  const tabs = TABS.filter(([k]) => m[k]);
+  const tabs = TABS.filter(([k]) => m[k] || (k === "pricing" && m.plan));
   const want = (await searchParams).tab;
   const tab = tabs.find(([k]) => k === want)?.[0] ?? "profile";
   const name = p.org.businessName || p.org.name;
@@ -86,11 +86,11 @@ function Pricing({ data: d, orgId, name }: { data: Awaited<ReturnType<typeof cus
         <RatePlans orgId={orgId} customer={name} lists={d.lists} />
         <p style={{ margin: "12px 0 0" }}><a className="s3-btn sm" href={`/api/admin/customers/${orgId}/rate-chart/`} download>Download rate PDF</a> <span className="s3-muted">Can take up to a minute.</span></p>
       </section>
-      <section className="s3-card" aria-label="Margins">
+      {d.canMargins && <section className="s3-card" aria-label="Margins">
         <h2>Margin per courier (%)</h2>
         <p className="s3-muted" style={{ marginTop: -6 }}>Only for this customer. Empty box = default.{d.limited ? ` You cannot go below the minimum margin (${d.floorBps / 100}%).` : ""}</p>
         <MarginForm key={d.margins.map((x) => x.ownBps).join()} orgId={orgId} rows={d.margins} />
-      </section>
+      </section>}
     </>
   );
 }

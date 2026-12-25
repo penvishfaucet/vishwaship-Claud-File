@@ -66,7 +66,7 @@
 @media(max-width:900px){
 .s3-app>.s3-bar{display:none}.c2-more{display:block}.s3-app>.s3-top h1{font-size:18px}.s3-app{padding-bottom:calc(92px + env(safe-area-inset-bottom))}.s3-app:has(.c2-save.fix){padding-bottom:0}
 .s3-app .s3-search{max-width:none;flex:1 1 100%}.s3-app:has(.c2-flow .c2-prog)>.s3-top{display:none}
-.c2-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border-top:1px solid #E5EAF1;padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(20,44,81,.08)}
+.c2-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid #E5EAF1;padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(20,44,81,.08)}
 .c2-nav a{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-height:54px;font-size:11.5px;font-weight:600;color:#56657f}.c2-nav a.on{color:#142C51}.c2-nav a.on svg{stroke-width:2.6}
 .c2-nav .go{color:#b4500b}.c2-nav .go i{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#F47721;color:#fff;margin-top:-26px;border:4px solid #fff;box-shadow:0 6px 16px rgba(244,119,33,.4)}
 .c2-lead>div{min-width:0}.c2-lead>div:last-child{order:-1}}

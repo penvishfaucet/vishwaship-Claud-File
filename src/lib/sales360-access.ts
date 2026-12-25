@@ -5,6 +5,7 @@
  */
 export const ACCESS_KEYS = [
   { key: "profile", label: "Open profile", help: "Customer details, shipments, wallet balance" },
+  { key: "plan", label: "Rate plans + links", help: "Send a customer the rate link of Gold, Gold Plus or Smart Saver and activate one of them. Cannot change any %" },
   { key: "pricing", label: "Pricing", help: "Activate a rate plan, change margins (never below the minimum margin)" },
   { key: "wallet", label: "Wallet credit / debit", help: "Within the daily credit limit" },
   { key: "kyc", label: "KYC", help: "See, upload, approve or reject documents" },
@@ -14,14 +15,14 @@ export type Grant = Record<AccessKey, boolean> & { /** Most this person may cred
 
 export const DEFAULT_WALLET_DAY = 1000;
 export const MAX_WALLET_DAY = 100_000;
-export const NO_GRANT: Grant = { profile: false, pricing: false, wallet: false, kyc: false, walletDay: DEFAULT_WALLET_DAY };
+export const NO_GRANT: Grant = { profile: false, plan: false, pricing: false, wallet: false, kyc: false, walletDay: DEFAULT_WALLET_DAY };
 
 /** Any other switch needs the profile too, so it turns the profile on. */
 export function cleanGrant(v: Partial<Record<keyof Grant, unknown>> | null | undefined): Grant {
   const on = (k: AccessKey) => v?.[k] === true;
   const day = Math.round(Number(v?.walletDay ?? DEFAULT_WALLET_DAY));
-  const pricing = on("pricing"), wallet = on("wallet"), kyc = on("kyc");
-  return { profile: on("profile") || pricing || wallet || kyc, pricing, wallet, kyc, walletDay: Number.isFinite(day) ? Math.min(MAX_WALLET_DAY, Math.max(0, day)) : DEFAULT_WALLET_DAY };
+  const plan = on("plan"), pricing = on("pricing"), wallet = on("wallet"), kyc = on("kyc");
+  return { profile: on("profile") || plan || pricing || wallet || kyc, plan, pricing, wallet, kyc, walletDay: Number.isFinite(day) ? Math.min(MAX_WALLET_DAY, Math.max(0, day)) : DEFAULT_WALLET_DAY };
 }
 
 /** Lowest margin a granted person may set for a courier: the minimum margin, or the default when that is already lower. */

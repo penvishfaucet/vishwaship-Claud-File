@@ -13,7 +13,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wallet"), orgId: id, dir: z.enum(["credit", "debit"]), amountPaise: z.number().int().positive(), reason: z.string().max(200), key: z.string().max(60) }),
   z.object({ op: z.literal("kyc"), orgId: id, docId: id, status: z.enum(["approved", "changes_requested", "rejected"]), reason: z.string().max(300).optional().default("") }),
   z.object({ op: z.literal("kyc_manual"), orgId: id, note: z.string().max(300).optional().default("") }),
-  z.object({ op: z.literal("access"), userId: id, profile: z.boolean(), pricing: z.boolean(), wallet: z.boolean(), kyc: z.boolean(), walletDay: z.number().min(0).max(100_000) }),
+  z.object({ op: z.literal("access"), userId: id, profile: z.boolean(), plan: z.boolean(), pricing: z.boolean(), wallet: z.boolean(), kyc: z.boolean(), walletDay: z.number().min(0).max(100_000) }),
 ]);
 
 /** Sales360 → Customer profile actions. Who may do what is decided in server/sales360/access.ts on every call. */

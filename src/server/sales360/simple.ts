@@ -321,9 +321,11 @@ export async function linkAccounts(limit = 200) {
   for (const o of missing.rows as Array<{ id: string; name: string | null; created_at: string; mobile: string | null; email: string | null; person: string | null }>) {
     const id = newId("lead", 12);
     const digits = String(o.mobile ?? "").replace(/\D/g, "");
+    const salesman = await (await import("@/server/signup-link")).signupLinkSalesman(o.id);
     const r = await db.insert(L).values({
       id, name: (o.person || o.name || "Customer").slice(0, 120), company: o.name?.slice(0, 120) ?? null, mobile: digits.length >= 10 ? digits.slice(-10) : o.mobile, email: o.email,
       emailNorm: o.email ? o.email.trim().toLowerCase() : null, source: "website", campaign: "Account without a lead", orgId: o.id, stage: "interested", status: "interested",
+      assignedTo: salesman, assignedAt: salesman ? new Date() : null,
       createdAt: new Date(o.created_at), lastActivityAt: new Date(),
     }).onConflictDoNothing().returning({ id: L.id });
     if (!r.length) continue;
