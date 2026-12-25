@@ -13,7 +13,7 @@ import { closeCancelledShipment } from "./cancel";
  * it active and the customer's charge was never returned.
  *
  * Proof used: the Shipmozo panel passbook line "Order Cancel amount Received" (ref …/ORCL/…) naming the AWB — money
- * actually returned to us. Only shipments not picked up yet are matched. Such a shipment is closed on our side without
+ * actually returned to us. Only shipments not picked up yet, or already shown as cancelled, are matched. Such a shipment is closed on our side without
  * asking the courier again, and the customer's charge is refunded with the same ledger key as any cancel (never twice).
  */
 const PRE_PICKUP = ["booked", "pickup_pending"];
@@ -80,7 +80,7 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
   const commit = opts.commit ?? true, acct = opts.account ?? "shipmozo", name = SHIPMOZO_NAME[acct];
   const db = await getDb();
   const open = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
-    .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, PRE_PICKUP), isNotNull(schema.shipments.awb)));
+    .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, [...PRE_PICKUP, "cancelled"]), isNotNull(schema.shipments.awb)));
   const cancelledHere = await db.select({ awb: schema.shipments.awb, ref: schema.shipments.providerOrderRef, no: schema.orders.orderNumber }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(and(eq(schema.shipments.provider, acct), eq(schema.shipments.bookingStatus, "cancelled"), isNotNull(schema.shipments.awb), gte(schema.shipments.createdAt, new Date(Date.now() - 30 * 86400_000)),
       sql`not exists (select 1 from audit_log l where l.target_id = ${schema.orders.id} and l.action in ('shipment.cancel', 'shipment.partner_cancelled') and l.created_at > now() - interval '1 day')`));
@@ -97,9 +97,9 @@ export async function sweepShipmozoCancels(opts: { commit?: boolean; account?: S
     if (!hit.has(String(s.awb)) && !(s.providerOrderRef && hit.has(s.providerOrderRef))) continue;
     done.push(`${o.orderNumber} (${s.awb})`);
     if (!commit) continue;
-    await closeCancelledShipment(o, s, { orgId: o.orgId, actorUserId: null, notifyBuyer: false });
-    await audit({ actorKind: "system", orgId: o.orgId, action: "shipment.partner_cancelled", targetType: "order", targetId: o.id, details: { awb: s.awb, provider: acct, refundedPaise: s.sellPaise, proof: "Shipmozo passbook: Order Cancel amount Received" } });
-    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: o.orgId, kind: "tracking", title: `${o.orderNumber}: cancelled by the courier before pickup (AWB ${s.awb}) — shipping charge refunded to your wallet. Book it again to send it.`, href: `/portal/orders/${o.id}/` }).catch(() => null);
+    const { refundedPaise } = await closeCancelledShipment(o, s, { orgId: o.orgId, actorUserId: null, notifyBuyer: false });
+    await audit({ actorKind: "system", orgId: o.orgId, action: "shipment.partner_cancelled", targetType: "order", targetId: o.id, details: { awb: s.awb, provider: acct, refundedPaise, proof: "Shipmozo passbook: Order Cancel amount Received" } });
+    if (refundedPaise > 0) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: o.orgId, kind: "tracking", title: `${o.orderNumber}: cancelled by the courier before pickup (AWB ${s.awb}) — shipping charge refunded to your wallet. Book it again to send it.`, href: `/portal/orders/${o.id}/` }).catch(() => null);
   }
   const message = `${open.length} ${name} shipment(s) waiting for pickup checked against ${rows.length} passbook line(s)` + (done.length ? ` · ${commit ? "cancelled + refunded" : "would cancel + refund"}: ${done.join(", ")}` : " · none cancelled by Shipmozo");
   if (done.length || !rows.length) console.log("[shipmozo partner cancel]", message);

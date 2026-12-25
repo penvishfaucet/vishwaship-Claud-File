@@ -386,6 +386,9 @@ export async function scheduleSweeps() {
   // Owner 2026-12-18: orders Shipmozo cancelled itself (passbook "Order Cancel amount Received") → cancel + refund here, every 3 hours
   try { await enqueue("shipments.partner_cancel_sync", {}, { dedupeKey: `shipments.partner_cancel_sync:${Math.floor((minute + 20) / 180)}` }); }
   catch (e) { console.error("[partner cancel]", (e as Error).message); }
+  // Owner 2026-12-25: cancelled + refunded parcels must not keep an open booking, every 10 minutes
+  try { await enqueue("shipments.close_cancelled", {}, { dedupeKey: `shipments.close_cancelled:${Math.floor(minute / 10)}` }); }
+  catch (e) { console.error("[close cancelled]", (e as Error).message); }
   // Shipmozo weight discrepancies from the Shipmozo panel, every 2 hours (only when the panel login is saved)
   try { await enqueue("weight.shipmozo_sync", {}, { dedupeKey: `weight.shipmozo_sync:${Math.floor(minute / 120)}` }); }
   catch (e) { console.error("[shipmozo weight]", (e as Error).message); }
@@ -756,6 +759,12 @@ registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: tr
 /** team.automation — one round of the automation engine. team.notify — retry of one portal notification. */
 registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
   await (await import("@/server/wallet-hold")).sweepNegativeWallets();
+  return { done: true };
+});
+
+registerHandler("shipments.close_cancelled", async (): Promise<JobResult> => {
+  const r = await (await import("@/server/shipments/refund")).closeRefundedCancels();
+  if (r.closed.length) console.log("[close cancelled]", r.closed.join(", "));
   return { done: true };
 });
 

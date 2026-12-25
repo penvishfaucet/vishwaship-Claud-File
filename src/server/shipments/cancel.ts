@@ -2,10 +2,9 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
-import { withLedger } from "@/server/ledger/db-store";
-import { credit } from "@/server/ledger/wallet";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { newId } from "@/server/util/ids";
+import { refundCancelledShipment } from "./refund";
 
 const PRE_PICKUP = ["booked", "pickup_pending"];
 /** `requested`: the courier partner did not answer (504, timeout); we keep asking by ourselves. Nothing is refunded yet. */
@@ -170,8 +169,9 @@ export async function confirmPartnerCancel(shipmentId: string, staffId: string, 
   if (x.s.provider !== "demo") { await (await import("@/server/tracking/service")).refreshFromCarrier(shipmentId).catch(() => null); x = await load(); }
   if (x.s.bookingStatus !== "confirmed" || x.o.status === "cancelled") return { ok: false, message: "This shipment is not open any more" };
   if (![...PRE_PICKUP, "cancelled"].includes(x.s.status)) return { ok: false, message: `The courier shows it as ${x.s.status.replace(/_/g, " ")}: no cancellation refund` };
-  await closeCancelledShipment(x.o, x.s, { orgId: x.o.orgId, actorUserId: staffId });
-  await audit({ actorUserId: staffId, actorKind: "staff", orgId: x.o.orgId, action: "shipment.cancel", targetType: "order", targetId: x.o.id, details: { awb: x.s.awb, proof } });
+  const { refundedPaise } = await closeCancelledShipment(x.o, x.s, { orgId: x.o.orgId, actorUserId: staffId });
+  await audit({ actorUserId: staffId, actorKind: "staff", orgId: x.o.orgId, action: "shipment.cancel", targetType: "order", targetId: x.o.id, details: { awb: x.s.awb, proof, refundedPaise } });
+  if (!refundedPaise) return { ok: true, message: x.s.sellPaise > 0 ? "Closed. The customer was already refunded, so nothing was paid again" : "Closed. There was no charge to refund" };
   await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: x.o.orgId, kind: "tracking", title: `${x.o.orderNumber}: cancelled${x.s.sellPaise > 0 ? " — shipping charge refunded to your wallet" : ""}`, href: `/portal/orders/${x.o.id}/` });
   return { ok: true, message: "Cancelled, and the shipping charge is refunded to the customer" };
 }
@@ -182,7 +182,8 @@ type ShipmentRow = typeof schema.shipments.$inferSelect;
 /**
  * Our side of a cancellation the courier has already accepted (by our request, or one the courier partner made
  * itself): shipment and order cancelled, pickup request emptied, shipping charge refunded once (ledger key
- * refund:cancel:<shipment> — the same key whoever cancels, so it is never refunded twice), credit note if invoiced.
+ * refund:cancel:<shipment> — the same key whoever cancels, so it is never refunded twice; a refund
+ * staff already posted by hand is counted, see refund.ts), credit note if invoiced.
  */
 export async function closeCancelledShipment(order: OrderRow, ship: ShipmentRow, a: { orgId: string; actorUserId: string | null; notifyBuyer?: boolean }) {
   const db = await getDb();
@@ -198,10 +199,7 @@ export async function closeCancelledShipment(order: OrderRow, ship: ShipmentRow,
   }
   await db.update(schema.jobs).set({ status: "done", lastError: "shipment cancelled" }).where(and(eq(schema.jobs.dedupeKey, `pickup.auto:${ship.id}`), inArray(schema.jobs.status, ["queued", "failed"])));
   await db.update(schema.orders).set({ status: "cancelled", meta: sql`coalesce(${schema.orders.meta}, '{}'::jsonb) - 'cancelRequest'` }).where(eq(schema.orders.id, order.id));
-  const [wallet] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, a.orgId));
-  if (wallet && ship.sellPaise > 0) {
-    await withLedger((s) => credit(s, { walletId: wallet.id, amount: ship.sellPaise, kind: "refund_credit", idempotencyKey: `refund:cancel:${ship.id}`, refType: "shipment", refId: ship.id, memo: `Refund: shipment cancelled${ship.awb ? ` · ${ship.awb}` : ""}` }));
-  }
+  const refunded = await refundCancelledShipment(a.orgId, ship, order.orderNumber);
   // already on a tax invoice (e.g. booked on the 31st, cancelled after the monthly invoice): the refund gets a credit note,
   // so the customer's GST matches what they finally paid
   if (ship.sellPaise > 0) {
@@ -213,4 +211,5 @@ export async function closeCancelledShipment(order: OrderRow, ship: ShipmentRow,
       }
     } catch (e) { console.error("[cancel credit note]", (e as Error).message); }
   }
+  return { refundedPaise: refunded };
 }

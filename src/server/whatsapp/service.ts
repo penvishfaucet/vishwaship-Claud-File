@@ -4,8 +4,6 @@ import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { eventIncluded } from "@/server/features";
-import { credit as walletCredit } from "@/server/ledger/wallet";
-import { withLedger } from "@/server/ledger/db-store";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { getSetting } from "@/server/quotes/service";
 import { ensurePublicRef, refreshFromCarrier } from "@/server/tracking/service";
@@ -476,10 +474,8 @@ export async function runCarrierCancellation(confirmationId: string, shipmentId:
   }
   await db.update(schema.shipments).set({ bookingStatus: "cancelled", status: "cancelled" }).where(eq(schema.shipments.id, ship.id));
   await db.update(schema.orders).set({ status: "cancelled" }).where(eq(schema.orders.id, c.orderId));
-  const [wallet] = await db.select().from(schema.wallets).where(eq(schema.wallets.orgId, c.orgId));
-  if (wallet && ship.sellPaise > 0) {
-    await withLedger((s) => walletCredit(s, { walletId: wallet.id, amount: ship.sellPaise, kind: "refund_credit", idempotencyKey: `refund:cancel:${ship.id}`, refType: "shipment", refId: ship.id, memo: `Refund: COD order cancelled by buyer${ship.awb ? ` · ${ship.awb}` : ""}` }));
-  }
+  const [ord] = await db.select({ n: schema.orders.orderNumber }).from(schema.orders).where(eq(schema.orders.id, c.orderId));
+  await (await import("@/server/shipments/refund")).refundCancelledShipment(c.orgId, ship, ord?.n ?? "", "Refund: COD order cancelled by buyer");
   await setCancellation(c.id, "cancelled", "Cancelled with courier; shipping charge refunded to wallet");
   await audit({ actorKind: "system", orgId: c.orgId, action: "cod.cancelled_with_carrier", targetType: "shipment", targetId: ship.id, details: { refundPaise: ship.sellPaise } });
   return { done: true };

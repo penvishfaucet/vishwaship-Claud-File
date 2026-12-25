@@ -93,6 +93,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       {shipment && order.status !== "cancelled" && !!(order.meta as { cancelRequest?: unknown } | null)?.cancelRequest && (
         <section className="card mb12" role="status" style={{ padding: "10px 14px" }}><b>Cancellation in progress.</b> <span className="small">The courier has not confirmed it yet. We keep asking by ourselves; the shipping charge comes back to your wallet once it is cancelled. Please do not hand over this parcel.</span>{isAdminView(ctx.session) && shipment.bookingStatus === "confirmed" && <ConfirmPartnerCancel shipmentId={shipment.id} />}</section>
       )}
+      {shipment && isAdminView(ctx.session) && shipment.status === "cancelled" && shipment.bookingStatus === "confirmed" && !(order.meta as { cancelRequest?: unknown } | null)?.cancelRequest && (
+        <section className="card mb12" role="status" style={{ padding: "10px 14px" }}><b>Cancelled by the courier, booking still open.</b> <span className="small">Not refunded and not closed yet. A refund already given by hand is counted, so nothing is paid twice.</span><ConfirmPartnerCancel shipmentId={shipment.id} /></section>
+      )}
       {!shipment && order.status === "draft" && <section className="card mb12 row between wrap" style={{ padding: 16, gap: 8 }}><span><b>Draft</b> <span className="small muted">— finish the details, then save it to assign a courier.</span></span><Link className="btn btn-orange btn-sm" href={`/portal/orders/new/?draft=${order.id}`}>Edit draft</Link></section>}
       {!shipment && !!(order.meta as { walletHold?: unknown } | null)?.walletHold && !["booked", "cancelled"].includes(order.status) && (
         <section className="card mb12 bl-red" role="status" style={{ padding: "10px 14px" }}>

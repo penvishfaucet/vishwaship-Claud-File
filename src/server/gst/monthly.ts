@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { formatINR } from "@/lib/money";
 import { stateName } from "@/lib/gst";
@@ -35,7 +35,7 @@ export function previousMonth(now = new Date()) {
 export async function candidates(from: Date, to: Date) {
   const db = await getDb();
   const ids = new Set<string>();
-  for (const r of await db.selectDistinct({ id: schema.shipments.orgId }).from(schema.shipments).where(and(eq(schema.shipments.bookingStatus, "confirmed"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)))) ids.add(r.id);
+  for (const r of await db.selectDistinct({ id: schema.shipments.orgId }).from(schema.shipments).where(and(eq(schema.shipments.bookingStatus, "confirmed"), ne(schema.shipments.status, "cancelled"), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.rtoCharges.orgId }).from(schema.rtoCharges).where(and(gte(schema.rtoCharges.updatedAt, from), lte(schema.rtoCharges.updatedAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.courierExtraCharges.orgId }).from(schema.courierExtraCharges).where(and(eq(schema.courierExtraCharges.state, "charged"), gte(schema.courierExtraCharges.chargedAt, from), lte(schema.courierExtraCharges.chargedAt, to)))) ids.add(r.id);
   for (const r of await db.selectDistinct({ id: schema.wallets.orgId }).from(schema.ledgerEntries).innerJoin(schema.wallets, eq(schema.wallets.id, schema.ledgerEntries.walletId))

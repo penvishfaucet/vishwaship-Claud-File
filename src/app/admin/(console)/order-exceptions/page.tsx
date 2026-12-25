@@ -9,6 +9,8 @@ import { getDb, schema } from "@/server/db/client";
 import { getSetting } from "@/server/quotes/service";
 import { refreshFromCarrier } from "@/server/tracking/service";
 import { QUIET_HOURS, trackingOverview } from "@/server/tracking/health";
+import { openCancelled } from "@/server/shipments/refund";
+import { ConfirmPartnerCancel } from "@/components/portal/ConfirmPartnerCancel";
 import { type PrintFormat, PRINT_FORMATS } from "@/lib/order-view";
 import { statusLabel } from "@/lib/status";
 
@@ -59,6 +61,7 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
   const unsureOrders = await db.select({ id: schema.orders.id, n: schema.orders.orderNumber, pay: schema.orders.paymentType, at: schema.orders.createdAt, o: schema.orgs.businessName }).from(schema.orders)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.orders.orgId)).where(eq(schema.orders.status, "needs_reconcile")).orderBy(desc(schema.orders.createdAt)).limit(200);
   const live = await trackingOverview();
+  const halfCancelled = await openCancelled();
   const inr = (p: number | null) => (p == null ? "—" : `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   return (
     <>
@@ -99,6 +102,16 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
               {pendingRows.map(({ s: x, o, n }) => <tr key={x.id}><td className="small">{o.businessName}</td><td><Link className="id-link" href={`/admin/shipments/${x.id}/`}>{n}</Link></td><td><span className="chip c-pending">Booked · LR/AWB pending</span></td><td className="mono tiny">{x.providerOrderRef ?? "—"}</td><td className="small">{fmt(x.createdAt)}</td></tr>)}
               {unsureOrders.map((u) => <tr key={u.id}><td className="small">{u.o}</td><td className="small">{u.n}</td><td><span className="chip c-pending">Timed out — checking courier</span></td><td className="tiny muted">{u.pay.toUpperCase()}</td><td className="small">{fmt(u.at)}</td></tr>)}
             </tbody></table></div>
+        )}
+      </section>
+
+      <section className="mb16" id="cancel-open">
+        <h2 className="b mb12" style={{ fontSize: 16 }}>Cancelled, booking still open ({halfCancelled.length})</h2>
+        <p className="small muted" style={{ marginTop: -6 }}>The courier shows these as cancelled, but the customer is not refunded yet. Check the partner panel, then confirm: the booking closes and the customer gets the charge back once. A refund already given by hand is counted.</p>
+        {halfCancelled.length === 0 ? <div className="card empty"><p className="muted">Every cancelled shipment is closed.</p></div> : (
+          <div className="card p0 tbl-wrap"><table className="tbl">
+            <thead><tr><th>Customer</th><th>Order</th><th>Courier / AWB</th><th>Charge</th><th>Confirm</th></tr></thead>
+            <tbody>{halfCancelled.map(({ s: x, o, org }) => <tr key={x.id}><td className="small">{org}</td><td className="small">{o.orderNumber}</td><td className="small">{x.carrierName}<div className="mono tiny"><Link className="link-navy" href={`/admin/shipments/${x.id}/`}>{x.awb ?? "—"}</Link></div></td><td className="small">{inr(x.sellPaise)}</td><td>{can(staff.role, "finance.adjust") ? <ConfirmPartnerCancel shipmentId={x.id} /> : "Ask finance"}</td></tr>)}</tbody></table></div>
         )}
       </section>
 

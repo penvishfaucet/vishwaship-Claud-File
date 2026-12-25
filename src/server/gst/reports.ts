@@ -185,7 +185,7 @@ export async function awbCharges(orgId: string, from: Date, to: Date, view: AwbV
     // charges not on any document yet (booked this period, invoice not issued): shown so the customer sees all spend
     const keysPosted = new Set(posted.map(({ l }) => l.key).filter(Boolean));
     const hasLegacy = posted.some(({ d, l }) => d.kind === "invoice" && !l.key);
-    if (s.bookingStatus === "confirmed" && !hasLegacy) for (const l of shipmentLines(s, qt?.priced as PricedQuote | undefined, defaultBps)) if (!keysPosted.has(l.key!)) rows.push(row(base, l, null));
+    if (s.bookingStatus === "confirmed" && s.status !== "cancelled" && !hasLegacy) for (const l of shipmentLines(s, qt?.priced as PricedQuote | undefined, defaultBps)) if (!keysPosted.has(l.key!)) rows.push(row(base, l, null));
     for (const rc of rtoRows.filter((x) => x.shipmentId === s.id && x.chargedPaise > 0)) {
       if (keysPosted.has(`rto:${rc.id}`)) continue;
       const g = rc.gstPaise != null && rc.finalPaise === rc.chargedPaise ? rc.gstPaise : Math.round((rc.chargedPaise * defaultBps) / (10_000 + defaultBps));

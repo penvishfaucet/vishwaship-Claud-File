@@ -16,9 +16,9 @@ export function ConfirmPartnerCancel({ shipmentId }: { shipmentId: string }) {
   }
   return (
     <div className="mt8">
-      <label className="tiny muted" htmlFor="cpc">Admin only: cancelled in the partner&apos;s panel? Write the proof (their ticket no. or refund line)</label>
+      <label className="tiny muted" htmlFor={`cpc-${shipmentId}`}>Admin only: cancelled in the partner&apos;s panel? Write the proof (their ticket no. or refund line)</label>
       <div className="row wrap" style={{ gap: 8 }}>
-        <input id="cpc" className="input" style={{ maxWidth: 280 }} maxLength={200} value={proof} onChange={(e) => setProof(e.target.value)} />
+        <input id={`cpc-${shipmentId}`} className="input" style={{ maxWidth: 280 }} maxLength={200} value={proof} onChange={(e) => setProof(e.target.value)} />
         <button type="button" className="btn btn-sm btn-navy" disabled={busy || proof.trim().length < 3} onClick={run}>{busy ? "Saving…" : "Partner cancelled: refund customer"}</button>
       </div>
       {msg && <div className="small" role="status">{msg}</div>}

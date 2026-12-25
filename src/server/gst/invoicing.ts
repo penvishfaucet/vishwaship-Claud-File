@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { fromInclusive, stateCodeOf } from "@/lib/gst";
 import type { PricedQuote } from "@/server/pricing/engine";
@@ -69,7 +69,7 @@ export async function collectInvoiceLines(orgId: string, from: Date, to: Date, d
   const sacOf = (k: ServiceKey, at: Date) => configOn(cfg, k, at).sac;
 
   const ships = await db.select({ s: schema.shipments, q: schema.quotes }).from(schema.shipments).leftJoin(schema.quotes, eq(schema.quotes.id, schema.shipments.quoteId))
-    .where(and(eq(schema.shipments.orgId, orgId), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to), eq(schema.shipments.bookingStatus, "confirmed")));
+    .where(and(eq(schema.shipments.orgId, orgId), gte(schema.shipments.createdAt, from), lte(schema.shipments.createdAt, to), eq(schema.shipments.bookingStatus, "confirmed"), ne(schema.shipments.status, "cancelled"))); // a cancelled parcel is never billed
   const biller = await shipmentBiller([...ships.map((x) => x.s), ...(await db.select({ franchiseId: schema.shipments.franchiseId, createdAt: schema.shipments.createdAt }).from(schema.shipments).innerJoin(schema.rtoCharges, eq(schema.rtoCharges.shipmentId, schema.shipments.id)).where(eq(schema.rtoCharges.orgId, orgId)))]);
   // the franchise that owned the shipment at booking bills it (franchise model), else Vishwaship
   const mine = (s: { franchiseId: string | null; createdAt: Date }) => { const b = biller(s); return scope === "franchise" ? !!b && b === franchiseId : !b; };
