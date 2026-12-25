@@ -462,6 +462,19 @@ export async function quickpostPassbook(ctx: ProviderContext, mode: "b2c" | "car
   return { ok: true, value: out as QuickpostPassbookLine[] };
 }
 
+/** Money in our QuickPost wallets (panel → Wallet): B2C and, when the account has one, Cargo. */
+export type QuickpostWallet = { paise: number; holdPaise: number };
+export async function quickpostWallets(ctx: ProviderContext): Promise<Result<{ main: QuickpostWallet; cargo: QuickpostWallet | null }>> {
+  const me = await panelUser(ctx, "b2c");
+  if (!me.ok) return me;
+  const r = await panelGet(ctx, me.value.jwt, "/recharge/wallets", "b2c");
+  if (!r.ok) return r;
+  const o = (r.value ?? {}) as Record<string, unknown>, box = (o.main ? o : o.data ?? {}) as { main?: Record<string, unknown>; cargo?: Record<string, unknown> };
+  const read = (w?: Record<string, unknown>): QuickpostWallet | null => { const b = w?.balance == null || w.balance === "" ? NaN : Number(w.balance); return Number.isFinite(b) ? { paise: Math.round(b * 100), holdPaise: Math.round((Number(w!.holdAmount ?? 0) || 0) * 100) } : null; };
+  const main = read(box.main);
+  return main ? { ok: true, value: { main, cargo: read(box.cargo) } } : fail("upstream", "QuickPost's wallet page has a new format");
+}
+
 type PanelUser = { jwt: string; userId: string };
 async function panelUser(ctx: ProviderContext, mode: "b2c" | "cargo"): Promise<Result<PanelUser>> {
   let jwt = "", userId = "", refused: Result<never> = fail("auth", "QuickPost did not accept the login for its panel");

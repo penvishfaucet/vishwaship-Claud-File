@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
@@ -199,6 +199,27 @@ export async function expectedBalance(w: Wallet, until = new Date()): Promise<Ex
   };
 }
 
+/**
+ * The money in the wallet: the last balance the partner itself showed, plus our own entries since. A balance read from the
+ * partner minutes ago is taken as it is. Without any balance from the partner it is our calculation from the opening.
+ */
+export type Fund = { paise: number | null; basis: "live" | "since" | "calculated"; at: Date | null };
+export async function walletFund(w: Wallet, ledger: LedgerLine[], until = new Date()): Promise<Fund> {
+  const db = await getDb(), R = schema.partnerWalletReadings, L = schema.partnerStatementLines;
+  const [r] = await db.select().from(R).where(and(eq(R.walletId, w.id), lte(R.at, until))).orderBy(desc(R.at)).limit(1);
+  const [x] = await db.select({ t: sql<number>`coalesce(sum(${L.amountPaise}), 0)::bigint` }).from(L).where(and(eq(L.walletId, w.id), sql`${L.note} like 'RTO charge%'`, sql`${L.amountPaise} < 0`, gte(L.at, r?.at ?? w.openingAt), lte(L.at, until)));
+  const rto = Number(x?.t ?? 0);
+  if (!r) return { paise: w.openingAt <= until ? ledger[ledger.length - 1].balancePaise + rto : null, basis: "calculated", at: null };
+  if (r.source === "api" && !w.lastSyncError && w.lastSyncAt && Math.abs(+until - +w.lastSyncAt) < 30 * 60_000) return { paise: r.actualPaise, basis: "live", at: w.lastSyncAt };
+  return { paise: r.actualPaise + rto + ledger.filter((l) => l.kind !== "opening" && l.at > r.at).reduce((t, l) => t + l.amountPaise, 0), basis: "since", at: r.at };
+}
+/** Partner accounts in use whose wallet balance nobody has given yet: named on screen instead of being left out silently. */
+export async function accountsWithoutWallet() {
+  const A = schema.providerAccounts, used = new Set((await listWallets()).filter((w) => w.active).flatMap((w) => w.providerAccountIds));
+  return (await (await getDb()).select({ id: A.id, label: A.label, adapter: A.adapter, status: A.status, secret: A.secretsEnc }).from(A).where(eq(A.category, "shipping")).orderBy(asc(A.label)))
+    .filter((a) => !used.has(a.id) && a.secret && a.status !== "disabled" && a.adapter !== "demo").map(({ id, label }) => ({ id, label }));
+}
+
 /** RTO charges the partner already took (from its passbook), so they leave the "open" estimate. */
 async function rtoTaken(walletId: string, since: Date) {
   const db = await getDb();
@@ -228,10 +249,12 @@ export async function recordReading(walletId: string, actualPaise: number, sourc
   const { status, diff } = compare(actualPaise, expected, open, w.tolerancePaise);
   const db = await getDb();
   const id = newId("pwr");
+  // a balance read automatically every few minutes tells the bell only when something turned bad, not again and again
+  const [prev] = source === "api" ? await db.select().from(schema.partnerWalletReadings).where(eq(schema.partnerWalletReadings.walletId, walletId)).orderBy(desc(schema.partnerWalletReadings.at)).limit(1) : [];
   await db.insert(schema.partnerWalletReadings).values({ id, walletId, at, actualPaise, expectedPaise: expected, openPaise: open, diffPaise: diff, status, source, note: note?.slice(0, 200) ?? null, createdBy: actor });
   if (actor) await audit({ actorUserId: actor, actorKind: "staff", action: "partner_wallet.reading", targetType: "partner_wallet", targetId: walletId, details: { actualPaise, expected, status } });
-  if (status === "short") await staffAlert("partner_wallet_short", `${w.label}: partner shows ${inr(actualPaise)}, Vishwaship expects ${inr(expected)} — ${inr(-diff - open)} unexplained`, `/admin/partner-wallets/${walletId}/`);
-  if (w.billing !== "postpaid" && actualPaise < w.lowBalancePaise) await staffAlert("partner_wallet_low", `${w.label}: wallet low (${inr(actualPaise)}) — recharge so bookings don't fail`, `/admin/partner-wallets/${walletId}/`);
+  if (status === "short" && prev?.status !== "short") await staffAlert("partner_wallet_short", `${w.label}: partner shows ${inr(actualPaise)}, Vishwaship expects ${inr(expected)} — ${inr(-diff - open)} unexplained`, `/admin/partner-wallets/${walletId}/`);
+  if (w.billing !== "postpaid" && actualPaise < w.lowBalancePaise && !(prev && prev.actualPaise < w.lowBalancePaise)) await staffAlert("partner_wallet_low", `${w.label}: wallet low (${inr(actualPaise)}) — recharge so bookings don't fail`, `/admin/partner-wallets/${walletId}/`);
   return { id, status, diff, expected, open };
 }
 
@@ -338,8 +361,8 @@ export async function walletView(id: string, opts: { problemsOnly?: boolean; lim
 const istDayStart = (d = new Date()) => { const ist = new Date(d.getTime() + 330 * 60_000); return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60_000); };
 
 /**
- * Dashboard: every wallet with the balance it SHOULD hold by Vishwaship's own passbook, today's money in / out, the
- * partner's last balance next to it, open problems. Total = the sum of Vishwaship's calculated balances.
+ * Dashboard: every wallet with the money in it (walletFund), the balance it SHOULD hold by Vishwaship's own passbook,
+ * today's money in / out and open problems. Total = the sum of the money in the wallets.
  */
 export async function walletsOverview() {
   const db = await getDb();
@@ -352,14 +375,14 @@ export async function walletsOverview() {
     const t = v.ledger.filter((l) => l.at >= today && l.kind !== "opening");
     const adapters = [...new Set(w.providerAccountIds.map((x) => accts.find((a) => a.id === x)?.adapter).filter(Boolean) as string[])];
     out.push({
-      wallet: w, adapters, expected: v.expected.expectedPaise, open: v.expected.openPaise, latest: v.latest, problems: v.problems, missing: v.missing.length,
+      wallet: w, adapters, fund: await walletFund(w, [...v.ledger].reverse()), expected: v.expected.expectedPaise, open: v.expected.openPaise, latest: v.latest, problems: v.problems, missing: v.missing.length,
       today: { out: -t.filter((l) => l.amountPaise < 0).reduce((s2, l) => s2 + l.amountPaise, 0), in: t.filter((l) => l.amountPaise > 0).reduce((s2, l) => s2 + l.amountPaise, 0), bookings: t.filter((l) => l.kind === "booking").length },
       recent: v.ledger.filter((l) => l.kind !== "opening").slice(0, 3),
     });
   }
-  const fundsPaise = out.filter((x) => x.wallet.billing !== "postpaid").reduce((t, x) => t + x.expected, 0);
+  const fundsPaise = out.filter((x) => x.wallet.billing !== "postpaid").reduce((t, x) => t + (x.fund.paise ?? 0), 0);
   /** Bill-based partners: what Vishwaship owes (unpaid bills + bookings since), shown apart from the wallet money. */
-  const owedPaise = out.filter((x) => x.wallet.billing === "postpaid").reduce((t, x) => t - x.expected, 0);
+  const owedPaise = out.filter((x) => x.wallet.billing === "postpaid").reduce((t, x) => t - (x.fund.paise ?? 0), 0);
   return { wallets: out, fundsPaise, owedPaise };
 }
 

@@ -8,6 +8,9 @@ import { istYmd, periodLabel } from "@/lib/fin";
 import { istFrom, istTo } from "@/lib/gst";
 import { EXPENSE_GROUPS, FREQUENCIES, GROUPS, changePct, groupOfCategory, nextDue, type Group } from "@/lib/finance-center";
 import { statusChip } from "@/lib/status";
+import { accountsWithoutWallet } from "@/server/finance/partner-wallets";
+import { liveStamp } from "@/server/finance/wallet-live";
+import { LiveWallets } from "@/components/admin/LiveWallets";
 import { balances, codPosition, codRows, courierWallets, customerWalletEntries, customerWallets, unpaidBills } from "@/server/finance/center/balances";
 import { COLS } from "@/server/finance/center/columns";
 import { byCourier, byCustomer, byPartner, chargedIncl, costIncl, result, type Item, type Line, type Party, type Snapshot } from "@/server/finance/center/engine";
@@ -58,8 +61,9 @@ export async function Overview({ s, link }: TabProps) {
       <div className="card fc-split mb12"><div><span className="tiny muted">Final gross profit</span><Tone p={n.finalGross} /></div><div><span className="tiny muted">Provisional gross profit</span><b className="fc-wait">{formatINR(n.provisionalGross)}</b></div>
         <p className="small muted">{n.provisionalShipments} shipment(s) are still moving, or their courier cost is not confirmed. <Link className="link" href={link({ tab: "shipments", final: "no" })}>See them</Link> · {s.completeness.reconciled} of {s.completeness.shipments} reconciled{s.completeness.missing + s.completeness.mismatch > 0 && <>, <Link className="link" href={link({ tab: "reconciliation" })}>{s.completeness.missing + s.completeness.mismatch} to check</Link></>}</p></div>
       <h2 className="fc-h">Balances: this money is not profit</h2>
+      <p className="mb12"><LiveWallets endpoint={API} stamp={await liveStamp()} /></p>
       <div className="gst-cards mb12">
-        <Card label="Courier wallet balances" value={b.couriers.total} tone="info" note={`Calculated on ${b.asOf}. Our money kept with couriers.`} href={link({ tab: "courier-wallets" })} />
+        <Card label="Courier wallet balances" value={b.couriers.total} tone="info" note={fundNote(b.couriers.wallets)} href={link({ tab: "courier-wallets" })} />
         <Card label="Amount on hold" value={b.couriers.hold} tone="wait" note={b.couriers.hold == null ? "Type it in Courier Wallets" : "Held by couriers"} href={link({ tab: "courier-wallets" })} />
         <Card label="COD to receive" value={b.cod.receivable} tone="wait" note="From couriers, as of now" href={link({ tab: "cod" })} />
         <Card label="COD to pay" value={b.cod.payable} tone="wait" note="To customers, as of now" href={link({ tab: "cod" })} />
@@ -77,7 +81,7 @@ export async function Overview({ s, link }: TabProps) {
         <FinBars title="Expenses by category" color={ORANGE} data={n.opex.slice(0, 10).map((i) => ({ label: i.label, value: i.paise, href: link({ tab: "expenses" }) }))} />
         <FinBars title="Gross profit by customer" note="Highest 10" color={GREEN} data={cust.filter((c) => c.gross > 0).slice(0, 10).map((c) => ({ label: c.name, value: c.gross, href: link({ tab: "customers", org: c.id }) }))} />
         <FinBars title="Gross profit by courier" note="Highest 10" color={GREEN} data={cour.filter((c) => c.gross > 0).slice(0, 10).map((c) => ({ label: c.name, value: c.gross, href: link({ tab: "shipments", courier: c.name }) }))} />
-        <FinBars title="Courier wallet balances" note="Calculated" color={BLUE} data={b.couriers.wallets.filter((w) => !w.postpaid && w.calculated != null).map((w) => ({ label: w.wallet.label, value: w.calculated!, href: `/admin/partner-wallets/${w.wallet.id}/` }))} />
+        <FinBars title="Courier wallet balances" note="The partner's own figure" color={BLUE} data={b.couriers.wallets.filter((w) => !w.postpaid && w.fund.paise != null).map((w) => ({ label: w.wallet.label, value: w.fund.paise!, href: `/admin/partner-wallets/${w.wallet.id}/` }))} />
       </div>
       <div className="card fc-split mt12"><div><span className="tiny muted">Profitable shipments</span><Link href={link({ tab: "shipments", result: "Profitable" })}><b className="fc-gain">{won}</b></Link></div><div><span className="tiny muted">Loss-making shipments</span><Link href={link({ tab: "shipments", result: "Loss Making" })}><b className="fc-loss">{lost}</b></Link></div>
         <div className="fc-ratio" aria-hidden><i style={{ flex: won || 0.001, background: GREEN }} /><i style={{ flex: lost || 0.001, background: RED }} /></div></div>
@@ -208,20 +212,30 @@ export async function Expenses({ s, sp, link, file, write, exports }: TabProps) 
   );
 }
 
+type CW = Awaited<ReturnType<typeof courierWallets>>["wallets"];
+const fundNote = (ws: CW) => { const p = ws.filter((w) => !w.postpaid), live = p.filter((w) => w.fund.basis === "live").length; return `${p.length} wallet(s), ${live} read live from the partner`; };
+const TAG = { live: "ok", since: "wait", calculated: "bad" } as const;
 export async function CourierWallets({ s, write }: TabProps) {
-  const [c, bills] = await Promise.all([courierWallets(s.period.to, s.period.from), unpaidBills()]);
+  const [c, bills, without, stamp] = await Promise.all([courierWallets(s.period.to, s.period.from), unpaidBills(), accountsWithoutWallet(), liveStamp()]);
   return (
     <>
-      <div className="gst-cards mb12"><Card label={`Calculated balance on ${s.period.to}`} value={c.total} tone="info" note="Recharges less bookings, from our own records" /><Card label="On hold" value={c.hold} tone="wait" /><Card label="Free to use" value={c.available} tone="info" note={c.hold == null ? "Amount on hold is not known" : undefined} />
+      <div className="gst-cards mb12"><Card label={`Money with couriers on ${s.period.to}`} value={c.total} tone="info" note={fundNote(c.wallets)} /><Card label="On hold" value={c.hold} tone="wait" /><Card label="Free to use" value={c.available} tone="info" note={c.hold == null ? "Amount on hold is not known" : undefined} />
         <Card label="Security deposits" value={c.deposits} tone="info" /><Card label="Refund pending" value={c.refunds} tone="wait" /><Card label="We owe couriers" value={Math.max(bills, c.owed)} tone="wait" note="Unpaid bills and postpaid accounts" /></div>
+      <p className="mb12"><LiveWallets endpoint={API} stamp={stamp} /></p>
       <p className="note mb12 small">A recharge moves our own money and is not an expense. The cost is counted when a shipment is booked.</p>
-      {c.wallets.map((w) => <div key={w.wallet.id} className="card mb12"><div className="card-h"><h2>{w.wallet.label} <span className={`fc-tag ${/^(Failed|Old)/.test(w.sync) ? "bad" : w.sync === "Not synced" ? "wait" : "ok"}`}>{w.sync}</span></h2><Link className="link small" href={`/admin/partner-wallets/${w.wallet.id}/`}>Passbook and problems</Link></div>
-        <dl className="fc-facts fc-pad"><div><dt>{w.postpaid ? "We owe (calculated)" : "Calculated balance"}</dt><dd>{w.calculated == null ? <span className="muted">Not available</span> : <Tone p={w.postpaid ? -Math.min(0, w.calculated) : w.calculated} />}</dd></div>
+      {c.wallets.map((w) => <div key={w.wallet.id} className="card mb12"><div className="card-h"><h2>{w.wallet.label} <span className={`fc-tag ${/^(Failed|Old)/.test(w.sync) ? "bad" : TAG[w.fund.basis]}`}>{w.sync}</span></h2><Link className="link small" href={`/admin/partner-wallets/${w.wallet.id}/`}>Passbook and problems</Link></div>
+        <dl className="fc-facts fc-pad"><div><dt>{w.postpaid ? "We owe" : "Money in the wallet"}</dt><dd>{w.fund.paise == null ? <span className="muted">Not available</span> : <Tone p={w.postpaid ? -Math.min(0, w.fund.paise) : w.fund.paise} />}</dd></div>
           <div><dt>Shown by partner</dt><dd>{w.shown ? <>{formatINR(w.shown.paise)}<span className="tiny muted"> {when(w.shown.at)}</span></> : <span className="muted">Not available</span>}</dd></div><div><dt>On hold</dt><dd>{inr(w.hold)}</dd></div><div><dt>Security deposit</dt><dd>{inr(w.deposit)}</dd></div><div><dt>Credit limit</dt><dd>{inr(w.creditLimit)}</dd></div><div><dt>Refund pending</dt><dd>{formatINR(w.refundPending)}</dd></div>
           <div><dt>Recharged</dt><dd>{formatINR(w.recharged)}</dd></div><div><dt>Deducted</dt><dd>{formatINR(w.deducted)}</dd></div><div><dt>Returned to wallet</dt><dd>{formatINR(w.returned)}</dd></div><div><dt>Last updated</dt><dd>{w.syncedAt ? when(w.syncedAt) : <span className="muted">Not synced</span>}</dd></div></dl>
+        {w.fund.basis !== "live" && w.shown && <p className="small muted fc-pad">The partner showed {formatINR(w.shown.paise)} on {when(w.shown.at)}; our bookings and refunds since then are counted in. A recharge made after that is missing until you type the balance again.</p>}
+        {w.fund.basis === "calculated" && <p className="small muted fc-pad">Worked out from our own records only. Type the balance the partner panel shows to make it right.</p>}
+        {w.gap > 1_000 && <p className="small muted fc-pad">Our passbook is {formatINR(w.gap)} lower than the partner: a recharge is not entered in it. The money shown here is right.</p>}
+        {w.gap < -1_000 && <p className="small fc-pad fc-wait">The partner has {formatINR(-w.gap)} less than our records. <Link className="link" href={`/admin/partner-wallets/${w.wallet.id}/`}>Check the passbook</Link></p>}
+        {write && w.fund.basis !== "live" && <details className="fc-form"><summary>Type the balance the partner shows now</summary><div className="fc-pad"><AdminOpForm op="wallet_balance" endpoint={API} submit="Save balance" fields={[{ name: "id", label: "", type: "hidden", value: w.wallet.id }, { name: "balance", label: w.postpaid ? "Balance now (₹, minus = we owe)" : "Balance now (₹)", type: "number", step: "0.01" }]} /></div></details>}
         {write && <details className="fc-form"><summary>Type hold, deposit and credit limit</summary><div className="fc-pad"><AdminOpForm op="wallet_terms" endpoint={API} submit="Save" fields={[{ name: "id", label: "", type: "hidden", value: w.wallet.id }, ...([["hold", "On hold (₹)", w.hold], ["deposit", "Security deposit (₹)", w.deposit], ["credit", "Credit limit (₹)", w.creditLimit]] as const).map(([name, label, v]): OpField => ({ name, label, type: "number", step: "0.01", value: v == null ? "" : v / 100, placeholder: "Not known" }))]} /></div></details>}
         {w.ledger.length > 0 && <details className="fc-form"><summary>{w.ledger.length} entries in this period</summary><Table head={["Date", "Type", "AWB", "Details", ["Amount", "r"], ["Balance", "r"]]} rows={w.ledger.slice(-200).reverse().map((l) => [when(l.at), l.kind.replace(/_/g, " "), <Awb key="a" id={l.shipmentId} awb={l.awb ?? ""} />, l.text, <Tone key="t" p={l.amountPaise} />, formatINR(l.balancePaise)])} />{w.ledger.length > 200 && <p className="tiny muted fc-pad">Latest 200 are shown. The Excel report has all.</p>}</details>}
       </div>)}
+      {without.length > 0 && <div className="card fc-pad mb12"><b>No balance yet: {without.map((a) => a.label).join(", ")}</b><p className="small muted">These accounts are not in the total. <Link className="link" href="/admin/partner-wallets/">Add the wallet with the balance its panel shows</Link></p></div>}
       {!c.wallets.length && <div className="card fc-pad"><p>No courier account is set up. <Link className="link" href="/admin/partner-wallets/">Add one in Courier Wallets</Link></p></div>}
     </>
   );

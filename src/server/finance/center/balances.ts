@@ -4,7 +4,7 @@ import { getDb } from "@/server/db/client";
 import { istTo } from "@/lib/gst";
 import { istYmd } from "@/lib/fin";
 import { codDashboard } from "@/server/cod/dashboard";
-import { expectedBalance, listWallets, refundsMissing, walletLedger, type LedgerLine } from "../partner-wallets";
+import { expectedBalance, listWallets, refundsMissing, walletFund, walletLedger, type LedgerLine } from "../partner-wallets";
 import { ownAccountIds } from "../own-accounts";
 
 /** Money that is not profit: customers' wallets, courier wallets, COD. A figure nobody has given is null ("Not available"), never zero. */
@@ -44,14 +44,15 @@ export async function courierWallets(asOf: string, from?: string) {
     ]);
     const r = rowsOf(reading)[0], rto = n(rowsOf(taken)[0]?.rto), span = ledger.filter((l) => l.kind !== "opening" && (!from || istYmd(l.at) >= from)), add = (k: LedgerLine["kind"][], s: LedgerLine[] = span) => s.filter((l) => k.includes(l.kind)).reduce((t, l) => t + l.amountPaise, 0);
     const stale = !r || +until - +new Date(r.at as string) > 2 * 86400_000;
-    return { wallet: w, postpaid: w.billing === "postpaid", calculated: began ? e.expectedPaise - rto : null, shown: r ? { paise: n(r.actual_paise), at: new Date(r.at as string), status: String(r.status), source: String(r.source) } : null,
+    const fund = await walletFund(w, ledger, until), calculated = began ? e.expectedPaise - rto : null;
+    return { wallet: w, fund, /** our records differ from the partner by this much (+ = the partner has more) */ gap: r && fund.paise != null && calculated != null ? fund.paise - calculated : 0, postpaid: w.billing === "postpaid", calculated, shown: r ? { paise: n(r.actual_paise), at: new Date(r.at as string), status: String(r.status), source: String(r.source) } : null,
       hold: w.holdPaise, deposit: w.depositPaise, creditLimit: w.creditLimitPaise, termsAt: w.termsAt, refundPending: missing.reduce((t, m) => t + m.paise, 0), rtoOpen: Math.max(0, e.rtoOpenPaise - rto),
       recharged: add(["recharge"]), deducted: -add(["booking", "weight"]), returned: add(["cancel_refund", "refund"]), adjusted: add(["adjustment"]), ledger: span,
-      sync: w.lastSyncError ? `Failed: ${w.lastSyncError.slice(0, 80)}` : w.lastSyncAt ? "Synced automatically" : !r ? "Not synced" : stale ? "Old: type today's balance" : "Entered by staff", syncedAt: w.lastSyncAt ?? (r ? new Date(r.at as string) : null) };
+      sync: w.lastSyncError ? `Failed: ${w.lastSyncError.slice(0, 80)}` : fund.basis === "live" ? "Live from the partner" : !r ? "Not synced" : stale ? "Old: type today's balance" : "Entered by staff", syncedAt: fund.at };
   }));
   const pre = out.filter((x) => !x.postpaid), known = (f: (x: (typeof out)[number]) => number | null) => { const v = out.map(f).filter((x): x is number => x != null); return v.length ? v.reduce((t, x) => t + x, 0) : null; };
-  const calc = pre.map((x) => x.calculated).filter((x): x is number => x != null), total = calc.length ? calc.reduce((t, x) => t + x, 0) : null, hold = known((x) => x.hold);
-  return { wallets: out, total, hold, available: total == null ? null : total - (hold ?? 0), deposits: known((x) => x.deposit), refunds: out.reduce((t, x) => t + x.refundPending, 0), owed: out.filter((x) => x.postpaid).reduce((t, x) => t + Math.max(0, -(x.calculated ?? 0)), 0) };
+  const calc = pre.map((x) => x.fund.paise).filter((x): x is number => x != null), total = calc.length ? calc.reduce((t, x) => t + x, 0) : null, hold = known((x) => x.hold);
+  return { wallets: out, total, hold, available: total == null ? null : total - (hold ?? 0), deposits: known((x) => x.deposit), refunds: out.reduce((t, x) => t + x.refundPending, 0), owed: out.filter((x) => x.postpaid).reduce((t, x) => t + Math.max(0, -(x.fund.paise ?? 0)), 0) };
 }
 
 /** COD is customers' money: what couriers still have to pay us and what we still have to pay customers (as of now). */

@@ -25,6 +25,7 @@ export async function GET(req: Request) {
     const { getPrivate, sniffUpload } = await import("@/server/storage"), buf = await getPrivate(e.k), kind = sniffUpload(buf);
     return send(new Uint8Array(buf), kind?.mime ?? "application/octet-stream", `expense-bill.${kind?.ext ?? "bin"}`, !!kind);
   }
+  if (what === "wallets_live") { const live = await import("@/server/finance/wallet-live"), { failed } = await live.refreshLive({ maxAgeMs: 50_000 }); return NextResponse.json({ failed, stamp: await live.liveStamp() }, { headers: { "cache-control": "no-store" } }); }
   if (what === "template") { const { toCsv } = await import("@/lib/csv"), { EXPENSE_COLUMNS } = await import("@/server/finance/center/recurring"); return send(toCsv(EXPENSE_COLUMNS, []), "text/csv; charset=utf-8", "Vishwaship_Expenses.csv"); }
   if (!(await apiStaff("reports.export"))) return apiError(403, "forbidden", "Your role cannot download reports");
   const p = fcPeriod(q.get("preset") ?? undefined, new Date(), { from: q.get("from") ?? undefined, to: q.get("to") ?? undefined }), basis = (q.get("basis") && q.get("basis")! in BASES ? q.get("basis") : "booking") as Basis;
@@ -52,6 +53,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("schedule_add"), category: text(60), other: text(60), title: text(100), vendor: text(100), amount: rupees, gst: rupees.default(0), gstCredit: yes, frequency: z.enum(Object.keys(FREQUENCIES) as [string, ...string[]]), spread: yes, startsOn: day, endsOn: z.union([day, z.literal("")]).default(""), paymentMethod: text(40), note: text(200) }),
   z.object({ op: z.literal("schedule_stop"), id }),
   z.object({ op: z.literal("wallet_terms"), id, hold: blank, deposit: blank, credit: blank }),
+  z.object({ op: z.literal("wallet_balance"), id, balance: z.string().trim().or(z.number()).transform((v, c) => { const x = v === "" ? NaN : Number(v); if (!Number.isFinite(x) || Math.abs(x) > 1e8) { c.addIssue({ code: "custom", message: "Enter the balance the partner panel shows" }); return z.NEVER; } return Math.round(x * 100); }) }),
   z.object({ op: z.literal("finding"), key: id, status: z.enum(["disputed", "resolved", "reopen"]), note: text(300), paise: z.coerce.number().int() }),
   z.object({ op: z.literal("alerts"), loss: rupees, margin: z.coerce.number().min(-100).max(100), rto: z.coerce.number().min(1).max(100), expense: z.coerce.number().min(1).max(1000), codDays: z.coerce.number().int().min(1).max(90), dueDays: z.coerce.number().int().min(0).max(60) }).catchall(z.unknown()),
   z.object({ op: z.literal("sync") }),
@@ -95,6 +97,7 @@ async function run(b: B, u: string, file: Buffer | null, name: string): Promise<
       if (!r) throw new ExpenseError("Courier account not found");
       await audit({ actorUserId: u, actorKind: "staff", action: "partner_wallet.terms", targetType: "partner_wallet", targetId: b.id, details: { hold: b.hold, deposit: b.deposit, credit: b.credit } }); return `${r.label}: saved`;
     }
+    case "wallet_balance": { const P = await import("@/server/finance/partner-wallets"), w = await P.getWallet(b.id).catch(() => { throw new ExpenseError("Courier account not found"); }); await P.recordReading(b.id, b.balance, "manual", u); return `${w.label}: balance saved`; }
     case "finding": await (await import("@/server/finance/center/reconcile")).decideFinding(u, b); return b.status === "reopen" ? "Opened again" : `Marked ${b.status}`;
     case "alerts": { const A = await import("@/server/finance/center/alerts"); await A.saveAlertConfig(u, { off: Object.keys(A.ALERTS).filter((k) => { const v = (b as Record<string, unknown>)[`on_${k}`]; return !(v === true || v === "on"); }), lossPaise: Math.round(b.loss * 100), marginPct: b.margin, rtoPct: b.rto, expensePct: b.expense, codDays: b.codDays, dueDays: b.dueDays }); return "Alert settings saved"; }
     case "sync": { const r = await (await import("@/server/finance/center/sync")).syncAll(u); return r.parts.map((x) => `${x.name}: ${x.ok ? x.text : `failed (${x.text})`}`).join(" · "); }

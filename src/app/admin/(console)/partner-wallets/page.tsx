@@ -58,21 +58,20 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
   const free = accts.filter((a) => !used.has(a.id) && a.adapter !== "demo");
   const problems = wallets.reduce((t, w) => t + w.problems.count, 0);
   const todayOut = wallets.reduce((t, w) => t + w.today.out, 0), todayIn = wallets.reduce((t, w) => t + w.today.in, 0);
-  const low = wallets.filter((w) => w.wallet.billing !== "postpaid" && w.expected < w.wallet.lowBalancePaise);
+  const low = wallets.filter((w) => w.wallet.billing !== "postpaid" && (w.fund.paise ?? 0) < w.wallet.lowBalancePaise);
   const prepaid = wallets.filter((w) => w.wallet.billing !== "postpaid").length;
   return (
     <>
       <h1>Courier partner wallets</h1>
       <p className="muted small" style={{ maxWidth: 860 }}>
-        Each balance below is <b>calculated by Vishwaship</b> from its own passbook — the balance confirmed once in the partner panel, plus your recharges and
-        cancellation refunds, minus every shipment booked (cost + 18% GST) and every weight extra. It is never copied from the partner.
-        Open the partner panel and check: it should show the same figure. If it shows less, the partner took money Vishwaship cannot explain.
+        Shipmozo, Shipmozo Plus and QuickPost balances are read <b>live from the partner</b>. For the others it is the last balance typed from the panel, plus our bookings and
+        refunds since then. Next to it is what Vishwaship&apos;s own passbook expects: if the partner has less, it took money Vishwaship cannot explain.
       </p>
       {sp.err && <div className="alert alert-error">{sp.err}</div>}
 
       <div style={{ background: "linear-gradient(135deg, #14294A, #1e3a8a)", color: "#fff", borderRadius: 16, padding: "18px 20px", margin: "12px 0", display: "flex", flexWrap: "wrap", gap: 24, alignItems: "center" }}>
         <div style={{ flex: "1 1 240px" }}>
-          <div style={{ opacity: 0.8, fontSize: 13 }}>Total in all courier partner wallets (calculated)</div>
+          <div style={{ opacity: 0.8, fontSize: 13 }}>Total in all courier partner wallets</div>
           <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: -0.5 }}>{formatINR(fundsPaise)}</div>
           <div style={{ opacity: 0.8, fontSize: 12 }}>{prepaid} wallet{prepaid === 1 ? "" : "s"} · as of {istShort(new Date())}</div>
         </div>
@@ -83,7 +82,7 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
           <div><div style={{ opacity: 0.8, fontSize: 12 }}>Problems to check</div><div style={{ fontSize: 20, fontWeight: 700, color: problems ? "#fca5a5" : "#86efac" }}>{problems || "None"}</div></div>
         </div>
       </div>
-      {low.length > 0 && <div className="alert alert-error">Recharge soon: {low.map((w) => `${w.wallet.label} (${formatINR(w.expected)})`).join(", ")} — bookings fail when a partner wallet is empty.</div>}
+      {low.length > 0 && <div className="alert alert-error">Recharge soon: {low.map((w) => `${w.wallet.label} (${formatINR(w.fund.paise ?? 0)})`).join(", ")} — bookings fail when a partner wallet is empty.</div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }}>
         {wallets.map((w) => {
@@ -100,8 +99,8 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
                 </div>
               </div>
               <div>
-                <div className="tiny muted">{post ? "Balance now — minus = you owe the partner (bill-based)" : "Should hold now (Vishwaship passbook)"}</div>
-                <div style={{ fontSize: 28, fontWeight: 800, color: (post ? w.expected < 0 : w.expected < w.wallet.lowBalancePaise) ? "#b91c1c" : "#14294A" }}>{formatINR(w.expected)}</div>
+                <div className="tiny muted">{post ? "Balance now — minus = you owe the partner (bill-based)" : w.fund.basis === "live" ? "In the wallet now, live from the partner" : w.fund.basis === "since" ? `In the wallet: partner figure of ${istShort(w.fund.at!)} and our entries since` : "Our own calculation, not checked with the partner"}</div>
+                <div style={{ fontSize: 28, fontWeight: 800, color: (post ? (w.fund.paise ?? 0) < 0 : (w.fund.paise ?? 0) < w.wallet.lowBalancePaise) ? "#b91c1c" : "#14294A" }}>{formatINR(w.fund.paise ?? 0)}</div>
                 {w.open > 0 && <div className="tiny muted">RTO not yet charged: up to {formatINR(w.open)} may still go</div>}
               </div>
               <div style={{ display: "flex", gap: 14, fontSize: 13 }}>

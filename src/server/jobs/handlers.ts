@@ -410,6 +410,9 @@ export async function scheduleSweeps() {
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
+  // Live balances of the courier wallets that can be read (Shipmozo, Shipmozo Plus, QuickPost), every 10 minutes
+  try { await enqueue("finance.wallet_live", {}, { dedupeKey: `finance.wallet_live:${Math.floor((minute + 3) / 10)}` }); }
+  catch (e) { console.error("[wallet live]", (e as Error).message); }
   // Courier partner wallets: Velocity per-AWB charges every 6 hours; once a day a reminder for wallets with no fresh balance
   try { await enqueue("finance.partner_wallets", {}, { dedupeKey: `finance.partner_wallets:${Math.floor((minute + 240) / 360)}` }); }
   catch (e) { console.error("[partner wallets]", (e as Error).message); }
@@ -560,6 +563,13 @@ registerHandler("weight.delhivery_reconcile", async (): Promise<JobResult> => {
   const { reconcileDelhiveryB2b } = await import("@/server/weight/delhivery-reconcile");
   const r = await reconcileDelhiveryB2b();
   if (r.errors.length) console.error("[delhivery reconcile]", r.errors.slice(0, 5).join(" | "));
+  return { done: true };
+});
+
+/** finance.wallet_live — the money really lying in the partners' wallets (server/finance/wallet-live.ts). */
+registerHandler("finance.wallet_live", async (): Promise<JobResult> => {
+  const { failed } = await (await import("@/server/finance/wallet-live")).refreshLive();
+  if (failed.length) console.error("[wallet live]", failed.join(" | "));
   return { done: true };
 });
 
