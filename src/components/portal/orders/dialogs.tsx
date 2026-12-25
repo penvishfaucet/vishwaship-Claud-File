@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { etaView } from "@/lib/eta";
 import { RefreshCw } from "lucide-react";
 import { statusLabel } from "@/lib/status";
 import { COD_DISPLAY, codDisplay } from "@/lib/order-view";
@@ -12,7 +13,7 @@ import { LiteReveal, useLite } from "@/components/portal/lite/Lite";
 import { ShareTracking } from "@/components/portal/ShareTracking";
 
 type Timeline = {
-  orderNumber: string; carrier: string; service: string; awb: string | null; lr: string | null; status: string; etaDate: string | null; deliveredAt: string | null;
+  orderNumber: string; carrier: string; service: string; awb: string | null; lr: string | null; status: string; etaDate: string | null; etaByCourier?: boolean; deliveredAt: string | null;
   lastLocation: string | null; lastEventAt: string | null; lastSyncAt: string | null; lastSyncError: string | null; syncFailures: number; demo: boolean;
   destination: { city?: string; state?: string; pincode?: string };
   pickup?: { status: string; date: string | null; requestId: string | null; agentName: string | null; agentPhone: string | null };
@@ -60,8 +61,8 @@ export function TrackDialog({ shipmentId, onClose, onChanged, admin }: { shipmen
         <>
           <div className="tk-hero">
             <div><span className="tiny">Current status</span><b>{statusLabel(d.status)}</b></div>
-            <div><span className="tiny">{d.deliveredAt ? "Delivered on" : "Estimated delivery"}</span>
-              <b>{d.deliveredAt ? istFull(d.deliveredAt) : d.etaDate ? new Date(d.etaDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short" }) : "Not shared yet"}</b></div>
+            <div><span className="tiny">{d.deliveredAt ? "Delivered on" : etaView(d)?.label ?? "Estimated delivery"}</span>
+              <b>{d.deliveredAt ? istFull(d.deliveredAt) : etaView(d)?.date ?? "Not shared yet"}</b>{etaView(d) && <span className="tiny">{etaView(d)!.note}</span>}</div>
             <div className="wide"><span className="tiny">Last scanned at</span><b>{d.lastLocation ?? "No scan yet"}</b>{d.lastEventAt && <span className="tiny">{istFull(d.lastEventAt)}</span>}</div>
           </div>
           <div className="tk-people">

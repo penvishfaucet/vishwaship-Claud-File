@@ -1,3 +1,4 @@
+import { courierDate } from "@/lib/eta";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { shipmozoB2cTakesB2b, shipmozoBooksBoxes } from "./shipmozo-rules";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
@@ -254,8 +255,8 @@ export function parseTrack(env: Envelope, awb: string) {
   const current = firstString(d, ["current_status", "status"]) ?? "";
   const currentAt = at({ status_time: d.status_time } as Record<string, unknown>);
   if (current && currentAt && !events.some((e) => e.rawStatus === current && e.occurredAt === currentAt)) events.push({ status: mapShipmozoStatus(current), rawStatus: current.slice(0, 200), occurredAt: currentAt });
-  const eta = firstString(d, ["expected_delivery_date", "edd"]);
-  return { awb: firstString(d, ["awb_number"]) ?? awb, carrierName: firstString(d, ["courier"]) ?? "Courier", status: mapShipmozoStatus(current), events, etaDate: eta && !Number.isNaN(new Date(eta).getTime()) ? new Date(eta).toISOString() : undefined, currentStatus: current };
+  const eta = firstString(d, ["expected_delivery_date", "edd", "estimated_delivery_date", "expected_date", "etd"]);
+  return { awb: firstString(d, ["awb_number"]) ?? awb, carrierName: firstString(d, ["courier"]) ?? "Courier", status: mapShipmozoStatus(current), events, etaDate: courierDate(eta), currentStatus: current };
 }
 
 export const shipmozoAdapter: ShippingAdapter = {

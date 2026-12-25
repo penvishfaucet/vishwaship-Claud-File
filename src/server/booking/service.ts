@@ -234,6 +234,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     freightPayer: order.paymentType === "fod" ? "receiver" : "sender", receiverFreightPaise: receiverPays, fodStatus: order.paymentType === "fod" ? "pending_collection" : null,
     chargeableWeightGrams: priced.chargeableWeightGrams, etaDate: priced.etaDays ? new Date(Date.now() + priced.etaDays * 86400_000) : null,
   });
+  if (!priced.etaDays) await (await import("@/server/tracking/eta")).fillMissingEta(shipmentId).catch((e) => console.error("[missing eta]", (e as Error).message));
   if (b.carrierChargePaise != null) await recordCarrierCharge(shipmentId, b.carrierChargePaise, priced.costPreTax);
   if (b.state === "confirmed") {
     if (reservationId) await withLedger((s) => settle(s, { walletId: wallet.id, reservationId, idempotencyKey: `settle:${reservationId}`, refType: "shipment", refId: shipmentId, memo: `Shipping charge ${order.orderNumber}${b.awb ? ` · ${b.awb}` : ""}` }));

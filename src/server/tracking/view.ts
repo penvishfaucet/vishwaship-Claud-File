@@ -1,4 +1,5 @@
 import "server-only";
+import { etaView } from "@/lib/eta";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import type { TrackShipment } from "@/components/tracking/ShipmentTracking";
 import { buildMilestones, buildScans } from "@/lib/tracking-timeline";
@@ -24,7 +25,7 @@ export async function trackingForOrder(orderId: string, orgId: string | null, op
     const ev = events.filter((e) => e.shipmentId === s.id);
     const pod = await podView(s.id, orgId);
     out.push({
-      id: s.id, awb: s.awb, carrierName: clean ? clean(s.carrierName) : s.carrierName, statusLabel: statusLabel(s.status),
+      id: s.id, awb: s.awb, carrierName: clean ? clean(s.carrierName) : s.carrierName, statusLabel: statusLabel(s.status), eta: etaView(s),
       milestones: buildMilestones(ev, s.status, s.createdAt), scans: buildScans(ev, clean),
       pod: pod ? { ...pod, href: `/api/${opts.podBase}/shipments/${s.id}/pod` } : null,
     });

@@ -129,7 +129,7 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   const current = !!latestAt && (source === "manual" ? newer : !carrierLastAt || latestAt >= carrierLastAt);
   let status = sh.status;
   const patch: Partial<typeof schema.shipments.$inferInsert> = {};
-  if (etaDate && !Number.isNaN(new Date(etaDate).getTime())) patch.etaDate = new Date(etaDate);
+  if (etaDate && !Number.isNaN(new Date(etaDate).getTime())) { patch.etaDate = new Date(etaDate); patch.etaByCourier = true; }
   // a scan text we do not know is stored as "booked": the newest scan we do know decides the status
   let known = valid.filter((e) => e.status !== "booked").sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0] as TrackingEvent | undefined;
   let at = latestAt;

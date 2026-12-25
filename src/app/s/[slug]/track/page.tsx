@@ -68,7 +68,7 @@ export default async function Track({ params, searchParams }: { params: SfParams
         {r?.kind === "found" && (
           <div className="sf-summary" role="status">
             <div className="row"><span>{r.carrierName}</span><b>{r.statusLabel}</b></div>
-            {r.etaDate && !r.deliveredAt && <div className="sf-note">Expected by {new Date(r.etaDate).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</div>}
+            {r.eta && <div className="sf-note"><b>{r.eta.label}: {r.eta.date}</b><br />{r.eta.note}</div>}
             <ol style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 10 }}>
               {r.events.slice(0, 15).map((e, i) => <li key={i} style={{ borderTop: "1px solid var(--sf-line)", paddingTop: 8 }}><b>{e.status}</b>{e.location ? ` — ${e.location}` : ""}<div className="sf-note">{fmt(e.at)}</div></li>)}
             </ol>

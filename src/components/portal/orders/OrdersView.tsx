@@ -5,6 +5,7 @@ import { fetchLabels } from "@/components/labels/LabelDownload";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { etaView } from "@/lib/eta";
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Eye, FileText, Filter,
   MessageCircle, PlusCircle, RefreshCw, Settings, Settings2, Tag, Truck, Upload, XCircle,
@@ -610,8 +611,8 @@ const placeName = (l: string) => l.replace(/_/g, " ").replace(/\s+/g, " ").trim(
 /** Delivered date, or the courier's expected delivery date (when shared). */
 function EtaLine({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
   if (s.deliveredAt) return <div className="tiny ovt-eta ok">Delivered {istDate(s.deliveredAt)} {istTime(s.deliveredAt)}</div>;
-  if (!s.etaDate || ["cancelled", "lost", "rto_in_transit", "rto_delivered", "rto_initiated"].includes(s.status)) return null;
-  return <div className="tiny ovt-eta">Expected delivery: <b>{new Date(s.etaDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short" })}</b></div>;
+  const e = etaView(s);
+  return e && <div className="tiny ovt-eta" title={e.note}>{e.late ? "Running late, was" : "Expected delivery:"} <b>{e.short}</b></div>;
 }
 
 /** The buyer's WhatsApp COD answer, right on the order (click for the message details). */

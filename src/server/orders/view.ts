@@ -251,7 +251,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
         bookingStatus: s.bookingStatus, status: s.status, pickupStatus: s.pickupStatus,
         lastLocation: s.lastLocation ?? ev?.location ?? null, lastEventAt: (s.lastEventAt ?? ev?.at)?.toISOString() ?? null, lastRaw: ev?.raw ?? null,
         lastSyncAt: s.lastSyncAt?.toISOString() ?? null, lastSyncError: s.lastSyncError, syncFailures: s.syncFailures,
-        etaDate: s.etaDate?.toISOString() ?? null, deliveredAt: s.deliveredAt?.toISOString() ?? null,
+        etaDate: s.etaDate?.toISOString() ?? null, etaByCourier: s.etaByCourier, deliveredAt: s.deliveredAt?.toISOString() ?? null,
         labelFormats: labelFormatsFor(s.provider, { customer: orgId != null }), // orgId null = Admin list
         partner: orgId ? null : partnerOf(s, o.mode), // never in the Customer Portal
         cancellable: s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && o.status !== "cancelled",

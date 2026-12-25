@@ -15,10 +15,9 @@ import { OneShipment } from "@/components/tracking/ShipmentTracking";
 import { buildMilestones, buildScans } from "@/lib/tracking-timeline";
 import { hideProviders } from "@/server/customer-safe";
 import { podView } from "@/server/tracking/pod";
+import { etaView } from "@/lib/eta";
 import { ShareTracking } from "@/components/portal/ShareTracking";
 
-/** No estimated delivery once the shipment is finished. */
-const ENDED = new Set(["delivered", "cancelled", "lost", "rto_initiated", "rto_in_transit", "rto_delivered", "reverse_delivered"]);
 
 export default async function PortalTrack({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
@@ -56,13 +55,12 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
               <div><dt>Courier:</dt><dd>{s.carrierName}{s.serviceName ? ` · ${s.serviceName}` : ""}</dd></div>
               <div><dt>AWB number:</dt><dd><AwbLink value={s.awb} href={portalTrackHref(s.awb)} />{s.awb && <CopyBtn value={s.awb} label="AWB" />}</dd></div>
               <div><dt>Order ID:</dt><dd><OrderIdLink value={o.orderNumber} href={portalOrderHref(o.id)} /></dd></div>
-              {!ENDED.has(s.status) && <div><dt>Estimated delivery:</dt><dd>{s.etaDate ? s.etaDate.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "Not given by the courier"}</dd></div>}
             </dl>
             <div className="trk-acts">
               <RefreshTracking shipmentId={s.id} />
             </div>
             <div className="st-dialog mt12">
-              <OneShipment labelled={false} s={{ id: s.id, awb: s.awb, carrierName: s.carrierName, statusLabel: statusLabel(s.status), milestones: buildMilestones(events, s.status, s.createdAt), scans: buildScans(events, (x) => hideProviders(x)),
+              <OneShipment labelled={false} s={{ id: s.id, awb: s.awb, carrierName: s.carrierName, statusLabel: statusLabel(s.status), eta: etaView(s), milestones: buildMilestones(events, s.status, s.createdAt), scans: buildScans(events, (x) => hideProviders(x)),
                 pod: await (async () => { const v = await podView(s.id, ctx.org.id); return v ? { ...v, href: `/api/portal/shipments/${s.id}/pod` } : null; })() }} />
             </div>
             <ShareTracking url={shareUrl} orderNumber={o.orderNumber} business={ctx.org.businessName} buyerMobile={(o.consignee as { mobile?: string } | null)?.mobile ?? null} />

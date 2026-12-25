@@ -1,6 +1,7 @@
 import { BrandLogo } from "@/components/BrandLogo";
 import type { TrackingPageSettings } from "@/lib/tracking-page";
 import { carrierLogo } from "@/lib/site";
+import { etaView } from "@/lib/eta";
 import { statusLabel } from "@/lib/status";
 import { type Milestone, type ScanLine, readScans } from "@/lib/tracking-timeline";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
@@ -8,7 +9,7 @@ import { LiveRefresh } from "@/components/tracking/LiveRefresh";
 
 export type BuyerShipment = {
   orderNumber: string; awb: string | null; carrierCode: string; carrierName: string; status: string;
-  etaDate: string | null; events: Array<{ status: string; location: string | null; at: string }>;
+  etaDate: string | null; etaByCourier?: boolean; events: Array<{ status: string; location: string | null; at: string }>;
   milestones?: Milestone[]; scans?: ScanLine[];
 };
 
@@ -48,12 +49,12 @@ export function BuyerTracking({ brand, shipment, footer, preview, children }: { 
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontSize: 22, fontWeight: 800, color: accent }}>{statusLabel(shipment.status)}</div>
-                {shipment.etaDate && <div style={{ fontSize: 13, color: "#6b7183" }}>Expected by {new Date(shipment.etaDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" })}</div>}
+                {!shipment.milestones && etaView(shipment) && <div style={{ fontSize: 13, color: "#6b7183" }}>{etaView(shipment)!.label} {etaView(shipment)!.short}</div>}
               </div>
             </div>
             {shipment.milestones && shipment.scans ? (
               <div className="st-buyer" style={{ marginTop: 14, borderTop: "1px solid #efede8" }}>
-                <OneShipment s={{ id: shipment.awb ?? shipment.orderNumber, awb: shipment.awb, carrierName: shipment.carrierName, statusLabel: statusLabel(shipment.status), milestones: shipment.milestones, scans: shipment.scans }} labelled={false} />
+                <OneShipment s={{ id: shipment.awb ?? shipment.orderNumber, awb: shipment.awb, carrierName: shipment.carrierName, statusLabel: statusLabel(shipment.status), milestones: shipment.milestones, scans: shipment.scans, eta: etaView(shipment) }} labelled={false} />
               </div>
             ) : (<>
             <div aria-hidden style={{ display: "flex", gap: 4, margin: "18px 0 6px" }}>

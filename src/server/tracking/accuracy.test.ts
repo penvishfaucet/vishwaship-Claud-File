@@ -23,6 +23,7 @@ const { mapShipmozoStatus } = await import("@/server/providers/shipmozo");
 const { mapVelocityStatus } = await import("@/server/providers/velocity");
 const { parseQuickpostTrack } = await import("@/server/providers/quickpost");
 const { ingestEvents, refreshFromCarrier } = await import("./service");
+const { fillMissingEta } = await import("./eta");
 const { refreshOnView } = await import("./on-view");
 const { trackingOverview } = await import("./health");
 const { buildMilestones, buildScans, readScans } = await import("@/lib/tracking-timeline");
@@ -45,6 +46,22 @@ beforeAll(async () => {
   await db.insert(schema.orgs).values({ id: "orgA", name: "A", businessName: "A" });
   await db.insert(schema.providerAccounts).values({ id: "pa_smz", adapter: "shipmozo", category: "shipping", label: "Shipmozo B2C", status: "enabled" });
 }, 60_000);
+
+describe("estimated delivery date", () => {
+  it("our estimate fills an empty date and is marked as ours; the courier's date replaces it and stays", async () => {
+    await ship("e1", { createdAt: new Date("2026-12-21T06:00:00Z") });
+    await ship("e2", { status: "delivered" });
+    await ship("e3", { etaDate: new Date("2026-12-27T10:00:00Z") });
+    expect(await fillMissingEta()).toBe(1);
+    expect(await get("e1")).toMatchObject({ etaDate: new Date("2026-12-26T06:00:00Z"), etaByCourier: false });
+    expect((await get("e2")).etaDate).toBeNull();
+    expect((await get("e3")).etaDate).toEqual(new Date("2026-12-27T10:00:00Z"));
+    await ingestEvents("e1", [], "poll", "2026-12-30T18:29:59.999Z");
+    await ingestEvents("e1", [], "poll", undefined);
+    expect(await fillMissingEta()).toBe(0);
+    expect(await get("e1")).toMatchObject({ etaDate: new Date("2026-12-30T18:29:59.999Z"), etaByCourier: true });
+  });
+});
 
 describe("every new scan is shown", () => {
   it("QuickPost writes 'In Transit' on each scan: none is dropped, none is added twice", async () => {

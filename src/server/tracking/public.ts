@@ -2,6 +2,7 @@ import "server-only";
 import { asc, desc, eq, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { type Milestone, type ScanLine, buildMilestones, buildScans, maskPhones, readScans } from "@/lib/tracking-timeline";
+import { type EtaView, etaView } from "@/lib/eta";
 import { hideProviders } from "@/server/customer-safe";
 import { refreshOnView } from "./on-view";
 
@@ -18,7 +19,7 @@ export type PublicTrack =
   | { kind: "awb_pending"; carrierName: string; serviceName: string }
   | {
     kind: "found"; awb: string; lr: string | null; carrierName: string; carrierCode: string; serviceName: string;
-    status: string; statusLabel: string; etaDate: string | null; deliveredAt: string | null;
+    status: string; statusLabel: string; etaDate: string | null; eta: EtaView | null; deliveredAt: string | null;
     lastLocation: string | null; lastAt: string | null; stale: boolean; isDemo: boolean;
     events: Array<{ status: string; location: string | null; at: string }>;
     milestones: Milestone[]; scans: ScanLine[];
@@ -50,7 +51,7 @@ export async function publicTrack(raw: string): Promise<PublicTrack> {
   const stale = active && s.provider !== "demo" && Date.now() - (last?.occurredAt ?? s.createdAt).getTime() > 3 * 86400_000;
   return {
     kind: "found", awb, lr: s.lrNumber && s.lrNumber !== awb ? s.lrNumber : null, carrierName: s.carrierName, carrierCode: s.carrierCode, serviceName: s.serviceName,
-    status: s.status, statusLabel: STATUS_LABEL[s.status] ?? s.status, etaDate: s.etaDate?.toISOString() ?? null, deliveredAt: delivered?.occurredAt.toISOString() ?? null,
+    status: s.status, statusLabel: STATUS_LABEL[s.status] ?? s.status, etaDate: s.etaDate?.toISOString() ?? null, eta: etaView(s), deliveredAt: delivered?.occurredAt.toISOString() ?? null,
     lastLocation: lastWithPlace?.location ?? null, lastAt: last?.occurredAt.toISOString() ?? null, stale, isDemo: s.provider === "demo",
     events: readScans(events).map((e) => ({ status: STATUS_LABEL[e.status] ?? e.status, location: e.location ?? null, at: e.occurredAt.toISOString() })),
     milestones: buildMilestones(events, s.status, s.createdAt), scans: buildScans(events, publicClean),

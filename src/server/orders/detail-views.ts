@@ -22,7 +22,7 @@ export async function shipmentTimeline(shipmentId: string, orgId: string | null,
   const c = o.consignee as { city?: string; state?: string; pincode?: string };
   return {
     orderNumber: o.orderNumber, carrier: sh.carrierName, service: sh.serviceName, awb: sh.awb, lr: sh.lrNumber && sh.lrNumber !== sh.awb ? sh.lrNumber : null,
-    status: sh.status, etaDate: sh.etaDate,
+    status: sh.status, etaDate: sh.etaDate, etaByCourier: sh.etaByCourier,
     pickup: { status: sh.pickupStatus, date: sh.pickupDate, requestId: sh.pickupRequestId, agentName: sh.pickupAgentName, agentPhone: sh.pickupAgentPhone },
     delivery: deliveryAgent(events), deliveredAt: sh.deliveredAt, lastLocation: sh.lastLocation, lastEventAt: sh.lastEventAt,
     lastSyncAt: sh.lastSyncAt, lastSyncError: sh.lastSyncError ? (opts.customerSafe ? hideProviders(sh.lastSyncError) : sh.lastSyncError) : null,

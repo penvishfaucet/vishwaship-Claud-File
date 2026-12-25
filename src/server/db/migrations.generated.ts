@@ -2367,5 +2367,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800700000000,
   "hash": "f702372ce834a9d6900d76f99519dc6ae65b067548f049fbbed30bea1bbaed86"
+ },
+ {
+  "tag": "0142_eta_by_courier",
+  "sql": [
+   "-- Estimated delivery date: true = the courier gave it, false = our own estimate (tracking says which).\nALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"eta_by_courier\" boolean DEFAULT false NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800710000000,
+  "hash": "02983f111ef77d653ac145e86571e5497ad5315a176199a12af375d532161318"
  }
 ];

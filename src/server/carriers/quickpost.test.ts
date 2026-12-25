@@ -155,6 +155,22 @@ describe("QuickPost label, tracking, cancel, NDR, pickup address", () => {
     expect(hits.at(-1)).toMatchObject({ method: "POST", path: "/cancelledOrder/7D1" });
   });
 
+  it("delivery date: read from the panel's tracking when the tracking API leaves it out, asked once an hour", async () => {
+    const { ctx, hits } = fakeCtx((h) => h.path === "/trackOrder" ? { json: { success: true, data: { awb_number: "7D1", status: "In Transit", tracking: [] } } }
+      : { json: { awb_number: "7D1", estimatedDeliveryDate: "2026-12-30T18:29:59.999Z" } });
+    vi.useFakeTimers({ now: new Date("2026-12-25T10:00:00Z"), toFake: ["Date"] });
+    try {
+      for (let i = 0; i < 2; i++) { const t = await qp.track(ctx, "7D1"); expect(t.ok && t.value.etaDate).toBe("2026-12-30T18:29:59.999Z"); }
+    } finally { vi.useRealTimers(); }
+    expect(hits.filter((h) => h.path.endsWith("/GetTrackingByAwb/7D1"))).toHaveLength(1);
+  });
+
+  it("a refused date never breaks the tracking", async () => {
+    const { ctx } = fakeCtx((h) => h.path === "/trackOrder" ? { json: { success: true, data: { awb_number: "7D1", status: "In Transit", tracking: [] } } } : { status: 500, json: {} });
+    const t = await qp.track(ctx, "7D1");
+    expect(t.ok && [t.value.status, t.value.etaDate]).toEqual(["in_transit", undefined]);
+  });
+
   it("tracking needs the user id", async () => {
     const { ctx } = fakeCtx(routes(), { service: "B2C" });
     const r = await qp.track(ctx, "7D1");

@@ -20,7 +20,7 @@ export async function buyerShipmentByRef(ref: string): Promise<{ orgId: string; 
     orgId: row.s.orgId,
     shipment: {
       orderNumber: row.o.orderNumber, awb: row.s.awb, carrierCode: row.s.carrierCode, carrierName: row.s.carrierName,
-      status: row.s.status, etaDate: row.s.etaDate?.toISOString() ?? null, events: toBuyerEvents(ev),
+      status: row.s.status, etaDate: row.s.etaDate?.toISOString() ?? null, etaByCourier: row.s.etaByCourier, events: toBuyerEvents(ev),
       milestones: buildMilestones(ev, row.s.status, row.s.createdAt), scans: buildScans(ev, publicClean),
     },
   };

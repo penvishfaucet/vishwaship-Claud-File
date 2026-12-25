@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
 import { LiveRefresh } from "@/components/tracking/LiveRefresh";
 import Link from "next/link";
-import { CheckCircle2, Clock, PackageSearch, Search, Truck } from "lucide-react";
+import { CheckCircle2, PackageSearch, Search, Truck } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
 import { rateLimit, ipFromHeaders } from "@/server/security/rate-limit";
 import { type PublicTrack, publicTrack } from "@/server/tracking/public";
@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 export const metadata = pageMeta("/track/", "Track Courier Shipment by AWB / LR Number — Vishwaship", "Track your Vishwaship shipment by AWB or LR number: live status, delivery updates and proof of delivery.");
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" });
 
 export default async function TrackPage({ searchParams }: { searchParams: Promise<{ awb?: string }> }) {
   const { awb } = await searchParams;
@@ -70,13 +69,11 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
             <dl>
               <div><dt>AWB</dt><dd className="mono">{r.awb}</dd></div>
               {r.lr && <div><dt>LR / LRN</dt><dd className="mono">{r.lr}</dd></div>}
-              {r.deliveredAt
-                ? <div><dt><CheckCircle2 size={14} aria-hidden="true" /> Delivered</dt><dd>{fmt(r.deliveredAt)}</dd></div>
-                : r.etaDate ? <div><dt><Clock size={14} aria-hidden="true" /> Estimated delivery</dt><dd>{day(r.etaDate)}</dd></div> : null}
+              {r.deliveredAt && <div><dt><CheckCircle2 size={14} aria-hidden="true" /> Delivered</dt><dd>{fmt(r.deliveredAt)}</dd></div>}
             </dl>
             {r.stale && <p className="note">No new scan from the courier for a few days. Updates may be delayed — check again later or contact the seller.</p>}
             <h2>Tracking history</h2>
-            <div className="st-public"><OneShipment s={{ id: r.awb, awb: r.awb, carrierName: r.carrierName, statusLabel: r.statusLabel, milestones: r.milestones, scans: r.scans }} labelled={false} /></div>
+            <div className="st-public"><OneShipment s={{ id: r.awb, awb: r.awb, carrierName: r.carrierName, statusLabel: r.statusLabel, milestones: r.milestones, scans: r.scans, eta: r.eta }} labelled={false} /></div>
           </article>
         )}
         {!q && c.features.tracking && <p className="w-trk-hint"><PackageSearch size={18} aria-hidden="true" />Sellers: log in to the dashboard to track every shipment with full details.</p>}

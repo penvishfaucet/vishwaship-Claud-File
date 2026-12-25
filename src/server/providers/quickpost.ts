@@ -1,3 +1,4 @@
+import { courierDate } from "@/lib/eta";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { lookupPincode } from "@/server/pincode";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
@@ -37,7 +38,7 @@ const fail = (category: Cat, message: string, retryable = false) => ({ ok: false
 const tokens = new Map<string, { key: string; token: string; until: number }>();
 const rateCache = new Map<string, { until: number; rows: Array<Record<string, unknown>> }>();
 /** Tests only. */
-export const _resetQuickPost = () => { tokens.clear(); rateCache.clear(); };
+export const _resetQuickPost = () => { etas.clear(); tokens.clear(); rateCache.clear(); };
 
 const qErr = (j: unknown): string | null => {
   if (!j || typeof j !== "object") return null;
@@ -234,8 +235,11 @@ export function parseQuickpostTrack(j: unknown, awb: string, opts: { ist?: boole
   events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
   const current = firstString(d, ["status"]) ?? "";
   const status = current ? mapQuickpostStatus(current) : events.at(-1)?.status ?? "booked";
-  return { awb: firstString(d, ["awb_number"]) ?? awb, status, events, courier: firstString(d, ["courierServiceName"]) };
+  return { awb: firstString(d, ["awb_number"]) ?? awb, status, events, courier: firstString(d, ["courierServiceName"]), etaDate: courierDate(firstString(d, ["estimatedDeliveryDate"])) };
 }
+
+/** Dates read from the panel tracking, per AWB: asked again after an hour, not at every poll. */
+const etas = new Map<string, { at: number; eta?: string }>();
 
 /** The user id inside QuickPost's own login token (a JWT), when it carries one: tracking then works without the setting. */
 export function userIdFromToken(jwt: string): string {
@@ -342,7 +346,7 @@ export const quickpostAdapter: ShippingAdapter = {
     if (!r.ok) return r;
     const t = parseQuickpostTrack(r.value.json, awb, { ist: true });
     if (!t.events.length && t.status === "booked" && !((r.value.json as Record<string, unknown>)?.data)) return fail("not_found", "No tracking data yet", true);
-    return { ok: true, value: { awb: t.awb, carrierName: t.courier ? carrierFromName(t.courier).name : "Courier", status: t.status, events: t.events } };
+    return { ok: true, value: { awb: t.awb, carrierName: t.courier ? carrierFromName(t.courier).name : "Courier", status: t.status, events: t.events, etaDate: t.etaDate ?? (t.status === "delivered" ? undefined : await panelEta(ctx, awb)) } };
   },
 
   async cancel(ctx, ref) {
@@ -476,6 +480,19 @@ export async function quickpostWallets(ctx: ProviderContext): Promise<Result<{ m
 }
 
 type PanelUser = { jwt: string; userId: string };
+/** The tracking API leaves out the delivery date that QuickPost's own tracking page shows (2026-12-25): read it there. Never fails the tracking. */
+async function panelEta(ctx: ProviderContext, awb: string): Promise<string | undefined> {
+  const seen = etas.get(awb);
+  if (seen && Date.now() - seen.at < 3600_000) return seen.eta;
+  const t = await token(ctx);
+  if (!t.ok) return seen?.eta;
+  const r = await panelGet(ctx, t.value, `/orders/GetTrackingByAwb/${encodeURIComponent(awb)}`, "b2c").catch(() => null);
+  const eta = r?.ok ? courierDate(firstString(r.value, ["estimatedDeliveryDate", "data.estimatedDeliveryDate"])) : seen?.eta;
+  if (etas.size > 5000) etas.clear();
+  etas.set(awb, { at: Date.now(), eta });
+  return eta;
+}
+
 async function panelUser(ctx: ProviderContext, mode: "b2c" | "cargo"): Promise<Result<PanelUser>> {
   let jwt = "", userId = "", refused: Result<never> = fail("auth", "QuickPost did not accept the login for its panel");
   for (const signIn of [token, (c: ProviderContext) => token(c, true), panelLogin]) {

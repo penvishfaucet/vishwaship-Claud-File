@@ -360,6 +360,8 @@ export const shipments = pgTable("shipments", {
   chargeableWeightGrams: integer("chargeable_weight_grams").notNull(),
   carrierWeightGrams: integer("carrier_weight_grams"),
   etaDate: ts("eta_date"),
+  /** true = the courier gave etaDate; false = our own estimate. */
+  etaByCourier: boolean("eta_by_courier").notNull().default(false),
   lastEventAt: ts("last_event_at"),
   /** Latest carrier scan location (separate from the delivery address). */
   lastLocation: text("last_location"),

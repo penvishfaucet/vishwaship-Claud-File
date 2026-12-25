@@ -727,6 +727,7 @@ export async function scheduleTrackingPolls(now = new Date()) {
   // spread over up to 4 minutes: all at once made the courier partners answer "rate limit reached" (2026-12-22)
   const step = Math.min(1500, 240_000 / Math.max(1, live.length));
   for (const [i, s] of live.entries()) await enqueue("tracking.poll", { shipmentId: s.id }, { dedupeKey: `track:${s.id}:${slot}`, runAt: new Date(now.getTime() + Math.round(i * step)) });
+  try { await (await import("@/server/tracking/eta")).fillMissingEta(); } catch (e) { console.error("[missing eta]", (e as Error).message); }
   try { await (await import("@/server/tracking/health")).alertBrokenTracking(now); } catch (e) { console.error("[tracking alert]", (e as Error).message); }
   const { jobsHeartbeat } = await import("./heartbeat");
   jobsHeartbeat.trackingSlotAt = now; jobsHeartbeat.trackingQueued = live.length;

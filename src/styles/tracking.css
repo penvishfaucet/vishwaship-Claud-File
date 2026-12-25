@@ -72,3 +72,11 @@
 .trk-facts dd{margin:0;font-weight:700;display:inline-flex;align-items:center;gap:4px}
 .trk-acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:12px 0 16px}
 .trk-acts>.row{margin-top:0}
+/* estimated delivery date, first line of every tracking view */
+.st-eta{display:flex;align-items:center;gap:12px;background:#EAF7EE;border:1px solid #BFE5CB;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#14532D}
+.st-eta svg{flex:none}
+.st-eta div{display:flex;flex-direction:column;min-width:0}
+.st-eta span{font-size:13px}
+.st-eta b{font-size:20px;line-height:1.25;font-weight:700}
+.st-eta small{font-size:12px;opacity:.85}
+.st-eta.late{background:#FFF4E5;border-color:#FFD9A8;color:#7A3E00}

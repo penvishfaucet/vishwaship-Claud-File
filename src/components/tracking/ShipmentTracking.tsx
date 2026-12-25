@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronUp, Download, FileCheck2, KeyRound, MapPin, Pin, Route, X } from "lucide-react";
+import type { EtaView } from "@/lib/eta";
 import { type Milestone, type ScanLine, fmtScanStamp, fmtScanTime, latestUpdate } from "@/lib/tracking-timeline";
 
 export type PodCardData = {
@@ -13,7 +14,7 @@ export type PodCardData = {
 };
 export type TrackShipment = {
   id: string; awb: string | null; carrierName: string; statusLabel: string;
-  milestones: Milestone[]; scans: ScanLine[]; pod?: PodCardData | null;
+  milestones: Milestone[]; scans: ScanLine[]; pod?: PodCardData | null; eta?: EtaView | null;
 };
 
 const VISIBLE = 6;
@@ -32,6 +33,16 @@ export function ShipmentTracking({ shipments, title = "Shipment tracking" }: { s
   );
 }
 
+/** The estimated delivery date: the first thing a client looks for (owner 2026-12-25). */
+export function EtaBox({ eta }: { eta: EtaView }) {
+  return (
+    <div className={`st-eta${eta.late ? " late" : ""}`}>
+      <CalendarClock size={26} aria-hidden />
+      <div><span>{eta.label}</span><b>{eta.date}</b><small>{eta.note}</small></div>
+    </div>
+  );
+}
+
 /** One shipment's stepper + scans (+ POD card). Used inside ShipmentTracking and on the public tracking pages. */
 export function OneShipment({ s, labelled }: { s: TrackShipment; labelled: boolean }) {
   const [open, setOpen] = useState(false);
@@ -41,6 +52,7 @@ export function OneShipment({ s, labelled }: { s: TrackShipment; labelled: boole
   return (
     <div className="st-ship">
       {labelled && <div className="st-sub"><b>{s.carrierName}</b>{s.awb ? <span className="mono"> · {s.awb}</span> : null}<span className="st-chip">{s.statusLabel}</span></div>}
+      {s.eta && <EtaBox eta={s.eta} />}
       <LatestStatus s={s} />
       <ol className="st-steps">
         {s.milestones.map((m, i) => (
