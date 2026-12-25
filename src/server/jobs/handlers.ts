@@ -770,8 +770,9 @@ registerHandler("shipments.close_cancelled", async (): Promise<JobResult> => {
 
 registerHandler("shipments.partner_cancel_sync", async (): Promise<JobResult> => {
   // no retries: a failed panel login must not be tried again and again (account lock); next run is in 3 hours
-  const { sweepShipmozoCancels } = await import("@/server/shipments/partner-cancel");
-  for (const account of SHIPMOZO_ADAPTERS) await sweepShipmozoCancels({ commit: true, account }).catch((e) => console.error(`[${account} partner cancel]`, (e as Error).message));
+  // closes what Shipmozo cancelled, and checks at every partner that our own money came back
+  const r = await (await import("@/server/finance/partner-refunds")).checkPartnerRefunds();
+  if (r.due.length || r.sources.some((x) => !x.ok)) console.log("[partner refund]", JSON.stringify(r).slice(0, 1500));
   return { done: true };
 });
 

@@ -16,7 +16,7 @@ vi.mock("@/server/weight/shipmozo-panel", () => ({ PANEL_BASE: "https://x", pane
 const yes = { ok: true, value: { acknowledged: true } }, no = { ok: false, error: { category: "validation", message: "Refused", retryable: false } };
 let answer: unknown = no, asked: string[] = [], mails: string[] = [];
 vi.mock("@/server/providers/registry", () => ({ adapterFor: () => ({ key: "fake", implemented: ["cancel"], cancel: async (_c: unknown, r: { awb: string }) => { asked.push(r.awb); return answer; } }), providerContext: async () => ({}) }));
-vi.mock("@/server/support-agent/cancel-mail", () => ({ mailCancel: async (id: string) => { mails.push(`cancel ${id}`); return true; }, mailRefundMissing: async (id: string) => { mails.push(`refund ${id}`); return true; } }));
+vi.mock("@/server/support-agent/cancel-mail", () => ({ mailCancel: async (id: string) => { mails.push(`cancel ${id}`); return true; } }));
 
 const { credit, debit } = await import("@/server/ledger/wallet");
 const { withLedger } = await import("@/server/ledger/db-store");
@@ -117,12 +117,6 @@ describe("fully automatic: no work for the team (owner 2026-12-25)", () => {
     const f = passbook(a.awb, "Order Cancel amount Received");
     for (let i = 0; i < 2; i++) await sweepShipmozoCancels({ fetchImpl: f });
     expect(await refunds(a.id)).toEqual([25_240]);
-  });
-  it("our money did not come back: the partner is mailed by itself, once", async () => {
-    const a = await ship({ bookingStatus: "cancelled" }), before = await alerts();
-    for (let i = 0; i < 2; i++) await sweepShipmozoCancels({ fetchImpl: passbook(a.awb, "Order Shipping amount Deducted") });
-    expect(mails).toEqual([`refund ${a.id}`]);
-    expect(await alerts()).toBe(before);
   });
   it("refunded by hand, booking still open: cancelled at the courier; one already collected only tells the owner", async () => {
     const a = await ship({ status: "pickup_pending" }), b = await ship({ status: "in_transit" }); answer = yes;

@@ -5,6 +5,8 @@ import { formatINR } from "@/lib/money";
 import { istShort } from "@/lib/crm";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
+import { lastRefundCheck } from "@/server/finance/partner-refunds";
+import { partnerLabel } from "@/lib/support-agent";
 import { WalletError, saveWallet, shippingAccounts, walletsOverview } from "@/server/finance/partner-wallets";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +53,7 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
   const sp = await searchParams;
   const s = await requireStaff("finance.read");
   const edit = can(s.role, "finance.adjust");
-  const [{ wallets, fundsPaise, owedPaise }, accts] = await Promise.all([walletsOverview(), shippingAccounts()]);
+  const [{ wallets, fundsPaise, owedPaise }, accts, refunds] = await Promise.all([walletsOverview(), shippingAccounts(), lastRefundCheck()]);
   const used = new Set(wallets.flatMap((w) => w.wallet.providerAccountIds));
   const free = accts.filter((a) => !used.has(a.id) && a.adapter !== "demo");
   const problems = wallets.reduce((t, w) => t + w.problems.count, 0);
@@ -126,6 +128,20 @@ export default async function PartnerWalletsPage({ searchParams }: { searchParam
         })}
         {wallets.length === 0 && <div className="card" style={{ padding: 16 }}>No wallet set up yet. Add one below for each partner.</div>}
       </div>
+
+      <section className="card" id="refunds" style={{ padding: 16, marginTop: 16 }}>
+        <h2 style={{ marginTop: 0 }}>Refunds the partners owe us for cancelled shipments</h2>
+        <p className="muted small">Checked by the software every 3 hours in the partner&apos;s own books. A partner that kept our money is asked by mail by itself, up to 3 times. Nothing to do here.</p>
+        {!refunds ? <p>The first check has not run yet.</p> : (
+          <>
+            {refunds.due.length === 0 ? <p><b style={{ color: "#15803d" }}>Nothing due.</b> Last check {istShort(new Date(refunds.at))}</p> : (
+              <div style={{ overflowX: "auto" }}><table className="table"><thead><tr><th>Partner</th><th>AWB</th><th>Order</th><th>Due</th></tr></thead>
+                <tbody>{refunds.due.map((x) => <tr key={x.shipmentId}><td>{partnerLabel(x.provider)}</td><td><Link href={`/admin/shipments/${x.shipmentId}/`}>{x.awb}</Link></td><td>{x.orderNumber}</td><td>{formatINR(x.paise)}</td></tr>)}</tbody></table></div>
+            )}
+            <ul className="small">{refunds.sources.map((x) => <li key={x.partner}><b>{x.partner}:</b> {x.ok ? "" : <b style={{ color: "#b91c1c" }}>not checked. </b>}{x.message}</li>)}</ul>
+          </>
+        )}
+      </section>
 
       {edit && free.length > 0 && (
         <details className="card" style={{ padding: 16, marginTop: 16 }} open={wallets.length === 0}>

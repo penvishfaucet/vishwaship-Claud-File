@@ -436,7 +436,35 @@ async function panelLogin(ctx: ProviderContext): Promise<Result<string>> {
 
 /** Every weight discrepancy on the account (B2C or Cargo). */
 export async function quickpostDiscrepancies(ctx: ProviderContext, mode: "b2c" | "cargo"): Promise<Result<QuickpostDiscrepancy[]>> {
-  let jwt = "", userId = "", refused: Result<never> = fail("auth", "QuickPost did not accept the login for its weight list");
+  const me = await panelUser(ctx, mode);
+  if (!me.ok) return me;
+  const r = await panelList(ctx, me.value, mode, "/dispreancy/getAllDiscrepancy", {});
+  if (!r.ok) return r;
+  return { ok: true, value: r.value.map(parseQuickpostDiscrepancy).filter((x): x is QuickpostDiscrepancy => !!x) };
+}
+
+/** One passbook line: − = taken from our wallet, + = given back. */
+export type QuickpostPassbookLine = { id: string; awb: string; orderId: string; paise: number };
+export function parseQuickpostPassbook(row: Record<string, unknown>): QuickpostPassbookLine | null {
+  const kind = String(row.category ?? "").trim().toLowerCase(), amount = Math.abs(num(row.amount));
+  if (!row._id || !/^(debit|credit)$/.test(kind)) return null;
+  return { id: String(row._id), awb: String(row.awb_number ?? "").trim(), orderId: String(row.orderId ?? "").trim(), paise: Math.round(amount * 100) * (kind === "debit" ? -1 : 1) };
+}
+
+/** Our own wallet passbook since `from` (panel → Wallet → Passbook). Any line that cannot be read fails the whole answer: a lost refund line would look like money owed. */
+export async function quickpostPassbook(ctx: ProviderContext, mode: "b2c" | "cargo", from: Date): Promise<Result<QuickpostPassbookLine[]>> {
+  const me = await panelUser(ctx, mode);
+  if (!me.ok) return me;
+  const r = await panelList(ctx, me.value, mode, "/adminBilling/allPassbook", { fromDate: from.toISOString(), toDate: new Date().toISOString() });
+  if (!r.ok) return r;
+  const out = r.value.map(parseQuickpostPassbook);
+  if (out.some((x) => !x)) return fail("upstream", "QuickPost's passbook has a new format");
+  return { ok: true, value: out as QuickpostPassbookLine[] };
+}
+
+type PanelUser = { jwt: string; userId: string };
+async function panelUser(ctx: ProviderContext, mode: "b2c" | "cargo"): Promise<Result<PanelUser>> {
+  let jwt = "", userId = "", refused: Result<never> = fail("auth", "QuickPost did not accept the login for its panel");
   for (const signIn of [token, (c: ProviderContext) => token(c, true), panelLogin]) {
     const t = await signIn(ctx);
     const me = t.ok ? await panelGet(ctx, t.value, "/user/getUserDetails", mode) : t;
@@ -444,15 +472,19 @@ export async function quickpostDiscrepancies(ctx: ProviderContext, mode: "b2c" |
     userId = firstString(me.value, ["user._id", "data.user._id", "data._id"]) ?? "";
     if (t.ok && userId) { jwt = t.value; break; }
   }
-  if (!userId) return refused;
-  const out: QuickpostDiscrepancy[] = [];
+  return userId ? { ok: true, value: { jwt, userId } } : refused;
+}
+
+/** Every row of a panel list, only for our own account. */
+async function panelList(ctx: ProviderContext, me: PanelUser, mode: "b2c" | "cargo", path: string, query: Record<string, string>): Promise<Result<Record<string, unknown>[]>> {
+  const out: Record<string, unknown>[] = [];
   const limit = 200;
   for (let page = 1; page <= 25; page++) {
-    const r = await panelGet(ctx, jwt, `/dispreancy/getAllDiscrepancy?${new URLSearchParams({ userSearch: userId, page: String(page), limit: String(limit) })}`, mode);
+    const r = await panelGet(ctx, me.jwt, `${path}?${new URLSearchParams({ ...query, userSearch: me.userId, page: String(page), limit: String(limit) })}`, mode);
     if (!r.ok) return r;
     const o = (r.value ?? {}) as { total?: unknown; results?: unknown };
-    if (!Array.isArray(o.results)) return fail("upstream", "QuickPost's weight list has a new format");
-    for (const x of o.results) { const p = parseQuickpostDiscrepancy((x ?? {}) as Record<string, unknown>); if (p) out.push(p); }
+    if (!Array.isArray(o.results)) return fail("upstream", "QuickPost's list has a new format");
+    out.push(...o.results.map((x) => (x ?? {}) as Record<string, unknown>));
     if (!o.results.length || page * limit >= num(o.total)) break;
   }
   return { ok: true, value: out };
