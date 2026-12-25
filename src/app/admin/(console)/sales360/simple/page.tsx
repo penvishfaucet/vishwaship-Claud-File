@@ -16,9 +16,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Simple CRM — Sales360" };
 
 /** Where Start Work begins when no box was picked: new leads, then the ones to call again, then customers to help. */
-const WORK_ORDER: BoxKey[] = ["first_call", "need_call", "potential", "kyc_pending", "kyc_done"];
+const WORK_ORDER: BoxKey[] = ["first_call", "need_call", "not_connected", "potential", "kyc_pending", "kyc_done"];
 
-/** Sales360 → Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): nine boxes, the open box as cards, Start Working. */
+/** Sales360 → Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): ten boxes, the open box as cards, Start Working. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ box?: string; q?: string; page?: string; owner?: string; work?: string }> }) {
   const a = await pageActor();
   if (a.s360 === "finance") redirect("/admin/sales360/");

@@ -7,7 +7,7 @@ import { LiveSheetCard } from "./LiveSheetCard";
 import { AssignInline, I, Sheet, type SheetKind, Sheets, type WCard, type WorkProps, avColor, initials, useDraft } from "./S360Work";
 
 /**
- * Sales360 = Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): nine boxes, the leads of the open box
+ * Sales360 = Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): ten boxes, the leads of the open box
  * as cards, and Start Working = the leads of the box one after the other. Every rule is checked again on the server.
  */
 type Box = { key: string; label: string; hint: string; tone: string; account: boolean; n: number };
@@ -21,12 +21,13 @@ type Shared = Pick<WorkProps, "stages" | "closeReasons" | "outcomes" | "presets"
 
 const AFTER_CALL = [
   { key: "need_call", label: "📞 Need another call" },
+  { key: "not_connected", label: "📵 Called – not connected" },
   { key: "potential", label: "⭐ Potential" },
   { key: "not_interested", label: "👎 Not interested" },
   { key: "junk", label: "🗑 Junk lead" },
 ];
 const STEPS = [
-  ["ready", "first_call"], ["need_call", "potential", "not_interested", "junk"], ["kyc_pending", "kyc_done", "converted"],
+  ["ready", "first_call"], ["need_call", "not_connected", "potential", "not_interested", "junk"], ["kyc_pending", "kyc_done", "converted"],
 ];
 const STEP_TITLE = ["1 · New leads", "2 · After the first WhatsApp / call", "3 · Customer account"];
 const TALK_ICON: Record<string, string> = { call: "📞", note: "📝", whatsapp: "💬", wa_out: "💬", wa_in: "📩" };
