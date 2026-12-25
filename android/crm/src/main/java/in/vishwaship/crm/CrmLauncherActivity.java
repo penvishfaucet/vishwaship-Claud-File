@@ -20,7 +20,7 @@ import com.google.androidbrowserhelper.trusted.LauncherActivity;
 
 /**
  * Opening screen of the CRM app (owner 2026-12-15): the Vishwaship logo waves in, then "CRM" and, small below it,
- * "Customer Relationship Management"; then https://vishwaship.in/crm/ (Sales360) opens full screen in Chrome (TWA).
+ * "Customer Relationship Management"; then https://www.vishwaship.in/crm/ (Sales360) opens full screen in Chrome (TWA).
  *
  * Like the customer app, the animation runs INSIDE the launcher (shouldLaunchImmediately = false, then launchTwa()),
  * never in an activity in front of it. Links from notifications skip it and open straight away.

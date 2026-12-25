@@ -218,7 +218,7 @@ export function Settings({ me }: { me: Me }) {
         <h2>App</h2>
         <div className="ca-row" style={{ marginTop: 12 }}>
           <button className="ca-btn o" onClick={async () => toast(await enablePush())}>Turn on notifications</button>
-          <a className="ca-btn l" href="/downloads/vishwaship-crm.apk">Download Android app</a>
+          <a className="ca-btn l" href="/downloads/vishwaship-crm.apk?v=3">Download Android app</a>
         </div>
         <p className="ca-small">Each notification type (new lead, follow-up, WhatsApp, escalation…) has its own sound in the Android app; you can change sounds in the phone&apos;s notification settings.</p>
         <form action={crmLogout} onSubmit={clearDrafts} style={{ marginTop: 10 }}><button className="ca-btn l">Log out</button></form>

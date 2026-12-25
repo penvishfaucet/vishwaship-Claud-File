@@ -1,6 +1,6 @@
 # Vishwaship CRM app and Sales Control Centre 360°
 
-Released 2026-12-15. URL: **https://vishwaship.in/crm/**. Android app: **in.vishwaship.crm** (`/downloads/vishwaship-crm.apk`).
+Released 2026-12-15. URL: **https://www.vishwaship.in/crm/** (the app; vishwaship.in/crm/ works too, with its own sign-in). Android app: **in.vishwaship.crm** (`/downloads/vishwaship-crm.apk`).
 
 **Interface (owner, 2026-12-15): the app IS the website's Sales360.** `/crm/` only signs the person in and opens `/admin/sales360/`; there is no separate app interface.
 - Leads, lead page, My tasks, WhatsApp, pipeline etc. are the existing Sales360 pages.

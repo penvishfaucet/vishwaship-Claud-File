@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Vishwaship CRM app: https://vishwaship.in/crm/ full screen in the phone's Chrome (Trusted Web Activity).
+  Vishwaship CRM app: https://www.vishwaship.in/crm/ full screen in the phone's Chrome (Trusted Web Activity).
   - Login stays (Remember me = 30 days, renewed while the app is used).
   - CRM push notifications are shown as this app's notifications, each category on its own channel with its own sound.
   - The app asks for no microphone, camera, location, contacts or call-log permission.

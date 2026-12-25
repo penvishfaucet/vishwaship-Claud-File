@@ -1,10 +1,14 @@
 import java.util.Properties
 
 /*
- * Vishwaship CRM Android app (in.vishwaship.crm), 2026-12-15: the sales CRM at https://vishwaship.in/crm/ full screen in
+ * Vishwaship CRM Android app (in.vishwaship.crm), 2026-12-15: the sales CRM at https://www.vishwaship.in/crm/ full screen in
  * the phone's Chrome (Trusted Web Activity). It is a separate app from the customer app (in.vishwaship.app); both are
  * signed with the same upload key. CRM push notifications arrive through Chrome (notification delegation) and are
  * shown on their own Android channel per category (each with its own sound), see CrmDelegationService.
+ *
+ * It opens the www address ON PURPOSE (owner 2026-12-26). Both apps run in the same Chrome, and sign-in cookies belong to
+ * one exact host: the customer/admin app uses vishwaship.in, the CRM app www.vishwaship.in, so a salesman can be signed
+ * in here while the admin is signed in there. Never point both apps at the same host, and never set a cookie Domain.
  */
 plugins {
     alias(libs.plugins.android.application)
@@ -15,8 +19,8 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val crmVersionCode = 2
-val crmVersionName = "1.1.0"
+val crmVersionCode = 3
+val crmVersionName = "1.2.0"
 
 android {
     namespace = "in.vishwaship.crm"
@@ -28,8 +32,8 @@ android {
         targetSdk = 35
         versionCode = crmVersionCode
         versionName = crmVersionName
-        manifestPlaceholders["webHost"] = "vishwaship.in"
-        manifestPlaceholders["twaUrl"] = "https://vishwaship.in/crm/?appv=$crmVersionCode"
+        manifestPlaceholders["webHost"] = "www.vishwaship.in"
+        manifestPlaceholders["twaUrl"] = "https://www.vishwaship.in/crm/?appv=$crmVersionCode"
     }
 
     signingConfigs {
