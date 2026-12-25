@@ -25,7 +25,7 @@ export class ExpenseError extends Error {}
 
 export type Expense = typeof schema.businessExpenses.$inferSelect;
 
-export async function addExpense(actor: string, input: { category: string; date: string; amountRupees: number; note?: string; gstRupees?: number; gstCredit?: boolean }): Promise<string> {
+export async function addExpense(actor: string, input: { category: string; date: string; amountRupees: number; note?: string; gstRupees?: number; gstCredit?: boolean; title?: string; vendor?: string; billingPeriod?: string; paymentMethod?: string; invoiceNumber?: string; paymentStatus?: "paid" | "unpaid"; fileKey?: string }): Promise<string> {
   const category = input.category.trim().slice(0, 60);
   if (!category) throw new ExpenseError("category");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new ExpenseError("date");
@@ -38,16 +38,30 @@ export async function addExpense(actor: string, input: { category: string; date:
   if (!(gstPaise >= 0 && gstPaise < paidPaise)) throw new ExpenseError("gst");
   if (category === WHATSAPP_CATEGORY) throw new ExpenseError("category"); // comes from Meta by itself
   const amountPaise = paidPaise - gstPaise, gstCredit = gstPaise > 0 && !!input.gstCredit;
+  await openMonth(spentOn);
   const db = await getDb();
-  const id = newId("exp");
-  await db.insert(schema.businessExpenses).values({ id, category, spentOn, amountPaise, gstPaise, gstCredit, note: input.note?.trim().slice(0, 200) || null, createdBy: actor });
+  const id = newId("exp"), t = (v: string | undefined, max: number) => v?.trim().slice(0, max) || null;
+  await db.insert(schema.businessExpenses).values({ id, category, spentOn, amountPaise, gstPaise, gstCredit, note: t(input.note, 200), title: t(input.title, 100), vendor: t(input.vendor, 100), billingPeriod: t(input.billingPeriod, 60),
+    paymentMethod: t(input.paymentMethod, 40), invoiceNumber: t(input.invoiceNumber, 60), paymentStatus: input.paymentStatus ?? "paid", fileKey: input.fileKey ?? null, createdBy: actor });
   await audit({ actorUserId: actor, actorKind: "staff", action: "expense.add", targetType: "expense", targetId: id, details: { category, date: input.date, amountPaise, gstPaise, gstCredit } });
   return id;
+}
+
+/** A closed month takes no new expense and loses none: the correction goes in the open month. */
+async function openMonth(at: Date) {
+  const { periodOf } = await import("@/lib/fin");
+  const [p] = await (await getDb()).select({ s: schema.finPeriods.status }).from(schema.finPeriods).where(eq(schema.finPeriods.period, periodOf(at)));
+  if (p?.s === "locked") throw new ExpenseError("closed");
 }
 
 /** Only hand-entered rows can be removed; Meta (ads / WhatsApp) rows are replaced by the next sync. */
 export async function deleteExpense(actor: string, id: string): Promise<void> {
   const db = await getDb();
+  const [cur] = await db.select().from(schema.businessExpenses).where(eq(schema.businessExpenses.id, id));
+  if (!cur) return;
+  await openMonth(cur.spentOn);
+  // a recurring row would come back at the next run: stop or change the recurring bill instead
+  if (cur.scheduleId) throw new ExpenseError("recurring");
   const [row] = await db.delete(schema.businessExpenses).where(and(eq(schema.businessExpenses.id, id), notInArray(schema.businessExpenses.source, [...SYNCED_SOURCES]))).returning();
   if (row) await audit({ actorUserId: actor, actorKind: "staff", action: "expense.delete", targetType: "expense", targetId: id, details: { category: row.category, amountPaise: row.amountPaise } });
 }

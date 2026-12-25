@@ -46,6 +46,10 @@ export type ShipPnl = {
   gstInFod: number;
   /** charged − cost − GST payable. */
   profit: number; messages: number; aiCredits: number; aiSeconds: number;
+  /** The same parts before GST (Finance & Accounts). chCod / coCod: the COD fee inside the freight. */
+  pre: { chFreight: number; chCod: number; chWeight: number; chRto: number; chOther: number; chMessages: number; chAiCalls: number; coCourier: number; coCod: number; coWeight: number; coRto: number; coOther: number; coMessages: number; coAiCalls: number };
+  /** Where the courier cost comes from: the courier's bill, the charge it confirmed at booking, the rate quoted, or FoD (receiver pays). */
+  basis: "billed" | "confirmed" | "quoted" | "fod";
   /** A courier revision of the weight charge not yet debited from the client (incl. GST): waits for the owner's approval. */
   pendingRecovery: number;
 };
@@ -92,11 +96,15 @@ async function settings() {
   return { gstBps, costs, price, pre: (paise: number) => Math.round((paise * 10_000) / (10_000 + gstBps)) };
 }
 
+/** When a shipment was finished (delivered, returned, lost); null while it is still moving. */
+export const FINISHED_AT = sql`coalesce(delivered_at, case when status in ('delivered', 'rto_delivered', 'reverse_delivered', 'lost', 'damaged') then coalesce(last_event_at, created_at) end)`;
+
 /** Every booked shipment in the period with what it was charged and what it cost. Newest first. */
-export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number, shipmentId?: string, /** only these shipments (Admin view of a customer's orders) */ shipmentIds?: string[]): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
+export async function pnlShipments(range: PnlRange, orgId?: string, limit?: number, shipmentId?: string, /** only these shipments (Admin view of a customer's orders) */ shipmentIds?: string[], /** the date that puts a shipment in the period: booked, or delivered / returned / lost */ dated: "booking" | "delivery" = "booking"): Promise<{ rows: ShipPnl[]; gstBps: number; costs: ProviderCosts }> {
   const db = await getDb();
   const { gstBps, costs, price, pre } = await settings();
-  const sw = range ? sql`and created_at >= ${range.from} and created_at <= ${range.to}` : sql``;
+  const on = dated === "delivery" ? FINISHED_AT : sql`created_at`;
+  const sw = range ? sql`and ${on} >= ${range.from} and ${on} <= ${range.to}` : dated === "delivery" ? sql`and ${on} is not null` : sql``;
   const org = orgId ? sql`and org_id = ${orgId}` : sql``;
   const one = shipmentId ? sql`and id = ${shipmentId}` : shipmentIds ? (shipmentIds.length ? sql`and id in (${sql.join(shipmentIds.map((i) => sql`${i}`), sql`, `)})` : sql`and false`) : sql``;
   const lim = limit ? sql`limit ${limit}` : sql``;
@@ -105,7 +113,9 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
       select id, org_id, order_id, awb, carrier_name, service_name, created_at, freight_payer = 'receiver' as fod,
         sell_paise + case when freight_payer = 'receiver' then receiver_freight_paise else 0 end as sell, cost_paise, carrier_charge_paise,
         receiver_freight_paise as recv, (select q.priced->'payer'->>'basis' from quotes q where q.id = shipments.quote_id) as fod_basis,
-        coalesce((select (q.priced->'secure'->>'feePrePaise')::numeric from quotes q where q.id = shipments.quote_id), 0) as secure_pre
+        coalesce((select (q.priced->'secure'->>'feePrePaise')::numeric from quotes q where q.id = shipments.quote_id), 0) as secure_pre,
+        (select sum((l->>'sellPreTax')::numeric) from quotes q, jsonb_array_elements(case when jsonb_typeof(q.priced->'lines') = 'array' then q.priced->'lines' else '[]'::jsonb end) l where q.id = shipments.quote_id and l->>'code' = 'cod_fee') as cod_sell,
+        (select sum((l->>'costPreTax')::numeric) from quotes q, jsonb_array_elements(case when jsonb_typeof(q.priced->'lines') = 'array' then q.priced->'lines' else '[]'::jsonb end) l where q.id = shipments.quote_id and l->>'code' = 'cod_fee') as cod_cost
       from shipments where booking_status = 'confirmed' and status <> 'cancelled' ${sw} ${org} ${one}
       order by created_at desc ${lim}),
     bl as (
@@ -196,7 +206,10 @@ export async function pnlShipments(range: PnlRange, orgId?: string, limit?: numb
     // FoD weight charge: its GST is claimed (owner 2026-12-02). With fodPass it is already inside the courier GST above.
     const gstInFod = fodPass ? Math.min(at(n(x.wd_fod_extra)), courierGst) : at(n(x.wd_fod_extra));
     const gstIn = courierGst + weightGst + rtoGst + otherGst + at(msgPre) + at(aiPre) + (fodPass ? 0 : gstInFod);
+    const freightPre = pre(sell), chCod = Math.min(Math.max(n(x.cod_sell), 0), Math.max(freightPre, 0)), coCod = fwdBilled || fodPass ? 0 : Math.min(Math.max(n(x.cod_cost), 0), Math.max(courierPre, 0));
     return {
+      pre: { chFreight: freightPre - chCod, chCod, chWeight: pre(wdCharged), chRto: pre(rtoCharged), chOther: pre(chOther), chMessages: msg.base, chAiCalls: ai.base, coCourier: courierPre - coCod, coCod, coWeight: weightPre, coRto: rtoPre, coOther: otherPre, coMessages: msgPre, coAiCalls: aiPre },
+      basis: fwdBilled ? "billed" : fodPass ? "fod" : x.carrier_charge_paise != null ? "confirmed" : "quoted",
       id: String(x.id), orgId: String(x.org_id), orderId: String(x.order_id), awb: (x.awb as string | null) ?? null, carrierName: String(x.carrier_name), serviceName: String(x.service_name),
       createdAt: new Date(x.created_at as string), fod: x.fod === true || String(x.fod) === "true", billed: n(x.fwd_lines) + n(x.wt_lines) > 0 || x.rto != null,
       chFreight, chWeight, chRto, chOther, chMessages, chAiCalls, charged, coCourier, coWeight, coRto, coOther, coMessages, coAiCalls, cost,

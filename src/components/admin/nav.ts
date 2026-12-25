@@ -40,7 +40,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
   ] },
   { group: "FINANCE", items: [
     { href: "/admin/pricing/", label: "Pricing", icon: Tags, perm: "pricing.read" },
-    { href: "/admin/pnl/", label: "Profit & Loss", icon: TrendingUp, perm: "shipments.cost.read" },
+    { href: "/admin/finance-center/", label: "Finance & Accounts", icon: TrendingUp, perm: "shipments.cost.read" },
     { href: "/admin/finance/", label: "Wallets", icon: Wallet, perm: "finance.read" },
     { href: "/admin/secure-fund/", label: "Secure Fund", icon: ShieldCheck, perm: "finance.read" },
     { href: "/admin/recharges/", label: "Wallet Recharges", icon: Banknote, perm: "finance.read" },

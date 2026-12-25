@@ -154,7 +154,7 @@ export async function syncLedger(): Promise<{ posted: number }> {
   for (const x of await db.select().from(schema.businessExpenses)) {
     const id = `${new Date(+x.spentOn + 5.5 * 3600_000).toISOString().slice(0, 10)}:${x.category}`;
     const s = exp.get(id) ?? { type: "expense", id, date: x.spentOn, memo: x.category, lines: [] };
-    s.lines.push({ account: "5200", amount: x.amountPaise + (x.gstCredit ? 0 : x.gstPaise) }, { account: "1390", amount: x.gstCredit ? x.gstPaise : 0 }, { account: "1000", amount: -x.amountPaise - x.gstPaise });
+    s.lines.push({ account: "5200", amount: x.amountPaise + (x.gstCredit ? 0 : x.gstPaise) }, { account: "1390", amount: x.gstCredit ? x.gstPaise : 0 }, x.paymentStatus === "unpaid" ? { account: "2200", party: `supplier:${x.vendor || x.category}`, amount: -x.amountPaise - x.gstPaise } : { account: "1000", amount: -x.amountPaise - x.gstPaise });
     exp.set(id, s);
   }
   for (const r of await db.selectDistinct({ id: J.sourceId }).from(J).where(eq(J.sourceType, "expense"))) if (!exp.has(r.id)) out.push({ type: "expense", id: r.id, date: new Date(`${r.id.slice(0, 10)}T12:00:00+05:30`), memo: `${r.id.slice(11)} (entry removed)`, lines: [] });

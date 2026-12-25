@@ -71,7 +71,7 @@ async function removeExpense(fd: FormData) {
   const s = await requireStaff("finance.adjust");
   const back = String(fd.get("back") ?? "");
   const qs = /^from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/.test(back) ? `&${back}` : "";
-  await deleteExpense(s.userId, String(fd.get("id") ?? ""));
+  try { await deleteExpense(s.userId, String(fd.get("id") ?? "")); } catch (e) { if (e instanceof ExpenseError) redirect(`/admin/pnl/?err=expense${qs}#expenses`); throw e; }
   revalidatePath("/admin/pnl/");
   redirect(`/admin/pnl/?saved=expense_removed${qs}#expenses`);
 }
@@ -187,7 +187,7 @@ export default async function PnlPage({ searchParams }: { searchParams: Promise<
       </section>
       <p className="tiny muted mt12">Per shipment, as actually charged and paid (incl. GST): charged = freight + weight discrepancy charged + RTO charged + WhatsApp messages + AI calls; costs = courier (courier bill’s AWB lines, else the confirmed or quoted charge) + courier’s weight-discrepancy charge + RTO + WhatsApp and AI-calling provider cost. GST payable = GST collected from customers − GST paid to couriers and providers (input credit; from courier bills where billed, else 18% of the cost). Profit = charged − costs − GST payable. Net profit adds Online Store fees and deducts manual payment discounts, credit notes, payment gateway charges on online recharges and sales commission. Wallet balance is the customer’s money and is never counted as profit. Cancelled shipments are excluded (refunded).</p>
 
-      <section className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
+      <section id="rates" className="card cu-card mt16" style={{ maxWidth: 520 }}><h2>Provider rates (₹, excl. GST)</h2>
         <form action={saveProviderCosts}>
           <div className="field"><label htmlFor="wa">WhatsApp — per message</label><input id="wa" name="wa" className="input" inputMode="decimal" defaultValue={costs.whatsappMsgPaise / 100} disabled={!write} /></div>
           <div className="field mt8"><label htmlFor="ai">AI calling — per minute</label><input id="ai" name="ai" className="input" inputMode="decimal" defaultValue={costs.aiCallMinutePaise / 100} disabled={!write} /></div>

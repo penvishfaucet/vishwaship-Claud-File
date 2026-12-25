@@ -37,7 +37,10 @@ registerHandler("billing.export", async (p): Promise<JobResult> => {
   return { done: true };
 });
 registerHandler("fin.daily", async (): Promise<JobResult> => {
+  // recurring bills first, so the books and the alerts of the day include them
+  try { await (await import("@/server/finance/center/recurring")).runSchedules(); } catch (e) { console.error("[recurring expenses]", (e as Error).message); }
   await (await import("@/server/fin/dashboard")).dailyFinance();
+  await (await import("@/server/finance/center/alerts")).financeAlerts();
   return { done: true };
 });
 /** same_day.poll — Same Day (Porter): status of running deliveries; final fare → wallet. */

@@ -1407,6 +1407,8 @@ export const partnerWallets = pgTable("partner_wallets", {
   /** "wallet" = prepaid balance; "postpaid" = the partner bills us (Delhivery B2B): balance = minus what we owe. */
   billing: text("billing").$type<"wallet" | "postpaid">().notNull().default("wallet"),
   active: boolean("active").notNull().default(true),
+  /** Typed from the partner panel; null = not known, never shown as zero. Migration 0138. */
+  holdPaise: paise("hold_paise"), depositPaise: paise("deposit_paise"), creditLimitPaise: paise("credit_limit_paise"), termsAt: ts("terms_at"),
   lastSyncAt: ts("last_sync_at"),
   lastSyncError: text("last_sync_error"),
   createdAt: created(),
@@ -3149,9 +3151,29 @@ export const businessExpenses = pgTable("business_expenses", {
   /** manual | meta (Meta ad account) | meta_wa (WhatsApp bill from Meta) — synced rows are replaced on every sync. */
   source: text("source").notNull().default("manual"),
   note: text("note"),
+  // bill details, recurring and imports (migration 0138)
+  title: text("title"), vendor: text("vendor"), billingPeriod: text("billing_period"), paymentMethod: text("payment_method"), invoiceNumber: text("invoice_number"), fileKey: text("file_key"),
+  paymentStatus: text("payment_status").notNull().default("paid"), // paid | unpaid
+  scheduleId: text("schedule_id"),
+  /** One row per recurring period / imported line, whatever runs twice. */
+  dedupeKey: text("dedupe_key"),
   createdBy: text("created_by"),
   createdAt: ts("created_at").notNull().default(sql`now()`),
-}, (t) => [index("business_expenses_spent").on(t.spentOn)]);
+}, (t) => [index("business_expenses_spent").on(t.spentOn), uniqueIndex("business_expenses_dedupe").on(t.dedupeKey)]);
+
+/** A bill that comes again and again (Finance & Accounts → Expenses). Dates are IST days, YYYY-MM-DD. Migration 0138. */
+export const expenseSchedules = pgTable("expense_schedules", {
+  id: id(), title: text("title").notNull(), category: text("category").notNull(), vendor: text("vendor"), note: text("note"),
+  amountPaise: paise("amount_paise").notNull(), gstPaise: paise("gst_paise").notNull().default(0), gstCredit: boolean("gst_credit").notNull().default(false),
+  frequency: text("frequency").notNull(), // daily | weekly | monthly | quarterly | annual
+  /** Quarterly / annual bill: count it month by month instead of all on the bill date. */
+  spread: boolean("spread").notNull().default(false),
+  paymentMethod: text("payment_method"), startsOn: text("starts_on").notNull(), endsOn: text("ends_on"), active: boolean("active").notNull().default(true), createdBy: text("created_by"), createdAt: created(),
+});
+/** What staff decided about a reconciliation finding: disputed | resolved. The finding itself is worked out fresh every time. */
+export const finFindings = pgTable("fin_findings", {
+  key: text("key").primaryKey(), status: text("status").notNull(), note: text("note").notNull(), amountPaise: paise("amount_paise").notNull().default(0), decidedBy: text("decided_by"), decidedAt: ts("decided_at").notNull().default(sql`now()`),
+});
 
 // ---------- Team Live: staff online / active time per IST day (Admin → CRM → Team Live, migration 0075) ----------
 export const staffPresence = pgTable("staff_presence", {

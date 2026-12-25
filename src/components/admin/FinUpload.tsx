@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { OpField } from "./AdminOpForm";
 
 /** A finance action that carries a file → multipart POST /api/admin/gst-accounts. */
-export function FinUpload({ op, fields, accept, submit, fileLabel, fileRequired = true, confirmText }: { op: string; fields: OpField[]; accept: string; submit: string; fileLabel: string; fileRequired?: boolean; confirmText?: string }) {
+export function FinUpload({ op, fields, accept, submit, fileLabel, fileRequired = true, confirmText, endpoint = "/api/admin/gst-accounts" }: { op: string; fields: OpField[]; accept: string; submit: string; fileLabel: string; fileRequired?: boolean; confirmText?: string; endpoint?: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const router = useRouter();
@@ -15,7 +15,7 @@ export function FinUpload({ op, fields, accept, submit, fileLabel, fileRequired 
       const form = e.currentTarget, fd = new FormData(form);
       fd.set("op", op);
       setBusy(true); setMsg(null);
-      const r = await fetch("/api/admin/gst-accounts", { method: "POST", body: fd });
+      const r = await fetch(endpoint, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       setBusy(false);
       setMsg(r.ok ? { ok: true, text: j.message ?? "Uploaded" } : { ok: false, text: j.error?.message ?? "Upload failed" });

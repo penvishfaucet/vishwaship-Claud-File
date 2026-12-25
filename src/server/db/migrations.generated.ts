@@ -2287,5 +2287,30 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800660000000,
   "hash": "1dd9ac98c7ef4ccf26e3528b6f2e98217c5af48feb7be1838dfab4315bf9ded6"
+ },
+ {
+  "tag": "0138_finance_center",
+  "sql": [
+   "-- Finance & Accounts (owner 2026-12-25). Only adds: bill details on expenses, recurring expenses, checked findings, wallet terms.\n-- Rollback: migrations/rollback/0138_finance_center.down.sql\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"title\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"vendor\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"billing_period\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"payment_method\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"payment_status\" text DEFAULT 'paid' NOT NULL;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"invoice_number\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"file_key\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"schedule_id\" text;",
+   "\nALTER TABLE \"business_expenses\" ADD COLUMN IF NOT EXISTS \"dedupe_key\" text;",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"business_expenses_dedupe\" ON \"business_expenses\" (\"dedupe_key\");",
+   "\nCREATE TABLE IF NOT EXISTS \"expense_schedules\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"title\" text NOT NULL,\n  \"category\" text NOT NULL,\n  \"vendor\" text,\n  \"note\" text,\n  \"amount_paise\" bigint NOT NULL,\n  \"gst_paise\" bigint DEFAULT 0 NOT NULL,\n  \"gst_credit\" boolean DEFAULT false NOT NULL,\n  \"frequency\" text NOT NULL,\n  \"spread\" boolean DEFAULT false NOT NULL,\n  \"payment_method\" text,\n  \"starts_on\" text NOT NULL,\n  \"ends_on\" text,\n  \"active\" boolean DEFAULT true NOT NULL,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"fin_findings\" (\n  \"key\" text PRIMARY KEY NOT NULL,\n  \"status\" text NOT NULL,\n  \"note\" text NOT NULL,\n  \"amount_paise\" bigint DEFAULT 0 NOT NULL,\n  \"decided_by\" text,\n  \"decided_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nALTER TABLE \"partner_wallets\" ADD COLUMN IF NOT EXISTS \"hold_paise\" bigint;",
+   "\nALTER TABLE \"partner_wallets\" ADD COLUMN IF NOT EXISTS \"deposit_paise\" bigint;",
+   "\nALTER TABLE \"partner_wallets\" ADD COLUMN IF NOT EXISTS \"credit_limit_paise\" bigint;",
+   "\nALTER TABLE \"partner_wallets\" ADD COLUMN IF NOT EXISTS \"terms_at\" timestamp with time zone;",
+   "\nCREATE INDEX IF NOT EXISTS \"shipments_created\" ON \"shipments\" (\"created_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800670000000,
+  "hash": "c22873713832e8f5533ab8599101d3f3af4ad1ab53fa5b5e88a333959da40941"
  }
 ];
