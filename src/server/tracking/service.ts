@@ -164,6 +164,8 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   if (said && said !== "booked" && said !== status && isProgress(status, said) && ((RANK[said] ?? 0) > (RANK[status] ?? 0) || said === "ndr" || (status === sh.status && known?.status !== status))) {
     status = said; at = new Date();
   }
+  // on the way back these partners write a plain "In-Transit" again (Shipmozo 31293318922594, 2026-12-25): still a return
+  if (back === "returning" && TEXT_ONLY.has(sh.provider) && (ATTEMPT.includes(status) || ["picked_up", "in_transit", "at_delivery_center"].includes(status))) status = "rto_in_transit";
   if (status !== sh.status) {
     patch.status = status;
     if (status === "delivered" || status === "rto_delivered") patch.deliveredAt = at ?? new Date();

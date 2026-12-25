@@ -92,6 +92,13 @@ describe("the word 'cancel' in a scan", () => {
     await db.insert(schema.shipmentEvents).values({ id: "c2x", shipmentId: "c2", dedupeKey: "c2x", status: "cancelled", rawStatus: "Code verified cancellation", occurredAt: new Date("2026-12-23T05:19:00Z"), source: "poll" });
     expect(await poll("c2", reply("Return To Origin", [["Code verified cancellation", "23T05:19"], ["Return To Origin", "23T05:19"], ["Trip Arrived", "25T14:47"]]))).toBe("rto_in_transit");
   });
+  it("the partner writes 'In-Transit' again on the way back: still a return, also when it was already opened as in transit", async () => {
+    const scans: L[] = [["Out for delivery", "23T03:52", "Hathras"], ["Code verified cancellation", "23T05:19", "Hathras"], ["Return To Origin", "23T05:19"], ["Trip Arrived", "25T14:47", "Indore"], ["In-Transit", "25T14:47"]];
+    await ship("c5", { status: "cancelled" });
+    expect(await poll("c5", reply("In-Transit", scans))).toBe("rto_in_transit");
+    await db.update(schema.shipments).set({ status: "in_transit" }).where(eq(schema.shipments.id, "c5"));
+    for (let i = 0; i < 2; i++) expect(await poll("c5", reply("In-Transit", scans))).toBe("rto_in_transit");
+  });
   it("never opens a booking that was really cancelled, nor one that only waits for pickup (already refunded by hand)", async () => {
     await ship("c3", { status: "cancelled", bookingStatus: "cancelled" });
     expect(await poll("c3", reply("In-Transit", [["Trip Arrived", "25T14:47"]]))).toBe("cancelled");
