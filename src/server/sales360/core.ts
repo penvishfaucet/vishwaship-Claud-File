@@ -379,8 +379,8 @@ export async function setFollowUp(a: Actor, leadId: string, at: Date | null, not
 
 /**
  * Log a call: outcome, note, next follow-up, and (same screen) the next step. A call never moves the step by
- * itself, except Invalid number → Closed (Invalid), and "call back later" on a New / Potential lead → Follow-up
- * (owner 2026-12-15). Unanswered calls are never closed automatically.
+ * itself, except Invalid number → Closed (Invalid), "call back later" on a New / Potential lead → Follow-up
+ * (owner 2026-12-15), and a call not picked up on a New lead → Follow-up (owner 2026-12-25). Unanswered calls are never closed automatically.
  */
 export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, note: string | null, followUp: Date | null, now = new Date(), move?: { stage?: string | null; closeReason?: string | null; strict?: boolean; extra?: Record<string, unknown>;
   /** Guided work (server/crm2/flow.ts): exact result, next action, and "keep open" for a wrong number of a customer who has an account. */
@@ -393,7 +393,8 @@ export async function logCall(a: Actor, leadId: string, outcome: S360Outcome, no
   // Sales360 screens (owner 2026-12-14): a call where we spoke needs what was discussed, and a New lead must leave
   // New after that talk — to Follow-up, or Closed as Junk / Not interested (or a later step)
   if (move?.strict && o.connected && (note ?? "").trim().length < 3) throw new S360Error("Write what was discussed on the call");
-  const later = outcome === "callback" && !move?.stage && (l.stage === "new" || l.stage === "potential") ? "follow_up" : null;
+  // a New lead that was called but did not pick up needs another call: it leaves "First call pending" (owner 2026-12-25)
+  const later = !move?.stage && ((outcome === "callback" && (l.stage === "new" || l.stage === "potential")) || (!o.connected && outcome !== "wrong_number" && l.stage === "new")) ? "follow_up" : null;
   if (move?.strict && outcome === "callback" && move.stage !== "closed" && !followUp) throw new S360Error("Pick when to call back");
   if (move?.strict && o.connected && l.stage === "new" && !later && (!move.stage || move.stage === "new")) throw new S360Error("After talking to a new lead, move it to Follow-up, or close it as Junk / Not interested");
   const attempts = (l.callAttempts ?? 0) + 1;

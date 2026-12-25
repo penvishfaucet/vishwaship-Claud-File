@@ -127,18 +127,18 @@ describe("Sales360 on the CRM leads", () => {
     expect((await get(z.id)).assignedTo).toBeNull();
   });
 
-  it("calls never move the step by themselves (no auto-junk); invalid number → Closed; next step on the same screen", async () => {
+  it("an unanswered call moves New to Follow-up and nothing else (no auto-junk); invalid number → Closed; next step on the same screen", async () => {
     const { id } = await leads.createLead({ name: "Caller", mobile: "9000000010", assignedTo: "u_ravi" }, "u_owner");
     const now = new Date("2026-12-10T06:00:00Z");
     const r1 = await s360.logCall(ravi, id, "no_answer", null, null, now);
-    expect(r1.stage).toBe("new");
+    expect(r1.stage).toBe("follow_up"); // called once: no longer "First call pending" (owner 2026-12-25)
     expect(r1.next).not.toBeNull(); // automatic retry time
     let l = await get(id);
     expect(l.slaDueAt).toBeNull();
     expect(l.firstContactAt).not.toBeNull();
     for (let i = 0; i < 6; i++) await s360.logCall(ravi, id, "busy", null, null, now);
     l = await get(id);
-    expect(l).toMatchObject({ stage: "new", callAttempts: 7 }); // never closed automatically
+    expect(l).toMatchObject({ stage: "follow_up", callAttempts: 7 }); // never closed automatically
     // CRM 2.0: after 5 unanswered calls in a row a manager reviews the lead, no further automatic retry
     expect(l).toMatchObject({ nextFollowUpAt: null, nextAction: "review", naStreak: 7 });
     expect(l.reviewAt).not.toBeNull();

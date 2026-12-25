@@ -9,8 +9,8 @@
  */
 export const BOXES = [
   { key: "ready", label: "Ready to Assign", hint: "Contacted us, no salesman yet", tone: "blue", manual: true, account: false },
-  { key: "first_call", label: "First call pending", hint: "Salesman given, first WhatsApp / call not done", tone: "indigo", manual: false, account: false },
-  { key: "need_call", label: "Need another call", hint: "Spoke once, call again", tone: "orange", manual: true, account: false },
+  { key: "first_call", label: "First call pending", hint: "Salesman given, no call saved yet", tone: "indigo", manual: false, account: false },
+  { key: "need_call", label: "Need another call", hint: "Called at least once, call again", tone: "orange", manual: true, account: false },
   { key: "potential", label: "Potential", hint: "Interested, may open an account", tone: "green", manual: true, account: false },
   { key: "not_interested", label: "Not interested", hint: "Said no", tone: "grey", manual: true, account: false },
   { key: "junk", label: "Junk lead", hint: "Wrong number, duplicate, not a business", tone: "grey", manual: true, account: false },
@@ -25,6 +25,24 @@ export const boxLabel = (k: string | null | undefined) => BOXES.find((b) => b.ke
 export const MANUAL_BOXES = BOXES.filter((b) => b.manual).map((b) => b.key) as BoxKey[];
 /** What a salesman picks after the first WhatsApp / call. */
 export const AFTER_CALL: BoxKey[] = ["need_call", "potential", "not_interested", "junk"];
+/**
+ * What happened on a call (owner 2026-12-25): one tap saves the call, counts it and puts the lead in the right box.
+ * account = may be picked for a customer who has an account (their box follows KYC, recharge and booking).
+ */
+export const CALL_RESULTS = [
+  { key: "no_answer", label: "📵 Not picked up", outcome: "no_answer", box: "need_call", account: true, time: true },
+  { key: "call_again", label: "📞 Talked, call again", outcome: "callback", box: "need_call", account: true, time: true },
+  { key: "potential", label: "⭐ Interested", outcome: "info_sent", box: "potential", account: false, time: true },
+  { key: "talked", label: "✅ Talked", outcome: "info_sent", box: null, account: true, time: true },
+  { key: "not_interested", label: "👎 Not interested", outcome: "info_sent", box: "not_interested", account: false, time: false },
+  { key: "wrong_number", label: "🚫 Wrong number", outcome: "wrong_number", box: "junk", account: false, time: false },
+  { key: "junk", label: "🗑 Junk lead", outcome: "info_sent", box: "junk", account: false, time: false },
+] as const;
+export type CallResult = (typeof CALL_RESULTS)[number]["key"];
+/** "talked" is only for customers with an account; the others choose a box. */
+export const callResultsFor = (account: boolean) => CALL_RESULTS.filter((r) => (account ? r.account : r.key !== "talked"));
+export const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
 /** Box label (as typed in the Excel file, any case / spacing) → key. */
 export function boxFromText(t: unknown): BoxKey | null {
   const s = String(t ?? "").toLowerCase().replace(/[^a-z]/g, "");

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 /** Sales360 client pieces. All rules are checked again on the server (POST /api/admin/sales360). */
 export async function s3post(body: Record<string, unknown>): Promise<{ ok: boolean; message: string; nextId?: string | null }> {
-  const r = await fetch("/api/admin/sales360", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch("/api/admin/sales360", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: JSON.stringify(body).length < 60_000 });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, message: r.ok ? j.message ?? "Saved" : j.error?.message ?? "Something went wrong", nextId: j.nextId ?? null };
 }
@@ -74,7 +74,7 @@ export function LeadTable({ rows, people, manager, stages, lostReasons }: { rows
                 <td>{r.unassigned ? <b style={{ color: "#b91c1c" }}>Unassigned</b> : r.owner}</td>
                 <td style={r.overdue ? { color: "#b91c1c", fontWeight: 600 } : undefined}>{r.next}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
-                  {r.tel ? <><a className="s3-btn sm" href={r.tel}>Call</a> <a className="s3-btn sm wa" href={r.wa} target="_blank" rel="noopener noreferrer" onClick={() => s3post({ op: "wa_opened", id: r.id })}>WA</a></> : <Link className="s3-btn sm" href={`/admin/sales360/lead/${r.id}/`}>Open</Link>}
+                  {r.tel ? <><a className="s3-btn sm" href={r.tel} title="Dials, then opens the lead to save the call" onClick={() => router.push(`/admin/sales360/lead/${r.id}/`)}>Call</a> <a className="s3-btn sm wa" href={r.wa} target="_blank" rel="noopener noreferrer" onClick={() => s3post({ op: "wa_opened", id: r.id })}>WA</a></> : <Link className="s3-btn sm" href={`/admin/sales360/lead/${r.id}/`}>Open</Link>}
                 </td>
               </tr>
             ))}
@@ -119,7 +119,7 @@ export function Board({ columns, cards, movable, lostReasons }: { columns: Array
                 <Link className="n" href={`/admin/sales360/lead/${x.id}/`}>{x.name}</Link>
                 <div className="m">{x.company ? `${x.company} · ` : ""}{x.orders} · {x.owner}</div>
                 <span className={`s3-pill ${x.qualityTone}`}>{x.quality}</span>
-                {x.tel && <span style={{ float: "right" }}><a href={x.tel} className="s3-muted">Call</a> · <a href={x.wa} target="_blank" rel="noopener noreferrer" className="s3-muted" onClick={() => s3post({ op: "wa_opened", id: x.id })}>WhatsApp</a></span>}
+                {x.tel && <span style={{ float: "right" }}><a href={x.tel} className="s3-muted" title="Dials, then opens the lead to save the call" onClick={() => router.push(`/admin/sales360/lead/${x.id}/`)}>Call</a> · <a href={x.wa} target="_blank" rel="noopener noreferrer" className="s3-muted" onClick={() => s3post({ op: "wa_opened", id: x.id })}>WhatsApp</a></span>}
                 {!columns.find((k) => k.key === x.stage)?.system && (
                   <select className="select" aria-label={`Move ${x.name}`} value="" onChange={(e) => e.target.value && move(x.id, e.target.value)}>
                     <option value="">Move to…</option>{movable.filter((s) => s.key !== x.stage).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}

@@ -86,6 +86,65 @@ describe("box rules", () => {
   });
 });
 
+describe("calls and messages from the boxes (owner 2026-12-25)", () => {
+  const row = async (box: BoxKey, id: string) => (await simple.boxList(owner, box)).rows.find((r) => r.id === id);
+  it("1st, 2nd and 3rd call are counted and the lead leaves First call pending", async () => {
+    const id = await lead({ assignedTo: "u_ravi" });
+    expect(await simple.saveCall(ravi, id, "no_answer")).toMatchObject({ calls: 1, box: "need_call" });
+    expect((await row("need_call", id))!).toMatchObject({ callAttempts: 1, lastCallOutcome: "no_answer" });
+    expect((await get(id)).nextFollowUpAt).not.toBeNull();
+    expect(await simple.saveCall(ravi, id, "call_again", { note: "Busy in shop" })).toMatchObject({ calls: 2, box: "need_call" });
+    expect(await simple.saveCall(ravi, id, "potential")).toMatchObject({ calls: 3, box: "potential" });
+    expect(await simple.saveCall(ravi, id, "no_answer")).toMatchObject({ calls: 4, box: "potential" }); // not picked up: still Potential
+    expect(await simple.saveCall(ravi, id, "not_interested")).toMatchObject({ calls: 5, box: "not_interested" });
+    expect(await simple.saveCall(ravi, id, "no_answer")).toMatchObject({ calls: 6, box: "need_call" }); // called again after closing
+    expect(await simple.saveCall(ravi, id, "wrong_number")).toMatchObject({ calls: 7, box: "junk" });
+    const acts = await db.select().from(schema.crmActivities).where(eq(schema.crmActivities.leadId, id));
+    expect(acts.filter((x) => x.kind === "call")).toHaveLength(7);
+    expect(acts.some((x) => x.body?.includes("Busy in shop"))).toBe(true);
+  });
+  it("an Interested lead is not moved back; bad results and past times are refused without counting", async () => {
+    const id = await lead({ assignedTo: "u_ravi", stage: "interested" });
+    await simple.saveCall(ravi, id, "potential");
+    expect((await get(id)).stage).toBe("interested");
+    await expect(simple.saveCall(ravi, id, "nonsense")).rejects.toThrow(/Pick what happened/);
+    await expect(simple.saveCall(ravi, id, "talked")).rejects.toThrow(/does not fit/);
+    await expect(simple.saveCall(ravi, id, "call_again", { at: new Date(Date.now() - 3600_000) })).rejects.toThrow(/has passed/);
+    expect((await get(id)).callAttempts).toBe(1);
+    await expect(simple.saveCall(ravi, await lead(), "no_answer")).rejects.toThrow(/not found/); // not his lead
+  });
+  it("the owner calling a lead from Ready to Assign takes it", async () => {
+    const id = await lead();
+    expect(await simple.saveCall(owner, id, "no_answer")).toMatchObject({ calls: 1, box: "need_call" });
+    expect((await get(id)).assignedTo).toBe("u_owner");
+  });
+  it("a customer with an account: the call counts, the box stays", async () => {
+    await org("org_call", "pending");
+    const id = await lead({ orgId: "org_call", stage: "interested", assignedTo: "u_ravi" });
+    expect(await simple.saveCall(ravi, id, "talked", { note: "Will send PAN" })).toMatchObject({ calls: 1, box: "kyc_pending" });
+    await expect(simple.saveCall(ravi, id, "junk")).rejects.toThrow(/does not fit/);
+  });
+  it("messages are counted; a double tap is one message", async () => {
+    const id = await lead({ assignedTo: "u_ravi" });
+    expect(await simple.saveMessage(ravi, id)).toEqual({ msgs: 1, saved: true });
+    expect(await simple.saveMessage(ravi, id)).toEqual({ msgs: 1, saved: false });
+    await db.update(schema.crmActivities).set({ createdAt: new Date(Date.now() - 3600_000) }).where(eq(schema.crmActivities.leadId, id));
+    expect(await simple.saveMessage(ravi, id)).toEqual({ msgs: 2, saved: true });
+    const r = (await row("first_call", id))!;
+    expect(Number(r.msgs)).toBe(2);
+    expect(r.lastMsgAt).not.toBeNull();
+    expect((await get(id)).waSteps).toBe(2);
+  });
+  it("the migration moves leads whose unanswered call left them in First call pending", async () => {
+    const day = (d: number) => new Date(Date.now() - d * 86400_000);
+    const called = await lead({ assignedTo: "u_ravi", callAttempts: 1, lastCallAt: day(1), stageChangedAt: day(3) });
+    const reset = await lead({ assignedTo: "u_ravi", callAttempts: 2, lastCallAt: day(9), stageChangedAt: day(3) }); // called before the fresh start
+    const fresh = await lead({ assignedTo: "u_ravi" });
+    await client.exec(readFileSync("./migrations/0137_ads_only_leads.sql", "utf8").split("--> statement-breakpoint")[2]);
+    expect([(await get(called)).stage, (await get(reset)).stage, (await get(fresh)).stage]).toEqual(["follow_up", "new", "new"]);
+  });
+});
+
 describe("moves", () => {
   it("salesman: after the first call he picks one of four boxes; Need another call sets a follow-up", async () => {
     const id = await lead({ assignedTo: "u_ravi" });

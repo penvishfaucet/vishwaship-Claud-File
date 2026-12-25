@@ -1,13 +1,13 @@
 import "server-only";
-import { type SQL, and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, gte, ilike, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { SHOWN } from "@/server/crm/shown";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { BOXES, type BoxKey, MANUAL_BOXES, boxFromText, boxLabel, isBox } from "@/lib/simple-crm";
+import { BOXES, type BoxKey, CALL_RESULTS, MANUAL_BOXES, boxFromText, boxLabel, isBox } from "@/lib/simple-crm";
 import { OPEN_STAGES, presetTime, leadRef } from "@/lib/sales360";
 import { SOURCE_LABEL } from "@/lib/crm";
-import { type Actor, S360Error, assignLead, isMgr, leadFor, leadWhere, namesOf, salesPeople, setFollowUp, setStage } from "./core";
+import { type Actor, S360Error, assignLead, isMgr, leadFor, leadWhere, logCall, markWhatsAppOpened, namesOf, salesPeople, setFollowUp, setStage } from "./core";
 
 /**
  * Simple CRM (owner 2026-12-18): the nine boxes of lib/simple-crm.ts as SQL, the lists behind them, one-tap moves and
@@ -49,6 +49,8 @@ export async function boxCounts(a: Actor): Promise<Record<BoxKey, number>> {
   return Object.fromEntries(BOXES.map((b) => [b.key, Number((r as Record<string, unknown>)?.[b.key] ?? 0)])) as Record<BoxKey, number>;
 }
 
+/** A message staff sent: from their own WhatsApp (opened here) or from WhatsApp chats. Automatic messages are not counted. */
+const STAFF_MSG = sql`m.kind in ('whatsapp', 'wa_out') and m.by_user_id is not null`;
 export const BOX_PAGE = 50;
 export async function boxList(a: Actor, box: BoxKey, opts: { q?: string; page?: number; owner?: string } = {}) {
   const db = await getDb();
@@ -63,7 +65,8 @@ export async function boxList(a: Actor, box: BoxKey, opts: { q?: string; page?: 
   const page = Math.max(1, Math.min(200, Math.floor(opts.page ?? 1)));
   const [rows, [{ n }]] = await Promise.all([
     db.select({ id: L.id, leadNo: L.leadNo, name: L.name, company: L.company, mobile: L.mobile, city: L.city, source: L.source, campaign: L.campaign, createdAt: L.createdAt,
-      assignedTo: L.assignedTo, stage: L.stage, lastNote: L.lastNote, nextFollowUpAt: L.nextFollowUpAt, callAttempts: L.callAttempts, orgId: L.orgId })
+      assignedTo: L.assignedTo, stage: L.stage, lastNote: L.lastNote, nextFollowUpAt: L.nextFollowUpAt, callAttempts: L.callAttempts, orgId: L.orgId, lastCallAt: L.lastCallAt, lastCallOutcome: L.lastCallOutcome,
+      msgs: sql<number>`(select count(*)::int from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})`, lastMsgAt: sql<string | Date | null>`(select max(m.created_at) from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})` })
       .from(L).where(where).orderBy(box === "need_call" ? sql`${L.nextFollowUpAt} asc nulls last` : desc(L.createdAt)).limit(BOX_PAGE).offset((page - 1) * BOX_PAGE),
     db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),
   ]);
@@ -100,6 +103,42 @@ export async function moveToBox(a: Actor, id: string, box: string, opts: { note?
   } else if (box === "potential") await setStage(a, id, "potential", null, note);
   else await setStage(a, id, "closed", box === "not_interested" ? "not_interested" : "junk", note);
   return boxOfLead(id);
+}
+
+/**
+ * One tap after a call (owner 2026-12-25): the call is counted (1st, 2nd, 3rd …), its result, note and next call time
+ * are saved, and the lead goes to its box. A lead without a salesman becomes the caller's own lead.
+ */
+export async function saveCall(a: Actor, id: string, result: string, opts: { note?: string | null; at?: Date | null } = {}) {
+  const r = CALL_RESULTS.find((x) => x.key === result);
+  if (!r) throw new S360Error("Pick what happened on the call");
+  if (opts.at && opts.at.getTime() < Date.now() - 60_000) throw new S360Error("The next call time has passed - pick a later one");
+  let l = await leadFor(a, id);
+  if (l.orgId ? !r.account : r.key === "talked") throw new S360Error("This result does not fit this lead");
+  if (!l.assignedTo && !l.orgId && isMgr(a) && (await salesPeople()).some((p) => p.id === a.userId)) {
+    await assignLead(a, id, a.userId, { reason: "Called the lead" });
+    l = await leadFor(a, id);
+  }
+  // Interested covers Sales360's later steps too, so a lead further on is never moved back
+  const further = r.box === "potential" && ["interested", "recharge_pending", "converted"].includes(l.stage);
+  const stage = l.orgId || r.key === "wrong_number" || further || (l.stage === "converted" && !isMgr(a)) ? null
+    // a new lead goes to Follow-up by itself (logCall); a Potential lead that did not pick up stays Potential
+    : r.box === "need_call" ? (l.stage === "closed" ? "follow_up" : null) : r.box === "potential" ? "potential" : r.box ? "closed" : null;
+  const at = r.time ? opts.at ?? (r.key === "call_again" ? presetTime("tomorrow") : null) : null;
+  await logCall(a, id, r.outcome, opts.note?.trim().slice(0, 500) || null, at, new Date(), { stage, closeReason: r.box === "not_interested" ? "not_interested" : r.box === "junk" ? "junk" : null });
+  const now = await leadFor(a, id);
+  return { calls: now.callAttempts, box: await boxOfLead(id), next: now.nextFollowUpAt };
+}
+
+/** WhatsApp opened from a box: saved as the next message (1st, 2nd …). A second tap within 10 minutes is the same message. */
+export async function saveMessage(a: Actor, id: string) {
+  const l = await leadFor(a, id);
+  const db = await getDb();
+  const A = schema.crmActivities;
+  const [again] = await db.select({ id: A.id }).from(A).where(and(eq(A.leadId, id), eq(A.kind, "whatsapp"), eq(A.byUserId, a.userId), gte(A.createdAt, new Date(Date.now() - 10 * 60_000)))).limit(1);
+  if (!again) await markWhatsAppOpened(a, id, l.waSteps < 5 ? l.waSteps + 1 : null);
+  const [{ n }] = (await db.execute(sql`select count(*)::int as n from crm_activities m where m.lead_id = ${id} and ${STAFF_MSG}`)).rows as Array<{ n: number }>;
+  return { msgs: Number(n), saved: !again };
 }
 
 // ---------------- Excel ----------------

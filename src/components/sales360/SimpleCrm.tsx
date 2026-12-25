@@ -2,11 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { callResultsFor, nth } from "@/lib/simple-crm";
 import { LiveSheetCard } from "./LiveSheetCard";
 
 /** Sales360 → Simple CRM screen. Every rule (who may move / assign what) is checked again on the server. */
 type Box = { key: string; label: string; hint: string; tone: string; account: boolean; n: number };
-type Row = { id: string; ref: string; name: string; company: string; mobile: string; city: string; account: boolean; tel: string; wa: string; source: string; came: string; owner: string; ownerId: string; next: string; calls: number; note: string };
+type Row = { id: string; ref: string; name: string; company: string; mobile: string; city: string; account: boolean; tel: string; wa: string; source: string; came: string; owner: string; ownerId: string; next: string; calls: number; lastCall: string; msgs: number; lastMsg: string; note: string };
 type Person = { id: string; name: string; open: number };
 
 const AFTER_CALL = [
@@ -21,7 +22,8 @@ const STEPS = [
 const STEP_TITLE = ["1 · New leads", "2 · After the first WhatsApp / call", "3 · Customer account"];
 
 async function post(body: Record<string, unknown>, url = "/api/admin/sales360/simple/") {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => null); // keepalive: still saved when the phone opens WhatsApp
+  if (!r) return { ok: false, message: "No internet: not saved, try again" };
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, message: r.ok ? j.message ?? "Saved" : j.error?.message ?? "Something went wrong" };
 }
@@ -54,6 +56,14 @@ export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: nu
     const label = p.boxes.find((b) => b.key === box)?.label ?? box;
     done(!err, err ? `${ok ? `${ok} moved. ` : ""}${err}` : `${ok} lead${ok > 1 ? "s" : ""} moved to ${label}`);
   }
+
+  async function call(id: string, result: string, note: string, at: string) {
+    setBusy("call");
+    const r = await post({ op: "call", id, result, note, at });
+    done(r.ok, r.message);
+    return r.ok;
+  }
+  async function message(id: string) { const r = await post({ op: "message", id }); setMsg({ ok: r.ok, text: r.message }); if (r.ok) router.refresh(); }
 
   const canMove = !cur.account;
   const all = p.rows.length > 0 && sel.length === p.rows.length;
@@ -123,7 +133,7 @@ export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: nu
             {p.rows.map((r) => (
               <LeadRow key={r.id} r={r} box={p.box} manager={p.manager} canMove={canMove} people={p.people} busy={!!busy}
                 checked={sel.includes(r.id)} onCheck={() => setSel((s) => (s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id]))}
-                onAssign={(person) => assign([r.id], person)} onMove={(b) => move([r.id], b)} />
+                onAssign={(person) => assign([r.id], person)} onMove={(b) => move([r.id], b)} onCall={(result, note, at) => call(r.id, result, note, at)} onMessage={() => message(r.id)} />
             ))}
           </div>
         )}
@@ -139,11 +149,15 @@ export function SimpleCrm(p: { boxes: Box[]; box: string; rows: Row[]; total: nu
   );
 }
 
-function LeadRow({ r, box, manager, canMove, people, busy, checked, onCheck, onAssign, onMove }: {
+function LeadRow({ r, box, manager, canMove, people, busy, checked, onCheck, onAssign, onMove, onCall, onMessage }: {
   r: Row; box: string; manager: boolean; canMove: boolean; people: Person[]; busy: boolean; checked: boolean;
   onCheck: () => void; onAssign: (to: string) => void; onMove: (box: string) => void;
+  onCall: (result: string, note: string, at: string) => Promise<boolean>; onMessage: () => void;
 }) {
   const [to, setTo] = useState(r.ownerId);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [at, setAt] = useState("");
   return (
     <article className={`sc-row ${checked ? "sel" : ""}`}>
       <div className="sc-row-top">
@@ -154,17 +168,34 @@ function LeadRow({ r, box, manager, canMove, people, busy, checked, onCheck, onA
           <small>{r.ref} · {[r.city, r.source, `came ${r.came}`].filter(Boolean).join(" · ")}</small>
         </div>
         <div className="sc-contact">
-          {r.tel && <a className="s3-btn sm" href={r.tel}>📞 {r.mobile}</a>}
-          {r.wa && <a className="s3-btn sm wa" href={r.wa} target="_blank" rel="noreferrer">WhatsApp</a>}
+          {r.tel && <a className="s3-btn sm" href={r.tel} onClick={() => setOpen(true)}>📞 {r.mobile}</a>}
+          {r.wa && <a className="s3-btn sm wa" href={r.wa} target="_blank" rel="noreferrer" onClick={onMessage}>WhatsApp</a>}
         </div>
       </div>
       <div className="sc-row-info">
         <span>{r.owner ? <>Salesman: <b>{r.owner}</b></> : <span className="s3-pill orange">No salesman</span>}</span>
-        {r.calls > 0 && <span>{r.calls} call{r.calls > 1 ? "s" : ""}</span>}
+        <span className={r.calls ? "sc-did" : ""}>{r.calls ? <>📞 <b>{nth(r.calls)} call done</b>{r.lastCall && ` (${r.lastCall})`}</> : "📞 No call yet"}</span>
+        <span className={r.msgs ? "sc-did" : ""}>{r.msgs ? <>💬 <b>{nth(r.msgs)} message sent</b>{r.lastMsg && ` (${r.lastMsg})`}</> : "💬 No message yet"}</span>
         {r.next && <span>Next call: <b>{r.next}</b></span>}
         {r.note && <span className="sc-last">“{r.note.slice(0, 120)}”</span>}
       </div>
+      {open && (
+        <div className="sc-call">
+          <b>{nth(r.calls + 1)} call: what happened?</b>
+          <div className="sc-call-in">
+            <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Note (optional)" aria-label="Note about the call" />
+            <label>Next call (optional) <input className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></label>
+          </div>
+          <div className="sc-call-res">
+            {callResultsFor(r.account).map((x) => (
+              <button key={x.key} className="s3-btn" disabled={busy} onClick={async () => { if (await onCall(x.key, note, x.time ? at : "")) { setOpen(false); setNote(""); setAt(""); } }}>{x.label}</button>
+            ))}
+          </div>
+          <small>One tap saves the call and moves the lead to its box.</small>
+        </div>
+      )}
       <div className="sc-row-act">
+        <button className={`s3-btn sm ${open ? "" : "pri"}`} disabled={busy} onClick={() => setOpen(!open)}>{open ? "Close" : `✍ Save ${nth(r.calls + 1)} call`}</button>
         {manager && (
           <span className="sc-assign">
             <select className="input" value={to} onChange={(e) => setTo(e.target.value)} aria-label={`Salesman for ${r.name}`}>
@@ -174,8 +205,13 @@ function LeadRow({ r, box, manager, canMove, people, busy, checked, onCheck, onA
             <button className="s3-btn sm pri" disabled={busy || !to || to === r.ownerId} onClick={() => onAssign(to)}>Assign</button>
           </span>
         )}
-        {canMove && box !== "ready" && AFTER_CALL.map((m) => <button key={m.key} className={`s3-btn sm ${m.key === box ? "cur" : ""}`} disabled={busy || m.key === box} onClick={() => onMove(m.key)}>{m.label}</button>)}
-        {canMove && manager && box !== "ready" && <button className="s3-btn sm" disabled={busy} onClick={() => onMove("ready")}>↩ Ready to Assign</button>}
+        {canMove && box !== "ready" && (
+          <select className="input sc-move" value="" disabled={busy} onChange={(e) => e.target.value && onMove(e.target.value)} aria-label={`Move ${r.name} without a call`}>
+            <option value="">Move without a call…</option>
+            {AFTER_CALL.filter((m) => m.key !== box).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            {manager && <option value="ready">↩ Ready to Assign</option>}
+          </select>
+        )}
       </div>
     </article>
   );

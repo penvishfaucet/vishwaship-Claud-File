@@ -7,6 +7,7 @@ import { sheetStatus } from "@/server/sales360/live-sheet";
 import { boxCounts, boxList } from "@/server/sales360/simple";
 import { BOXES, isBox } from "@/lib/simple-crm";
 import { SOURCE_LABEL, istShort } from "@/lib/crm";
+import { s360Outcome } from "@/lib/sales360";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Simple CRM — Sales360" };
@@ -28,7 +29,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
       id: r.id, ref: r.ref, name: r.name, company: r.company ?? "", mobile: r.mobile ?? "", city: r.city ?? "", account: !!r.orgId,
       tel: digits.length >= 10 ? `tel:+91${digits.slice(-10)}` : "", wa: digits.length >= 10 ? `https://wa.me/91${digits.slice(-10)}` : "",
       source: [SOURCE_LABEL[r.source] ?? r.source, r.campaign].filter(Boolean).join(" · "), came: istShort(r.createdAt), owner: r.owner, ownerId: r.assignedTo ?? "",
-      next: r.nextFollowUpAt ? istShort(r.nextFollowUpAt) : "", calls: r.callAttempts, note: r.lastNote ?? "",
+      next: r.nextFollowUpAt ? istShort(r.nextFollowUpAt) : "", calls: r.callAttempts,
+      lastCall: r.lastCallAt ? `${{ info_sent: "Talked", callback: "Talked, call again", no_answer: "Not picked up", wrong_number: "Wrong number" }[r.lastCallOutcome ?? ""] ?? s360Outcome(r.lastCallOutcome)?.label ?? ""} · ${istShort(r.lastCallAt)}` : "",
+      msgs: Number(r.msgs), lastMsg: r.lastMsgAt ? istShort(new Date(r.lastMsgAt)) : "", note: r.lastNote ?? "",
     };
   });
   return (
