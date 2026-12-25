@@ -25,10 +25,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
   const sp = await searchParams;
   const mgr = isMgr(a), work = sp.work === "1";
   const q = (sp.q ?? "").trim(), owner = mgr ? sp.owner ?? "" : "";
+  // giving out leads is the owner's and managers' work: a salesman has no "Ready to Assign" box (owner 2026-12-26)
+  const boxes = BOXES.filter((b) => mgr || b.key !== "ready");
   const counts = await boxCounts(a, { q, owner });
   const start: BoxKey = mgr ? "ready" : "first_call";
   // a search opens the first box that has a match; an empty first box gives way to the next one with leads
-  const box = isBox(sp.box) ? sp.box : work ? WORK_ORDER.find((k) => counts[k]) ?? start : [start, ...BOXES.map((b) => b.key)].find((k) => counts[k]) ?? start;
+  const box = isBox(sp.box) && boxes.some((b) => b.key === sp.box) ? sp.box : work ? WORK_ORDER.find((k) => counts[k]) ?? start : [start, ...boxes.map((b) => b.key)].find((k) => counts[k]) ?? start;
   const [list, people, live, msgs, plan] = await Promise.all([
     boxList(a, box, { q, page: Number(sp.page) || 1, owner }), mgr ? salesPeople() : Promise.resolve([]), a.s360 === "owner" ? sheetStatus() : Promise.resolve(null), quickMessages(), cadenceSettings(),
   ]);
@@ -44,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
   const opt = (x: { key: string; label: string }) => ({ key: x.key, label: x.label });
   return (
     <SimpleCrm key={`${box}|${work}|${list.page}|${q}|${owner}`}
-      boxes={BOXES.map((b) => ({ key: b.key, label: b.label, hint: b.hint, tone: b.tone, account: b.account, n: counts[b.key] }))}
+      boxes={boxes.map((b) => ({ key: b.key, label: b.label, hint: b.hint, tone: b.tone, account: b.account, n: counts[b.key] }))}
       box={box} cards={cards} total={list.total} page={list.page} pages={list.pages} q={q} owner={owner} work={work}
       live={live && { on: live.on, last: live.lastSyncAt ? istShort(new Date(live.lastSyncAt)) : "" }}
       manager={mgr} people={people.map((p) => ({ id: p.id, name: p.name, open: p.openLeads }))}

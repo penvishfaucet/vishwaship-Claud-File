@@ -157,7 +157,7 @@ export function SimpleCrm(p: {
         <section key={i} className="sc-step">
           <h3>{STEP_TITLE[i]}</h3>
           <div className="sc-boxes">
-            {keys.map((k) => { const b = p.boxes.find((x) => x.key === k)!; return (
+            {p.boxes.filter((b) => (keys as readonly string[]).includes(b.key)).map((b) => { const k = b.key; return (
               <Link key={k} href={`${href({ box: k })}#leads`} className={`sc-box ${b.tone} ${p.box === k ? "on" : ""}`} aria-current={p.box === k ? "true" : undefined} prefetch={false}>
                 <b>{b.n.toLocaleString("en-IN")}</b><span>{b.label}</span><small>{b.hint}</small>
               </Link>

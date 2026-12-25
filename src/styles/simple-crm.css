@@ -6,6 +6,7 @@
 .sc-step h3{margin:0 0 6px;font-size:13px;color:#5b6b85;text-transform:uppercase;letter-spacing:.04em}
 .sc-boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
 .sc-box{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:14px;text-decoration:none;border:2px solid transparent;color:#0b2545;min-height:92px}
+.sc-box:only-child{grid-column:1/-1}
 .sc-box b{font-size:26px;line-height:1.1}
 .sc-box span{font-weight:700;font-size:14px}
 .sc-box small{font-size:11.5px;opacity:.8}
