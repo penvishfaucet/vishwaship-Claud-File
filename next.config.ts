@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
 
+// the microphone is for our own pages only (voice messages and speech to text, always after a tap); the browser still asks the person
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
   // HTTPS only for a year (no includeSubDomains/preload, so other subdomains are never forced)
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
   // restrictions that cannot break scripts, styles or payment pop-ups; framing matches X-Frame-Options
@@ -12,7 +13,7 @@ const securityHeaders = [
 ];
 
 /** The same headers, but the page may be framed by this site itself (never by another site). */
-const sameOriginFrame = securityHeaders.map((h) => (h.key === "X-Frame-Options" ? { key: h.key, value: "SAMEORIGIN" } : h.key === "Content-Security-Policy" ? { key: h.key, value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" } : h));
+const sameOriginFrame = securityHeaders.map((h) => (h.key === "X-Frame-Options" ? { key: h.key, value: "SAMEORIGIN" } : h.key === "Content-Security-Policy" ? { key: h.key, value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" } : h.key === "Permissions-Policy" ? { key: h.key, value: "camera=(), microphone=(), geolocation=()" } : h));
 
 const config: NextConfig = {
   // the edge key the rewrites below were built with, for server code (never shipped to the browser: only server files read it)
@@ -41,8 +42,6 @@ const config: NextConfig = {
       { source: "/s/:path*", headers: sameOriginFrame },
       // private documents (KYC PDFs): Admin → KYC review shows them inside the page, in a same-origin frame
       { source: "/api/files/:path*", headers: sameOriginFrame },
-      // Vishwaship CRM app: the salesperson may tap "Speak" to turn speech into note text (only on a tap; no recording is kept)
-      ...["/crm/:path*", "/admin/sales360/:path*"].map((source) => ({ source, headers: securityHeaders.map((h) => (h.key === "Permissions-Policy" ? { key: h.key, value: "camera=(), microphone=(self), geolocation=()" } : h)) })),
     ];
   },
   /**

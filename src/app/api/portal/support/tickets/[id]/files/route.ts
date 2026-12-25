@@ -12,5 +12,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const db = await getDb();
   const [own] = await db.select({ id: schema.tickets.id }).from(schema.tickets).where(and(eq(schema.tickets.id, id), eq(schema.tickets.orgId, s.orgId)));
   if (!own) return apiError(404, "not_found", "File not found");
-  return serveAttachment(id, new URL(req.url));
+  return serveAttachment(id, new URL(req.url), req.headers.get("range"));
 }

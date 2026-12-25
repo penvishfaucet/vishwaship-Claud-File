@@ -740,6 +740,27 @@ describe("partner replies and follow-ups", () => {
     expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, o.ticketId)))[0].shipmentId).toBeNull();
     expect(sent).toHaveLength(1);
   });
+  it("voice message without text: the AI is told it cannot hear it, a person is called to listen, and it never goes to the courier", async () => {
+    const { customerSend } = await import("@/server/support/chat");
+    await shipment("5002", "shipmozo");
+    const voice = (n: string) => new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), "webm A_OPUS"], n, { type: "audio/webm" });
+    ticketAnswer = { ...ask, escalate: false, shipmentAwb: "" };
+    const c = await customerSend({ orgId: ORG, userId: "u1", shipmentId: "shp5002", body: "", clientId: "voice-0001", file: voice("voice-message-0m05s.webm") });
+    const before = requests.length;
+    await A.handleTicket(c.ticketId);
+    const text = JSON.stringify(requests[before].messages[0].content);
+    expect(text).toContain("VOICE MESSAGE that you cannot hear");
+    expect(text).toContain("(voice message, its words are not available)");
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, c.ticketId)))[0].care).toMatchObject({ on: "team", next: "Listen to it and reply" });
+    expect((await db.select().from(schema.staffAlerts)).filter((x) => x.title.includes("voice message from the customer"))).toHaveLength(1);
+    // with the words beside it, it is a normal message; the recording itself stays with us
+    ticketAnswer = { ...ask, shipmentAwb: "" };
+    await customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: "pickup nahi hua", clientId: "voice-0002", file: voice("voice-message-0m07s.webm") });
+    const n = requests.length;
+    await A.handleTicket(c.ticketId);
+    expect(JSON.stringify(requests[n].messages[0].content)).not.toContain("newest message is a VOICE MESSAGE");
+    expect(sent.flatMap((m) => m.attachments ?? [])).toHaveLength(0);
+  });
   it("the same complaint again in a chat: answered with the running ticket's number, never sent to the courier, off the open list", async () => {
     const { customerSend } = await import("@/server/support/chat");
     await shipment("2600", "shipmozo");

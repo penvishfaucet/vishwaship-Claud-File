@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, MessageCircleMore, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { bubbleDelay, chatBubbles, CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
-import { STATE_LABEL } from "@/lib/support";
+import { STATE_LABEL, kindFromName } from "@/lib/support";
 import { TypingDots } from "./TypingDots";
 import { Avatar, Composer, Thread, type UiMessage, cid, listTime } from "./ui";
 
@@ -269,7 +269,7 @@ function ChatWindow({ v, online, onClose, onBack, onStarted, onNewChat, onRead }
   const send = async (body: string, file: File | null) => {
     setErr(null); setRefused(null);
     const key = cid();
-    const temp: UiMessage = { id: key, from: "customer", body, at: now(), read: false, pending: true, attachments: file ? [{ name: file.name, kind: "document" }] : [] };
+    const temp: UiMessage = { id: key, from: "customer", body, at: now(), read: false, pending: true, attachments: file ? [{ name: file.name, kind: kindFromName(file.name, file.type) ?? "document" }] : [] };
     setLocal((l) => [...l, temp]);
     const fd = new FormData();
     fd.set("cid", key); fd.set("body", body);

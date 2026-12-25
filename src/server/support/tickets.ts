@@ -46,6 +46,8 @@ export function sniffTicketFile(buf: Buffer, name: string): { kind: FileKind; mi
   if (ascii(buf, 0, "OggS")) return { kind: "audio", mime: "audio/ogg", ext: "ogg" };
   if (ascii(buf, 0, "ID3") || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0 && (buf[1] & 0x06) !== 0)) return { kind: "audio", mime: "audio/mpeg", ext: "mp3" };
   if (buf[0] === 0xff && (buf[1] & 0xf6) === 0xf0) return { kind: "audio", mime: "audio/aac", ext: "aac" };
+  // a browser voice recording is WebM with only a sound track; the track list sits at the start of the file
+  if (startsWith(buf, [0x1a, 0x45, 0xdf, 0xa3]) && /A_(OPUS|VORBIS)/.test(buf.subarray(0, 4096).toString("latin1")) && !/V_(VP|AV1|MPEG)/.test(buf.subarray(0, 4096).toString("latin1"))) return { kind: "audio", mime: "audio/webm", ext: "webm" };
   if (startsWith(buf, [0x1a, 0x45, 0xdf, 0xa3])) return { kind: "video", mime: "video/webm", ext: "webm" };
   if (ascii(buf, 4, "ftyp")) {
     const brand = buf.subarray(8, 12).toString("latin1");

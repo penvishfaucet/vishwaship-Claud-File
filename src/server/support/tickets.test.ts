@@ -44,6 +44,11 @@ describe("ticket attachments", () => {
     expect(sniffTicketFile(Buffer.from("%PDF-1.7 ..."), "a.pdf")).toMatchObject({ kind: "document", mime: "application/pdf" });
     expect(sniffTicketFile(Buffer.from("ID3\x03\x00"), "v.mp3")).toMatchObject({ kind: "audio" });
     expect(sniffTicketFile(Buffer.from("\x00\x00\x00\x18ftypmp42"), "v.mp4")).toMatchObject({ kind: "video" });
+    // a voice recording from the browser is sound, the same container with pictures is video
+    const webm = (t: string) => Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from(`webm ${t}`)]);
+    expect(sniffTicketFile(webm("A_OPUS"), "voice-message-0m05s.webm")).toMatchObject({ kind: "audio", mime: "audio/webm" });
+    expect(sniffTicketFile(webm("V_VP9 A_OPUS"), "clip.webm")).toMatchObject({ kind: "video" });
+    expect(sniffTicketFile(Buffer.from("\x00\x00\x00\x18ftypisom"), "voice-message-0m05s.m4a")).toMatchObject({ kind: "audio", mime: "audio/mp4" });
     expect(sniffTicketFile(Buffer.from("awb,order\n1,2"), "list.csv")).toMatchObject({ kind: "document", mime: "text/csv" });
     expect(sniffTicketFile(Buffer.from("MZ\x90\x00binary"), "setup.exe")).toBeNull();
     expect(sniffTicketFile(Buffer.from("<html><script>"), "page.html")).toBeNull();

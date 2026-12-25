@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, ilike, sql, typ
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { customerStatus, type TicketAttachment, type TicketState } from "@/lib/support";
+import { customerStatus, fileLabel, isVoiceNote, type TicketAttachment, type TicketState } from "@/lib/support";
 import { ticketStates } from "./state";
 import { isTyping } from "./typing";
 import {
@@ -30,7 +30,7 @@ const fromOf = (m: { authorKind: string; authorUserId: string }): ChatMessage["f
 
 const attachmentsOf = (a: unknown) => ((a as TicketAttachment[] | null) ?? []).map((x) => ({ name: x.name, kind: x.kind, mime: x.mime }));
 
-const preview = (body: string, atts: unknown) => body.trim() ? body.trim().slice(0, 140) : (attachmentsOf(atts)[0] ? `📎 ${attachmentsOf(atts)[0].name}` : "");
+const preview = (body: string, atts: unknown) => body.trim() ? body.trim().slice(0, 140) : (attachmentsOf(atts)[0] ? `${isVoiceNote(attachmentsOf(atts)[0]) ? "🎤" : "📎"} ${fileLabel(attachmentsOf(atts)[0])}` : "");
 
 type TicketRow = typeof T.$inferSelect;
 

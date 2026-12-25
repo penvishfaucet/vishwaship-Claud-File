@@ -7,5 +7,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const s = await apiStaff("tickets.read");
   if (!s) return apiError(403, "forbidden", "Not allowed");
   const { id } = await params;
-  return serveAttachment(id, new URL(req.url));
+  return serveAttachment(id, new URL(req.url), req.headers.get("range"));
 }

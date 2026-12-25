@@ -5,7 +5,7 @@
 - **Deploy:** push to `main` on the deploy remote. Hostinger builds and deploys in about 5 minutes. Check `https://vishwaship.in/api/public/version/` for the build time.
 - **Migration:** `0112_crm_app` runs automatically on boot (embedded migrations). It only adds tables and columns. Rollback: `migrations/rollback/0112_crm_app.down.sql`.
 - **No new environment variables.** Push uses the existing VAPID keys. WhatsApp sending uses the existing Meta Cloud API account.
-- **Microphone:** `/crm/` and `/admin/sales360/` are the only paths where the microphone is allowed (`Permissions-Policy: microphone=(self)`), for voice-to-text notes that the user starts.
+- **Microphone:** allowed on our own pages (`Permissions-Policy: microphone=(self)`), not on storefronts. In the CRM it is only for voice-to-text notes that the user starts; in the portal and Admin support chat also for voice messages.
 
 ## Android app (in.vishwaship.crm)
 

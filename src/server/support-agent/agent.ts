@@ -5,7 +5,7 @@ import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
-import { categoryLabel, FILE_LIMITS, type TicketAttachment, type TicketCare } from "@/lib/support";
+import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
 import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
@@ -176,6 +176,7 @@ async function customerFiles(ticketId: string | null | undefined, escalationId: 
   const out: TicketAttachment[] = [];
   let total = 0;
   for (const x of msgs.flatMap((m) => (m.a as TicketAttachment[]) ?? [])) {
+    if (isVoiceNote(x)) continue; // spoken to us, not to the courier
     if (gone.has(x.key) || (pictures && x.kind === "image" && !pictures.includes(x.key)) || total + x.size > MAIL_FILES_TOTAL) continue;
     total += x.size; out.push(x);
   }
@@ -699,6 +700,9 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  */
 const SETTLE_MS = 15_000;
 const WANTS_PERSON = "The customer asked to talk to a person";
+const VOICE_ONLY = "The customer sent a voice message without text";
+/** A recorded message whose words did not come with it: the AI cannot hear it, a person has to listen. */
+const unheard = (m: { authorKind: string; body: string; attachments: unknown }) => m.authorKind === "customer" && !m.body.trim() && ((m.attachments as TicketAttachment[]) ?? []).some(isVoiceNote);
 export async function handleTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean } = {}): Promise<{ status: string }> {
   const typing = aiTyping(ticketId);
   try { return await answerTicket(ticketId, opts, typing); } finally { await typing.stop(); }
@@ -743,9 +747,10 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
       recent: pick ? recent : null, images,
       unknownRefs: linked.unknown, category: categoryLabel(t.category), facts: f ? factSheet(f) : null, partner: f ? partnerLabel(f.provider) : null, hint: f ? guessIssue(f) : null,
       openComplaint: f ? await openComplaintBrief(f.shipmentId) : null,
-      files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as TicketAttachment[]) ?? []).filter((x) => x.kind !== "image").length, 0),
+      files: msgs.filter((m) => m.authorKind === "customer").reduce((n, m) => n + ((m.attachments as TicketAttachment[]) ?? []).filter((x) => x.kind !== "image" && !isVoiceNote(x)).length, 0),
       customerName: await customerName(t, msgs.find((m) => m.authorKind === "customer")?.authorUserId ?? null), account: await accountFacts(t.orgId), knowledge: settings.knowledge,
-      messages: msgs.filter((m) => m.body.trim() && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body })),
+      voice: unheard(last),
+      messages: msgs.filter((m) => (m.body.trim() || unheard(m)) && m.clientId !== `ack_${t.id}`).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, text: m.body.trim() ? m.body : "(voice message, its words are not available)" })),
     });
   let analysis;
   try {
@@ -796,6 +801,10 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   if (analysis.wantsPerson && (t.care as TicketCare | null)?.why !== WANTS_PERSON) {
     await db.update(schema.tickets).set({ care: { at: new Date().toISOString(), on: "team", why: WANTS_PERSON, next: "Reply to them yourself or call them", nudges: 0 } satisfies TicketCare }).where(eq(schema.tickets.id, ticketId));
     await staffAlert(`${t.category === CHAT_CATEGORY ? "Chat" : "Ticket"} ${t.number}: the customer wants to talk to a person`, `/admin/tickets/?open=${ticketId}`);
+  }
+  else if (unheard(last)) {
+    await db.update(schema.tickets).set({ care: { at: new Date().toISOString(), on: "team", why: VOICE_ONLY, next: "Listen to it and reply" , nudges: 0 } satisfies TicketCare }).where(eq(schema.tickets.id, ticketId));
+    await staffAlert(`${t.category === CHAT_CATEGORY ? "Chat" : "Ticket"} ${t.number}: voice message from the customer, please listen and reply`, `/admin/tickets/?open=${ticketId}`);
   }
   // the courier complaint: sent in auto mode, else waits for the owner
   const partnerNote = partnerMsg ? await autoSend(partnerMsg, settings) : "";

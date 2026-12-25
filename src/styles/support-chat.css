@@ -115,3 +115,24 @@
 .wai .hide-desk{display:none}
 @media (max-width:760px){.wai .hide-desk{display:grid}}
 .wa-dup{display:block;background:#fff6ec;color:#8a3a00;font-weight:600;font-size:13px;padding:9px 12px;text-align:center;flex:0 0 auto}
+/* voice messages and speech to text */
+.wa-audio{display:block;margin-bottom:4px}
+.wa-audio audio{display:block;width:240px;max-width:100%;height:40px}
+.wa-audio small{display:flex;align-items:center;gap:4px;font-size:11.5px;color:#54656f;margin-top:3px}
+.wa-attach{flex-wrap:wrap}
+.wa-attach audio{flex:1;min-width:0;height:38px}
+.wa-voice{display:flex;align-items:center;gap:8px;padding:0 4px 6px;min-height:34px}
+.wa-speak{display:inline-flex;align-items:center;gap:5px;border:1px solid #00806a;background:#fff;color:#00735f;border-radius:16px;padding:5px 11px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.wa-speak.on{background:#c62828;border-color:#c62828;color:#fff}
+.wa-speak:disabled{opacity:.5;cursor:default}
+.wa-lang{display:inline-flex;border-radius:14px;background:#e1e5e9;padding:2px}
+.wa-lang button{border:0;background:none;border-radius:12px;padding:4px 9px;font:inherit;font-size:12px;color:#54656f;cursor:pointer}
+.wa-lang button[aria-pressed=true]{background:#fff;color:#111b21;font-weight:600}
+.wa-listen,.wa-rect{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#54656f}
+.wa-listen i,.wa-rect i{width:9px;height:9px;border-radius:50%;background:#c62828;animation:wa-pulse 1.1s ease-in-out infinite}
+.wa-rec{align-items:center}
+.wa-rect{flex:1;min-width:0}
+.wa-rect b{font-variant-numeric:tabular-nums;color:#111b21;font-size:15px}
+.wa-stop{display:inline-flex;align-items:center;gap:6px;border:1px solid #c62828;background:#fff;color:#c62828;border-radius:18px;padding:8px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+@keyframes wa-pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.wa-listen i,.wa-rect i{animation:none}}

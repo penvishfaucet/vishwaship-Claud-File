@@ -82,7 +82,7 @@ export const FILE_ACCEPT = "image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.
 export function kindFromName(name: string, type = ""): FileKind | null {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   if (type.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) return "image";
-  if (type.startsWith("audio/") || ["mp3", "m4a", "wav", "ogg", "aac", "opus"].includes(ext)) return "audio";
+  if (type.startsWith("audio/") || ["mp3", "m4a", "wav", "ogg", "aac", "opus"].includes(ext) || VOICE_NAME.test(name)) return "audio";
   if (type.startsWith("video/") || ["mp4", "webm", "mov", "3gp", "mkv"].includes(ext)) return "video";
   if (["pdf", "doc", "docx", "xls", "xlsx", "csv", "txt"].includes(ext)) return "document";
   return null;
@@ -92,6 +92,19 @@ export function checkFileClient(f: File): string | null {
   if (!k) return "This file type is not allowed. Use an image, audio, video, PDF, Word, Excel, CSV or text file.";
   if (f.size > FILE_LIMITS[k]) return `${k[0].toUpperCase()}${k.slice(1)} files can be up to ${FILE_LIMITS[k] / 1024 / 1024} MB.`;
   return null;
+}
+
+/** Voice messages recorded in the chat are ordinary audio files known by their name, which also carries the length. */
+export const VOICE_MAX_SECONDS = 300;
+const VOICE_NAME = /^voice-message-(\d+)m(\d{2})s\.[a-z0-9]+$/;
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+export const voiceFileName = (seconds: number, mime: string) =>
+  `voice-message-${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s.${mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm"}`;
+export const isVoiceNote = (a: { name: string; kind: string }) => a.kind === "audio" && VOICE_NAME.test(a.name);
+/** "Voice message 0:12" for a recorded message, else the file's own name. */
+export function fileLabel(a: { name: string; kind: string }) {
+  const m = VOICE_NAME.exec(a.name);
+  return m && a.kind === "audio" ? `Voice message ${clock(Number(m[1]) * 60 + Number(m[2]))}` : a.name;
 }
 
 export type TicketAttachment = { key: string; name: string; mime: string; size: number; kind: FileKind };
