@@ -163,14 +163,16 @@ export function buildMilestones(events: ScanInput[], current: string, bookedAt?:
   const steps: Array<{ key: string; label: string; e?: ScanInput; reached: boolean; tone?: Milestone["tone"]; fallbackAt?: string | null }> = [];
   const manifest = firstAt(ev, (s) => s === "booked" || s === "pickup_pending");
   steps.push({ key: "manifested", label: "Manifested", e: manifest, reached: true, fallbackAt: bookedAt ? new Date(bookedAt).toISOString() : null });
-  if (current === "cancelled" || (has("cancelled") && !ev.some((e) => TRANSIT.has(e.status)))) {
+  // only the shipment's own status: a scan line with "cancel" in it does not cancel the parcel
+  if (current === "cancelled") {
     steps.push({ key: "cancelled", label: "Cancelled", e: lastAt(ev, (s) => s === "cancelled"), reached: true, tone: "bad" });
     return finish(steps);
   }
   const transit = firstAt(ev, (s) => TRANSIT.has(s));
   const ofd = lastAt(ev, (s) => s === "out_for_delivery");
   const ndr = lastAt(ev, (s) => s === "ndr");
-  const isRto = RTO.has(current) || ev.some((e) => RTO.has(e.status));
+  // a return the courier called off (new delivery attempt) shows the normal steps again
+  const isRto = RTO.has(current) || (ev.some((e) => RTO.has(e.status)) && !["in_transit", "at_delivery_center", "out_for_delivery", "ndr", "delivered"].includes(current));
   const delivered = firstAt(ev, (s) => DELIVERED.has(s)); // first delivery scan (later "POD uploaded" scans keep the status)
   steps.push({ key: "in_transit", label: "In-transit", e: transit, reached: !!transit || TRANSIT.has(current) });
   if (isRto) {
@@ -202,10 +204,32 @@ function finish(steps: Array<{ key: string; label: string; e?: ScanInput; reache
   return out;
 }
 
+/** Order of the steps, for scans the courier gave the same time. */
+const STEP = ["booked", "pickup_pending", "picked_up", "in_transit", "reverse_in_transit", "at_delivery_center", "out_for_delivery", "ndr", "rto_initiated", "rto_in_transit", "delivered", "reverse_delivered", "rto_delivered", "cancelled", "lost"];
+
+/**
+ * Scans as they should be read, oldest first: the same scan stored twice (read differently before and after a fix) counts
+ * once, and a scan text we do not know (stored as "booked") keeps the step the parcel had reached. "Booked" after
+ * "Out for delivery" is never shown.
+ */
+export function readScans<T extends ScanInput>(events: T[]): T[] {
+  const t = (e: T) => new Date(e.occurredAt).getTime(), step = (e: T) => STEP.indexOf(e.status);
+  const one = new Map<string, T>();
+  for (const e of events) {
+    const k = `${t(e)}|${(e.rawStatus ?? e.status).trim().toLowerCase()}|${(e.remark ?? "").trim().toLowerCase()}|${e.rawStatus ? "" : e.location ?? ""}`;
+    const had = one.get(k);
+    if (!had || step(e) > step(had)) one.set(k, had ? { ...e, location: e.location ?? had.location } : e);
+  }
+  let at = "booked";
+  return [...one.values()].sort((a, b) => t(a) - t(b) || step(a) - step(b)).map((e) => {
+    if (e.status !== "booked") { at = e.status; return e; }
+    return at === "booked" || at === "pickup_pending" ? e : { ...e, status: at };
+  });
+}
+
 /** Every scan, oldest first, as display lines. `clean` hides internal partner names for customers. */
 export function buildScans(events: ScanInput[], clean?: (s: string) => string): ScanLine[] {
-  return [...events]
-    .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
+  return readScans(events)
     .map((e) => {
       const loc = (clean ?? ((x: string) => x))((e.location ?? "").trim()).replace(/\s+/g, " ");
       const r = scanReason(e), label = r && plainReason(e, r);

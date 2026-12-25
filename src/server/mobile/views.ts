@@ -9,6 +9,7 @@ import { passbookHistory, type PassbookType } from "@/server/passbook";
 import { codOverview, rechargesOf } from "@/server/billing";
 import { getPaymentSettings, usableGateways } from "@/server/payments/settings";
 import { manualQuote } from "@/lib/recharge";
+import { readScans } from "@/lib/tracking-timeline";
 
 /**
  * JSON views for the Android app. They call the same server functions the website's pages render from, so both
@@ -71,7 +72,7 @@ export async function orderDetail(orgId: string, orderId: string) {
     : [];
   return {
     order: row,
-    timeline: events.map((e) => ({ ...e, at: e.at.toISOString() })),
+    timeline: readScans(events.map((e) => ({ ...e, rawStatus: e.raw, occurredAt: e.at }))).reverse().map((e) => ({ status: e.status, raw: e.raw, location: e.location, at: e.at.toISOString(), remark: e.remark })),
     ndr: ndr ? { id: ndr.id, kind: ndr.kind, reason: ndr.reason, attempt: ndr.attempt, deadlineAt: ndr.deadlineAt?.toISOString() ?? null, status: ndr.status, requestedAction: ndr.requestedAction } : null,
   };
 }

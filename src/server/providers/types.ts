@@ -100,6 +100,8 @@ export interface TrackingEvent {
   location?: string;
   occurredAt: string;
   remark?: string;
+  /** The courier gave no time for this line: `occurredAt` is only "now", so the same line must not be added at every poll. */
+  noTime?: boolean;
   /** Only when the carrier confirms the delivery address itself was changed (never from scan locations). */
   destinationAmendment?: Partial<Address>;
 }

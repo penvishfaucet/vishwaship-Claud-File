@@ -133,7 +133,7 @@ export function parseB2bTrack(json: unknown, awb: string): { status: NormalizedS
   if (raw) {
     // the headline status, unless the newest scan already says the same; without a time it is "now" (the poll dedupes repeats)
     const when = at ?? (last && last.rawStatus.toUpperCase() === raw.toUpperCase() ? last.occurredAt : new Date().toISOString());
-    if (!events.some((e) => e.rawStatus.toUpperCase() === raw.toUpperCase() && e.occurredAt === when)) events.push({ status: mapB2bStatus(raw), rawStatus: raw.slice(0, 200), location: loc?.slice(0, 200) ?? last?.location, occurredAt: when, remark: remark?.slice(0, 300) ?? undefined });
+    if (!events.some((e) => e.rawStatus.toUpperCase() === raw.toUpperCase() && e.occurredAt === when)) events.push({ status: mapB2bStatus(raw), rawStatus: raw.slice(0, 200), location: loc?.slice(0, 200) ?? last?.location, occurredAt: when, ...(at || when === last?.occurredAt ? {} : { noTime: true }), remark: remark?.slice(0, 300) ?? undefined });
   }
   const status = raw ? mapB2bStatus(raw) : last!.status;
   return { status, events, etaDate: eta ?? undefined, raw: raw || last!.rawStatus };

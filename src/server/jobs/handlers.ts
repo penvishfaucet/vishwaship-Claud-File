@@ -683,6 +683,11 @@ export async function scheduleTrackingPolls(now = new Date()) {
       or(gte(S.createdAt, old), notInArray(S.status, ["booked", "pickup_pending"]), isNull(S.lastSyncAt), lt(S.lastSyncAt, sixH))))
     .orderBy(sql`${S.lastSyncAt} asc nulls first`)
     .limit(600);
+  // cancelled / lost on the courier's word while our booking still stands: looked at again every 6 hours, because such a
+  // parcel can be alive (tracking/service.ts reopens it only when the courier really moved it). Bookings we cancelled are not asked.
+  live.push(...await db.select({ id: S.id }).from(S)
+    .where(and(eq(S.bookingStatus, "confirmed"), ne(S.provider, "demo"), isNotNull(S.awb), inArray(S.status, ["cancelled", "lost"]), gte(S.createdAt, old), or(isNull(S.lastSyncAt), lt(S.lastSyncAt, sixH))))
+    .limit(50));
   // spread over up to 4 minutes: all at once made the courier partners answer "rate limit reached" (2026-12-22)
   const step = Math.min(1500, 240_000 / Math.max(1, live.length));
   for (const [i, s] of live.entries()) await enqueue("tracking.poll", { shipmentId: s.id }, { dedupeKey: `track:${s.id}:${slot}`, runAt: new Date(now.getTime() + Math.round(i * step)) });

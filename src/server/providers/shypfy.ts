@@ -312,7 +312,7 @@ export function parseShypfyTrack(j: Record<string, unknown>, awb: string) {
     const ndr = firstString(t, ["ndrStatus"]);
     const desc = firstString(t, ["desc"]);
     const remark = [desc && desc !== current ? desc : null, ndr].filter(Boolean).join(" · ");
-    if (!events.some((e) => e.rawStatus === current && e.occurredAt === at)) events.push({ status, rawStatus: current.slice(0, 200), location: firstString(t, ["location"]) ?? undefined, occurredAt: at, ...(remark ? { remark: remark.slice(0, 200) } : {}) });
+    if (!events.some((e) => e.rawStatus === current && e.occurredAt === at)) events.push({ status, rawStatus: current.slice(0, 200), location: firstString(t, ["location"]) ?? undefined, occurredAt: at, ...(msIso(t.ctime) || events.length ? {} : { noTime: true }), ...(remark ? { remark: remark.slice(0, 200) } : {}) });
   }
   const edd = msIso(j.edd);
   return { awb: firstString(j, ["_id"]) ?? awb, status, current, events, etaDate: edd ?? undefined, ndrActions: (Array.isArray(t.ndrActions) ? t.ndrActions : []).map(String) };

@@ -32,6 +32,33 @@ export function isProgress(current: string, next: string) {
  */
 const MOVED_ON = ["ndr", "out_for_delivery"];
 
+const RETURNING = ["rto_initiated", "rto_in_transit"];
+const ATTEMPT = ["out_for_delivery", "ndr"];
+/** Physical steps: a parcel seen there is alive. */
+const MOVED = ["picked_up", "in_transit", "at_delivery_center", "out_for_delivery", "ndr", "delivered", "rto_initiated", "rto_in_transit", "rto_delivered"];
+/**
+ * Partners that pass on the courier's text. Their "Delivered" on the way back to the sender reads like a delivery to the
+ * buyer; the other partners have their own code for a returned parcel.
+ */
+const TEXT_ONLY = new Set(["shipmozo", "shipmozo_plus", "quickpost", "quickpost_b2b", "blitzshipz", "shiprocket"]);
+
+type Line = { status: string; raw: string | null; location: string | null; at: Date };
+/**
+ * Is the parcel on its way back? null = never sent back, "called_off" = the courier took it out for delivery again at the
+ * SAME place where it tried before the return (Delhivery 23953315836283, 2026-12-25: we showed RTO, their website a new
+ * delivery attempt). An out-for-delivery scan anywhere else is the return reaching the sender.
+ */
+export function returnState(lines: Line[]): "returning" | "called_off" | null {
+  const rto = lines.filter((l) => RETURNING.includes(l.status));
+  if (!rto.length) return null;
+  const from = Math.max(...rto.map((l) => l.at.getTime())), began = Math.min(...rto.map((l) => l.at.getTime()));
+  const place = (l: Line) => (l.location ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const picked = new Set(lines.filter((l) => l.status === "picked_up").map(place));
+  const tried = new Set(lines.filter((l) => l.at.getTime() < began && ATTEMPT.includes(l.status)).map(place).filter((p) => p && !picked.has(p)));
+  const again = lines.some((l) => l.at.getTime() > from && ((["out_for_delivery", "delivered"].includes(l.status) && tried.has(place(l))) || /rto[_ ]cancel/i.test(l.raw ?? "")));
+  return again ? "called_off" : "returning";
+}
+
 /** Unguessable public reference for buyer tracking links. Created lazily, never changes. */
 export async function ensurePublicRef(shipmentId: string): Promise<string> {
   const db = await getDb();
@@ -52,16 +79,19 @@ export async function ensurePublicRef(shipmentId: string): Promise<string> {
 export async function ingestEvents(shipmentId: string, events: TrackingEvent[], source: "webhook" | "poll" | "manual", etaDate?: string, said?: NormalizedStatus) {
   const db = await getDb();
   const [sh] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, shipmentId));
-  if (!sh) return { inserted: 0, status: null as string | null };
+  if (!sh) return { inserted: 0, status: null as string | null, said };
   let inserted = 0;
   // Duplicate and out-of-order updates are safe: every event is kept in history (deduped), but the
   // shipment's status / latest location / time only move to an event at least as new as the stored one.
   const valid = events.filter((e) => e && e.status && !Number.isNaN(new Date(e.occurredAt).getTime()));
   const time = (e: TrackingEvent) => new Date(e.occurredAt).getTime();
-  // carriers that only report the latest status (no scan time) would otherwise add the same line every poll
-  const [prev] = await db.select({ status: schema.shipmentEvents.status, raw: schema.shipmentEvents.rawStatus, location: schema.shipmentEvents.location })
-    .from(schema.shipmentEvents).where(eq(schema.shipmentEvents.shipmentId, shipmentId)).orderBy(sql`${schema.shipmentEvents.occurredAt} desc`).limit(1);
-  let last = prev ? { status: prev.status, raw: prev.raw ?? "", location: prev.location ?? null } : null;
+  // a scan line with the word "cancel" is not a cancelled shipment: only the courier's current status (or its push) is.
+  // Kept in the history without a step of its own (6 live parcels were closed like this, 2026-12-24)
+  if (said && said !== "cancelled") for (const [i, e] of valid.entries()) if (e.status === "cancelled") valid[i] = { ...e, status: "booked" };
+  const E = schema.shipmentEvents;
+  const stored = await db.select({ id: E.id, status: E.status, raw: E.rawStatus, location: E.location, remark: E.remark, at: E.occurredAt, source: E.source }).from(E).where(eq(E.shipmentId, shipmentId));
+  const newest = stored.reduce<(typeof stored)[number] | null>((a, b) => (!a || b.at > a.at ? b : a), null);
+  const lines: Line[] = stored.map((x) => ({ ...x }));
   // newest line the courier itself sent before this update: our own lines ("Pickup scheduled", "Pickup requested",
   // written at booking time) must never hide a later courier scan whose clock runs behind ours (Shipmozo 2026-12-08)
   const [carrierPrev] = source === "manual" ? [] : await db.select({ at: sql<Date | string | null>`max(${schema.shipmentEvents.occurredAt})` })
@@ -69,14 +99,26 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   const carrierLastAt = carrierPrev?.at ? new Date(carrierPrev.at) : null;
   for (const e of [...valid].sort((a, b) => time(a) - time(b))) {
     const at = new Date(e.occurredAt);
-    const same = last && last.status === e.status && last.raw === (e.rawStatus ?? "") && (last.location ?? null) === (e.location ?? null);
-    last = { status: e.status, raw: e.rawStatus ?? "", location: e.location ?? null };
-    if (same && source === "poll" && sh.lastEventAt && at >= sh.lastEventAt) continue;
-    const r = await db.insert(schema.shipmentEvents).values({
-      id: newId("ev"), shipmentId, dedupeKey: `${shipmentId}:${e.status}:${e.rawStatus}:${at.toISOString()}`,
-      status: e.status, rawStatus: e.rawStatus, location: e.location ?? null, occurredAt: at, source, remark: e.remark?.slice(0, 300) ?? null,
-    }).onConflictDoNothing().returning({ id: schema.shipmentEvents.id });
+    const remark = e.remark?.slice(0, 300) ?? null;
+    // a courier that gives no scan time: the same line again is not news. A repeated text WITH its own time is a new scan
+    // (QuickPost writes "In Transit" on every scan; the words are in the remark), so it is always kept.
+    if (e.noTime && newest && newest.status === e.status && (newest.raw ?? "") === (e.rawStatus ?? "")) continue;
+    const twins = stored.filter((x) => x.source !== "manual" && (x.raw ?? "") === (e.rawStatus ?? "") && x.at.getTime() === at.getTime() && (!x.remark || !remark || x.remark === remark));
+    if (twins.length) {
+      // the same scan, read better since: correct the line instead of adding it twice
+      if (!twins.some((x) => x.status === e.status)) {
+        await db.update(E).set({ status: e.status }).where(eq(E.id, twins[0].id));
+        twins[0].status = e.status;
+        lines.push({ status: e.status, raw: e.rawStatus, location: e.location ?? null, at });
+      }
+      continue;
+    }
+    const r = await db.insert(E).values({
+      id: newId("ev"), shipmentId, dedupeKey: `${shipmentId}:${e.rawStatus}:${at.toISOString()}:${(remark ?? "").slice(0, 80)}`,
+      status: e.status, rawStatus: e.rawStatus, location: e.location ?? null, occurredAt: at, source, remark,
+    }).onConflictDoNothing().returning({ id: E.id });
     inserted += r.length;
+    if (r.length) { stored.push({ id: r[0].id, status: e.status, raw: e.rawStatus, location: e.location ?? null, remark, at, source }); lines.push({ status: e.status, raw: e.rawStatus, location: e.location ?? null, at }); }
     if (r.length && e.destinationAmendment) await amendDestination(sh.orderId, shipmentId, e.destinationAmendment, source, at);
   }
   // several lines at the same moment (a scan plus the courier's own current status): the most advanced one counts
@@ -89,8 +131,24 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
   const patch: Partial<typeof schema.shipments.$inferInsert> = {};
   if (etaDate && !Number.isNaN(new Date(etaDate).getTime())) patch.etaDate = new Date(etaDate);
   // a scan text we do not know is stored as "booked": the newest scan we do know decides the status
-  const known = valid.filter((e) => e.status !== "booked").sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0];
+  let known = valid.filter((e) => e.status !== "booked").sort((a, b) => time(b) - time(a) || (RANK[b.status] ?? 0) - (RANK[a.status] ?? 0))[0] as TrackingEvent | undefined;
   let at = latestAt;
+  const back = source === "manual" ? null : returnState(lines);
+  const saidBack = !!said && said.startsWith("rto_");
+  // "Delivered" of a parcel that was sent back = back with the sender, not with the buyer
+  if (back === "returning" && TEXT_ONLY.has(sh.provider)) {
+    if (known?.status === "delivered") known = { ...known, status: "rto_delivered" };
+    if (said === "delivered") said = "rto_delivered";
+  }
+  // the return was called off: the new attempt counts, as on the courier's website
+  if (back === "called_off" && !saidBack && RETURNING.includes(status) && known && !known.status.startsWith("rto_")) status = "in_transit";
+  // closed as cancelled / lost by mistake: the courier moved the parcel after that. Never a booking that was really
+  // cancelled (bookingStatus) and never on words about the pickup alone.
+  if ((status === "cancelled" || status === "lost") && source !== "manual" && sh.bookingStatus === "confirmed" && said !== "cancelled" && said !== "lost" && known && MOVED.includes(known.status)) {
+    const closedAt = Math.max(0, ...lines.filter((l) => l.status === sh.status).map((l) => l.at.getTime()));
+    // the line that closed it may have been corrected above: then any physical step proves that it is alive
+    if (time(known) > closedAt) status = said && MOVED.includes(said) ? said : known.status;
+  }
   if (latest && current) {
     if (newer) patch.lastEventAt = latestAt!;
     if (latest.location) patch.lastLocation = latest.location.slice(0, 200);
@@ -112,13 +170,14 @@ export async function ingestEvents(shipmentId: string, events: TrackingEvent[], 
     if (["picked_up", "in_transit", "at_delivery_center"].includes(status)) patch.pickupStatus = "picked_up";
   }
   if (Object.keys(patch).length) await db.update(schema.shipments).set(patch).where(eq(schema.shipments.id, shipmentId));
+  if (back === "called_off" && RETURNING.includes(sh.status) && !status.startsWith("rto_")) await returnCalledOff(sh.id, sh.awb).catch((e) => console.error("[return called off]", (e as Error).message));
   if (status !== sh.status) await onStatusChange(sh.orgId, sh.orderId, shipmentId, status as NormalizedStatus);
   // "POD uploaded" (Delhivery B2B / B2C) after delivery: ask for the POD now instead of waiting for the next retry
   else if (status === "delivered" && inserted > 0) {
     const podScan = valid.find((e) => /\bpod\b|proof of delivery/i.test(`${e.rawStatus ?? ""} ${e.remark ?? ""}`));
     if (podScan) await enqueue("pod.fetch", { shipmentId }, { dedupeKey: `pod:${shipmentId}:scan:${new Date(podScan.occurredAt).toISOString()}` }).catch(() => null);
   }
-  return { inserted, status };
+  return { inserted, status, said };
 }
 
 /** Carrier-confirmed change of the delivery address: update the order and keep the history. Never inferred from scans. */
@@ -137,6 +196,15 @@ async function amendDestination(orderId: string, shipmentId: string, next: Parti
   if (!ins.length) return;
   await db.update(schema.orders).set({ consignee: { ...prev, ...changes } }).where(eq(schema.orders.id, orderId));
   await audit({ actorKind: "system", orgId: o.orgId, action: "shipment.destination_amended", targetType: "order", targetId: orderId, details: { fields: Object.keys(changes) } });
+}
+
+/** The return charge follows RTO parcels only (rto/auto.ts): money already taken for a return that did not happen needs a person. */
+async function returnCalledOff(shipmentId: string, awb: string | null) {
+  const db = await getDb();
+  const [c] = await db.select({ paid: schema.rtoCharges.chargedPaise }).from(schema.rtoCharges).where(eq(schema.rtoCharges.shipmentId, shipmentId));
+  if (!c || c.paid <= 0) return;
+  await db.insert(schema.staffAlerts).values({ id: `rtooff_${shipmentId}`, kind: "tracking_differs", perm: "shipments.read", href: `/admin/shipments/${shipmentId}/`,
+    title: `Return called off: AWB ${awb} is out for delivery again, but the customer already paid ₹${(c.paid / 100).toFixed(2)} RTO charge. Check the refund.` }).onConflictDoNothing();
 }
 
 async function onStatusChange(orgId: string, orderId: string, shipmentId: string, status: NormalizedStatus) {
@@ -183,6 +251,7 @@ export async function refreshFromCarrier(shipmentId: string, opts: { willRetry?:
   }
   const res = await ingestEvents(shipmentId, r.value.events, "poll", r.value.etaDate, r.value.status);
   await markSynced(shipmentId);
+  if (res.status) await (await import("./health")).alertDifferentStatus(sh, res.status, res.said ?? r.value.status).catch((e) => console.error("[tracking differs]", (e as Error).message));
   if (r.value.chargedWeightGrams && r.value.chargedWeightGrams !== sh.carrierWeightGrams) {
     try { const { raiseWeightDiscrepancy } = await import("@/server/weight/service"); await raiseWeightDiscrepancy({ shipmentId, carrierGrams: r.value.chargedWeightGrams, source: "api" }); }
     catch (e) { console.error("[weight]", shipmentId, (e as Error).message); }

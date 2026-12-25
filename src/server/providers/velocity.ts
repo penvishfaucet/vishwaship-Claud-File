@@ -1,7 +1,7 @@
 import { isReturnEvent } from "@/lib/courier-events";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
-import { carrierFromName } from "./shipmozo";
+import { carrierFromName, mapShipmozoStatus } from "./shipmozo";
 import {
   type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result, type ShippingAdapter,
   type TrackingEvent, unsupported, weightFields,
@@ -116,16 +116,21 @@ export function mapVelocityStatus(raw: string): NormalizedStatus {
   };
   if (exact[s]) return exact[s];
   if (!s || s === "externally_fulfilled" || s === "others") return "booked";
-  if (/cancel/.test(s)) return "cancelled";
-  if (/\brto\b|^rto_|return_to_origin/.test(s)) return /deliver/.test(s) ? "rto_delivered" : /initiat/.test(s) ? "rto_initiated" : "rto_in_transit";
+  if (/cancel/.test(s)) return mapShipmozoStatus(raw);
+  // Ekart return leg ("return_expected", "return_out_for_delivery"): the line next to it carries the RTO code
+  if (/^return_(expected|received|out_for)/.test(s)) return "booked";
+  if (/(^|_)rto(_|$)|return_to_origin/.test(s)) return /delivered/.test(s) && !/undelivered|not_delivered/.test(s) ? "rto_delivered" : /initiat/.test(s) ? "rto_initiated" : "rto_in_transit";
   if (/out_for_delivery|^ofd$/.test(s)) return "out_for_delivery";
   if (/undeliver|ndr|not_delivered|delivery_attempt/.test(s)) return "ndr";
   if (/^delivered$|_delivered$|^delivered_/.test(s)) return "delivered";
   if (/out_for_pickup|pickup_?failed|pickup_reattempt|pickup_(scheduled|assigned|generated|pending)/.test(s)) return "pickup_pending";
   if (/picked_up|^pickup_done|shipment_picked/.test(s)) return "picked_up";
+  if (/reached_at_(destination|delivery)/.test(s)) return "at_delivery_center";
   if (/in_transit|^shipped$|dispatched|reached|arrived|connected|departed|added_to_(bag|trip)|vehicle_delayed|delayed_due_to/.test(s)) return "in_transit";
   if (/\blost\b/.test(s)) return "lost";
-  return "booked";
+  // the courier's own scan words, shared by every partner. "Delivered" only from Velocity's own code: it also knows a return
+  const words = mapShipmozoStatus(raw);
+  return words === "delivered" ? "booked" : words;
 }
 
 /** One courier from /rates → priced quote. GST basis from config.gstTreatment (default exclusive: GST is added on top). */
@@ -199,7 +204,7 @@ export function parseVelocityTrack(j: Record<string, unknown>, awb: string) {
   // the guide: the top-level shipment_status is authoritative (carrier events can arrive out of order)
   const current = firstString(td, ["shipment_status", "track_status"]) ?? firstString(t0, ["current_status"]) ?? "";
   const status = current && !/^\d+$/.test(current) ? mapVelocityStatus(current) : events.at(-1)?.status ?? "booked";
-  if (current && !/^\d+$/.test(current) && events.at(-1)?.status !== status) events.push({ status, rawStatus: current.slice(0, 200), occurredAt: events.at(-1)?.occurredAt ?? new Date().toISOString() });
+  if (current && !/^\d+$/.test(current) && events.at(-1)?.status !== status) events.push({ status, rawStatus: current.slice(0, 200), occurredAt: events.at(-1)?.occurredAt ?? new Date().toISOString(), ...(events.length ? {} : { noTime: true }) });
   const eta = firstString(td, ["etd", "edd", "estimated_delivery_date"]) ?? firstString(t0, ["edd"]);
   const label = firstString(td, ["label_url"]);
   return {

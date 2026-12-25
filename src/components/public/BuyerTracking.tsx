@@ -2,8 +2,9 @@ import { BrandLogo } from "@/components/BrandLogo";
 import type { TrackingPageSettings } from "@/lib/tracking-page";
 import { carrierLogo } from "@/lib/site";
 import { statusLabel } from "@/lib/status";
-import type { Milestone, ScanLine } from "@/lib/tracking-timeline";
+import { type Milestone, type ScanLine, readScans } from "@/lib/tracking-timeline";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
+import { LiveRefresh } from "@/components/tracking/LiveRefresh";
 
 export type BuyerShipment = {
   orderNumber: string; awb: string | null; carrierCode: string; carrierName: string; status: string;
@@ -38,6 +39,7 @@ export function BuyerTracking({ brand, shipment, footer, preview, children }: { 
         {children}
         {!shipment ? null : (
           <section style={{ background: "#fff", border: "1px solid #e7e5df", borderRadius: 16, padding: 20 }}>
+            {!preview && !["delivered", "rto_delivered", "cancelled", "lost", "reverse_delivered"].includes(shipment.status) && <LiveRefresh />}
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
               <div>
                 <div style={{ fontSize: 12, color: "#6b7183" }}>Order</div>
@@ -84,6 +86,6 @@ export function BuyerTracking({ brand, shipment, footer, preview, children }: { 
 }
 
 /** Map events to buyer-safe labels. */
-export function toBuyerEvents(events: Array<{ status: string; location: string | null; occurredAt: Date }>) {
-  return events.map((e) => ({ status: statusLabel(e.status), location: e.location, at: e.occurredAt.toISOString() }));
+export function toBuyerEvents(events: Array<{ status: string; location: string | null; occurredAt: Date; rawStatus?: string | null; remark?: string | null }>) {
+  return readScans(events).map((e) => ({ status: statusLabel(e.status), location: e.location, at: e.occurredAt.toISOString() }));
 }

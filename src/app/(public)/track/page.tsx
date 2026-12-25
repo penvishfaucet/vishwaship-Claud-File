@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
+import { LiveRefresh } from "@/components/tracking/LiveRefresh";
 import Link from "next/link";
 import { CheckCircle2, Clock, PackageSearch, Search, Truck } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
@@ -58,6 +59,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
 
         {r && (
           <article className="w-card w-trk" aria-labelledby="trk-res">
+            {!["delivered", "rto_delivered", "cancelled", "lost", "reverse_delivered"].includes(r.status) && <LiveRefresh />}
             <header>
               <div className="who">
                 {logo ? <img src={logo} alt="" /> : <span className="ph"><Truck size={22} aria-hidden="true" /></span>}

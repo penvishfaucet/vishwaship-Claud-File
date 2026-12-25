@@ -73,26 +73,42 @@ export function carrierFromName(name: string): { code: string; name: string } {
   return hit ? { code: hit[1], name: hit[2] } : { code: `sm-${n.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "courier"}`, name: name.trim().slice(0, 60) || "Courier" };
 }
 
+/**
+ * Does a text with "cancel" say that the SHIPMENT is cancelled? Not when it is only the pickup (Movin 2026-12-21), a late
+ * flight / vehicle ("COMM FLIGHT,VEH/TRAIN; DELAYED/CANCELLED", Blue Dart) or the receiver refusing at the door
+ * ("Code verified cancellation", Delhivery): those parcels are alive (6 found closed by mistake on 2026-12-24).
+ */
+export function saysCancelled(raw: string): boolean {
+  const s = raw.toLowerCase().replace(/[_-]+/g, " ");
+  if (!/cancel/.test(s) || /pick ?up|flight|\bveh|train|delay|\b(code|otp)\b/.test(s)) return false;
+  return /\b(order|shipment|seller|shipper)\b/.test(s) || !/consignee|customer|receiver|recipient|buyer/.test(s);
+}
+/** The receiver called the delivery off at the door: a failed attempt, never a cancelled shipment. */
+const refusedAtDoor = (s: string) => /cancel/.test(s) && !/pick ?up|flight|\bveh|train|delay/.test(s);
+
 /** Normalise a Shipmozo / courier status text. Unknown text never implies pickup (kept as "booked"). */
 export function mapShipmozoStatus(raw: string): NormalizedStatus {
   const s = raw.toLowerCase().replace(/[_-]+/g, " ").trim();
   if (!s) return "booked";
-  // "Pickup cancelled" is only the pickup, the shipment can still move (Movin, 2026-12-21)
-  if (/cancel/.test(s) && !/pick ?up/.test(s)) return "cancelled";
-  if (/\brto\b|return to origin|returned to (origin|seller|shipper)/.test(s)) {
-    if (/deliver/.test(s)) return "rto_delivered";
+  if (saysCancelled(raw)) return "cancelled";
+  if (/\brto\b|return(ed)? to (origin|seller|shipper)/.test(s)) {
+    // "RTO out for delivery" is still on its way back
+    if (/delivered/.test(s) && !/undelivered|not delivered/.test(s)) return "rto_delivered";
     if (/initiat|marked/.test(s)) return "rto_initiated";
     return "rto_in_transit";
   }
   if (/\blost\b/.test(s)) return "lost";
+  if (refusedAtDoor(s)) return "ndr";
   if (/undeliver|not delivered|delivery fail|failed delivery|\bndr\b|attempt(ed)? fail|refused|consignee not available/.test(s)) return "ndr";
-  if (/out for delivery|\bofd\b/.test(s)) return "out_for_delivery";
+  if (/out ?for ?delivery|\bofd\b/.test(s)) return "out_for_delivery";
+  if (/(to|not|will|cannot|could|can) be delivered/.test(s)) return "booked";
   if (/delivered/.test(s)) return "delivered";
-  if (/not picked|out for pickup|out to p\/u|pickup ?failed|pickup re ?attempt|not ready for pickup|pickup (pending|awaited|re ?scheduled|scheduled|generated|requested|queued|cancel)|pickup (has been )?registered|pending pickup|awaiting pickup|ready to (ship|pickup)|pickup exception/.test(s)) return "pickup_pending";
+  if (/inscan pending/.test(s)) return "booked"; // Xpressbees, before the pickup
+  if (/not picked|out ?for ?pickup|assigned for pickup|pickup not (done|attempted)|out to p\/u|pickup ?failed|pickup re ?attempt|not ready for pickup|pickup (pending|awaited|re ?scheduled|scheduled|generated|requested|queued|cancel)|pickup (has been )?registered|pending pickup|awaiting pickup|ready to (ship|pickup)|pickup exception/.test(s)) return "pickup_pending";
   // courier scan codes too, e.g. Movin "PICKEDUP_FROM_MERCHANT", "INSCANNED_DESTINATION_BRANCH", "OUTSCANNED_ORIGIN_BRANCH"
-  if (/^picked$|picked ?up|pickup (done|complete|successful)|shipment picked/.test(s)) return "picked_up";
-  if (/at (the )?delivery cent(er|re)|reached (at )?destination|at destination|destination (hub|branch|cent(er|re))|arrived at delivery|reached delivery/.test(s)) return "at_delivery_center";
-  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|hub|arrived|(in|out) ?scanned|interim|origin branch|processing cent(er|re)|received at|added to (bag|trip)|vehicle (departed|delayed)|delayed due to/.test(s)) return "in_transit";
+  if (/^picked$|picked ?up|pick ?done|pickup ?(done|complete|successful)|shipment picked/.test(s)) return "picked_up";
+  if (/assigned for delivery|at (the )?delivery cent(er|re)|reached (at )?destination|at destination|destination (hub|branch|cent(er|re))|arrived at delivery|reached delivery/.test(s)) return "at_delivery_center";
+  if (/in transit|intransit|dispatched|departed|shipped|connected|bagged|\bbag (added|removed|received)|hub|arrived|\b(in|out) ?scan(ned)?\b|(in|out) ?scanned|interim|origin branch|processing cent(er|re)|rec(ei|ie)ved at|added to dispatch|weight captured|scanned through|misrouted|network delay|added to (bag|trip)|vehicle (departed|delayed)|delayed due to/.test(s)) return "in_transit";
   if (/manifest|booked|awb (assigned|generated)|new|order (placed|created)|courier assigned|label generated/.test(s)) return "booked";
   return "booked";
 }

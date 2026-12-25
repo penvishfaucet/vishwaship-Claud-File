@@ -10,6 +10,7 @@ import { getDb, schema } from "@/server/db/client";
 import { requireFeature } from "@/server/features";
 import { portalContext } from "@/server/portal/context";
 import { ensurePublicRef, timeline } from "@/server/tracking/service";
+import { refreshOnView } from "@/server/tracking/on-view";
 import { OneShipment } from "@/components/tracking/ShipmentTracking";
 import { buildMilestones, buildScans } from "@/lib/tracking-timeline";
 import { hideProviders } from "@/server/customer-safe";
@@ -43,7 +44,8 @@ export default async function PortalTrack({ searchParams }: { searchParams: Prom
         <button className="btn btn-orange">Track</button>
       </form>
       {q && found.length === 0 && <p className="mt12 muted" role="status">No shipment in your account matches “{q}”.</p>}
-      {await Promise.all(found.map(async ({ s, o }) => {
+      {await Promise.all(found.map(async ({ s: before, o }) => {
+        const s = (await refreshOnView(before)) ? (await db.select().from(schema.shipments).where(eq(schema.shipments.id, before.id)))[0] : before;
         const events = await timeline(s.id);
         const ref = await ensurePublicRef(s.id);
         const shareUrl = page?.isPublished && !page.disabledByAdmin ? `${appUrl}/t/${page.slug}/${ref}` : `${appUrl}/t/${ref}`;

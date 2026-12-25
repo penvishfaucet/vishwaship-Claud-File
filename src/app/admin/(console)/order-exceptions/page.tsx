@@ -8,6 +8,7 @@ import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { getSetting } from "@/server/quotes/service";
 import { refreshFromCarrier } from "@/server/tracking/service";
+import { QUIET_HOURS, trackingOverview } from "@/server/tracking/health";
 import { type PrintFormat, PRINT_FORMATS } from "@/lib/order-view";
 import { statusLabel } from "@/lib/status";
 
@@ -57,6 +58,7 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
     .where(eq(schema.shipments.bookingStatus, "pending")).orderBy(desc(schema.shipments.createdAt)).limit(200);
   const unsureOrders = await db.select({ id: schema.orders.id, n: schema.orders.orderNumber, pay: schema.orders.paymentType, at: schema.orders.createdAt, o: schema.orgs.businessName }).from(schema.orders)
     .innerJoin(schema.orgs, eq(schema.orgs.id, schema.orders.orgId)).where(eq(schema.orders.status, "needs_reconcile")).orderBy(desc(schema.orders.createdAt)).limit(200);
+  const live = await trackingOverview();
   const inr = (p: number | null) => (p == null ? "—" : `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   return (
     <>
@@ -97,6 +99,21 @@ export default async function OrderExceptions({ searchParams }: { searchParams: 
               {pendingRows.map(({ s: x, o, n }) => <tr key={x.id}><td className="small">{o.businessName}</td><td><Link className="id-link" href={`/admin/shipments/${x.id}/`}>{n}</Link></td><td><span className="chip c-pending">Booked · LR/AWB pending</span></td><td className="mono tiny">{x.providerOrderRef ?? "—"}</td><td className="small">{fmt(x.createdAt)}</td></tr>)}
               {unsureOrders.map((u) => <tr key={u.id}><td className="small">{u.o}</td><td className="small">{u.n}</td><td><span className="chip c-pending">Timed out — checking courier</span></td><td className="tiny muted">{u.pay.toUpperCase()}</td><td className="small">{fmt(u.at)}</td></tr>)}
             </tbody></table></div>
+        )}
+      </section>
+
+      <section className="mb16">
+        <h2 className="b mb12" style={{ fontSize: 16 }}>Live tracking by courier account</h2>
+        <p className="small muted" style={{ marginTop: -6 }}>Every parcel on the way is checked with the courier partner every 10 minutes. “Checked late” should be 0.</p>
+        {live.accounts.length === 0 ? <div className="card empty"><p className="muted">No parcel on the way.</p></div> : (
+          <div className="card p0 tbl-wrap"><table className="tbl">
+            <thead><tr><th>Courier account</th><th>On the way</th><th>Oldest check</th><th>Checked late (1 h+)</th><th>Failing</th><th>No new scan for {QUIET_HOURS} h</th></tr></thead>
+            <tbody>{live.accounts.map((a) => <tr key={a.id}><td className="small">{a.label ?? "—"}</td><td>{a.active}</td><td className="small">{fmt(a.oldest)}</td><td className={a.late ? "t-bad b" : ""}>{a.late}</td><td className={a.failing ? "t-bad b" : ""}>{a.failing}</td><td className={a.quiet ? "b" : ""}>{a.quiet}</td></tr>)}</tbody></table></div>
+        )}
+        {live.still.length > 0 && (
+          <div className="card p0 tbl-wrap mt12"><table className="tbl">
+            <thead><tr><th>Customer</th><th>Order</th><th>Courier / AWB</th><th>Status</th><th>Last courier scan</th></tr></thead>
+            <tbody>{live.still.map((x) => <tr key={x.id}><td className="small">{x.org}</td><td className="small">{x.order}</td><td className="small">{x.carrier}<div className="mono tiny"><Link className="link-navy" href={`/admin/shipments/${x.id}/`}>{x.awb}</Link></div></td><td className="small">{statusLabel(x.status)}</td><td className="small">{x.lastEventAt ? fmt(x.lastEventAt) : "None yet"}</td></tr>)}</tbody></table></div>
         )}
       </section>
 

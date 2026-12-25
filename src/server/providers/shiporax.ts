@@ -269,13 +269,13 @@ export const shiporaAdapter: ShippingAdapter = {
     if (!r.ok) return r;
     const d = (r.value.data ?? {}) as Record<string, unknown>;
     const cur = firstString(d, ["currentStatus", "current_status", "status", "waybillDetails.currentStatus", "tracking.status"]) ?? "";
-    const at = istIso(firstString(d, ["statusDate", "status_date", "updatedAt", "updated_at", "waybillDetails.statusDate"]) ?? "") ?? new Date().toISOString();
+    const at = istIso(firstString(d, ["statusDate", "status_date", "updatedAt", "updated_at", "waybillDetails.statusDate"]) ?? "");
     const hist = (d.history ?? d.scans ?? d.events ?? d.tracking_history ?? []) as Array<Record<string, unknown>>;
     const events: TrackingEvent[] = (Array.isArray(hist) ? hist : []).flatMap((x) => {
       const st = firstString(x, ["status", "currentStatus", "activity"]); const t = istIso(firstString(x, ["statusDate", "date", "time", "createdAt", "created_at"]) ?? "");
       return st && t ? [{ status: mapShiporaStatus(st), rawStatus: st, occurredAt: t, location: firstString(x, ["location", "city"]) ?? undefined }] : [];
     });
-    if (cur && !events.some((e) => e.rawStatus === cur)) events.push({ status: mapShiporaStatus(cur), rawStatus: cur, occurredAt: at });
+    if (cur && !events.some((e) => e.rawStatus === cur)) events.push({ status: mapShiporaStatus(cur), rawStatus: cur, occurredAt: at ?? new Date().toISOString(), ...(at ? {} : { noTime: true }) });
     if (!events.length) return { ok: false, error: { category: "not_found", message: "No tracking data yet", retryable: true } };
     return { ok: true, value: { awb, carrierName: firstString(d, ["courierName", "courier_name"]) ?? "Courier", status: mapShiporaStatus(cur || events[events.length - 1].rawStatus), events, weightFields: weightFields(d) } };
   },
