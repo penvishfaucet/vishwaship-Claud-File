@@ -9,6 +9,7 @@ import { ensureShippingOrder, type Line } from "./checkout";
 import { listStoreOrders, type StoreOrderView } from "./orders";
 import { logOrderEvent } from "./stock";
 import { isFeatured } from "@/lib/featured";
+import { isPushProvider } from "@/lib/push-courier";
 
 /**
  * Packing & Dispatch. The queue is every accepted order that has not left the warehouse yet: "To pack" (no courier
@@ -242,7 +243,7 @@ export async function packAndBook(orgId: string, userId: string, ids: string[], 
   return out;
 }
 
-export type CourierOption = { key: string; carrierName: string; serviceName: string; orders: number; totalPaise: number; cheapestFor: number; featured?: boolean };
+export type CourierOption = { key: string; carrierName: string; serviceName: string; orders: number; totalPaise: number; cheapestFor: number; featured?: boolean; push?: boolean };
 
 /**
  * Couriers that can take the selected (accepted, not yet booked) orders, with the total charge for the orders each one
@@ -265,7 +266,7 @@ export async function courierOptions(orgId: string, ids: string[]) {
     const min = Math.min(...[...best.values()].map((x) => x.total));
     cheapestTotal += min;
     for (const [k, x] of best) {
-      const cur = map.get(k) ?? { key: k, carrierName: hideProviders(x.carrierName), serviceName: hideProviders(x.serviceName), orders: 0, totalPaise: 0, cheapestFor: 0, ...(isFeatured(x) ? { featured: true } : {}) };
+      const cur = map.get(k) ?? { key: k, carrierName: hideProviders(x.carrierName), serviceName: hideProviders(x.serviceName), orders: 0, totalPaise: 0, cheapestFor: 0, ...(isFeatured(x) ? { featured: true } : {}), ...(isPushProvider(x.provider) ? { push: true } : {}) };
       cur.orders++; cur.totalPaise += x.total; if (x.total === min) cur.cheapestFor++;
       map.set(k, cur);
     }

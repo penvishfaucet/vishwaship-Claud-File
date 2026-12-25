@@ -10,8 +10,10 @@ import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type
 import { carrierKey } from "@/lib/carrier-key";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { pushLabel, pushedOffer } from "@/lib/push-courier";
+import { PushBadge } from "@/components/PushBadge";
 
-type Offer = { quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; warning?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
+type Offer = { push?: boolean; quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; warning?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
 export function BookExisting({ orderId, held, sellerConfirmId = null, storeName, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; sellerConfirmId?: string | null; storeName?: string; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
   const router = useRouter();
@@ -25,6 +27,7 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
   const [err, setErr] = useState<string | null>(null);
   // delivery / pickup / RTO record of each courier on this PIN, and the buyer's COD record (once rates are shown)
   const insights = useInsights(pin, mobile, !!offers);
+  const push = pushedOffer(offers ?? []); // our Delhivery B2C: green card (owner 2026-12-26)
   const best = bestCarrierOf(offers ?? [], insights);
   if (held) return (
     <div className="note small">
@@ -41,8 +44,8 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
     // Velocity's services first (owner 2026-12-11), then cheapest; unavailable last (owner 2026-11-30)
-    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; warning?: string | null; featured?: boolean }>)].sort(byCustomerPrice);
-    setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel((list.find((o) => !o.pending && !o.warning) ?? list.find((o) => !o.pending))?.quoteId ?? null);
+    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; warning?: string | null; featured?: boolean; push?: boolean }>)].sort(byCustomerPrice);
+    setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel((pushedOffer(list) ?? list.find((o) => !o.pending && !o.warning) ?? list.find((o) => !o.pending))?.quoteId ?? null);
   }
   async function runAuto() {
     setBusy(true); setErr(null);
@@ -89,7 +92,8 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
               const mine = variants(o).find((v) => v.quoteId === sel);
               const shown = mine ?? o;
               return (
-              <div key={o.quoteId} className={`ropt${mine ? " on" : ""}`} style={{ marginBottom: 0 }}>
+              <div key={o.quoteId} className={`ropt${mine ? " on" : ""}${push === o ? " push-on" : ""}`} style={{ marginBottom: 0 }}>
+              {push === o && <PushBadge label={pushLabel(o, offers)} />}
               <label style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 0 }}>
                 <input type="radio" name="q" checked={!!mine} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
                 {carrierLogo(o.carrierCode) && <img className="clogo-sm" src={carrierLogo(o.carrierCode)!} alt="" />}

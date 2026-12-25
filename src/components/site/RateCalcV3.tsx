@@ -6,6 +6,8 @@ import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { PushBadge } from "@/components/PushBadge";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { DIM_UNITS, type DimUnit, convertDim, toCm } from "@/lib/dims";
 
@@ -17,7 +19,7 @@ type Line = { code: string; label: string; sellPreTax: number };
 type Offer = {
   quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null;
   chargeableWeightGrams: number; lines: Line[]; sellingSubtotal: number; gst: number; total: number; isDemo: boolean;
-  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean; recommended?: boolean;
+  paymentMode?: Pay; payer?: { sender: number; receiver: number }; source: { key: string; name: string }; featured?: boolean; recommended?: boolean; push?: boolean;
   /** the same service on Bronze / Silver / Gold / Platinum (owner 2026-12-03/04); the price shown is Bronze */
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
   /** Courier cost (paise) — sent by the server only in Admin view of a customer's portal (owner 2026-12-12). */
@@ -277,6 +279,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
 
   // one list across B2C and B2B (owner rule 2026-11-23): Velocity's services first, cheapest first inside (owner 2026-12-11)
   const groups = [{ mode: "ALL" as const, list: [...offers].sort(byCustomerPrice) }];
+  const push = pushedOffer(offers); // our Delhivery B2C: green card (owner 2026-12-26)
   const unavailable = services.filter((s) => s.state !== "available");
 
   return (
@@ -416,13 +419,14 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
-              {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
+              {(limit && !showAll ? firstWithPush(list, limit) : list).map((o, i) => {
                 const lowest = list.reduce((m, x) => (x.total < m.total ? x : m), list[0]).quoteId === o.quoteId;
                 const logo = logos[o.carrierCode];
                 const isOpen = open === o.quoteId;
                 const fod = (o.payer?.receiver ?? 0) > 0;
                 return (
-                  <article key={o.quoteId} className={`rc-offer${i === 0 ? " best" : ""}`}>
+                  <article key={o.quoteId} className={`rc-offer${i === 0 ? " best" : ""}${push === o ? " push-on" : ""}`}>
+                    {push === o && <PushBadge label={pushLabel(o, offers)} />}
                     <div className="who">
                       <span className="lg">{logo ? <img src={logo} alt="" /> : <span className="ini">{o.carrierName.slice(0, 2).toUpperCase()}</span>}</span>
                       <span className="nm"><b>{o.carrierName} <span className={`rc-mode ${o.mode.toLowerCase()}`}>{o.mode}</span></b><span>{o.serviceName}</span><span className="src">via {o.source.name}</span></span>
@@ -430,7 +434,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
                       <li><Clock size={15} aria-hidden="true" />{o.etaDays ? `Est. ${o.etaDays} day${o.etaDays > 1 ? "s" : ""}` : "Transit time on booking"}</li>
-                      {(list.some((x) => x.recommended) ? o.recommended : o.featured && list.find((x) => x.featured) === o) && <li className="best">Recommended</li>}
+                      {!push && (list.some((x) => x.recommended) ? o.recommended : o.featured && list.find((x) => x.featured) === o) && <li className="best">Recommended</li>}
                       {lowest && <li className="best">Lowest price</li>}
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>

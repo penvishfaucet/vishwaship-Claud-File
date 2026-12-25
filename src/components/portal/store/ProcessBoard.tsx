@@ -1,6 +1,7 @@
 "use client";
 import { Boxes, FileDown, Printer, Share2, Truck } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { PushBadge } from "@/components/PushBadge";
 import { useEffect, useState } from "react";
 import { api, mediaSrc } from "./ui";
 
@@ -12,7 +13,7 @@ export type ProcessItem = {
 };
 type Result = { id: string; number: string; ok: boolean; message: string; awb: string | null; carrier: string | null; booked: boolean; codHold?: boolean };
 type FileLink = { label: string; url: string; at: number };
-type CourierOpt = { key: string; carrierName: string; serviceName: string; orders: number; totalPaise: number; cheapestFor: number };
+type CourierOpt = { key: string; carrierName: string; serviceName: string; orders: number; totalPaise: number; cheapestFor: number; push?: boolean };
 type Options = { considered: number; cheapestTotal: number; options: CourierOpt[]; skipped: string[] };
 
 const rs = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -165,7 +166,8 @@ export function ProcessBoard({ rows, tab, step, warehouseId, today }: { rows: Pr
             <div className="dp-couriers mt8" role="radiogroup" aria-label="Choose the courier for these orders">
               <p className="tiny muted" style={{ margin: "0 0 6px" }}>Rates for {opts.considered} order{opts.considered === 1 ? "" : "s"}{ids.length ? " (selected)" : " (all on this list)"}. Auto · cheapest would cost {rs(opts.cheapestTotal)} in total.{opts.skipped.length ? ` Not included: ${opts.skipped.join("; ")}.` : ""}</p>
               {opts.options.map((o) => (
-                <label key={o.key} className={`dp-courier${courier === o.key ? " on" : ""}`}>
+                <label key={o.key} className={`dp-courier${courier === o.key ? " on" : ""}${o.push ? " push-on" : ""}`}>
+                  {o.push && <PushBadge label="Recommended" />}
                   <input type="radio" name="dp-courier" checked={courier === o.key} onChange={() => setCourier(o.key)} />
                   <span className="dp-c-name"><b>{o.carrierName}</b><span className="tiny muted">{o.serviceName}</span></span>
                   <span className="dp-c-cov tiny">{o.orders === opts.considered ? "All orders" : `${o.orders} of ${opts.considered} orders`}{o.cheapestFor ? ` · cheapest for ${o.cheapestFor}` : ""}</span>

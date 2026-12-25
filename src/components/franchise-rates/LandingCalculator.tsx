@@ -5,12 +5,14 @@ import { B2B_ABOVE_KG, modeForKg } from "@/lib/landing-rates";
 import { chargeableKg } from "@/lib/payment";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { PushBadge } from "@/components/PushBadge";
 
 type Pay = "prepaid" | "cod" | "fod";
 type Line = { code: string; label: string; sellPreTax: number };
 type Offer = {
   carrierCode: string; carrierName: string; serviceName: string; mode: "B2C" | "B2B"; etaDays: number | null; chargeableWeightGrams: number;
-  total: number; sellingSubtotal: number; gst: number; lines: Line[]; payer: { sender: number; receiver: number }; partnerCode: string | null;
+  total: number; sellingSubtotal: number; gst: number; lines: Line[]; payer: { sender: number; receiver: number }; partnerCode: string | null; push?: boolean;
 };
 type Pin = { city: string; state: string; locality: string | null } | null;
 type Result = { mode: "B2C" | "B2B"; pay: Pay; offers: Offer[]; empty: { message: string } | null; pins: { origin: Pin; dest: Pin } };
@@ -175,7 +177,8 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
   }
 
   const list = [...(res?.offers ?? [])].sort(byCustomerPrice); // cheapest first (owner 2026-12-14)
-  const shown = showAll ? list : list.slice(0, 6);
+  const shown = showAll ? list : firstWithPush(list, 6);
+  const push = pushedOffer(list);
   const PAYS: Array<[Pay, string, string]> = [
     ["prepaid", "Prepaid", "You pay freight"],
     ["cod", "COD", "Courier collects cash"],
@@ -272,8 +275,9 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
                 const fod = o.payer.receiver > 0;
                 const isOpen = open === i;
                 return (
-                  <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}`} style={{ ["--i" as string]: i }}>
-                    {o.total === Math.min(...list.map((x) => x.total)) && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
+                  <li key={`${o.carrierCode}-${o.serviceName}-${i}`} className={`lc-row${i === 0 ? " best" : ""}${push === o ? " push-on" : ""}`} style={{ ["--i" as string]: i }}>
+                    {push === o && <PushBadge label={pushLabel(o, list)} />}
+                    {push !== o && o.total === Math.min(...list.map((x) => x.total)) && <span className="lc-best"><Sparkles size={12} aria-hidden="true" /> Cheapest</span>}
                     <span className="lc-logo">{logo ? <img src={logo} alt="" loading="lazy" /> : <Package size={20} aria-hidden="true" />}</span>
                     <span className="lc-name"><b>{o.carrierName}</b><small>{o.serviceName}{o.mode === "B2B" && list.some((x) => x.mode === "B2C") ? " · B2B cargo" : ""}{o.etaDays ? <> · <Clock size={11} aria-hidden="true" /> {o.etaDays} day{o.etaDays > 1 ? "s" : ""}</> : null}</small>{o.partnerCode && <span className="lc-code" title="Courier partner code">{o.partnerCode}</span>}</span>
                     <span className="lc-price"><b>{rupees(o.total)}</b><small>incl. GST</small></span>

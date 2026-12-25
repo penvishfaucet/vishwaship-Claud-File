@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { isFeatured } from "@/lib/featured";
+import { pushedOffer } from "@/lib/push-courier";
 
 // ---------- courier recommendation ----------
 export const RECOMMEND_RULES = [
@@ -48,6 +49,9 @@ export function recommendOffer<T extends OfferLike>(offers: T[], rule: Recommend
     const best = rated.sort((a, b) => b.r.delivered / b.r.total - a.r.delivered / a.r.total || a.o.total - b.o.total)[0];
     return { offer: best.o, reason: `Best delivery rate for you: ${Math.round((best.r.delivered / best.r.total) * 100)}% of ${best.r.total} parcels delivered.` };
   }
+  // owner 2026-12-26: our Delhivery B2C first, when it serves this parcel
+  const push = pushedOffer(offers);
+  if (push) return { offer: push, reason: "Recommended for this parcel." };
   // default rule (owner 2026-12-11): the most profitable offer the server marked (src/lib/partner-pick.ts) — on the default
   // margins the cheapest Velocity service — else the best (cheapest) Velocity service, else the cheapest
   const rec = byPrice.find((o) => o.recommended && !(o as { pending?: unknown }).pending);

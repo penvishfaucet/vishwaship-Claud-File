@@ -6,6 +6,8 @@ import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "./PlanPriceChart";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { PushBadge } from "@/components/PushBadge";
 
 export interface OfferView {
   quoteId: string;
@@ -36,6 +38,8 @@ export interface OfferView {
   featured?: boolean;
   /** The most profitable offer (owner 2026-12-11): marked Recommended. */
   recommended?: boolean;
+  /** Our Delhivery B2C: green "Recommended" card (owner 2026-12-26). */
+  push?: boolean;
   /** The plan this price is on (Bronze / Silver / Gold / Platinum). */
   plan?: PlanKey | null;
   /** The same service on each plan, each with its own quote to book. */
@@ -127,6 +131,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
   }
 
   const best = offers[0];
+  const push = pushedOffer(offers);
   const at = useDimFocus();
   const pos = (v: string) => (Number(v) > 0 ? Number(v) : 0);
   const cm = { l: pos(f.l), b: pos(f.b), h: pos(f.h) };
@@ -162,7 +167,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       <ParcelWeights actual={pos(f.weightKg)} vol={(cm.l * cm.b * cm.h) / 5000} />
       <div className="res" id="calc-status" aria-live="polite">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="b small">{best ? `${best.featured ? "Recommended" : "Best"}: ${best.carrierName} · ${best.serviceName}` : "Check your final rate"}</div>
+          <div className="b small">{best ? `${(push ? push === best : best.featured) ? "Recommended" : "Best"}: ${best.carrierName} · ${best.serviceName}` : "Check your final rate"}</div>
           <div className="tiny muted">final price incl. GST</div>
         </div>
         <div style={{ textAlign: "right" }}><div style={{ fontSize: 24, fontWeight: 600 }}>{state === "loading" ? "…" : best ? formatINR(best.total) : "—"}</div></div>
@@ -176,11 +181,12 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
     <div className="calc-results" aria-label="Courier options">
       {offers.some((o) => o.isDemo) && <p className="tiny muted mb8">Demo rates — live courier accounts are not connected yet.</p>}
       {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> prices. When you book, your account's price is used (your best active plan, otherwise Bronze).</p>}
-      {(limit && !showAll ? offers.slice(0, limit) : offers).map((o) => {
+      {(limit && !showAll ? firstWithPush(offers, limit) : offers).map((o) => {
         const logo = carrierLogo(o.carrierCode);
         const expanded = open === o.quoteId;
         return (
-          <div key={o.quoteId} className="card calc-offer">
+          <div key={o.quoteId} className={`card calc-offer${push === o ? " push-on" : ""}`}>
+            {push === o && <PushBadge label={pushLabel(o, offers)} />}
             <div className="row between" style={{ gap: 12, alignItems: "center" }}>
               <div className="row" style={{ gap: 12, alignItems: "center", minWidth: 0 }}>
                 {logo ? <img className="clogo" src={logo} alt={o.carrierName} /> : <span className="b">{o.carrierName}</span>}

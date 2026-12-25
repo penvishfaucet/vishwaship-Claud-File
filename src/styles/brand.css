@@ -259,3 +259,9 @@ html.dark .shell .m-brand .logo-light{display:none}
 .bnav a.bnav-c .bi{width:52px;height:52px;border-radius:50%;margin-top:-22px;background:#C94A0A!important;color:#fff;box-shadow:0 6px 16px rgba(201,74,10,.4);border:3px solid #051C46}
 .bnav a.bnav-c .bi svg{color:#fff!important}
 .bnav.bnav5 a .bi:not(.bnav-c .bi){width:44px}
+
+/* Recommended courier (Delhivery B2C, owner 2026-12-26): green box + badge on top, on every rate list */
+html body .push-on{position:relative;border:2px solid #15803d!important;background:#f0fdf4!important;box-shadow:0 0 0 3px rgba(21,128,61,.14)!important;margin-top:16px!important;padding-top:20px!important}
+html body .push-badge{position:absolute;top:-13px;left:12px;z-index:1;display:inline-flex;align-items:center;gap:5px;background:#15803d;color:#fff;font-size:12px;font-weight:700;line-height:1;border-radius:7px;padding:6px 10px;white-space:nowrap}
+html body .push-badge svg{color:#fff;flex:none}
+html.dark body .shell .push-on{background:#0d2b22!important;border-color:#22a35a!important}

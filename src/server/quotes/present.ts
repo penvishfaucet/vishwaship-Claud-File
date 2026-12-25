@@ -1,4 +1,5 @@
 import { isFeaturedProvider } from "@/lib/featured";
+import { isPushProvider } from "@/lib/push-courier";
 import type { QuoteOffer } from "./service";
 
 type Presented = ReturnType<typeof presentOne> & { plans?: Partial<Record<string, ReturnType<typeof presentOne>>> };
@@ -15,6 +16,7 @@ const presentOne = (o: QuoteOffer) => ({
   quoteId: o.quoteId, carrierCode: o.carrierCode, carrierName: o.carrierName, serviceName: o.serviceName, mode: o.mode,
   etaDays: o.etaDays, chargeableWeightGrams: o.chargeableWeightGrams, isPilot: !!o.isPilot, partnerCode: o.partnerCode ?? null,
   featured: isFeaturedProvider(o.provider), // "Recommended" badge only, lists stay cheapest first (owner 2026-12-14); never names the partner
+  push: isPushProvider(o.provider), // our Delhivery B2C: green "Recommended" card (owner 2026-12-26)
   recommended: !!o.recommended, // booking's "Recommended" pick: the most profitable offer (no cost or margin shown)
   lines: o.lines.map((l) => ({ code: l.code, label: l.label, sellPreTax: l.sellPreTax })),
   sellingSubtotal: o.sellingSubtotal, gst: o.gst, total: o.total, expiresAt: o.expiresAt, isDemo: o.isDemo,

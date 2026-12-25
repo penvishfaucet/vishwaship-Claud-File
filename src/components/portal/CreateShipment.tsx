@@ -20,6 +20,8 @@ import { carrierKey } from "@/lib/carrier-key";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
 import { byCustomerPrice } from "@/lib/offer-order";
+import { pushLabel, pushedOffer } from "@/lib/push-courier";
+import { PushBadge } from "@/components/PushBadge";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
@@ -796,6 +798,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               {offers && offers.length > 0 && <BuyerInsight buyer={insights?.buyer ?? null} cod={codOn} />}
               <div className="rate-list mt12" role="radiogroup" aria-label="Courier options">
                 {offers?.map((o) => {
+                  const push = pushedOffer(offers); // our Delhivery B2C: green card (owner 2026-12-26)
                   const logo = carrierLogo(o.carrierCode);
                   // extra charges shown with the same GST as the rate (so they add up with the total the customer pays)
                   const gstRate = o.total > o.gst ? o.gst / (o.total - o.gst) : 0;
@@ -807,12 +810,13 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   const shown = mine ?? o; // the price of the plan picked on this card
                   const fod = shown.payer && shown.payer.receiver > 0;
                   return (
-                    <label key={o.quoteId} className={`rate-card${mine ? " on" : ""}${o.pending ? " off" : ""}`}>
+                    <label key={o.quoteId} className={`rate-card${mine ? " on" : ""}${o.pending ? " off" : ""}${push === o ? " push-on" : ""}`}>
+                      {push === o && <PushBadge label={pushLabel(o, offers)} />}
                       <input type="radio" name="quote" checked={!!mine} onChange={() => setSelected(pickFor(o, chosen?.plan))} disabled={!!o.pending} />
                       <span className="rate-main">
                         <span className="rate-top">
                           {logo ? <img className="rate-logo" src={logo} alt="" /> : null}
-                          <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small>{reco?.quoteId === o.quoteId && <span className="chip c-active" title={reco.reason} style={{ marginLeft: 6 }}>Recommended</span>}</span>
+                          <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small>{reco?.quoteId === o.quoteId && push !== o && <span className="chip c-active" title={reco.reason} style={{ marginLeft: 6 }}>{push ? "By your rule" : "Recommended"}</span>}</span>
                           <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
