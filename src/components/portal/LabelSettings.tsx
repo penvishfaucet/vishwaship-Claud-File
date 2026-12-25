@@ -60,7 +60,7 @@ async function toLabelPng(file: File): Promise<string> {
 }
 
 /** Default label format, and the customer's own logo on the Vishwaship label (Vishwaship's logo stays, small, at the side). */
-export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { initial: V; invoiceLogo?: string; businessName?: string; carrierFormats?: Record<string, string[]> }) {
+export function LabelSettings({ initial, invoiceLogo, businessName = "", whiteLabel = null }: { initial: V; invoiceLogo?: string; businessName?: string; /** white-label account: the brand name printed in place of Vishwaship */ whiteLabel?: string | null; carrierFormats?: Record<string, string[]> }) {
   const [v, setV] = useState<V>({ ...initial, brandText: initial.brandText || businessName });
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [err, setErr] = useState("");
@@ -117,6 +117,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ display: "block", width: `${scale * 100}%`, height: `${scale * 100}%`, objectFit: "contain" }} />
                 : shownText ? <BrandText v={v} text={shownText} />
+                : whiteLabel ? <b style={{ fontSize: 18 }}>{whiteLabel}</b>
                 /* eslint-disable-next-line @next/next/no-img-element */
                 : <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ display: "block", width: "90%", height: "70%", objectFit: "contain" }} />}
             </div>
@@ -125,7 +126,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
             <div style={{ borderBottom: "1.5px solid #111", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", fontSize: 11 }}>
               <span>Date: {new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {active && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 16, width: "auto", maxWidth: "45%", objectFit: "contain" }} />}
+              {active && !whiteLabel && <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" style={{ height: 16, width: "auto", maxWidth: "45%", objectFit: "contain" }} />}
             </div>
             <div style={{ display: "flex", alignItems: "center", padding: "0 6px", fontSize: 11, fontWeight: 700 }}>AWB: 1234567890123</div>
           </div>
@@ -136,7 +137,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
       <div style={{ display: "grid", gap: 16 }}>
         <section className="card" style={{ padding: 18 }} aria-labelledby="lbl-brand">
           <b id="lbl-brand" className="small">Your brand on the label</b>
-          <p className="tiny muted" style={{ margin: "4px 0 10px" }}>Your logo or brand name prints at the top of every label, so your buyer sees your brand first. The Vishwaship logo stays small at the side.</p>
+          <p className="tiny muted" style={{ margin: "4px 0 10px" }}>Your logo or brand name prints at the top of every label, so your buyer sees your brand first.{whiteLabel ? "" : " The Vishwaship logo stays small at the side."}</p>
           <div className="row wrap" style={{ gap: 16 }} role="radiogroup" aria-label="Show on the label">
             <label className="check small"><input type="radio" name="brand-mode" checked={v.brandMode === "logo"} onChange={() => setV((o) => ({ ...o, brandMode: "logo", showLogo: !!o.logo }))} /> My logo (picture)</label>
             <label className="check small"><input type="radio" name="brand-mode" checked={v.brandMode === "text"} onChange={() => setV((o) => ({ ...o, brandMode: "text", showLogo: !!o.brandText.trim() }))} /> My brand name (text)</label>
@@ -232,7 +233,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "" }: { ini
       <section className="card" style={{ padding: 14 }} aria-label="Label preview">
         <b className="small">Top of your label</b>
         {topRow}
-        <p className="tiny muted mt8">{active ? `Your ${shownText ? "brand name" : "logo"} is the main mark; Vishwaship stays small at the side.` : "Upload your logo or type your brand name to put it here in place of the Vishwaship logo."}</p>
+        <p className="tiny muted mt8">{whiteLabel ? "Only your brand and the courier's logo print on your labels." : active ? `Your ${shownText ? "brand name" : "logo"} is the main mark; Vishwaship stays small at the side.` : "Upload your logo or type your brand name to put it here in place of the Vishwaship logo."}</p>
         <b className="small" style={{ display: "block", marginTop: 12 }}>See the full sample label</b>
         <div className="row wrap mt8" style={{ gap: 8 }}>
           <button type="button" className="btn btn-sm btn-outline" disabled={preview.busy} onClick={() => openPreview("thermal_4x6")}>Open preview · Thermal 4 × 6</button>

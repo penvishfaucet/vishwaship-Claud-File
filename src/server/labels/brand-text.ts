@@ -67,11 +67,11 @@ const hexOf = (codes: number[], two: boolean) => `<${codes.map((c) => c.toString
 const termPattern = (terms: string[]) => new RegExp([...terms].sort((a, b) => b.length - a.length).map((t) => t.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\u00a0]+")).join("|"), "gi");
 
 /**
- * Rewrites the courier-printed account name (BRAND_TEXT) as VISHWASHIP on every page. Returns how many were replaced.
+ * Rewrites the courier-printed account name (BRAND_TEXT) as VISHWASHIP (or `replacement`: letters and spaces only) on every page. Returns how many were replaced.
  * Works on "<glyphs> Tj" text, whether a word is one run (Chromium-made Delhivery labels) or one run per letter, each
  * placed with its own Td (the labels Shipmozo makes for Delhivery B2B).
  */
-export async function replaceBrandText(doc: PDFDocument, provider: string, terms: string[] = BRAND_TEXT[provider] ?? []): Promise<number> {
+export async function replaceBrandText(doc: PDFDocument, provider: string, terms: string[] = BRAND_TEXT[provider] ?? [], replacement = BRAND_REPLACEMENT): Promise<number> {
   if (!terms.length) return 0;
   let count = 0;
   let vsFont: { name: PDFName; font: Awaited<ReturnType<PDFDocument["embedFont"]>> } | null = null;
@@ -106,9 +106,9 @@ export async function replaceBrandText(doc: PDFDocument, provider: string, terms
     const addVs = async (r: Run, oldW: number) => {
       if (!vsFont) { const font = await doc.embedFont(StandardFonts.HelveticaBold); vsFont = { font, name: PDFName.of("VSBrand") }; }
       (fontsDict as PDFDict).set(vsFont.name, vsFont.font.ref);
-      const newW = vsFont.font.widthOfTextAtSize(BRAND_REPLACEMENT, r.size);
+      const newW = vsFont.font.widthOfTextAtSize(replacement, r.size);
       const tz = oldW > 0 ? Math.min(100, (100 * oldW) / newW) : 100;
-      let s = `/VSBrand ${r.size} Tf ${tz.toFixed(2)} Tz (${BRAND_REPLACEMENT}) Tj 100 Tz ${r.font} ${r.size} Tf`;
+      let s = `/VSBrand ${r.size} Tf ${tz.toFixed(2)} Tz (${replacement}) Tj 100 Tz ${r.font} ${r.size} Tf`;
       if (tz === 100 && oldW > newW) s += ` [${(-((oldW - newW) * 1000) / r.size).toFixed(1)}] TJ`; // keep what follows where it was
       return s;
     };

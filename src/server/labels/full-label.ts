@@ -1,7 +1,7 @@
 import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { code128Bars } from "@/lib/code128";
-import { LABEL_TERMS } from "@/lib/order-view";
+import { LABEL_TERMS, LABEL_TERMS_PLAIN } from "@/lib/order-view";
 import { B2B_HANDOVER, type Box, PT } from "./sheet";
 import { type SellerMark, type TableLabel, ansi, drawSellerMark, rupees, wrap } from "./table-label";
 
@@ -42,8 +42,9 @@ const ROWS = { head: 13, awb: 24, extra: 9, seller: 20, th: 5, tr: 4.6, pickup: 
 
 type Part = { t: string; font?: PDFFont; size?: number; center?: boolean };
 
-export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: TableLabel & { full: FullExtras }, box: Box, mono: boolean): string | null {
+export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null; plain?: boolean }, d: TableLabel & { full: FullExtras }, box: Box, mono: boolean): string | null {
   let err: string | null = null;
+  const terms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
   const black = rgb(0, 0, 0), white = rgb(1, 1, 1), grey = rgb(0.35, 0.35, 0.35);
   // heading bands: navy on A4 (colour printers), solid black on thermal rolls
   const tone = mono ? black : rgb(0.06, 0.16, 0.35);
@@ -164,7 +165,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const tableRows = items.length ? shownItems.length + (items.length > shownItems.length ? 1 : 0) : 1;
   const lH = mm(ROWS.seller), tH = mm(ROWS.th) + mm(ROWS.tr) * tableRows, uH = mm(ROWS.pickup);
   // with the customer's logo on top, the last line of the label is "Shipping Partner: [Vishwaship logo]"
-  const pH = logos.seller ? mm(7) : 0;
+  const pH = logos.seller && !logos.plain ? mm(7) : 0; // white-label accounts: no such line
   const sH = Math.min(mm(46), Math.max(mm(20), y - bottom - lH - tH - uH - pH));
 
   // ---- Ship to | payment, invoice value / date, weight
@@ -302,7 +303,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
 
   // ---- footnote: B2B handover + terms, only what fits (between the table and the bottom line)
   const notes = d.mode === "B2B" ? [B2B_HANDOVER.labelShort(d.carton, d.cartons)] : [];
-  for (const variant of [[...notes, LABEL_TERMS.full].join(" | "), [...notes, LABEL_TERMS.short].join(" | "), notes.join("")]) {
+  for (const variant of [[...notes, terms.full].join(" | "), [...notes, terms.short].join(" | "), notes.join("")]) {
     if (!variant) continue;
     const ls = wrap(variant, f.r, MIN_FONT, W);
     if (ls.length * MIN_FONT * LH + 2 > y - bottom - pH) continue;

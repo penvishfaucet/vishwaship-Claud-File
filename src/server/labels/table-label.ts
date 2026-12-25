@@ -2,7 +2,7 @@ import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { code128Bars } from "@/lib/code128";
 import { BRAND_LINE, layoutBrandText } from "@/lib/label-brand";
-import { LABEL_TERMS } from "@/lib/order-view";
+import { LABEL_TERMS, LABEL_TERMS_PLAIN } from "@/lib/order-view";
 import { B2B_HANDOVER, type Box, PT } from "./sheet";
 
 /**
@@ -85,8 +85,9 @@ export function drawSellerMark(page: PDFPage, bold: PDFFont, m: SellerMark, area
   return used;
 }
 
-export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: TableLabel, box: Box): string | null {
+export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null; plain?: boolean }, d: TableLabel, box: Box): string | null {
   let err: string | null = null;
+  const terms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
   const black = rgb(0, 0, 0), grey = rgb(0.35, 0.35, 0.35);
   const fixedMm = ROWS.a + ROWS.b + ROWS.c + ROWS.d + ROWS.e + ROWS.g;
   const k = Math.min(box.w / PT / REF_W, box.h / PT / (fixedMm + F_MIN + FOOT), 1.3);
@@ -280,7 +281,7 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   const notes = [
     ...(d.mode === "B2B" && d.kind !== "document" ? [B2B_HANDOVER.label(d.carton, d.cartons)] : []),
   ];
-  const termsFull = [...notes, LABEL_TERMS.full].join(" "), termsShort = [...notes.map(() => B2B_HANDOVER.labelShort(d.carton, d.cartons)), LABEL_TERMS.short].join(" | ");
+  const termsFull = [...notes, terms.full].join(" "), termsShort = [...notes.map(() => B2B_HANDOVER.labelShort(d.carton, d.cartons)), terms.short].join(" | ");
   for (const variant of [termsFull, termsShort]) {
     const ls = wrap(variant, f.r, MIN_FONT, W);
     if (ls.length * MIN_FONT * LH + 1 > footH) continue;

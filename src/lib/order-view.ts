@@ -162,6 +162,11 @@ export const LABEL_TERMS = {
   full: "Terms & Conditions: Shipped under Vishwaship and courier partner terms (vishwaship.in/terms). Contents, invoice value and GSTIN are declared by the shipper, who is responsible for them. Receiver: do not accept the parcel if its seal or packing is broken or tampered - note it on the delivery record. If undelivered, the parcel returns to the pickup address above. Prohibited and dangerous goods are not carried.",
   short: "T&C: vishwaship.in/terms | Do not accept if tampered | Undelivered: return to pickup address",
 };
+/** The same notes for white-label accounts: Vishwaship is not named. */
+export const LABEL_TERMS_PLAIN: typeof LABEL_TERMS = {
+  full: LABEL_TERMS.full.replace("Vishwaship and courier partner terms (vishwaship.in/terms)", "courier partner terms"),
+  short: LABEL_TERMS.short.replace("T&C: vishwaship.in/terms", "T&C: courier partner terms apply"),
+};
 export const PRINT_HINT ="Print at Actual size / 100 % (turn off “Fit to page”), so barcodes scan and the label matches the roll.";
 
 /**

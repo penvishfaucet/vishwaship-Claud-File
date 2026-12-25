@@ -990,3 +990,59 @@ describe("brand name look (Label setting): font, bold, italic, capitals, colour,
     expect((lines[0].length * 9.44 * size) / 10).toBeLessThanOrEqual(128.01);
   });
 });
+
+describe("white-label account (Merchant ID 134056, Hello Courier): nothing on its labels names Vishwaship", { timeout: 60_000 }, () => {
+  const HC = "org_hello", REPLY = { ok: false, error: { message: "no label", retryable: false } };
+  beforeAll(async () => {
+    await db.insert(schema.orgs).values({ id: HC, name: "Hello", businessName: "Hello Courier", merchantId: "134056" });
+  });
+  const images = (p: Awaited<ReturnType<typeof pdfPages>>[number]) => p.ops.fnArray.filter((x: number) => x === p.OPS.paintImageXObject).length;
+
+  it("every size, B2C and B2B: HELLO COURIER, only the courier's logo, no Vishwaship in text or PDF data", async () => {
+    for (const mode of ["B2C", "B2B"] as const) {
+      const sid = await ship({ org: HC, mode }), other = await ship({ org: OTHER, mode });
+      for (const f of ["thermal_4x6", "a4_4up", "full_4x6", "full_a4_4up", "a4_doc", "thermal_4x4", "thermal_38x200"] as const) {
+        if (mode === "B2B" && f === "thermal_38x200") continue; // too small for this B2B label, for every account
+        const r = await renderLabels(HC, [sid], f);
+        expect(r.skipped, f).toEqual([]);
+        const pages = await pdfPages(r.pdf!);
+        for (const p of pages) {
+          expect(p.text, `${mode} ${f}`).toMatch(/HELLO\s+COURIER/);
+          expect(p.text, `${mode} ${f}`).not.toMatch(/vishwaship|Shipping Partner/i);
+        }
+        expect((await PDFDocument.load(r.pdf!)).getCreator()).toBe("HELLO COURIER");
+        // the other account's label keeps Vishwaship: exactly one more logo per label
+        const o = await renderLabels(OTHER, [other], f), op = await pdfPages(o.pdf!);
+        const count = (x: typeof pages) => x.reduce((t, p) => t + images(p), 0);
+        expect(count(op) - count(pages), `${mode} ${f}`).toBe(o.labels);
+      }
+    }
+  });
+  it("Admin bulk with another account: each label keeps its own branding", async () => {
+    const r = await renderLabels(null, [await ship({ org: HC, mode: "B2C" }), await ship({ org: OTHER, mode: "B2C" })], "thermal_4x6");
+    const [a, b] = await pdfPages(r.pdf!);
+    expect(a.text).not.toMatch(/vishwaship/i);
+    expect(b.text).toContain("vishwaship.in/terms"); expect(b.text).not.toMatch(/HELLO\s+COURIER/);
+  });
+  it("its own brand name from Label setting prints when set; the sample label is white-label too", async () => {
+    await db.insert(schema.orgSettings).values({ orgId: HC, key: "label_settings", value: { showLogo: true, brandMode: "text", brandText: "Hello Courier Express" } });
+    const [p] = await pdfPages((await renderLabels(HC, [await ship({ org: HC, mode: "B2C" })], "full_4x6")).pdf!);
+    expect(p.text).toMatch(/HELLO\s+COURIER\s+EXPRESS/); expect(p.text).not.toMatch(/vishwaship|Shipping Partner/i);
+    for (const f of ["thermal_4x6", "full_a4_4up"] as const) expect((await pdfPages(await renderSampleLabel(f, {}, "HELLO COURIER")))[0].text).not.toMatch(/vishwaship|Shipping Partner/i);
+  });
+  it("the courier's own label (Admin, or barcodes that cannot be read): our account name and logo become HELLO COURIER", async () => {
+    const { StandardFonts } = await import("pdf-lib");
+    const d = await PDFDocument.create(), pg = d.addPage([297.6, 419.5]), font = await d.embedFont(StandardFonts.HelveticaBold);
+    pg.drawText("SHIPMOZO B2BC", { x: 20, y: 60, size: 8, font });
+    const pdf = await d.save();
+    const sid = await ship({ org: HC, mode: "B2B", provider: "shipmozo", awb: "25449515990001" });
+    await db.update(schema.shipments).set({ lrNumber: "323404999" }).where(eq(schema.shipments.id, sid));
+    for (const f of ["original", "thermal_4x6"] as const) {
+      carrierReply = [() => ({ ok: true, value: { pdf, formatsAvailable: [] } }), () => REPLY];
+      const [p] = await pdfPages((await renderLabels(null, [sid], f)).pdf!);
+      expect(p.text.match(/HELLO COURIER/g), f).toHaveLength(2); // the logo box and the account name
+      expect(p.text).not.toMatch(/vishwaship|shipmozo/i);
+      expect(images(p)).toBe(0);
+    }
+  });
+});

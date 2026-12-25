@@ -3,6 +3,9 @@ import { apiCustomer } from "@/server/auth/session";
 import { LABEL_BRAND_STYLE } from "@/lib/org-settings";
 import { apiError, parseJson } from "@/server/http";
 import { renderSampleLabel } from "@/server/labels/render";
+import { whiteLabelBrand } from "@/server/labels/account-overrides";
+import { getDb, schema } from "@/server/db/client";
+import { eq } from "drizzle-orm";
 import { rateLimit } from "@/server/security/rate-limit";
 
 const Body = z.object({
@@ -23,6 +26,7 @@ export async function POST(req: Request) {
   const p = await parseJson(req, Body);
   if (!p.ok) return p.res;
   const { format, ...brand } = p.data;
-  const pdf = await renderSampleLabel(format, { ...brand, showLogo: true });
+  const [org] = await (await getDb()).select({ merchantId: schema.orgs.merchantId }).from(schema.orgs).where(eq(schema.orgs.id, s.orgId));
+  const pdf = await renderSampleLabel(format, { ...brand, showLogo: true }, whiteLabelBrand(org?.merchantId));
   return new Response(Buffer.from(pdf), { headers: { "content-type": "application/pdf", "content-disposition": 'inline; filename="sample-label.pdf"', "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 }

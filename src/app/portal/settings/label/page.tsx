@@ -1,6 +1,7 @@
 import { LabelSettings } from "@/components/portal/LabelSettings";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 import { orgSetting } from "@/server/couriers";
+import { whiteLabelBrand } from "@/server/labels/account-overrides";
 import { portalContext } from "@/server/portal/context";
 
 export default async function LabelSettingPage() {
@@ -12,7 +13,7 @@ export default async function LabelSettingPage() {
   return (
     <>
       <div className="page-h"><div><h1>Label Setting</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Put your own logo or brand name on your shipping labels and choose your default label format.</p></div></div>
-      <LabelSettings initial={v as never} invoiceLogo={invoice?.logo ?? ""} businessName={(invoice?.businessName || ctx.org.businessName || "").slice(0, 40)} />
+      <LabelSettings initial={v as never} invoiceLogo={invoice?.logo ?? ""} businessName={(invoice?.businessName || ctx.org.businessName || "").slice(0, 40)} whiteLabel={whiteLabelBrand(ctx.org.merchantId)} />
     </>
   );
 }

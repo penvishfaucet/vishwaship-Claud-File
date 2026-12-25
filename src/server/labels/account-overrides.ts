@@ -12,3 +12,14 @@
 export const COURIER_PROVIDER_LABEL_ORGS = new Set<string>([
   "org_mxf45tu9ucxd20e1yckeaqdt", // AK SUPERFAST COURIER SERVICE (owner 2026-12-10)
 ]);
+
+/**
+ * White-label accounts, keyed by the 6-digit Merchant ID (unique, never edited) → the brand name printed on their labels.
+ * Nothing on these labels names Vishwaship: no logo, no "Shipping Partner" line, no vishwaship.in terms link, no PDF
+ * creator tag; on a courier's own label file our account name / logo becomes this brand name. The account's own logo or
+ * brand name (Label setting) prints when it has set one, else this name. The courier's logo and barcodes stay.
+ */
+export const WHITE_LABEL_MERCHANTS = new Map<string, string>([
+  ["134056", "HELLO COURIER"], // owner 2026-12-25
+]);
+export const whiteLabelBrand = (merchantId: string | null | undefined): string | null => WHITE_LABEL_MERCHANTS.get(merchantId ?? "") ?? null;

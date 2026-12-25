@@ -6,7 +6,7 @@ import { getDb, schema } from "@/server/db/client";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { safeFetch } from "@/server/security/safe-fetch";
 import { code128Bars } from "@/lib/code128";
-import { LABEL_TERMS, type PrintFormat, PRINT_FORMATS, isFullLabel } from "@/lib/order-view";
+import { LABEL_TERMS, LABEL_TERMS_PLAIN, type PrintFormat, PRINT_FORMATS, isFullLabel } from "@/lib/order-view";
 import type { LabelFormat } from "@/server/providers/types";
 import { CARRIER_POLICY, labelSource } from "./formats";
 import { coverBranding } from "./cover";
@@ -23,7 +23,7 @@ import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
 import { type BrandFont, brandScale } from "@/lib/label-brand";
 import { type FullExtras, drawFullLabel } from "./full-label";
-import { COURIER_PROVIDER_LABEL_ORGS } from "./account-overrides";
+import { COURIER_PROVIDER_LABEL_ORGS, whiteLabelBrand } from "./account-overrides";
 export { B2B_HANDOVER };
 
 const PT = 72 / 25.4;
@@ -95,7 +95,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const fmt = PRINT_FORMATS.find((p) => p.key === layoutFormat)!;
   const doc = await PDFDocument.create();
   doc.setTitle(rows.length === 1 ? `Label ${rows[0].s.awb ?? rows[0].o.orderNumber}` : `Labels (${rows.length})`);
-  doc.setCreator("Vishwaship");
+  // a file holding any white-label account's label does not name Vishwaship in its properties either
+  doc.setCreator(rows.map((x) => whiteLabelBrand(x.org.merchantId)).find(Boolean) ?? "Vishwaship");
   const fonts = { r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold) };
   const thermal = fmt.group === "thermal";
   const imgCache = new Map<string, PDFImage>();
@@ -114,9 +115,12 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const inv = (oid: string) => invoice.get(oid) ?? {};
   // the shipper's own logo (Label setting): the main mark on its labels, Vishwaship's logo small at the side
   const sellerLogos = new Map<string, SellerMark | null>();
+  // white-label accounts (by Merchant ID): org id → the brand name printed where Vishwaship's would be
+  const whiteLabel = new Map<string, string>();
+  for (const x of rows) { const b = whiteLabelBrand(x.org.merchantId); if (b) whiteLabel.set(x.org.id, b); }
   for (const oid of new Set(rows.map((r) => r.org.id))) {
     const ls = (await orgSetting<LabelBrandSetting>(oid, "label_settings")) ?? {};
-    sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo, thermal));
+    sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo, thermal, whiteLabel.get(oid)));
   }
   // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
   const wantFull = isFullLabel(format);
@@ -157,6 +161,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const invoices = new Map<string, InvoiceBlock>(); // shipment id → invoice (A4 · label + invoice)
 
   for (const { s, o, w, org } of rows) {
+    const brand = whiteLabel.get(org.id);
     const skip = (reason: string, retryable = false) => skipped.push({ shipmentId: s.id, orderNumber: o.orderNumber, reason, retryable });
     if (s.status === "cancelled" || s.bookingStatus === "cancelled") { skip("Shipment cancelled"); continue; }
     if (!s.awb) { skip("Label pending — the courier has not assigned the AWB / LRN yet", true); continue; }
@@ -239,7 +244,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
     if (src.kind === "matched") {
       // ---- Vishwaship label with the courier's own barcodes: read every label the courier made, one of ours per label
       const scans: PageScan[] = [];
-      const got = await courierLabel(s, src.carrierFormat, scans);
+      const got = await courierLabel(s, src.carrierFormat, scans, brand);
       if (!got.doc) { skip(got.error, got.retryable); continue; }
       // one or more labels per courier page (Shipmozo puts a Delhivery B2B LR's labels on one sheet); every one must read
       if (!scans.length || scans.length < got.doc.getPageCount() || scans.some((x) => !x.codes.length)) {
@@ -250,8 +255,9 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         if (!lr) { await fromBooking(); continue; }
         // a barcode we cannot read is never guessed: this shipment gets the courier's own label (barcodes unchanged)
         notices.add(`${o.orderNumber}: the courier's own label is included for this shipment (its barcodes could not be read for the Vishwaship label).`);
-        await coverBranding(got.doc, s.provider);
-        try { await replaceBrandText(got.doc, s.provider); } catch (e) { console.error("label brand text", s.id, (e as Error).message); }
+        // text first: it rewrites the page's own content, which would drop a cover drawn before it
+        try { await replaceBrandText(got.doc, s.provider, undefined, brand); } catch (e) { console.error("label brand text", s.id, (e as Error).message); }
+        await coverBranding(got.doc, s.provider, undefined, brand);
         for (const pg of await doc.copyPages(got.doc, got.doc.getPageIndices())) doc.addPage(pg);
         continue;
       }
@@ -303,11 +309,12 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const size = PRINT_FORMATS.find((p) => p.key === src.carrierFormat)?.name ?? "A4";
       notices.add(`${s.carrierName}: the courier's label comes in ${size}, so it is downloaded in that size.`);
     }
-    const got = await courierLabel(s, src.carrierFormat);
+    const got = await courierLabel(s, src.carrierFormat, undefined, brand);
     if (!got.doc) { skip(got.error, got.retryable); continue; }
-    await coverBranding(got.doc, s.provider);
-    try { await replaceBrandText(got.doc, s.provider); }
+    // text first: it rewrites the page's own content, which would drop a cover drawn before it
+    try { await replaceBrandText(got.doc, s.provider, undefined, brand); }
     catch (e) { console.error("label brand text", s.id, (e as Error).message); } // the courier's label still downloads
+    await coverBranding(got.doc, s.provider, undefined, brand);
     for (const p of await doc.copyPages(got.doc, got.doc.getPageIndices())) doc.addPage(p);
   }
 
@@ -395,8 +402,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       for (const it of keep.filter((x) => x.page === n)) {
         // light cut guide around each label on A4 sheets
         if (fmt.group === "a4") page.drawRectangle({ x: it.box.x, y: it.box.y, width: it.box.w, height: it.box.h, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5, borderDashArray: [3, 3] });
-        const seller = sellerLogos.get(orgOfShipment.get(brandedOf.get(it.l)!) ?? "") ?? null;
-        drawBranded(page, fonts, { vs: logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null, seller }, it.l, it.box, thermal);
+        const oid = orgOfShipment.get(brandedOf.get(it.l)!) ?? "", seller = sellerLogos.get(oid) ?? null, plain = whiteLabel.has(oid);
+        drawBranded(page, fonts, { plain, vs: plain ? null : logos.vs, carrier: it.l.carrierLogo ? logos.carriers.get(it.l.carrierLogo)! : null, seller }, it.l, it.box, thermal);
       }
       const invPage = invoicePages.find((x) => x.page === n && !failed.has(x.sid));
       if (invPage) {
@@ -435,7 +442,9 @@ const BRAND_PDF_FONTS: Record<BrandFont, [StandardFonts, StandardFonts, Standard
 };
 
 /** The shipper's mark from its Label setting: its logo (else its invoice logo) or its brand name; null = Vishwaship's label as before. */
-export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fallbackLogo?: string, mono = false): Promise<SellerMark | null> {
+export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fallbackLogo?: string, mono = false, whiteLabelName: string | null = null): Promise<SellerMark | null> {
+  // white-label accounts never fall back to Vishwaship's label: with no mark of their own set, their brand name prints
+  if (whiteLabelName) return (await sellerMarkFor(doc, ls, fallbackLogo, mono)) ?? { img: null, text: whiteLabelName, scale: 1 };
   if (!ls.showLogo) return null;
   const scale = brandScale(ls);
   if (ls.brandMode === "text") {
@@ -455,16 +464,16 @@ export async function sellerMarkFor(doc: PDFDocument, ls: LabelBrandSetting, fal
  * One sample label (made-up order) at the size it prints, for the Label Setting preview: shows how the customer's
  * logo and the small Vishwaship mark sit on the label before they save. Nothing is booked or read.
  */
-export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full_a4_4up" | "full_4x6", brand: LabelBrandSetting): Promise<Uint8Array> {
+export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full_a4_4up" | "full_4x6", brand: LabelBrandSetting, whiteLabelName: string | null = null): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Sample label");
-  doc.setCreator("Vishwaship");
+  doc.setCreator(whiteLabelName ?? "Vishwaship");
   const fonts = { r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold) };
   const thermal = format === "thermal_4x6" || format === "full_4x6";
   const vsLogo = await doc.embedPng(Buffer.from(thermal ? VISHWASHIP_LOGO.mono : VISHWASHIP_LOGO.color, "base64"));
   const carrierLogo = carrierLogoFor("Delhivery");
   const carrier = carrierLogo ? await doc.embedPng(Buffer.from(thermal ? carrierLogo.mono : carrierLogo.color, "base64")) : null;
-  const seller = await sellerMarkFor(doc, brand, undefined, thermal);
+  const seller = await sellerMarkFor(doc, brand, undefined, thermal, whiteLabelName);
   const box = thermal ? { x: 0, y: 0, w: 101.6 * PT, h: 152.4 * PT } : (() => { const b = gridBoxes(2, 2, 0, 297)[0]; return { x: 0, y: 0, w: b.w, h: b.h }; })();
   const page = doc.addPage([box.w, box.h]);
   const sample: BrandedLabel = {
@@ -476,7 +485,7 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
     date: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), masterId: null,
     ...(isFullLabel(format) ? { full: { items: [{ name: "Sample product", qty: 2, pricePaise: 74950, totalPaise: 149900 }], sellerAddress: "Your business address, Haridwar, Uttarakhand 249401", sellerPhone: "98XXXXXX01", pickupName: "Your warehouse", codPaise: 0 } } : {}),
   };
-  drawBranded(page, fonts, { vs: vsLogo, carrier, seller }, sample, box, thermal);
+  drawBranded(page, fonts, { vs: whiteLabelName ? null : vsLogo, carrier, seller, plain: !!whiteLabelName }, sample, box, thermal);
   return doc.save();
 }
 
@@ -484,7 +493,7 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
  * The courier's own label for a shipment as a separate PDF (one page per page the courier made), or why not.
  * Read-only: asks the courier for the label; never books or charges. Records whether the courier's label works.
  */
-async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierFormat: LabelFormat, scans?: PageScan[]): Promise<{ doc: PDFDocument; error?: never; retryable?: never } | { doc: null; error: string; retryable: boolean }> {
+async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierFormat: LabelFormat, scans?: PageScan[], brand?: string): Promise<{ doc: PDFDocument; error?: never; retryable?: never } | { doc: null; error: string; retryable: boolean }> {
   if (!s.awb) return { doc: null, error: "Label pending — the courier has not assigned the AWB / LRN yet", retryable: true };
   const db = await getDb();
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, s.providerAccountId));
@@ -502,7 +511,7 @@ async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierForm
       // into a scratch file first, so a half-read label never leaves stray pages in the download
       const one = await PDFDocument.create();
       scans?.splice(0);
-      if (await placeCarrierLabel(one, r.value, s.provider, scans)) {
+      if (await placeCarrierLabel(one, r.value, s.provider, scans, brand)) {
         await db.update(schema.shipments).set({ labelStatus: "available" }).where(eq(schema.shipments.id, s.id));
         await noteCapability(acct.id, "label", true, { evidence: `AWB ${s.awb}` });
         return { doc: one };
@@ -528,7 +537,7 @@ function slotSize(format: PrintFormat): { w: number; h: number } {
 }
 
 /** Put the courier's label (PNG / JPEG / PDF bytes, base64 text, or HTTPS links) on pages at the courier's own size. */
-export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf?: Uint8Array; images?: string[] }, provider?: string, scans?: PageScan[]): Promise<number> {
+export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf?: Uint8Array; images?: string[] }, provider?: string, scans?: PageScan[], brand = BRAND_REPLACEMENT): Promise<number> {
   let added = 0;
   const fontsFor = new Map<boolean, PDFFont>();
   const fontFor = async (bold: boolean) => { if (!fontsFor.has(bold)) fontsFor.set(bold, await doc.embedFont(bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica)); return fontsFor.get(bold)!; };
@@ -554,8 +563,8 @@ export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf
             const x = h.x * k, w = h.w * k, ht = h.h * k, y = page.getHeight() - (h.y + h.h) * k;
             page.drawRectangle({ x: x - k, y: y - k, width: w + 2 * k, height: ht + 2 * k, color: rgb(1, 1, 1) });
             const font = await fontFor(h.bold);
-            const size = Math.min(ht / 0.72, (ht / 0.72) * (w / font.widthOfTextAtSize(BRAND_REPLACEMENT, ht / 0.72)));
-            page.drawText(BRAND_REPLACEMENT, { x, y, size, font, color: rgb(0, 0, 0) });
+            const size = Math.min(ht / 0.72, (ht / 0.72) * (w / font.widthOfTextAtSize(brand, ht / 0.72)));
+            page.drawText(brand, { x, y, size, font, color: rgb(0, 0, 0) });
           }
         } catch (e) { console.error("label image brand", (e as Error).message); }
       }
@@ -675,7 +684,8 @@ type Box = { x: number; y: number; w: number; h: number };
  * (narrow rolls turned landscape, A4 2-up) use two columns. Returns an error instead of clipping when the mandatory
  * text or a readable barcode does not fit.
  */
-export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null }, d: BrandedLabel, box: Box, mono = false): string | null {
+export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null; plain?: boolean }, d: BrandedLabel, box: Box, mono = false): string | null {
+  const terms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
   // Full details layout (A4 slot and 4 x 6 in); the B2B shipment document keeps its own layout
   if (d.full && d.kind !== "document" && tableFits(box)) return drawFullLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null, full: d.full }, box, mono);
   if (tableFits(box)) return drawTableLabel(page, f, logos, { ...d, date: d.date ?? "", masterId: d.masterId ?? null }, box);
@@ -850,11 +860,11 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
       const L = flow(cols[0]), R = flow(cols[1]);
       L.header(); L.rule(); title(L); L.rule(); deliver(L); L.rule(); from(L);
       docCodes(R); R.rule(); docDetails(R);
-      R.optional([LABEL_TERMS.full, LABEL_TERMS.short], MIN_FONT);
+      R.optional([terms.full, terms.short], MIN_FONT);
     } else {
       const C = flow(cols[0]);
       C.header(); C.rule(); title(C); C.rule(); deliver(C); C.rule(); docCodes(C); C.rule(); from(C); C.rule(); docDetails(C);
-      C.optional([LABEL_TERMS.full, LABEL_TERMS.short], Math.max(MIN_FONT, base - 2.2));
+      C.optional([terms.full, terms.short], Math.max(MIN_FONT, base - 2.2));
     }
     return err;
   }
@@ -864,12 +874,12 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
     if (d.demo) L.text("DEMO LABEL - NOT FOR HANDOVER", base - 0.5, f.b, { maxLines: 1 });
     L.header(); L.rule(); deliver(L); L.rule(); from(L);
     codes(R); R.rule(); details(R); handover(R);
-    if (!R.optional([LABEL_TERMS.full, LABEL_TERMS.short], MIN_FONT)) L.optional([LABEL_TERMS.short], MIN_FONT);
+    if (!R.optional([terms.full, terms.short], MIN_FONT)) L.optional([terms.short], MIN_FONT);
   } else {
     const C = flow(cols[0]);
     if (d.demo) C.text("DEMO LABEL - NOT FOR CARRIER HANDOVER", base - 0.5, f.b, { center: true, maxLines: 1 });
     C.header(); C.rule(); deliver(C); C.rule(); codes(C); C.rule(); from(C); C.rule(); details(C); handover(C);
-    C.optional([LABEL_TERMS.full, LABEL_TERMS.short], Math.max(MIN_FONT, base - 2.2));
+    C.optional([terms.full, terms.short], Math.max(MIN_FONT, base - 2.2));
   }
   return err;
 }
