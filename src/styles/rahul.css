@@ -37,3 +37,9 @@
 @media (max-width:1180px){.rahul{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rahul-call{grid-column:1/-1;order:-1}}
 @media (max-width:700px){.rahul{grid-template-columns:minmax(0,1fr)}.rahul-call{order:0}.rahul-top>.btn{margin-left:0;width:100%}}
 @media (prefers-reduced-motion:reduce){.rahul-dot{animation:none!important}}
+.rahul-voice{display:flex;gap:8px}
+.rahul-voice .input{flex:1;min-width:0}
+.rahul-voice .btn{margin-top:0}
+.rahul-phone{margin-top:12px}
+.rahul .btn:disabled{opacity:.55;cursor:default}
+.rahul p a{color:#0057B8;text-decoration:underline}

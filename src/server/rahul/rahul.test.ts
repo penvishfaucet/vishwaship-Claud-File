@@ -14,6 +14,9 @@ vi.mock("@/server/auth/session", () => ({ apiStaff: async (p: string) => (perms.
 const L = await import("@/lib/rahul");
 const B = await import("./brain");
 const { POST } = await import("@/app/api/admin/rahul/route");
+const V = await import("./voice");
+const S = await import("@/server/integrations/services");
+const HOOK = (await import("@/app/api/webhooks/rahul-line/[step]/route")).POST;
 
 const facts = L.SCENARIOS[0].facts;
 const T = (...x: string[]) => x.map((text, i) => ({ who: i % 2 ? ("buyer" as const) : ("rahul" as const), text }));
@@ -97,10 +100,86 @@ describe("one turn", () => {
 
 it("training is saved, reaches Claude, and stays below the fixed rules", async () => {
   const r = await call({ op: "settings", name: "राहुल <b>", training: "रविवार मत बोलो", speed: 1.2 });
-  expect(r.j.settings).toEqual({ name: "राहुल b", training: "रविवार मत बोलो", speed: 1.2 });
+  expect(r.j.settings).toEqual({ name: "राहुल b", training: "रविवार मत बोलो", speed: 1.2, voice: L.RAHUL_DEFAULTS.voice });
   await call({ op: "turn", facts, turns: T("a", "b") });
   const sys = asked[0].system[0].text as string;
   expect(sys).toContain("रविवार मत बोलो");
   expect(sys.indexOf("NEVER")).toBeLessThan(sys.indexOf("रविवार मत बोलो"));
   expect((await db.select().from(schema.auditLog)).some((a) => a.action === "rahul.settings")).toBe(true);
+});
+
+describe("voice and phone line (Sarvam and Vobiz mocked)", () => {
+  const web: Array<{ url: string; h: Record<string, string>; b: any }> = [];
+  let sarvam = 200, vobiz = 200;
+  const SECRET = "s".repeat(40);
+  const wav = Buffer.concat([Buffer.from("RIFF0000WAVEfmt 0000data0000", "latin1"), Buffer.from("SOUND")]).toString("base64");
+  beforeAll(() => V.__setRahulFetch(async (url, init) => {
+    web.push({ url, h: init.headers as Record<string, string>, b: init.body ? JSON.parse(String(init.body)) : null });
+    if (url.includes("sarvam")) return new Response(JSON.stringify(sarvam === 200 ? { audios: [wav] } : { error: { message: "no" } }), { status: sarvam });
+    if (url.includes("/health")) return new Response("ok");
+    return new Response("{}", { status: vobiz });
+  }));
+  beforeEach(() => { web.length = 0; sarvam = 200; vobiz = 200; });
+  const on = async (a: "sarvam" | "vobiz", v: Record<string, string>) => { for (const r of [await S.saveService(a, v, "u1"), await S.testService(a, "u1"), await S.setServiceOn(a, true, "u1")]) expect(r).toMatchObject({ ok: true }); };
+  const hook = async (step: string, o: { q?: string; body?: unknown; form?: string; secret?: string }) => {
+    const r = await HOOK(new Request(`http://x/api/webhooks/rahul-line/${step}/${o.q ?? ""}`, { method: "POST", headers: o.secret ? { authorization: `Bearer ${o.secret}` } : {}, body: o.form ?? JSON.stringify(o.body ?? {}) }), { params: Promise.resolve({ step }) });
+    return { status: r.status, text: await r.text() };
+  };
+
+  it("without Sarvam the answer still comes, without sound", async () => {
+    expect((await call({ op: "turn", facts, turns: T("a", "b") })).j).toMatchObject({ say: "ठीक है जी।", audio: null });
+    expect((await call({ op: "call", facts })).status).toBe(502);
+  });
+  it("Sarvam speaks; its errors never lose the answer", async () => {
+    await on("sarvam", { apiKey: "sk_test_1234567890" });
+    const r = await call({ op: "turn", facts, turns: T("a", "b") });
+    expect(Buffer.from(r.j.audio, "base64").toString()).toBe("SOUND");
+    expect(web.at(-1)).toMatchObject({ h: { "api-subscription-key": "sk_test_1234567890" }, b: { model: "bulbul:v4-flash", language_code: "hi-IN", output_audio_codec: "mp3" } });
+    sarvam = 402;
+    expect((await call({ op: "turn", facts, turns: T("a", "b") })).j).toMatchObject({ say: "ठीक है जी।", audio: null, voiceError: expect.stringContaining("बैलेंस") });
+  });
+  it("Vobiz keys are checked before they are saved", async () => {
+    const ok = { authId: "MA_X", authToken: "tok", fromNumber: "+91 80000 11111", testNumber: "+91 98765 43210" };
+    expect((await S.saveService("vobiz", { ...ok, testNumber: "123" }, "u1")).ok).toBe(false);
+    expect((await S.saveService("vobiz", { ...ok, lineHost: "line.example.test" }, "u1")).ok).toBe(false);
+    await on("vobiz", ok);
+    expect((await call({ op: "call", facts })).j.error.message).toContain("voice server");
+    await on("vobiz", { ...ok, lineHost: "https://line.example.test/", lineSecret: SECRET });
+  });
+  it("a test call: only the saved number, one at a time, then the whole conversation", async () => {
+    perms = ["tickets.write"]; expect((await call({ op: "call", facts })).status).toBe(403);
+    perms = ["tickets.write", "integrations.write"];
+    const r = await call({ op: "call", facts, to: "919999999999" });
+    expect(r.j.call).toMatchObject({ status: "calling" });
+    expect(r.j.call.token).toBeUndefined(); expect(r.j.call.facts).toBeUndefined();
+    const out = web.find((w) => w.url.endsWith("/Call/"))!;
+    expect(out.url).toBe("https://api.vobiz.ai/api/v1/Account/MA_X/Call/");
+    expect(out.b).toMatchObject({ from: "918000011111", to: "919876543210" });
+    expect((await call({ op: "call", facts })).status).toBe(502); // already ringing
+
+    const q = new URL(out.b.answer_url).search, ids = Object.fromEntries(new URLSearchParams(q));
+    expect((await hook("answer", { q: `?c=${ids.c}&t=wrong` })).text).toContain("<Hangup/>");
+    const x = (await hook("answer", { q })).text;
+    expect(x).toContain('bidirectional="true"'); expect(x).toContain(`wss://line.example.test/call?c=${ids.c}&amp;t=${ids.t}`);
+
+    expect((await hook("start", { body: ids })).status).toBe(401);
+    expect((await hook("start", { body: ids, secret: "x".repeat(40) })).status).toBe(401);
+    expect((await hook("start", { body: { ...ids, t: "nope" }, secret: SECRET })).status).toBe(404);
+    const st = JSON.parse((await hook("start", { body: ids, secret: SECRET })).text);
+    expect(Buffer.from(st.opening.audio, "base64").toString()).toBe("SOUND");
+    expect(web.at(-1)!.b).toMatchObject({ output_audio_codec: "mulaw", speech_sample_rate: 8000 });
+
+    answer = { ...base, say: "धन्यवाद, नमस्ते।", end_call: true, outcome: "reattempt", confirmed: true, summary_hi: "कल चाहिए" };
+    const tr = JSON.parse((await hook("turn", { body: { ...ids, turns: T("a", "b") }, secret: SECRET })).text);
+    expect(tr).toMatchObject({ text: "धन्यवाद, नमस्ते।", end: true });
+    await hook("hangup", { q, form: "CallStatus=completed" });
+    expect((await call({ op: "last_call" })).j.call).toMatchObject({ status: "ended", note: "", decision: { action: "reattempt" }, summaryHi: "कल चाहिए", turns: [{}, {}, { who: "rahul" }] });
+    expect((await hook("turn", { body: { ...ids, turns: T("a", "b") }, secret: SECRET })).status).toBe(404); // over is over
+  });
+  it("a refused or unanswered call says why", async () => {
+    vobiz = 402; expect((await call({ op: "call", facts })).j.error.message).toContain("बैलेंस");
+    vobiz = 200; await call({ op: "call", facts });
+    await hook("hangup", { q: new URL(web.findLast((w) => w.url.endsWith("/Call/"))!.b.hangup_url).search, form: "CallStatus=no-answer" });
+    expect((await call({ op: "last_call" })).j.call).toMatchObject({ status: "ended", note: "फ़ोन नहीं उठाया।" });
+  });
 });

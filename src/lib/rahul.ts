@@ -13,16 +13,24 @@ export type RahulSettings = {
   name: string;
   /** Owner's extra instructions, in any language. They cannot switch off the fixed safety rules. */
   training: string;
-  /** Speaking speed in the practice call (1 = normal). */
+  /** Speaking speed (1 = normal). */
   speed: number;
+  /** Sarvam voice (bulbul:v4-flash speaker). */
+  voice: string;
 };
-export const RAHUL_DEFAULTS: RahulSettings = { name: "राहुल", training: "", speed: 1 };
+/** Voices offered on the page. Names from Sarvam's list of 2026-12-26; which one sounds right is the owner's choice by ear. */
+export const RAHUL_VOICES = [
+  { id: "rahul_hi_conversational", label: "राहुल" }, { id: "shubh_hi_customer", label: "शुभ" }, { id: "aditya_hi_conversational", label: "आदित्य" },
+  { id: "tarun_hi_conversational", label: "तरुण" }, { id: "sumit_hi_conversational", label: "सुमित" },
+] as const;
+export const RAHUL_DEFAULTS: RahulSettings = { name: "राहुल", training: "", speed: 1, voice: RAHUL_VOICES[0].id };
 
 export function cleanRahulSettings(v: Partial<RahulSettings> | null | undefined, cur: RahulSettings = RAHUL_DEFAULTS): RahulSettings {
   const name = String(v?.name ?? cur.name).replace(/[^\p{L}\p{M} .'-]/gu, "").trim().slice(0, 30) || RAHUL_DEFAULTS.name;
   const training = String(v?.training ?? cur.training).trim().slice(0, 6000);
   const speed = Number(v?.speed ?? cur.speed);
-  return { name, training, speed: Number.isFinite(speed) ? Math.min(1.4, Math.max(0.7, speed)) : 1 };
+  const voice = RAHUL_VOICES.find((x) => x.id === (v?.voice ?? cur.voice))?.id ?? RAHUL_DEFAULTS.voice;
+  return { name, training, speed: Number.isFinite(speed) ? Math.min(1.4, Math.max(0.7, speed)) : 1, voice };
 }
 
 export type Turn = { who: "rahul" | "buyer"; text: string };
@@ -91,6 +99,12 @@ export function decide(u: Understood, turns: Turn[]): Decision {
 export const openingLine = (s: Pick<RahulSettings, "name">, f: Pick<CallFacts, "buyerName">) =>
   `नमस्ते! मैं ${s.name}, विश्वशिप का एआई असिस्टेंट बोल रहा हूँ। क्या मेरी बात ${f.buyerName} जी से हो रही है?`;
 export const CLOSING_LINE = "आपका समय देने के लिए धन्यवाद। हमारी टीम आपसे जल्दी संपर्क करेगी। नमस्ते।";
+
+/** Spoken by the phone line between the turns: while Rahul thinks, when nobody speaks, and when something breaks. */
+export const LINE_PHRASES = { wait: "जी, एक सेकंड।", hello: "हैलो, क्या आप मुझे सुन पा रहे हैं?", sorry: "माफ़ कीजिए, आवाज़ साफ़ नहीं आ रही। हमारी टीम आपसे बाद में संपर्क करेगी। नमस्ते।" } as const;
+
+/** The last test call on a real phone, as the page shows it. */
+export type PhoneCall = { id: string; at: string; status: "calling" | "talking" | "ended"; note: string; turns: Turn[]; decision: Decision | null; summaryHi: string };
 
 /** Text for the ear: no markup, links or emojis. */
 export const speakable = (s: string) => s.replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim().slice(0, 600);

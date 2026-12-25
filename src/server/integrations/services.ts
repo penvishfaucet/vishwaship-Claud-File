@@ -4,6 +4,7 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { secretsFor } from "@/server/providers/registry";
 import { encryptJson, maskSecret } from "@/server/security/crypto";
+import { indianMobile } from "@/lib/signup-details";
 import { safeFetch } from "@/server/security/safe-fetch";
 
 /**
@@ -16,7 +17,7 @@ import { safeFetch } from "@/server/security/safe-fetch";
 
 export type ServiceField = { key: string; label: string; secret: boolean; required: boolean; placeholder?: string; help?: string };
 export type ServiceDef = {
-  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "meta_ads" | "meta_capi" | "crm_whatsapp" | "anthropic";
+  adapter: "resend" | "google_oauth" | "firebase_phone" | "wati" | "meta_whatsapp" | "aisensy" | "bolna" | "google_analytics" | "meta_pixel" | "meta_leads" | "meta_ads" | "meta_capi" | "crm_whatsapp" | "anthropic" | "sarvam" | "vobiz";
   group: "Email" | "Sign-in" | "WhatsApp" | "AI calling" | "AI" | "Analytics" | "Marketing";
   name: string; purpose: string; fields: ServiceField[];
   /** How to get the keys — shown on the page so anyone on the team can set it up. */
@@ -213,6 +214,39 @@ export const SERVICES: ServiceDef[] = [
     links: [{ label: "AiSensy", url: "https://app.aisensy.com" }],
   },
   {
+    adapter: "sarvam", group: "AI calling", name: "Sarvam (Rahul's Hindi voice)",
+    purpose: "Gives Rahul, Vishwaship's own AI caller, a natural Hindi voice (Admin → Rahul). On a phone call it also turns the buyer's speech into text. Claude stays the brain.",
+    fields: [{ key: "apiKey", label: "API key", secret: true, required: true, placeholder: "sk_…", help: "dashboard.sarvam.ai → API Keys" }],
+    guide: [
+      "Open dashboard.sarvam.ai and sign up with the company email. New accounts get ₹100 of free credit.",
+      "Account settings: switch OFF the use of your content for training their models (it is on unless you opt out).",
+      "API Keys → create a key named Vishwaship Rahul → copy it.",
+      "Paste it below → Save → Test connection (speaks one short word, costs less than one paisa) → Turn ON.",
+      "Open Admin → Rahul and choose the voice you like.",
+    ],
+    links: [{ label: "Sarvam dashboard", url: "https://dashboard.sarvam.ai" }, { label: "Prices", url: "https://www.sarvam.ai/api-pricing" }],
+  },
+  {
+    adapter: "vobiz", group: "AI calling", name: "Vobiz (Rahul's phone line)",
+    purpose: "The phone line Rahul calls on. For now it can ring only the one test number you enter here; no customer can be called.",
+    fields: [
+      { key: "authId", label: "Auth ID", secret: false, required: true, placeholder: "MA_XXXXXXXX", help: "Vobiz console → account details" },
+      { key: "authToken", label: "Auth token", secret: true, required: true, help: "Next to the Auth ID" },
+      { key: "fromNumber", label: "Vobiz number", secret: false, required: true, placeholder: "91XXXXXXXXXX", help: "The number rented in Vobiz, with 91" },
+      { key: "testNumber", label: "Your own mobile (test calls go only here)", secret: false, required: true, placeholder: "98XXXXXXXX" },
+      { key: "lineHost", label: "Voice server address", secret: false, required: false, placeholder: "line.vishwaship.in", help: "The small VPS that carries the live sound. Can be filled in later" },
+      { key: "lineSecret", label: "Voice server password", secret: true, required: false, help: "The LINE_SECRET shown when the voice server is set up" },
+    ],
+    guide: [
+      "Open vobiz.ai and sign in. Finish the KYC (PAN and GST for a company).",
+      "Rent one Indian number and add some balance.",
+      "Copy the Auth ID, Auth token and the number here, and enter your own mobile as the test number → Save → Test connection → Turn ON.",
+      "Set up the voice server (voice-line/README.md in the code) and fill in its address and password.",
+      "Before any customer is called: ask Vobiz for a 1601-series number and declare the AI calls to them (TRAI rule).",
+    ],
+    links: [{ label: "Vobiz console", url: "https://console.vobiz.ai" }, { label: "Calling rules in India", url: "https://www.vobiz.ai/docs/compliance/india/calling-regulations" }],
+  },
+  {
     adapter: "bolna", group: "AI calling", name: "Bolna (AI NDR calls)",
     purpose: "AI voice calls to buyers when a delivery fails (NDR): asks if they still want the parcel, then re-attempt or return.",
     fields: [
@@ -289,7 +323,7 @@ export function serviceInfo(adapter: string): Array<{ label: string; value: stri
   return [];
 }
 
-const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", meta_ads: "marketing", meta_capi: "marketing", crm_whatsapp: "marketing", anthropic: "ai" };
+const CATEGORY: Record<ServiceDef["adapter"], string> = { google_analytics: "analytics", meta_pixel: "analytics", resend: "email", google_oauth: "login", firebase_phone: "login", wati: "messaging", meta_whatsapp: "messaging", aisensy: "messaging", bolna: "messaging", meta_leads: "marketing", meta_ads: "marketing", meta_capi: "marketing", crm_whatsapp: "marketing", anthropic: "ai", sarvam: "ai", vobiz: "ai" };
 
 /** The account row for a service (created on first use; an older WATI row is reused). */
 export async function serviceRow(adapter: ServiceDef["adapter"]) {
@@ -323,6 +357,8 @@ function hostsFor(adapter: string, v: Record<string, string>): string[] {
   if (adapter === "meta_leads" || adapter === "meta_ads" || adapter === "meta_capi") return ["graph.facebook.com"];
   if (adapter === "aisensy") return ["backend.aisensy.com"];
   if (adapter === "bolna") return ["api.bolna.ai"];
+  if (adapter === "sarvam") return ["api.sarvam.ai"];
+  if (adapter === "vobiz") return ["api.vobiz.ai", ...(v.lineHost ? [v.lineHost] : [])];
   if (adapter === "anthropic") return ["api.anthropic.com"];
   if (adapter === "wati") { try { const h = new URL(v.apiEndpoint).hostname.toLowerCase(); return /(^|\.)wati\.io$/.test(h) ? [h] : []; } catch { return []; } }
   return [];
@@ -364,6 +400,15 @@ export async function saveService(adapter: ServiceDef["adapter"], input: Record<
   if (adapter === "meta_leads" && v.verifyToken && v.verifyToken.length < 16) return { ok: false, message: "Choose a webhook verify token of at least 16 characters" };
   if (adapter === "meta_leads" && !!v.verifyToken !== !!v.appSecret) return { ok: false, message: "For the instant webhook fill in both the App secret and the verify token (or leave both empty)" };
   if (adapter === "anthropic" && !/^sk-ant-[\w-]{20,}$/.test(v.apiKey.trim())) return { ok: false, message: "A Claude API key starts with sk-ant-" };
+  if (adapter === "vobiz") {
+    v.fromNumber = v.fromNumber.replace(/\D/g, ""); v.lineHost = v.lineHost.toLowerCase().replace(/^(https?|wss?):\/\//, "").replace(/\/.*$/, "");
+    if (!/^91\d{10}$/.test(v.fromNumber)) return { ok: false, message: "The Vobiz number is 91 followed by 10 digits" };
+    const own = indianMobile(v.testNumber); if (!own) return { ok: false, message: "Enter your own 10-digit mobile number for test calls" };
+    v.testNumber = own;
+    if (v.lineHost && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v.lineHost)) return { ok: false, message: "The voice server address looks like line.vishwaship.in" };
+    if (!!v.lineHost !== !!v.lineSecret) return { ok: false, message: "Fill in both the voice server address and its password, or leave both empty" };
+    if (v.lineSecret && v.lineSecret.length < 32) return { ok: false, message: "The voice server password is at least 32 characters" };
+  }
   if (adapter === "aisensy" && v.apiKey.length < 20) return { ok: false, message: "Copy the full AiSensy API key (Manage → API Key)" };
   if (((adapter === "wati" || adapter === "aisensy" || adapter === "bolna") && v.webhookToken.length < 16) || ((adapter === "meta_whatsapp" || adapter === "crm_whatsapp") && v.verifyToken.length < 16)) return { ok: false, message: "Choose a webhook token of at least 16 characters" };
   const changed = def.fields.some((f) => (old[f.key] ?? "") !== v[f.key]);
@@ -445,6 +490,12 @@ export async function testService(adapter: ServiceDef["adapter"], by: string): P
         ? { ok: false, message: "AiSensy rejected the API key — copy it again from Manage → API Key" }
         : x.status >= 500 ? { ok: false, message: `AiSensy HTTP ${x.status} — try again` }
         : { ok: true, message: "AiSensy accepted the API key (test campaign not found, nothing was sent)" };
+    } else if (adapter === "sarvam") {
+      const { testSarvamKey } = await import("@/server/rahul/voice");
+      res = await testSarvamKey(v.apiKey);
+    } else if (adapter === "vobiz") {
+      const { testVobiz } = await import("@/server/rahul/line");
+      res = await testVobiz(v);
     } else if (adapter === "anthropic") {
       const { testClaudeKey } = await import("@/server/support-agent/ai");
       res = await testClaudeKey(v.apiKey.trim());

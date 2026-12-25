@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, PhoneCall, PhoneOff, Send } from "lucide-react";
-import { type CallFacts, type Decision, openingLine, type RahulSettings, SCENARIOS, sentences, type Turn, type Understood } from "@/lib/rahul";
+import { type CallFacts, type Decision, openingLine, type PhoneCall as LineCall, RAHUL_VOICES, type RahulSettings, SCENARIOS, sentences, type Turn, type Understood } from "@/lib/rahul";
 
 /**
  * Practice call with Rahul on this computer: the browser listens and speaks, Claude thinks (api/admin/rahul).
@@ -12,7 +12,7 @@ type Rec = {
   lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void;
   onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
 };
-type Reply = { say: string; end: boolean; understood: Understood; decision: Decision; ms: number; costUsd: number };
+type Reply = { say: string; end: boolean; understood: Understood; decision: Decision; ms: number; costUsd: number; audio: string | null; voiceError: string };
 
 const recClass = () => {
   const W = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
@@ -21,6 +21,7 @@ const recClass = () => {
 const PHASE: Record<Phase, string> = { idle: "कॉल शुरू नहीं हुई", speaking: "राहुल बोल रहा है…", listening: "सुन रहा है, आप बोलिए", thinking: "राहुल सोच रहा है…", paused: "रुका हुआ है", done: "कॉल पूरी हुई" };
 const MALE = /hemant|madhur|male|पुरुष/i;
 const VOICE_KEY = "vs-rahul-voice";
+const mp3 = (b64: string) => new Audio(`data:audio/mpeg;base64,${b64}`);
 /** Silence after the last word that means "your turn". */
 const PAUSE_MS = 1300;
 
@@ -31,7 +32,9 @@ async function post<T>(body: unknown): Promise<T> {
   return j;
 }
 
-export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: RahulSettings; ready: boolean; canTalk: boolean; canTrain: boolean }) {
+type Line = { ready: boolean; missing: string; number: string };
+type Props = { settings: RahulSettings; ready: boolean; voiceOn: boolean; line: Line; call: LineCall | null; canTalk: boolean; canTrain: boolean };
+export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTrain }: Props) {
   const [cfg, setCfg] = useState(settings);
   const [pick, setPick] = useState(SCENARIOS[0].key);
   const [facts, setFacts] = useState<CallFacts>(SCENARIOS[0].facts);
@@ -48,6 +51,7 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
   const rec = useRef<Rec | null>(null);
   const log = useRef<Turn[]>([]);
   const quiet = useRef(0);
+  const sound = useRef<HTMLAudioElement | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const live = useRef({ cfg, facts, voices, voice }); live.current = { cfg, facts, voices, voice };
 
@@ -70,6 +74,7 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
     const r = rec.current; rec.current = null;
     if (r) { r.onresult = null; r.onend = null; r.onerror = null; try { r.abort(); } catch { /* already ended */ } }
     if ("speechSynthesis" in window) speechSynthesis.cancel();
+    if (sound.current) { sound.current.onended = null; sound.current.onerror = null; sound.current.pause(); sound.current = null; }
     setHearing("");
     return run.current;
   }, []);
@@ -77,9 +82,19 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
 
   const add = (t: Turn) => { log.current = [...log.current, t]; setTurns(log.current); };
 
-  function speak(text: string, then: () => void) {
+  /** `audio` = Sarvam's sound; without it, or if it cannot play, the browser's own voice reads the text. */
+  function speak(text: string, then: () => void, audio?: string | null) {
     const mine = hush();
     setPhase("speaking");
+    if (audio) {
+      const a = mp3(audio); sound.current = a;
+      let gone = false;
+      const own = () => { if (!gone && mine === run.current) { gone = true; speak(text, then); } };
+      a.onended = () => { if (!gone && mine === run.current) { gone = true; then(); } };
+      a.onerror = own;
+      a.play().catch(own);
+      return;
+    }
     const { voices: vs, voice: name, cfg: c } = live.current;
     const v = vs.find((x) => x.name === name);
     const parts = "speechSynthesis" in window ? sentences(text) : [];
@@ -144,19 +159,25 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
       if (mine !== run.current) return;
       setLast(j); setStats((s) => ({ n: s.n + 1, ms: s.ms + j.ms, usd: s.usd + j.costUsd }));
       add({ who: "rahul", text: j.say });
-      speak(j.say, () => (j.end ? setPhase("done") : listen()));
+      if (j.voiceError) setErr(j.voiceError);
+      speak(j.say, () => (j.end ? setPhase("done") : listen()), j.audio);
     } catch (e) {
       if (mine !== run.current) return;
       setErr((e as Error).message); setPhase("paused");
     }
   }
 
-  function start() {
+  async function start() {
     log.current = []; quiet.current = 0;
     setTurns([]); setLast(null); setErr(""); setStats({ n: 0, ms: 0, usd: 0 });
     const hello = openingLine(cfg, facts);
     add({ who: "rahul", text: hello });
-    speak(hello, listen);
+    if (!voiceOn) { speak(hello, listen); return; }
+    const mine = hush();
+    setPhase("speaking");
+    let audio: string | null = null;
+    try { audio = (await post<{ audio: string | null }>({ op: "speak", text: hello })).audio; } catch (e) { if (mine === run.current) setErr((e as Error).message); }
+    if (mine === run.current) speak(hello, listen, audio);
   }
   const stop = () => { hush(); setPhase("done"); };
   const choose = (key: string) => { const s = SCENARIOS.find((x) => x.key === key)!; setPick(key); setFacts(s.facts); };
@@ -179,7 +200,7 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
         <details><summary>पार्सल की जानकारी बदलें</summary>
           <div className="rahul-facts">{field("buyerName", "ग्राहक का नाम")}{field("storeName", "दुकान")}{field("product", "सामान")}{field("courier", "कूरियर")}{field("codAmount", "COD (₹)", true)}{field("failReason", "कूरियर की बताई वजह")}{field("address", "पता")}</div>
         </details>
-        {voices.length > 0
+        {voiceOn ? <p className="tiny muted">राहुल Sarvam की आवाज़ में बोलेगा।</p> : voices.length > 0
           ? <div className="field"><label htmlFor="rv">राहुल की आवाज़ (टेस्ट के लिए)</label>
             <select id="rv" className="input" value={voice} onChange={(e) => { setVoice(e.target.value); try { localStorage.setItem(VOICE_KEY, e.target.value); } catch { /* private mode */ } }}>{voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}</select></div>
           : <p className="tiny muted">इस ब्राउज़र में हिंदी आवाज़ नहीं मिली, इसलिए राहुल शायद सुनाई न दे। Google Chrome में खोलें।</p>}
@@ -190,7 +211,7 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
           <div className={`rahul-dot ${phase}`} aria-hidden><Mic size={22} /></div>
           <div><b>{cfg.name}</b><div className="small muted" role="status">{PHASE[phase]}</div></div>
           {on ? <button type="button" className="btn rahul-end" onClick={stop}><PhoneOff size={17} aria-hidden /> कॉल काटें</button>
-            : <button type="button" className="btn btn-orange" onClick={start} disabled={!ready || !canTalk || !facts.buyerName.trim()}><PhoneCall size={17} aria-hidden /> {phase === "done" ? "फिर से कॉल" : "टेस्ट कॉल शुरू करें"}</button>}
+            : <button type="button" className="btn btn-orange" onClick={() => void start()} disabled={!ready || !canTalk || !facts.buyerName.trim()}><PhoneCall size={17} aria-hidden /> {phase === "done" ? "फिर से कॉल" : "टेस्ट कॉल शुरू करें"}</button>}
         </div>
         <div className="rahul-log" ref={box}>
           {turns.length === 0 && <p className="small muted">बटन दबाइए। राहुल बोलेगा, फिर माइक अपने आप चालू होगा। माइक की अनुमति माँगे तो “Allow” करें।</p>}
@@ -220,17 +241,25 @@ export function RahulLab({ settings, ready, canTalk, canTrain }: { settings: Rah
           {(last.understood.newAddress || last.understood.landmark) && <p className="small"><b>नया पता:</b> {[last.understood.newAddress, last.understood.landmark].filter(Boolean).join(" · ")}</p>}
           <p className="tiny muted">राहुल औसतन {(stats.ms / stats.n / 1000).toFixed(1)} सेकंड में जवाब दे रहा है · इस कॉल में Claude का खर्च ${stats.usd.toFixed(3)}</p>
         </>}
-        <p className="tiny muted">यह सिर्फ़ टेस्ट है: न किसी को फ़ोन जाता है, न कूरियर या ऑर्डर में कुछ बदलता है।</p>
-        {canTrain && <Training cfg={cfg} onSaved={setCfg} disabled={on} />}
+        <p className="tiny muted">यह सिर्फ़ टेस्ट है: किसी ग्राहक को फ़ोन नहीं जाता, न कूरियर या ऑर्डर में कुछ बदलता है।</p>
+        {canTrain && <Training cfg={cfg} onSaved={setCfg} disabled={on} voiceOn={voiceOn} />}
+        {canTrain && <PhoneTest line={line} first={call} facts={facts} disabled={on || !ready} name={cfg.name} />}
       </section>
     </div>
   );
 }
 
-function Training({ cfg, onSaved, disabled }: { cfg: RahulSettings; onSaved: (s: RahulSettings) => void; disabled: boolean }) {
+function Training({ cfg, onSaved, disabled, voiceOn }: { cfg: RahulSettings; onSaved: (s: RahulSettings) => void; disabled: boolean; voiceOn: boolean }) {
   const [v, setV] = useState(cfg);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [trying, setTrying] = useState(false);
+  async function hear() {
+    setTrying(true); setMsg("");
+    try { const j = await post<{ audio: string | null }>({ op: "speak", text: `नमस्ते! मैं ${v.name}, विश्वशिप का एआई असिस्टेंट। आपका पार्सल कल किस समय भेजें?`, voice: v.voice, speed: v.speed }); if (j.audio) await mp3(j.audio).play(); }
+    catch (x) { setMsg((x as Error).message); }
+    setTrying(false);
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg("");
     try { const j = await post<{ settings: RahulSettings }>({ op: "settings", ...v }); setV(j.settings); onSaved(j.settings); setMsg("सेव हो गया। अगली टेस्ट कॉल में लागू होगा।"); }
@@ -241,10 +270,48 @@ function Training({ cfg, onSaved, disabled }: { cfg: RahulSettings; onSaved: (s:
     <form onSubmit={save} className="rahul-train">
       <h2>3. राहुल को सिखाएँ</h2>
       <div className="field"><label htmlFor="rn">नाम (हिंदी में लिखें)</label><input id="rn" className="input" maxLength={30} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
+      {voiceOn
+        ? <div className="field"><label htmlFor="rvs">आवाज़</label><div className="rahul-voice">
+          <select id="rvs" className="input" value={v.voice} onChange={(e) => setV({ ...v, voice: e.target.value })}>{RAHUL_VOICES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+          <button type="button" className="btn" onClick={() => void hear()} disabled={trying || disabled}>{trying ? "रुकिए…" : "सुनें"}</button></div></div>
+        : <p className="small">असली आवाज़ के लिए Sarvam की key लगाएँ: <a href="/admin/services/">API Keys &amp; Services</a></p>}
       <div className="field"><label htmlFor="rs">बोलने की रफ़्तार: {v.speed.toFixed(1)}</label><input id="rs" type="range" min={0.7} max={1.4} step={0.1} value={v.speed} onChange={(e) => setV({ ...v, speed: Number(e.target.value) })} /></div>
       <div className="field"><label htmlFor="rt">आपके निर्देश</label><textarea id="rt" className="input" rows={5} maxLength={6000} placeholder="जैसे: ग्राहक नाराज़ हो तो पहले माफ़ी माँगो। रविवार की डिलीवरी मत बोलो।" value={v.training} onChange={(e) => setV({ ...v, training: e.target.value })} /></div>
       <button className="btn btn-navy" disabled={busy || disabled}>{busy ? "सेव हो रहा है…" : "सेव करें"}</button>
       {msg && <p className="small" role="status">{msg}</p>}
     </form>
+  );
+}
+
+/** A real call, only to the owner's own number saved with the Vobiz keys. */
+function PhoneTest({ line, first, facts, disabled, name }: { line: Line; first: LineCall | null; facts: CallFacts; disabled: boolean; name: string }) {
+  const [call, setCall] = useState(first);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const live = !!call && call.status !== "ended";
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => { post<{ call: LineCall | null }>({ op: "last_call" }).then((j) => setCall(j.call), () => { /* next try in 3 s */ }); }, 3000);
+    return () => clearInterval(t);
+  }, [live]);
+  async function ring() {
+    setBusy(true); setMsg("");
+    try { setCall((await post<{ call: LineCall }>({ op: "call", facts })).call); } catch (x) { setMsg((x as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <div className="rahul-train">
+      <h2>4. अपने फ़ोन पर टेस्ट</h2>
+      {!line.ready ? <p className="small">अभी बाकी है: {line.missing}। <a href="/admin/services/">API Keys &amp; Services</a></p> : <>
+        <p className="small">कॉल सिर्फ़ आपके सेव किए नंबर {line.number} पर जाएगी, ऊपर चुने गए ग्राहक के रूप में।</p>
+        <button type="button" className="btn btn-navy" onClick={() => void ring()} disabled={busy || live || disabled}><PhoneCall size={16} aria-hidden /> {live ? "कॉल चल रही है…" : "मेरे फ़ोन पर कॉल करो"}</button>
+      </>}
+      {msg && <p className="small err" role="alert">{msg}</p>}
+      {call && <div className="rahul-phone">
+        <p className="tiny muted">{new Date(call.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {call.status === "calling" ? "घंटी जा रही है" : call.status === "talking" ? "बात चल रही है" : "कॉल पूरी हुई"}{call.note ? ` · ${call.note}` : ""}</p>
+        {call.decision && call.decision.action !== "none" && <div className={`rahul-out ${call.decision.action}`}><b>{call.decision.title}</b><span>{call.summaryHi}</span></div>}
+        {call.turns.length > 0 && <details><summary>पूरी बात देखें</summary>{call.turns.map((t, i) => <p key={i} className="small"><b>{t.who === "rahul" ? name : "आप"}:</b> {t.text}</p>)}</details>}
+      </div>}
+    </div>
   );
 }
