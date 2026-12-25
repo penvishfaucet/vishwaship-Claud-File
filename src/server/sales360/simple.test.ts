@@ -145,6 +145,32 @@ describe("calls and messages from the boxes (owner 2026-12-25)", () => {
   });
 });
 
+describe("only the Simple CRM (owner 2026-12-26)", () => {
+  it("the card shows what was discussed, newest first, only for the leads asked for", async () => {
+    const id = await lead({ assignedTo: "u_ravi" }), other = await lead({ assignedTo: "u_ravi" });
+    await simple.saveCall(ravi, id, "call_again", { note: "Wants API guide" });
+    await db.update(schema.crmActivities).set({ createdAt: new Date(Date.now() - 3600_000) }).where(eq(schema.crmActivities.leadId, id));
+    await s360.addNote(ravi, id, "Ships 1000 orders");
+    await s360.addNote(ravi, other, "Other lead");
+    const t = await simple.boxTalks([id]);
+    expect([...t.keys()]).toEqual([id]);
+    expect(t.get(id)!.map((x) => x.kind)).toEqual(["note", "call"]);
+    expect(t.get(id)![0]).toMatchObject({ text: "Ships 1000 orders", by: "Ravi Kumar" });
+    expect(t.get(id)![1].text).toContain("Wants API guide");
+    expect((await simple.boxTalks([id], 1)).get(id)).toHaveLength(1);
+    expect((await simple.boxTalks([])).size).toBe(0);
+  });
+  it("the search counts every box and keeps to the salesman's own leads", async () => {
+    const mine = await lead({ name: "Zebra Traders", assignedTo: "u_ravi", stage: "potential" });
+    await lead({ name: "Zebra Exports" });
+    expect(await simple.boxCounts(owner, { q: "zebra" })).toMatchObject({ ready: 1, potential: 1, first_call: 0 });
+    expect(await simple.boxCounts(ravi, { q: "zebra" })).toMatchObject({ ready: 0, potential: 1 });
+    expect(await simple.boxCounts(owner, { q: "zebra", owner: "u_ravi" })).toMatchObject({ ready: 0, potential: 1 });
+    const no = (await get(mine)).leadNo;
+    expect((await simple.boxList(owner, "potential", { q: `#VS-${no}` })).rows.map((r) => r.id)).toEqual([mine]);
+  });
+});
+
 describe("moves", () => {
   it("salesman: after the first call he picks one of four boxes; Need another call sets a follow-up", async () => {
     const id = await lead({ assignedTo: "u_ravi" });

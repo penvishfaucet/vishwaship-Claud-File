@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { LeadTable } from "@/components/sales360/S360Client";
 import { quickMessages } from "@/server/crm/leads";
@@ -30,6 +31,8 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
   const sp = await searchParams;
   const a = await pageActor();
   if (sp.table === "1" && isMgr(a)) return <TableView sp={sp} a={a} />;
+  // the plain list and the search are the Simple CRM now (owner 2026-12-26); filtered links from alerts still open here
+  if (Object.keys(sp).every((k) => k === "q")) redirect(`/admin/sales360/simple/${sp.q ? `?q=${encodeURIComponent(sp.q)}` : ""}`);
   const mgr = isMgr(a);
   const list = isList(sp.list) ? sp.list : undefined; // ready list (counters, alerts): shows every step
   const stage = list ? "all" : isStage(sp.stage) || sp.stage === "open" || sp.stage === "all" ? sp.stage! : "new";

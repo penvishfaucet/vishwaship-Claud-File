@@ -42,8 +42,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ...(chats?.chats ? { "/admin/support-chat/": { n: chats.chats, tone: "green" as const, title: `${chats.chats} chat(s) with new customer messages` } } : {}),
     ...(tk?.count ? { "/admin/tickets/": { n: tk.count, tone: "red" as const, title: `${tk.count} ticket(s) pending · ${tk.waiting} waiting for our reply` } } : {}),
     "/admin/disputes/": wc.disputed ? { n: wc.disputed, tone: "red" as const, title: `${wc.disputed} client dispute(s) to review` } : { n: wc.open, tone: "green" as const, title: `${wc.open} open weight discrepancies` },
-    ...(newLeads ? { "/admin/sales360/leads/": { n: newLeads, tone: "green" as const, title: `${newLeads} new lead(s) waiting` } } : {}),
-    "/admin/sales360/tasks/": { n: crm.dueCount + crm.waCount, tone: "red" as const, title: `${crm.dueCount} follow-up(s) due today · ${crm.waCount} lead(s) with new WhatsApp replies` },
+    // one CRM entry in the menu (owner 2026-12-26): new leads first, else what is due today
+    "/admin/sales360/": newLeads ? { n: newLeads, tone: "green" as const, title: `${newLeads} new lead(s) waiting` } : { n: crm.dueCount + crm.waCount, tone: "red" as const, title: `${crm.dueCount} follow-up(s) due today · ${crm.waCount} lead(s) with new WhatsApp replies` },
   };
   return (
     <AdminShell user={{ name: s.name, role: s.role }} allowed={ROLE_PERMISSIONS[s.role]} logout={staffLogout} bell={bell} markSeen={markStaffAlertsSeen} navBadges={navBadges}>

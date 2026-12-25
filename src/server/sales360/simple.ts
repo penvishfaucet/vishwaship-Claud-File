@@ -1,5 +1,5 @@
 import "server-only";
-import { type SQL, and, desc, eq, gte, ilike, isNull, or, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, getTableColumns, gte, ilike, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { SHOWN } from "@/server/crm/shown";
 import { getDb, schema } from "@/server/db/client";
@@ -42,36 +42,62 @@ const BOX_CASE = sql.join([sql`(case`, ...BOXES.map((b) => sql`when ${boxSql(b.k
 /** What this person may see: managers everything, a salesman their own leads (Sales360's own rule). */
 const scope = (a: Actor) => leadWhere(a, { view: "all" }, new Date(), { noStage: true });
 
-export async function boxCounts(a: Actor): Promise<Record<BoxKey, number>> {
+type BoxFilter = { q?: string; owner?: string };
+/** Search (name, business, city, mobile) and salesman: the same for the counts and the lists. */
+function filterSql(a: Actor, f: BoxFilter): SQL | undefined {
+  const c: Array<SQL | undefined> = [];
+  const q = (f.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
+  if (q) {
+    const digits = q.replace(/\D/g, "");
+    const no = q.match(/^#?(?:vs-?)?(\d{3,7})$/i);
+    c.push(or(ilike(L.name, `%${q}%`), ilike(L.company, `%${q}%`), ilike(L.city, `%${q}%`), ilike(L.email, `%${q}%`), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined, no ? eq(L.leadNo, Number(no[1])) : undefined));
+  }
+  if (f.owner && isMgr(a)) c.push(f.owner === "none" ? isNull(L.assignedTo) : eq(L.assignedTo, f.owner));
+  return and(...c);
+}
+
+export async function boxCounts(a: Actor, f: BoxFilter = {}): Promise<Record<BoxKey, number>> {
   const db = await getDb();
   const cols = Object.fromEntries(BOXES.map((b) => [b.key, sql<number>`count(*) filter (where ${boxSql(b.key)})::int`]));
-  const [r] = await db.select(cols).from(L).where(scope(a));
+  const [r] = await db.select(cols).from(L).where(and(scope(a), filterSql(a, f)));
   return Object.fromEntries(BOXES.map((b) => [b.key, Number((r as Record<string, unknown>)?.[b.key] ?? 0)])) as Record<BoxKey, number>;
 }
 
 /** A message staff sent: from their own WhatsApp (opened here) or from WhatsApp chats. Automatic messages are not counted. */
 const STAFF_MSG = sql`m.kind in ('whatsapp', 'wa_out') and m.by_user_id is not null`;
 export const BOX_PAGE = 50;
-export async function boxList(a: Actor, box: BoxKey, opts: { q?: string; page?: number; owner?: string } = {}) {
+export async function boxList(a: Actor, box: BoxKey, opts: BoxFilter & { page?: number } = {}) {
   const db = await getDb();
-  const c: Array<SQL | undefined> = [scope(a), boxSql(box)];
-  const q = (opts.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
-  if (q) {
-    const digits = q.replace(/\D/g, "");
-    c.push(or(ilike(L.name, `%${q}%`), ilike(L.company, `%${q}%`), ilike(L.city, `%${q}%`), digits.length >= 4 ? ilike(L.mobile, `%${digits.slice(-10)}%`) : undefined));
-  }
-  if (opts.owner && isMgr(a)) c.push(opts.owner === "none" ? isNull(L.assignedTo) : eq(L.assignedTo, opts.owner));
-  const where = and(...c);
+  const where = and(scope(a), boxSql(box), filterSql(a, opts));
   const page = Math.max(1, Math.min(200, Math.floor(opts.page ?? 1)));
   const [rows, [{ n }]] = await Promise.all([
-    db.select({ id: L.id, leadNo: L.leadNo, name: L.name, company: L.company, mobile: L.mobile, city: L.city, source: L.source, campaign: L.campaign, createdAt: L.createdAt,
-      assignedTo: L.assignedTo, stage: L.stage, lastNote: L.lastNote, nextFollowUpAt: L.nextFollowUpAt, callAttempts: L.callAttempts, orgId: L.orgId, lastCallAt: L.lastCallAt, lastCallOutcome: L.lastCallOutcome,
+    db.select({ ...getTableColumns(L),
       msgs: sql<number>`(select count(*)::int from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})`, lastMsgAt: sql<string | Date | null>`(select max(m.created_at) from crm_activities m where m.lead_id = crm_leads.id and ${STAFF_MSG})` })
       .from(L).where(where).orderBy(box === "need_call" ? sql`${L.nextFollowUpAt} asc nulls last` : desc(L.createdAt)).limit(BOX_PAGE).offset((page - 1) * BOX_PAGE),
     db.select({ n: sql<number>`count(*)::int` }).from(L).where(where),
   ]);
   const names = await namesOf(rows.map((r) => r.assignedTo));
   return { rows: rows.map((r) => ({ ...r, ref: leadRef(r.leadNo), owner: r.assignedTo ? names.get(r.assignedTo) ?? "" : "" })), total: Number(n), page, pages: Math.max(1, Math.ceil(Number(n) / BOX_PAGE)) };
+}
+
+export type Talk = { kind: string; text: string; at: Date; by: string };
+/** What was said before: the last calls, notes and messages of each lead, newest first. */
+export async function boxTalks(ids: string[], each = 8): Promise<Map<string, Talk[]>> {
+  const out = new Map<string, Talk[]>();
+  if (!ids.length) return out;
+  const db = await getDb();
+  const { rows } = await db.execute(sql`select lead_id, kind, body, created_at, by_user_id from (
+      select m.lead_id, m.kind, m.body, m.created_at, m.by_user_id, row_number() over (partition by m.lead_id order by m.created_at desc) as rn
+      from crm_activities m where m.lead_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and m.kind in ('call', 'note', 'whatsapp', 'wa_out', 'wa_in')
+    ) t where rn <= ${each} order by created_at desc`);
+  const list = rows as Array<{ lead_id: string; kind: string; body: string | null; created_at: string | Date; by_user_id: string | null }>;
+  const names = await namesOf(list.map((r) => r.by_user_id));
+  for (const r of list) {
+    // opening the staff member's own WhatsApp has a long technical text; the date is what matters
+    const text = r.kind === "whatsapp" ? "Message sent on WhatsApp" : (r.body ?? "").trim();
+    if (text) out.set(r.lead_id, [...(out.get(r.lead_id) ?? []), { kind: r.kind, text: text.slice(0, 500), at: new Date(r.created_at), by: r.by_user_id ? names.get(r.by_user_id) ?? "" : "" }]);
+  }
+  return out;
 }
 
 async function boxOfLead(id: string): Promise<BoxKey | null> {

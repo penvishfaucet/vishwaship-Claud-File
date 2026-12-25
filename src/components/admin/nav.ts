@@ -1,15 +1,12 @@
 import { Landmark, PhoneCall, Bot, CalendarClock, BellRing,
-  Activity, AlertTriangle, Contact, BadgeIndianRupee, Banknote, Bell, CreditCard, Boxes, FileSpreadsheet, Truck as TruckIcon, FileText, Layers, Mail, MapPin, MessageCircle, Palette, KeyRound, CornerUpLeft, FileDown, Handshake, Home, Package, Plug, Scale, ScrollText, ShieldCheck, Store, Tags, Ticket, Truck, Users, Wallet, TrendingUp,
+  Activity, AlertTriangle, BadgeIndianRupee, Banknote, Bell, CreditCard, Boxes, FileSpreadsheet, Truck as TruckIcon, FileText, Layers, Mail, MapPin, MessageCircle, Palette, KeyRound, CornerUpLeft, FileDown, Handshake, Home, Package, Plug, Scale, ScrollText, ShieldCheck, Store, Tags, Ticket, Truck, Users, Wallet, TrendingUp,
 } from "lucide-react";
 import type { Permission } from "@/server/auth/rbac";
 
 export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; label: string; icon: typeof Home; perm: Permission }> }> = [
   { group: "SALES", items: [
     { href: "/admin/sales360/", label: "Sales360", icon: TrendingUp, perm: "crm.read" },
-    { href: "/admin/sales360/tasks/", label: "My tasks", icon: Contact, perm: "crm.read" },
-    { href: "/admin/sales360/leads/", label: "Leads", icon: Users, perm: "crm.read" },
     { href: "/admin/crm/earnings/", label: "My Earnings", icon: BadgeIndianRupee, perm: "crm.read" },
-    { href: "/admin/crm/team/", label: "Team Live", icon: Activity, perm: "crm.manage" },
     { href: "/admin/crm/sales/", label: "Sales Team", icon: Users, perm: "crm.manage" },
   ] },
   { group: "OPERATIONS", items: [

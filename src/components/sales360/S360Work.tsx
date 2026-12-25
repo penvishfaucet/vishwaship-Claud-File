@@ -13,7 +13,7 @@ import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/compo
  * Follow-up | Notes) + Move Lead + More, bottom sheets instead of popups, and Start Working (one lead at a time).
  * Every rule is checked again on the server (POST /api/admin/sales360).
  */
-type Opt = { key: string; label: string };
+export type Opt = { key: string; label: string };
 type Account = {
   id: string; registered: boolean; kyc: string; activated: boolean; recharged: boolean; firstRecharge: number | null; rechargeCount: number;
   rechargeTotal: number; lastRecharge: string; shipments: number; commission: number; beneficiary: string; convertedAt: string; rate: Pick<AccountRate, "kind" | "label" | "extras"> | null; canOpen: boolean;
@@ -26,7 +26,7 @@ export type WCard = {
   callList: string; callLine: string;
 };
 type Msg = { key: string; label: string; text: string };
-type Props = {
+export type WorkProps = {
   cards: WCard[]; stages: Opt[]; closeReasons: Opt[]; outcomes: Array<Opt & { connected?: boolean }>; presets: Opt[]; messages: Msg[]; priorities: Opt[]; showOwner: boolean; total: number;
   /** Managers: the sales team, for Assign / bulk assign (empty for executives). */ people?: Opt[];
   /** Managers: the list's filter, so "select all" covers every page, not only the cards shown. */ filter?: Record<string, string>;
@@ -35,11 +35,11 @@ type Props = {
 };
 const OPEN = ["new", "potential", "follow_up", "interested", "recharge_pending"];
 const needsOwner = (c: WCard) => !c.ownerId && OPEN.includes(c.stage);
-type SheetKind = "call" | "wa" | "follow" | "note" | "move" | "more" | "transfer";
+export type SheetKind = "call" | "wa" | "follow" | "note" | "move" | "more" | "transfer";
 
 const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const draftKey = (id: string, kind: string) => `s3-draft:${id}:${kind}`;
-function useDraft(id: string, kind: string): [string, (v: string) => void, () => void] {
+export function useDraft(id: string, kind: string): [string, (v: string) => void, () => void] {
   const [v, setV] = useState("");
   useEffect(() => { try { setV(sessionStorage.getItem(draftKey(id, kind)) ?? ""); } catch { setV(""); } }, [id, kind]);
   const set = (x: string) => { setV(x); try { if (x) sessionStorage.setItem(draftKey(id, kind), x); else sessionStorage.removeItem(draftKey(id, kind)); } catch { /* private mode */ } };
@@ -66,7 +66,7 @@ function Milestones({ a }: { a: Account | null }) {
 }
 
 /** Small line icons (stroke = currentColor); WhatsApp uses its own green logo. */
-const I = {
+export const I = {
   call: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>,
   wa: <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/><path fill="#fff" d="M17.3 14.4c-.3-.1-1.7-.8-1.9-.9-.3-.1-.5-.1-.6.1l-.9 1.1c-.2.2-.3.2-.6.1a7.6 7.6 0 0 1-3.8-3.3c-.3-.5.3-.5.8-1.6.1-.2 0-.4 0-.5l-.9-2.1c-.2-.5-.5-.5-.6-.5h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.4.8 3.2.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4-.1-.1-.2-.2-.5-.3z"/></svg>,
   clock: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>,
@@ -76,12 +76,12 @@ const I = {
   phone: <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>,
   shop: <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M3 9l2-5h14l2 5M4 9v11h16V9M9 20v-6h6v6"/></svg>,
 };
-const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+export const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const AV = ["#14294A", "#0f766e", "#7c3aed", "#c2410c", "#0369a1", "#15803d"];
-const avColor = (n: string) => AV[[...n].reduce((t, ch) => t + ch.charCodeAt(0), 0) % AV.length];
+export const avColor = (n: string) => AV[[...n].reduce((t, ch) => t + ch.charCodeAt(0), 0) % AV.length];
 
 /** Manager: pick a salesman for this lead right on the card. */
-function AssignInline({ c, people, done }: { c: WCard; people: Opt[]; done: (text: string) => void }) {
+export function AssignInline({ c, people, done }: { c: WCard; people: Opt[]; done: (text: string) => void }) {
   const [to, setTo] = useState(c.ownerId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -200,7 +200,7 @@ function Chips({ opts, v, set, label }: { opts: Opt[]; v: string; set: (k: strin
   );
 }
 
-function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Props; close: () => void; done: (moved: boolean, text: string) => void }) {
+export function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: WorkProps; close: () => void; done: (moved: boolean, text: string) => void }) {
   const [callNote, setCallNote, clearCall] = useDraft(c.id, "call");
   const [note, setNote, clearNote] = useDraft(c.id, "note");
   const [details, setDetails] = useState(NO_DETAILS);
@@ -360,7 +360,7 @@ function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: Pro
   );
 }
 
-export function LeadWorkspace(p: Props) {
+export function LeadWorkspace(p: WorkProps) {
   const router = useRouter();
   const [sheet, setSheet] = useState<{ id: string; kind: SheetKind } | null>(null);
   const [seq, setSeq] = useState<{ list: WCard[]; i: number } | null>(null);

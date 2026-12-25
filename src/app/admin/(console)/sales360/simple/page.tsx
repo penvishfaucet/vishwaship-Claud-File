@@ -1,45 +1,57 @@
 import "@/styles/simple-crm.css";
 import { redirect } from "next/navigation";
 import { SimpleCrm } from "@/components/sales360/SimpleCrm";
+import { quickMessages } from "@/server/crm/leads";
 import { pageActor } from "@/server/sales360/actor";
-import { isMgr, salesPeople } from "@/server/sales360/core";
+import { cadenceSettings, isMgr, namesOf, salesPeople } from "@/server/sales360/core";
 import { sheetStatus } from "@/server/sales360/live-sheet";
-import { boxCounts, boxList } from "@/server/sales360/simple";
-import { BOXES, isBox } from "@/lib/simple-crm";
+import { boxCounts, boxList, boxTalks } from "@/server/sales360/simple";
+import { workCards } from "@/server/sales360/work";
+import { BOXES, type BoxKey, isBox } from "@/lib/simple-crm";
 import { SOURCE_LABEL, istShort } from "@/lib/crm";
-import { s360Outcome } from "@/lib/sales360";
+import { CLOSE_REASONS, FOLLOW_UP_PRESETS, QUALITIES, STAGES, leadRef, s360Outcome } from "@/lib/sales360";
+import { UNANSWERED } from "@/lib/sales360-calls";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Simple CRM — Sales360" };
 
-/** Sales360 → Simple CRM (owner 2026-12-18): nine boxes, the leads in the open box, assign / move, Excel. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ box?: string; q?: string; page?: string; owner?: string }> }) {
+/** Where Start Work begins when no box was picked: new leads, then the ones to call again, then customers to help. */
+const WORK_ORDER: BoxKey[] = ["first_call", "need_call", "potential", "kyc_pending", "kyc_done"];
+
+/** Sales360 → Simple CRM (owner 2026-12-18, the only CRM screen since 2026-12-26): nine boxes, the open box as cards, Start Working. */
+export default async function Page({ searchParams }: { searchParams: Promise<{ box?: string; q?: string; page?: string; owner?: string; work?: string }> }) {
   const a = await pageActor();
   if (a.s360 === "finance") redirect("/admin/sales360/");
   const sp = await searchParams;
-  const mgr = isMgr(a);
-  const box = isBox(sp.box) ? sp.box : mgr ? "ready" : "first_call";
-  const [counts, list, people, live] = await Promise.all([
-    boxCounts(a), boxList(a, box, { q: sp.q, page: Number(sp.page) || 1, owner: sp.owner }), mgr ? salesPeople() : Promise.resolve([]),
-    a.s360 === "owner" ? sheetStatus() : Promise.resolve(null),
+  const mgr = isMgr(a), work = sp.work === "1";
+  const q = (sp.q ?? "").trim(), owner = mgr ? sp.owner ?? "" : "";
+  const counts = await boxCounts(a, { q, owner });
+  const start: BoxKey = mgr ? "ready" : "first_call";
+  // a search opens the first box that has a match; an empty first box gives way to the next one with leads
+  const box = isBox(sp.box) ? sp.box : work ? WORK_ORDER.find((k) => counts[k]) ?? start : [start, ...BOXES.map((b) => b.key)].find((k) => counts[k]) ?? start;
+  const [list, people, live, msgs, plan] = await Promise.all([
+    boxList(a, box, { q, page: Number(sp.page) || 1, owner }), mgr ? salesPeople() : Promise.resolve([]), a.s360 === "owner" ? sheetStatus() : Promise.resolve(null), quickMessages(), cadenceSettings(),
   ]);
-  const rows = list.rows.map((r) => {
-    const digits = String(r.mobile ?? "").replace(/\D/g, "");
-    return {
-      id: r.id, ref: r.ref, name: r.name, company: r.company ?? "", mobile: r.mobile ?? "", city: r.city ?? "", account: !!r.orgId,
-      tel: digits.length >= 10 ? `tel:+91${digits.slice(-10)}` : "", wa: digits.length >= 10 ? `https://wa.me/91${digits.slice(-10)}` : "",
-      source: [SOURCE_LABEL[r.source] ?? r.source, r.campaign].filter(Boolean).join(" · "), came: istShort(r.createdAt), owner: r.owner, ownerId: r.assignedTo ?? "",
-      next: r.nextFollowUpAt ? istShort(r.nextFollowUpAt) : "", calls: r.callAttempts,
-      lastCall: r.lastCallAt ? `${{ info_sent: "Talked", callback: "Talked, call again", no_answer: "Not picked up", wrong_number: "Wrong number" }[r.lastCallOutcome ?? ""] ?? s360Outcome(r.lastCallOutcome)?.label ?? ""} · ${istShort(r.lastCallAt)}` : "",
-      msgs: Number(r.msgs), lastMsg: r.lastMsgAt ? istShort(new Date(r.lastMsgAt)) : "", note: r.lastNote ?? "",
-    };
-  });
+  const [names, talks] = await Promise.all([namesOf(list.rows.map((r) => r.assignedTo)), boxTalks(list.rows.map((r) => r.id))]);
+  const base = await workCards(a, list.rows, names, msgs.find((m) => m.key === "intro")?.text ?? "");
+  const cards = list.rows.map((r, i) => ({
+    ...base[i], ref: leadRef(r.leadNo), city: r.city ?? "", source: [SOURCE_LABEL[r.source] ?? r.source, r.campaign].filter(Boolean).join(" · "), came: istShort(r.createdAt),
+    callN: r.callAttempts, missed: UNANSWERED.includes(r.lastCallOutcome ?? ""),
+    lastCall: r.lastCallAt ? `${{ info_sent: "Talked", callback: "Talked, call again", no_answer: "Not picked up", wrong_number: "Wrong number" }[r.lastCallOutcome ?? ""] ?? s360Outcome(r.lastCallOutcome)?.label ?? ""} · ${istShort(r.lastCallAt)}` : "",
+    msgN: Number(r.msgs), lastMsg: r.lastMsgAt ? istShort(new Date(r.lastMsgAt)) : "",
+    talks: (talks.get(r.id) ?? []).map((t) => ({ ...t, at: istShort(t.at) })),
+  }));
+  const opt = (x: { key: string; label: string }) => ({ key: x.key, label: x.label });
   return (
-    <SimpleCrm
+    <SimpleCrm key={`${box}|${work}|${list.page}|${q}|${owner}`}
       boxes={BOXES.map((b) => ({ key: b.key, label: b.label, hint: b.hint, tone: b.tone, account: b.account, n: counts[b.key] }))}
-      box={box} rows={rows} total={list.total} page={list.page} pages={list.pages} q={sp.q ?? ""} owner={sp.owner ?? ""}
+      box={box} cards={cards} total={list.total} page={list.page} pages={list.pages} q={q} owner={owner} work={work}
       live={live && { on: live.on, last: live.lastSyncAt ? istShort(new Date(live.lastSyncAt)) : "" }}
       manager={mgr} people={people.map((p) => ({ id: p.id, name: p.name, open: p.openLeads }))}
+      shared={{
+        stages: STAGES.map(opt), closeReasons: CLOSE_REASONS.map(opt), outcomes: [], presets: FOLLOW_UP_PRESETS.map(opt), priorities: QUALITIES.map(opt),
+        messages: msgs.filter((m) => m.text.trim()).slice(0, 6), planMessages: plan.messages.map((m) => m.text), me: (a.name ?? "").trim().split(/\s+/)[0] || "Vishwaship team",
+      }}
     />
   );
 }
