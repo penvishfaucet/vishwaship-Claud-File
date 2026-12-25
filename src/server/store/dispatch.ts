@@ -271,8 +271,8 @@ export async function courierOptions(orgId: string, ids: string[]) {
       map.set(k, cur);
     }
   }
-  // cheapest first (owner 2026-12-14): average price per order, then the one that serves more orders
-  const options = [...map.values()].sort((a, b) => a.totalPaise / a.orders - b.totalPaise / b.orders || b.orders - a.orders);
+  // Delhivery B2C first (owner 2026-12-26), then cheapest first (owner 2026-12-14): average price per order, then the one that serves more orders
+  const options = [...map.values()].sort((a, b) => Number(!!b.push) - Number(!!a.push) || a.totalPaise / a.orders - b.totalPaise / b.orders || b.orders - a.orders);
   return { considered, cheapestTotal, options, skipped };
 }
 

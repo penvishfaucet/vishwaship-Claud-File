@@ -5,8 +5,7 @@ import { formatINR } from "@/lib/money";
 import { FOD_MIN_KG, FOD_RULE_TEXT } from "@/lib/payment";
 import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
-import { byCustomerPrice } from "@/lib/offer-order";
-import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { DIM_UNITS, type DimUnit, convertDim, toCm } from "@/lib/dims";
@@ -277,8 +276,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
     );
   }
 
-  // one list across B2C and B2B (owner rule 2026-11-23): Velocity's services first, cheapest first inside (owner 2026-12-11)
-  const groups = [{ mode: "ALL" as const, list: [...offers].sort(byCustomerPrice) }];
+  // one list across B2C and B2B (owner rule 2026-11-23): Delhivery B2C first, then the cheapest to the dearest (owner 2026-12-26)
+  const groups = [{ mode: "ALL" as const, list: sortForDisplay(offers) }];
   const push = pushedOffer(offers); // our Delhivery B2C: green card (owner 2026-12-26)
   const unavailable = services.filter((s) => s.state !== "available");
 
@@ -415,11 +414,11 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
           <section key={mode} className="rc-group" aria-labelledby={`rc-g-${mode}`}>
             <header>
               <h3 id={`rc-g-${mode}`}>{shownPlan ? `${shownPlan.name} rates (${shownPlan.kind === "allin" ? (shownPlan.sub ?? "one all-India rate, COD + RTO included").replace(/^One/, "one") : shownPlan.kind === "flat" ? "Flat" : "zone-wise"})` : "All courier services"}</h3>
-              <span>{list.length} option{list.length > 1 ? "s" : ""} · {"lowest price first"}</span>
+              <span>{list.length} option{list.length > 1 ? "s" : ""} · {orderText(list)}</span>
             </header>
             {planInfo && list.some((o) => o.plans) && <p className="rc-plans-note">Each courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> — tap a plan, then <b>Continue to Book</b>. Bronze: no condition. Silver: first {planInfo.silver.trialShipments} shipments on any recharge (min ₹500), then recharges of ₹{(planInfo.silver.minRechargePaise / 100).toLocaleString("en-IN")}+. Gold: first {planInfo.gold.trialShipments}, then ₹{(planInfo.gold.minRechargePaise / 100).toLocaleString("en-IN")}+. Platinum: first {planInfo.platinum.trialShipments}, then ₹{(planInfo.platinum.minRechargePaise / 100).toLocaleString("en-IN")}+.</p>}
             <div className="rc-list">
-              {(limit && !showAll ? firstWithPush(list, limit) : list).map((o, i) => {
+              {(limit && !showAll ? list.slice(0, limit) : list).map((o, i) => {
                 const lowest = list.reduce((m, x) => (x.total < m.total ? x : m), list[0]).quoteId === o.quoteId;
                 const logo = logos[o.carrierCode];
                 const isOpen = open === o.quoteId;

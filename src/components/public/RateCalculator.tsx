@@ -5,8 +5,7 @@ import { carrierLogo } from "@/lib/site";
 import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { PlanPriceChart } from "./PlanPriceChart";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
-import { byCustomerPrice } from "@/lib/offer-order";
-import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 
 export interface OfferView {
@@ -118,7 +117,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
-      setOffers([...(j.offers as OfferView[])].sort(byCustomerPrice)); // cheapest first (owner 2026-12-14)
+      setOffers(sortForDisplay(j.offers as OfferView[])); // Delhivery B2C first, then cheapest first (owner 2026-12-26)
       setPlanInfo(j.plans ?? null);
       setShowAll(false);
       setState("done");
@@ -181,7 +180,7 @@ export function RateCalculator({ scope, layout = "stacked", bookHref, initial, e
     <div className="calc-results" aria-label="Courier options">
       {offers.some((o) => o.isDemo) && <p className="tiny muted mb8">Demo rates — live courier accounts are not connected yet.</p>}
       {planInfo && offers.some((o) => o.plans) && <p className="small muted mb8">Every courier at <b>Bronze</b>, <b>Silver</b>, <b>Gold</b> and <b>Platinum</b> prices. When you book, your account's price is used (your best active plan, otherwise Bronze).</p>}
-      {(limit && !showAll ? firstWithPush(offers, limit) : offers).map((o) => {
+      {(limit && !showAll ? offers.slice(0, limit) : offers).map((o) => {
         const logo = carrierLogo(o.carrierCode);
         const expanded = open === o.quoteId;
         return (

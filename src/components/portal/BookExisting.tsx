@@ -9,8 +9,7 @@ import { PlanPriceChart } from "@/components/public/PlanPriceChart";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights, type Scores } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
-import { byCustomerPrice } from "@/lib/offer-order";
-import { pushLabel, pushedOffer } from "@/lib/push-courier";
+import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 
 type Offer = { push?: boolean; quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; warning?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
@@ -43,8 +42,8 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
     const r = await fetch(`/api/portal/orders/${orderId}/quote`, { method: "POST" });
     const j = await r.json(); setBusy(false);
     if (!r.ok) { setErr(j.error?.message ?? "Could not get rates"); return; }
-    // Velocity's services first (owner 2026-12-11), then cheapest; unavailable last (owner 2026-11-30)
-    const list = [...(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; warning?: string | null; featured?: boolean; push?: boolean }>)].sort(byCustomerPrice);
+    // Delhivery B2C first (owner 2026-12-26), then cheapest; unavailable last (owner 2026-11-30)
+    const list = sortForDisplay(j.offers as Array<{ quoteId: string; total: number; pending?: string | null; warning?: string | null; featured?: boolean; push?: boolean }>);
     setOffers(list as typeof j.offers); setPlanInfo(j.plans ?? null); setSel((pushedOffer(list) ?? list.find((o) => !o.pending && !o.warning) ?? list.find((o) => !o.pending))?.quoteId ?? null);
   }
   async function runAuto() {
@@ -83,7 +82,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
       {offers && offers.length > 0 && (
         <>
           <div className="row between wrap mt12" style={{ gap: 8 }}>
-            <span className="tiny muted">Lowest price first</span>
+            <span className="tiny muted">Order: {orderText(offers)}</span>
             <button className="btn btn-orange btn-sm" onClick={() => book()} disabled={busy || !sel}>{busy ? "Booking…" : "Assign Courier & Book"}</button>
           </div>
           <BuyerInsight buyer={insights?.buyer ?? null} cod={cod} />

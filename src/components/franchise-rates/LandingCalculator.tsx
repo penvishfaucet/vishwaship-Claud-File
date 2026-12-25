@@ -5,7 +5,7 @@ import { B2B_ABOVE_KG, modeForKg } from "@/lib/landing-rates";
 import { chargeableKg } from "@/lib/payment";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
 import { byCustomerPrice } from "@/lib/offer-order";
-import { firstWithPush, pushLabel, pushedOffer } from "@/lib/push-courier";
+import { sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 
 type Pay = "prepaid" | "cod" | "fod";
@@ -176,8 +176,8 @@ export function LandingCalculator({ link, custom, plan, defaultOrigin, logos, si
     } finally { setBusy(false); }
   }
 
-  const list = [...(res?.offers ?? [])].sort(byCustomerPrice); // cheapest first (owner 2026-12-14)
-  const shown = showAll ? list : firstWithPush(list, 6);
+  const list = sortForDisplay(res?.offers ?? []); // Delhivery B2C first, then cheapest first (owner 2026-12-26)
+  const shown = showAll ? list : list.slice(0, 6);
   const push = pushedOffer(list);
   const PAYS: Array<[Pay, string, string]> = [
     ["prepaid", "Prepaid", "You pay freight"],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstWithPush, pushLabel, pushedOffer } from "./push-courier";
+import { orderText, pushLabel, pushedOffer, sortForDisplay } from "./push-courier";
 
 type O = { id: string; total: number; push?: boolean; etaDays?: number | null; pending?: string | null; warning?: string | null };
 const list: O[] = [
@@ -23,9 +23,18 @@ describe("Delhivery B2C is the recommended courier (owner 2026-12-26)", () => {
     expect(label(2)).toBe("Recommended · Fastest delivery");
     expect(label(1)).toBe("Recommended · Fastest delivery");
   });
-  it("a shortened list still shows it, and stays cheapest first", () => {
-    expect(firstWithPush(list, 2).map((o) => o.id)).toEqual(["amazon", "ours"]);
-    expect(firstWithPush(list, 4).map((o) => o.id)).toEqual(["amazon", "shadowfax", "ekart", "ours"]);
-    expect(firstWithPush(list.filter((o) => !o.push), 2)).toHaveLength(2);
+  it("stands first whatever its price, then the cheapest to the dearest", () => {
+    const ids = (l: O[]) => sortForDisplay(l).map((o) => o.id);
+    const mixed = [...list].reverse();
+    expect(ids(mixed)).toEqual(["ours", "amazon", "shadowfax", "ekart", "bluedart"]);
+    expect(ids(mixed.map((o) => (o.push ? { ...o, total: 99_900 } : o)))[0]).toBe("ours");
+    expect(orderText(list)).toBe("recommended first, then lowest price");
+    expect(mixed[0].id).toBe("bluedart"); // the input is left as it is
+  });
+  it("not bookable or not served: strictly cheapest first as before", () => {
+    const without = list.filter((o) => !o.push);
+    expect(sortForDisplay(without).map((o) => o.id)).toEqual(["amazon", "shadowfax", "ekart", "bluedart"]);
+    expect(orderText(without)).toBe("lowest price first");
+    expect(sortForDisplay(list.map((o) => (o.push ? { ...o, warning: "refused" } : o))).at(-1)?.id).toBe("ours");
   });
 });

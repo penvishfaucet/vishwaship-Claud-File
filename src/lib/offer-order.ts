@@ -4,6 +4,8 @@
  * ("Recommended", "Cheapest", "Fastest") or group moves a card out of that order. This replaces "Velocity first"
  * (2026-12-11, src/lib/featured.ts), which now only marks the "Recommended" badge.
  *
+ * Owner 2026-12-26: one exception on the screens — our Delhivery B2C stands first (src/lib/push-courier.ts, sortForDisplay).
+ *
  * Price = the offer's `total` (selling price incl. GST and every charge, the same number shown on the card; for FOD it
  * is what sender + receiver pay together). Offers that cannot be booked yet (rate pending) go after the priced ones,
  * and so do couriers that refused this PIN at an earlier booking (they carry a `warning`; shown, may fail again).

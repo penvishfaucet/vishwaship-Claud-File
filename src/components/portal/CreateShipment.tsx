@@ -19,8 +19,7 @@ import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } fro
 import { carrierKey } from "@/lib/carrier-key";
 import { ewayRequired, validEway } from "@/lib/order-form";
 import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
-import { byCustomerPrice } from "@/lib/offer-order";
-import { pushLabel, pushedOffer } from "@/lib/push-courier";
+import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
@@ -293,8 +292,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error?.message ?? "Could not fetch rates");
-      // strictly cheapest first (owner 2026-12-14, src/lib/offer-order.ts); unavailable last (2026-11-30)
-      const list = [...(j.offers as OfferView[])].sort(byCustomerPrice);
+      // Delhivery B2C first, then cheapest first (owner 2026-12-26, src/lib/push-courier.ts); unavailable last (2026-11-30)
+      const list = sortForDisplay(j.offers as OfferView[]);
       setOffers(list); setNotices(j.notices ?? []); setPlanInfo(j.plans ?? null);
       const suggested = j.recommended ? list.find((o) => o.quoteId === j.recommended.quoteId && !o.pending) : undefined;
       setReco(suggested ? { quoteId: suggested.quoteId, reason: String(j.recommended.reason ?? "") } : null);
@@ -769,7 +768,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
             <section className="card" style={{ padding: 18 }} aria-busy={busy}>
               {/* actions at the top too, so a long list of rates never pushes "Save & Assign" out of sight (owner 2026-11-30) */}
               <div className="row between wrap" style={{ gap: 8 }}>
-                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Choose courier <span className="tiny muted" style={{ fontWeight: 400 }}>· lowest price first</span></h2>
+                <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Choose courier <span className="tiny muted" style={{ fontWeight: 400 }}>· {orderText(offers ?? [])}</span></h2>
                 <div className="row wrap" style={{ gap: 8 }}>
                   <button type="button" className="btn btn-sm btn-outline" onClick={fetchQuotes} disabled={busy}>Refresh rates</button>
                   <button type="button" className="btn btn-sm btn-outline" onClick={() => saveOnly("draft")} disabled={busy}>Save as Draft</button>
