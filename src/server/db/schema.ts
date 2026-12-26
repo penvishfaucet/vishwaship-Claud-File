@@ -997,6 +997,27 @@ export const callbackRequests = pgTable("callback_requests", {
   createdAt: created(),
 }, (t) => [index("callback_requests_due").on(t.status, t.dueAt)]);
 
+/** Customer care phone line: one row per incoming call (server/care/line.ts), migration 0143. */
+export const careCalls = pgTable("care_calls", {
+  id: id(),
+  callUuid: text("call_uuid").notNull(),
+  mobile: text("mobile").notNull().default(""), // 10 digits; "" = hidden number
+  name: text("name"),
+  orgId: text("org_id"),
+  topic: text("topic"), // CARE_TOPICS key
+  status: text("status").notNull().default("live"), // live | answered | missed
+  closed: boolean("closed").notNull().default(false), // came outside office hours
+  agent: text("agent"),
+  seconds: integer("seconds"),
+  recordUrl: text("record_url"),
+  startedAt: ts("started_at").notNull().default(sql`now()`),
+  answeredAt: ts("answered_at"),
+  endedAt: ts("ended_at"),
+  backAt: ts("back_at"), // called back (or not needed any more)
+  backBy: text("back_by"),
+  backNote: text("back_note"),
+}, (t) => [uniqueIndex("care_calls_uuid").on(t.callUuid), index("care_calls_status").on(t.status, t.startedAt)]);
+
 // ---------- Same Day Delivery via Porter (owner 2026-12-17): separate from orders / shipments, migration 0121 ----------
 export const sameDaySettings = pgTable("same_day_settings", {
   id: id(), // always "porter"

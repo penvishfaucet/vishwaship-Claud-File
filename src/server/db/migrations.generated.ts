@@ -2376,5 +2376,16 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800710000000,
   "hash": "02983f111ef77d653ac145e86571e5497ad5315a176199a12af375d532161318"
+ },
+ {
+  "tag": "0143_care_calls",
+  "sql": [
+   "-- Customer care phone line (owner 2026-12-27): one row per incoming call. Rollback: migrations/rollback/0143_care_calls.down.sql\nCREATE TABLE IF NOT EXISTS \"care_calls\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"call_uuid\" text NOT NULL,\n  \"mobile\" text DEFAULT '' NOT NULL,\n  \"name\" text,\n  \"org_id\" text,\n  \"topic\" text,\n  \"status\" text DEFAULT 'live' NOT NULL,\n  \"closed\" boolean DEFAULT false NOT NULL,\n  \"agent\" text,\n  \"seconds\" integer,\n  \"record_url\" text,\n  \"started_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"answered_at\" timestamp with time zone,\n  \"ended_at\" timestamp with time zone,\n  \"back_at\" timestamp with time zone,\n  \"back_by\" text,\n  \"back_note\" text\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"care_calls_uuid\" ON \"care_calls\" (\"call_uuid\");",
+   "\nCREATE INDEX IF NOT EXISTS \"care_calls_status\" ON \"care_calls\" (\"status\",\"started_at\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800720000000,
+  "hash": "cd93372d0f26f6cb3e0cac58fbfefa78d6ab6b825fd406b4e587ce61c77d8fd0"
  }
 ];

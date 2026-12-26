@@ -227,8 +227,8 @@ export const SERVICES: ServiceDef[] = [
     links: [{ label: "Sarvam dashboard", url: "https://dashboard.sarvam.ai" }, { label: "Prices", url: "https://www.sarvam.ai/api-pricing" }],
   },
   {
-    adapter: "vobiz", group: "AI calling", name: "Vobiz (Rahul's phone line)",
-    purpose: "The phone line Rahul calls on. For now it can ring only the one test number you enter here; no customer can be called.",
+    adapter: "vobiz", group: "AI calling", name: "Vobiz (customer care + Rahul's phone line)",
+    purpose: "The number customers call (Admin → Customer Care Calls), and the line Rahul calls on. Rahul can ring only the one test number you enter here; he calls no customer.",
     fields: [
       { key: "authId", label: "Auth ID", secret: false, required: true, placeholder: "MA_XXXXXXXX", help: "Vobiz console → account details" },
       { key: "authToken", label: "Auth token", secret: true, required: true, help: "Next to the Auth ID" },
@@ -241,7 +241,8 @@ export const SERVICES: ServiceDef[] = [
       "Open vobiz.ai and sign in. Finish the KYC (PAN and GST for a company).",
       "Rent one Indian number and add some balance.",
       "Copy the Auth ID, Auth token and the number here, and enter your own mobile as the test number → Save → Test connection → Turn ON.",
-      "Set up the voice server (voice-line/README.md in the code) and fill in its address and password.",
+      "Customer care: open Admin → Customer Care Calls, add your team, then copy the two addresses shown there into a new Vobiz application and attach the number to it.",
+      "Only for Rahul: set up the voice server (voice-line/README.md in the code) and fill in its address and password.",
       "Before any customer is called: ask Vobiz for a 1601-series number and declare the AI calls to them (TRAI rule).",
     ],
     links: [{ label: "Vobiz console", url: "https://console.vobiz.ai" }, { label: "Calling rules in India", url: "https://www.vobiz.ai/docs/compliance/india/calling-regulations" }],

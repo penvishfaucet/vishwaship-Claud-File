@@ -14,6 +14,7 @@ export const ADMIN_NAV: Array<{ group: string; items: Array<{ href: string; labe
     { href: "/admin/shipments/", label: "All Shipments", icon: Package, perm: "shipments.read" },
     { href: "/admin/pickups/", label: "Pickups", icon: Truck, perm: "shipments.read" },
     { href: "/admin/same-day/", label: "Same Day (Porter)", icon: Truck, perm: "shipments.read" },
+    { href: "/admin/customer-care/", label: "Customer Care Calls", icon: PhoneCall, perm: "tickets.read" },
     { href: "/admin/callbacks/", label: "Call-backs & Missed Pickups", icon: PhoneCall, perm: "tickets.read" },
     { href: "/admin/ndr/", label: "NDR / RTO", icon: CornerUpLeft, perm: "shipments.read" },
     { href: "/admin/disputes/", label: "Weight Disputes", icon: Scale, perm: "shipments.read" },
