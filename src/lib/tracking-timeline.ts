@@ -92,6 +92,8 @@ const NOT_GIVEN = /not (shared|provided|given|received|verified|available)|did\s
 /** Courier wording → the short reason shown to customers; the first match wins, so the specific ones come first. */
 const PLAIN: Array<[RegExp, string]> = [
   [/(misrout|mis-rout)/i, "Sent to the wrong hub by the courier"],
+  [/code mis-?match/i, "Delivery code (OTP) did not match"],
+  [/max(imum)? (delivery )?attempts?/i, "Courier has finished its delivery attempts"],
   [/damag/i, "Parcel reported damaged"],
   [/shortage/i, "Part of the shipment is missing"],
   [/self collect/i, "Receiver will collect it from the courier branch"],

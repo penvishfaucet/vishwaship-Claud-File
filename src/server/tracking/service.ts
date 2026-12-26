@@ -212,6 +212,7 @@ async function returnCalledOff(shipmentId: string, awb: string | null) {
 async function onStatusChange(orgId: string, orderId: string, shipmentId: string, status: NormalizedStatus) {
   // a failed delivery opens an NDR case (and the AI call, when the client switched it on)
   if (status === "ndr") await (await import("@/server/ndr/service")).openNdrCase(shipmentId).catch((e) => console.error("[ndr]", (e as Error).message));
+  if (status === "ndr") await enqueue("ndr.client_mail", { shipmentId }, { dedupeKey: `ndr.client_mail:${shipmentId}:${Math.floor(Date.now() / 600_000)}` });
   // Email updates (Admin → Settings → Email rules): one job per shipment + status; the email log dedupes per address.
   await enqueue("email.shipment", { shipmentId, status }, { dedupeKey: `email:${shipmentId}:${status}` });
   // Proof of Delivery: copy it from the courier (retried later when the courier has not published it yet)

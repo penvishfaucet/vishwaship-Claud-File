@@ -7,6 +7,7 @@ import { adapterFor, providerContext } from "@/server/providers/registry";
 import { getSetting } from "@/server/quotes/service";
 import { newId } from "@/server/util/ids";
 import { hideProviders } from "@/server/customer-safe";
+import { ndrReason } from "./client-mail";
 import { creditPrice } from "@/server/notifications/credits";
 
 /**
@@ -71,7 +72,7 @@ export async function openNdrCase(shipmentId: string) {
     .where(and(eq(schema.shipmentEvents.shipmentId, shipmentId), eq(schema.shipmentEvents.status, "ndr"))).orderBy(desc(schema.shipmentEvents.occurredAt)).limit(1);
   const id = newId("ndr");
   await db.insert(schema.ndrCases).values({ id, orgId: sh.orgId, shipmentId, kind: "ndr", reason: (ev?.remark || ev?.raw || "Delivery attempt failed").slice(0, 200), attempt: Number(n) + 1, deadlineAt: new Date(Date.now() + 36 * 3600_000) });
-  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "ndr", title: `Delivery failed for AWB ${sh.awb ?? ""} — choose re-attempt or return`, href: "/portal/ndr/" });
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: sh.orgId, kind: "ndr", title: `Delivery failed for AWB ${sh.awb ?? ""}: ${ndrReason(ev?.raw, ev?.remark).reason}. Choose re-attempt or return`, href: "/portal/ndr/" });
   if (await aiCallingEnabled(sh.orgId)) await enqueue("ndr.ai_call", { caseId: id }, { dedupeKey: `ndr.ai_call:${id}:1` });
   // WhatsApp "Deliver again / Return the order" — sendEvent checks the toggle, plan, template and credits
   await enqueue("ndr.whatsapp", { caseId: id }, { dedupeKey: `ndr.whatsapp:${id}` });

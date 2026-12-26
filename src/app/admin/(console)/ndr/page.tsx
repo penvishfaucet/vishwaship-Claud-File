@@ -9,6 +9,7 @@ import { getDb, schema } from "@/server/db/client";
 import { type CasePayload, markPushed, ndrCallCredits, ndrCallSettings, pushQueueCondition } from "@/server/ndr/service";
 import { PANEL_REATTEMPT, PANEL_RETURN } from "@/server/ndr/panel-return";
 import { bolnaAccount } from "@/server/ndr/ai-call";
+import { shipmozoReportStatus } from "@/server/ndr/shipmozo-report";
 
 async function pushed(fd: FormData) {
   "use server";
@@ -47,6 +48,11 @@ export default async function AdminNdr({ searchParams }: { searchParams: Promise
   const pending = (await db.select({ id: schema.ndrCases.id }).from(schema.ndrCases).where(pushQueueCondition()).limit(500)).length;
   const [cfg, credits, bolna] = await Promise.all([ndrCallSettings(), ndrCallCredits(), bolnaAccount()]);
   const write = can(st.role, "shipments.write");
+  // the "delivery failed" mail to the customer (ndr/client-mail.ts): the newest one of each parcel
+  const L = schema.emailLogs, shipIds = [...new Set(rows.map((x) => x.s.id))];
+  const told = new Map((shipIds.length ? await db.select({ id: L.shipmentId, status: L.status, at: L.createdAt }).from(L).where(and(eq(L.event, "shipment_ndr"), inArray(L.shipmentId, shipIds))).orderBy(L.createdAt) : []).map((m) => [m.id, m]));
+  const report = await shipmozoReportStatus();
+  const when = (d: Date | string) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return (
     <>
       <div className="page-h"><h1>NDR / RTO</h1></div>
@@ -65,6 +71,11 @@ export default async function AdminNdr({ searchParams }: { searchParams: Promise
         </div>
         <p className="tiny muted" style={{ margin: "8px 0 0" }}>= {credits} credits per call at the current credit price. Charged only when the buyer picks up; credits are held when the call starts and given back if not connected.{sp.saved ? " Saved." : ""}</p>
       </section>
+      <section className="card mb16" style={{ padding: 18 }}>
+        <b>NDR mail to the customer</b>
+        <p className="small muted" style={{ margin: "4px 0 0" }}>Sent by itself for every failed delivery, with the AWB and the courier&apos;s reason. Wording and on / off: <Link className="link" href="/admin/settings/email/">Email settings</Link>.</p>
+        <p className="small" style={{ margin: "6px 0 0" }}>{report.lastReportAt ? <>Shipmozo&apos;s NDR report: last one read is of {when(report.lastReportAt)}.</> : <>Shipmozo&apos;s NDR report has not been read yet. Connect the Gmail that receives it in <Link className="link" href="/admin/support-agent/">Support Agent → Mailboxes</Link>.</>}{report.last && !report.last.ok ? <span className="err"> Last try failed: {report.last.message}</span> : null}</p>
+      </section>
       <nav className="tabs">
         <Link href="/admin/ndr/" className={!queue && kind === "ndr" ? "on" : ""}>NDR</Link>
         <Link href="/admin/ndr/?kind=rto" className={!queue && kind === "rto" ? "on" : ""}>RTO</Link>
@@ -78,6 +89,7 @@ export default async function AdminNdr({ searchParams }: { searchParams: Promise
           const panel = queue && s.status === "ndr" ? (c.requestedAction === "rto" ? PANEL_RETURN : PANEL_REATTEMPT)[s.provider] : undefined;
           return <tr key={c.id}><td className="small">{o.businessName}</td><td><Link className="mono tiny link-navy" href={`/admin/shipments/${s.id}/`}>{s.awb}</Link><div className="tiny muted">{s.carrierName}</div></td><td className="small">{c.reason}</td><td>{c.attempt}</td><td className={overdue ? "small err" : "small"}>{c.deadlineAt?.toLocaleString("en-IN") ?? "—"}</td><td><StatusChip status={s.status} /></td>
             <td className="small">{c.status}{c.requestedAction ? ` · ${c.requestedAction}` : ""}{pl.source ? <div className="tiny muted">by {pl.source.replace("_", " ")}{pl.manual ? " · manual push" : ""}</div> : null}{pl.line1 ? <div className="tiny muted">New address: {pl.line1}</div> : null}
+              {c.kind === "ndr" && told.has(s.id) ? <div className={told.get(s.id)!.status === "failed" ? "tiny err" : "tiny muted"}>{told.get(s.id)!.status === "failed" ? "Customer mail failed" : "Customer mailed"} {when(told.get(s.id)!.at)}</div> : null}
               {pl.mailId && mailed.has(pl.mailId) ? <div className="tiny muted">Courier mailed automatically</div> : pl.mailNote ? <div className="tiny err">Courier mail not sent: {pl.mailNote}</div> : null}
               {panel ? <div className="tiny" style={{ marginTop: 4 }}><a className="link" href={panel.url} target="_blank" rel="noreferrer"><b>Open the {panel.label} panel</b></a>: {panel.how}. Then press Mark pushed here.</div> : null}</td>
             <td className="small">{pl.aiCall ? <>{CALL[pl.aiCall.state] ?? pl.aiCall.state}{pl.aiCall.outcome ? ` · ${pl.aiCall.outcome}` : ""}{pl.aiCall.preferredDate ? <div className="tiny muted">{pl.aiCall.preferredDate}</div> : null}</> : "—"}</td>

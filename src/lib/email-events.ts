@@ -4,7 +4,7 @@
  * Bodies are plain text with {{placeholders}}; the server wraps them in the branded layout (logo + button).
  */
 export type EmailEventKey =
-  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel" | "pickup_check"
+  | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "shipment_ndr" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel" | "pickup_check"
   | "staff_joining" | "staff_agreement_ready" | "staff_agreement_signed" | "staff_payslip" | "staff_kyc_returned"
   | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
 
@@ -80,6 +80,21 @@ Team Vishwaship`,
   { key: "shipment_rto", label: "Returning to origin (RTO)", audience: "shipment", placeholders: SHIP, status: "rto_initiated", button: "Track Shipment",
     subject: "Return to origin: order {{order_id}}", body: shipBody("Your shipment could not be delivered and is returning to the pickup address."),
     defaults: { enabled: false, toClient: true, toRecipient: false } },
+  { key: "shipment_ndr", label: "Delivery failed (NDR), with the courier's reason", audience: "shipment", button: "Reattempt or return",
+    placeholders: ["customer_name", "order_id", "awb_number", "courier_name", "ndr_reason", "reason_details", "ndr_hint", "tracking_link"],
+    subject: "Delivery failed: AWB {{awb_number}} - {{ndr_reason}}",
+    body: `Hello {{customer_name}},
+
+{{courier_name}} could not deliver your shipment with AWB number {{awb_number}}.
+
+{{reason_details}}
+
+What to do now: {{ndr_hint}}
+
+Press the button below to choose: deliver again, correct the address, or return the parcel. Without your answer the courier may return it.
+
+Team Vishwaship`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "weight_discrepancy", label: "Weight discrepancy (courier weight higher)", audience: "shipment", button: "View details / dispute",
     placeholders: ["customer_name", "order_id", "awb_number", "courier_name", "booked_weight", "courier_weight", "charge_details", "dispute_by", "tracking_link"],
     subject: "Weight discrepancy: order {{order_id}} (AWB {{awb_number}})",
@@ -489,6 +504,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   valid_hours: "72", login_link: "https://vishwaship.in/admin/login/", agreement_number: "VS-STAFF-2026-0001",
   customer_name: "Asha Traders", otp: "123456", otp_validity: "10 minutes", order_id: "VSMWN9IO35EA", awb_number: "1234567890123",
   courier_name: "Delhivery", pickup_time: "19 Nov 2026, 04:30 pm", status: "Picked up", tracking_link: "https://vishwaship.in/track/?awb=1234567890123",
+  ndr_reason: "Receiver not available", reason_details: "Reason: Receiver not available\nCourier's words: Consignee Unavailable\nFailed on: 26 Dec 2026, 11:20 am", ndr_hint: "Please call your customer, check that the phone number is right and someone will be there, then choose Reattempt.",
   booked_weight: "30.00 kg", courier_weight: "41.00 kg", dispute_by: "29 Nov 2026", lr_number: "323198958", claimed_weight: "30.00 kg",
   reason: "Box was 34 × 26 × 11 cm, 30 kg on our scale.", photo_links: "https://example.com/photo-1.jpg",
   payout_ref: "4F7K2Q9X", utr: "HDFCH01439112646", paid_on: "02 Dec 2026", orders: "50", gross_amount: "₹42,500.00", fees: "₹0.00", wallet_dues: "₹1,250.00", net_amount: "₹41,250.00", deduction_details: "Wallet dues cleared (₹1250.00)", bank_account: "Asha Traders · XXXX1234 · HDFC0001234",

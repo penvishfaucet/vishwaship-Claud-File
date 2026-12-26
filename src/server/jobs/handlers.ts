@@ -409,6 +409,9 @@ export async function scheduleSweeps() {
   // Delhivery (B2B + B2C) COD remittance mails, read from the owner's mailbox over IMAP, every hour (list only)
   try { await enqueue("cod.delhivery_mail_sync", {}, { dedupeKey: `cod.delhivery_mail_sync:${Math.floor((minute + 15) / 60)}` }); }
   catch (e) { console.error("[delhivery cod mail]", (e as Error).message); }
+  // Owner 2026-12-26: Shipmozo's daily NDR report mail → customers told with the reason, every 30 minutes
+  try { await enqueue("ndr.shipmozo_report", {}, { dedupeKey: `ndr.shipmozo_report:${Math.floor((minute + 5) / 30)}` }); }
+  catch (e) { console.error("[ndr report]", (e as Error).message); }
   // Delhivery B2B revised freight (re-weigh) from GET /lrn/freight-breakup, every 6 hours
   try { await enqueue("weight.delhivery_reconcile", {}, { dedupeKey: `weight.delhivery_reconcile:${Math.floor((minute + 180) / 360)}` }); }
   catch (e) { console.error("[delhivery reconcile]", (e as Error).message); }
@@ -649,6 +652,21 @@ registerHandler("pickup.auto", async (p, attempt): Promise<JobResult> => {
 registerHandler("email.shipment", async (p): Promise<JobResult> => {
   const { sendShipmentStatusEmails } = await import("@/server/email/shipment-emails");
   await sendShipmentStatusEmails(String(p.shipmentId), String(p.status)).catch(() => null);
+  return { done: true };
+});
+
+/** ndr.client_mail — "delivery failed" mail to the customer with AWB and reason (ndr/client-mail.ts). */
+registerHandler("ndr.client_mail", async (p): Promise<JobResult> => {
+  const { sendNdrMail } = await import("@/server/ndr/client-mail");
+  const r = await sendNdrMail(String(p.shipmentId));
+  return r.status === "failed" ? { retryInSec: /quota/i.test(r.error ?? "") ? 3 * 3600 : 900, error: r.error } : { done: true };
+});
+
+/** ndr.shipmozo_report — Shipmozo's daily NDR report mail, read from the owner's mailbox (ndr/shipmozo-report.ts). */
+registerHandler("ndr.shipmozo_report", async (): Promise<JobResult> => {
+  const { syncShipmozoNdrReport } = await import("@/server/ndr/shipmozo-report");
+  const r = await syncShipmozoNdrReport();
+  if (!r.ok) console.error("[ndr report]", r.message);
   return { done: true };
 });
 

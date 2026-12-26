@@ -171,11 +171,11 @@ async function deliverToPartner(id: string, mail: Parameters<typeof deliver>[0])
 
 /**
  * The owner's CC (Support Agent → Settings, owner 2026-12-22): every mail to a courier partner and the customer's ticket
- * received / solved mails. Replies to customers only when switched on: each copy uses the daily limit that OTP mails need.
+ * received / solved and failed delivery (NDR) mails. Replies to customers only when switched on: each copy uses the daily limit that OTP mails need.
  * Never on codes, invoices or tracking mails.
  */
 async function copiesFor(event: string, toKind: string, to: string): Promise<string[]> {
-  if (toKind !== "courier" && !["ticket_received", "ticket_resolved", "ticket_reply"].includes(event)) return [];
+  if (toKind !== "courier" && !["ticket_received", "ticket_resolved", "ticket_reply", "shipment_ndr"].includes(event)) return [];
   const { getAgentSettings } = await import("@/server/support-agent/agent");
   const s = await getAgentSettings();
   return event === "ticket_reply" && !s.copyReplies ? [] : ownerCopies(s, [to]);
