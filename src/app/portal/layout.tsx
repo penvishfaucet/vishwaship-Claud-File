@@ -29,6 +29,7 @@ import { GrowthRunBar } from "@/components/site/Growth";
 import { AppBeta } from "@/components/app/AppBeta";
 import { redirect } from "next/navigation";
 import { needsSignupDetails } from "@/server/auth/signup-details";
+import { WalletDuePopup } from "@/components/portal/WalletDuePopup";
 import { WalletHoldBanner } from "@/components/portal/WalletHoldBanner";
 import { AgreementBanner } from "@/components/portal/AgreementBanner";
 import { AgreementPopup } from "@/components/portal/AgreementPopup";
@@ -101,6 +102,8 @@ export default async function PortalLayout({ children }: { children: React.React
   // shipping-only accounts (no online store yet): a running bar promoting the Growth Package
   const shippingOnly = !store;
   const festival = currentFestival();
+  // Owner 2026-12-26: popup while the wallet is negative; one popup at a time, the apology and the agreement come first
+  const showDue = !!hold?.due && !viewingAsAdmin && !apology && !agreement?.ask;
   const support = { label: supportText[0], phone: supportText[1], hours: supportText[2] };
   return (
     <PortalShell
@@ -124,7 +127,9 @@ export default async function PortalLayout({ children }: { children: React.React
           <form action={exitCustomerView}><button className="btn btn-sm btn-navy">{viewingAsFranchise ? "Exit to Franchise" : "Exit to Admin"}</button></form>
         </div>
       )}
-      {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, message: hold.message, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
+      {hold && <WalletHoldBanner v={{ blocked: hold.blocked, balancePaise: hold.balancePaise, duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, shortPaise: hold.shortPaise, message: hold.message, deadline: hold.due?.moving.length ? hold.due.deadline : null, held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise, cancelled: h.cancelled, cancelledAwb: h.cancelledAwb })) }} />}
+      {showDue && hold?.due && <WalletDuePopup v={{ duePaise: hold.duePaise, rechargeRupees: hold.rechargeRupees, deadline: hold.due.deadline, over: hold.due.over, spell: hold.due.spell, moving: hold.due.moving,
+        held: hold.held.map((h) => ({ id: h.id, orderNumber: h.orderNumber, totalPaise: h.totalPaise })) }} />}
       {pickupAsks > 0 && (
         <div className="card mb12 row wrap between" role="status" style={{ padding: "12px 16px", gap: 10 }}>
           <span><b>Did the courier collect your {pickupAsks === 1 ? "parcel" : `${pickupAsks} parcels`}?</b> <span className="small">If not, we will change the courier for you.</span></span>
@@ -135,9 +140,9 @@ export default async function PortalLayout({ children }: { children: React.React
       {!viewingAsAdmin && <ApologyPopup show={apology} name={ctx.session.name ?? ""} orgId={orgId} />}
       {/* one message at a time: the others follow once the apology is closed */}
       {!viewingAsAdmin && <AgreementPopup version={AGREEMENT_VERSION} init={agreement?.init ?? null} auto={!apology} must={!!agreement?.must} updated={!!agreement?.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
-      {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology} />}
-      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology} />}
-      {kycPending && !viewingAsAdmin && !apology && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
+      {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
+      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
+      {kycPending && !viewingAsAdmin && !apology && !showDue && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
       {!viewingAsAdmin && <AppBeta where="portal" />}

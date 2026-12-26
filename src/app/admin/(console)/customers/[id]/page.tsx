@@ -715,8 +715,9 @@ async function FeaturesTab({ orgId, write }: { orgId: string; write: boolean }) 
 }
 
 async function NegativeWalletStrip({ orgId, postedPaise, write }: { orgId: string; postedPaise: number; write: boolean }) {
-  const { heldOrders } = await import("@/server/wallet-hold");
+  const { heldOrders, walletDue } = await import("@/server/wallet-hold");
   const held = await heldOrders(orgId);
+  const due = postedPaise < 0 ? await walletDue(orgId) : null;
   if (postedPaise >= 0 && !held.length) return null;
   const f = await resolveFeatures(orgId);
   const credit = f.modules.negative_wallet_credit;
@@ -725,8 +726,9 @@ async function NegativeWalletStrip({ orgId, postedPaise, write }: { orgId: strin
       <div className="row wrap between" style={{ gap: 10 }}>
         <span className="small">
           <b>{postedPaise < 0 ? `Wallet negative: −${formatINR(-postedPaise)}.` : `Wallet ${formatINR(postedPaise)} — held orders can be booked again.`}</b>{" "}
-          {postedPaise >= 0 ? "" : credit.enabled ? "Credit is ON: this account may keep booking while negative." : "New bookings are on hold and shipments not picked up yet are cancelled automatically (refund covers the dues) until the customer recharges to ₹0 or more; the rest is recovered from COD payouts."}
+          {postedPaise >= 0 ? "" : credit.enabled ? "Credit is ON: this account may keep booking while negative." : "New bookings are on hold and shipments not picked up yet are cancelled automatically, only as many as the dues need, until the customer recharges to ₹0 or more; the rest is recovered from COD payouts."}
           {" "}{held.length ? <>Held orders: {held.map((h, i) => <span key={h.id}>{i ? ", " : ""}<span className="mono">{h.orderNumber}</span>{h.totalPaise ? ` (${formatINR(h.totalPaise)})` : ""}{h.cancelled ? ` · auto-cancelled${h.cancelledAwb ? ` AWB ${h.cancelledAwb}` : ""}` : ""}</span>)}.</> : "No order held yet."}
+          {due && !credit.enabled && due.moving.length > 0 && <span style={{ display: "block", marginTop: 4 }}><b>On the way ({due.moving.length}):</b> {due.moving.map((m) => `${m.awb ?? m.orderNumber} (${m.courier})`).join(", ")}. {due.noticeAt ? `Time to recharge ${due.over ? "ended" : "ends"} ${new Date(due.deadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.` : "The customer is told within 5 minutes."} To hold a parcel, ask the courier: the software does not stop it.</span>}
         </span>
         {write && <span className="row tiny" style={{ gap: 6 }}>Allow booking on credit: <FeatureButtons orgId={orgId} module="negative_wallet_credit" label="Booking on credit" current={credit.source === "customer" ? (credit.enabled ? "on" : "off") : "inherit"} /></span>}
       </div>

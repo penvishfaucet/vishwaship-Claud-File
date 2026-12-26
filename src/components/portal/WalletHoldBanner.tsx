@@ -7,7 +7,7 @@ import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 
 export type WalletHoldView = {
-  blocked: boolean; balancePaise: number; duePaise: number; rechargeRupees: number; message: string | null;
+  blocked: boolean; balancePaise: number; duePaise: number; rechargeRupees: number; shortPaise: number; message: string | null; deadline?: string | null; // only with parcels on the way
   held: Array<{ id: string; orderNumber: string; totalPaise: number | null; cancelledAwb?: string | null; cancelled?: boolean }>;
 };
 
@@ -42,7 +42,7 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
               <span className="small" style={{ display: "block" }}>
                 Your wallet went below zero because of a weight discrepancy / charges. Recharge at least <b>{formatINR(v.duePaise)}</b> to book new shipments
                 {v.held.length > 0 && <> — recharge <b>₹{v.rechargeRupees.toLocaleString("en-IN")}</b> to also book your {v.held.length} held order(s)</>}.
-                Shipments already picked up are not affected.
+                {v.deadline && <> Please recharge by <b>{new Date(v.deadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</b>; after that, shipments on the way may be put on hold.</>}
               </span>
             </span>
           </span>
@@ -51,15 +51,19 @@ export function WalletHoldBanner({ v }: { v: WalletHoldView }) {
       ) : (
         <div className="row wrap between" style={{ gap: 10 }}>
           <span className="row" style={{ gap: 8 }}>
-            <PackageCheck size={20} color="var(--green)" aria-hidden />
-            <span><b>Wallet recharged.</b> <span className="small">{v.held.length} order(s) were held while your wallet was negative. Book them now.</span></span>
+            <PackageCheck size={20} color="var(--green)" aria-hidden style={{ flexShrink: 0 }} />
+            <span><b>Your wallet is fine again. {v.held.length} order(s) are ready to book.</b> <span className="small">They were put on hold while your wallet was negative.
+              {v.shortPaise > 0 ? <> Your balance does not cover all of them: add <b>{formatINR(v.shortPaise)}</b> to book every order, or book what it covers now.</> : " Book them now."}</span></span>
           </span>
-          <button type="button" className="btn btn-orange btn-sm" disabled={busy} onClick={bookAll}>{busy ? "Booking…" : `Book held orders (${v.held.length})`}</button>
+          <span className="row wrap" style={{ gap: 8 }}>
+            {v.shortPaise > 0 && <Link className="btn btn-outline btn-sm" href={`/portal/recharge/?amount=${Math.ceil(v.shortPaise / 100)}`}><Wallet size={15} /> Recharge ₹{Math.ceil(v.shortPaise / 100).toLocaleString("en-IN")}</Link>}
+            <button type="button" className="btn btn-orange btn-sm" disabled={busy} onClick={bookAll}>{busy ? "Booking…" : `Book held orders (${v.held.length})`}</button>
+          </span>
         </div>
       )}
       {cancelled.length > 0 && (
         <div className="small" style={{ marginTop: 6 }}>
-          <b>Cancelled: wallet was negative — recharge and book again.</b> {cancelled.length} booked shipment(s) not picked up yet were cancelled with the courier and their charge was refunded to your wallet to cover the dues
+          {v.blocked && <b>Cancelled: wallet negative. Recharge and book again. </b>}{cancelled.length} booked shipment(s) not picked up yet were cancelled with the courier and their charge was refunded to your wallet to cover the dues
           ({cancelled.slice(0, 6).map((h) => h.cancelledAwb ? `AWB ${h.cancelledAwb}` : h.orderNumber).join(", ")}{cancelled.length > 6 ? "…" : ""}).
         </div>
       )}

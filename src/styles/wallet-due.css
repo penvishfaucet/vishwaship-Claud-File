@@ -1,0 +1,12 @@
+/* Negative wallet popup (WalletDuePopup.tsx); the frame comes from apology.css */
+.wdue .apo-body{padding-top:26px}
+.wdue h2{font-size:22px;padding:0 34px}
+.wdue .wdue-amt{font-size:32px;font-weight:700;line-height:1.1;color:#B3261E;font-variant-numeric:tabular-nums}
+.wdue h3{margin:16px 0 6px;font-size:14px;text-align:left;color:#051C46}
+.wdue ul{list-style:none;margin:0 0 12px;padding:0;max-height:168px;overflow:auto;border:1px solid #dfe5ee;border-radius:12px;text-align:left}
+.wdue li{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;font-size:13px;color:#33415c}
+.wdue li+li{border-top:1px solid #edf0f5}
+.wdue li b{color:#051C46}
+.wdue li span b{display:block}
+.wdue li>span:last-child{text-align:right;flex-shrink:0}
+.wdue .wdue-time{margin:14px 0 18px;padding:11px 12px;border-radius:12px;background:#FFF1E8;color:#051C46;font-size:14px}
