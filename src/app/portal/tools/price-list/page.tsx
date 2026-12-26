@@ -3,6 +3,7 @@ import { Download, RefreshCw } from "lucide-react";
 import { carrierLogo } from "@/lib/site";
 import { formatINR } from "@/lib/money";
 import { type ChartMode, type Cell, type PriceRow, priceList } from "@/server/price-list";
+import { LiteGate } from "@/components/portal/lite/Lite";
 import { portalContext } from "@/server/portal/context";
 import { rateLimit } from "@/server/security/rate-limit";
 import { orgSetting } from "@/server/couriers";
@@ -39,7 +40,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   const current = VIEWS.find((v) => v.key === view)!;
 
   return (
-    <>
+    <LiteGate text="Rate Chart: these are the prices you pay Vishwaship, without your own margin. Do not share this page or its PDF with your customers.">
       <div className="page-h">
         <div><h1>Rate Chart</h1><p className="small muted" style={{ margin: "4px 0 0" }}>Your rates for every courier partner, weight and zone, including GST — the same prices you pay when booking.</p></div>
         <div className="actions"><a className="btn btn-navy" href={`/api/portal/rate-chart/${preview ? `?plan=${preview}` : ""}`} download title="Your rate chart as a printable PDF (B2C and B2B, every view)"><Download size={16} /> Download PDF</a><Link className="btn btn-outline" href={`${href(mode, view)}&refresh=1`}><RefreshCw size={16} /> Refresh rates</Link><Link className="btn btn-orange" href="/portal/rates/">Rate Calculator</Link></div>
@@ -126,6 +127,6 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
           </p>
         </>
       )}
-    </>
+    </LiteGate>
   );
 }

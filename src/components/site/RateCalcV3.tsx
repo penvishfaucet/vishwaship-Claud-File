@@ -8,6 +8,7 @@ import type { PlanInfoView, PlanKey } from "@/lib/plans";
 import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
+import { LiteBreakup, useLite } from "@/components/portal/lite/Lite";
 import { DIM_UNITS, type DimUnit, convertDim, toCm } from "@/lib/dims";
 
 type Box = { count: string; w: string; l: string; b: string; h: string };
@@ -74,6 +75,9 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   /** Sales360 (owner 2026-12-26): only the plans, no "My account" and no booking; the first plan is chosen. */
   plansOnly?: boolean;
 }) {
+  // Franchise Lite accounts see their own margin in every price; everywhere else this is off
+  const lite = useLite();
+  const price = (o: { total: number; payer?: { receiver: number } }) => ((o.payer?.receiver ?? 0) > 0 ? o.total : lite.price(o.total));
   const [showAll, setShowAll] = useState(false);
   /** chosen price list ("" = the account's own rates) and the one the shown results are priced at */
   const [planId, setPlanId] = useState(plansOnly ? ratePlans?.[0]?.id ?? "" : "");
@@ -243,7 +247,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   function continueToBook(o: Offer) {
     try { localStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, unit, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
     const pk = cmBoxes.map((b) => [Math.floor(num(b.count)), num(b.l), num(b.b), num(b.h), num(b.w)].join("*")).join("~");
-    const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(picked(o).total), ...(picked(o).plan ? { qp: picked(o).plan! } : {}) });
+    const q = new URLSearchParams({ dest, weight: String(t.actual), mode: o.mode, pay, pk, ...(pay === "cod" ? { cod } : {}), qc: o.carrierCode, qs: o.serviceName, qt: String(price(picked(o))), ...(picked(o).plan ? { qp: picked(o).plan! } : {}) });
     const next = `/portal/orders/new/?${q.toString()}`;
     window.location.href = signedIn ? next : `${loginHref}${loginHref.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`;
   }
@@ -428,7 +432,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     {push === o && <PushBadge label={pushLabel(o, offers)} />}
                     <div className="who">
                       <span className="lg">{logo ? <img src={logo} alt="" /> : <span className="ini">{o.carrierName.slice(0, 2).toUpperCase()}</span>}</span>
-                      <span className="nm"><b>{o.carrierName} <span className={`rc-mode ${o.mode.toLowerCase()}`}>{o.mode}</span></b><span>{o.serviceName}</span><span className="src">via {o.source.name}</span></span>
+                      <span className="nm"><b>{o.carrierName} <span className={`rc-mode ${o.mode.toLowerCase()}`}>{o.mode}</span></b><span>{o.serviceName}</span>{!lite.on && <span className="src">via {o.source.name}</span>}</span>
                     </div>
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
@@ -438,7 +442,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>
                     <div className="price">
-                      <b>{formatINR(picked(o).total)}</b>
+                      <b>{formatINR(price(picked(o)))}</b>
                       <span>{fod ? `You pay ${formatINR(picked(o).payer!.sender)} · receiver ${formatINR(picked(o).payer!.receiver)}` : `incl. GST${o.plans && picked(o).plan ? ` · ${planInfo?.[picked(o).plan!].label ?? ""}` : ""}`}</span>
                     </div>
                     {o.cost && (
@@ -449,15 +453,16 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                         <span style={{ color: o.total - o.cost.total >= 0 ? "#166534" : "#b91c1c" }}>Margin <b>{formatINR(o.total - o.cost.total)}</b>{o.cost.total > 0 ? ` (${(((o.total - o.cost.total) / o.cost.total) * 100).toFixed(1)}%)` : ""}</span>
                       </div>
                     )}
-                    {o.plans && <div className="plans"><PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} /></div>}
+                    {o.plans && !lite.on && <div className="plans"><PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} /></div>}
                     <div className="acts">
-                      <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
+                      {!lite.on && <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
                         {isOpen ? "Hide" : "View"} breakdown <ChevronDown size={16} aria-hidden="true" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />
-                      </button>
+                      </button>}
                       {/* another plan's price cannot be booked from this account: booking uses the account's own rates */}
                       {!shownPlan && <button type="button" className="w-btn navy sm" onClick={() => continueToBook(o)}>Continue to Book</button>}
                     </div>
-                    {isOpen && (
+                    {lite.on && <div style={{ gridColumn: "1 / -1" }}><LiteBreakup payable={picked(o).total} fod={fod} lines={picked(o).lines} gst={picked(o).gst} /></div>}
+                    {isOpen && !lite.on && (
                       <dl className="brk" id={`brk-${o.quoteId}`}>
                         {o.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "#9a3412", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
                         <div><dt>Subtotal</dt><dd>{formatINR(o.sellingSubtotal)}</dd></div>

@@ -988,6 +988,13 @@
       "when": 1800690000000,
       "tag": "0140_staff_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1800700000000,
+      "tag": "0141_franchise_lite",
+      "breakpoints": true
     }
   ]
 }

@@ -27,6 +27,7 @@ function normReq(r: QuoteRequest) {
     k: r.packages.map((x) => [x.count, x.lengthMm, x.breadthMm, x.heightMm, x.actualWeightGrams]) };
 }
 import { newId } from "@/server/util/ids";
+import { liteMarginFor } from "@/server/franchise-lite/service";
 import { modeByWeight } from "@/server/quotes/booking-quotes";
 
 export type BookOutcome =
@@ -229,6 +230,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     bookingStatus: b.state === "confirmed" ? "confirmed" : "pending", labelStatus: b.labelAvailable ? "available" : "not_generated",
     pickupStatus: b.pickupRef || b.pickupScheduled ? "scheduled" : "not_scheduled", pickupRef: b.pickupRef ?? null,
     status: "booked", quoteId: quote.id, sellPaise: senderPays, costPaise: priced.costPreTax, reservationId,
+    liteMarginPaise: receiverPays > 0 ? 0 : await liteMarginFor(args.orgId, senderPays),
     freightPayer: order.paymentType === "fod" ? "receiver" : "sender", receiverFreightPaise: receiverPays, fodStatus: order.paymentType === "fod" ? "pending_collection" : null,
     chargeableWeightGrams: priced.chargeableWeightGrams, etaDate: priced.etaDays ? new Date(Date.now() + priced.etaDays * 86400_000) : null,
   });

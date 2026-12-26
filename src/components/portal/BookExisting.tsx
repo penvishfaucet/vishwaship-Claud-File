@@ -11,11 +11,15 @@ import { carrierKey } from "@/lib/carrier-key";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
+import { LiteBreakup, useLite } from "@/components/portal/lite/Lite";
 
 type Offer = { push?: boolean; quoteId: string; carrierCode: string; carrierName: string; serviceName: string; mode: string; etaDays?: number; chargeableWeightGrams: number; total: number; isDemo: boolean; isPilot?: boolean; partnerCode?: string | null; pending?: string | null; warning?: string | null; payer?: { sender: number; receiver: number }; plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Offer>>; scores?: Scores };
 
 export function BookExisting({ orderId, held, sellerConfirmId = null, storeName, autoAssign = false, pin = "", mobile = "", cod = false }: { orderId: string; held: boolean; sellerConfirmId?: string | null; storeName?: string; autoAssign?: boolean; pin?: string; mobile?: string; cod?: boolean }) {
   const router = useRouter();
+  // Franchise Lite: prices carry the account's own margin; the wallet still pays our price
+  const lite = useLite();
+  const price = (o: Offer) => ((o.payer?.receiver ?? 0) > 0 ? o.total : lite.price(o.total));
   const [auto, setAuto] = useState<{ quoteId: string; carrierName: string; serviceName: string; total: number; reason: string } | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -58,7 +62,7 @@ export function BookExisting({ orderId, held, sellerConfirmId = null, storeName,
     const r = await bookingFetch(`/api/portal/orders/${orderId}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId }) });
     const j = await r.json(); setBusy(false);
     if (j.error?.code === "price_changed") {
-      if (confirm(`${j.error.message}
+      if (confirm(lite.on ? `The courier's price changed. The new price is ${formatINR(lite.price(j.error.newTotal))}. Book at this price?` : `${j.error.message}
 
 Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
       setErr("Not booked — the courier's price changed. Confirm the new price or choose another courier."); return;
@@ -73,7 +77,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
       <div className="row between wrap" style={{ gap: 8 }}><b>Courier not assigned yet</b>{!offers && !auto && <span className="row" style={{ gap: 8 }}>{autoAssign && <button className="btn btn-navy btn-sm" onClick={runAuto} disabled={busy}>Auto-assign</button>}<button className="btn btn-orange btn-sm" onClick={quote} disabled={busy}>{busy ? "Getting rates…" : "Assign Courier"}</button></span>}</div>
       {auto && !offers && (
         <div className="note small mt8">
-          <b>{auto.carrierName} · {auto.serviceName}</b> — ₹{(auto.total / 100).toFixed(2)} incl. GST
+          <b>{auto.carrierName} · {auto.serviceName}</b> — {formatINR(lite.price(auto.total))} incl. GST
           <div className="tiny muted" style={{ margin: "4px 0 8px" }}>Why: {auto.reason}</div>
           <span className="row" style={{ gap: 8 }}><button className="btn btn-orange btn-sm" disabled={busy} onClick={() => book(auto.quoteId)}>{busy ? "Booking…" : `Book with ${auto.carrierName}`}</button><button className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setAuto(null); quote(); }}>Choose another courier</button></span>
         </div>
@@ -97,9 +101,10 @@ Book at ${formatINR(j.error.newTotal)}?`)) return book(j.error.newQuoteId);
                 <input type="radio" name="q" checked={!!mine} onChange={() => setSel(o.quoteId)} disabled={!!o.pending} />
                 {carrierLogo(o.carrierCode) && <img className="clogo-sm" src={carrierLogo(o.carrierCode)!} alt="" />}
                 <span style={{ flex: 1 }}><b className="small">{o.carrierName} · {o.serviceName}</b><span className="tiny muted" style={{ display: "block" }}>{o.mode}{o.etaDays ? ` · ETA ${o.etaDays}d` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{o.isDemo ? " · demo" : ""}{o.isPilot ? " · verification" : ""}{o.partnerCode ? ` · Partner code ${o.partnerCode}` : ""}</span>{(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={best === carrierKey(o.carrierCode)} scores={o.scores} />}{o.pending && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>Rate pending confirmation — {o.pending}. Not bookable yet.</span>}{o.warning && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600 }}>⚠ {o.warning}</span>}</span>
-                <b>{formatINR(shown.total)}{shown.plan && o.plans ? <span className="tiny muted" style={{ display: "block", fontWeight: 400 }}>{PLAN_LABEL[shown.plan]} plan</span> : null}</b>
+                <b>{formatINR(price(shown))}{shown.plan && o.plans && !lite.on ? <span className="tiny muted" style={{ display: "block", fontWeight: 400 }}>{PLAN_LABEL[shown.plan]} plan</span> : null}</b>
               </label>
-              {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSel} />}
+              {lite.on && <LiteBreakup payable={shown.total} fod={(shown.payer?.receiver ?? 0) > 0} />}
+              {o.plans && !o.pending && !lite.on && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSel} />}
               </div>
               );
             })}

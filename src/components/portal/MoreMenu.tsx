@@ -32,6 +32,7 @@ export const SECTIONS = (supportPhone: string): Section[] => [
   ] },
   { key: "ops", title: "Shipping Operations", rows: [
     { kind: "nav", id: "same_day" },
+    { kind: "nav", id: "franchise_lite" },
     { kind: "nav", id: "pickups" },
     { kind: "link", key: "manifests", label: "Manifests", href: "/portal/orders/manifests/", icon: ClipboardList },
     { kind: "nav", id: "tools.track" },

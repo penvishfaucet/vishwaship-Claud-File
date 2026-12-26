@@ -340,6 +340,8 @@ export const shipments = pgTable("shipments", {
   /** Franchise the customer belonged to when this was booked (set by a DB trigger on insert, migration 0060). */
   franchiseId: text("franchise_id"),
   sellPaise: paise("sell_paise").notNull(),
+  /** Franchise Lite: the account's own margin when this was booked (GST included). Shown to the account only, never charged by us. Migration 0141. */
+  liteMarginPaise: paise("lite_margin_paise").notNull().default(0),
   costPaise: paise("cost_paise").notNull(),
   /** Carrier-confirmed pre-tax charge (when the carrier reports it) and the check against the quoted cost: ok / higher / resolved. */
   carrierChargePaise: paise("carrier_charge_paise"),
@@ -3377,3 +3379,20 @@ export const exportJobs = pgTable("export_jobs", {
   id: id(), orgId: text("org_id"), kind: text("kind").notNull(), params: jsonb("params").notNull(), status: text("status").notNull().default("queued"), fileKey: text("file_key"), fileName: text("file_name"), sizeBytes: integer("size_bytes"), error: text("error"), requestedBy: text("requested_by").notNull(),
   createdAt: created(), finishedAt: ts("finished_at"),
 }, (t) => [index("export_jobs_org").on(t.orgId, t.createdAt)]);
+
+/** Franchise Lite (owner 2026-12-26), one row per account: its margin on our rates, and its own details printed on receipts. */
+export const franchiseLiteSettings = pgTable("franchise_lite_settings", {
+  orgId: text("org_id").primaryKey().references(() => orgs.id),
+  marginBps: integer("margin_bps").notNull().default(0),
+  marginFlatPaise: paise("margin_flat_paise").notNull().default(0),
+  /** LiteSeller (src/lib/franchise-lite.ts); null = taken from the account's profile. */
+  seller: jsonb("seller"),
+  updatedBy: text("updated_by"), updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+/** The account's own bill to its customer for one shipment: one per shipment, numbered per financial year (April to March). */
+export const franchiseLiteReceipts = pgTable("franchise_lite_receipts", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), shipmentId: text("shipment_id").notNull().references(() => shipments.id),
+  fy: text("fy").notNull(), seq: integer("seq").notNull(), number: text("number").notNull(),
+  data: jsonb("data").notNull(), totalPaise: paise("total_paise").notNull(),
+  updatedBy: text("updated_by"), createdAt: created(), updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("franchise_lite_receipts_shipment").on(t.shipmentId), uniqueIndex("franchise_lite_receipts_seq").on(t.orgId, t.fy, t.seq)]);

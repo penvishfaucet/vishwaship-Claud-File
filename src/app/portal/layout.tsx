@@ -10,6 +10,7 @@ import { CONTENT_KEYS, t } from "@/server/content";
 import { MODULES } from "@/lib/modules";
 import { NAV_LABEL_DEFAULTS } from "@/components/portal/nav";
 import { resolveFeatures } from "@/server/features";
+import { LiteProvider } from "@/components/portal/lite/Lite";
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { KycReminder } from "@/components/portal/KycReminder";
@@ -94,6 +95,8 @@ export default async function PortalLayout({ children }: { children: React.React
   // Early COD is in the menu only for accounts it is offered to (never an account with a Shopify store): hidden, not locked
   const modules = { ...Object.fromEntries(MODULES.map((m) => [m.key, { enabled: f.modules[m.key].enabled, lockable: m.needsPlan }])),
     early_cod_offer: { enabled: earlyCod, lockable: false } };
+  // Franchise Lite (owner 2026-12-26): the account's own margin on every rate it sees; null = off
+  const lite = f.modules.franchise_lite.enabled ? await import("@/server/franchise-lite/service").then((m) => m.liteMargin(orgId)) : null;
   const tickets = { open: tk.filter((x) => !["resolved", "closed"].includes(x.status)).length, recent: tk.slice(0, 5).map((x) => ({ id: x.id, number: x.number, subject: x.subject, status: x.status, updatedAt: new Date(x.last ?? x.createdAt).toISOString() })) };
   const kycPending = ob.step !== "active";
   // reminder in the bell until KYC is approved (not stored: disappears by itself once approved)
@@ -146,7 +149,7 @@ export default async function PortalLayout({ children }: { children: React.React
       {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
       {!viewingAsAdmin && <AppBeta where="portal" />}
-      {children}
+      <LiteProvider margin={lite}>{children}</LiteProvider>
     </PortalShell>
   );
 }

@@ -8,6 +8,7 @@ import type { OrderRow } from "@/server/orders/view";
 import { CodStatusText, CopyBtn, Dialog, ago, inr, istFull } from "./ui";
 import { OneShipment, type PodCardData } from "@/components/tracking/ShipmentTracking";
 import type { Milestone, ScanLine } from "@/lib/tracking-timeline";
+import { LiteReveal, useLite } from "@/components/portal/lite/Lite";
 import { ShareTracking } from "@/components/portal/ShareTracking";
 
 type Timeline = {
@@ -189,8 +190,9 @@ export function CodDialog({ row, onClose, admin }: { row: OrderRow; onClose: () 
 export function BreakdownDialog({ row, onClose, admin }: { row: OrderRow; onClose: () => void; admin?: boolean }) {
   const b = row.breakdown!;
   const pre = b.lines.reduce((t, l) => t + l.amount, 0);
-  return (
-    <Dialog title="Shipping charge breakdown" sub={`Order ${row.orderNumber}${row.shipment?.awb ? ` · AWB ${row.shipment.awb}` : ""}`} onClose={onClose}>
+  const lite = useLite();
+  const sub = `Order ${row.orderNumber}${row.shipment?.awb ? ` · AWB ${row.shipment.awb}` : ""}`;
+  const body = <>
       <table className="ov-break">
         <tbody>
           {b.lines.map((l, i) => <tr key={i}><td>{l.label}</td><td>{inr(l.amount)}</td></tr>)}
@@ -204,8 +206,14 @@ export function BreakdownDialog({ row, onClose, admin }: { row: OrderRow; onClos
       {row.payment === "fod" && <p className="small">Freight payable by the receiver at delivery (FOD): <b>{inr(row.receiverFreightPaise)}</b></p>}
       {b.quoteTotal != null && b.quoteTotal !== b.booked && row.payment !== "fod" && <p className="tiny muted">Quoted total was {inr(b.quoteTotal)}; the booked amount above is what was actually charged.</p>}
       {!admin && <p className="small"><Link className="ov-link" href="/portal/billing/">View in Billing →</Link></p>}
+  </>;
+  // Franchise Lite: only the price with the margin, until the account opens the breakup (FOD: the receiver pays the courier, there is no margin)
+  if (!admin && lite.on && row.payment !== "fod") return (
+    <Dialog title="Shipping price" sub={sub} onClose={onClose}>
+      <LiteReveal totalPaise={b.total + row.liteMarginPaise} marginPaise={row.liteMarginPaise}>{body}</LiteReveal>
     </Dialog>
   );
+  return <Dialog title="Shipping charge breakdown" sub={sub} onClose={onClose}>{body}</Dialog>;
 }
 
 export function PickupDialog({ row, onClose, admin }: { row: OrderRow; onClose: () => void; admin?: boolean }) {

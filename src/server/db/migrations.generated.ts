@@ -2354,5 +2354,18 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800690000000,
   "hash": "1baab6377c9fad7693ce639d6f317a9427e2826683dae8758e120c05724af34c"
+ },
+ {
+  "tag": "0141_franchise_lite",
+  "sql": [
+   "-- Franchise Lite (owner 2026-12-26): a chosen account adds its own margin to our rates. The margin at booking time stays\n-- with the shipment; the wallet is never charged for it. Receipts are the account's own bills to its customers.\nALTER TABLE \"shipments\" ADD COLUMN IF NOT EXISTS \"lite_margin_paise\" bigint DEFAULT 0 NOT NULL;",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_lite_settings\" (\n  \"org_id\" text PRIMARY KEY NOT NULL REFERENCES \"orgs\"(\"id\"),\n  \"margin_bps\" integer DEFAULT 0 NOT NULL,\n  \"margin_flat_paise\" bigint DEFAULT 0 NOT NULL,\n  \"seller\" jsonb,\n  \"updated_by\" text,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE TABLE IF NOT EXISTS \"franchise_lite_receipts\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"org_id\" text NOT NULL REFERENCES \"orgs\"(\"id\"),\n  \"shipment_id\" text NOT NULL REFERENCES \"shipments\"(\"id\"),\n  \"fy\" text NOT NULL,\n  \"seq\" integer NOT NULL,\n  \"number\" text NOT NULL,\n  \"data\" jsonb NOT NULL,\n  \"total_paise\" bigint NOT NULL,\n  \"updated_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_lite_receipts_shipment\" ON \"franchise_lite_receipts\" USING btree (\"shipment_id\");",
+   "\nCREATE UNIQUE INDEX IF NOT EXISTS \"franchise_lite_receipts_seq\" ON \"franchise_lite_receipts\" USING btree (\"org_id\",\"fy\",\"seq\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800700000000,
+  "hash": "f702372ce834a9d6900d76f99519dc6ae65b067548f049fbbed30bea1bbaed86"
  }
 ];

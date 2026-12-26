@@ -21,6 +21,8 @@ import { ewayRequired, validEway } from "@/lib/order-form";
 import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
 import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
+import { LiteBreakup, useLite } from "@/components/portal/lite/Lite";
+import { LiteMarginButton } from "@/components/portal/lite/LiteMarginButton";
 
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
@@ -83,6 +85,9 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [fodNote, setFodNote] = useState<string | null>(null);
   const payment = paymentTypeOf(freight, codOn);
   const [notices, setNotices] = useState<string[]>([]);
+  // Franchise Lite: prices on this screen carry the account's own margin; the wallet still pays our price
+  const lite = useLite();
+  const price = (o: OfferView) => ((o.payer?.receiver ?? 0) > 0 ? o.payer!.sender : lite.price(o.payer?.sender ?? o.total));
   // Phase 3: the offer suggested by the client's own rule (Settings → Daily work). Null when the feature is off.
   const [reco, setReco] = useState<{ quoteId: string; reason: string } | null>(null);
   const [cod, setCod] = useState(initCod);
@@ -378,7 +383,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       let j = await r.json();
       if (j.error?.code === "price_changed") {
         // the courier's live rate moved since quoting: charge only after the customer accepts the new price
-        if (!confirm(`${j.error.message}
+        if (!confirm(lite.on ? `The courier's price changed. The new price is ${formatINR(lite.price(j.error.newTotal))}. Book at this price?` : `${j.error.message}
 
 Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitted — the price changed. Choose a courier again or confirm the new price.");
         r = await bookingFetch(`/api/portal/orders/${id}/book`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quoteId: j.error.newQuoteId }) });
@@ -451,7 +456,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
         <dt>Wallet</dt><dd>{formatINR(props.walletPaise)}</dd>
         {chosen && (chosen.payer && chosen.payer.receiver > 0
           ? <><dt>Receiver pays</dt><dd style={{ color: "var(--orange)", fontSize: 18 }}>{formatINR(chosen.payer.receiver)}</dd><dt>You pay</dt><dd>{formatINR(chosen.payer.sender)}</dd></>
-          : <><dt>Total</dt><dd style={{ color: "var(--orange)", fontSize: 18 }}>{formatINR(chosen.total)}</dd></>)}
+          : <><dt>Total</dt><dd style={{ color: "var(--orange)", fontSize: 18 }}>{formatINR(price(chosen))}</dd></>)}
       </dl>
       <p className="tiny muted mt8">Carrier re-weigh may revise the chargeable weight after pickup.</p>
     </aside>
@@ -770,10 +775,11 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               <div className="row between wrap" style={{ gap: 8 }}>
                 <h2 className="b" style={{ fontSize: 15, margin: 0 }}>Choose courier <span className="tiny muted" style={{ fontWeight: 400 }}>· {orderText(offers ?? [])}</span></h2>
                 <div className="row wrap" style={{ gap: 8 }}>
+                  <LiteMarginButton />
                   <button type="button" className="btn btn-sm btn-outline" onClick={fetchQuotes} disabled={busy}>Refresh rates</button>
                   <button type="button" className="btn btn-sm btn-outline" onClick={() => saveOnly("draft")} disabled={busy}>Save as Draft</button>
                   <button type="button" className="btn btn-sm btn-navy" onClick={() => saveOnly("ready")} disabled={busy}>Save</button>
-                  <button type="button" className="btn btn-sm btn-orange" onClick={book} disabled={busy || !chosen}>{busy ? "Booking…" : chosen ? `Save & Assign · ${formatINR(chosen.payer?.sender ?? chosen.total)}${chosen.payer && chosen.payer.receiver > 0 ? " (FOD)" : ""}` : "Save & Assign Courier"}</button>
+                  <button type="button" className="btn btn-sm btn-orange" onClick={book} disabled={busy || !chosen}>{busy ? "Booking…" : chosen ? `Save & Assign · ${formatINR(price(chosen))}${chosen.payer && chosen.payer.receiver > 0 ? " (FOD)" : ""}` : "Save & Assign Courier"}</button>
                 </div>
               </div>
               {busy && !offers && <p className="muted mt12">Fetching live rates…</p>}
@@ -785,8 +791,8 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                 const found = offers.find((o) => o.carrierCode === k.carrierCode && o.serviceName === k.serviceName);
                 const same = found && k.plan && found.plans?.[k.plan] ? found.plans[k.plan]! : found;
                 if (!same) return <p className="note small mt8" role="status">The service you picked in the Rate Calculator ({k.serviceName}) is not available for these details now. Choose one of the live rates below.</p>;
-                if (same.total === k.totalPaise) return <p className="note small mt8" role="status">Same price as in the Rate Calculator: <b>{formatINR(same.total)}</b> for {same.carrierName} · {same.serviceName}.</p>;
-                return <p className="note small mt8" role="alert"><b>Price updated:</b> {same.carrierName} · {same.serviceName} was {formatINR(k.totalPaise)} in the Rate Calculator and is now <b>{formatINR(same.total)}</b> for your account and pickup address. Check before booking.</p>;
+                if (price(same) === k.totalPaise) return <p className="note small mt8" role="status">Same price as in the Rate Calculator: <b>{formatINR(price(same))}</b> for {same.carrierName} · {same.serviceName}.</p>;
+                return <p className="note small mt8" role="alert"><b>Price updated:</b> {same.carrierName} · {same.serviceName} was {formatINR(k.totalPaise)} in the Rate Calculator and is now <b>{formatINR(price(same))}</b> for your account and pickup address. Check before booking.</p>;
               })()}
               {offers && offers.length > 0 && (codOn || freight === "fod") && (
                 <p className="rate-tip" role="note">
@@ -816,7 +822,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                         <span className="rate-top">
                           {logo ? <img className="rate-logo" src={logo} alt="" /> : null}
                           <span className="rate-name">{o.carrierName}<small>{o.serviceName}</small>{reco?.quoteId === o.quoteId && push !== o && <span className="chip c-active" title={reco.reason} style={{ marginLeft: 6 }}>{push ? "By your rule" : "Recommended"}</span>}</span>
-                          <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : shown.total)}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
+                          <span className="rate-price">{formatINR(fod ? shown.payer!.receiver : price(shown))}{fod ? <small>paid by receiver</small> : shown.plan && o.plans ? <small>{PLAN_LABEL[shown.plan]} plan</small> : null}</span>
                         </span>
                         <span className="rate-meta">{o.mode}{o.etaDays ? ` · ${o.etaDays} day${o.etaDays === 1 ? "" : "s"}` : ""} · {(o.chargeableWeightGrams / 1000).toFixed(1)} kg{fod && shown.payer!.sender > 0 ? ` · ${formatINR(shown.payer!.sender)} charged to you` : fod ? " · nothing charged to you" : " · incl. GST"}</span>
                         {(() => {
@@ -824,9 +830,9 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                           const sec = shown.lines.filter((l) => l.label === SECURE_LABEL).reduce((t, l) => t + l.sellPreTax, 0);
                           if (!sec) return null;
                           const secIncl = withGst(sec);
-                          return <span className="rate-extra"><span className="chip-x ok">Shipping {formatINR(shown.total - secIncl)}</span><span className="chip-x ok">🛡️ {SECURE_LABEL} {formatINR(secIncl)} <small>incl. GST</small></span></span>;
+                          return <span className="rate-extra"><span className="chip-x ok">Shipping {formatINR((fod ? shown.total : price(shown)) - secIncl)}</span><span className="chip-x ok">🛡️ {SECURE_LABEL} {formatINR(secIncl)} <small>incl. GST</small></span></span>;
                         })()}
-                        {o.plans && !o.pending && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
+                        {o.plans && !o.pending && !lite.on && <PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={mine?.quoteId ?? null} onSelect={setSelected} />}
                         {(insights || o.scores) && <CarrierInsight stat={statFor(insights, o.carrierCode)} best={bestCarrier === carrierKey(o.carrierCode)} scores={o.scores} />}
                         {(codOn || freight === "fod") && (
                           <span className="rate-extra">
@@ -838,16 +844,16 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                         )}
                         {o.pending && <span className="rate-pending" role="note">Rate pending confirmation — {o.pending}. Not bookable yet.</span>}
                         {o.warning && <span className="tiny" role="note" style={{ display: "block", color: "#a83a00", fontWeight: 600, marginTop: 4 }}>⚠ {o.warning}</span>}
-                        <details className="rate-break" onClick={(e) => e.stopPropagation()}>
+                        {lite.on ? <LiteBreakup payable={shown.total} fod={!!fod} lines={shown.lines} gst={shown.gst} /> : <details className="rate-break" onClick={(e) => e.stopPropagation()}>
                           <summary>Price breakup</summary>
                           <span className="rate-lines">{shown.lines.map((l, i) => <span key={i}><span>{l.label}</span><span>{formatINR(l.sellPreTax)}</span></span>)}<span><span>GST</span><span>{formatINR(shown.gst)}</span></span><span className="b"><span>Total</span><span>{formatINR(shown.total)}</span></span>{o.partnerCode ? <span className="muted"><span>Partner code</span><span>{o.partnerCode}</span></span> : null}</span>
-                        </details>
+                        </details>}
                       </span>
                     </label>
                   );
                 })}
               </div>
-              {chosen && <p className="tiny muted mt8">Quote valid until {new Date(chosen.expiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}. {chosen.payer && chosen.payer.receiver > 0 ? `The courier collects ${formatINR(chosen.payer.receiver)} freight from the receiver at delivery; ${chosen.payer.sender > 0 ? `${formatINR(chosen.payer.sender)} is held from your wallet and charged when the courier confirms.` : "nothing is charged to your wallet."}` : "Amount is held from your wallet and charged only when the courier confirms."}</p>}
+              {chosen && <p className="tiny muted mt8">Quote valid until {new Date(chosen.expiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}. {chosen.payer && chosen.payer.receiver > 0 ? `The courier collects ${formatINR(chosen.payer.receiver)} freight from the receiver at delivery; ${chosen.payer.sender > 0 ? `${formatINR(chosen.payer.sender)} is held from your wallet and charged when the courier confirms.` : "nothing is charged to your wallet."}` : `${lite.on ? "The booking charge" : "Amount"} is held from your wallet and charged only when the courier confirms.`}</p>}
             </section>
           )}
           {err && <p className="err" role="alert">{err}</p>}
@@ -858,7 +864,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
               {step > 0 && <button type="button" className="btn btn-navy" onClick={() => saveOnly("ready")} disabled={busy}>Save</button>}
               {step === 0 && <button type="button" className="btn btn-orange" onClick={next} disabled={busy}>{busy ? "Please wait…" : "Next"}</button>}
               {step === 1 && <button type="button" className="btn btn-orange" onClick={next} disabled={busy}>{busy ? "Please wait…" : "Save & Assign Courier"}</button>}
-              {step === 2 && <button type="button" className="btn btn-orange" onClick={book} disabled={busy || !chosen}>{busy ? "Booking…" : chosen ? `Save & Assign · ${formatINR(chosen.payer?.sender ?? chosen.total)}${chosen.payer && chosen.payer.receiver > 0 ? " (FOD)" : ""}` : "Save & Assign Courier"}</button>}
+              {step === 2 && <button type="button" className="btn btn-orange" onClick={book} disabled={busy || !chosen}>{busy ? "Booking…" : chosen ? `Save & Assign · ${formatINR(price(chosen))}${chosen.payer && chosen.payer.receiver > 0 ? " (FOD)" : ""}` : "Save & Assign Courier"}</button>}
             </div>
           </div>
         </div>

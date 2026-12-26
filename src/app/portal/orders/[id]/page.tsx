@@ -78,11 +78,13 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   // Owner 2026-12-17: Pickup Guarantee and "Call me", only for accounts that have them
   const guarantee = shipment ? await guaranteeFor(ctx.org.id, order.id).catch(() => null) : null;
 
+  const liteOn = await hasFeature(ctx.org.id, "franchise_lite");
   const actions = <>
     {shipment
       ? <NeedHelpButton shipmentId={shipment.id} awb={shipment.awb} orderNumber={order.orderNumber} label="Need Help / Support" />
       : <Link className="btn btn-sm btn-navy" href={`/portal/support/new/?order=${order.orderNumber}`}><Ticket size={15} /> Need Help</Link>}
     {shipment && <a className="btn btn-sm btn-outline" href={`/api/portal/shipments/${shipment.id}/invoice`}><FileText size={15} /> Invoice</a>}
+    {shipment && liteOn && <Link className="btn btn-sm btn-outline" href={`/portal/franchise-lite/receipt/${shipment.id}/`}><FileText size={15} /> Customer receipt</Link>}
     {shipment && shipment.bookingStatus === "confirmed" && shipment.pickupStatus === "not_scheduled" && <SchedulePickup shipmentId={shipment.id} defaultDate={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} />}
     {(!shipment ? ["draft", "ready", "cod_hold", "booking_failed"].includes(order.status) : shipment.bookingStatus === "confirmed" && ["booked", "pickup_pending", "cancelled"].includes(shipment.status)) && <CancelOrder orderId={order.id} booked={!!shipment} />}
   </>;
@@ -105,6 +107,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       {shipment?.bookingStatus === "pending" && <section className="card mb12" style={{ padding: "10px 14px" }}><AwbWaiter orderId={order.id} /></section>}
       <OrderSummary
         s={s}
+        liteMargin={liteOn && shipment?.freightPayer !== "receiver" ? shipment?.liteMarginPaise ?? 0 : undefined}
         back={<Link className="btn btn-sm btn-soft" href="/portal/orders/" aria-label="Back to orders"><ArrowLeft size={15} /></Link>}
         actions={actions}
         trackHref={trackHref}

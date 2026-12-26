@@ -241,7 +241,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       actualGrams: actual, volumetricGrams: volumetric,
       chargeableGrams: s?.chargeableWeightGrams ?? null, carrierGrams: s?.carrierWeightGrams ?? null,
       payment: o.paymentType, invoicePaise: o.declaredValuePaise, codPaise: o.codAmountPaise,
-      chargedPaise: charged, bookedPaise: s?.sellPaise ?? null, receiverFreightPaise: s?.receiverFreightPaise ?? 0,
+      chargedPaise: charged, liteMarginPaise: s?.liteMarginPaise ?? 0, bookedPaise: s?.sellPaise ?? null, receiverFreightPaise: s?.receiverFreightPaise ?? 0,
       breakdown: s ? { lines, gst: priced?.gst ?? null, quoteTotal: q?.total ?? null, booked: s.sellPaise, adjustment: dispute ? { amount: dispute.chargePaise ?? 0, label: `Weight discrepancy — booked ${(dispute.declaredGrams / 1000).toFixed(2)} kg, courier weighed ${(dispute.carrierGrams / 1000).toFixed(2)} kg (${dispute.chargedAt ? "debited from wallet" : dispute.status})`, at: dispute.createdAt.toISOString() } : null, total: charged! } : null,
       consignee: o.consignee as Addr,
       pickup, warehouseId: o.warehouseId,

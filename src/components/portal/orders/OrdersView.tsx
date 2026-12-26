@@ -22,6 +22,7 @@ import { DailyManifest, openManifest } from "@/components/portal/ManifestActions
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
 import { openSupportChat } from "@/components/support-chat/PortalChat";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
+import { useLite } from "@/components/portal/lite/Lite";
 import { AdminCost } from "@/components/portal/AdminCost";
 import type { OrderCost } from "@/server/finance/admin-view-costs";
 
@@ -547,6 +548,7 @@ function RowMenu({ r, open, onLabel, onCancel, onArchive, onMenu }: { r: OrderRo
               <span className="hd">Documents</span>
               <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener"><FileText size={14} aria-hidden /> Download invoice</a>
               <Link role="menuitem" href={`/portal/billing/shipment/${s.id}/`}><Receipt size={14} aria-hidden /> Vishwaship GST invoice</Link>
+              <ReceiptLink id={s.id} menu />
               <div className="sep" />
             </>
           )}
@@ -659,7 +661,19 @@ function CodBadge({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) 
   return <button type="button" className={`cod-chip ${shown.cls}`} onClick={() => open({ kind: "cod", row: r })} title="WhatsApp COD confirmation — details">{shown.text}</button>;
 }
 
+/** Shipping price of an order: a Franchise Lite account sees it with the margin it booked at. */
+function useShipping(r: OrderRow) {
+  const lite = useLite();
+  return r.chargedPaise == null ? null : r.chargedPaise + (lite.on ? r.liteMarginPaise : 0);
+}
+/** Franchise Lite accounts only: the account's own bill to its customer. */
+function ReceiptLink({ id, menu, onClick }: { id: string; menu?: boolean; onClick?: () => void }) {
+  if (!useLite().on) return null;
+  return <Link role={menu ? "menuitem" : undefined} className={menu ? undefined : "ov-btn ghost sm"} href={`/portal/franchise-lite/receipt/${id}/`} onClick={onClick}>{menu && <Receipt size={14} aria-hidden />} Customer receipt</Link>;
+}
+
 function PaymentCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
+  const shipping = useShipping(r);
   const costs = useContext(CostCtx);
   return (
     <div>
@@ -667,7 +681,7 @@ function PaymentCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void 
       {r.payment === "cod" && <div>COD: {inr(r.codPaise)}</div>}
       {r.payment === "fod" && <div>Receiver pays freight: {inr(r.receiverFreightPaise)}</div>}{r.payment === "fod" && r.codPaise > 0 && <div>COD to collect: {inr(r.codPaise)}</div>}
       <span className={`ov-badge ${r.payment === "cod" ? "navy" : r.payment === "fod" ? "orange" : "green"}`}>{paymentLabel(r.payment, r.codPaise)}</span>
-      {r.chargedPaise != null && <div style={{ marginTop: 4 }}>Shipping:<br /><button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })} aria-label={`Shipping charge ${inr(r.chargedPaise)} — show breakdown`}>{inr(r.chargedPaise)}</button></div>}
+      {shipping != null && <div style={{ marginTop: 4 }}>Shipping:<br /><button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })} aria-label={`Shipping charge ${inr(shipping)} — show breakdown`}>{inr(shipping)}</button></div>}
       {costs && r.shipment && <AdminCost c={costs[r.shipment.id]} />}
     </div>
   );
@@ -793,6 +807,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
   onLabel: (f: PrintFormat) => void; onCancel: () => void; onArchive: (on: boolean) => void; busy: string | null;
 }) {
   const s = r.shipment;
+  const shipping = useShipping(r);
   const admin = useContext(AdminMode);
   const costs = useContext(CostCtx);
   const b = bookingBadge(r);
@@ -815,7 +830,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
       <div className="grid2">
         <div><span>Recipient</span>{r.consignee.name}</div>
         <div><span>{r.payment === "cod" ? "COD value" : "Payment"}</span>{r.payment === "cod" ? inr(r.codPaise) : r.payment === "fod" ? `FOD · ${inr(r.receiverFreightPaise)}${r.codPaise > 0 ? ` + COD ${inr(r.codPaise)}` : ""}` : "Prepaid"}</div>
-        <div><span>Shipping charged</span>{r.chargedPaise != null ? <button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })}>{inr(r.chargedPaise)}</button> : "—"}{costs && s && <AdminCost c={costs[s.id]} compact />}</div>
+        <div><span>Shipping charged</span>{shipping != null ? <button type="button" className="ov-amt" onClick={() => open({ kind: "breakdown", row: r })}>{inr(shipping)}</button> : "—"}{costs && s && <AdminCost c={costs[s.id]} compact />}</div>
         <div><span>{codLabel}</span>{(() => { const c = codDisplay(r.cod); return c.buyer === "setup_required" ? <Link className="ov-link" href="/portal/notifications/cod/">Setup</Link> : <button type="button" className="ov-codbtn" style={{ padding: 0 }} onClick={() => open({ kind: "cod", row: r })}><CodStatusText s={c.buyer} />{c.cancellation ? <> · <CodStatusText s={c.cancellation} /></> : null}</button>; })()}</div>
       </div>
       <div className="btns">
@@ -853,6 +868,7 @@ function MobileCard({ r, selected, onToggle, open, defaultLabel, codLabel, onLab
           {s?.awb && s.labelFormats.map((x) => <button key={x.key} type="button" className="ov-btn ghost sm" disabled={!x.ok} onClick={() => onLabel(x.key)} title={x.reason}>Label · {x.name}{!x.ok ? " (unavailable)" : ""}</button>)}
           {s && <a className="ov-btn ghost sm" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener">Download invoice</a>}
           {s && <Link className="ov-btn ghost sm" href={`/portal/billing/shipment/${s.id}/`}>Vishwaship GST invoice</Link>}
+          {s && <ReceiptLink id={s.id} />}
           <Link className="ov-btn ghost sm" href={`/portal/orders/${r.id}/`}>View Order Details</Link>
           <button type="button" className="ov-btn ghost sm" onClick={() => onArchive(!r.archived)}>{r.archived ? "Restore from Archive" : "Move to Archive"}</button>
           {canCancel && <button type="button" className="ov-btn ghost sm" style={{ color: "var(--red)" }} onClick={onCancel}>{s ? "Cancel Shipment" : "Cancel Order"}</button>}
@@ -1054,6 +1070,7 @@ function ActionMenu({ r, open, onLabel, onCancel, onClone, onArchive, onMenu }: 
           {s?.awb && s.status !== "cancelled" && <button role="menuitem" type="button" onClick={go(() => { void openManifest({ shipmentId: s.id }).then((r) => { if (!r.ok) alertBox(r.message); }); })}><ClipboardList size={14} aria-hidden /> Download manifest</button>}
           {s && <a role="menuitem" href={`/api/portal/shipments/${s.id}/invoice`} target="_blank" rel="noopener" onClick={() => m.close()}><FileText size={14} aria-hidden /> Download invoice</a>}
           {s && <Link role="menuitem" href={`/portal/billing/shipment/${s.id}/`} onClick={() => m.close()}><Receipt size={14} aria-hidden /> Vishwaship GST invoice</Link>}
+          {s && <ReceiptLink id={s.id} menu onClick={() => m.close()} />}
           <Link role="menuitem" href={`/portal/orders/${r.id}/`}><Eye size={14} aria-hidden /> View details</Link>
           {canCancel && <><div className="sep" /><button role="menuitem" type="button" className="danger" onClick={go(onCancel)}><XCircle size={14} aria-hidden /> {s ? "Cancel shipment" : "Cancel order"}</button></>}
         </div>

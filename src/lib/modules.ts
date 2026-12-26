@@ -28,6 +28,8 @@ export const MODULES = [
   { key: "rate_plan_picker", label: "Rate Calculator: choose a plan (Gold, Gold Plus, Enterprise…) — own account only", default: false, needsPlan: true },
   // Owner 2026-12-17: separate system (src/server/same-day), tried on Penvish Bath Fitting first. Hidden, not locked, for everyone else.
   { key: "same_day_porter", label: "Same Day Delivery within the city via Porter", default: false, needsPlan: true },
+  // Owner 2026-12-26: chosen accounts add their own margin; every rate shows it, the breakup is hidden until opened, and they make their own receipts.
+  { key: "franchise_lite", label: "Franchise Lite: own margin on every rate, hidden price breakup, own receipts", default: false, needsPlan: true },
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number]["key"];
