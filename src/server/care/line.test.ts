@@ -74,7 +74,7 @@ describe("a call", () => {
     const r = await post(attr(a.xml, "Gather", "action"), { CallUUID: "c1", Digits: "2" });
     expect(number(r.xml)).toBe("+919876500002"); expect(attr(r.xml, "Dial", "callerId")).toBe("+911204567890");
     expect(r.xml).toContain("लाइन पर बने रहें"); expect(r.xml).toContain('startOnDialAnswer="true"');
-    expect((await post(attr(r.xml, "Dial", "dialMusic"), {})).xml).toContain("care-hold.wav");
+    expect((await post(attr(r.xml, "Dial", "dialMusic"), {})).xml).toContain("care-hold.mp3");
     await post(attr(r.xml, "Dial", "callbackUrl"), { CallUUID: "c1", DialAction: "answer" });
     expect(await row("c1")).toMatchObject({ status: "answered", agent: "Ravi", topic: "booking", name: "Lead Mohan" });
     expect((await post(attr(r.xml, "Dial", "action"), { CallUUID: "c1", DialStatus: "completed" })).xml).toContain("<Hangup/>");

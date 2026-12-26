@@ -117,7 +117,7 @@ async function ring(s: Stored, uuid: string, topic: string, i: number): Promise<
 export async function careStep(step: string, key: string, q: URLSearchParams, f: URLSearchParams, now = new Date()): Promise<string | null> {
   const s = await stored();
   if (!s || !safeEqual(s.token, key)) return null;
-  if (step === "music") return vobizXml(`<Play loop="0">${appUrl()}/audio/care-hold.wav</Play>`);
+  if (step === "music") return vobizXml(`<Play loop="0">${appUrl()}/audio/care-hold.mp3</Play>`);
   const db = await getDb();
   const uuid = (f.get("DialALegUUID") || f.get("CallUUID") || "").slice(0, 80);
   if (!uuid) return vobizXml("<Hangup/>");
