@@ -17,6 +17,7 @@ import { AdminOpForm } from "@/components/admin/AdminOpForm";
 import { formatAddress } from "@/lib/company";
 import { gstinState, stateName } from "@/lib/gst";
 import { requireStaff } from "@/server/auth/session";
+import { customerPopup, POPUP_MAX, removeCustomerPopup, sendCustomerPopup } from "@/server/customer-popup";
 import { getDb, schema } from "@/server/db/client";
 import { saveClientMargins } from "@/server/pricing/rules";
 import { accountPriceList, activatePriceList, priceLists } from "@/server/pricing/price-lists";
@@ -187,6 +188,20 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     await audit({ actorUserId: st.userId, actorKind: "staff", orgId: id, action: `wallet.${dir}_adjustment`, details: { amountPaise: amt, reason } });
     redirect(`/admin/customers/${id}/?tab=wallet&msg=adjusted`);
   }
+  /** Owner 2026-12-26: a personal popup message to this customer only. */
+  async function popup(fd: FormData) {
+    "use server";
+    const st = await requireStaff("customers.write");
+    let msg = "Popup removed.";
+    if (fd.get("remove")) await removeCustomerPopup(id);
+    else {
+      const r = await sendCustomerPopup(id, st.userId, String(fd.get("title") ?? ""), String(fd.get("body") ?? ""));
+      if (!r.ok) redirect(`/admin/customers/${id}/?msg=${encodeURIComponent(r.message)}`);
+      msg = r.message;
+    }
+    await audit({ actorUserId: st.userId, actorKind: "staff", orgId: id, action: fd.get("remove") ? "customer.popup_removed" : "customer.popup_sent", details: { title: String(fd.get("title") ?? "").slice(0, 80) } });
+    redirect(`/admin/customers/${id}/?msg=${encodeURIComponent(msg)}`);
+  }
   async function setStatus(fd: FormData) {
     "use server";
     const st = await requireStaff("customers.write");
@@ -305,6 +320,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {sp.msg && <p className={sp.msg === "saved" || sp.msg === "adjusted" || sp.msg.includes(" ") ? "small t-credit mb12" : "small err mb12"} role="status">{{ nouser: "This customer has no active login user to open.", saved: "Pricing saved.", adjusted: "Wallet adjusted.", range: "Enter 0–500%.", invalid: "Enter an amount and a reason (5+ chars).", insufficient: "Insufficient balance for that debit." }[sp.msg] ?? ""}</p>}
 
       {tab === "overview" && <Overview mail={{ kyc: can(s.role, "kyc.review") ? emailKyc : null, offer: can(s.role, "pricing.write") ? emailOffer : null, msg: sp.mailmsg, err: sp.mailerr, staffEmail: s.email }} org={org} addr={addr} users={users} showFull={perms.docs} markup={nk ? `${nk.bps / 100}% (non-KYC margin until KYC is approved)` : providerMargins.map((p) => `${p.label} ${p.effective.bps / 100}%${p.effective.source === "customer_override" ? " (own)" : ""}`).join(" · ")} />}
+      {tab === "overview" && can(s.role, "customers.write") && <PopupCard orgId={id} action={popup} />}
       {tab === "shipments" && <ShipmentsTab orgId={id} />}
       {tab === "wallet" && perms.wallet && (
         <>
@@ -509,6 +525,26 @@ const mailBack = (id: string, r: { ok: boolean; message: string }) => `/admin/cu
 async function mailInput(id: string, fd: FormData) {
   const [o] = await (await getDb()).select({ name: schema.orgs.name, businessName: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, id));
   return { name: String(fd.get("name") ?? "").trim() || o?.name || "", business: o?.businessName || o?.name || "", email: String(fd.get("email") ?? ""), bcc: String(fd.get("bcc") ?? "") };
+}
+
+/** A personal popup message for this customer's portal, and whether it was read. */
+async function PopupCard({ orgId, action }: { orgId: string; action: (fd: FormData) => Promise<void> }) {
+  const p = await customerPopup(orgId);
+  const at = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <section className="card mt16" style={{ padding: 18 }} id="popup"><h2 style={{ fontSize: 15, margin: "0 0 10px" }}>Popup message to this customer</h2>
+      {p && <div className="note small" style={{ marginBottom: 12 }}>
+        <b>{p.title}</b> · sent {at(p.sentAt)} · {p.seenAt ? <b className="t-credit">Read {at(p.seenAt)}</b> : <b>Not read yet</b>}
+        <span style={{ display: "block", whiteSpace: "pre-line", margin: "6px 0" }}>{p.body}</span>
+        <form action={action}><button className="btn btn-sm btn-outline" name="remove" value="1">Remove popup</button></form>
+      </div>}
+      <form action={action} className="col" style={{ gap: 10 }}>
+        <div className="field"><label htmlFor="pop-t">Heading</label><input id="pop-t" name="title" className="input" required minLength={3} maxLength={POPUP_MAX.title} /></div>
+        <div className="field"><label htmlFor="pop-b">Message</label><textarea id="pop-b" name="body" className="input" rows={6} required minLength={5} maxLength={POPUP_MAX.body} /></div>
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}><button className="btn btn-sm btn-navy">Send popup</button><span className="tiny muted">Only this customer sees it, on the next page they open, until they close it. A new popup takes the place of the old one.</span></div>
+      </form>
+    </section>
+  );
 }
 
 type MailActions = { kyc: ((fd: FormData) => Promise<void>) | null; offer: ((fd: FormData) => Promise<void>) | null; msg?: string; err?: string; staffEmail: string | null };
