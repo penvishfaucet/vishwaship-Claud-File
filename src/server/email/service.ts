@@ -81,7 +81,7 @@ export function renderEmail(event: EmailEventKey, tpl: { subject: string; body: 
   const paragraphs = fillPlaceholders(esc(tpl.body).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, "{{$1}}"), safe)
     .split(/\n{2,}/).filter((p) => !d.buttons || p.trim()).map((p) => {
       const isCode = !!d.secret?.includes("otp") && !!vars.otp && p.trim() === esc(vars.otp);
-      return isCode ? `<p style="margin:18px 0;font-size:30px;letter-spacing:8px;font-weight:700;color:#051C46">${p.trim()}</p>` : `<p style="margin:0 0 14px">${p.replace(/\n/g, "<br>")}</p>`;
+      return isCode ? `<p style="margin:18px 0;font-size:30px;letter-spacing:8px;font-weight:700;color:#051C46">${p.trim()}</p>` : `<p style="margin:0 0 14px">${(d.buttons ? p.replace(/^([^\n:]{2,40}:)\n/, "<b>$1</b>\n") : p).replace(/\n/g, "<br>")}</p>`;
     });
   const actions = (d.buttons ?? []).filter((b) => vars[b.var]).map((b) => `<a href="${esc(vars[b.var])}" style="background:${b.color};color:#ffffff;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:999px;display:inline-block;line-height:1.3;margin:6px 8px 6px 0">${esc(b.label)}</a>`).join("");
   const htmlBody = actions ? [paragraphs[0], `<p style="margin:6px 0 18px;line-height:2.8">${actions}</p>`, ...paragraphs.slice(1)].join("") : paragraphs.join("");

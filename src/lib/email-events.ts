@@ -405,15 +405,17 @@ Open the ticket and reply: {{link}}
 Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "owner_call", label: "Support: a customer you should talk to yourself (to the owner)", audience: "signup",
-    placeholders: ["customer_name", "reason", "why", "next_step", "message_block", "call_link", "whatsapp_link", "chat_link", "list_link"],
+    placeholders: ["customer_name", "reason", "why", "so_far_block", "next_step", "message_block", "call_link", "whatsapp_link", "chat_link", "list_link"],
     buttons: [{ label: "कॉल करें", var: "call_link", color: "#E5540C" }, { label: "WhatsApp करें", var: "whatsapp_link", color: "#128C4A" }, { label: "सपोर्ट चैट खोलें", var: "chat_link", color: "#051C46" }, { label: "एडमिन में देखें", var: "list_link", color: "#051C46" }],
     subject: "ज़रूरी: {{customer_name}} से बात कर लीजिए · {{reason}}",
     body: `{{customer_name}} से बात कर लीजिए: {{reason}}।
 
-क्या हुआ:
+समस्या क्या है:
 {{why}}
 
-आपको क्या करना है:
+{{so_far_block}}
+
+आपको क्या कहना और करना है:
 {{next_step}}
 
 {{message_block}}`,
@@ -517,7 +519,10 @@ export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.sta
 
 /** Sample values for Admin preview / test email — never a real code or customer data. */
 export const SAMPLE_VARS: Record<string, string> = {
-  why: "यह सिर्फ़ एक नमूना है: पार्सल तीन दिन से रुका है और ग्राहक नाराज़ है।", next_step: "ग्राहक को कॉल करके बात कर लीजिए।", message_block: "",
+  why: "यह सिर्फ़ एक नमूना है। AWB 7123456789 (Delhivery) चार दिन से जयपुर हब पर रुका है, डिलीवरी की तारीख निकल चुकी है। ग्राहक तीसरी बार पूछ रहा है और नाराज़ है।",
+  so_far_block: "अब तक क्या हुआ:\nग्राहक को बताया गया था कि कूरियर से बात हो रही है। कूरियर को 26 दिसंबर को शिकायत भेजी गई, जवाब अभी नहीं आया।",
+  next_step: "- देरी के लिए माफ़ी माँगिए और बताइए कि आप खुद देख रहे हैं।\n- सच बताइए: पार्सल अभी जयपुर हब पर है।\n- कूरियर को आज दोबारा याद दिलाइए।",
+  message_block: "ग्राहक ने लिखा:\n28 दिस॰, 11:20 am: “4 din ho gaye, koi jawab nahi de raha”",
   call_link: "tel:+917965865868", whatsapp_link: "https://wa.me/", chat_link: "https://vishwaship.in/admin/tickets/",
   valid_hours: "72", login_link: "https://vishwaship.in/admin/login/", agreement_number: "VS-STAFF-2026-0001",
   customer_name: "Asha Traders", otp: "123456", otp_validity: "10 minutes", order_id: "VSMWN9IO35EA", awb_number: "1234567890123",

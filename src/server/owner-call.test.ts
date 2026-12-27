@@ -105,6 +105,31 @@ describe("calls", () => {
   });
 });
 
+describe("the whole problem is in the mail", () => {
+  it("parcel, what was done, what to say and the customer's words; without the AI the parcel and the words still come", async () => {
+    await db.insert(schema.orders).values({ id: "ord1", orgId: "o1", orderNumber: "VS-1", mode: "B2C", paymentType: "cod", codAmountPaise: 129900, declaredValuePaise: 129900, consignee: { name: "Ravi", mobile: "9876543210", city: "Jaipur", pincode: "302001" }, pickupSnapshot: { city: "Haridwar", pincode: "249403" }, status: "booked" });
+    await db.insert(schema.shipments).values({ id: "shp1", orgId: "o1", orderId: "ord1", providerAccountId: "pa", provider: "shipmozo", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Surface", awb: "AWB77", bookingStatus: "confirmed", status: "in_transit", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500, etaDate: ago(2 * 1440), lastEventAt: ago(4 * 1440), lastLocation: "Jaipur Hub" });
+    const AI = await import("@/server/support-agent/ai");
+    const asked: string[] = [];
+    AI.__setAgentClient({ beta: { messages: { create: async (p: { messages: Array<{ content: string }> }) => { asked.push(p.messages[0].content); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ problem: "पार्सल जयपुर हब पर रुका है।", soFar: "कूरियर को शिकायत नहीं गई है।", say: "- माफ़ी माँगिए\n- आज ही शिकायत कीजिए" }) }] }; } } } } as never);
+    const id = await ticket();
+    await db.update(schema.tickets).set({ shipmentId: "shp1" }).where(eq(schema.tickets.id, id));
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id })).toBe("sent");
+    for (const x of ["पार्सल जयपुर हब पर रुका है।", "अब तक क्या हुआ", "कूरियर को शिकायत नहीं गई है।", "आज ही शिकायत कीजिए", "Jaipur Hub", "Delhivery", "रास्ते में", "निकल चुकी है", "₹1,299", "Teen din se"]) expect(sent[0].html, x).toContain(x);
+    expect(asked[0]).toContain("Teen din se"); expect(asked[0]).toContain("AWB77");
+    // a missed call of the same customer explains the problem they wrote about
+    await db.insert(schema.careCalls).values({ id: "c9", callUuid: "c9", mobile: "9811100001", orgId: "o1", name: "Shree Traders", status: "missed" });
+    expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c9" })).toBe("sent");
+    expect(sent[1].html).toContain("पार्सल जयपुर हब पर रुका है।"); expect(sent[1].html).toContain("/admin/tickets/?open=");
+    // AI down
+    AI.__setAgentClient({ beta: { messages: { create: async () => { throw new Error("busy"); } } } } as never);
+    const two = await ticket(); await db.update(schema.tickets).set({ shipmentId: "shp1" }).where(eq(schema.tickets.id, two));
+    expect(await O.sendOwnerCall({ reason: "waiting", ticketId: two })).toBe("sent");
+    expect(sent[2].html).toContain("Jaipur Hub"); expect(sent[2].html).not.toContain("अब तक क्या हुआ"); expect(sent[2].html).not.toMatch(/\{\{/);
+    AI.__setAgentClient(null);
+  });
+});
+
 describe("waiting for an hour", () => {
   it("finds only customers whose last word has no real answer, and drops the mail when we answered meanwhile", async () => {
     await db.delete(schema.ticketMessages); await db.delete(schema.tickets); await db.delete(schema.jobs);

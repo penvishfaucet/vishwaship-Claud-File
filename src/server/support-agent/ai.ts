@@ -235,6 +235,32 @@ export async function reviewTicket(a: { chat?: boolean; now: Date; category: str
   return ask(reviewSystem(!!a.chat), user, REVIEW_SCHEMA, Review);
 }
 
+// ------------------------------------------------------------------ 1d. before the owner calls a customer: the whole problem at a glance
+
+const BRIEF_SYSTEM = [
+  COMMON,
+  "The owner of Vishwaship is about to call or message this customer himself. Brief him from the conversation and the records so that he can talk about exactly this problem without opening anything. He reads simple everyday Hindi: write in Devanagari, short plain sentences; AWB numbers, amounts, places and dates exactly as in the records. Only he reads this, so partner names may be given.",
+  "problem: what exactly is wrong and since when, which parcel (AWB, courier, where it is stuck, last scan), what the customer wants, and how they feel about it. 2 to 4 sentences. When the customer has not told the problem (for example only a missed call), say so honestly and name what in the records it is PROBABLY about, or that nothing is known.",
+  "soFar: what we have already told the customer and done: the answers given, whether and when a complaint went to the courier and what they answered, promises made and whether they were kept. 1 to 3 sentences. Say it openly when nothing has been done yet.",
+  "say: what he should tell the customer and do on the call: 2 to 4 short points, one per line, each starting with '- '. First the point that calms this customer, then the honest status, then the next real step. Never suggest a promise, refund or date that the records do not support; a money decision is his: say that he has to decide it.",
+].join("\n");
+const BRIEF_SCHEMA = { type: "object", additionalProperties: false, required: ["problem", "soFar", "say"], properties: { problem: S, soFar: S, say: S } };
+const Brief = z.object({ problem: cut(1200), soFar: cut(900), say: cut(1000) });
+export type OwnerBrief = z.infer<typeof Brief>;
+
+export async function ownerBrief(a: { reason: string; note: string | null; now: Date; category: string | null; facts: string | null; complaint: string | null; account: string | null; recent: string | null; messages: Array<{ who: "customer" | "support"; at: Date; text: string }> }) {
+  const d = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const user = [
+    `Today: ${d(a.now)}`, `Why he is told: ${a.reason}`, a.note ? `Note: ${a.note}` : null, a.category ? `Ticket category: ${a.category}` : null,
+    a.account ? `Customer's account facts:\n${a.account}` : null,
+    a.facts ? `Shipment facts today:\n${a.facts}` : "No shipment is linked.",
+    a.complaint ? `Our complaint with the booking partner:\n${a.complaint}` : "No complaint with the courier is on record.",
+    a.recent ? `The customer's recent shipments (newest first):\n${a.recent}` : null,
+    a.messages.length ? `<customer_messages>\n${a.messages.slice(-20).map((m) => `${m.who === "customer" ? "Customer" : "Vishwaship support"} (${d(m.at)}): ${m.text.slice(0, 2000)}`).join("\n\n")}\n</customer_messages>` : "There is no written conversation.",
+  ].filter(Boolean).join("\n\n");
+  return ask(BRIEF_SYSTEM, user, BRIEF_SCHEMA, Brief);
+}
+
 // ------------------------------------------------------------------ 1b. staff note → formal reply (Admin → Tickets, typed or spoken)
 
 const formalSystem = (chat: boolean) => [
