@@ -8,11 +8,11 @@ import { RAHUL_DEFAULTS } from "@/lib/rahul";
 import { rahulFetch, speak } from "@/server/rahul/voice";
 import { safeEqual, sha256 } from "@/server/security/crypto";
 import { newId } from "@/server/util/ids";
-import { CARE_PHRASES, careMobile, careOpen, type CarePhrase, type CareSettings, cleanCareSettings, ringOrder, topicForDigit, vobizXml, xmlText } from "@/lib/care-line";
+import { asTopic, CARE_PHRASES, careMobile, careOpen, type CarePhrase, type CareSettings, cleanCareSettings, ringOrder, SUPPORT_KEY, topicForKeys, vobizXml, xmlText } from "@/lib/care-line";
 
 /**
  * Customer care line on Vobiz (vobiz.ai/docs/xml). Vobiz asks `answer` for every incoming call and does what the XML
- * says: menu → menu result → ring person 1 → `next` → ring person 2 … → "we will call you back".
+ * says: menu → support menu → menu result → ring person 1 → `next` → ring person 2 … → "we will call you back".
  * Every address carries the secret of the settings row, so nobody else can write calls here.
  * A call nobody answered stays on the call-back list until staff close it. No voice server is needed for this.
  */
@@ -105,7 +105,7 @@ async function missed(uuid: string, closed = false) {
 /** Rings person number `i`; after the last one the caller is told that we call back. */
 async function ring(s: Stored, uuid: string, topic: string, i: number): Promise<string> {
   const v = await activeService("vobiz");
-  const a = ringOrder(s.agents, topicForDigit(topic))[i];
+  const a = ringOrder(s.agents, asTopic(topic))[i];
   if (!a || !v) { await missed(uuid); return vobizXml(`${await say(s, "missed")}<Hangup/>`); }
   const from = digits(v.fromNumber);
   const q = { t: topic, i };
@@ -122,7 +122,7 @@ export async function careStep(step: string, key: string, q: URLSearchParams, f:
   const uuid = (f.get("DialALegUUID") || f.get("CallUUID") || "").slice(0, 80);
   if (!uuid) return vobizXml("<Hangup/>");
   const live = and(eq(C.callUuid, uuid), eq(C.status, "live"));
-  const topic = topicForDigit(q.get("t") ?? "") ? q.get("t")! : "";
+  const topic = asTopic(q.get("t")) ?? "";
   const i = Math.min(20, Math.max(0, Number.parseInt(q.get("i") ?? "0", 10) || 0));
 
   // hangup_url falls back to answer_url in Vobiz when it was not filled in
@@ -136,18 +136,20 @@ export async function careStep(step: string, key: string, q: URLSearchParams, f:
     const mobile = careMobile(f.get("From") ?? "");
     await db.insert(C).values({ id: newId("care"), callUuid: uuid, mobile, ...(await whoIs(mobile)), startedAt: now }).onConflictDoNothing();
     if (!careOpen(s, now)) { await missed(uuid, true); return vobizXml(`${await say(s, "welcome", "closed")}<Hangup/>`); }
-    return menu(s, 1, s.record ? ["welcome", "recorded"] : ["welcome"]);
+    return menu(s, "", 1, s.record ? ["welcome", "recorded"] : ["welcome"]);
   }
   if (step === "menu") {
-    const d = topicForDigit(f.get("Digits") ?? "");
-    if (!d && i < 2) return menu(s, 2, []); // nothing or a wrong key: once more, then a person anyway
+    const before = q.get("m") === SUPPORT_KEY ? SUPPORT_KEY : "", pressed = before + (f.get("Digits") ?? "").trim();
+    if (pressed === SUPPORT_KEY && !before) return menu(s, SUPPORT_KEY, 1, []);
+    const d = topicForKeys(pressed);
+    if (!d && i < 2) return menu(s, before, 2, []); // nothing or a wrong key: once more, then a person anyway
     if (d) await db.update(C).set({ topic: d }).where(live);
-    return ring(s, uuid, d ? f.get("Digits")!.trim() : "", 0);
+    return ring(s, uuid, d ?? "", 0);
   }
   if (step === "picked" || step === "next") {
     const done = step === "next" ? f.get("DialStatus") === "completed" : /^(answer|connected)$/i.test(f.get("DialAction") ?? "");
     if (done) {
-      const a = ringOrder(s.agents, topicForDigit(topic))[i];
+      const a = ringOrder(s.agents, asTopic(topic))[i];
       // also after an early hangup event: a call somebody took is never on the call-back list
       const [c] = await db.update(C).set({ status: "answered", agent: a?.name ?? null, answeredAt: now }).where(and(eq(C.callUuid, uuid), ne(C.status, "answered"))).returning();
       if (c) await closeOlder(c, "बाद में बात हो गई");
@@ -165,9 +167,10 @@ export async function careStep(step: string, key: string, q: URLSearchParams, f:
   }
   return null;
 }
-async function menu(s: Stored, round: number, first: CarePhrase[]) {
-  const url = hook(s, "menu", { i: round });
-  return vobizXml(`${first.length ? await say(s, ...first) : ""}<Gather action="${url}" method="POST" inputType="dtmf" numDigits="1" executionTimeout="6">${await say(s, "menu")}</Gather><Redirect method="POST">${url}</Redirect>`);
+/** `before` = keys pressed so far: "" main menu, "1" support menu. */
+async function menu(s: Stored, before: string, round: number, first: CarePhrase[]) {
+  const url = hook(s, "menu", { m: before, i: round });
+  return vobizXml(`${first.length ? await say(s, ...first) : ""}<Gather action="${url}" method="POST" inputType="dtmf" numDigits="1" executionTimeout="6">${await say(s, before ? "support" : "main")}</Gather><Redirect method="POST">${url}</Redirect>`);
 }
 
 export async function careBoard(now = new Date()) {

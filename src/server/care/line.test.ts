@@ -20,7 +20,7 @@ const C = schema.careCalls;
 
 let key = "";
 const OPEN = new Date("2026-12-28T06:00:00Z"); // Monday 11:30 IST
-const agents = [{ name: "Asha", mobile: "9876500001", topics: ["track" as const] }, { name: "Ravi", mobile: "9876500002", topics: ["booking" as const] }];
+const agents = [{ name: "Asha", mobile: "9876500001", topics: ["delivery" as const] }, { name: "Ravi", mobile: "9876500002", topics: ["sales" as const] }];
 const post = async (url: string, f: Record<string, string>) => {
   const u = new URL(url), step = u.pathname.split("/").filter(Boolean).pop()!;
   const r = await POST(new Request(u, { method: "POST", body: new URLSearchParams(f) }), { params: Promise.resolve({ step }) });
@@ -31,10 +31,11 @@ const attr = (xml: string, tag: string, name: string) => new RegExp(`<${tag}[^>]
 const number = (xml: string) => /<Number>(.*?)<\/Number>/.exec(xml)?.[1];
 const row = async (u: string) => (await db.select().from(C).where(eq(C.callUuid, u)))[0];
 const alerts = async () => (await db.select().from(schema.staffAlerts)).map((a) => a.title);
-/** Dials in and presses a key; gives the XML that rings the first person. */
-const dialIn = async (u: string, from: string, digit: string) => {
-  const a = await post(at("answer"), { CallUUID: u, From: from, To: "911204567890", Direction: "inbound" });
-  return post(attr(a.xml, "Gather", "action"), { CallUUID: u, Digits: digit, InputType: "dtmf" });
+/** Dials in and presses these keys one after another; gives the last XML. */
+const dialIn = async (u: string, from: string, keys: string) => {
+  let r = await post(at("answer"), { CallUUID: u, From: from, To: "911204567890", Direction: "inbound" });
+  for (const d of keys ? keys : [""]) r = await post(attr(r.xml, "Gather", "action"), { CallUUID: u, Digits: d, InputType: "dtmf" });
+  return r;
 };
 
 beforeAll(async () => {
@@ -61,8 +62,8 @@ describe("rules", () => {
   });
   it("numbers", () => expect(["+91 98765 43210", "09876543210", "919876543210", "9876543210", "anonymous", ""].map(L.careMobile)).toEqual(["9876543210", "9876543210", "9876543210", "9876543210", "", ""]));
   it("the topic's people first, then the others", () => {
-    expect(L.ringOrder(agents, "booking").map((a) => a.name)).toEqual(["Ravi", "Asha"]);
-    expect(L.ringOrder(agents, "payment")).toHaveLength(2);
+    expect(L.ringOrder(agents, "sales").map((a) => a.name)).toEqual(["Ravi", "Asha"]);
+    expect(L.ringOrder(agents, "account")).toHaveLength(2);
   });
   it("drops wrong and double numbers", () => expect(L.cleanCareSettings({ agents: [...agents, agents[0], { name: "x", mobile: "12345", topics: [] }] }).agents).toHaveLength(2));
 });
@@ -76,7 +77,7 @@ describe("a call", () => {
     expect(r.xml).toContain("लाइन पर बने रहें"); expect(r.xml).toContain('startOnDialAnswer="true"');
     expect((await post(attr(r.xml, "Dial", "dialMusic"), {})).xml).toContain("care-hold.mp3");
     await post(attr(r.xml, "Dial", "callbackUrl"), { CallUUID: "c1", DialAction: "answer" });
-    expect(await row("c1")).toMatchObject({ status: "answered", agent: "Ravi", topic: "booking", name: "Lead Mohan" });
+    expect(await row("c1")).toMatchObject({ status: "answered", agent: "Ravi", topic: "sales", name: "Lead Mohan" });
     expect((await post(attr(r.xml, "Dial", "action"), { CallUUID: "c1", DialStatus: "completed" })).xml).toContain("<Hangup/>");
     await post(attr(r.xml, "Record", "callbackUrl"), { CallUUID: "c1", RecordUrl: "https://media.vobiz.ai/r.mp3" });
     await post(at("hangup"), { CallUUID: "c1", Duration: "95" });
@@ -84,7 +85,7 @@ describe("a call", () => {
     expect(await alerts()).toEqual([]);
   });
   it("nobody picks up: next person, then call-back list, team told once", async () => {
-    const r1 = await dialIn("c2", "9811100002", "1");
+    const r1 = await dialIn("c2", "9811100002", "12");
     expect(number(r1.xml)).toBe("+919876500001");
     const r2 = await post(attr(r1.xml, "Dial", "action"), { CallUUID: "c2", DialStatus: "no-answer" });
     expect(number(r2.xml)).toBe("+919876500002"); expect(r2.xml).not.toContain("लाइन पर बने रहें");
@@ -99,6 +100,27 @@ describe("a call", () => {
     expect(r1.xml).toContain("<Gather"); expect(number(r1.xml)).toBeUndefined();
     expect(number((await post(attr(r1.xml, "Gather", "action"), { CallUUID: "c3", Digits: "" })).xml)).toBe("+919876500001");
   });
+  it("support opens its own menu; every key leads to its topic", async () => {
+    const m = await dialIn("m0", "9811100020", "1");
+    expect(m.xml).toContain("AWB"); expect(number(m.xml)).toBeUndefined();
+    for (const [keys, topic, who] of [["11", "pickup"], ["12", "delivery", "1"], ["13", "rto"], ["14", "account"], ["2", "sales", "2"]] as const) {
+      const r = await dialIn(`m${keys}`, "9811100020", keys);
+      expect((await row(`m${keys}`)).topic).toBe(topic);
+      expect(number(r.xml)).toBe(`+91987650000${who ?? "1"}`);
+    }
+  });
+  it("wrong key in the support menu: support menu again, then a person", async () => {
+    const r = await dialIn("w1", "9811100021", "19");
+    expect(r.xml).toContain("AWB"); expect(number(r.xml)).toBeUndefined();
+    expect(number((await post(attr(r.xml, "Gather", "action"), { CallUUID: "w1", Digits: "3" })).xml)).toBe("+919876500001");
+    expect((await row("w1")).topic).toBe("rto");
+    expect(number((await dialIn("w2", "9811100022", "199")).xml)).toBe("+919876500001");
+  });
+  it("a saved text of the old three-key menu is not read out", async () => {
+    await S.saveCareSettings({ agents, phrases: { menu: "OLD" } as never }, "u1");
+    const a = await post(at("answer"), { CallUUID: "o1", From: "9811100023" });
+    expect(a.xml).not.toContain("OLD"); expect(a.xml).toContain("दो दबाएँ");
+  });
   it("closed office", async () => {
     vi.setSystemTime(new Date("2026-12-27T06:00:00Z"));
     const a = await post(at("answer"), { CallUUID: "c4", From: "9811100004" });
@@ -106,25 +128,25 @@ describe("a call", () => {
     expect(await row("c4")).toMatchObject({ status: "missed", closed: true });
   });
   it("hangs up while waiting: call back; calls again and talks: list is empty", async () => {
-    const r = await dialIn("c5", "9811100005", "1");
+    const r = await dialIn("c5", "9811100005", "12");
     await post(at("hangup"), { CallUUID: "c5" });
     expect((await row("c5")).status).toBe("missed");
     expect((await post(attr(r.xml, "Dial", "action"), { CallUUID: "c5", DialStatus: "cancel" })).xml).not.toContain("<Dial");
-    const again = await dialIn("c6", "9811100005", "1");
+    const again = await dialIn("c6", "9811100005", "12");
     await post(attr(again.xml, "Dial", "callbackUrl"), { CallUUID: "c6", DialAction: "answer" });
     expect((await S.careBoard(OPEN)).waiting).toEqual([]);
   });
   it("answer event later than the hangup still counts as answered", async () => {
-    const r = await dialIn("c7", "9811100007", "1");
+    const r = await dialIn("c7", "9811100007", "12");
     await post(at("hangup"), { CallUUID: "c7" });
     await post(attr(r.xml, "Dial", "action"), { CallUUID: "c7", DialStatus: "completed" });
     expect((await row("c7")).status).toBe("answered");
   });
   it("no team, or line keys gone: call-back instead of silence", async () => {
     await S.saveCareSettings({ agents: [] }, "u1");
-    expect((await dialIn("c8", "9811100008", "1")).xml).toContain("सभी प्रतिनिधि व्यस्त");
+    expect((await dialIn("c8", "9811100008", "12")).xml).toContain("सभी प्रतिनिधि व्यस्त");
     await S.saveCareSettings({ agents }, "u1"); vobizOn = false;
-    expect((await dialIn("c9", "9811100009", "1")).xml).toContain("सभी प्रतिनिधि व्यस्त");
+    expect((await dialIn("c9", "9811100009", "12")).xml).toContain("सभी प्रतिनिधि व्यस्त");
   });
   it("same request twice makes one call; staff close it", async () => {
     await post(at("answer"), { CallUUID: "d1", From: "9811100010" }); await post(at("answer"), { CallUUID: "d1", From: "9811100010" });
