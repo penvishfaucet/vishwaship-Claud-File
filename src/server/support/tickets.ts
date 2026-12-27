@@ -245,7 +245,7 @@ export async function rateTicket(a: { ticketId: string; orgId: string; userId: s
   const feedback = a.feedback.trim().slice(0, 500) || null;
   await db.update(schema.tickets).set({ rating, feedback, ratedAt: new Date() }).where(eq(schema.tickets.id, t.id));
   await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.rated", targetType: "ticket", targetId: t.id, details: { rating } });
-  if (rating <= 2) await (await import("@/server/owner-call")).queueOwnerCall({ reason: "rating", ticketId: t.id, why: `ग्राहक ने सपोर्ट को 5 में से ${rating} स्टार दिए हैं।` });
+  if (rating <= 2) await (await import("@/server/owner-call")).queueOwnerCall({ reason: "rating", ticketId: t.id, why: `Grahak ne support ko 5 mein se ${rating} star diye hain.` });
   if (rating <= 2) await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "ticket_rating", title: `Ticket ${t.number} rated ${rating}/5${feedback ? `: “${feedback.slice(0, 80)}”` : ""}`, href: `/admin/tickets/?open=${t.id}`, perm: "tickets.read" });
   return { ok: true as const };
 }

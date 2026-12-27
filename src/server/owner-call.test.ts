@@ -45,18 +45,19 @@ beforeEach(() => { sent.length = 0; down = false; });
 describe("the mail", () => {
   it("has call, WhatsApp and chat buttons for the person who wrote, and the customer's words escaped", async () => {
     const id = await ticket();
-    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id, why: "पार्सल रुका है।", next: "कॉल करके समझाइए।" })).toBe("sent");
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id, why: "Parcel ruka hai.", next: "Call karke samjhaiye." })).toBe("sent");
     const [m] = sent;
     expect(m.to).toBe(ME);
-    expect(m.subject).toContain("Shree Traders"); expect(m.subject).toContain("परेशान");
+    expect(m.subject).toContain("Shree Traders"); expect(m.subject).toContain("pareshan hai");
     expect(m.html).toContain('href="tel:+919811100002"');
     expect(m.html).toContain('href="https://wa.me/919811100002?text=');
     expect(m.html).toContain(`/admin/tickets/?open=${id}"`);
-    expect(m.html).toContain("कॉल करके समझाइए।"); expect(m.html).toContain("AWB77");
+    expect(m.html).toContain("Call karke samjhaiye."); expect(m.html).toContain("AWB77");
     expect(m.html).not.toContain("<b>pareshan</b>");
-    expect(m.html).not.toContain("एडमिन में देखें"); // button without a link is left out
+    expect(m.html).not.toContain("Admin mein dekhein"); // button without a link is left out
+    expect(m.html + m.subject + m.text).not.toMatch(/[\u0900-\u097f]/); // Hinglish only
     expect(m.html).not.toMatch(/\{\{/);
-    expect(m.html.indexOf("tel:")).toBeLessThan(m.html.indexOf("पार्सल रुका है")); // buttons come first
+    expect(m.html.indexOf("tel:")).toBeLessThan(m.html.indexOf("Parcel ruka hai")); // buttons come first
   });
   it("one per customer problem in six hours, but anger still gets through", async () => {
     const id = await ticket();
@@ -90,7 +91,7 @@ describe("calls", () => {
     const call = (id: string, more = {}) => db.insert(schema.careCalls).values({ id, callUuid: id, mobile: "9811100009", topic: "delivery", status: "missed", ...more });
     await call("c1"); await call("c2"); await call("c3", { mobile: "9811100008", backAt: new Date() });
     expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c1" })).toBe("sent");
-    expect(sent[0].html).toContain("tel:+919811100009"); expect(sent[0].html).toContain("/admin/customer-care/"); expect(sent[0].html).toContain("डिलीवरी");
+    expect(sent[0].html).toContain("tel:+919811100009"); expect(sent[0].html).toContain("/admin/customer-care/"); expect(sent[0].html).toContain("Kis baare mein"); expect(sent[0].html).toContain("Delivery");
     expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c2" })).toBe("told already");
     expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c3" })).toBe("not needed");
   });
@@ -111,21 +112,21 @@ describe("the whole problem is in the mail", () => {
     await db.insert(schema.shipments).values({ id: "shp1", orgId: "o1", orderId: "ord1", providerAccountId: "pa", provider: "shipmozo", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Surface", awb: "AWB77", bookingStatus: "confirmed", status: "in_transit", quoteId: "q", sellPaise: 9000, costPaise: 7000, chargeableWeightGrams: 500, etaDate: ago(2 * 1440), lastEventAt: ago(4 * 1440), lastLocation: "Jaipur Hub" });
     const AI = await import("@/server/support-agent/ai");
     const asked: string[] = [];
-    AI.__setAgentClient({ beta: { messages: { create: async (p: { messages: Array<{ content: string }> }) => { asked.push(p.messages[0].content); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ problem: "पार्सल जयपुर हब पर रुका है।", soFar: "कूरियर को शिकायत नहीं गई है।", say: "- माफ़ी माँगिए\n- आज ही शिकायत कीजिए" }) }] }; } } } } as never);
+    AI.__setAgentClient({ beta: { messages: { create: async (p: { messages: Array<{ content: string }> }) => { asked.push(p.messages[0].content); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ problem: "Parcel Jaipur hub par ruka hai.", soFar: "Courier ko complaint nahi gayi hai.", say: "- Maafi maangiye\n- Aaj hi complaint kijiye" }) }] }; } } } } as never);
     const id = await ticket();
     await db.update(schema.tickets).set({ shipmentId: "shp1" }).where(eq(schema.tickets.id, id));
     expect(await O.sendOwnerCall({ reason: "upset", ticketId: id })).toBe("sent");
-    for (const x of ["पार्सल जयपुर हब पर रुका है।", "अब तक क्या हुआ", "कूरियर को शिकायत नहीं गई है।", "आज ही शिकायत कीजिए", "Jaipur Hub", "Delhivery", "रास्ते में", "निकल चुकी है", "₹1,299", "Teen din se"]) expect(sent[0].html, x).toContain(x);
+    for (const x of ["Parcel Jaipur hub par ruka hai.", "Ab tak kya hua", "Courier ko complaint nahi gayi hai.", "Aaj hi complaint kijiye", "Jaipur Hub", "Delhivery", "Raaste mein", "nikal chuki hai", "₹1,299", "Teen din se"]) expect(sent[0].html, x).toContain(x);
     expect(asked[0]).toContain("Teen din se"); expect(asked[0]).toContain("AWB77");
     // a missed call of the same customer explains the problem they wrote about
     await db.insert(schema.careCalls).values({ id: "c9", callUuid: "c9", mobile: "9811100001", orgId: "o1", name: "Shree Traders", status: "missed" });
     expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c9" })).toBe("sent");
-    expect(sent[1].html).toContain("पार्सल जयपुर हब पर रुका है।"); expect(sent[1].html).toContain("/admin/tickets/?open=");
+    expect(sent[1].html).toContain("Parcel Jaipur hub par ruka hai."); expect(sent[1].html).toContain("/admin/tickets/?open=");
     // AI down
     AI.__setAgentClient({ beta: { messages: { create: async () => { throw new Error("busy"); } } } } as never);
     const two = await ticket(); await db.update(schema.tickets).set({ shipmentId: "shp1" }).where(eq(schema.tickets.id, two));
     expect(await O.sendOwnerCall({ reason: "waiting", ticketId: two })).toBe("sent");
-    expect(sent[2].html).toContain("Jaipur Hub"); expect(sent[2].html).not.toContain("अब तक क्या हुआ"); expect(sent[2].html).not.toMatch(/\{\{/);
+    expect(sent[2].html).toContain("Jaipur Hub"); expect(sent[2].html).not.toContain("Ab tak kya hua"); expect(sent[2].html).not.toMatch(/\{\{/);
     AI.__setAgentClient(null);
   });
 });

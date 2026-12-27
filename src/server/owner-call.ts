@@ -31,7 +31,7 @@ async function contact(orgId: string, userId: string | null) {
   const list = await db.select({ id: U.id, name: U.name, mobile: U.mobile }).from(U).where(and(eq(U.orgId, orgId), eq(U.kind, "customer"), eq(U.active, true))).orderBy(asc(U.createdAt)).limit(50);
   const me = list.find((u) => u.id === userId);
   const u = me && ownerCallMobile(me.mobile) ? me : list.find((x) => ownerCallMobile(x.mobile)) ?? me ?? list[0];
-  return { business: o?.b || u?.name || "ग्राहक", person: u?.name ?? "", mobile: ownerCallMobile(u?.mobile) };
+  return { business: o?.b || u?.name || "Grahak", person: u?.name ?? "", mobile: ownerCallMobile(u?.mobile) };
 }
 
 type Msg = typeof M.$inferSelect;
@@ -47,16 +47,16 @@ async function factsOf(n: OwnerCall): Promise<Facts | null> {
     if (n.reason === "waiting" && msgs.at(-1)?.authorKind === "staff") return null;
     const who = await contact(t.orgId, last?.authorUserId ?? null);
     const said = n.reason === "rating" && t.feedback ? t.feedback : lastWords(msgs) || t.subject;
-    return { ticket: t, msgs, key: t.id, orgId: t.orgId, ...who, said, ref: `टिकट ${t.number}`, chat: `${appUrl()}/admin/tickets/?open=${t.id}`,
-      about: [`टिकट: ${t.number} (${categoryLabel(t.category)})`, t.awb ? `AWB: ${t.awb}` : "", t.orderNumber ? `ऑर्डर: ${t.orderNumber}` : ""] };
+    return { ticket: t, msgs, key: t.id, orgId: t.orgId, ...who, said, ref: `ticket ${t.number}`, chat: `${appUrl()}/admin/tickets/?open=${t.id}`,
+      about: [`Ticket: ${t.number} (${categoryLabel(t.category)})`, t.awb ? `AWB: ${t.awb}` : "", t.orderNumber ? `Order: ${t.orderNumber}` : ""] };
   }
   if (n.careCallId) {
     const [c] = await db.select().from(schema.careCalls).where(eq(schema.careCalls.id, n.careCallId));
     if (!c || c.status !== "missed" || c.backAt || !c.mobile) return null;
     const { asTopic, CARE_TOPICS } = await import("@/lib/care-line");
     const topic = CARE_TOPICS.find((x) => x.key === asTopic(c.topic));
-    return { ...(await lastTicket(c.orgId)), key: c.mobile, orgId: c.orgId, business: c.name || "नया नंबर", person: "", mobile: ownerCallMobile(c.mobile), ref: "", list: `${appUrl()}/admin/customer-care/`,
-      about: [topic ? `किस बारे में: ${topic.label}` : "", c.closed ? "कब: ऑफिस बंद होने के समय" : ""] };
+    return { ...(await lastTicket(c.orgId)), key: c.mobile, orgId: c.orgId, business: c.name || "Naya number", person: "", mobile: ownerCallMobile(c.mobile), ref: "", list: `${appUrl()}/admin/customer-care/`,
+      about: [topic ? `Kis baare mein: ${TOPIC[topic.key] ?? topic.key}` : "", c.closed ? "Kab: office band hone ke time" : ""] };
   }
   if (n.callbackId) {
     const [c] = await db.select().from(schema.callbackRequests).where(eq(schema.callbackRequests.id, n.callbackId));
@@ -65,14 +65,14 @@ async function factsOf(n: OwnerCall): Promise<Facts | null> {
     const who = await contact(c.orgId, c.userId);
     const t = await lastTicket(c.orgId);
     return { ...t, key: c.id, orgId: c.orgId, business: who.business, person: c.name, mobile: ownerCallMobile(c.mobile) || who.mobile, said: c.note || t.said, ref: "", list: `${appUrl()}/admin/callbacks/`,
-      about: [`किस बारे में: ${callTopicLabel(c.topic as never)}`] };
+      about: [`Kis baare mein: ${callTopicLabel(c.topic as never)}`] };
   }
   return null;
 }
 const conversation = (ticketId: string) => getDb().then((db) => db.select().from(M).where(and(eq(M.ticketId, ticketId), notNote())).orderBy(asc(M.createdAt)));
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 /** The customer's last three messages, with their time. */
-const lastWords = (msgs: Msg[]) => msgs.filter((m) => m.authorKind === "customer").slice(-3).map((m) => `${when(m.createdAt)}: “${m.body.trim() ? m.body.trim().slice(0, 400) : "फ़ाइल या आवाज़ वाला मैसेज"}”`).join("\n");
+const lastWords = (msgs: Msg[]) => msgs.filter((m) => m.authorKind === "customer").slice(-3).map((m) => `${when(m.createdAt)}: “${m.body.trim() ? m.body.trim().slice(0, 400) : "file ya voice message"}”`).join("\n");
 /** A caller's problem is most likely the one they wrote about in the last two weeks: an open ticket first. */
 async function lastTicket(orgId: string | null): Promise<Pick<Facts, "ticket" | "msgs" | "said" | "chat">> {
   if (!orgId) return { said: "" };
@@ -83,9 +83,10 @@ async function lastTicket(orgId: string | null): Promise<Pick<Facts, "ticket" | 
   return { ticket: t, msgs, said: lastWords(msgs), chat: `${appUrl()}/admin/tickets/?open=${t.id}` };
 }
 
+const TOPIC: Record<string, string> = { pickup: "Pickup", delivery: "Delivery", rto: "RTO", account: "Account", sales: "Sales / naya account" };
 const STATUS_HI: Record<string, string> = {
-  booked: "बुक है, पिकअप बाकी", pickup_pending: "पिकअप बाकी", picked_up: "पिकअप हो गया", in_transit: "रास्ते में", at_delivery_center: "डिलीवरी सेंटर पर", out_for_delivery: "डिलीवरी के लिए निकला", delivered: "डिलीवर दिखा रहा है",
-  ndr: "डिलीवरी नहीं हो पाई", rto: "वापस आ रहा है", rto_initiated: "वापसी शुरू", rto_in_transit: "वापस आ रहा है", rto_delivered: "वापस पहुँच गया", cancelled: "कैंसिल", lost: "गुम", damaged: "खराब हुआ",
+  booked: "Book hai, pickup baaki", pickup_pending: "Pickup baaki", picked_up: "Pickup ho gaya", in_transit: "Raaste mein", at_delivery_center: "Delivery center par", out_for_delivery: "Delivery ke liye nikla", delivered: "Delivered dikha raha hai",
+  ndr: "Delivery nahi ho payi", rto: "Wapas aa raha hai", rto_initiated: "Wapsi shuru", rto_in_transit: "Wapas aa raha hai", rto_delivered: "Wapas pahunch gaya", cancelled: "Cancel", lost: "Gum ho gaya", damaged: "Damage hua",
 };
 /** The whole problem for the call: parcel lines for the table, and the AI's explanation when it is available. */
 async function explain(n: OwnerCall, f: Facts, now: Date): Promise<{ parcel: string[]; brief: { problem: string; soFar: string; say: string } | null }> {
@@ -95,11 +96,11 @@ async function explain(n: OwnerCall, f: Facts, now: Date): Promise<{ parcel: str
   const date = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
   const scan = s ? s.lastEventAt ?? s.events[0]?.at ?? null : null, reason = s?.ndr.find((x) => x.reason)?.reason;
   const parcel = s ? [
-    `कूरियर: ${s.courier}`, `पार्सल: ${STATUS_HI[s.status] ?? s.status.replace(/_/g, " ")}`,
-    `कहाँ जाना है: ${[s.receiverName, s.receiverCity].filter(Boolean).join(", ") || "-"}`, `बुकिंग: ${date(s.bookedAt)}`,
-    scan ? `आख़िरी स्कैन: ${when(scan)}${s.lastLocation ? `, ${s.lastLocation}` : ""}` : "आख़िरी स्कैन: अभी कोई स्कैन नहीं",
-    s.etaDate && !s.deliveredAt ? `डिलीवरी की तारीख: ${date(s.etaDate)}${s.etaDate < now ? " (निकल चुकी है)" : ""}` : "",
-    reason ? `डिलीवरी न होने की वजह: ${reason}` : "", s.paymentType === "cod" ? `COD: ₹${(s.codAmountPaise / 100).toLocaleString("en-IN")}` : "",
+    `Courier: ${s.courier}`, `Parcel: ${STATUS_HI[s.status] ?? s.status.replace(/_/g, " ")}`,
+    `Kahan jaana hai: ${[s.receiverName, s.receiverCity].filter(Boolean).join(", ") || "-"}`, `Booking: ${date(s.bookedAt)}`,
+    scan ? `Aakhri scan: ${when(scan)}${s.lastLocation ? `, ${s.lastLocation}` : ""}` : "Aakhri scan: abhi koi scan nahi",
+    s.etaDate && !s.deliveredAt ? `Delivery ki date: ${date(s.etaDate)}${s.etaDate < now ? " (nikal chuki hai)" : ""}` : "",
+    reason ? `Delivery na hone ki wajah: ${reason}` : "", s.paymentType === "cod" ? `COD: ₹${(s.codAmountPaise / 100).toLocaleString("en-IN")}` : "",
   ] : [];
   try {
     const { aiReady, ownerBrief } = await import("@/server/support-agent/ai");
@@ -146,12 +147,12 @@ export async function sendOwnerCall(n: OwnerCall, now = new Date()): Promise<str
   const unknown = !brief && !n.ticketId && !f.said;
   const { retryEmail, sendEmail } = await import("@/server/email/service");
   const vars: Record<string, string> = {
-    customer_name: f.business, reason: r.title, why: brief?.problem || `${n.why?.trim().slice(0, 500) || `${r.title}।`}${unknown ? " ग्राहक ने अभी समस्या नहीं बताई है।" : ""}`,
-    so_far_block: brief?.soFar ? `अब तक क्या हुआ:\n${brief.soFar}` : "", next_step: brief?.say || n.next?.trim().slice(0, 400) || r.next,
-    message_block: f.said ? `ग्राहक ने लिखा:\n${f.said.slice(0, 1400)}` : "",
+    customer_name: f.business, reason: r.title, why: brief?.problem || `${n.why?.trim().slice(0, 500) || `${r.title}.`}${unknown ? " Grahak ne abhi problem nahi batayi hai." : ""}`,
+    so_far_block: brief?.soFar ? `Ab tak kya hua:\n${brief.soFar}` : "", next_step: brief?.say || n.next?.trim().slice(0, 400) || r.next,
+    message_block: f.said ? `Grahak ne likha:\n${f.said.slice(0, 1400)}` : "",
     call_link: f.mobile ? `tel:+91${f.mobile}` : "", whatsapp_link: f.mobile ? ownerCallWhatsApp(f.mobile, f.ref) : "", chat_link: f.chat ?? "", list_link: f.list ?? "",
-    details_title: "ग्राहक की जानकारी",
-    details_block: [`कंपनी: ${f.business}`, f.person && f.person !== f.business ? `नाम: ${f.person}` : "", `मोबाइल: ${f.mobile ? `+91 ${f.mobile}` : "नंबर नहीं मिला"}`, ...f.about, ...parcel].filter(Boolean).map((x) => x.replace(/[\r\n]+/g, " ")).join("\n"),
+    details_title: "Grahak ki jaankari",
+    details_block: [`Company: ${f.business}`, f.person && f.person !== f.business ? `Naam: ${f.person}` : "", `Mobile: ${f.mobile ? `+91 ${f.mobile}` : "number nahi mila"}`, ...f.about, ...parcel].filter(Boolean).map((x) => x.replace(/[\r\n]+/g, " ")).join("\n"),
   };
   let failed = "";
   for (const mail of to) {

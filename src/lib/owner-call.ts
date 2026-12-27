@@ -1,17 +1,18 @@
 /**
  * "Please talk to this customer" mails to the owner (owner 2026-12-28): only when a person has to step in, with Call,
- * WhatsApp and Support Chat buttons. All texts he reads are in Hindi.
+ * WhatsApp and Support Chat buttons. All texts he reads, mail and phone alert, are in
+ * Hinglish: Hindi in Latin letters, never Devanagari and never English sentences (owner 2026-12-28).
  */
 export const OWNER_CALL_REASONS = {
-  upset: { title: "ग्राहक बहुत परेशान है", next: "ग्राहक को कॉल करके बात कर लीजिए।" },
-  person: { title: "ग्राहक किसी इंसान से बात करना चाहता है", next: "कॉल या WhatsApp करके बात कर लीजिए।" },
-  team: { title: "यह काम हमारी टीम ही कर सकती है", next: "सपोर्ट चैट खोलकर देखिए और ग्राहक को बता दीजिए।" },
-  voice: { title: "ग्राहक ने आवाज़ वाला मैसेज भेजा है", next: "सपोर्ट चैट में मैसेज सुनकर जवाब दीजिए।" },
-  waiting: { title: "ग्राहक 1 घंटे से जवाब का इंतज़ार कर रहा है", next: "सपोर्ट चैट में जवाब दीजिए या कॉल कर लीजिए।" },
-  rating: { title: "ग्राहक ने खराब रेटिंग दी है", next: "कॉल करके पूछिए कि क्या कमी रही।" },
-  missed_call: { title: "ग्राहक की कॉल छूट गई", next: "ग्राहक को वापस कॉल कर लीजिए।" },
-  callback: { title: "ग्राहक ने कॉल माँगी है", next: "ग्राहक को कॉल कर लीजिए।" },
-  callback_late: { title: "ग्राहक अब भी हमारी कॉल का इंतज़ार कर रहा है", next: "समय निकल चुका है, अभी कॉल कर लीजिए।" },
+  upset: { title: "Grahak bahut pareshan hai", next: "Grahak ko call karke baat kar lijiye." },
+  person: { title: "Grahak kisi insaan se baat karna chahta hai", next: "Call ya WhatsApp karke baat kar lijiye." },
+  team: { title: "Yeh kaam hamari team hi kar sakti hai", next: "Support chat kholkar dekhiye aur grahak ko bata dijiye." },
+  voice: { title: "Grahak ne voice message bheja hai", next: "Support chat mein message sunkar jawab dijiye." },
+  waiting: { title: "Grahak 1 ghante se jawab ka intezaar kar raha hai", next: "Support chat mein jawab dijiye ya call kar lijiye." },
+  rating: { title: "Grahak ne kharab rating di hai", next: "Call karke poochhiye ki kya kami rahi." },
+  missed_call: { title: "Grahak ki call miss ho gayi", next: "Grahak ko wapas call kar lijiye." },
+  callback: { title: "Grahak ne call maangi hai", next: "Grahak ko call kar lijiye." },
+  callback_late: { title: "Grahak ab bhi hamari call ka intezaar kar raha hai", next: "Samay nikal chuka hai, abhi call kar lijiye." },
 } as const;
 export type OwnerCallReason = keyof typeof OWNER_CALL_REASONS;
 
@@ -27,4 +28,4 @@ export const ownerCallMobile = (raw: string | null | undefined) => {
 };
 /** No name in the address: WhatsApp links travel through other servers. */
 export const ownerCallWhatsApp = (mobile: string, ref: string) =>
-  `https://wa.me/91${mobile}?text=${encodeURIComponent(`नमस्ते जी, Vishwaship की टीम से।${ref ? ` आपके ${ref} के बारे में बात करनी थी।` : " आपसे बात करनी थी।"} क्या अभी कॉल कर सकते हैं?`)}`;
+  `https://wa.me/91${mobile}?text=${encodeURIComponent(`Namaste ji, Vishwaship ki team se.${ref ? ` Aapke ${ref} ke baare mein baat karni thi.` : " Aapse baat karni thi."} Kya abhi call kar sakte hain?`)}`;

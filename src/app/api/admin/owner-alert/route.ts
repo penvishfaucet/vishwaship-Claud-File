@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
   let sent = 0;
-  try { sent = await sendOwnerAlert({ title: "🔔 टेस्ट: ज़रूरी ग्राहक", body: "यह सिर्फ़ जाँच है। असली अलर्ट में ग्राहक का नाम और उसकी समस्या लिखी आएगी।", url: "/admin/app-notifications/", id: `test-${Date.now()}` }, { only: b.id, ring: true }); }
+  try { sent = await sendOwnerAlert({ title: "🔔 Test: zaroori grahak", body: "Yeh sirf test hai. Asli alert mein grahak ka naam aur uski problem likhi aayegi.", url: "/admin/app-notifications/", id: `test-${Date.now()}` }, { only: b.id, ring: true }); }
   catch { /* told below */ }
   return sent ? NextResponse.json({ ok: true, devices: await listDevices() }) : apiError(422, "validation_error", "अलर्ट इस फ़ोन तक नहीं पहुँचा। इसे हटाकर दोबारा चालू कीजिए।");
 }

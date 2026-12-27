@@ -105,7 +105,7 @@ async function missed(uuid: string, closed = false) {
   if (!c) return;
   await closeOlder(c, "इसी नंबर से फिर कॉल आई");
   await alertTeam(`${closed ? "Call while closed" : "Missed call"}: ${c.name ? `${c.name}, ` : ""}${c.mobile || "hidden number"}`);
-  if (c.mobile) await queueOwnerCall({ reason: "missed_call", careCallId: c.id, why: closed ? "ग्राहक ने कस्टमर केयर नंबर पर कॉल की, तब ऑफिस बंद था।" : "ग्राहक ने कस्टमर केयर नंबर पर कॉल की और बात नहीं हो पाई।" });
+  if (c.mobile) await queueOwnerCall({ reason: "missed_call", careCallId: c.id, why: closed ? "Grahak ne customer care number par call ki, tab office band tha." : "Grahak ne customer care number par call ki aur baat nahi ho payi." });
 }
 
 /** Rings person number `i`; after the last one the caller is told that we call back. */

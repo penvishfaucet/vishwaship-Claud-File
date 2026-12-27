@@ -406,16 +406,16 @@ Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "owner_call", label: "Support: a customer you should talk to yourself (to the owner)", audience: "signup",
     placeholders: ["customer_name", "reason", "why", "so_far_block", "next_step", "message_block", "call_link", "whatsapp_link", "chat_link", "list_link"],
-    buttons: [{ label: "कॉल करें", var: "call_link", color: "#E5540C" }, { label: "WhatsApp करें", var: "whatsapp_link", color: "#128C4A" }, { label: "सपोर्ट चैट खोलें", var: "chat_link", color: "#051C46" }, { label: "एडमिन में देखें", var: "list_link", color: "#051C46" }],
-    subject: "ज़रूरी: {{customer_name}} से बात कर लीजिए · {{reason}}",
-    body: `{{customer_name}} से बात कर लीजिए: {{reason}}।
+    buttons: [{ label: "Call karein", var: "call_link", color: "#E5540C" }, { label: "WhatsApp karein", var: "whatsapp_link", color: "#128C4A" }, { label: "Support chat kholein", var: "chat_link", color: "#051C46" }, { label: "Admin mein dekhein", var: "list_link", color: "#051C46" }],
+    subject: "Zaroori: {{customer_name}} se baat kar lijiye · {{reason}}",
+    body: `{{customer_name}} se baat kar lijiye: {{reason}}.
 
-समस्या क्या है:
+Problem kya hai:
 {{why}}
 
 {{so_far_block}}
 
-आपको क्या कहना और करना है:
+Aapko kya kehna aur karna hai:
 {{next_step}}
 
 {{message_block}}`,
@@ -519,10 +519,10 @@ export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.sta
 
 /** Sample values for Admin preview / test email — never a real code or customer data. */
 export const SAMPLE_VARS: Record<string, string> = {
-  why: "यह सिर्फ़ एक नमूना है। AWB 7123456789 (Delhivery) चार दिन से जयपुर हब पर रुका है, डिलीवरी की तारीख निकल चुकी है। ग्राहक तीसरी बार पूछ रहा है और नाराज़ है।",
-  so_far_block: "अब तक क्या हुआ:\nग्राहक को बताया गया था कि कूरियर से बात हो रही है। कूरियर को 26 दिसंबर को शिकायत भेजी गई, जवाब अभी नहीं आया।",
-  next_step: "- देरी के लिए माफ़ी माँगिए और बताइए कि आप खुद देख रहे हैं।\n- सच बताइए: पार्सल अभी जयपुर हब पर है।\n- कूरियर को आज दोबारा याद दिलाइए।",
-  message_block: "ग्राहक ने लिखा:\n28 दिस॰, 11:20 am: “4 din ho gaye, koi jawab nahi de raha”",
+  why: "Yeh sirf ek sample hai. AWB 7123456789 (Delhivery) chaar din se Jaipur hub par ruka hai, delivery ki date nikal chuki hai. Grahak teesri baar poochh raha hai aur naraaz hai.",
+  so_far_block: "Ab tak kya hua:\nGrahak ko bataya gaya tha ki courier se baat ho rahi hai. Courier ko 26 December ko complaint bheji gayi, jawab abhi nahi aaya.",
+  next_step: "- Deri ke liye maafi maangiye aur bataiye ki aap khud dekh rahe hain.\n- Sach bataiye: parcel abhi Jaipur hub par hai.\n- Courier ko aaj dobara yaad dilaiye.",
+  message_block: "Grahak ne likha:\n28 Dec, 11:20 am: “4 din ho gaye, koi jawab nahi de raha”",
   call_link: "tel:+917965865868", whatsapp_link: "https://wa.me/", chat_link: "https://vishwaship.in/admin/tickets/",
   valid_hours: "72", login_link: "https://vishwaship.in/admin/login/", agreement_number: "VS-STAFF-2026-0001",
   customer_name: "Asha Traders", otp: "123456", otp_validity: "10 minutes", order_id: "VSMWN9IO35EA", awb_number: "1234567890123",

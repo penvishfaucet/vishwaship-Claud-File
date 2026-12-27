@@ -93,7 +93,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     let r = "failed";
     try { r = (await handleTicket(id)).status; } catch (e) { console.error("[carry] answer", t.number, (e as Error).message); }
     if (r === "sent" || r === "superseded" || r === "waiting" || r === "answered") return r;
-    await save(t, { at, on: "team", why: "The customer is waiting and the AI answer did not go out", next: "Read the ticket and reply, or check Support Agent → To approve", nudges: 0 }, { why: "ग्राहक इंतज़ार कर रहा है और AI का जवाब उस तक नहीं पहुँचा।", next: "सपोर्ट चैट खोलकर जवाब दीजिए या ग्राहक को कॉल कर लीजिए।" });
+    await save(t, { at, on: "team", why: "The customer is waiting and the AI answer did not go out", next: "Read the ticket and reply, or check Support Agent → To approve", nudges: 0 }, { why: "Grahak intezaar kar raha hai aur AI ka jawab us tak nahi pahuncha.", next: "Support chat kholkar jawab dijiye ya grahak ko call kar lijiye." });
     return "team";
   }
 
@@ -147,13 +147,13 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
       if (silent) {
         on = "team"; why = `${partnerLabel(f.provider)} has not answered ${esc!.followUps} reminders (complaint ${esc!.ref})`;
         next = `Call ${partnerLabel(f.provider)} about AWB ${f.awb}, then paste their answer on the complaint`;
-        hindi = { why: `${partnerLabel(f.provider)} ने ${esc!.followUps} रिमाइंडर के बाद भी जवाब नहीं दिया।`, next: `${partnerLabel(f.provider)} से AWB ${f.awb} के बारे में बात कीजिए और ग्राहक को बता दीजिए कि आप खुद देख रहे हैं।` };
+        hindi = { why: `${partnerLabel(f.provider)} ne ${esc!.followUps} reminder ke baad bhi jawab nahi diya.`, next: `${partnerLabel(f.provider)} se AWB ${f.awb} ke baare mein baat kijiye aur grahak ko bata dijiye ki aap khud dekh rahe hain.` };
       } else if (r.partnerBody && esc?.status !== "awaiting_reply") {
         // no complaint yet, or the courier answered without fixing it: the next mail goes now
         wrote = true;
         const mail = await raiseWithPartner({ f, ticketId: id, issueType: r.issueType as IssueType, mail: { subject: r.partnerSubject, body: r.partnerBody } });
         const note = mail ? await autoSend(mail, settings) : "";
-        if (note) { on = "team"; why = `The courier mail is not sent yet${note}`; next = "Check it in Support Agent → To approve"; hindi = { why: "कूरियर को शिकायत की मेल अभी नहीं गई है।", next: "एडमिन में Support Agent → To approve खोलकर मेल भेज दीजिए।" }; }
+        if (note) { on = "team"; why = `The courier mail is not sent yet${note}`; next = "Check it in Support Agent → To approve"; hindi = { why: "Courier ko complaint ki mail abhi nahi gayi hai.", next: "Admin mein Support Agent → To approve kholkar mail bhej dijiye." }; }
       }
       if (r.customerMessage && speaks) await say(r.customerMessage);
       const [e2] = await db.select({ status: E.status }).from(E).where(and(eq(E.shipmentId, f.shipmentId), isNotNull(E.lastSentAt))).orderBy(desc(E.createdAt)).limit(1);
