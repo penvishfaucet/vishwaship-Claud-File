@@ -612,7 +612,7 @@ const placeName = (l: string) => l.replace(/_/g, " ").replace(/\s+/g, " ").trim(
 function EtaLine({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
   if (s.deliveredAt) return <div className="tiny ovt-eta ok">Delivered {istDate(s.deliveredAt)} {istTime(s.deliveredAt)}</div>;
   const e = etaView(s);
-  return e && <div className="tiny ovt-eta" title={e.note}>{e.late ? "Running late, was" : "Expected delivery:"} <b>{e.short}</b></div>;
+  return e && <div className="tiny ovt-eta" title={e.note}>{e.revised ? "New expected delivery:" : e.late ? "Running late, was" : "Expected delivery:"} <b>{e.short}</b></div>;
 }
 
 /** The buyer's WhatsApp COD answer, right on the order (click for the message details). */

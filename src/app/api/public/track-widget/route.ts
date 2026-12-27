@@ -1,3 +1,4 @@
+import { etaView } from "@/lib/eta";
 import { NextResponse } from "next/server";
 import { and, eq, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
@@ -50,7 +51,7 @@ export async function GET(req: Request) {
     if (found) {
       const s = found.shipment;
       // events already carry readable labels (toBuyerEvents)
-      out.shipment = { orderNumber: s.orderNumber, awb: s.awb, carrierName: brand.showCarrier ? s.carrierName : null, status: s.status, statusLabel: statusLabel(s.status), etaDate: s.etaDate, events: s.events, checkedAt: new Date().toISOString() };
+      out.shipment = { orderNumber: s.orderNumber, awb: s.awb, carrierName: brand.showCarrier ? s.carrierName : null, status: s.status, statusLabel: statusLabel(s.status), etaDate: etaView(s)?.iso ?? s.etaDate, events: s.events, checkedAt: new Date().toISOString() };
     }
   }
   return json(out);

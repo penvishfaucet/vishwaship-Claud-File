@@ -1009,6 +1009,13 @@
       "when": 1800720000000,
       "tag": "0143_care_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1800730000000,
+      "tag": "0144_any_amount_recharge",
+      "breakpoints": true
     }
   ]
 }

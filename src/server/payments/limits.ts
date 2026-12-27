@@ -27,9 +27,16 @@ export async function creditedRechargeCount(orgId: string): Promise<number> {
  * the first `freeRecharges` (2) credited recharges of an account can be ANY amount through the online gateway
  * (Razorpay / Cashfree) — no ₹500 minimum and no plan minimum. From the next recharge on, every online recharge
  * must be at least `minAfterFreePaise` (₹500), or the plan minimum if that is higher. Manual UPI keeps its own minimum.
+ * An account with "any_amount_recharge" (owner 2026-12-27) has no minimum at all, online or Manual UPI.
  */
 export async function rechargeLimits(orgId: string, settings?: PaymentSettings): Promise<RechargeLimits> {
   const pay = settings ?? await getPaymentSettings();
+  if (await (await import("@/server/features")).hasFeature(orgId, "any_amount_recharge")) {
+    return {
+      online: { minPaise: FIRST_RECHARGE_MIN_PAISE, maxPaise: pay.onlineMaxPaise }, manual: { minPaise: FIRST_RECHARGE_MIN_PAISE, maxPaise: pay.manual.maxPaise },
+      freeLeft: 0, note: "You can recharge any amount.",
+    };
+  }
   const [done, planMin] = await Promise.all([creditedRechargeCount(orgId), (await import("@/server/plans")).accountMinRecharge(orgId)]);
   const freeLeft = Math.max(0, pay.freeRecharges - done);
   const manual = { minPaise: Math.max(pay.manual.minPaise, planMin.minPaise), maxPaise: pay.manual.maxPaise };

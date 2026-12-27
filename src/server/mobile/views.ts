@@ -86,8 +86,6 @@ export async function walletView(orgId: string, sp: { from?: string; to?: string
   const [passbook, recharges, pay, gateways] = await Promise.all([
     passbookHistory(orgId, { from, to, type, limit: 300 }), rechargesOf(orgId), getPaymentSettings(), usableGateways(),
   ]);
-  // plans: after the Gold / Silver trial shipments every recharge must be at least that plan's minimum
-  const planMin = await (await import("@/server/plans")).accountMinRecharge(orgId);
   // first 2 recharges: any amount online; after that ₹500 (or the plan minimum)
   const lim = await (await import("@/server/payments/limits")).rechargeLimits(orgId, pay);
   return {
@@ -103,7 +101,7 @@ export async function walletView(orgId: string, sp: { from?: string; to?: string
       onlineMinPaise: lim.online.minPaise, onlineMaxPaise: lim.online.maxPaise, planMinNote: lim.note, freeRechargesLeft: lim.freeLeft,
       manual: pay.manual.enabled ? {
         upiId: pay.manual.upiId, payeeName: pay.manual.payeeName, instructions: pay.manual.instructions,
-        discountBps: pay.manual.discountBps, minPaise: Math.max(pay.manual.minPaise, planMin.minPaise), maxPaise: pay.manual.maxPaise, hasQr: !!pay.manual.qrKey,
+        discountBps: pay.manual.discountBps, minPaise: lim.manual.minPaise, maxPaise: lim.manual.maxPaise, hasQr: !!pay.manual.qrKey,
         example: manualQuote(100_000, pay.manual.discountBps),
       } : null,
     },

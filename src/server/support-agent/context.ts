@@ -1,4 +1,5 @@
 import "server-only";
+import { etaView } from "@/lib/eta";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { partnerName } from "@/server/admin/awb-lookup";
@@ -116,6 +117,7 @@ export function factSheet(f: ShipmentFacts, now = new Date()) {
     `Current status: ${f.status.replace(/_/g, " ")} · pickup: ${f.pickupStatus.replace(/_/g, " ")}${f.pickupDate ? ` (pickup date ${day(f.pickupDate)})` : ""}`,
     `Last scan: ${ist(f.lastEventAt ?? f.events[0]?.at)}${f.lastLocation ? ` at ${f.lastLocation}` : ""} (${staleDays(f, now)} day(s) ago)`,
     `Expected delivery date (EDD): ${day(f.etaDate)}${f.etaDate && !f.deliveredAt && f.etaDate < now ? " — PAST DUE" : ""}`,
+    etaView(f, now)?.revised ? `New date shown to the customer (our own estimate, not the courier's): ${day(new Date(etaView(f, now)!.iso))}` : null,
     f.deliveredAt ? `Delivered on: ${ist(f.deliveredAt)}` : null,
     `From: ${f.pickupCity || "—"} ${f.pickupPincode} → To: ${f.receiverName ? `${f.receiverName}, ` : ""}${f.receiverCity} ${f.receiverState} ${f.receiverPincode}`.trim(),
     `Payment: ${f.paymentType.toUpperCase()}${f.paymentType === "cod" ? ` · COD amount ${rs(f.codAmountPaise)}` : ""} · declared value ${rs(f.declaredValuePaise)}`,

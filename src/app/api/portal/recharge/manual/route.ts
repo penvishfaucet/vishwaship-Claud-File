@@ -28,9 +28,8 @@ export async function POST(req: Request) {
   const rupees = Number(fd.get("amountRupees"));
   if (!Number.isInteger(rupees) || rupees <= 0) return apiError(422, "validation_error", "Enter the recharge amount in whole rupees");
   const rechargePaise = rupees * 100;
-  if (rechargePaise < m.minPaise || rechargePaise > m.maxPaise) return apiError(422, "validation_error", `Manual recharge must be between ${formatINR(m.minPaise)} and ${formatINR(m.maxPaise)}`);
-  const planMin = await (await import("@/server/plans")).accountMinRecharge(s.orgId);
-  if (rechargePaise < planMin.minPaise) return apiError(422, "validation_error", planMin.message!);
+  const lim = (await (await import("@/server/payments/limits")).rechargeLimits(s.orgId, settings)).manual;
+  if (rechargePaise < lim.minPaise || rechargePaise > lim.maxPaise) return apiError(422, "validation_error", `Manual recharge must be between ${formatINR(lim.minPaise)} and ${formatINR(lim.maxPaise)}`);
   const utr = normaliseUtr(String(fd.get("utr") ?? ""));
   if (!validUtr(utr)) return apiError(422, "validation_error", "Enter the UPI transaction reference / UTR (6–30 letters or digits)");
   const paidAt = new Date(String(fd.get("paidAt") ?? ""));

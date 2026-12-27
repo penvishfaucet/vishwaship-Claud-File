@@ -9,7 +9,7 @@ import { LiveRefresh } from "@/components/tracking/LiveRefresh";
 
 export type BuyerShipment = {
   orderNumber: string; awb: string | null; carrierCode: string; carrierName: string; status: string;
-  etaDate: string | null; etaByCourier?: boolean; events: Array<{ status: string; location: string | null; at: string }>;
+  etaDate: string | null; etaByCourier?: boolean; lastEventAt?: string | null; events: Array<{ status: string; location: string | null; at: string }>;
   milestones?: Milestone[]; scans?: ScanLine[];
 };
 

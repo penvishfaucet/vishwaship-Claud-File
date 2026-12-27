@@ -2387,5 +2387,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800720000000,
   "hash": "cd93372d0f26f6cb3e0cac58fbfefa78d6ab6b825fd406b4e587ce61c77d8fd0"
+ },
+ {
+  "tag": "0144_any_amount_recharge",
+  "sql": [
+   "-- Owner 2026-12-27: one customer account may recharge any amount (module \"any_amount_recharge\"). The login email is\n-- matched by its md5 so that the address is not in the code; switched on only when exactly one account matches.\n-- Seen and changed in Admin → Customers → (customer) → Features.\nINSERT INTO \"feature_overrides\" (\"id\", \"org_id\", \"module\", \"enabled\", \"updated_by\")\nSELECT 'fo_anyrc_' || substr(md5(random()::text), 1, 16), min(u.\"org_id\"), 'any_amount_recharge', true, 'system'\nFROM \"users\" u WHERE u.\"kind\" = 'customer' AND u.\"org_id\" IS NOT NULL AND md5(lower(trim(u.\"email\"))) = 'f2e0fbfaebd3a0a0a0ed3c767d5456a8'\nHAVING count(DISTINCT u.\"org_id\") = 1\nON CONFLICT (\"org_id\", \"module\") DO UPDATE SET \"enabled\" = true, \"updated_at\" = now();\n",
+   "\nINSERT INTO \"audit_log\" (\"id\", \"actor_kind\", \"action\", \"target_type\", \"target_id\", \"details\")\nSELECT 'aud_arc' || substr(md5(random()::text), 1, 17), 'system', 'features.override', 'module', 'any_amount_recharge',\n  jsonb_build_object('matches', (SELECT count(DISTINCT u.\"org_id\") FROM \"users\" u WHERE u.\"kind\" = 'customer' AND md5(lower(trim(u.\"email\"))) = 'f2e0fbfaebd3a0a0a0ed3c767d5456a8'),\n    'reason', 'owner 2026-12-27: recharge of any amount for one account');\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800730000000,
+  "hash": "584a62d2a1ff22a7f012fd00f89c99a7d888abd9f085d63d89a39f082006eb5b"
  }
 ];

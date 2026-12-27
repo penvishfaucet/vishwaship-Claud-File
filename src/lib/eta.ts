@@ -1,25 +1,45 @@
 /**
  * Estimated delivery date (owner 2026-12-25: it must always be visible in tracking).
  * The courier's own date always wins. Without one the client sees our estimate, and it is called an estimate.
- * Once the day has passed and the parcel is still on its way, the line says so instead of showing an old date as a promise.
+ * Once the day has passed and the parcel still moves (a scan in the last 3 days), a new day is worked out from the last scan and
+ * called our estimate (2026-12-27: many partners never send the new date their courier's website shows). A parcel that stands
+ * still gets no new day: the line says that it is late.
  */
 const ENDED = new Set(["delivered", "cancelled", "lost", "rto_initiated", "rto_in_transit", "rto_delivered", "reverse_delivered"]);
 const DAY = 86400_000, IST = 5.5 * 3600_000;
 const istDay = (d: Date) => Math.floor((d.getTime() + IST) / DAY);
 
-export type EtaView = { label: string; date: string; short: string; note: string; late: boolean };
+export type EtaView = { label: string; date: string; short: string; note: string; late: boolean; /** late, and the date is our new one */ revised: boolean; iso: string };
 
-export function etaView(s: { status: string; etaDate: Date | string | null; etaByCourier?: boolean | null; deliveredAt?: Date | string | null }, now = new Date()): EtaView | null {
+/** Working days (no Sunday) from the last scan to the door. */
+const DAYS_LEFT: Record<string, number> = { picked_up: 3, in_transit: 2, at_delivery_center: 1, ndr: 1, out_for_delivery: 0 };
+const MOVING_MS = 3 * DAY;
+
+function revisedDate(status: string, lastEventAt: Date | string | null | undefined, now: Date): Date | null {
+  const left = DAYS_LEFT[status], last = lastEventAt ? new Date(lastEventAt).getTime() : NaN;
+  if (left === undefined || Number.isNaN(last) || now.getTime() - last > MOVING_MS) return null;
+  const sunday = (day: number) => (day + 4) % 7 === 0; // day 0 = Thursday, 1 Jan 1970
+  let day = istDay(new Date(last));
+  for (let n = left; n > 0;) { day++; if (!sunday(day)) n--; }
+  // never in the past, and not today unless it is out for delivery
+  const first = istDay(now) + (left ? 1 : 0);
+  if (day < first) { day = first; if (left && sunday(day)) day++; }
+  return new Date(day * DAY + DAY - IST - 1000); // the end of that day in India
+}
+
+export function etaView(s: { status: string; etaDate: Date | string | null; etaByCourier?: boolean | null; deliveredAt?: Date | string | null; lastEventAt?: Date | string | null }, now = new Date()): EtaView | null {
   if (!s.etaDate || s.deliveredAt || ENDED.has(s.status)) return null;
   const d = new Date(s.etaDate);
   if (Number.isNaN(d.getTime())) return null;
-  const fmt = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", ...o });
   const late = istDay(d) < istDay(now);
+  const next = late ? revisedDate(s.status, s.lastEventAt, now) : null;
+  const show = next ?? d;
+  const fmt = (o: Intl.DateTimeFormatOptions, x = show) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", ...o });
   return {
-    label: late ? "Delivery was expected by" : "Estimated delivery",
+    label: next ? "New estimated delivery" : late ? "Delivery was expected by" : "Estimated delivery",
     date: fmt({ weekday: "short", day: "2-digit", month: "short", year: "numeric" }), short: fmt({ weekday: "short", day: "2-digit", month: "short" }),
-    note: late ? "Running late. The new date shows here as soon as the courier gives it." : s.etaByCourier ? "Date given by the courier" : "Our estimate. The courier has not given a date yet.",
-    late,
+    note: next ? `Our new estimate. The first date, ${fmt({ day: "2-digit", month: "short" }, d)}, has passed.` : late ? "Running late. The new date shows here as soon as the courier gives it." : s.etaByCourier ? "Date given by the courier" : "Our estimate. The courier has not given a date yet.",
+    late, revised: !!next, iso: show.toISOString(),
   };
 }
 

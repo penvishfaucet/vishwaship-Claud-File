@@ -60,6 +60,15 @@ describe("first recharges can be any amount, then ₹500 minimum", () => {
     planMin.minPaise = 0; planMin.message = null;
   });
 
+  it("an account with any_amount_recharge has no minimum, online or Manual UPI; others keep theirs", async () => {
+    planMin.minPaise = 5000_00;
+    await db.insert(schema.featureOverrides).values({ id: "fo_any", orgId: ORG, module: "any_amount_recharge", enabled: true });
+    const l = await L.rechargeLimits(ORG, PAYMENT_DEFAULTS);
+    expect([l.online.minPaise, l.manual.minPaise]).toEqual([1_00, 1_00]);
+    expect((await L.rechargeLimits("org_x", { ...PAYMENT_DEFAULTS, freeRecharges: 0 })).manual.minPaise).toBe(5000_00);
+    planMin.minPaise = 0;
+  });
+
   it("Admin can switch the allowance off", async () => {
     expect((await L.rechargeLimits("org_x", { ...PAYMENT_DEFAULTS, freeRecharges: 0 })).online.minPaise).toBe(500_00);
   });
