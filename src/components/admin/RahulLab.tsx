@@ -1,16 +1,18 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, PhoneCall, PhoneOff, Send } from "lucide-react";
-import { type CallFacts, type Decision, openingLine, type PhoneCall as LineCall, RAHUL_VOICES, type RahulSettings, SCENARIOS, sentences, type Turn, type Understood } from "@/lib/rahul";
+import { type CallFacts, type Decision, NODS, openingLine, type PhoneCall as LineCall, RAHUL_VOICES, type RahulSettings, SCENARIOS, sentences, type Turn, type Understood } from "@/lib/rahul";
 
 /**
  * Practice call with Rahul on this computer: the browser listens and speaks, Claude thinks (api/admin/rahul).
  * One side speaks at a time: the microphone is off while Rahul talks, otherwise he would hear himself.
  */
 type Phase = "idle" | "speaking" | "listening" | "thinking" | "paused" | "done";
+/** One line of the live answer (api/admin/rahul, `live`). */
+type Piece = { say?: string; audio?: string | null; voiceError?: string; done?: Omit<Reply, "audio" | "voiceError">; error?: string };
 type Rec = {
   lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void;
-  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
+  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
 };
 type Reply = { say: string; end: boolean; understood: Understood; decision: Decision; ms: number; costUsd: number; audio: string | null; voiceError: string };
 
@@ -22,14 +24,35 @@ const PHASE: Record<Phase, string> = { idle: "कॉल शुरू नही�
 const MALE = /hemant|madhur|male|पुरुष/i;
 const VOICE_KEY = "vs-rahul-voice";
 const mp3 = (b64: string) => new Audio(`data:audio/mpeg;base64,${b64}`);
-/** Silence after the last word that means "your turn". */
-const PAUSE_MS = 1300;
+/** Silence after the last word that means "your turn"; shorter once the browser itself calls the sentence finished. */
+const PAUSE_MS = 900, FINAL_MS = 600;
+/** After this much silence the answer is already being fetched. If the buyer goes on, it is thrown away. */
+const EARLY_MS = 250;
+/** Still no answer this long after the buyer's turn ended: Rahul says "जी" meanwhile. */
+const NOD_MS = 350;
 
 async function post<T>(body: unknown): Promise<T> {
   const r = await fetch("/api/admin/rahul/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = (await r.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
   if (!r.ok || !j) throw new Error(j?.error?.message ?? "इंटरनेट या सर्वर की दिक्कत। फिर से कोशिश करें।");
   return j;
+}
+
+const ask = (facts: CallFacts, turns: Turn[], signal: AbortSignal) =>
+  fetch("/api/admin/rahul/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "turn", live: true, facts, turns }), signal });
+async function* pieces(r: Response): AsyncGenerator<Piece> {
+  if (!r.ok || !r.body) {
+    const j = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(j?.error?.message ?? "इंटरनेट या सर्वर की दिक्कत। फिर से कोशिश करें।");
+  }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  for (let rest = ""; ;) {
+    const { value, done } = await reader.read();
+    rest += dec.decode(value, { stream: !done });
+    const lines = rest.split("\n"); rest = lines.pop()!;
+    for (const l of lines) if (l.trim()) yield JSON.parse(l) as Piece;
+    if (done) return;
+  }
 }
 
 type Line = { ready: boolean; missing: string; number: string };
@@ -52,6 +75,9 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
   const log = useRef<Turn[]>([]);
   const quiet = useRef(0);
   const sound = useRef<HTMLAudioElement | null>(null);
+  const early = useRef<{ text: string; stop: AbortController; res: Promise<Response> } | null>(null); // answer asked for before the buyer's turn was surely over
+  const asking = useRef<AbortController | null>(null);
+  const nods = useRef<string[]>([]);
   const box = useRef<HTMLDivElement>(null);
   const live = useRef({ cfg, facts, voices, voice }); live.current = { cfg, facts, voices, voice };
 
@@ -71,6 +97,7 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
   /** Silences both sides and voids everything still under way. */
   const hush = useCallback(() => {
     run.current++;
+    asking.current?.abort(); asking.current = null;
     const r = rec.current; rec.current = null;
     if (r) { r.onresult = null; r.onend = null; r.onerror = null; try { r.abort(); } catch { /* already ended */ } }
     if ("speechSynthesis" in window) speechSynthesis.cancel();
@@ -78,7 +105,8 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
     setHearing("");
     return run.current;
   }, []);
-  useEffect(() => () => { hush(); }, [hush]);
+  const dropEarly = useCallback(() => { early.current?.stop.abort(); early.current = null; }, []);
+  useEffect(() => () => { hush(); dropEarly(); }, [hush, dropEarly]);
 
   const add = (t: Turn) => { log.current = [...log.current, t]; setTurns(log.current); };
 
@@ -86,10 +114,13 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
   function speak(text: string, then: () => void, audio?: string | null) {
     const mine = hush();
     setPhase("speaking");
+    say(mine, text, then, audio);
+  }
+  function say(mine: number, text: string, then: () => void, audio?: string | null) {
     if (audio) {
       const a = mp3(audio); sound.current = a;
       let gone = false;
-      const own = () => { if (!gone && mine === run.current) { gone = true; speak(text, then); } };
+      const own = () => { if (!gone && mine === run.current) { gone = true; say(mine, text, then); } };
       a.onended = () => { if (!gone && mine === run.current) { gone = true; then(); } };
       a.onerror = own;
       a.play().catch(own);
@@ -121,13 +152,27 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
     const r = new SR();
     const touch = window.matchMedia("(pointer: coarse)").matches; // Android repeats words in continuous mode
     r.lang = "hi-IN"; r.continuous = !touch; r.interimResults = true;
-    let heard = "", timer: ReturnType<typeof setTimeout> | undefined, failed = false;
+    let heard = "", changed = 0, timer: ReturnType<typeof setTimeout> | undefined, soon: ReturnType<typeof setTimeout> | undefined, failed = false;
+    dropEarly();
     r.onresult = (e) => {
       if (mine !== run.current) return;
-      heard = Array.from(e.results, (x) => x[0].transcript.trim()).join(" ").trim();
+      const all = Array.from(e.results), now = all.map((x) => x[0].transcript.trim()).join(" ").trim();
+      const final = all.length > 0 && all[all.length - 1].isFinal, same = now === heard;
+      if (!same) changed = Date.now();
+      heard = now;
       setHearing(heard);
+      if (touch || !heard || (same && !final)) return; // the same words again are not new speech: the pause goes on
       clearTimeout(timer);
-      if (!touch) timer = setTimeout(() => { try { r.stop(); } catch { /* already ended */ } }, PAUSE_MS);
+      timer = setTimeout(() => { if (mine === run.current) { quiet.current = 0; void answer(heard); } }, Math.max(0, Math.min(final ? FINAL_MS : PAUSE_MS, changed + PAUSE_MS - Date.now())));
+      if (same && early.current) return;
+      clearTimeout(soon); dropEarly();
+      soon = setTimeout(() => {
+        if (mine !== run.current) return;
+        const text = heard.slice(0, 1000), stop = new AbortController();
+        const res = ask(live.current.facts, [...log.current, { who: "buyer", text }], stop.signal);
+        res.catch(() => { /* dropped, or reported by answer() */ });
+        early.current = { text, stop, res };
+      }, EARLY_MS);
     };
     r.onerror = (e) => {
       if (mine !== run.current || e.error === "no-speech" || e.error === "aborted") return;
@@ -135,7 +180,7 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
       setErr(e.error === "not-allowed" || e.error === "service-not-allowed" ? "माइक बंद है। ऊपर पता-पट्टी के ताले पर टैप करके माइक चालू करें।" : e.error === "audio-capture" ? "इस कंप्यूटर पर माइक नहीं मिला। नीचे लिखकर जवाब दें।" : "आवाज़ नहीं सुन पाए। फिर से बोलें या लिखें।");
     };
     r.onend = () => {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(soon);
       if (mine !== run.current) return;
       rec.current = null;
       if (heard) { quiet.current = 0; void answer(heard); return; }
@@ -154,17 +199,52 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
     setErr(""); setTyped("");
     if (said) add({ who: "buyer", text: said });
     setPhase("thinking");
+    const began = Date.now(), before = log.current;
+    const ready = early.current?.text === said && said ? early.current : null;
+    if (ready) early.current = null; else dropEarly();
+    const stop = ready?.stop ?? new AbortController();
+    asking.current = stop;
+    const queue: Array<{ text: string; audio?: string | null }> = [];
+    let wake = () => {}, over = false, wait = 0;
+    // plays what has arrived, in order; a stopped call never wakes it again
+    const playing = (async () => {
+      for (;;) {
+        while (!queue.length) { if (over) return; await new Promise<void>((ok) => { wake = ok; }); }
+        const p = queue.shift()!;
+        if (mine !== run.current) return;
+        await new Promise<void>((ok) => say(mine, p.text, ok, p.audio));
+      }
+    })();
+    const put = (text: string, audio?: string | null) => { queue.push({ text, audio }); wake(); };
+    const nod = setTimeout(() => { const n = log.current.length >> 1; const a = nods.current[n % NODS.length]; if (mine === run.current && a) put(NODS[n % NODS.length], a); }, NOD_MS);
+    let told = "", failed = "", end = false;
     try {
-      const j = await post<Reply>({ op: "turn", facts: live.current.facts, turns: log.current });
-      if (mine !== run.current) return;
-      setLast(j); setStats((s) => ({ n: s.n + 1, ms: s.ms + j.ms, usd: s.usd + j.costUsd }));
-      add({ who: "rahul", text: j.say });
-      if (j.voiceError) setErr(j.voiceError);
-      speak(j.say, () => (j.end ? setPhase("done") : listen()), j.audio);
-    } catch (e) {
-      if (mine !== run.current) return;
-      setErr((e as Error).message); setPhase("paused");
-    }
+      let done = false;
+      for await (const p of pieces(await (ready?.res ?? ask(live.current.facts, before, stop.signal)))) {
+        if (mine !== run.current) return;
+        if (p.error) throw new Error(p.error);
+        if (p.say) {
+          clearTimeout(nod);
+          if (!told) { wait = Date.now() - began; setPhase("speaking"); }
+          told = `${told} ${p.say}`.trim();
+          log.current = [...before, { who: "rahul", text: told }]; setTurns(log.current);
+          if (p.voiceError) setErr(p.voiceError);
+          put(p.say, p.audio);
+        }
+        if (p.done) {
+          const j = p.done; done = true; end = j.end;
+          setLast({ ...j, audio: null, voiceError: "" }); setStats((s) => ({ n: s.n + 1, ms: s.ms + wait, usd: s.usd + j.costUsd }));
+        }
+      }
+      if (!done) throw new Error("राहुल का जवाब बीच में कट गया। फिर से बोलें।");
+    } catch (e) { failed = (e as Error).message; }
+    clearTimeout(nod);
+    if (mine !== run.current) return;
+    over = true; wake();
+    await playing;
+    if (mine !== run.current) return;
+    asking.current = null;
+    if (failed) { setErr(failed); setPhase("paused"); } else if (end) setPhase("done"); else listen();
   }
 
   async function start() {
@@ -173,13 +253,15 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
     const hello = openingLine(cfg, facts);
     add({ who: "rahul", text: hello });
     if (!voiceOn) { speak(hello, listen); return; }
+    nods.current = [];
+    void Promise.all(NODS.map((t) => post<{ audio: string | null }>({ op: "speak", text: t }))).then((x) => { nods.current = x.map((y) => y.audio ?? ""); }, () => { /* the call works without them */ });
     const mine = hush();
     setPhase("speaking");
     let audio: string | null = null;
     try { audio = (await post<{ audio: string | null }>({ op: "speak", text: hello })).audio; } catch (e) { if (mine === run.current) setErr((e as Error).message); }
     if (mine === run.current) speak(hello, listen, audio);
   }
-  const stop = () => { hush(); setPhase("done"); };
+  const stop = () => { hush(); dropEarly(); setPhase("done"); };
   const choose = (key: string) => { const s = SCENARIOS.find((x) => x.key === key)!; setPick(key); setFacts(s.facts); };
 
   const on = phase !== "idle" && phase !== "done";
@@ -239,7 +321,7 @@ export function RahulLab({ settings, ready, voiceOn, line, call, canTalk, canTra
           <div className={`rahul-out ${last.decision.action}`}><b>{last.decision.title}</b>{last.decision.detail && <span>{last.decision.detail}</span>}</div>
           {last.understood.summaryHi && <p className="small">{last.understood.summaryHi}</p>}
           {(last.understood.newAddress || last.understood.landmark) && <p className="small"><b>नया पता:</b> {[last.understood.newAddress, last.understood.landmark].filter(Boolean).join(" · ")}</p>}
-          <p className="tiny muted">राहुल औसतन {(stats.ms / stats.n / 1000).toFixed(1)} सेकंड में जवाब दे रहा है · इस कॉल में Claude का खर्च ${stats.usd.toFixed(3)}</p>
+          <p className="tiny muted">आपकी बात पूरी होने के बाद जवाब औसतन {(stats.ms / stats.n / 1000).toFixed(1)} सेकंड में शुरू हुआ · इस कॉल में Claude का खर्च ${stats.usd.toFixed(3)}</p>
         </>}
         <p className="tiny muted">यह सिर्फ़ टेस्ट है: किसी ग्राहक को फ़ोन नहीं जाता, न कूरियर या ऑर्डर में कुछ बदलता है।</p>
         {canTrain && <Training cfg={cfg} onSaved={setCfg} disabled={on} voiceOn={voiceOn} />}

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/server/db/client";
 import { claudeKey } from "@/server/support-agent/ai";
-import { type CallFacts, CLOSING_LINE, cleanRahulSettings, decide, type Decision, OUTCOMES, RAHUL_DEFAULTS, RAHUL_MAX_LINES, RAHUL_SETTING, type RahulSettings, speakable, type Turn, type Understood } from "@/lib/rahul";
+import { type CallFacts, CLOSING_LINE, cleanRahulSettings, decide, type Decision, OUTCOMES, RAHUL_DEFAULTS, RAHUL_MAX_LINES, RAHUL_SETTING, type RahulSettings, saidSoFar, speakable, type Turn, type Understood } from "@/lib/rahul";
 
 /**
  * Rahul's brain: one Claude request per thing the buyer says. Claude answers with the next line to speak and what it
@@ -107,20 +107,36 @@ export function callText(f: CallFacts, turns: Turn[], nowIst: string) {
 
 export type RahulTurn = { say: string; end: boolean; understood: Understood; decision: Decision; ms: number; costUsd: number };
 
-export async function rahulTurn(f: CallFacts, turns: Turn[]): Promise<RahulTurn> {
+/** With `live`, each finished sentence is handed over at once, before Claude has written the rest of the answer. */
+export async function rahulTurn(f: CallFacts, turns: Turn[], live?: { settings?: RahulSettings; signal?: AbortSignal; onSentence: (text: string) => void }): Promise<RahulTurn> {
   const began = Date.now();
-  const settings = await getRahulSettings();
+  const settings = live?.settings ?? await getRahulSettings();
+  const lastLine = turns.filter((t) => t.who === "rahul").length + 1 >= RAHUL_MAX_LINES;
   const client = await api();
   const nowIst = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
   let res;
   try {
-    res = await client.beta.messages.create({
+    const ask = {
       model: RAHUL_MODEL, max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-      system: [{ type: "text", text: rahulRules(settings), cache_control: { type: "ephemeral" } }],
-      output_config: { effort: "low", format: { type: "json_schema", schema: TURN_SCHEMA as unknown as Record<string, unknown> } },
-      messages: [{ role: "user", content: callText(f, turns, nowIst) }],
-    });
+      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const,
+      system: [{ type: "text" as const, text: rahulRules(settings), cache_control: { type: "ephemeral" as const } }],
+      output_config: { effort: "low" as const, format: { type: "json_schema" as const, schema: TURN_SCHEMA as unknown as Record<string, unknown> } },
+      messages: [{ role: "user" as const, content: callText(f, turns, nowIst) }],
+    };
+    if (!live) res = await client.beta.messages.create(ask);
+    else {
+      const stream = client.beta.messages.stream(ask, { signal: live.signal });
+      let given = 0, blocks = 0, json = "";
+      for await (const e of stream) {
+        if (e.type === "content_block_start" && e.content_block.type === "text") blocks++;
+        // the last allowed line may be replaced by the fixed goodbye; a second text block means another model took over
+        if (lastLine || blocks !== 1 || e.type !== "content_block_delta" || e.delta.type !== "text_delta") continue;
+        json += e.delta.text;
+        const said = saidSoFar(json);
+        while (given < said.length) live.onSentence(said[given++]);
+      }
+      res = await stream.finalMessage();
+    }
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) throw new RahulError("Claude अभी व्यस्त है। एक मिनट बाद कोशिश करें।");
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new RahulError("Claude ने key नहीं मानी: Admin → API Keys & Services → Claude AI देखें।");
@@ -135,8 +151,7 @@ export async function rahulTurn(f: CallFacts, turns: Turn[]): Promise<RahulTurn>
   const p = Answer.safeParse(raw);
   if (!p.success) throw new RahulError("राहुल का जवाब समझ नहीं आया। फिर से बोलें।");
   const a = p.data;
-  const tooLong = turns.filter((t) => t.who === "rahul").length + 1 >= RAHUL_MAX_LINES;
-  const end = a.end_call || tooLong;
+  const end = a.end_call || lastLine;
   const understood: Understood = {
     // a finished call always has a result; without one a person looks at it
     outcome: end && a.outcome === "ongoing" ? "unclear" : a.outcome, confirmed: a.confirmed, buyerWords: a.buyer_words.trim().slice(0, 300),
@@ -144,5 +159,5 @@ export async function rahulTurn(f: CallFacts, turns: Turn[]): Promise<RahulTurn>
   };
   const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
   const costUsd = ((u.input_tokens ?? 0) * PRICE.in + (u.output_tokens ?? 0) * PRICE.out + (u.cache_read_input_tokens ?? 0) * PRICE.read + (u.cache_creation_input_tokens ?? 0) * PRICE.write) / 1e6;
-  return { say: tooLong && !a.end_call ? CLOSING_LINE : speakable(a.say), end, understood, decision: decide(understood, turns), ms: Date.now() - began, costUsd };
+  return { say: lastLine && !a.end_call ? CLOSING_LINE : speakable(a.say), end, understood, decision: decide(understood, turns), ms: Date.now() - began, costUsd };
 }

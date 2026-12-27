@@ -24,7 +24,15 @@ const U = (o: Partial<import("@/lib/rahul").Understood>) => ({ outcome: "unclear
 const asked: Array<Record<string, any>> = [];
 let answer: Record<string, unknown> = {}, stop = "end_turn";
 const base = { say: "ठीक है जी।", end_call: false, outcome: "ongoing", confirmed: false, buyer_words: "", preferred_date: "", new_address: "", landmark: "", summary_hi: "" };
-B.__setRahulClient({ beta: { messages: { create: async (r: Record<string, unknown>) => { asked.push(r); return { stop_reason: stop, content: [{ type: "text", text: JSON.stringify(answer) }], usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 2000 } }; } } } } as never);
+const reply = () => ({ stop_reason: stop, content: [{ type: "text", text: JSON.stringify(answer) }], usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 2000 } });
+let written = 0; // how much of the answer Claude has streamed so far
+B.__setRahulClient({ beta: { messages: { stream: (r: Record<string, unknown>) => {
+  asked.push(r); const text = JSON.stringify(answer);
+  return { finalMessage: async () => reply(), async *[Symbol.asyncIterator]() {
+    yield { type: "content_block_start", content_block: { type: "text" } };
+    for (let i = 0; i < text.length; i += 5) { written = i + 5; yield { type: "content_block_delta", delta: { type: "text_delta", text: text.slice(i, i + 5) } }; }
+  } };
+}, create: async (r: Record<string, unknown>) => { asked.push(r); return reply(); } } } } as never);
 const call = async (b: unknown) => { const r = await POST(new Request("http://x/api/admin/rahul/", { method: "POST", body: JSON.stringify(b) })); return { status: r.status, j: await r.json() }; };
 
 beforeAll(async () => {
@@ -59,6 +67,13 @@ describe("other results", () => {
     expect(act({ outcome: "wants_human" })).toBe("urgent_person");
     expect(act({ outcome: "do_not_call" })).toBe("stop_calls");
     expect(act({ outcome: "wrong_person" })).toBe("person");
+  });
+  it("finished sentences are read out of a half-written answer", () => {
+    expect(L.saidSoFar('{"say":"ठीक है जी। मैं कल')).toEqual(["ठीक है जी।"]);
+    expect(L.saidSoFar('{"say":"ठीक है जी। मैं कल के लिए बोल दूँ","end_')).toEqual(["ठीक है जी।", "मैं कल के लिए बोल दूँ"]);
+    expect(L.saidSoFar('{ "say": "वो \\"हाँ\\" बोले। \\u09')).toEqual(['वो "हाँ" बोले।']); // half an escape is left out
+    expect(L.saidSoFar('{ "say": "वो \\"हाँ\\" बोले। और')).toEqual(['वो "हाँ" बोले।']);
+    for (const x of ["", '{"sa', '{"end_call":true,"say":"x।"']) expect(L.saidSoFar(x)).toEqual([]);
   });
   it("text for the ear", () => {
     expect(L.speakable("**ठीक है** 😊 https://x.in/a जी")).toBe("ठीक है जी");
@@ -137,6 +152,22 @@ describe("voice and phone line (Sarvam and Vobiz mocked)", () => {
     expect(web.at(-1)).toMatchObject({ h: { "api-subscription-key": "sk_test_1234567890" }, b: { model: "bulbul:v4-flash", language_code: "hi-IN", output_audio_codec: "mp3" } });
     sarvam = 402;
     expect((await call({ op: "turn", facts, turns: T("a", "b") })).j).toMatchObject({ say: "ठीक है जी।", audio: null, voiceError: expect.stringContaining("बैलेंस") });
+  });
+  it("live: sentences go out in order before the answer is complete, then the result", async () => {
+    const live = async (turns = T("a", "b")) => { const r = await POST(new Request("http://x/api/admin/rahul/", { method: "POST", body: JSON.stringify({ op: "turn", live: true, facts, turns }) })); return (await r.text()).trim().split("\n").map((l) => JSON.parse(l)); };
+    answer = { ...base, say: "अच्छा जी। कल भेज दें?", summary_hi: "x".repeat(200) };
+    const at: number[] = [];
+    await B.rahulTurn(facts, T("a", "b"), { onSentence: () => at.push(written) });
+    expect(at).toHaveLength(2); expect(at[1]).toBeLessThan(80);
+    const x = await live();
+    expect(x.map((o) => o.say ?? Object.keys(o)[0])).toEqual(["अच्छा जी।", "कल भेज दें?", "done"]);
+    expect(Buffer.from(x[0].audio, "base64").toString()).toBe("SOUND");
+    expect(x[2].done).toMatchObject({ say: "अच्छा जी। कल भेज दें?", end: false, decision: { action: "none" } });
+    sarvam = 402; expect((await live())[0]).toMatchObject({ audio: null, voiceError: expect.stringContaining("बैलेंस") }); sarvam = 200;
+    stop = "schema_enforcement_failed"; expect((await live()).at(-1).error).toBeTruthy(); stop = "end_turn";
+    // the last allowed line is the fixed goodbye, never a sentence that was cut
+    const long = T(...Array.from({ length: (L.RAHUL_MAX_LINES - 1) * 2 }, (_, i) => `बात ${i}`));
+    expect((await live(long)).map((o) => o.say)).toEqual([L.CLOSING_LINE, undefined]);
   });
   it("Vobiz keys are checked before they are saved", async () => {
     const ok = { authId: "MA_X", authToken: "tok", fromNumber: "+91 80000 11111", testNumber: "+91 98765 43210" };

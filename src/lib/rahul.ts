@@ -111,6 +111,22 @@ export const speakable = (s: string) => s.replace(/https?:\/\/\S+/g, "").replace
 /** Short pieces: browsers cut long speech off. */
 export const sentences = (s: string) => (s.match(/[^।.!?]+[।.!?]*/g) ?? []).map((x) => x.trim()).filter(Boolean);
 
+/**
+ * The finished sentences of "say" in Claude's half-written JSON answer, so the voice can start before the rest is there.
+ * "say" is the first field of the schema. An unfinished last sentence is left out until its closing quote has come.
+ */
+export function saidSoFar(json: string): string[] {
+  const m = /^\s*\{\s*"say"\s*:\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)("?)/.exec(json);
+  if (!m) return [];
+  let text: string;
+  try { text = JSON.parse(`"${m[1]}"`) as string; } catch { return []; }
+  const parts = sentences(speakable(text));
+  return m[2] || /[।!?]\s*$/.test(text) ? parts : parts.slice(0, -1);
+}
+
+/** Short sounds of attention, played while the answer is still on its way. Kept ready from the start of a call. */
+export const NODS = ["जी।", "अच्छा जी।"] as const;
+
 /** Practice parcels: made-up people. `tip` tells the owner how to play the buyer. */
 export const SCENARIOS: Array<{ key: string; title: string; tip: string; facts: CallFacts }> = [
   { key: "not_home", title: "घर पर नहीं थे", tip: "कहिए: “हाँ, मैं घर पर नहीं था, कल भेज दो।”",
