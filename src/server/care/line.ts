@@ -8,7 +8,7 @@ import { RAHUL_DEFAULTS } from "@/lib/rahul";
 import { rahulFetch, speak } from "@/server/rahul/voice";
 import { safeEqual, sha256 } from "@/server/security/crypto";
 import { newId } from "@/server/util/ids";
-import { asTopic, CARE_PHRASES, careMobile, careOpen, type CarePhrase, type CareSettings, cleanCareSettings, ringOrder, SUPPORT_KEY, topicForKeys, vobizXml, xmlText } from "@/lib/care-line";
+import { asTopic, CARE_PHRASES, careMobile, careOpen, careRecorded, type CarePhrase, type CareSettings, cleanCareSettings, ringOrder, SUPPORT_KEY, topicForKeys, vobizXml, xmlText } from "@/lib/care-line";
 
 /**
  * Customer care line on Vobiz (vobiz.ai/docs/xml). Vobiz asks `answer` for every incoming call and does what the XML
@@ -37,17 +37,19 @@ export async function careSettings(): Promise<Stored> {
 }
 const voiceKey = (text: string) => VOICE_KEY + sha256(`${RAHUL_DEFAULTS.voice}|${text}`).slice(0, 32);
 
-/** Saves, and records each sentence in Sarvam's voice when Sarvam is on. Without it Vobiz reads the text itself. */
-export async function saveCareSettings(v: Partial<CareSettings>, staffId: string): Promise<{ voice: "sarvam" | "vobiz" | "failed" }> {
+/** Saves, and records each rewritten sentence in Sarvam's voice when Sarvam is on. Without it Vobiz reads the text itself. */
+export async function saveCareSettings(v: Partial<CareSettings>, staffId: string): Promise<{ voice: "music" | "sarvam" | "vobiz" | "failed" }> {
   const { token } = await careSettings();
   const s = cleanCareSettings(v);
   const db = await getDb();
   await db.update(schema.pricingSettings).set({ value: { ...s, token }, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, KEY));
   await audit({ actorUserId: staffId, actorKind: "staff", action: "care_line.settings", details: { people: s.agents.length, from: s.from, to: s.to, days: s.days, record: s.record } });
+  const own = CARE_PHRASES.filter((p) => !careRecorded(p.key, s.phrases[p.key]));
+  if (!own.length) return { voice: "music" };
   try {
-    const keys = CARE_PHRASES.map((p) => voiceKey(s.phrases[p.key]));
+    const keys = own.map((p) => voiceKey(s.phrases[p.key]));
     const have = new Set((await db.select({ k: schema.pricingSettings.key }).from(schema.pricingSettings).where(inArray(schema.pricingSettings.key, keys))).map((r) => r.k));
-    for (const p of CARE_PHRASES) {
+    for (const p of own) {
       const key = voiceKey(s.phrases[p.key]);
       if (have.has(key)) continue;
       const mp3 = await speak(s.phrases[p.key], RAHUL_DEFAULTS, "browser");
@@ -72,7 +74,9 @@ export const careAddresses = (s: Stored) => ({ answer: `${appUrl()}/api/webhooks
 async function say(s: Stored, ...which: CarePhrase[]): Promise<string> {
   const keys = which.map((w) => voiceKey(s.phrases[w]));
   const have = new Set((await (await getDb()).select({ k: schema.pricingSettings.key }).from(schema.pricingSettings).where(inArray(schema.pricingSettings.key, keys))).map((r) => r.k));
-  return which.map((w, i) => have.has(keys[i])
+  return which.map((w, i) => careRecorded(w, s.phrases[w])
+    ? `<Play>${appUrl()}/audio/care/${w}.mp3</Play>`
+    : have.has(keys[i])
     ? `<Play>${appUrl()}/api/webhooks/care-line/voice/?h=${keys[i].slice(VOICE_KEY.length)}</Play>`
     : `<Speak voice="WOMAN" language="hi-IN">${xmlText(s.phrases[w])}</Speak>`).join("");
 }

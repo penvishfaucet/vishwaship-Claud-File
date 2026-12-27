@@ -19,7 +19,7 @@ export const asTopic = (k: string | null): CareTopic | null => CARE_TOPICS.find(
 /** topics empty = takes every call. */
 export type CareAgent = { name: string; mobile: string; topics: CareTopic[] };
 export const CARE_PHRASES = [
-  { key: "welcome", label: "स्वागत", text: "नमस्ते। विश्वाशिप में कॉल करने के लिए धन्यवाद।" },
+  { key: "welcome", label: "स्वागत", text: "नमस्ते! विश्वशिप से कॉन्टैक्ट करने के लिए धन्यवाद।" },
   { key: "recorded", label: "रिकॉर्डिंग की सूचना", text: "बेहतर सेवा के लिए यह कॉल रिकॉर्ड की जा सकती है।" },
   // new names on purpose: a saved text of the old three-key "menu" must not be read out for these keys
   { key: "main", label: "पहला मेन्यू", text: "अपने पार्सल या अकाउंट से जुड़ी सहायता और शिकायत के लिए, एक दबाएँ। नया अकाउंट खोलने या रेट की जानकारी के लिए, दो दबाएँ।" },
@@ -29,6 +29,12 @@ export const CARE_PHRASES = [
   { key: "closed", label: "ऑफिस बंद", text: "अभी हमारा ऑफिस बंद है। आपका नंबर हमारे पास आ गया है। ऑफिस खुलते ही हम आपको कॉल करेंगे। धन्यवाद।" },
 ] as const;
 export type CarePhrase = (typeof CARE_PHRASES)[number]["key"];
+/**
+ * Studio recording with soft music behind the voice (owner 2026-12-28), public/audio/care/<key>.mp3. Played while the
+ * sentence is the standard one above; a sentence the staff rewrote is spoken by Sarvam or Vobiz, without music.
+ * Whoever changes a text above must also make its recording again.
+ */
+export const careRecorded = (key: CarePhrase, text: string) => CARE_PHRASES.some((p) => p.key === key && p.text === text);
 
 export type CareSettings = {
   agents: CareAgent[]; from: string; to: string; /** 0 = Sunday */ days: number[];
@@ -39,6 +45,10 @@ export const CARE_DEFAULTS: CareSettings = {
   agents: [], from: "10:00", to: "19:00", days: [1, 2, 3, 4, 5, 6], ringSeconds: 20, record: true,
   phrases: Object.fromEntries(CARE_PHRASES.map((p) => [p.key, p.text])) as Record<CarePhrase, string>,
 };
+
+/** The first standard welcome: saved copies of it count as the standard one of today, not as rewritten. */
+const OLD_WELCOME = "नमस्ते। विश्वाशिप में कॉल करने के लिए धन्यवाद।";
+const phrase = (v: unknown, standard: string) => { const t = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 500); return !t || t === OLD_WELCOME ? standard : t; };
 
 /** "+91 98765 43210", "0987…" → 10 digits; "" when it is not an Indian number we can call back. */
 export function careMobile(v: string): string {
@@ -63,7 +73,7 @@ export function cleanCareSettings(v: Partial<CareSettings> | null | undefined): 
     days: [...new Set((v?.days ?? D.days).map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort(),
     ringSeconds: Number.isFinite(ring) ? Math.min(45, Math.max(10, ring)) : D.ringSeconds,
     record: v?.record ?? D.record,
-    phrases: Object.fromEntries(CARE_PHRASES.map((p) => [p.key, String(v?.phrases?.[p.key] ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || p.text])) as Record<CarePhrase, string>,
+    phrases: Object.fromEntries(CARE_PHRASES.map((p) => [p.key, phrase(v?.phrases?.[p.key], p.text)])) as Record<CarePhrase, string>,
   };
 }
 

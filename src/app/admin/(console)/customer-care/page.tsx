@@ -31,8 +31,9 @@ async function save(fd: FormData) {
 }
 
 const SAVED: Record<string, string> = {
-  sarvam: "सेव हो गया। संदेश Sarvam की आवाज़ में बन गए।",
-  vobiz: "सेव हो गया। Sarvam चालू नहीं है, इसलिए संदेश Vobiz की अपनी हिंदी आवाज़ में सुनाई देंगे।",
+  music: "सेव हो गया। संदेश धुन वाली रिकॉर्डिंग में सुनाई देंगे।",
+  sarvam: "सेव हो गया। बदले हुए संदेश Sarvam की आवाज़ में बन गए।",
+  vobiz: "सेव हो गया। Sarvam चालू नहीं है, इसलिए बदले हुए संदेश Vobiz की अपनी हिंदी आवाज़ में सुनाई देंगे।",
   failed: "सेव हो गया, पर Sarvam से आवाज़ नहीं बनी। तब तक Vobiz की अपनी आवाज़ सुनाई देगी।",
 };
 const DAYS = ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"];
@@ -100,6 +101,7 @@ export default async function CustomerCare({ searchParams }: { searchParams: Pro
           <div className="row wrap" style={{ gap: 12, marginBottom: 12 }}>{DAYS.map((d, i) => <label key={d} className="small"><input type="checkbox" name="days" value={i} defaultChecked={set.days.includes(i)} /> {d}</label>)}</div>
           <label className="small"><input type="checkbox" name="record" defaultChecked={set.record} /> कॉल रिकॉर्ड करें (कॉल करने वाले को बताया जाता है)</label>
           <details style={{ margin: "14px 0" }}><summary className="small b" style={{ cursor: "pointer" }}>सुनाई देने वाले संदेश बदलें</summary>
+            <p className="small muted">इन संदेशों के पीछे हल्की धुन बजती है। जो संदेश आप बदलेंगे, वह बिना धुन के कंप्यूटर की आवाज़ में सुनाई देगा।</p>
             {CARE_PHRASES.map((p) => <div className="field mt16" key={p.key}><label htmlFor={`p_${p.key}`}>{p.label}</label><textarea id={`p_${p.key}`} className="input" name={`p_${p.key}`} rows={2} maxLength={500} defaultValue={set.phrases[p.key]} /></div>)}
           </details>
           <button className="btn btn-orange">सेव करें</button>
