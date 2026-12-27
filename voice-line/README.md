@@ -39,5 +39,7 @@ a small VPS: 1 CPU and 1 GB RAM are plenty, Ubuntu 24.04, data centre in Mumbai 
 ## Good to know
 - Tests, without any account: `npm ci && npm test`.
 - Not yet tried against the real Vobiz and Sarvam; message formats are from their documentation of 26 Dec 2026.
+- Rahul's answer arrives and plays sentence by sentence. It is asked for `earlyMs` after the last new word and thrown away if the
+  buyer goes on; the turn ends after `pauseMs` of silence; "जी" plays when no answer has come `nodMs` later. All in `start()`.
 - Nothing is recorded or stored here. At most 5 calls at once and 5 minutes per call (`maxCalls`, `maxCallMs`).
 - Before customers are called: a 1601-series number and declaring the AI calls to the operator (TRAI).

@@ -4,8 +4,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { activeService } from "@/server/integrations/services";
 import { safeEqual } from "@/server/security/crypto";
-import { type CallFacts, LINE_PHRASES, openingLine, type PhoneCall, type Turn } from "@/lib/rahul";
-import { getRahulSettings, RahulError, rahulTurn } from "./brain";
+import { type CallFacts, LINE_PHRASES, NODS, openingLine, type PhoneCall, type Turn } from "@/lib/rahul";
+import { getRahulSettings, RahulError } from "./brain";
+import { liveTurn } from "./live";
 import { rahulFetch, speak, voiceReady } from "./voice";
 
 /**
@@ -97,24 +98,22 @@ export async function lineServerOk(secret: string) {
 }
 
 export type LineSound = { text: string; audio: string };
-export async function lineStart(id: string, token: string): Promise<{ opening: LineSound; phrases: Record<keyof typeof LINE_PHRASES, string> } | null> {
+export async function lineStart(id: string, token: string): Promise<{ opening: LineSound; phrases: Record<keyof typeof LINE_PHRASES, string> & { nods: string[] } } | null> {
   const c = await mine(id, token);
   if (!c) return null;
   const s = await getRahulSettings();
   const text = openingLine(s, c.facts);
-  const [audio, wait, hello, sorry] = await Promise.all([text, LINE_PHRASES.wait, LINE_PHRASES.hello, LINE_PHRASES.sorry].map((x) => speak(x, s, "phone")));
+  const [audio, wait, hello, sorry, ...nods] = await Promise.all([text, LINE_PHRASES.wait, LINE_PHRASES.hello, LINE_PHRASES.sorry, ...NODS].map((x) => speak(x, s, "phone")));
   if (!audio) return null;
   await patch(id, { status: "talking", turns: [{ who: "rahul", text }] });
-  return { opening: { text, audio }, phrases: { wait: wait ?? "", hello: hello ?? "", sorry: sorry ?? "" } };
+  return { opening: { text, audio }, phrases: { wait: wait ?? "", hello: hello ?? "", sorry: sorry ?? "", nods: nods.filter((x): x is string => !!x) } };
 }
-export async function lineTurn(id: string, token: string, turns: Turn[]): Promise<(LineSound & { end: boolean }) | null> {
+/** The answer, sentence by sentence (see live.ts); the last line is {done: {end}}. What was said and decided is kept with the call. */
+export async function lineTurn(id: string, token: string, turns: Turn[], signal: AbortSignal): Promise<Response | null> {
   const c = await mine(id, token);
   if (!c) return null;
-  const r = await rahulTurn(c.facts, turns);
-  const audio = await speak(r.say, await getRahulSettings(), "phone");
-  if (!audio) return null;
-  await patch(id, { turns: [...turns, { who: "rahul", text: r.say }], decision: r.decision, summaryHi: r.understood.summaryHi });
-  return { text: r.say, audio, end: r.end };
+  return liveTurn({ facts: c.facts, turns, cfg: await getRahulSettings(), kind: "phone", signal, done: (r) => ({ end: r.end }),
+    after: (r) => patch(id, { turns: [...turns, { who: "rahul", text: r.say }], decision: r.decision, summaryHi: r.understood.summaryHi }) });
 }
 
 /** Admin → API Keys & Services → Test connection. Places no call. */

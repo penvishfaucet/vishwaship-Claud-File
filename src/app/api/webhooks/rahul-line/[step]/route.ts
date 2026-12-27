@@ -27,7 +27,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ step: s
   const p = (step === "turn" ? TurnBody : Id).safeParse(await req.json().catch(() => null));
   if (!p.success) return no(400, "bad_request");
   try {
-    const r = "turns" in p.data ? await lineTurn(p.data.c, p.data.t, p.data.turns as never) : await lineStart(p.data.c, p.data.t);
+    if ("turns" in p.data) return (await lineTurn(p.data.c, p.data.t, p.data.turns as never, req.signal)) ?? no(404, "no_such_call");
+    const r = await lineStart(p.data.c, p.data.t);
     return r ? NextResponse.json(r) : no(404, "no_such_call");
   } catch (e) {
     console.error("[rahul-line]", step, (e as Error).message);

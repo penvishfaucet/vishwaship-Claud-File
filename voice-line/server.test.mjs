@@ -9,21 +9,25 @@ const SECRET = "k".repeat(40), IDS = "c=call12345&t=" + "t".repeat(32);
 const snd = (s) => Buffer.from(s).toString("base64");
 const until = async (f, what) => { for (let i = 0; i < 300; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail(`never happened: ${what}`); };
 async function rig(t, { turn, extra } = {}) {
-  const asked = [], ears = [];
+  const asked = [], ears = [], dropped = [];
   const site = http.createServer(async (q, r) => {
     let b = ""; for await (const c of q) b += c;
     const body = JSON.parse(b), step = q.url.split("/").at(-2);
     asked.push({ step, body, auth: q.headers.authorization });
     if (body.t.startsWith("bad")) return r.writeHead(404).end("{}");
-    const out = step === "start" ? { opening: { text: "नमस्ते", audio: snd("OPEN") }, phrases: { wait: snd("WAIT"), hello: snd("HELLO"), sorry: snd("SORRY") } } : await turn(body.turns);
-    r.writeHead(out ? 200 : 502).end(JSON.stringify(out ?? {}));
+    const out = step === "start" ? { opening: { text: "नमस्ते", audio: snd("OPEN") }, phrases: { wait: snd("WAIT"), hello: snd("HELLO"), sorry: snd("SORRY"), nods: [snd("NOD"), snd("NOD")] } } : await turn(body.turns, q);
+    if (step === "start" || !out) return r.writeHead(out ? 200 : 502).end(JSON.stringify(out ?? {}));
+    r.on("close", () => { if (!r.writableEnded) dropped.push(body.turns.at(-1).text); });
+    r.writeHead(200);
+    for (const o of Array.isArray(out) ? out : [{ say: out.text, audio: out.audio }, { done: { end: out.end } }]) typeof o === "number" ? await new Promise((d) => setTimeout(d, o)) : r.write(`${JSON.stringify(o)}\n`);
+    r.end();
   });
   await new Promise((d) => site.listen(0, "127.0.0.1", d));
   const sarvam = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   sarvam.on("connection", (ws, q) => { const e = { ws, q, got: [] }; ws.on("message", (m) => e.got.push(JSON.parse(m))); ears.push(e); });
   await new Promise((d) => sarvam.on("listening", d));
   const srv = await start({ SITE_URL: `http://127.0.0.1:${site.address().port}`, LINE_SECRET: SECRET, SARVAM_API_KEY: "sk", PORT: "0" },
-    { sarvam: `ws://127.0.0.1:${sarvam.address().port}`, fillerMs: 80, quietMs: 60, ...extra });
+    { sarvam: `ws://127.0.0.1:${sarvam.address().port}`, nodMs: 5000, earlyMs: 40, fillerMs: 80, quietMs: 60, ...extra });
   const base = `127.0.0.1:${srv.address().port}`;
   t.after(() => { for (const c of sarvam.clients) c.terminate(); sarvam.close(); site.closeAllConnections(); site.close(); srv.closeAllConnections(); srv.close(); });
   const dial = async (ids = IDS, auto = true) => {
@@ -34,7 +38,7 @@ async function rig(t, { turn, extra } = {}) {
     if (ws.readyState === 1) ws.send(JSON.stringify({ event: "start", start: { streamId: "S1" } }));
     return p;
   };
-  return { asked, ears, dial, base, say: (x, event = "transcript.final") => ears.at(-1).ws.send(JSON.stringify({ event, text: x })) };
+  return { asked, dropped, ears, dial, base, say: (x, event = "transcript.final") => ears.at(-1).ws.send(JSON.stringify({ event, text: x })) };
 }
 
 test("greets, passes the sound on, answers, says goodbye and hangs up", async (t) => {
@@ -70,6 +74,50 @@ test("a sentence in two halves is answered once; a slow answer gets a short fill
   assert.equal(seen.at(-1), "मैं घर पर नहीं था");
   assert.equal(p.heard.filter((x) => x === "OK").length, 1);
   assert.ok(p.heard.indexOf("WAIT") > 0 && p.heard.indexOf("WAIT") < p.heard.indexOf("OK"));
+});
+
+const turnsAsked = (r) => r.asked.filter((a) => a.step === "turn").map((a) => a.body.turns);
+test("the first sentence plays while the rest is still being written", async (t) => {
+  const r = await rig(t, { extra: { quietMs: 5000 }, turn: () => [{ say: "एक।", audio: snd("S1") }, 300, { say: "दो?", audio: snd("S2") }, { done: { end: false } }] });
+  const p = await r.dial(); await until(() => p.heard.includes("OPEN") && r.ears.length, "opening");
+  r.say("हाँ"); await until(() => p.heard.includes("S1"), "first sentence");
+  assert.ok(!p.heard.includes("S2"));
+  await until(() => p.heard.includes("S2"), "second sentence"); await new Promise((d) => setTimeout(d, 50));
+  r.say("कल"); await until(() => turnsAsked(r).length === 2, "next turn");
+  assert.deepEqual(turnsAsked(r)[1].slice(1).map((x) => x.text), ["हाँ", "एक। दो?", "कल"]);
+});
+
+test("talking over the answer drops the rest of it", async (t) => {
+  const r = await rig(t, { extra: { quietMs: 5000, earlyMs: 5000 }, turn: (turns) => turns.length > 2 ? [{ say: "ठीक।", audio: snd("NEW") }, { done: { end: false } }] : [{ say: "एक।", audio: snd("S1") }, 250, { say: "दो?", audio: snd("S2") }, { done: { end: true } }] });
+  const p = await r.dial(IDS, false); await until(() => p.heard.includes("OPEN") && r.ears.length, "opening");
+  r.say("हाँ"); await until(() => p.heard.includes("S1"), "first sentence");
+  r.say("रुको", "transcript.partial"); await until(() => p.got.filter((e) => e.event === "clearAudio").length === 2, "silence");
+  await new Promise((d) => setTimeout(d, 350)); assert.ok(!p.heard.includes("S2") && !p.closed);
+  r.say("रुको"); await until(() => p.heard.includes("NEW"), "new answer");
+  assert.deepEqual(turnsAsked(r)[1].slice(1).map((x) => x.text), ["हाँ", "एक।", "रुको"]);
+});
+
+test("the answer is fetched in the pause; dropped when the buyer goes on", async (t) => {
+  const r = await rig(t, { extra: { quietMs: 5000 }, turn: () => [150, { say: "ठीक।", audio: snd("OK") }, { done: { end: false } }] });
+  const p = await r.dial(); await until(() => p.heard.includes("OPEN") && r.ears.length, "opening");
+  r.say("मैं घर", "transcript.partial"); await until(() => turnsAsked(r).length === 1, "early ask");
+  r.say("मैं घर पर नहीं था", "transcript.partial"); await until(() => turnsAsked(r).length === 2, "second early ask");
+  await until(() => r.dropped.includes("मैं घर"), "first one dropped");
+  await new Promise((d) => setTimeout(d, 200)); assert.ok(!p.heard.includes("OK"), "nothing is said before the buyer has finished");
+  r.say("मैं घर पर नहीं था।"); await until(() => p.heard.includes("OK"), "answer");
+  assert.equal(turnsAsked(r).length, 2); // the early answer was used
+});
+
+test("a nod while thinking; the goodbye is not cut", async (t) => {
+  const r = await rig(t, { extra: { quietMs: 5000, nodMs: 40, fillerMs: 5000 }, turn: () => [150, { say: "नमस्ते।", audio: snd("BYE") }, { done: { end: true } }] });
+  const p = await r.dial(); await until(() => p.heard.includes("OPEN") && r.ears.length, "opening"); p.auto = false;
+  r.say("हाँ"); await until(() => p.heard.includes("BYE"), "goodbye"); await new Promise((d) => setTimeout(d, 50));
+  assert.deepEqual(p.heard, ["OPEN", "NOD", "BYE"]);
+  const cleared = p.got.filter((e) => e.event === "clearAudio").length;
+  r.say("ठीक है", "transcript.partial"); await new Promise((d) => setTimeout(d, 60));
+  assert.equal(p.got.filter((e) => e.event === "clearAudio").length, cleared);
+  p.ws.send(JSON.stringify({ event: "playedStream", name: p.got.filter((e) => e.event === "checkpoint").at(-1).name }));
+  await until(() => p.closed, "hang up");
 });
 
 test("silence: asks twice, then says sorry and ends", async (t) => {

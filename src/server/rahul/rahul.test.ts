@@ -198,11 +198,13 @@ describe("voice and phone line (Sarvam and Vobiz mocked)", () => {
     expect((await hook("start", { body: { ...ids, t: "nope" }, secret: SECRET })).status).toBe(404);
     const st = JSON.parse((await hook("start", { body: ids, secret: SECRET })).text);
     expect(Buffer.from(st.opening.audio, "base64").toString()).toBe("SOUND");
+    expect(st.phrases.nods).toHaveLength(L.NODS.length);
     expect(web.at(-1)!.b).toMatchObject({ output_audio_codec: "mulaw", speech_sample_rate: 8000 });
 
     answer = { ...base, say: "धन्यवाद, नमस्ते।", end_call: true, outcome: "reattempt", confirmed: true, summary_hi: "कल चाहिए" };
-    const tr = JSON.parse((await hook("turn", { body: { ...ids, turns: T("a", "b") }, secret: SECRET })).text);
-    expect(tr).toMatchObject({ text: "धन्यवाद, नमस्ते।", end: true });
+    const tr = (await hook("turn", { body: { ...ids, turns: T("a", "b") }, secret: SECRET })).text.trim().split("\n").map((l) => JSON.parse(l));
+    expect(tr).toEqual([{ say: "धन्यवाद, नमस्ते।", audio: Buffer.from("SOUND").toString("base64"), voiceError: "" }, { done: { end: true } }]);
+    expect(web.at(-1)!.b).toMatchObject({ output_audio_codec: "mulaw", speech_sample_rate: 8000 });
     await hook("hangup", { q, form: "CallStatus=completed" });
     expect((await call({ op: "last_call" })).j.call).toMatchObject({ status: "ended", note: "", decision: { action: "reattempt" }, summaryHi: "कल चाहिए", turns: [{}, {}, { who: "rahul" }] });
     expect((await hook("turn", { body: { ...ids, turns: T("a", "b") }, secret: SECRET })).status).toBe(404); // over is over
