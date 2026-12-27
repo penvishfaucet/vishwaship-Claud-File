@@ -128,7 +128,7 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, ownerCallEmails: ["penvishecoproduct@gmail.com"], dailyDigest: true, carry: false, pickupWatch: true,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, ownerCallEmails: ["penvishecoproducts@gmail.com"], dailyDigest: true, carry: false, pickupWatch: true,
 };
 
 /** The owner's copies for one mail, without the addresses already on it. */
