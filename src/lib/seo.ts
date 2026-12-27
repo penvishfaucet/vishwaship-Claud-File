@@ -184,7 +184,8 @@ ${main.map(page).join("\n")}
 ## Contact
 - Managed by: ${OPERATOR.name} (GSTIN ${OPERATOR.gstin})
 - Email: ${SITE.email}
-- Phone / WhatsApp: ${SITE.phone} (${SITE.hours})
+- Phone: ${SITE.phone} (${SITE.hours})
+- WhatsApp: ${SITE.whatsapp}
 - Address: House No. 15, Pink City & Green City, Bhadarabad / Ranipur Jhal, Haridwar, Uttarakhand 249402, India
 
 ## Optional

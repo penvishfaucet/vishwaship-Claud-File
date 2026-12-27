@@ -1,3 +1,5 @@
+import { SITE } from "@/lib/site";
+
 /**
  * AI salesman (owner 2026-12-13): Claude reads a lead's WhatsApp chat and writes the next reply in the lead's own
  * language, like a friendly Vishwaship sales executive, plus what it learnt (requirement, step, Hot/Warm/Cold, junk).
@@ -29,7 +31,7 @@ Facilities: one account for 23+ courier companies (Delhivery, Blue Dart, Xpressb
 How to start: free sign-up at vishwaship.in/signup, KYC (business documents), first wallet recharge, then book shipments. Rates can be checked any time at vishwaship.com/shipping-rate-calculator.
 Plans: our sales team shares a personal rate list (price plan such as Gold plan or Enterprise plan) after understanding the monthly volume; bigger and regular volume gets better rates.
 Growth Package (online store + Meta/Google ads + shipping): refundable deposit ₹2,499 + GST, no monthly fee, 1.5% + GST on delivered orders only, ad spend paid by the seller (minimum ₹1,000 per day), minimum 3 months.
-Office hours: Monday–Saturday, 10 AM – 7 PM. Phone +91 99974 04427, email support@vishwaship.com.`;
+Office hours: Monday–Saturday, 10 AM – 7 PM. Phone ${SITE.phone}, WhatsApp ${SITE.whatsapp}, email support@vishwaship.com.`;
 
 export const SALES_AI_DEFAULTS: SalesAiSettings = { mode: "draft", persona: "Rahul", knowledge: DEFAULT_SALES_KNOWLEDGE, autoSince: null };
 

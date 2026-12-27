@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Banknote, Check, Headset, MapPin, Package, PackageSearch, Store, Truck } from "lucide-react";
 import { OPERATOR } from "@/lib/company";
+import { SITE } from "@/lib/site";
 import { accountHref, mapOpenUrl } from "@/lib/site-content";
 import { breadcrumbs, ldJson, pageMeta } from "@/lib/seo";
 import { getSiteContent } from "@/server/site/content";
@@ -48,7 +49,7 @@ export default async function HaridwarPage() {
   const signup = accountHref(c.links.signUp, "/signup/");
   const phone = c.footer.phone;
   const tel = phone.replace(/[^\d+]/g, "");
-  const wa = tel.replace(/^\+/, "");
+  const wa = SITE.whatsapp.replace(/\D/g, "");
   const faqLd = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) };
   return (
     <>
@@ -131,7 +132,7 @@ export default async function HaridwarPage() {
             </address>
             {c.footer.hours && <p style={{ margin: "10px 0 0", color: "var(--mut)" }}>Support hours: {c.footer.hours}</p>}
             <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 0", display: "grid", gap: 8 }}>
-              {phone && <li><Check size={16} aria-hidden="true" /> Phone / WhatsApp: <a href={`tel:${tel}`}>{phone}</a></li>}
+              {phone && <li><Check size={16} aria-hidden="true" /> Phone: <a href={`tel:${tel}`}>{phone}</a> · WhatsApp: <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">{SITE.whatsapp}</a></li>}
               {c.footer.email && <li><Check size={16} aria-hidden="true" /> Email: <a href={`mailto:${c.footer.email}`}>{c.footer.email}</a></li>}
             </ul>
             <div className="w-btns">

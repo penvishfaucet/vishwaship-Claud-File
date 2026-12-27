@@ -1,9 +1,12 @@
 export const SITE = {
   name: "Vishwaship.com",
-  phone: "+91 9997404427",
+  /** Customer care line with the support / sales menu (Vobiz, owner 2026-12-28; server/care/line.ts). Calls only: no WhatsApp on it. */
+  phone: "+91 79658 65868",
+  /** The team's own WhatsApp, for "WhatsApp us" buttons. */
+  whatsapp: "+91 9997404427",
   /**
    * Business WhatsApp on Meta's Cloud API (owner 2026-12-13): ad leads chat here after the /start form, so their
-   * messages reach the Sales360 inbox and the AI salesman. 99974 04427 stays the calling number (phone app only).
+   * messages reach the Sales360 inbox and the AI salesman. 99974 04427 is a phone-app WhatsApp only.
    */
   leadWhatsApp: "+91 8532032394",
   email: "support@vishwaship.com",

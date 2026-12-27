@@ -4,6 +4,7 @@ import { Reveal } from "@/components/franchise-rates/Reveal";
 import { LandingCalculator } from "@/components/franchise-rates/LandingCalculator";
 import { LandingFeatures } from "@/components/franchise-rates/LandingFeatures";
 import { WhatsAppLead } from "@/components/franchise-rates/WhatsAppLead";
+import { SITE } from "@/lib/site";
 import { accountHref } from "@/lib/site-content";
 import { LIVE_ORIGIN, LIVE_ROUTES, getLivePriceList } from "@/server/franchise-rates/live-list";
 import { getFranchiseRateSettings } from "@/server/franchise-rates/settings";
@@ -35,7 +36,7 @@ export async function FranchiseRatePage({ link }: { link?: RateLink | null }) {
   const firm = link?.firm;
   // results are matched to logos by courier code, as on the website Rate Calculator
   const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
-  const waNumber = c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
+  const waNumber = SITE.whatsapp.replace(/\D/g, "");
   const signUp = accountHref(c.links.signUp, "/signup/");
   const login = accountHref(c.links.customerLogin, "/login/");
   // a personal link keeps its zone-wise price list (the ads page does not show one)

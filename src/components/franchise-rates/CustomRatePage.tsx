@@ -5,6 +5,7 @@ import { LandingCalculator } from "@/components/franchise-rates/LandingCalculato
 import { LandingFeatures } from "@/components/franchise-rates/LandingFeatures";
 import { WhatsAppLead } from "@/components/franchise-rates/WhatsAppLead";
 import { ZoneSearch } from "@/components/ZoneSearch";
+import { SITE } from "@/lib/site";
 import { accountHref } from "@/lib/site-content";
 import { formatINR } from "@/lib/money";
 import { ZONE_LABELS, type Zone } from "@/lib/rate-chart";
@@ -70,7 +71,7 @@ function RateTable({ m, pick, title, note, tone, allIndia, withCod }: {
 export async function CustomRatePage({ link, sp }: { link: CustomerRateLink; sp: { mode?: string; origin?: string; dest?: string } }) {
   const [c, view] = await Promise.all([getSiteContent(), linkRateView(link)]);
   const logos = Object.fromEntries(c.partners.items.filter((p) => p.logoUrl).map((p) => [p.id, p.logoUrl]));
-  const waNumber = c.footer.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1");
+  const waNumber = SITE.whatsapp.replace(/\D/g, "");
   const login = accountHref(c.links.customerLogin, "/login/");
   const b2c = view.b2c;
   const origin = b2c?.origin ?? link.origin ?? "";
