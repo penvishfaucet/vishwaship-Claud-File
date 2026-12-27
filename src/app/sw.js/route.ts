@@ -79,6 +79,8 @@ self.addEventListener("push", (e) => {
   const title = d.title || "Vishwaship";
   // Vishwaship CRM app: tag "crm:<category>:<id>" — open CRM windows also play the category's sound
   const crm = typeof d.tag === "string" && d.tag.indexOf("crm:") === 0;
+  // the owner's "talk to this customer now" alert: stays until touched, long vibration (the Android app adds its own ring)
+  const owner = typeof d.tag === "string" && d.tag.indexOf("owner:alert:") === 0;
   e.waitUntil((async () => {
     if (crm) {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -86,7 +88,8 @@ self.addEventListener("push", (e) => {
     }
     await self.registration.showNotification(title, {
       body: d.body || "", icon: crm ? "/crm-icon-192.png" : "/icon-192.png", badge: "/badge-96.png", tag: d.tag || undefined,
-      data: { url: d.url || (crm ? "/crm/" : "/portal/alerts/") }, vibrate: crm && /:(escalation|instruction|overdue):/.test(d.tag) ? [200, 80, 200, 80, 200] : [120, 60, 120],
+      ...(owner ? { requireInteraction: true, renotify: true } : {}),
+      data: { url: d.url || (crm ? "/crm/" : "/portal/alerts/") }, vibrate: owner ? [700, 300, 700, 300, 700, 1000, 700, 300, 700, 300, 700] : crm && /:(escalation|instruction|overdue):/.test(d.tag) ? [200, 80, 200, 80, 200] : [120, 60, 120],
     });
   })());
 });

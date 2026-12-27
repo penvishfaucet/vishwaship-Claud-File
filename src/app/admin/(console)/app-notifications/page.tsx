@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { and, eq, gt, ilike, isNull, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
+import { OwnerAlertCard } from "@/components/admin/OwnerAlertCard";
 import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
@@ -71,6 +72,7 @@ export default async function AppNotifications({ searchParams }: { searchParams:
   return (
     <>
       <div className="page-h"><h1>App Notifications</h1></div>
+      {can(st.role, "integrations.write") && <OwnerAlertCard />}
       <div className="row wrap mt16" style={{ gap: 12 }}>
         <div className="card" style={{ padding: 16, minWidth: 200 }}><div className="tiny muted">Customers with notifications on</div><div className="b" style={{ fontSize: 26 }}>{customers}</div></div>
         <div className="card" style={{ padding: 16, minWidth: 200 }}><div className="tiny muted">Phones / browsers</div><div className="b" style={{ fontSize: 26 }}>{devices}</div></div>

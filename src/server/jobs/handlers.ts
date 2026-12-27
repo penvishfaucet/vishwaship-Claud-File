@@ -495,6 +495,12 @@ registerHandler("owner.call", async (p): Promise<JobResult> => {
   try { await sendOwnerCall(p as never); return { done: true }; }
   catch (e) { return { retryInSec: 300, error: (e as Error).message }; }
 });
+/** owner.alert — the ringing alert on the owner's phone. After half an hour it is no news any more: the mail is there. */
+registerHandler("owner.alert", async (p, attempts): Promise<JobResult> => {
+  const { sendOwnerAlert } = await import("@/server/owner-alert");
+  try { await sendOwnerAlert(p as never); return { done: true }; }
+  catch (e) { return attempts >= 5 ? { done: true } : { retryInSec: 60, error: (e as Error).message }; }
+});
 registerHandler("owner.call_sweep", async (): Promise<JobResult> => {
   await (await import("@/server/owner-call")).sweepWaitingCustomers();
   return { done: true };

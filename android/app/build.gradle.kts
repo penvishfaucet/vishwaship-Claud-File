@@ -19,8 +19,10 @@ val signingProps = Properties().apply {
 
 // Raise for every new APK. The app opens /api/app/open/?appv=<this> (remembers the version, then the portal), so the
 // site can offer "New version available".
-val appVersionCode = 13
-val appVersionName = "2.2.1"
+// 2.3.0 (14): the owner's alert has its own ring. Offered only on Admin → App Notifications (src/lib/owner-alert.ts), so
+// customers on 2.2.1 are not asked to update for it.
+val appVersionCode = 14
+val appVersionName = "2.3.0"
 
 android {
     namespace = "in.vishwaship.app"

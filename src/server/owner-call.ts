@@ -135,10 +135,16 @@ export async function sendOwnerCall(n: OwnerCall, now = new Date()): Promise<str
   if (gone.includes(n.reason) || (gone.length && !OWNER_CALL_STRONG.includes(n.reason))) return "told already";
 
   const r = OWNER_CALL_REASONS[n.reason];
+  // the phone rings at once; the mail with the whole problem follows. The key keeps a retried mail from ringing again.
+  const slot = Math.floor(now.getTime() / (OWNER_CALL_QUIET_H * H));
+  try {
+    const { enqueue } = await import("@/server/jobs/runner");
+    const words = (n.why?.trim() || f.msgs?.filter((m) => m.authorKind === "customer").at(-1)?.body.trim() || f.about.filter(Boolean).join(" · ") || r.next).replace(/\s+/g, " ");
+    await enqueue("owner.alert", { title: `🔔 ${f.business}: ${r.title}`, body: words.slice(0, 220), url: (f.ticket && n.ticketId ? f.chat : f.list ?? f.chat ?? "/admin/")!.replace(/^https?:\/\/[^/]+/, ""), id: f.key }, { dedupeKey: `owner.alert:${f.key}:${n.reason}:${slot}` });
+  } catch (e) { console.error("[owner alert] queue", (e as Error).message); }
   const { parcel, brief } = await explain(n, f, now);
   const unknown = !brief && !n.ticketId && !f.said;
   const { retryEmail, sendEmail } = await import("@/server/email/service");
-  const slot = Math.floor(now.getTime() / (OWNER_CALL_QUIET_H * H));
   const vars: Record<string, string> = {
     customer_name: f.business, reason: r.title, why: brief?.problem || `${n.why?.trim().slice(0, 500) || `${r.title}।`}${unknown ? " ग्राहक ने अभी समस्या नहीं बताई है।" : ""}`,
     so_far_block: brief?.soFar ? `अब तक क्या हुआ:\n${brief.soFar}` : "", next_step: brief?.say || n.next?.trim().slice(0, 400) || r.next,
