@@ -10,6 +10,30 @@ const bytes = (b64: string) => Uint8Array.from(atob((b64 + "=".repeat((4 - (b64.
 const hexId = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
+const appVersion = () => Number(/(?:^|; )vs_appv=(\d+)/.exec(document.cookie)?.[1] ?? 0);
+/** Waits up to 25 seconds: did the push reach this phone, and is the notification really on screen? */
+async function watchTest(): Promise<"shown" | "blocked" | "not_arrived"> {
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  let arrived = false;
+  const on = (e: MessageEvent) => { if (e.data?.type === "owner-push") arrived = true; };
+  navigator.serviceWorker.addEventListener("message", on);
+  try {
+    let left = 25;
+    while (left-- > 0) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const now = (await reg?.getNotifications()) ?? [];
+      if (now.some((n) => n.tag.startsWith("owner:alert:test-"))) return "shown";
+      if (arrived && left > 5) left = 5; // it is here: showing it takes a moment, not 25 seconds
+    }
+    return arrived ? "blocked" : "not_arrived";
+  } finally { navigator.serviceWorker.removeEventListener("message", on); }
+}
+const RESULT = {
+  shown: "अलर्ट इस फ़ोन पर दिख रहा है। ऊपर से नीचे खींचकर देखिए। आवाज़ न आई हो तो फ़ोन साइलेंट, Do Not Disturb या Bedtime मोड पर है, या रिंग की आवाज़ कम है।",
+  blocked: "अलर्ट फ़ोन तक पहुँचा, पर फ़ोन ने उसे दिखाया नहीं। Settings → Apps → Vishwaship → Notifications खोलकर सब कुछ चालू कीजिए (Chrome के लिए भी), फिर दोबारा टेस्ट कीजिए।",
+  not_arrived: "अलर्ट भेजा गया, पर 25 सेकंड में फ़ोन तक नहीं पहुँचा। इंटरनेट देखिए, और Settings → Apps → Chrome → Battery में “Unrestricted” चुनिए। फिर दोबारा टेस्ट कीजिए।",
+};
+
 /** Connect this phone to the ringing alert, test it, and see or remove the connected phones. */
 export function OwnerAlertCard() {
   const [list, setList] = useState<Device[] | null>(null);
@@ -32,7 +56,7 @@ export function OwnerAlertCard() {
   };
   useEffect(() => {
     setOs(isIos() ? "ios" : isAndroid() ? "android" : "other");
-    setOldApp(Number(/(?:^|; )vs_appv=(\d+)/.exec(document.cookie)?.[1] ?? 0) < OWNER_ALERT_APP.versionCode);
+    setOldApp(appVersion() < OWNER_ALERT_APP.versionCode);
     call().catch((e) => setMsg({ ok: false, text: (e as Error).message }));
     (async () => {
       const sub = supported() ? await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription() : null;
@@ -70,7 +94,18 @@ export function OwnerAlertCard() {
       {os === "ios" && <p className="small muted">iPhone पर अलर्ट आएगा, पर उसकी आवाज़ फ़ोन की साधारण आवाज़ ही रहेगी।</p>}
       <div className="row wrap" style={{ gap: 10 }}>
         {!on && <button type="button" className="btn btn-orange" disabled={busy || !list} onClick={turnOn}>इस फ़ोन पर अलर्ट चालू करें</button>}
-        {on && <button type="button" className="btn btn-orange" disabled={busy} onClick={() => run(async () => { await call({ op: "test", id: mine }); return "टेस्ट अलर्ट भेज दिया। कुछ सेकंड में फ़ोन बजेगा।"; })}>टेस्ट अलर्ट बजाएँ</button>}
+        {on && <button type="button" className="btn btn-orange" disabled={busy} onClick={() => run(async () => {
+          const reg = await navigator.serviceWorker.getRegistration("/");
+          await reg?.update().catch(() => {});
+          for (const n of (await reg?.getNotifications()) ?? []) if (n.tag.startsWith("owner:alert:test-")) n.close(); // an old test must not count as this one
+          const seen = watchTest();
+          await call({ op: "test", id: mine });
+          setMsg({ ok: true, text: "टेस्ट अलर्ट भेज दिया। देख रहा हूँ कि फ़ोन पर आया या नहीं, यह पेज खुला रखिए…" });
+          const result = await seen;
+          await call({ op: "report", id: mine, result, permission: Notification.permission, app: appVersion() }).catch(() => {});
+          if (result !== "shown") throw new Error(RESULT[result]);
+          return RESULT.shown;
+        })}>टेस्ट अलर्ट बजाएँ</button>}
       </div>
       {msg && <p className={`small mt8 ${msg.ok ? "t-credit" : "err"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
       {list && list.length > 0 && (

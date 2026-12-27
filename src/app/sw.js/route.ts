@@ -86,6 +86,8 @@ self.addEventListener("push", (e) => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const w of wins) { try { if (/^\\/(crm|admin)\\//.test(new URL(w.url).pathname)) w.postMessage({ type: "crm-push", category: d.tag.split(":")[1] || "", title, body: d.body || "", url: d.url || "/crm/" }); } catch (_) {} }
     }
+    // the test on Admin → App Notifications waits for this: the push did reach the phone
+    if (owner) for (const w of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) { try { w.postMessage({ type: "owner-push", tag: d.tag }); } catch (_) {} }
     await self.registration.showNotification(title, {
       body: d.body || "", icon: crm ? "/crm-icon-192.png" : "/icon-192.png", badge: "/badge-96.png", tag: d.tag || undefined,
       ...(owner ? { requireInteraction: true, renotify: true } : {}),

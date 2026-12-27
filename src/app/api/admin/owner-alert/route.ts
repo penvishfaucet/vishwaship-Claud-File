@@ -12,6 +12,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add"), endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }),
   z.object({ op: z.literal("remove"), id: z.string().max(32) }),
   z.object({ op: z.literal("test"), id: z.string().max(32) }),
+  z.object({ op: z.literal("report"), id: z.string().max(32), result: z.enum(["shown", "blocked", "not_arrived"]), permission: z.string().max(12), app: z.number().int().min(0).max(9999) }),
 ]);
 const sameSite = (req: Request) => { const o = req.headers.get("origin"); return !o || o === new URL(req.url).origin || /^https:\/\/(www\.)?vishwaship\.(in|com)$/.test(o); };
 
@@ -38,6 +39,10 @@ export async function POST(req: Request) {
     await removeDevice(b.id);
     await audit({ actorUserId: s.userId, actorKind: "staff", action: "owner_alert.off", details: { device: b.id } });
     return NextResponse.json({ ok: true, devices: await listDevices() });
+  }
+  if (b.op === "report") { // what the phone saw after a test: tells a blocked app from a push that never came
+    await audit({ actorUserId: s.userId, actorKind: "staff", action: "owner_alert.test_result", details: { device: b.id, result: b.result, permission: b.permission, app: b.app, phone: (req.headers.get("user-agent") ?? "").slice(0, 160) } });
+    return NextResponse.json({ ok: true });
   }
   let sent = 0;
   try { sent = await sendOwnerAlert({ title: "🔔 टेस्ट: ज़रूरी ग्राहक", body: "यह सिर्फ़ जाँच है। असली अलर्ट में ग्राहक का नाम और उसकी समस्या लिखी आएगी।", url: "/admin/app-notifications/", id: `test-${Date.now()}` }, { only: b.id, ring: true }); }
