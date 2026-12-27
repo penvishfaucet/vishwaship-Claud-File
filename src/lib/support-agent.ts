@@ -105,6 +105,8 @@ export type AgentSettings = {
   copyEmails: string[];
   /** Also CC them on every single reply mail to a customer (many a day: each copy counts in the email provider's daily limit). */
   copyReplies: boolean;
+  /** The owner: "talk to this customer yourself" mails with Call, WhatsApp and Chat buttons (server/owner-call.ts). Empty = off. */
+  ownerCallEmails: string[];
   /** 9 AM IST: bell alert + email listing the tickets still pending. */
   dailyDigest: boolean;
   /** Carry every ticket to closed: check quiet tickets, chase the customer / courier, mark solved, close (support-agent/carry.ts). */
@@ -126,7 +128,7 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, dailyDigest: true, carry: false, pickupWatch: true,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, ownerCallEmails: ["penvishecoproduct@gmail.com"], dailyDigest: true, carry: false, pickupWatch: true,
 };
 
 /** The owner's copies for one mail, without the addresses already on it. */

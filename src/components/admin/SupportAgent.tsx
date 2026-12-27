@@ -192,7 +192,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
       customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on", carry: fd.get("cr") === "on", pickupWatch: fd.get("pw") === "on",
       customerIds: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ci-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       accountEmails: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ae-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
-      teamEmails: String(fd.get("team") ?? ""), copyEmails: String(fd.get("copy") ?? ""), copyReplies: fd.get("cpr") === "on", knowledge: String(fd.get("kb") ?? "") });
+      teamEmails: String(fd.get("team") ?? ""), copyEmails: String(fd.get("copy") ?? ""), copyReplies: fd.get("cpr") === "on", ownerCallEmails: String(fd.get("ocall") ?? ""), knowledge: String(fd.get("kb") ?? "") });
     setBusy(false); setMsg({ ok: r.ok, text: r.ok ? "Saved" : r.text }); if (r.ok) router.refresh();
   }
   return (
@@ -210,6 +210,8 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
       </fieldset>
       <div className="field"><label htmlFor="s-team">Team emails for new tickets and the 9 AM list <span className="tiny muted">(empty = every staff member who can reply to tickets)</span></label>
         <input id="s-team" name="team" className="input" defaultValue={s.teamEmails.join(", ")} placeholder="support@yourcompany.com, owner@gmail.com" disabled={!write} /></div>
+      <div className="field"><label htmlFor="s-ocall">ज़रूरी ग्राहकों की मेल <span className="tiny muted">(परेशान ग्राहक, बात करने की माँग, 1 घंटे से जवाब नहीं, खराब रेटिंग, छूटी कॉल; मेल में कॉल, WhatsApp और चैट के बटन होते हैं। खाली = बंद)</span></label>
+        <input id="s-ocall" name="ocall" className="input" defaultValue={(s.ownerCallEmails ?? []).join(", ")} placeholder="owner@gmail.com" disabled={!write} /></div>
       <div className="field"><label htmlFor="s-copy">Copy (CC) to me <span className="tiny muted">(on every mail to a courier partner, and when a customer&apos;s ticket is received or solved)</span></label>
         <input id="s-copy" name="copy" className="input" defaultValue={(s.copyEmails ?? []).join(", ")} placeholder="owner@gmail.com, contact@yourcompany.com" disabled={!write} />
         <label className="check small" style={{ marginTop: 6 }}><input type="checkbox" name="cpr" defaultChecked={s.copyReplies} disabled={!write} /> Also on every reply mail to customers (many a day: each copy counts in the daily email limit)</label></div>

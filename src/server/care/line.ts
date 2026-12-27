@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { activeService } from "@/server/integrations/services";
+import { queueOwnerCall } from "@/server/owner-call";
 import { RAHUL_DEFAULTS } from "@/lib/rahul";
 import { rahulFetch, speak } from "@/server/rahul/voice";
 import { safeEqual, sha256 } from "@/server/security/crypto";
@@ -104,6 +105,7 @@ async function missed(uuid: string, closed = false) {
   if (!c) return;
   await closeOlder(c, "इसी नंबर से फिर कॉल आई");
   await alertTeam(`${closed ? "Call while closed" : "Missed call"}: ${c.name ? `${c.name}, ` : ""}${c.mobile || "hidden number"}`);
+  if (c.mobile) await queueOwnerCall({ reason: "missed_call", careCallId: c.id, why: closed ? "ग्राहक ने कस्टमर केयर नंबर पर कॉल की, तब ऑफिस बंद था।" : "ग्राहक ने कस्टमर केयर नंबर पर कॉल की और बात नहीं हो पाई।" });
 }
 
 /** Rings person number `i`; after the last one the caller is told that we call back. */

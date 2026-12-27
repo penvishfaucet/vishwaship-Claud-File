@@ -78,11 +78,13 @@ export function renderEmail(event: EmailEventKey, tpl: { subject: string; body: 
   const details = (vars.details_block ?? "").split("\n").map((l) => { const i = l.indexOf(": "); return i > 0 ? [l.slice(0, i), l.slice(i + 2)] : null; }).filter((x): x is string[] => !!x && !!x[1]);
   const text = fillPlaceholders(tpl.body, vars) + (details.length ? `\n\n${vars.details_title || "Shipment details"}\n${details.map(([k, v]) => `${k}: ${v}`).join("\n")}` : "");
   const safe: Record<string, string> = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, esc(v)]));
-  const htmlBody = fillPlaceholders(esc(tpl.body).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, "{{$1}}"), safe)
-    .split(/\n{2,}/).map((p) => {
+  const paragraphs = fillPlaceholders(esc(tpl.body).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, "{{$1}}"), safe)
+    .split(/\n{2,}/).filter((p) => !d.buttons || p.trim()).map((p) => {
       const isCode = !!d.secret?.includes("otp") && !!vars.otp && p.trim() === esc(vars.otp);
       return isCode ? `<p style="margin:18px 0;font-size:30px;letter-spacing:8px;font-weight:700;color:#051C46">${p.trim()}</p>` : `<p style="margin:0 0 14px">${p.replace(/\n/g, "<br>")}</p>`;
-    }).join("");
+    });
+  const actions = (d.buttons ?? []).filter((b) => vars[b.var]).map((b) => `<a href="${esc(vars[b.var])}" style="background:${b.color};color:#ffffff;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:999px;display:inline-block;line-height:1.3;margin:6px 8px 6px 0">${esc(b.label)}</a>`).join("");
+  const htmlBody = actions ? [paragraphs[0], `<p style="margin:6px 0 18px;line-height:2.8">${actions}</p>`, ...paragraphs.slice(1)].join("") : paragraphs.join("");
   const b2 = d.button2 && vars[d.button2.var] ? `<a href="${esc(vars[d.button2.var])}" style="background:#ffffff;color:#051C46;text-decoration:none;font-weight:700;padding:10px 20px;border-radius:999px;display:inline-block;border:2px solid #051C46;margin:6px 0">${esc(d.button2.label)}</a>` : "";
   const button = (d.button && vars.tracking_link) || b2 ? `<p style="margin:22px 0;line-height:2.6">${d.button && vars.tracking_link ? `<a href="${esc(vars.tracking_link)}" style="background:#E5540C;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;display:inline-block;margin:6px 10px 6px 0">${esc(d.button)}</a>` : ""}${b2}</p>` : "";
   const detailsHtml = details.length ? `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;margin:6px 0 4px;border:1px solid #dbe3ee;border-radius:10px;border-collapse:separate;font-size:14px"><tr><td colspan="2" style="padding:10px 14px;background:#051C46;color:#ffffff;border-radius:10px 10px 0 0;font-weight:700">${esc(vars.details_title || "Shipment details")}</td></tr>${details.map(([k, v]) => `<tr><td style="padding:7px 14px;color:#4a5a78;width:110px;border-top:1px solid #e9eef5">${esc(k)}</td><td style="padding:7px 14px;font-weight:600;border-top:1px solid #e9eef5">${esc(v)}</td></tr>`).join("")}</table>` : "";

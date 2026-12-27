@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { hasFeature } from "@/server/features";
+import { queueOwnerCall } from "@/server/owner-call";
 import { newId } from "@/server/util/ids";
 import { callDueAt, callTopicLabel, type CallTopic } from "@/lib/pickup-guarantee";
 
@@ -43,6 +44,7 @@ export async function requestCallback(a: { orgId: string; userId: string; mobile
   if (!made.length) { const o = await openCallback(a.orgId); return { ok: true as const, dueAt: o?.dueAt ?? dueAt, already: true }; } // pressed twice
   await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "callback.requested", targetType: "callback", targetId: made[0].id, details: { topic: a.topic, orderId: order?.id ?? null } });
   await alertTeam(`Call ${org?.name ?? "customer"}: ${callTopicLabel(a.topic)}${order ? ` (${order.n})` : ""}`);
+  await queueOwnerCall({ reason: "callback", callbackId: made[0].id });
   return { ok: true as const, dueAt, already: false };
 }
 
@@ -61,7 +63,10 @@ export async function workCallback(a: { id: string; staffId: string; action: "sp
 export async function sweepLateCallbacks(now = new Date()) {
   const db = await getDb();
   const late = await db.update(C).set({ lateAlertedAt: now }).where(and(eq(C.status, "open"), lt(C.dueAt, now), isNull(C.lateAlertedAt))).returning();
-  for (const c of late) await alertTeam(`LATE: ${c.name} is still waiting for our call (${callTopicLabel(c.topic)})`);
+  for (const c of late) {
+    await alertTeam(`LATE: ${c.name} is still waiting for our call (${callTopicLabel(c.topic)})`);
+    await queueOwnerCall({ reason: "callback_late", callbackId: c.id });
+  }
   return late.length;
 }
 

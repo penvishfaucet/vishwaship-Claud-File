@@ -437,6 +437,9 @@ export async function scheduleSweeps() {
       }
     } catch (e) { console.error("[support agent]", (e as Error).message); }
   }
+  // Owner 2026-12-28: a customer waiting an hour for an answer → mail to the owner, every 5 minutes
+  try { await enqueue("owner.call_sweep", {}, { dedupeKey: `owner.call_sweep:${Math.floor(minute / 5)}` }); }
+  catch (e) { console.error("[owner call]", (e as Error).message); }
   // Support tickets: every morning from 9 AM IST, the list of pending tickets to the team (bell + email), once a day
   try {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
@@ -484,6 +487,17 @@ registerHandler("ticket.notify", async (p): Promise<JobResult> => {
   const { sendTicketNotice } = await import("@/server/support/notify");
   try { await sendTicketNotice(p as never); return { done: true }; }
   catch (e) { return { retryInSec: 300, error: (e as Error).message }; }
+});
+
+/** owner.call — "talk to this customer yourself" mail to the owner; owner.call_sweep — customers without an answer for an hour. */
+registerHandler("owner.call", async (p): Promise<JobResult> => {
+  const { sendOwnerCall } = await import("@/server/owner-call");
+  try { await sendOwnerCall(p as never); return { done: true }; }
+  catch (e) { return { retryInSec: 300, error: (e as Error).message }; }
+});
+registerHandler("owner.call_sweep", async (): Promise<JobResult> => {
+  await (await import("@/server/owner-call")).sweepWaitingCustomers();
+  return { done: true };
 });
 
 /** tickets.digest — 9 AM IST: pending tickets to the support team. */

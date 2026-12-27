@@ -811,6 +811,14 @@ describe("partner replies and follow-ups", () => {
     await chat.customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: "koi hai?", clientId: "cid-human-0002" });
     await A.handleTicket(c.ticketId);
     expect(await told()).toHaveLength(1);
+    // the owner gets a mail with call buttons; anger counts without a request, the AI text is only for him
+    const mails = async () => (await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "owner.call"))).map((j) => j.payload as { reason: string; ticketId: string; why?: string }).filter((p) => p.ticketId === c.ticketId);
+    expect((await mails()).map((p) => p.reason)).toEqual(["person"]);
+    ticketAnswer = { ...ticketAnswer, wantsPerson: false, ownerCall: "upset", ownerWhy: "ग्राहक तीसरी बार पूछ रहा है।", ownerNext: "कॉल कर लीजिए।" };
+    const c3 = await chat.customerSend({ orgId: ORG, userId: "u1", ticketId: c.ticketId, body: "bakwas service hai", clientId: "cid-human-0003" });
+    await A.handleTicket(c3.ticketId);
+    expect((await mails()).find((p) => p.reason === "upset")?.why).toContain("तीसरी बार");
+    ticketAnswer = { ...ticketAnswer, wantsPerson: true, ownerCall: "no" };
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "billing", comment: "Invoice?", idemKey: "idem-style-0001" });
     ticketAnswer = { ...ticketAnswer, wantsPerson: false };
     await A.handleTicket(t.id);

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
+import { queueOwnerCall } from "@/server/owner-call";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
@@ -59,6 +60,7 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     teamEmails: v.teamEmails !== undefined ? parseEmails(v.teamEmails).slice(0, 10) : cur.teamEmails,
     copyEmails: v.copyEmails !== undefined ? parseEmails(v.copyEmails).slice(0, 5) : cur.copyEmails,
     copyReplies: v.copyReplies ?? cur.copyReplies,
+    ownerCallEmails: v.ownerCallEmails !== undefined ? parseEmails(v.ownerCallEmails).slice(0, 3) : cur.ownerCallEmails,
     dailyDigest: v.dailyDigest ?? cur.dailyDigest,
     carry: v.carry ?? cur.carry,
     pickupWatch: v.pickupWatch ?? cur.pickupWatch,
@@ -797,6 +799,9 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
 
   // staff asked for a draft: nothing leaves before a person has read it
   if (opts.draft) return { status: "drafted" };
+  // the owner is told by mail when he should talk to this customer himself
+  const call = analysis.ownerCall !== "no" ? analysis.ownerCall : analysis.wantsPerson ? "person" : unheard(last) ? "voice" : null;
+  if (call) await queueOwnerCall({ reason: call, ticketId, why: analysis.ownerWhy, next: analysis.ownerNext });
   // "I want to talk to a person": the answer says the team was told, so the team really is told, before it goes out
   if (analysis.wantsPerson && (t.care as TicketCare | null)?.why !== WANTS_PERSON) {
     await db.update(schema.tickets).set({ care: { at: new Date().toISOString(), on: "team", why: WANTS_PERSON, next: "Reply to them yourself or call them", nudges: 0 } satisfies TicketCare }).where(eq(schema.tickets.id, ticketId));

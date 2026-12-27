@@ -6,7 +6,7 @@
 export type EmailEventKey =
   | "signup_otp" | "password_reset_otp" | "shipment_picked_up" | "shipment_in_transit" | "shipment_out_for_delivery" | "shipment_delivered" | "shipment_rto" | "shipment_ndr" | "weight_discrepancy" | "courier_weight_dispute" | "courier_ticket" | "store_order_cancelled" | "store_order_accepted" | "store_order_dispatched" | "store_plan_reminder" | "store_buyer_otp" | "store_return_update" | "franchise_alert" | "crm_lead_alert" | "renewal_alert" | "cod_remittance_paid" | "gst_invoice_issued" | "wallet_negative_cancel" | "pickup_check"
   | "staff_joining" | "staff_agreement_ready" | "staff_agreement_signed" | "staff_payslip" | "staff_kyc_returned"
-  | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest";
+  | "ticket_received" | "ticket_reply" | "ticket_resolved" | "ticket_staff_alert" | "ticket_daily_digest" | "owner_call";
 
 export type EmailEventDef = {
   key: EmailEventKey; label: string; audience: "signup" | "shipment";
@@ -16,6 +16,8 @@ export type EmailEventDef = {
   status?: string; button?: string;
   /** A second (outline) button, its link in vars[button2.var]. */
   button2?: { label: string; var: string };
+  /** Action buttons right under the first paragraph (easy to tap on a phone); one without its link is left out. */
+  buttons?: Array<{ label: string; var: string; color: string }>;
 };
 
 const SHIP = ["customer_name", "order_id", "awb_number", "courier_name", "pickup_time", "status", "tracking_link"];
@@ -402,6 +404,20 @@ Open the ticket and reply: {{link}}
 
 Vishwaship Admin`,
     defaults: { enabled: true, toClient: true, toRecipient: false } },
+  { key: "owner_call", label: "Support: a customer you should talk to yourself (to the owner)", audience: "signup",
+    placeholders: ["customer_name", "reason", "why", "next_step", "message_block", "call_link", "whatsapp_link", "chat_link", "list_link"],
+    buttons: [{ label: "कॉल करें", var: "call_link", color: "#E5540C" }, { label: "WhatsApp करें", var: "whatsapp_link", color: "#128C4A" }, { label: "सपोर्ट चैट खोलें", var: "chat_link", color: "#051C46" }, { label: "एडमिन में देखें", var: "list_link", color: "#051C46" }],
+    subject: "ज़रूरी: {{customer_name}} से बात कर लीजिए · {{reason}}",
+    body: `{{customer_name}} से बात कर लीजिए: {{reason}}।
+
+क्या हुआ:
+{{why}}
+
+आपको क्या करना है:
+{{next_step}}
+
+{{message_block}}`,
+    defaults: { enabled: true, toClient: true, toRecipient: false } },
   { key: "ticket_daily_digest", label: "Support: tickets pending, every morning at 9 AM (to the support team)", audience: "signup",
     placeholders: ["count", "date", "ticket_list", "link"],
     subject: "{{count}} support ticket(s) pending — {{date}}",
@@ -501,6 +517,8 @@ export const eventForStatus = (status: string) => EMAIL_EVENTS.find((e) => e.sta
 
 /** Sample values for Admin preview / test email — never a real code or customer data. */
 export const SAMPLE_VARS: Record<string, string> = {
+  why: "यह सिर्फ़ एक नमूना है: पार्सल तीन दिन से रुका है और ग्राहक नाराज़ है।", next_step: "ग्राहक को कॉल करके बात कर लीजिए।", message_block: "",
+  call_link: "tel:+917965865868", whatsapp_link: "https://wa.me/", chat_link: "https://vishwaship.in/admin/tickets/",
   valid_hours: "72", login_link: "https://vishwaship.in/admin/login/", agreement_number: "VS-STAFF-2026-0001",
   customer_name: "Asha Traders", otp: "123456", otp_validity: "10 minutes", order_id: "VSMWN9IO35EA", awb_number: "1234567890123",
   courier_name: "Delhivery", pickup_time: "19 Nov 2026, 04:30 pm", status: "Picked up", tracking_link: "https://vishwaship.in/track/?awb=1234567890123",

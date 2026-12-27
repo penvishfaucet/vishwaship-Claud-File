@@ -1,0 +1,122 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
+import * as schema from "@/server/db/schema";
+
+// "Talk to this customer yourself" mails, on real Postgres semantics. The mail server is faked.
+const db = drizzle(new PGlite(), { schema });
+vi.mock("server-only", () => ({}));
+vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
+vi.mock("@/server/audit", () => ({ audit: async () => undefined }));
+type Mail = { to: string; subject: string; html: string; text: string };
+const sent: Mail[] = [];
+let down = false;
+vi.mock("@/server/email/transport", () => ({
+  deliver: async (m: Mail) => { if (down) return { ok: false, error: "mail server down", retryable: true }; sent.push(m); return { ok: true, providerId: "x" }; },
+  senderVerification: async () => ({ status: "verified", detail: "" }),
+}));
+const O = await import("./owner-call");
+const { ownerCallMobile } = await import("@/lib/owner-call");
+const { saveAgentSettings } = await import("@/server/support-agent/agent");
+
+const ME = "owner@example.com";
+const ago = (min: number) => new Date(Date.now() - min * 60_000);
+let n = 0;
+async function ticket(a: { min?: number; category?: string; status?: string; replied?: "person" | "ack"; body?: string } = {}) {
+  const id = `tkt_${++n}`, at = ago(a.min ?? 5);
+  await db.insert(schema.tickets).values({ id, orgId: "o1", number: `VST-${n}`, category: a.category ?? "chat", subject: "x", awb: "AWB77", status: a.status ?? "open", createdAt: at, updatedAt: at });
+  await db.insert(schema.ticketMessages).values({ id: `m_${n}`, ticketId: id, authorUserId: "u2", authorKind: "customer", body: a.body ?? "Teen din se <b>pareshan</b> hun", createdAt: at });
+  if (a.replied) await db.insert(schema.ticketMessages).values({ id: `r_${n}`, ticketId: id, authorUserId: "s1", authorKind: "staff", body: "ok", clientId: a.replied === "ack" ? `ack_${id}` : null, createdAt: new Date(at.getTime() + 1000) });
+  return id;
+}
+beforeAll(async () => {
+  await migrate(db, { migrationsFolder: "./migrations" });
+  await db.insert(schema.orgs).values({ id: "o1", name: "Shree", businessName: "Shree Traders" });
+  await db.insert(schema.users).values([
+    { id: "u1", orgId: "o1", kind: "customer", name: "Ramesh", email: "r@x.in", mobile: "9811100001" },
+    { id: "u2", orgId: "o1", kind: "customer", name: "Suresh", email: "s@x.in", mobile: "+91 98111 00002" },
+  ]);
+  await saveAgentSettings({ ownerCallEmails: [ME] }, "s1");
+});
+beforeEach(() => { sent.length = 0; down = false; });
+
+describe("the mail", () => {
+  it("has call, WhatsApp and chat buttons for the person who wrote, and the customer's words escaped", async () => {
+    const id = await ticket();
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id, why: "पार्सल रुका है।", next: "कॉल करके समझाइए।" })).toBe("sent");
+    const [m] = sent;
+    expect(m.to).toBe(ME);
+    expect(m.subject).toContain("Shree Traders"); expect(m.subject).toContain("परेशान");
+    expect(m.html).toContain('href="tel:+919811100002"');
+    expect(m.html).toContain('href="https://wa.me/919811100002?text=');
+    expect(m.html).toContain(`/admin/tickets/?open=${id}"`);
+    expect(m.html).toContain("कॉल करके समझाइए।"); expect(m.html).toContain("AWB77");
+    expect(m.html).not.toContain("<b>pareshan</b>");
+    expect(m.html).not.toContain("एडमिन में देखें"); // button without a link is left out
+    expect(m.html).not.toMatch(/\{\{/);
+    expect(m.html.indexOf("tel:")).toBeLessThan(m.html.indexOf("पार्सल रुका है")); // buttons come first
+  });
+  it("one per customer problem in six hours, but anger still gets through", async () => {
+    const id = await ticket();
+    expect(await O.sendOwnerCall({ reason: "team", ticketId: id })).toBe("sent");
+    expect(await O.sendOwnerCall({ reason: "team", ticketId: id })).toBe("told already");
+    expect(await O.sendOwnerCall({ reason: "waiting", ticketId: id })).toBe("told already");
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id })).toBe("sent");
+    expect(sent).toHaveLength(2);
+  });
+  it("a mail that failed is tried again and arrives once", async () => {
+    const id = await ticket();
+    down = true;
+    await expect(O.sendOwnerCall({ reason: "person", ticketId: id })).rejects.toThrow("down");
+    down = false;
+    expect(await O.sendOwnerCall({ reason: "person", ticketId: id })).toBe("sent");
+    expect(sent).toHaveLength(1);
+    expect(await O.sendOwnerCall({ reason: "person", ticketId: id })).toBe("told already");
+  });
+  it("nothing for a solved ticket (except its rating), nor without an address", async () => {
+    const id = await ticket({ status: "resolved" });
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: id })).toBe("not needed");
+    expect(await O.sendOwnerCall({ reason: "rating", ticketId: id })).toBe("sent");
+    await saveAgentSettings({ ownerCallEmails: [] }, "s1");
+    expect(await O.sendOwnerCall({ reason: "upset", ticketId: await ticket() })).toBe("off");
+    await saveAgentSettings({ ownerCallEmails: [ME] }, "s1");
+  });
+});
+
+describe("calls", () => {
+  it("missed call: call and WhatsApp the caller; the same number is not mailed twice; not after a call back", async () => {
+    const call = (id: string, more = {}) => db.insert(schema.careCalls).values({ id, callUuid: id, mobile: "9811100009", topic: "delivery", status: "missed", ...more });
+    await call("c1"); await call("c2"); await call("c3", { mobile: "9811100008", backAt: new Date() });
+    expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c1" })).toBe("sent");
+    expect(sent[0].html).toContain("tel:+919811100009"); expect(sent[0].html).toContain("/admin/customer-care/"); expect(sent[0].html).toContain("डिलीवरी");
+    expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c2" })).toBe("told already");
+    expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c3" })).toBe("not needed");
+  });
+  it("requested call uses the number the customer gave", async () => {
+    await db.insert(schema.callbackRequests).values({ id: "cb1", orgId: "o1", userId: "u1", name: "Ramesh", mobile: "9811100007", topic: "other", note: "Jaldi", dueAt: new Date() });
+    expect(await O.sendOwnerCall({ reason: "callback", callbackId: "cb1" })).toBe("sent");
+    expect(sent[0].html).toContain("tel:+919811100007"); expect(sent[0].html).toContain("Jaldi");
+  });
+  it("only a real mobile becomes a button", () => {
+    expect(ownerCallMobile("+91-98111 00002")).toBe("9811100002");
+    for (const x of ["", null, "0133 422 1234", "12345"]) expect(ownerCallMobile(x)).toBe("");
+  });
+});
+
+describe("waiting for an hour", () => {
+  it("finds only customers whose last word has no real answer, and drops the mail when we answered meanwhile", async () => {
+    await db.delete(schema.ticketMessages); await db.delete(schema.tickets); await db.delete(schema.jobs);
+    const late = await ticket({ min: 70 }), acked = await ticket({ min: 80, replied: "ack" });
+    await ticket({ min: 30 }); await ticket({ min: 90, replied: "person" }); await ticket({ min: 90, status: "closed" }); await ticket({ min: 90, category: "wallet_recharge" });
+    await ticket({ min: 60 * 50 }); // old backlog
+    expect(await O.sweepWaitingCustomers()).toBe(2);
+    await O.sweepWaitingCustomers();
+    const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "owner.call"));
+    expect(jobs.map((j) => (j.payload as { ticketId: string }).ticketId).sort()).toEqual([late, acked].sort());
+    await db.insert(schema.ticketMessages).values({ id: "late_r", ticketId: late, authorUserId: "s1", authorKind: "staff", body: "Dekh rahe hain" });
+    expect(await O.sendOwnerCall({ reason: "waiting", ticketId: late })).toBe("not needed");
+    expect(await O.sendOwnerCall({ reason: "waiting", ticketId: acked })).toBe("sent");
+  });
+});

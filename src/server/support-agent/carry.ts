@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
+import { queueOwnerCall } from "@/server/owner-call";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
@@ -42,11 +43,13 @@ const noAnswerTicket = (language: string) => /hinglish/i.test(language)
     ? "नमस्ते,\n\nहमें इस टिकट पर आपसे माँगी गई जानकारी अभी तक नहीं मिली है, इसलिए हम इसे Solved कर रहे हैं।\n\nअगर समस्या अब भी है, तो बस इसी टिकट पर जवाब लिख दीजिए। टिकट दोबारा खुल जाएगा और हम आगे काम करेंगे।\n\nसादर,\nVishwaship Support Team"
     : "Hello,\n\nWe have not received the details we asked for on this ticket, so we are marking it as Solved.\n\nIf you still need help, simply reply on this ticket. It will open again and we will continue from there.\n\nWarm regards,\nVishwaship Support Team";
 
-async function save(t: Ticket, care: TicketCare) {
+/** `hindi`: the same reason for the owner's mail. */
+async function save(t: Ticket, care: TicketCare, hindi?: { why: string; next: string }) {
   const db = await getDb();
   const was = (t.care as TicketCare | null)?.on;
   await db.update(T).set({ care }).where(eq(T.id, t.id));
   if (care.on === "team" && was !== "team") await staffAlert(`Ticket ${t.number} needs you: ${care.why}`.slice(0, 200), `/admin/tickets/?open=${t.id}`);
+  if (care.on === "team" && was !== "team" && t.category !== "wallet_recharge") await queueOwnerCall({ reason: "team", ticketId: t.id, ...hindi });
 }
 
 async function post(t: Ticket, body: string, status?: "resolved") {
@@ -90,7 +93,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     let r = "failed";
     try { r = (await handleTicket(id)).status; } catch (e) { console.error("[carry] answer", t.number, (e as Error).message); }
     if (r === "sent" || r === "superseded" || r === "waiting" || r === "answered") return r;
-    await save(t, { at, on: "team", why: "The customer is waiting and the AI answer did not go out", next: "Read the ticket and reply, or check Support Agent → To approve", nudges: 0 });
+    await save(t, { at, on: "team", why: "The customer is waiting and the AI answer did not go out", next: "Read the ticket and reply, or check Support Agent → To approve", nudges: 0 }, { why: "ग्राहक इंतज़ार कर रहा है और AI का जवाब उस तक नहीं पहुँचा।", next: "सपोर्ट चैट खोलकर जवाब दीजिए या ग्राहक को कॉल कर लीजिए।" });
     return "team";
   }
 
@@ -140,24 +143,25 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     }
     if (r.verdict === "courier" && f) {
       const silent = esc?.status === "awaiting_reply" && !esc.nextFollowUpAt && esc.followUps >= settings.maxFollowUps;
-      let on: TicketCare["on"] = "courier", { why, next } = r;
+      let on: TicketCare["on"] = "courier", { why, next } = r, hindi: { why: string; next: string } | undefined;
       if (silent) {
         on = "team"; why = `${partnerLabel(f.provider)} has not answered ${esc!.followUps} reminders (complaint ${esc!.ref})`;
         next = `Call ${partnerLabel(f.provider)} about AWB ${f.awb}, then paste their answer on the complaint`;
+        hindi = { why: `${partnerLabel(f.provider)} ने ${esc!.followUps} रिमाइंडर के बाद भी जवाब नहीं दिया।`, next: `${partnerLabel(f.provider)} से AWB ${f.awb} के बारे में बात कीजिए और ग्राहक को बता दीजिए कि आप खुद देख रहे हैं।` };
       } else if (r.partnerBody && esc?.status !== "awaiting_reply") {
         // no complaint yet, or the courier answered without fixing it: the next mail goes now
         wrote = true;
         const mail = await raiseWithPartner({ f, ticketId: id, issueType: r.issueType as IssueType, mail: { subject: r.partnerSubject, body: r.partnerBody } });
         const note = mail ? await autoSend(mail, settings) : "";
-        if (note) { on = "team"; why = `The courier mail is not sent yet${note}`; next = "Check it in Support Agent → To approve"; }
+        if (note) { on = "team"; why = `The courier mail is not sent yet${note}`; next = "Check it in Support Agent → To approve"; hindi = { why: "कूरियर को शिकायत की मेल अभी नहीं गई है।", next: "एडमिन में Support Agent → To approve खोलकर मेल भेज दीजिए।" }; }
       }
       if (r.customerMessage && speaks) await say(r.customerMessage);
       const [e2] = await db.select({ status: E.status }).from(E).where(and(eq(E.shipmentId, f.shipmentId), isNotNull(E.lastSentAt))).orderBy(desc(E.createdAt)).limit(1);
-      await save(t, { ...care, on, why, next, esc: e2?.status ?? care.esc });
+      await save(t, { ...care, on, why, next, esc: e2?.status ?? care.esc }, hindi);
       return on;
     }
     if (r.customerMessage && speaks && r.verdict === "team") await say(r.customerMessage);
-    await save(t, care);
+    await save(t, care, { why: r.ownerWhy, next: r.ownerNext });
     return "team";
   } catch (e) {
     if (!wrote) await db.update(T).set({ care: old }).where(eq(T.id, id)); // the next run tries again

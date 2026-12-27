@@ -146,12 +146,14 @@ const ticketSystem = (chat: boolean) => [
   "7. courierPictures: the numbers of the customer's pictures (1 = first) that may be sent to the courier partner: ONLY photos of the real world that help the case (the parcel, damage, the pasted label, a weighing scale, a delivery slip). NEVER a screenshot of the Vishwaship app or website, or anything showing prices, charges, cost, profit, wallet, invoices, bank or identity details, or a chat: those are confidential. When in doubt, leave it out. Empty list when there is none.",
   "8. duplicateOf: only when the input has a 'Running tickets' block (this customer's other open tickets on the same parcel). If the customer's newest message here is about THE SAME complaint as one of them (the same problem, also when worded differently, asked again or with a new photo), give that ticket's number exactly; a different problem of the same parcel (e.g. wrong weight there, late delivery here) is not the same: empty string. When you give a number: set escalate false, and write customerReply as a short answer that (a) says this complaint is already registered and names that Ticket ID, (b) gives the latest known news on it from the facts, if any, and (c) asks them to open that ticket and reply THERE, with any new details or photos, as the work goes on there and a new ticket is not needed. Never say that what they wrote here was forwarded or added to it. Without a 'Running tickets' block: empty string.",
   "9. wantsPerson: true only when the customer's newest message asks to talk to a person, wants a call, or does not want to talk to a bot. The quick-reply button text 'Other / talk to a person' alone is not such a request. When true, our team is alerted at once: say in customerReply that you have told the team and they will reply to them, without promising a time; still answer what you can.",
+  "10. ownerCall: does the owner of Vishwaship have to talk to this customer HIMSELF now? He gets a mail and calls them, so that no customer feels left alone. 'upset': the customer is angry, frustrated or losing trust (complains again about the same thing, says nobody helps, harsh words, capitals, threatens to leave, to complain publicly or with a legal step, or tells of a real loss to their business). 'team': calm, but it needs something neither you nor the courier can do (a refund or money decision, an account or KYC change, a wrong charge, a special rate, a promise by our team not kept, a technical fault). 'no': everything else, such as a normal question, a first calm complaint that goes to the courier, or a small message. When you are unsure whether they are upset, choose 'upset'.",
+  "ownerWhy and ownerNext: only for the owner, never shown to the customer, in simple Hindi (Devanagari), one or two short sentences each. ownerWhy: what the customer's problem is and since when. ownerNext: what he should say or do when he calls. Fill both when ownerCall is not 'no' or wantsPerson is true, otherwise empty strings. Do not tell the customer that the owner will call.",
 ].join("\n");
 
 const TICKET_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["language", "understood", "issueType", "escalate", "customerReply", "partnerSubject", "partnerBody", "shipmentAwb", "courierPictures", "duplicateOf", "wantsPerson"],
-  properties: { wantsPerson: { type: "boolean" }, duplicateOf: S, shipmentAwb: S, courierPictures: { type: "array", items: { type: "integer" } }, language: S, understood: S, issueType: { type: "string", enum: ISSUE_KEYS }, escalate: { type: "boolean" }, customerReply: S, partnerSubject: S, partnerBody: S },
+  required: ["language", "understood", "issueType", "escalate", "customerReply", "partnerSubject", "partnerBody", "shipmentAwb", "courierPictures", "duplicateOf", "wantsPerson", "ownerCall", "ownerWhy", "ownerNext"],
+  properties: { ownerCall: { type: "string", enum: ["no", "upset", "team"] }, ownerWhy: S, ownerNext: S, wantsPerson: { type: "boolean" }, duplicateOf: S, shipmentAwb: S, courierPictures: { type: "array", items: { type: "integer" } }, language: S, understood: S, issueType: { type: "string", enum: ISSUE_KEYS }, escalate: { type: "boolean" }, customerReply: S, partnerSubject: S, partnerBody: S },
 };
 const cut = (n: number) => z.string().transform((s) => s.trim().slice(0, n));
 const TicketAnalysis = z.object({
@@ -160,6 +162,7 @@ const TicketAnalysis = z.object({
   shipmentAwb: z.string().optional().transform((s) => (s ?? "").trim().slice(0, 60)),
   duplicateOf: z.string().optional().transform((s) => (s ?? "").trim().replace(/^#/, "").toUpperCase().slice(0, 20)),
   wantsPerson: z.boolean().optional().transform((x) => !!x),
+  ownerCall: z.enum(["no", "upset", "team"]).default("no"), ownerWhy: cut(500).default(""), ownerNext: cut(400).default(""),
   customerReply: cut(3000), partnerSubject: cut(160), partnerBody: cut(6000),
 });
 export type TicketAnalysis = z.infer<typeof TicketAnalysis>;
@@ -207,12 +210,13 @@ const reviewSystem = (chat: boolean) => [
   DELIVER_RULE,
   PICKUP_RULE,
   `issueType: one of ${ISSUE_LIST}. language: the customer's language as an English word.`,
+  "ownerWhy and ownerNext: for verdict 'team' the same as why and next, in simple Hindi (Devanagari) for the owner, never shown to the customer; otherwise empty strings.",
 ].join("\n");
 const REVIEW_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["verdict", "why", "next", "language", "customerMessage", "issueType", "partnerSubject", "partnerBody"],
-  properties: { verdict: { type: "string", enum: ["solved", "customer", "courier", "team"] }, why: S, next: S, language: S, customerMessage: S, issueType: { type: "string", enum: ISSUE_KEYS }, partnerSubject: S, partnerBody: S },
+  type: "object", additionalProperties: false, required: ["verdict", "why", "next", "language", "customerMessage", "issueType", "partnerSubject", "partnerBody", "ownerWhy", "ownerNext"],
+  properties: { ownerWhy: S, ownerNext: S, verdict: { type: "string", enum: ["solved", "customer", "courier", "team"] }, why: S, next: S, language: S, customerMessage: S, issueType: { type: "string", enum: ISSUE_KEYS }, partnerSubject: S, partnerBody: S },
 };
-const Review = z.object({ verdict: z.enum(["solved", "customer", "courier", "team"]), why: cut(300), next: cut(300), language: cut(40), customerMessage: cut(2500), issueType: z.enum(ISSUE_KEYS), partnerSubject: cut(160), partnerBody: cut(6000) });
+const Review = z.object({ ownerWhy: cut(500).default(""), ownerNext: cut(400).default(""), verdict: z.enum(["solved", "customer", "courier", "team"]), why: cut(300), next: cut(300), language: cut(40), customerMessage: cut(2500), issueType: z.enum(ISSUE_KEYS), partnerSubject: cut(160), partnerBody: cut(6000) });
 
 export async function reviewTicket(a: { chat?: boolean; now: Date; category: string; knowledge: string | null; facts: string | null; cancelled: string | null; pickup?: string | null; partner: string | null; complaint: string | null; nudges: number; customerName?: string | null; account?: string | null; others?: string | null; messages: Array<{ who: "customer" | "support"; at: Date; text: string }> }) {
   const d = (x: Date) => x.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
