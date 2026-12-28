@@ -25,7 +25,8 @@ import { ShipmentTracking } from "@/components/tracking/ShipmentTracking";
 import { trackingForOrder } from "@/server/tracking/view";
 import { OrderSummary } from "@/components/orders/OrderSummary";
 import { orderSummary } from "@/server/orders/summary";
-import { isAdminView } from "@/server/finance/admin-view-costs";
+import { isAdminView, isStaffSession, partnersForShipments } from "@/server/finance/admin-view-costs";
+import { PartnerTag } from "@/components/portal/PartnerTag";
 import { AdminOrderCost } from "@/components/portal/AdminOrderCost";
 
 /** Whose order this is (Admin view only): org, business name and order number, nothing else. */
@@ -44,7 +45,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   if (!s) {
     // Admin view (owner 2026-12-18): staff opened another customer's order while logged in as someone else —
     // say whose order it is and offer to switch, instead of a bare 404. Customers and franchises still get 404.
-    const other = isAdminView(ctx.session) ? await orderOwner(id) : null;
+    const other = isStaffSession(ctx.session) ? await orderOwner(id) : null;
     if (!other || other.orgId === ctx.org.id) notFound();
     return (
       <section className="card" style={{ padding: 20, maxWidth: 620 }} role="status">
@@ -74,6 +75,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost and profit on this order
   const pnl = shipment && isAdminView(ctx.session)
     ? (await (await import("@/server/finance/pnl")).pnlShipments(null, ctx.org.id, undefined, shipment.id).catch(() => null))?.rows[0] ?? null : null;
+  const partner = shipment && isAdminView(ctx.session) ? (await partnersForShipments(ctx.org.id, [shipment.id]).catch(() => null))?.[shipment.id] ?? null : null;
 
   // Owner 2026-12-17: Pickup Guarantee and "Call me", only for accounts that have them
   const guarantee = shipment ? await guaranteeFor(ctx.org.id, order.id).catch(() => null) : null;
@@ -113,6 +115,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         trackHref={trackHref}
         awbHref={trackHref}
         left={<>
+          {partner && <section className="card" style={{ padding: 14, borderStyle: "dashed", borderColor: "#f59e0b", background: "#fffbf5" }} aria-label="Courier partner (Admin view)"><span className="small b" style={{ marginRight: 8 }}>Booked via</span><PartnerTag p={partner} /></section>}
           {pnl && <AdminOrderCost x={pnl} />}
           {guarantee && <PickupGuaranteeCard key={`${guarantee.shipmentId}-${guarantee.status}`} v={guarantee} />}
           <CallMeSlot orgId={ctx.org.id} userId={ctx.session.userId} orderId={order.id} topic={guarantee ? "pickup" : "delivery"} />

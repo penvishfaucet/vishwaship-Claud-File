@@ -25,6 +25,7 @@ import { openSupportChat } from "@/components/support-chat/PortalChat";
 import { SellerCodConfirm } from "@/components/portal/SellerCodConfirm";
 import { useLite } from "@/components/portal/lite/Lite";
 import { AdminCost } from "@/components/portal/AdminCost";
+import { PartnerTag } from "@/components/portal/PartnerTag";
 import type { OrderCost } from "@/server/finance/admin-view-costs";
 
 interface Props {
@@ -575,12 +576,13 @@ const orderHref = (r: OrderRow) =>
 
 function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
   const s = r.shipment;
+  const admin = useContext(AdminMode);
   if (!s) return r.orderStatus === "cancelled" ? <span className="small muted">Order cancelled</span> : <div className="small"><span className="muted">Not shipped yet</span><div><Link className="ov-link" href={orderHref(r)}>{r.orderStatus === "draft" ? "Edit draft →" : "Assign Courier →"}</Link></div></div>;
   const logo = carrierLogo(s.carrierCode);
   return (
     <div>
       <div className="row" style={{ gap: 6 }}>{logo && <img src={logo} alt="" width={22} height={22} style={{ objectFit: "contain" }} />}<span>{s.carrierName} {s.serviceName && s.serviceName !== s.carrierName ? <span className="muted">· {s.serviceName}</span> : null}</span></div>
-      <PartnerBtn s={s} />
+      {admin && <PartnerBtn s={s} />}
       <div className="ov-awb">AWB: {s.awb
         ? <><button type="button" className="ov-amt" style={{ textDecoration: "none" }} onClick={() => open({ kind: "track", shipmentId: s.id })} aria-label={`Track AWB ${s.awb}`}>{s.awb}</button><CopyBtn value={s.awb} label="AWB" /></>
         : <span className="ov-badge orange">AWB Pending</span>}</div>
@@ -597,13 +599,8 @@ function TrackingCell({ r, open }: { r: OrderRow; open: (d: DialogState) => void
   );
 }
 
-/** Admin only: the courier partner this order was booked through (e.g. Shipmozo B2B · VISM002B2B). */
-function PartnerBtn({ s }: { s: NonNullable<OrderRow["shipment"]> }) {
-  const admin = useContext(AdminMode);
-  const p = s.partner;
-  if (!admin || !p) return null;
-  return <span className="ov-partner" title="Courier partner this order was booked through (Admin only)">{p.label}{p.code ? <span className="ov-partner-code">{p.code}</span> : null}</span>;
-}
+/** Staff only: the courier partner this order was booked through (e.g. Shipmozo B2B · VISM002B2B). The server sends it only to Admin and to the Admin view of a customer. */
+const PartnerBtn = ({ s }: { s: NonNullable<OrderRow["shipment"]> }) => <PartnerTag p={s.partner} />;
 
 /** Courier hub codes like "Noida_Gateway_UP" read as "Noida Gateway UP". */
 const placeName = (l: string) => l.replace(/_/g, " ").replace(/\s+/g, " ").trim();
@@ -770,6 +767,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
         {show("orderDate") && <td className="date">{istDate(r.createdAt)} | {istTime(r.createdAt)}<div className="b">{SOURCE[r.source] ?? r.source}</div></td>}
         <td className="ord">
           <Link className="ov-link" href={admin ? adminHref(r) : `/portal/orders/${r.id}/`}>{r.orderNumber}</Link>
+          {!admin && s && <div><PartnerBtn s={s} /></div>}
           <div>Ref. ID: {r.externalOrderId ?? r.invoiceNumber ?? "--"}</div>
           <span className={`ov-badge ${b.cls}`}>{b.text}</span>
           <CodBadge r={r} open={open} />

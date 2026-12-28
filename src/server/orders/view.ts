@@ -7,6 +7,8 @@ import { bucketCondition, isBucket } from "@/server/portal/buckets";
 import { type CodInputs, type TabKey, LEGACY_GROUP, PAGE_SIZES, STATUS_TAB, isTab } from "@/lib/order-view";
 import type { PricedQuote } from "@/server/pricing/engine";
 import { labelFormatsFor } from "@/server/labels/formats";
+import { bookedVia } from "@/server/carriers/booked-via";
+import { hideProviders } from "@/server/customer-safe";
 
 const O = schema.orders, S = schema.shipments;
 
@@ -146,7 +148,8 @@ type Addr = { name?: string; mobile?: string; line1?: string; line2?: string; ci
  * One page of orders with everything the row shows. Tenant-scoped by orgId (from the session, never input).
  * orgId = null → every account (Admin → Orders; callers must be staff with shipments.read).
  */
-export async function listOrderRows(orgId: string | null, f: OrderFilters, opts: { limit?: number; offset?: number } = {}) {
+export async function listOrderRows(orgId: string | null, f: OrderFilters, opts: { limit?: number; offset?: number; /** staff in Admin view of this customer only (isAdminView): add the courier partner */ withPartner?: boolean } = {}) {
+  const staff = !orgId || !!opts.withPartner;
   const db = await getDb();
   const own = (col: Parameters<typeof eq>[0]) => (orgId ? eq(col, orgId) : undefined);
   const conds = baseConditions(orgId, f);
@@ -176,18 +179,9 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       .innerJoin(schema.orderTags, eq(schema.orderTags.id, schema.orderTagLinks.tagId)).where(and(own(schema.orderTags.orgId), inArray(schema.orderTagLinks.orderId, orderIds))) : none<{ orderId: string; id: string; name: string; color: string }>(),
   ]);
   // Admin only: which courier partner each order was booked through (e.g. Shipmozo B2B, Delhivery B2B, Velocity B2C)
-  const acctIds = orgId ? [] : [...new Set(base.flatMap((r) => (r.s ? [r.s.providerAccountId] : [])))];
+  const acctIds = !staff ? [] : [...new Set(base.flatMap((r) => (r.s ? [r.s.providerAccountId] : [])))];
   const accts = acctIds.length ? await db.select({ id: schema.providerAccounts.id, adapter: schema.providerAccounts.adapter, cfg: schema.providerAccounts.configPublic })
     .from(schema.providerAccounts).where(inArray(schema.providerAccounts.id, acctIds)) : [];
-  const { partnerLabel } = await import("@/lib/partner-panel");
-  const { partnerCodeFor } = await import("@/server/carriers/specs");
-  const partnerOf = (s: typeof S.$inferSelect, mode: string) => {
-    const a = accts.find((x) => x.id === s.providerAccountId);
-    const adapter = a?.adapter ?? s.provider;
-    const cfg = (a?.cfg ?? {}) as Record<string, unknown>;
-    const service = typeof cfg.service === "string" ? cfg.service : adapter === "delhivery_b2b" ? "B2B" : mode;
-    return { label: partnerLabel(adapter, service), code: a ? partnerCodeFor(adapter, cfg) : null };
-  };
   // WhatsApp COD confirmation access + switch, per account on the page (one account in the Customer Portal)
   const orgIds = [...new Set(base.map((r) => r.o.orgId))];
   const { orgInFreeTrial } = await import("@/server/free-trial");
@@ -246,14 +240,14 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       consignee: o.consignee as Addr,
       pickup, warehouseId: o.warehouseId,
       shipment: s ? {
-        id: s.id, provider: s.provider, carrierCode: s.carrierCode, carrierName: s.carrierName, serviceName: s.serviceName,
+        id: s.id, provider: staff || s.provider === "demo" ? s.provider : "courier", carrierCode: s.carrierCode, carrierName: s.carrierName, serviceName: s.serviceName,
         awb: s.awb, lr: s.lrNumber && s.lrNumber !== s.awb ? s.lrNumber : null, pieces: Array.isArray(s.pieceIds) ? (s.pieceIds as string[]).length : 0,
         bookingStatus: s.bookingStatus, status: s.status, pickupStatus: s.pickupStatus,
         lastLocation: s.lastLocation ?? ev?.location ?? null, lastEventAt: (s.lastEventAt ?? ev?.at)?.toISOString() ?? null, lastRaw: ev?.raw ?? null,
-        lastSyncAt: s.lastSyncAt?.toISOString() ?? null, lastSyncError: s.lastSyncError, syncFailures: s.syncFailures,
+        lastSyncAt: s.lastSyncAt?.toISOString() ?? null, lastSyncError: staff || !s.lastSyncError ? s.lastSyncError : hideProviders(s.lastSyncError), syncFailures: s.syncFailures,
         etaDate: s.etaDate?.toISOString() ?? null, etaByCourier: s.etaByCourier, deliveredAt: s.deliveredAt?.toISOString() ?? null,
         labelFormats: labelFormatsFor(s.provider, { customer: orgId != null }), // orgId null = Admin list
-        partner: orgId ? null : partnerOf(s, o.mode), // never in the Customer Portal
+        partner: staff ? bookedVia(s.provider, accts.find((x) => x.id === s.providerAccountId), o.mode) : null, // never sent to a customer
         cancellable: s.bookingStatus === "confirmed" && ["booked", "pickup_pending"].includes(s.status) && o.status !== "cancelled",
       } : null,
       cancellableOrder: !s && ["draft", "ready", "cod_hold", "booking_failed"].includes(o.status),

@@ -1,9 +1,10 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { after } from "next/server";
 import { kickJobsIfIdle } from "@/server/jobs/kick";
 import { PortalShell } from "@/components/portal/PortalShell";
-import { exitCustomerView } from "@/server/admin/impersonate";
+import { exitCustomerView, switchPortalView } from "@/server/admin/impersonate";
 import { customerLogout } from "@/server/auth/actions";
 import { portalContext } from "@/server/portal/context";
 import { CONTENT_KEYS, t } from "@/server/content";
@@ -58,6 +59,8 @@ export default async function PortalLayout({ children }: { children: React.React
   const ctx = await portalContext();
   const viewingAsAdmin = !!ctx.session.impersonatorId;
   const viewingAsFranchise = ctx.session.impersonatorKind === "franchise";
+  // Owner 2026-12-29: "Customer view" of a staff session — the page as the customer sees it (only this bar on top is ours)
+  const customerView = !!ctx.session.customerPreview;
   const db = await getDb();
   const orgId = ctx.org.id;
   // Speed (2026-12-17): everything below is asked side by side in two rounds, not one question after another
@@ -127,11 +130,19 @@ export default async function PortalLayout({ children }: { children: React.React
       navBadges={navBadges}
     >
       {viewingAsAdmin && (
-        <div className="impersonation-bar" role="status">
+        <div className={`impersonation-bar${customerView ? " cust" : ""}`} role="status">
           <ShieldAlert size={18} aria-hidden />
           {viewingAsFranchise
             ? <span><b>Franchise view:</b> you are working for <b>{ctx.org.businessName}</b>. Bookings, labels, tickets and tracking work as usual; KYC, bank and courier accounts stay with the customer. Everything is recorded.</span>
+            : customerView
+            ? <span><b>Customer view:</b> this is what <b>{ctx.org.businessName}</b> sees. Courier partner, cost and profit are hidden. You are still logged in as staff: anything you do here is real and recorded.</span>
             : <span><b>Admin view:</b> you are logged in as <b>{ctx.org.businessName}</b> ({ctx.session.email ?? ctx.session.name}). Everything you do here is recorded in the audit log.</span>}
+          {!viewingAsFranchise && (
+            <form action={switchPortalView} className="view-switch" role="group" aria-label="View">
+              <button name="view" value="admin" aria-pressed={!customerView}>Admin view</button>
+              <button name="view" value="customer" aria-pressed={customerView}>Customer view</button>
+            </form>
+          )}
           <form action={exitCustomerView}><button className="btn btn-sm btn-navy">{viewingAsFranchise ? "Exit to Franchise" : "Exit to Admin"}</button></form>
         </div>
       )}
@@ -144,7 +155,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <Link className="btn btn-orange btn-sm" href="/portal/pickup-check/">Answer now</Link>
         </div>
       )}
-      {agreement?.ask && !viewingAsAdmin && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
+      {agreement?.ask && (!viewingAsAdmin || customerView) && <AgreementBanner must={agreement.must} updated={!!agreement.latest} />}
       {!viewingAsAdmin && <CustomerPopup p={personal} />}
       {!viewingAsAdmin && <ApologyPopup show={apologyDue && !personal} name={ctx.session.name ?? ""} orgId={orgId} />}
       {/* one message at a time: the others follow once the apology is closed */}
@@ -152,10 +163,11 @@ export default async function PortalLayout({ children }: { children: React.React
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
       {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
       {kycPending && !viewingAsAdmin && !apology && !showDue && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
-      {kycPending && !viewingAsAdmin && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
-      {shippingOnly && !viewingAsAdmin && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
+      {kycPending && (!viewingAsAdmin || customerView) && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
+      {shippingOnly && (!viewingAsAdmin || customerView) && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
       {!viewingAsAdmin && <AppBeta where="portal" />}
-      <LiteProvider margin={lite}>{children}</LiteProvider>
+      {/* the key drops what a page already loaded (e.g. rates with our cost) when staff switch the view */}
+      <Fragment key={customerView ? "customer" : "own"}><LiteProvider margin={lite}>{children}</LiteProvider></Fragment>
     </PortalShell>
   );
 }

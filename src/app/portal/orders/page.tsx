@@ -22,7 +22,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const prefs = (u?.prefs ?? {}) as { ordersHidden?: string[]; ordersPageSize?: number };
   const f = parseOrderFilters({ ...sp, size: sp.size ?? (prefs.ordersPageSize ? String(prefs.ordersPageSize) : undefined) });
   const [counts, data, options, storeSync, tracking, sellerBoxes] = await Promise.all([
-    tabCounts(ctx.org.id, f), listOrderRows(ctx.org.id, f), filterOptions(ctx.org.id), hasFeature(ctx.org.id, "store_channels"), hasFeature(ctx.org.id, "tracking"),
+    tabCounts(ctx.org.id, f), listOrderRows(ctx.org.id, f, { withPartner: isAdminView(ctx.session) }), filterOptions(ctx.org.id), hasFeature(ctx.org.id, "store_channels"), hasFeature(ctx.org.id, "tracking"),
     hasFeature(ctx.org.id, "order_card_seller_boxes"), // on only for AK Superfast Courier Service (Admin → Customer → Features)
   ]);
   const keys = [

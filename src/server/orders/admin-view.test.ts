@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
 
 const client = new PGlite();
@@ -66,6 +67,33 @@ describe("Admin All Shipments uses the portal's status logic", () => {
     expect((await V.listOrderRows(null, F({ tab: "in_transit" }))).rows.map((r) => r.customer.name).sort()).toEqual(["Xylo Traders", "Yarn House"]);
     // a customer's own list never carries another customer's rows
     expect((await V.listOrderRows("org_x", F())).rows.every((r) => r.customer.id === "org_x")).toBe(true);
+  });
+});
+
+describe("Courier partner badge (owner 2026-12-29): staff in Admin view only", () => {
+  const ship = async (opts?: { withPartner?: boolean }) => (await V.listOrderRows("org_x", F(), opts)).rows.find((r) => r.id === "x1")!.shipment!;
+  it("the customer's own list names neither the partner nor the provider; Admin view and Admin lists do", async () => {
+    await db.insert(schema.providerAccounts).values({ id: "pa_sm", category: "shipping", adapter: "shipmozo", label: "Shipmozo", configPublic: { service: "B2C" } } as typeof schema.providerAccounts.$inferInsert);
+    await db.update(schema.shipments).set({ provider: "shipmozo", providerAccountId: "pa_sm", lastSyncError: "Shipmozo: timeout" }).where(eq(schema.shipments.id, "s_x1"));
+    const own = await ship();
+    expect(own.partner).toBeNull();
+    expect(JSON.stringify(own)).not.toMatch(/shipmozo/i);
+    expect((await ship({ withPartner: true })).partner?.label).toBe("Shipmozo B2C");
+    expect((await V.listOrderRows(null, F())).rows.find((r) => r.id === "x1")!.shipment!.partner?.label).toBe("Shipmozo B2C");
+  });
+  it("partner per shipment stays inside the account that is open", async () => {
+    const { partnersForShipments } = await import("@/server/finance/admin-view-costs");
+    expect((await partnersForShipments("org_x", ["s_x1", null]))["s_x1"].label).toBe("Shipmozo B2C");
+    expect(await partnersForShipments("org_y", ["s_x1"])).toEqual({});
+  });
+  it("Customer view turns the staff figures off; customers and franchises never have them", async () => {
+    const { isAdminView, isStaffSession } = await import("@/server/finance/admin-view-costs");
+    const staff = { impersonatorId: "u_staff", impersonatorKind: "staff" };
+    expect(isAdminView(staff)).toBe(true);
+    expect(isAdminView({ ...staff, customerPreview: true })).toBe(false);
+    expect(isStaffSession({ ...staff, customerPreview: true })).toBe(true);
+    expect(isAdminView({ impersonatorId: null, impersonatorKind: null })).toBe(false);
+    expect(isAdminView({ impersonatorId: "u_fr", impersonatorKind: "franchise" })).toBe(false);
   });
 });
 
