@@ -231,6 +231,8 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
     // closing the ticket: one "thank you, rate us" mail (with the closing note); otherwise each reply is mailed
     if ((status === "resolved" || status === "closed") && status !== t.status) await queueTicketNotice({ kind: "status", ticketId: t.id, status, messageId: msgId, at: Date.now() });
     else if (msgId) await queueTicketNotice({ kind: "reply", ticketId: t.id, messageId: msgId });
+    // "our team will tell you": the owner gets this ticket by mail, with reminders (owner rule 2026-12-28)
+    if (msgId) await (await import("@/server/owner-promise")).watchPromise(t.id);
   }
   return { id: msgId, replay: false, status, orgId: t.orgId, number: t.number };
 }

@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql } fro
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
+import { watchPromise } from "@/server/owner-promise";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
@@ -820,6 +821,8 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   }
   await typing.stop();
   const s = await sendDraft(replyId, {}, AGENT_USER);
+  // only a person can go on: the owner is reminded until somebody has answered, whatever words the answer used
+  if (call && call !== "upset") await watchPromise(ticketId, { force: true });
   // off the open list, unless this chat still holds another parcel's problem; a new message here opens it again
   if (s.ok && same && (!row.shipmentId || row.shipmentId === t.shipmentId)) {
     await db.update(schema.tickets).set({ status: "resolved" }).where(and(eq(schema.tickets.id, ticketId), eq(schema.tickets.status, "open"),

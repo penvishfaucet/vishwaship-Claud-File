@@ -13,7 +13,7 @@ const T = schema.tickets, M = schema.ticketMessages, L = schema.emailLogs;
 const H = 3600_000;
 const appUrl = () => (process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "");
 
-export type OwnerCall = { reason: OwnerCallReason; ticketId?: string; careCallId?: string; callbackId?: string; why?: string; next?: string };
+export type OwnerCall = { reason: OwnerCallReason; ticketId?: string; careCallId?: string; callbackId?: string; why?: string; next?: string; /** src/server/owner-promise.ts: which promise, which reminder, how long the customer waits. */ promise?: { key: string; step: number; hours: number } };
 const subjectOf = (n: OwnerCall) => n.ticketId ?? n.careCallId ?? n.callbackId ?? "";
 
 /** Never throws: the mail must not fail the ticket or the call. */
@@ -133,11 +133,14 @@ export async function sendOwnerCall(n: OwnerCall, now = new Date()): Promise<str
   const prefix = `owner_call:${f.key}:`;
   const recent = await db.select({ k: L.dedupeKey, status: L.status }).from(L).where(and(eq(L.event, "owner_call"), like(L.dedupeKey, `${prefix.replace(/_/g, "\\_")}%`), gt(L.createdAt, new Date(now.getTime() - OWNER_CALL_QUIET_H * H))));
   const gone = recent.filter((r) => r.status === "sent").map((r) => r.k!.slice(prefix.length).split(":")[0]);
-  if (gone.includes(n.reason) || (gone.length && !OWNER_CALL_STRONG.includes(n.reason))) return "told already";
+  // a promise to the customer has its own plan of mails: never held back by another mail
+  if (n.promise) { /* always */ }
+  else if (gone.includes(n.reason) || (gone.length && !OWNER_CALL_STRONG.includes(n.reason))) return "told already";
 
-  const r = OWNER_CALL_REASONS[n.reason];
+  const base = OWNER_CALL_REASONS[n.reason], again = n.promise && n.promise.step > 0 ? n.promise : null;
+  const r = again ? { ...base, title: `Reminder ${again.step}: ${again.hours} ghante se grahak aapke jawab ka intezaar kar raha hai` } : base;
   // the phone rings at once; the mail with the whole problem follows. The key keeps a retried mail from ringing again.
-  const slot = Math.floor(now.getTime() / (OWNER_CALL_QUIET_H * H));
+  const slot = n.promise ? `${n.promise.key}_${n.promise.step}` : Math.floor(now.getTime() / (OWNER_CALL_QUIET_H * H));
   try {
     const { enqueue } = await import("@/server/jobs/runner");
     const words = (n.why?.trim() || f.msgs?.filter((m) => m.authorKind === "customer").at(-1)?.body.trim() || f.about.filter(Boolean).join(" · ") || r.next).replace(/\s+/g, " ");
@@ -151,6 +154,8 @@ export async function sendOwnerCall(n: OwnerCall, now = new Date()): Promise<str
     so_far_block: brief?.soFar ? `Ab tak kya hua:\n${brief.soFar}` : "", next_step: brief?.say || n.next?.trim().slice(0, 400) || r.next,
     message_block: f.said ? `Grahak ne likha:\n${f.said.slice(0, 1400)}` : "",
     call_link: f.mobile ? `tel:+91${f.mobile}` : "", whatsapp_link: f.mobile ? ownerCallWhatsApp(f.mobile, f.ref) : "", chat_link: f.chat ?? "", list_link: f.list ?? "",
+    done_link: n.promise && f.ticket ? (await import("@/server/owner-promise")).promiseDoneLink(appUrl(), f.ticket.id) : "",
+    reminder_note: n.promise ? "Jab tak grahak ko jawab nahi milta, reminder aate rahenge: 2, 3 aur 4 ghante par, phir har 2 ghante par (raat 10 se subah 8 tak nahi). Support chat mein jawab dete hi reminder apne aap band ho jayenge. Phone par baat kar li ho to “Ho gaya” dabaiye." : "",
     details_title: "Grahak ki jaankari",
     details_block: [`Company: ${f.business}`, f.person && f.person !== f.business ? `Naam: ${f.person}` : "", `Mobile: ${f.mobile ? `+91 ${f.mobile}` : "number nahi mila"}`, ...f.about, ...parcel].filter(Boolean).map((x) => x.replace(/[\r\n]+/g, " ")).join("\n"),
   };

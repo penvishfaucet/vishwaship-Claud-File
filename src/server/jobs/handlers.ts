@@ -501,8 +501,15 @@ registerHandler("owner.alert", async (p, attempts): Promise<JobResult> => {
   try { await sendOwnerAlert(p as never); return { done: true }; }
   catch (e) { return attempts >= 5 ? { done: true } : { retryInSec: 60, error: (e as Error).message }; }
 });
+/** owner.promise — "our team will tell you" was said to a customer: mail to the owner, then reminders until it is answered. */
+registerHandler("owner.promise", async (p): Promise<JobResult> => {
+  const { promiseStep } = await import("@/server/owner-promise");
+  try { await promiseStep(p as never); return { done: true }; }
+  catch (e) { return { retryInSec: 120, error: (e as Error).message }; }
+});
 registerHandler("owner.call_sweep", async (): Promise<JobResult> => {
   await (await import("@/server/owner-call")).sweepWaitingCustomers();
+  await (await import("@/server/owner-promise")).sweepPromises();
   return { done: true };
 });
 

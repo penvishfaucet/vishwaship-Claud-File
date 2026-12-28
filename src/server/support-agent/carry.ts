@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNotNull, lte, ne, notInArray, sql } from "drizzle
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
+import { watchPromise } from "@/server/owner-promise";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
@@ -50,6 +51,7 @@ async function save(t: Ticket, care: TicketCare, hindi?: { why: string; next: st
   await db.update(T).set({ care }).where(eq(T.id, t.id));
   if (care.on === "team" && was !== "team") await staffAlert(`Ticket ${t.number} needs you: ${care.why}`.slice(0, 200), `/admin/tickets/?open=${t.id}`);
   if (care.on === "team" && was !== "team" && t.category !== "wallet_recharge") await queueOwnerCall({ reason: "team", ticketId: t.id, ...hindi });
+  if (care.on === "team") await watchPromise(t.id, { force: true });
 }
 
 async function post(t: Ticket, body: string, status?: "resolved") {
