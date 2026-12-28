@@ -1,5 +1,6 @@
 import { courierDate } from "@/lib/eta";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
+import { shipmozoPricedGrams } from "@/lib/shipmozo-size-weight";
 import { shipmozoB2cTakesB2b, shipmozoBooksBoxes } from "./shipmozo-rules";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { type BookResult, type NormalizedStatus, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
@@ -314,6 +315,8 @@ export const shipmozoAdapter: ShippingAdapter = {
       if (seen.has(p.courierId)) continue; // the same courier from both requests
       seen.add(p.courierId);
       if (isLtl) p.quote.providerQuoteRef = `${p.quote.providerQuoteRef}:ltl`; // booked as B2B cargo with the box list
+      const byWeight = service === "B2B" ? shipmozoPricedGrams(p.quote.serviceName, req.packages) : null;
+      if (byWeight && byWeight > p.quote.chargeableWeightGrams) p.quote.pricedWeightGrams = byWeight;
       quotes.push(p.quote);
     }
     if (!quotes.length) return { ok: false, error: { category: skipped.length ? "upstream" : "not_serviceable", message: skipped.length ? `Courier partner rate could not be verified: ${skipped[0]}` : `Courier partner has no courier from ${req.originPincode} to ${req.destinationPincode} for this shipment`, retryable: false } };

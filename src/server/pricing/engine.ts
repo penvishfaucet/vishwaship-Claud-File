@@ -37,6 +37,8 @@ export interface ProviderQuote {
   taxInclusive: boolean;
   taxRateBps: Bps;
   chargeableWeightGrams: number;
+  /** Display only: the weight the courier's price really follows when its reply does not say it (lib/shipmozo-size-weight.ts). */
+  pricedWeightGrams?: number;
   providerQuoteRef?: string;
   /** Set when a surcharge (e.g. ODA) may apply but its amount is not confirmed: shown, never bookable. */
   pending?: string;
@@ -96,6 +98,8 @@ export interface PricedQuote {
   mode: "B2C" | "B2B";
   etaDays?: number;
   chargeableWeightGrams: number;
+  /** Display only, see ProviderQuote. */
+  pricedWeightGrams?: number;
   lines: PricedLine[];
   costPreTax: Paise;
   eligibleCostPreTax: Paise;
@@ -172,6 +176,7 @@ export function priceQuote(
     mode: q.mode,
     etaDays: q.etaDays,
     chargeableWeightGrams: q.chargeableWeightGrams,
+    ...(q.pricedWeightGrams ? { pricedWeightGrams: q.pricedWeightGrams } : {}),
     lines,
     costPreTax: eligibleCostPreTax + passThroughPreTax,
     eligibleCostPreTax,
