@@ -17,5 +17,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ pin: str
     const f = await pinFlags(pin);
     return NextResponse.json({ pin, city: r.city, state: r.state, locality: r.locality ?? null, oda: f?.oda ?? null, nsz: f?.nsz ?? false }, { headers: { "cache-control": "public, max-age=3600" } });
   }
-  return NextResponse.json({ pin, city: r.city, state: r.state, locality: r.locality ?? null }, { headers: { "cache-control": "public, max-age=86400" } });
+  return NextResponse.json({ pin, city: r.city, state: r.state, locality: r.locality ?? null }, { headers: { "cache-control": `public, max-age=${r.partial ? 3600 : 86400}` } });
 }

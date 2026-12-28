@@ -13,5 +13,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ pin: st
   const r = await lookupPincode(pin);
   if (r.status === "not_found") return apiError(404, "not_found", "No match for this PIN code — check it or enter City and State yourself");
   if (r.status === "error") return apiError(502, "provider_error", r.message);
-  return NextResponse.json({ pin, city: r.city, state: r.state, source: r.source, partial: !!r.partial }, { headers: { "cache-control": "private, max-age=86400" } });
+  return NextResponse.json({ pin, city: r.city, state: r.state, source: r.source, partial: !!r.partial, unlisted: !!r.unlisted }, { headers: { "cache-control": `private, max-age=${r.partial ? 3600 : 86400}` } });
 }

@@ -187,7 +187,7 @@ export async function addDistrict(actor: string, franchiseId: string, stateIn: s
   return { state, district: district.name, known: district.known };
 }
 
-export type PinLookup = (pin: string) => Promise<{ status: string; city?: string; state?: string; partial?: boolean; source?: string }>;
+export type PinLookup = (pin: string) => Promise<{ status: string; city?: string; state?: string; partial?: boolean; unlisted?: boolean; source?: string }>;
 
 /** Give one extra PIN (for a partial area). The PIN's district comes from the India Post directory. */
 export async function addPincode(actor: string, franchiseId: string, pinIn: string, lookup: PinLookup) {
@@ -196,7 +196,7 @@ export async function addPincode(actor: string, franchiseId: string, pinIn: stri
   const pin = pinIn.trim();
   if (!/^[1-9]\d{5}$/.test(pin)) throw new FranchiseError("Enter a valid 6-digit PIN");
   const r = await lookup(pin);
-  if (r.status !== "found" || !r.state) throw new FranchiseError("This PIN was not found in the India Post directory");
+  if (r.status !== "found" || !r.state || r.unlisted) throw new FranchiseError("This PIN was not found in the India Post directory");
   if (r.partial || r.source === "offline" || !r.city) throw new FranchiseError("The PIN directory is not answering right now, so the district cannot be checked. Try again in a few minutes.");
   const state = canonicalState(r.state) ?? r.state;
   const district = canonicalDistrict(state, r.city).name;

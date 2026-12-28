@@ -7,8 +7,10 @@ import { safeFetch } from "@/server/security/safe-fetch";
  * Only the 6-digit PIN is sent. The directory is sometimes slow or briefly answers "Error" for a real PIN,
  * so each lookup tries twice; if it is still down we fall back to the offline state guess (marked partial)
  * instead of failing the form. A "no match" is remembered for 1 hour only, so a hiccup never sticks.
+ * The directory is not complete (783386 Assam is missing, yet couriers deliver there): a PIN it does not list, but
+ * whose prefix belongs to a state, is "found" with unlisted: true. The couriers decide whether they serve it.
  */
-export type PinResult = { status: "found"; city: string; state: string; locality?: string; source: "india_post" | "offline"; partial?: boolean } | { status: "not_found" } | { status: "error"; message: string };
+export type PinResult = { status: "found"; city: string; state: string; locality?: string; source: "india_post" | "offline"; partial?: boolean; unlisted?: boolean } | { status: "not_found" } | { status: "error"; message: string };
 const cache = new Map<string, { at: number; ttl: number; v: PinResult }>();
 const FOUND_TTL = 7 * 86400_000, MISS_TTL = 3600_000;
 
@@ -36,7 +38,10 @@ export async function lookupPincode(pin: string): Promise<PinResult> {
     } catch (e) { err = e as Error; }
   }
   if (v?.status === "found" || (v?.status === "not_found" && !err)) {
-    cache.set(pin, { at: Date.now(), ttl: v.status === "found" ? FOUND_TTL : MISS_TTL, v });
+    const ttl = v.status === "found" ? FOUND_TTL : MISS_TTL;
+    const state = v.status === "not_found" ? guessPincode(pin).state : undefined;
+    if (state) v = { status: "found", city: "", state, source: "offline", partial: true, unlisted: true };
+    cache.set(pin, { at: Date.now(), ttl, v });
     if (cache.size > 20_000) cache.clear();
     return v;
   }

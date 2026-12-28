@@ -66,6 +66,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [whBusy, setWhBusy] = useState<string | null>(null);
   const [fe, setFe] = useState<{ line1?: string; pin?: string; pinRetry?: boolean; mobile?: string }>({});
   const [pinState, setPinState] = useState<"idle" | "loading">("idle");
+  /** the PIN is missing from the India Post list: allowed, but the customer types the city */
+  const [pinNote, setPinNote] = useState(false);
   const [match, setMatch] = useState<null | { id: string; name: string; email: string; addresses: Addr[] }>(null);
   const [matchState, setMatchState] = useState<"idle" | "loading" | "none">("idle");
   const latestPin = useRef("");
@@ -163,7 +165,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
 
   async function lookupPin(v: string) {
     latestPin.current = v;
-    setPinState("loading"); setFe((x) => ({ ...x, pin: undefined, pinRetry: false }));
+    setPinState("loading"); setPinNote(false); setFe((x) => ({ ...x, pin: undefined, pinRetry: false }));
     // a brief server restart or network blip should not stop the form: ask once more before giving up
     const ask = async () => {
       for (let i = 0; ; i++) {
@@ -181,7 +183,10 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     try {
       const { r, j } = await ask();
       if (latestPin.current !== v) return; // a newer PIN was typed — ignore this late answer
-      if (r.ok) setC((s) => (s.pincode === v ? { ...s, city: j.city || s.city, state: j.state || s.state } : s));
+      if (r.ok) {
+        setC((s) => (s.pincode === v ? { ...s, city: j.city || s.city, state: j.state || s.state } : s));
+        setPinNote(!!j.unlisted);
+      }
       else if (r.status === 404 || r.status === 422) setFe((x) => ({ ...x, pin: j.error?.message ?? "No match for this PIN code" }));
       else if (r.status === 401) setFe((x) => ({ ...x, pin: "Your session has ended — log in again to look up the PIN." }));
       else throw new Error(`HTTP ${r.status}`);
@@ -200,7 +205,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
     // new PIN → clear the old locality, then look it up automatically once complete
     setC((s) => ({ ...s, pincode: v, city: "", state: "" }));
     setFe((x) => ({ ...x, pin: undefined, pinRetry: false }));
-    latestPin.current = v;
+    latestPin.current = v; setPinNote(false);
     if (/^[1-9]\d{5}$/.test(v)) void lookupPin(v);
     else if (v.length === 6) setFe((x) => ({ ...x, pin: "Enter a valid 6-digit PIN code" }));
   };
@@ -559,6 +564,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="c2">Address line 2 (optional)</label><input id="c2" className="input" value={c.line2} onChange={(e) => setC({ ...c, line2: e.target.value })} /></div>
                   <div className="field"><label htmlFor="cp">PIN code <span aria-hidden className="t-debit">*</span></label><input id="cp" className={`input hl${fe.pin ? " invalid" : ""}`} inputMode="numeric" maxLength={6} aria-invalid={!!fe.pin} aria-describedby={fe.pin ? "cp-err" : undefined} value={c.pincode} onChange={(e) => setPin(e.target.value)} />
                     {pinState === "loading" && <span className="tiny muted">Finding city and state…</span>}
+                    {pinNote && pinState === "idle" && !fe.pin && <span className="tiny muted" role="status">This PIN code is not in the India Post list. Check it and enter the city yourself — couriers may still deliver here.</span>}
                     {fe.pin && <span id="cp-err" className="field-err" role="alert">{fe.pin}{fe.pinRetry && <> <button type="button" className="linkbtn" onClick={() => lookupPin(c.pincode)}><RefreshCw size={12} /> Retry</button></>}</span>}</div>
                   <div className="field"><label htmlFor="cc">City / district <span aria-hidden className="t-debit">*</span></label><input id="cc" className="input" value={c.city} onChange={(e) => setC({ ...c, city: e.target.value })} /></div>
                   <div className="field"><label htmlFor="cs">State <span aria-hidden className="t-debit">*</span></label><input id="cs" className="input" value={c.state} onChange={(e) => setC({ ...c, state: e.target.value })} /></div>

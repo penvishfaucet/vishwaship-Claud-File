@@ -320,7 +320,7 @@ function PinLine({ st, route, side }: { st: PinSt; route: RouteSt; side: "pickup
   if (st.s === "loading") return <span className="lc-pin wait" role="status">Checking pincode…</span>;
   if (st.s === "bad") return <span className="lc-pin bad" role="alert">Wrong pincode — please check.</span>;
   if (st.s === "down") return <span className="lc-pin wait">Could not look up this pincode right now — you can still check rates.</span>;
-  const place = `${st.city}, ${st.state}`;
+  const place = [st.city, st.state].filter(Boolean).join(", ");
   const blocked = route.s === "none" && (route.side === side || (route.side === "route" && side === "delivery"));
   return (
     <span className={`lc-pin ${blocked ? "bad" : "ok"}`} role="status">
