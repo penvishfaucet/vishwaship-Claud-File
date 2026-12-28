@@ -61,14 +61,13 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
         <tbody>{staff.map(({ user: u, code, step }) => (
           <tr key={u.id}>
             <td className="mono small">{code}</td><td>{u.name}{u.id === me.userId ? " (you)" : ""}</td><td className="small">{u.email}</td>
-            <td><span className={`chip ${STEP_TEXT[step].chip}`}>{STEP_TEXT[step].label}</span><br /><Link className="link small" href={`/admin/staff/${u.id}/`}>Roles, pay, KYC</Link></td>
+            <td><span className={`chip ${STEP_TEXT[step].chip}`}>{STEP_TEXT[step].label}</span><br /><Link className="link small" href={`/admin/staff/${u.id}/`}>Roles, pay, KYC</Link>{me.role === "owner" && u.id !== me.userId && <><br /><Link className="small t-debit" href={`/admin/staff/${u.id}/delete/`}>Delete / Reset</Link></>}</td>
             <td>{roleNames(rolesOf(joinRoles(u.staffRole, u.extraRoles))) || "Team portal"}<br />{u.id !== me.userId && <Link className="link small" href={`/admin/staff/${u.id}/`}>Change</Link>}</td>
             <td><span className={`chip ${u.active ? "c-active" : "c-cancelled"}`}>{u.active ? (u.mustResetPassword ? "Invited" : "Active") : "Deactivated"}</span></td>
             <td><form action={manageStaff} className="row" style={{ gap: 4 }}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="op" value="mobile" /><input aria-label={`Mobile for ${u.name}`} name="mobile" className="input" inputMode="numeric" maxLength={14} placeholder="10-digit mobile" defaultValue={u.mobile ?? ""} style={{ width: 150 }} /><button className="btn btn-sm btn-outline">Save</button></form></td>
             <td><div className="row" style={{ gap: 4 }}>
               <form action={manageStaff}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="op" value="revoke" /><button className="btn btn-sm btn-outline">Revoke sessions</button></form>
               {u.id !== me.userId && <form action={manageStaff}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="op" value={u.active ? "deactivate" : "activate"} /><button className={u.active ? "btn btn-sm btn-red" : "btn btn-sm btn-green"}>{u.active ? "Deactivate" : "Activate"}</button></form>}
-              {me.role === "owner" && u.id !== me.userId && <Link className="btn btn-sm btn-outline t-debit" href={`/admin/staff/${u.id}/delete/`}>Delete / Reset</Link>}
             </div></td>
           </tr>
         ))}</tbody></table></div>
