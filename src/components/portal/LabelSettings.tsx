@@ -1,17 +1,21 @@
 "use client";
 import { useEffect, useState } from "react";
-import { BRAND_FONTS, BRAND_LINE, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont, brandScale, layoutBrandText, tooLight } from "@/lib/label-brand";
+import { BIG_LOGO, BRAND_FONTS, BRAND_LINE, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont, LABEL_PRINT_FIELDS, type LabelPrintFields, brandScale, layoutBrandText, tooLight } from "@/lib/label-brand";
 import { LABEL_FORMATS } from "@/lib/org-settings";
 import { PRINT_HINT } from "@/lib/order-view";
 
-type V = { format: string; showSellerAddress: boolean; showProducts: boolean; showCodAmount: boolean; showOrderValue: boolean; showSellerPhone: boolean; showLogo: boolean; logo: string; brandMode: "logo" | "text"; brandText: string; logoSize: "s" | "m" | "l"; brandFont: BrandFont; brandBold: boolean; brandItalic: boolean; brandUnderline: boolean; brandCaps: boolean; brandColor: string; brandScale?: number };
+type V = { format: string; showSellerAddress: boolean; showProducts: boolean; showCodAmount: boolean; showOrderValue: boolean; showSellerPhone: boolean; showLogo: boolean; logo: string; brandMode: "logo" | "text"; brandText: string; logoSize: "s" | "m" | "l"; brandFont: BrandFont; brandBold: boolean; brandItalic: boolean; brandUnderline: boolean; brandCaps: boolean; brandColor: string; brandScale?: number; printFields: LabelPrintFields; bigLogo: boolean };
 const COLORS = [["#000000", "Black"], ["#0b1f3a", "Navy"], ["#1d4ed8", "Blue"], ["#047857", "Green"], ["#b91c1c", "Red"], ["#c2410c", "Orange"], ["#7e22ce", "Purple"], ["#be185d", "Pink"]] as const;
 const PLAIN = { brandFont: "modern", brandBold: true, brandItalic: false, brandUnderline: false, brandCaps: true, brandColor: "#000000", brandScale: 100 } as const;
 /** The label's logo cell in points (48 x 11 mm, 1.4 mm padding), so the preview has the printed proportions. */
 const CELL = { w: 136, h: 31.2, pad: 4 };
+const BIG_CELL = { w: 272 * BIG_LOGO.share, h: 31.2 + (BIG_LOGO.extraMm * 72) / 25.4, pad: 4 };
+
+const cellOf = (v: V) => (v.bigLogo ? BIG_CELL : CELL);
 
 /** The brand name drawn as the label PDF draws it (same layout code), measured with the screen's own font. */
 function BrandText({ v, text }: { v: V; text: string }) {
+  const CELL = cellOf(v);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []); // text is measured in the browser only
   if (!ready) return null;
@@ -74,6 +78,7 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "", whiteLa
   const shownLogo = v.showLogo && v.brandMode === "logo" ? v.logo : "";
   const shownText = v.showLogo && v.brandMode === "text" ? v.brandText.trim() : "";
   const active = !!(shownLogo || shownText);
+  const box = active ? cellOf(v) : CELL;
   const scale = brandScale(v), pct = Math.round(scale * 100);
   const setPct = (n: number) => set("brandScale", Math.min(BRAND_SCALE_MAX, Math.max(BRAND_SCALE_MIN, Math.round(n))));
   const styleButtons = [["brandBold", "Bold", { fontWeight: 700 }], ["brandItalic", "Italic", { fontStyle: "italic" }], ["brandUnderline", "Underline", { textDecoration: "underline" }], ["brandCaps", "CAPITALS", {}]] as const;
@@ -110,9 +115,9 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "", whiteLa
   }
   // the label's first row, as it prints: the customer's mark large on the left, Vishwaship small beside the date
   const topRow = (
-        <div className="mt8" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
+        <div className="mt8" style={{ display: "grid", gridTemplateColumns: active && v.bigLogo ? `${BIG_LOGO.share}fr ${1 - BIG_LOGO.share}fr` : "1fr 1fr", border: "1.5px solid #111", background: "#fff", color: "#111", fontFamily: "Arial, sans-serif" }}>
           {/* the picture is drawn inside a fixed box (as on the label): it can never spill out of its cell */}
-          <div style={{ borderRight: "1.5px solid #111", aspectRatio: `${CELL.w} / ${CELL.h}`, position: "relative", overflow: "hidden", minWidth: 0 }}>
+          <div style={{ borderRight: "1.5px solid #111", aspectRatio: `${box.w} / ${box.h}`, position: "relative", overflow: "hidden", minWidth: 0 }}>
             <div style={{ position: "absolute", inset: shownText ? 0 : 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {shownLogo ? <img src={shownLogo} alt="Your logo" style={{ display: "block", width: `${scale * 100}%`, height: `${scale * 100}%`, objectFit: "contain" }} />
@@ -203,10 +208,28 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "", whiteLa
             </div>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setV((o) => ({ ...o, ...(o.brandMode === "text" ? PLAIN : { brandScale: 100 }) })); setState("idle"); }}>Reset</button>
           </div>
+          <label className="check small mt12"><input type="checkbox" checked={v.bigLogo} disabled={!active} onChange={(e) => set("bigLogo", e.target.checked)} /> Bigger logo area (wider and taller space at the top of the label)</label>
           <div className="lbl-near" aria-hidden="true">{topRow}</div>
           <label className="check small mt12"><input type="checkbox" checked={v.showLogo} disabled={v.brandMode === "logo" ? !v.logo : !v.brandText.trim()} onChange={(e) => set("showLogo", e.target.checked)} /> Print my {v.brandMode === "logo" ? "logo" : "brand name"} on labels</label>
           {v.brandMode === "logo" && <p className="tiny muted mt8">PNG, JPG or WebP. A wide logo on a white or transparent background prints best. On thermal printers it prints in black and white.</p>}
           {logoErr && <p className="small t-debit" role="alert">{logoErr}</p>}
+        </section>
+
+        <section className="card" style={{ padding: 18 }} aria-labelledby="lbl-fields">
+          <b id="lbl-fields" className="small">What prints on your label</b>
+          <p className="tiny muted" style={{ margin: "4px 0 10px" }}>Untick anything you do not want on the parcel, then save. The AWB barcode, the delivery address and PREPAID / COD always print, because the courier needs them.</p>
+          <div style={{ display: "grid", gap: 10 }}>
+            {LABEL_PRINT_FIELDS.map((x) => {
+              const off = x.key === "orderBarcode" && !v.printFields.orderNumber; // the barcode holds the order number
+              return (
+                <div key={x.key}>
+                  <label className="check small"><input type="checkbox" checked={v.printFields[x.key] && !off} disabled={off} onChange={(e) => set("printFields", { ...v.printFields, [x.key]: e.target.checked })} /> {x.name}</label>
+                  {x.hint && <div className="tiny muted" style={{ marginLeft: 26 }}>{x.hint}</div>}
+                </div>
+              );
+            })}
+          </div>
+          {!v.printFields.address && <p className="tiny t-debit mt8" role="status">Without the return address, an undelivered parcel can only come back through the courier&apos;s own booking record.</p>}
         </section>
 
         <section className="card" style={{ padding: 18 }}>
@@ -244,9 +267,9 @@ export function LabelSettings({ initial, invoiceLogo, businessName = "", whiteLa
         <p className="tiny muted mt8">Opens in a new tab with a sample order{!active ? " (no logo or brand name switched on yet)" : ""}. Save to use it on your real labels.</p>
         {preview.error && <p className="small t-debit mt8" role="alert">{preview.error}</p>}
         <ul className="tiny muted" style={{ margin: "10px 0 0", paddingLeft: 18, display: "grid", gap: 3 }}>
-          <li>Barcodes, AWB and addresses stay exactly as the courier needs them; only the logo area changes</li>
+          <li>The courier&apos;s barcodes, the AWB and the delivery address always stay as the courier needs them</li>
           <li>A4 (4 labels per sheet) or thermal 4 × 6 in; one label per carton, plus the shipment document for LR (B2B)</li>
-          <li>If a courier barcode cannot be read, the courier&apos;s own label is included instead, so nothing is ever guessed</li>
+          <li>If a courier barcode cannot be read, the courier&apos;s own label is included instead, so nothing is ever guessed (your choices above do not apply to it)</li>
         </ul>
       </section>
     </div>

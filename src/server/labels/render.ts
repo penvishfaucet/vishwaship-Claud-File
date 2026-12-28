@@ -21,7 +21,7 @@ import { orgSetting } from "@/server/couriers";
 import { collectsCod, paymentLabel } from "@/lib/payment";
 import { B2B_HANDOVER, type InvoiceBlock, cutLine, drawInvoice, gridBoxes, LOWER_HALF } from "./sheet";
 import { drawSellerMark, drawTableLabel, type SellerMark, tableFits } from "./table-label";
-import { type BrandFont, brandScale } from "@/lib/label-brand";
+import { type BrandFont, type LabelPrintFields, RETURN_ADDRESS_HIDDEN, brandScale } from "@/lib/label-brand";
 import { type FullExtras, drawFullLabel } from "./full-label";
 import { COURIER_PROVIDER_LABEL_ORGS, whiteLabelBrand } from "./account-overrides";
 export { B2B_HANDOVER };
@@ -58,6 +58,8 @@ export interface BrandedLabel {
   matrix?: PageScan["matrix"];
   /** Set for the "Full details" label: order lines with prices, the seller's address / phone, the pickup contact. */
   full?: FullExtras;
+  /** The account's Label setting: what it switched off (false = not printed) and the bigger logo area. */
+  show?: Partial<LabelPrintFields>; bigLogo?: boolean;
 }
 
 
@@ -115,12 +117,15 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
   const inv = (oid: string) => invoice.get(oid) ?? {};
   // the shipper's own logo (Label setting): the main mark on its labels, Vishwaship's logo small at the side
   const sellerLogos = new Map<string, SellerMark | null>();
+  // what each account switched off on its labels, and whether its logo gets the bigger area
+  const options = new Map<string, Pick<BrandedLabel, "show" | "bigLogo">>();
   // white-label accounts (by Merchant ID): org id → the brand name printed where Vishwaship's would be
   const whiteLabel = new Map<string, string>();
   for (const x of rows) { const b = whiteLabelBrand(x.org.merchantId); if (b) whiteLabel.set(x.org.id, b); }
   for (const oid of new Set(rows.map((r) => r.org.id))) {
     const ls = (await orgSetting<LabelBrandSetting>(oid, "label_settings")) ?? {};
     sellerLogos.set(oid, await sellerMarkFor(doc, ls, (invoice.get(oid) as { logo?: string } | undefined)?.logo, thermal, whiteLabel.get(oid)));
+    options.set(oid, labelOptions(ls, !!sellerLogos.get(oid)));
   }
   // Full details label: order lines with prices, the seller's own address / phone (Invoice settings, else the pickup address)
   const wantFull = isFullLabel(format);
@@ -320,6 +325,7 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
 
   // ---- lay out the Vishwaship labels
   if (branded.length) {
+    for (const l of branded) Object.assign(l, options.get(orgOfShipment.get(brandedOf.get(l)!) ?? ""));
     const logos = { vs: await img(VISHWASHIP_LOGO), carriers: new Map<LabelLogo, PDFImage>() };
     for (const l of branded) if (l.carrierLogo && !logos.carriers.has(l.carrierLogo)) logos.carriers.set(l.carrierLogo, await img(l.carrierLogo));
     const failed = new Set<string>();
@@ -367,6 +373,11 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const pf = { r: await probe.embedFont(StandardFonts.Helvetica), b: await probe.embedFont(StandardFonts.HelveticaBold) };
       const page = probe.addPage([it.box.w, it.box.h]);
       let err = drawBranded(page, pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h }, thermal);
+      if (err && it.l.bigLogo) {
+        // the bigger logo area never costs a label: without the room for it, the logo prints at its normal size
+        it.l.bigLogo = false;
+        err = drawBranded(probe.addPage([it.box.w, it.box.h]), pf, { vs: null, carrier: null }, it.l, { x: 0, y: 0, w: it.box.w, h: it.box.h }, thermal);
+      }
       if (err && fmt.group === "a4") {
         // on A4 a label never fails: one that does not fit its slot gets a sheet of its own, half A4, else the whole A4
         for (const big of [gridBoxes(1, 2, 0, 297)[0], gridBoxes(1, 1, 0, 297)[0]]) {
@@ -432,7 +443,11 @@ export async function embedLogo(doc: PDFDocument, dataUrl: string | null | undef
 }
 
 export type LabelBrandSetting = { showLogo?: boolean; logo?: string; brandMode?: string; brandText?: string; logoSize?: string;
-  brandFont?: string; brandBold?: boolean; brandItalic?: boolean; brandUnderline?: boolean; brandCaps?: boolean; brandColor?: string; brandScale?: number };
+  brandFont?: string; brandBold?: boolean; brandItalic?: boolean; brandUnderline?: boolean; brandCaps?: boolean; brandColor?: string; brandScale?: number;
+  printFields?: Partial<LabelPrintFields>; bigLogo?: boolean };
+
+/** The label options of an account's Label setting; the bigger area is for its own logo / brand name only. */
+export const labelOptions = (ls: LabelBrandSetting, hasMark: boolean): Pick<BrandedLabel, "show" | "bigLogo"> => ({ show: ls.printFields ?? {}, bigLogo: !!ls.bigLogo && hasMark });
 
 /** The PDF's built-in fonts: [regular, bold, italic, bold italic]. */
 const BRAND_PDF_FONTS: Record<BrandFont, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
@@ -480,10 +495,11 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
     demo: false, carrier: "Delhivery", carrierLogo, mode: "B2C", service: "Surface", payment: "PREPAID",
     idLabel: "AWB", parentId: "1234567890123", carton: 1, cartons: 1, cartonId: null,
     to: { name: "Ravi Kumar", mobile: "98XXXXXX10", line1: "12 MG Road, Sector 4", city: "Mumbai", state: "Maharashtra", pincode: "400001" },
-    shipper: { company: "Your Business Name", gstin: null, pickup: { line1: "Your pickup address", city: "Haridwar", state: "Uttarakhand", pincode: "249401" } },
+    shipper: { company: "Your Business Name", gstin: "05ABCDE1234F1Z5", pickup: { line1: "Your pickup address", city: "Haridwar", state: "Uttarakhand", pincode: "249401", mobile: "98XXXXXX01" } },
     orderNumber: "SAMPLE-1001", invoiceNumber: "INV-1001", invoicePaise: 149900, products: "Sample product x2", weightKg: 0.5,
     date: new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }), masterId: null,
     ...(isFullLabel(format) ? { full: { items: [{ name: "Sample product", qty: 2, pricePaise: 74950, totalPaise: 149900 }], sellerAddress: "Your business address, Haridwar, Uttarakhand 249401", sellerPhone: "98XXXXXX01", pickupName: "Your warehouse", codPaise: 0 } } : {}),
+    ...labelOptions(brand, !!seller),
   };
   drawBranded(page, fonts, { vs: whiteLabelName ? null : vsLogo, carrier, seller, plain: !!whiteLabelName }, sample, box, thermal);
   return doc.save();
@@ -804,13 +820,14 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
     };
   };
 
+  const show = d.show ?? {};
   const deliver = (c: ReturnType<typeof flow>) => {
     c.heading("DELIVER TO");
     c.text(d.to.name ?? "", base + (small ? 0.8 : 2.5), f.b, { maxLines: 2 });
     c.text([d.to.line1, d.to.line2].filter(Boolean).join(", "), base);
     c.text([d.to.city, d.to.state].filter(Boolean).join(", "), base);
     c.text(`PIN ${d.to.pincode ?? ""}`, base + (small ? 2 : 4.5), f.b, { maxLines: 1 });
-    if (d.to.mobile) c.text(`Ph ${d.to.mobile}`, base, f.r, { maxLines: 1 });
+    if (d.to.mobile && show.buyerPhone !== false) c.text(`Ph ${d.to.mobile}`, base, f.r, { maxLines: 1 });
   };
   const codes = (c: ReturnType<typeof flow>) => {
     c.text(`${d.mode} | ${d.payment} | ${d.service}`.replace(/\s+\|\s+$/, ""), base - 0.5, f.b, { maxLines: 1 });
@@ -824,14 +841,14 @@ export function drawBranded(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos:
   const from = (c: ReturnType<typeof flow>) => {
     c.heading("SHIP FROM / PICKUP");
     c.text(d.shipper.company, base, f.b, { maxLines: 2 });
-    c.pair("GSTIN", d.shipper.gstin || "Not provided", base - 0.5);
+    if (show.gst !== false) c.pair("GSTIN", d.shipper.gstin || "Not provided", base - 0.5);
     const p = d.shipper.pickup;
-    if (p) c.text([p.line1, p.line2, p.city, p.state, p.pincode].filter(Boolean).join(", ") + (p.mobile && !small ? ` | Ph ${p.mobile}` : ""), base - 0.5);
+    const addr = show.address === false ? RETURN_ADDRESS_HIDDEN : p ? [p.line1, p.line2, p.city, p.state, p.pincode].filter(Boolean).join(", ") : "";
+    if (addr) c.text(addr + (p?.mobile && !small && show.phone !== false ? ` | Ph ${p.mobile}` : ""), base - 0.5);
   };
   const details = (c: ReturnType<typeof flow>) => {
-    c.pair("Order ID", d.orderNumber, base - 0.5);
-    c.pair("Invoice No.", d.invoiceNumber || "-", base - 0.5);
-    c.pair("Invoice value", rupees(d.invoicePaise), base - 0.5);
+    if (show.orderNumber !== false) { c.pair("Order ID", d.orderNumber, base - 0.5); c.pair("Invoice No.", d.invoiceNumber || "-", base - 0.5); }
+    if (show.amount !== false) c.pair("Invoice value", rupees(d.invoicePaise), base - 0.5);
     c.pair("Products", d.products || "-", base - 0.5);
     c.pair("Weight", `${d.weightKg.toFixed(2)} kg${d.cartons > 1 ? ` | ${d.cartons} cartons` : ""}`, base - 0.5);
   };

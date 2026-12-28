@@ -8,6 +8,28 @@ export const BRAND_FONTS = [
 ] as const;
 export type BrandFont = (typeof BRAND_FONTS)[number]["key"];
 
+/**
+ * What the customer can print or leave out on its labels (Label setting, all accounts). Everything prints unless it is
+ * switched off, so an account that never opens this keeps its label. The AWB, the courier's barcodes, the receiver's
+ * name / address / PIN, PREPAID / COD and the cash to collect are not here: the parcel cannot be delivered without them.
+ */
+export const LABEL_PRINT_FIELDS = [
+  { key: "buyerPhone", name: "Customer phone number", hint: "The receiver's mobile number. The courier still gets it with the booking." },
+  { key: "amount", name: "Order amount (prepaid amount)", hint: "Invoice value and product prices. The cash to collect on a COD parcel always stays." },
+  { key: "orderNumber", name: "Order and invoice number", hint: "" },
+  { key: "orderBarcode", name: "Order number barcode", hint: "On the Full details label. The courier's AWB barcode always stays." },
+  { key: "address", name: "Warehouse / return address", hint: "When off, only your business name prints. The courier has the return address in the booking." },
+  { key: "phone", name: "Warehouse phone number", hint: "On the Full details label." },
+  { key: "gst", name: "GST number (GSTIN)", hint: "" },
+] as const;
+export type LabelPrintField = (typeof LABEL_PRINT_FIELDS)[number]["key"];
+export type LabelPrintFields = Record<LabelPrintField, boolean>;
+export const ALL_LABEL_FIELDS = Object.fromEntries(LABEL_PRINT_FIELDS.map((f) => [f.key, true])) as LabelPrintFields;
+/** Printed in place of the return address when the customer hides it. */
+export const RETURN_ADDRESS_HIDDEN = "If undelivered, return to sender (address with the courier)";
+/** The logo area with "Bigger logo area" on: share of the label's width, and how much taller the row gets (mm). */
+export const BIG_LOGO = { share: 0.64, fullShare: 0.68, extraMm: 9 } as const;
+
 /** Older saves have Small / Medium / Large instead of a percentage. */
 export const LABEL_BRAND_SCALE = { s: 0.55, m: 0.78, l: 1 } as const;
 export const BRAND_SCALE_MIN = 30, BRAND_SCALE_MAX = 100;

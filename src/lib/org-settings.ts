@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DAILY_WORK_SCHEMA } from "./client-daily";
-import { BRAND_FONTS, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont } from "./label-brand";
+import { BRAND_FONTS, BRAND_SCALE_MAX, BRAND_SCALE_MIN, type BrandFont, LABEL_PRINT_FIELDS, type LabelPrintField } from "./label-brand";
 
 /** Per-account settings stored in org_settings, validated identically on client and server. */
 const code = z.string().regex(/^[a-z0-9-]{2,40}$/);
@@ -18,6 +18,12 @@ export const LABEL_BRAND_STYLE = {
   brandColor: hex.default("#000000"),
   /** Percent of the box the logo / name fills; missing on older saves, which use logoSize. */
   brandScale: z.number().int().min(BRAND_SCALE_MIN).max(BRAND_SCALE_MAX).optional(),
+};
+
+/** What prints on the label (each on unless switched off) and the bigger logo area. */
+export const LABEL_PRINT_OPTIONS = {
+  printFields: z.preprocess((x) => x ?? {}, z.object(Object.fromEntries(LABEL_PRINT_FIELDS.map((f) => [f.key, z.boolean().default(true)])) as Record<LabelPrintField, z.ZodDefault<z.ZodBoolean>>)),
+  bigLogo: z.boolean().default(false),
 };
 
 /** Invoice looks the customer can pick. */
@@ -52,6 +58,7 @@ export const ORG_SETTING_SCHEMAS = {
     /** Older size choice, used when brandScale is not set. */
     logoSize: z.enum(["s", "m", "l"]).default("l"),
     ...LABEL_BRAND_STYLE,
+    ...LABEL_PRINT_OPTIONS,
   }),
   invoice_settings: z.object({
     businessName: z.string().trim().min(2).max(80), gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN").default(""),

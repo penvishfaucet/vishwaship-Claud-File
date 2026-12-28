@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiCustomer } from "@/server/auth/session";
-import { LABEL_BRAND_STYLE } from "@/lib/org-settings";
+import { LABEL_BRAND_STYLE, LABEL_PRINT_OPTIONS } from "@/lib/org-settings";
 import { apiError, parseJson } from "@/server/http";
 import { renderSampleLabel } from "@/server/labels/render";
 import { whiteLabelBrand } from "@/server/labels/account-overrides";
@@ -15,6 +15,7 @@ const Body = z.object({
   brandText: z.string().trim().max(40).default(""),
   logoSize: z.enum(["s", "m", "l"]).default("l"),
   ...LABEL_BRAND_STYLE,
+  ...LABEL_PRINT_OPTIONS,
 });
 
 /** POST /api/portal/labels/preview — a sample label (made-up order) with the logo / brand name being set up, before it is saved. */

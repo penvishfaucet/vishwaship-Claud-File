@@ -1,11 +1,12 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { PDFDocument, PDFName, PDFRawStream, rgb } from "pdf-lib";
 import * as schema from "@/server/db/schema";
 import { layoutBrandText } from "@/lib/label-brand";
+import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
 
 const client = new PGlite();
 const db = drizzle(client, { schema });
@@ -988,6 +989,76 @@ describe("brand name look (Label setting): font, bold, italic, capitals, colour,
   it("a name of 40 letters without spaces never leaves its box", () => {
     const { lines, size } = layoutBrandText("W".repeat(40), 128, 23, 0.3, (s) => s.length * 9.44);
     expect((lines[0].length * 9.44 * size) / 10).toBeLessThanOrEqual(128.01);
+  });
+});
+
+describe("what prints on the label (Label setting) and the bigger logo area", { timeout: 60_000 }, () => {
+  const ALL_OFF = { buyerPhone: false, amount: false, orderNumber: false, orderBarcode: false, address: false, phone: false, gst: false };
+  const FORMATS = ["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6"] as const;
+  const save = async (name: string, pdf: Uint8Array) => { if (process.env.LABEL_OUT) (await import("node:fs")).writeFileSync(`${process.env.LABEL_OUT}/${name}.pdf`, pdf); };
+  const setLabel = async (value: unknown) => {
+    await db.delete(schema.orgSettings).where(and(eq(schema.orgSettings.orgId, ORG), eq(schema.orgSettings.key, "label_settings")));
+    if (value) await db.insert(schema.orgSettings).values({ orgId: ORG, key: "label_settings", value } as never);
+  };
+  const text = async (sid: string, f: (typeof FORMATS)[number], name = "") => {
+    const r = await renderLabels(ORG, [sid], f);
+    if (!r.pdf) throw new Error(r.skipped.map((x) => x.reason).join());
+    if (name) await save(`${name}_${f}`, r.pdf);
+    const [p] = await pdfPages(r.pdf);
+    return { text: p.text.replace(/\s+/g, " "), codes: decodeBarcodes(p) };
+  };
+  afterAll(() => setLabel(null));
+
+  it("older saves without these choices print everything, exactly as before", async () => {
+    const parsed = ORG_SETTING_SCHEMAS.label_settings.parse({ showOrderValue: false });
+    expect(Object.values(parsed.printFields).every(Boolean)).toBe(true);
+    expect(parsed.bigLogo).toBe(false);
+    const sid = await ship({ mode: "B2C", provider: "bluedart" });
+    for (const f of FORMATS) {
+      await setLabel(null); const before = await text(sid, f);
+      await setLabel({ ...parsed }); expect(await text(sid, f), f).toEqual(before);
+    }
+  });
+
+  it("everything off: phone, amounts, order number, warehouse address / phone and GSTIN are gone; AWB, address and PIN stay", async () => {
+    const sid = await ship({ mode: "B2C", provider: "bluedart" });
+    const [{ s, o }] = await db.select({ s: schema.shipments, o: schema.orders }).from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId)).where(eq(schema.shipments.id, sid));
+    const gstin = "05ABCPZ9876K1Z2"; // from its Invoice settings
+    const pick = o.pickupSnapshot as { line1?: string; mobile?: string } | null;
+    for (const f of FORMATS) {
+      await setLabel(null); const on = await text(sid, f);
+      expect(on.text, f).toContain("9123456780"); expect(on.text, f).toContain(o.orderNumber); expect(on.text, f).toContain(gstin); expect(on.text, f).toContain("Rs. ");
+      await setLabel({ printFields: ALL_OFF }); const off = await text(sid, f, "all_off");
+      for (const gone of ["9123456780", o.orderNumber, gstin, "Rs. ", "25,000.00", ...(pick?.line1 ? [pick.line1] : []), ...(pick?.mobile ? [pick.mobile] : [])]) expect(off.text, `${f}: ${gone}`).not.toContain(gone);
+      for (const stays of ["PREPAID", "110024", "SHREE BALAJI TRADERS PVT LTD"]) expect(off.text.toUpperCase(), `${f}: ${stays}`).toContain(stays);
+      expect(off.codes, f).toEqual([s.awb]); // the order barcode is gone, the AWB still scans
+    }
+  });
+
+  it("each choice removes only its own detail; the cash to collect on COD always prints on the Full details label", async () => {
+    const sid = await ship({ mode: "B2C", provider: "bluedart", pay: "cod" });
+    await setLabel({ printFields: { amount: false } });
+    const a = await text(sid, "full_4x6");
+    expect(a.text).toContain("Collect on delivery:"); expect(a.text).toContain("Rs. 1,234.56");
+    expect(a.text).not.toContain("Invoice Value"); expect(a.text).not.toContain("25,000.00"); expect(a.text).toContain("9123456780");
+    await setLabel({ printFields: { orderBarcode: false } });
+    const b = await text(sid, "full_4x6");
+    expect(b.codes).toHaveLength(1); expect(b.text).toContain(`VS-L${sid.slice(1)}`);
+    await setLabel({ printFields: { buyerPhone: false } });
+    const c = await text(sid, "full_4x6");
+    expect(c.text).not.toContain("9123456780"); expect(c.text).toContain("GSTIN"); expect(c.text).toContain("Invoice Value");
+  });
+
+  it("the bigger logo area enlarges the mark, and never costs a label with a very long address", async () => {
+    const mark = { showLogo: true, brandMode: "text", brandText: "BLOOM" };
+    const size = async (f: (typeof FORMATS)[number], bigLogo: boolean) => (await pdfPages(await renderSampleLabel(f, { ...mark, bigLogo })))[0].items.filter((i) => i.str === "BLOOM").map((i) => Math.hypot(i.transform[2], i.transform[3]))[0];
+    for (const f of FORMATS) expect(await size(f, true), f).toBeGreaterThan((await size(f, false)) * 1.25);
+    const sid = await ship({ mode: "B2C", provider: "bluedart" });
+    const [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, sid));
+    const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, s.orderId));
+    await db.update(schema.orders).set({ consignee: { ...(o.consignee as object), line1: `${LONG_ADDR}, ${LONG_ADDR}`, line2: "Second floor above the bank" } }).where(eq(schema.orders.id, o.id));
+    await setLabel({ ...mark, bigLogo: true });
+    for (const f of FORMATS) { const r = await text(sid, f, "big_long"); expect(r.text, f).toContain("BLOOM"); expect(r.codes, f).toContain(s.awb); }
   });
 });
 

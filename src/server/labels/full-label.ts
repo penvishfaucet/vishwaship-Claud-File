@@ -1,6 +1,7 @@
 import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { code128Bars } from "@/lib/code128";
+import { BIG_LOGO, RETURN_ADDRESS_HIDDEN } from "@/lib/label-brand";
 import { LABEL_TERMS, LABEL_TERMS_PLAIN } from "@/lib/order-view";
 import { B2B_HANDOVER, type Box, PT } from "./sheet";
 import { type SellerMark, type TableLabel, ansi, drawSellerMark, rupees, wrap } from "./table-label";
@@ -44,7 +45,9 @@ type Part = { t: string; font?: PDFFont; size?: number; center?: boolean };
 
 export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null; plain?: boolean }, d: TableLabel & { full: FullExtras }, box: Box, mono: boolean): string | null {
   let err: string | null = null;
-  const terms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
+  const baseTerms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
+  // no return address on the label: the note does not point to one
+  const terms = d.show?.address === false ? { ...baseTerms, full: baseTerms.full.replace("the pickup address above", "the pickup address") } : baseTerms;
   const black = rgb(0, 0, 0), white = rgb(1, 1, 1), grey = rgb(0.35, 0.35, 0.35);
   // heading bands: navy on A4 (colour printers), solid black on thermal rolls
   const tone = mono ? black : rgb(0.06, 0.16, 0.35);
@@ -114,11 +117,19 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   };
 
   let y = top;
+  const show = d.show ?? {};
+  // rows of the product table (needed first: the bigger logo area only takes height the label has to spare)
+  const items = d.full.items;
+  const shownItems = items.length > 3 ? items.slice(0, 2) : items;
+  const tableRows = items.length ? shownItems.length + (items.length > shownItems.length ? 1 : 0) : 1;
+  const extras = (d.extraCodes ?? []).slice(0, 2);
+  const lH = mm(ROWS.seller), tH = mm(ROWS.th) + mm(ROWS.tr) * tableRows, uH = mm(ROWS.pickup);
+  const spare = top - bottom - mm(ROWS.head + ROWS.awb + ROWS.extra * extras.length) - lH - tH - uH - mm(7) - mm(28);
 
   // ---- header: the customer's own logo (else Vishwaship) | courier
-  const hH = mm(ROWS.head);
+  const hH = mm(ROWS.head) + (d.bigLogo ? Math.min(mm(BIG_LOGO.extraMm), Math.max(0, spare)) : 0);
   rect(x0, y, W, hH);
-  const cX = x0 + W * 0.56, cW = x0 + W - cX;
+  const cX = x0 + W * (d.bigLogo ? BIG_LOGO.fullShare : 0.56), cW = x0 + W - cX;
   page.drawLine({ start: { x: cX, y: y - pad }, end: { x: cX, y: y - hH + pad }, thickness: 1, color: black });
   if (logos.seller) {
     // the customer's own logo / brand name takes the whole left side; Vishwaship moves to the bottom line (owner 2026-12-09)
@@ -149,7 +160,6 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   y -= aH;
 
   // ---- the courier's other barcodes (as on its label), each in its own row
-  const extras = (d.extraCodes ?? []).slice(0, 2);
   for (const extra of extras) {
     const h = mm(ROWS.extra), textH = small * LH;
     rect(x0, y, W, h);
@@ -159,11 +169,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     y -= h;
   }
 
-  // ---- heights of the rows below, so the Ship-to row can take what is left
-  const items = d.full.items;
-  const shownItems = items.length > 3 ? items.slice(0, 2) : items;
-  const tableRows = items.length ? shownItems.length + (items.length > shownItems.length ? 1 : 0) : 1;
-  const lH = mm(ROWS.seller), tH = mm(ROWS.th) + mm(ROWS.tr) * tableRows, uH = mm(ROWS.pickup);
+  // ---- the Ship-to row takes the height the rows below leave
   // with the customer's logo on top, the last line of the label is "Shipping Partner: [Vishwaship logo]"
   const pH = logos.seller && !logos.plain ? mm(7) : 0; // white-label accounts: no such line
   const sH = Math.min(mm(46), Math.max(mm(20), y - bottom - lH - tH - uH - pH));
@@ -179,9 +185,9 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     ...ship.lead,
     { t: [t.line1, line2].filter(Boolean).join(", "), size: fs * 1.3 },
     { t: [t.city, t.state].filter(Boolean).join(", "), size: fs * 1.3 },
-    ...(t.mobile ? [{ t: `MOB: ${t.mobile}`, font: f.b, size: fs * 1.4 }] : []),
+    ...(t.mobile && show.buyerPhone !== false ? [{ t: `MOB: ${t.mobile}`, font: f.b, size: fs * 1.4 }] : []),
     // courier-service-provider accounts (AK Superfast): the receiver's optional second number too (owner 2026-12-12)
-    ...(d.full.provider && t.altMobile ? [{ t: `ALT MOB: ${t.altMobile}`, font: f.b, size: fs * 1.25 }] : []),
+    ...(d.full.provider && t.altMobile && show.buyerPhone !== false ? [{ t: `ALT MOB: ${t.altMobile}`, font: f.b, size: fs * 1.25 }] : []),
     { t: `PIN - ${t.pincode ?? ""}`, font: f.b, size: fs * 1.6 },
   ], true);
   const payH = sH * 0.54;
@@ -190,8 +196,8 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     ...(d.demo ? [{ t: "DEMO - NOT FOR HANDOVER", font: f.b, size: small }] : []),
     { t: d.payment, font: f.b, size: fs * 1.45 },
     ...(d.full.codPaise > 0 ? [{ t: "Collect on delivery:", size: small }, { t: rupees(d.full.codPaise), font: f.b, size: fs * 1.45 }] : []),
-    { t: `Invoice Value: ${d.full.codPaise > 0 ? rupees(d.invoicePaise) : ""}`.trim(), size: small },
-    ...(d.full.codPaise > 0 ? [] : [{ t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 }]),
+    ...(show.amount === false ? [] : [{ t: `Invoice Value: ${d.full.codPaise > 0 ? rupees(d.invoicePaise) : ""}`.trim(), size: small }]),
+    ...(d.full.codPaise > 0 || show.amount === false ? [] : [{ t: rupees(d.invoicePaise), font: f.b, size: fs * 1.25 }]),
   ], true);
   // provider accounts: this box's own size (cm) and weight, so the courier office sees what it is handing over
   const bx = d.full.provider && d.carton > 0 ? d.full.boxes?.[d.carton - 1] : undefined;
@@ -224,34 +230,38 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const sel = titled(x0, y, selW, "Seller:", (prov ? d.full.pickupName || d.shipper.company : d.shipper.company).toUpperCase());
   const sellerLines = (withGst: boolean) => () => prov ? [
     ...sel.lead,
-    ...(pAddr ? [{ t: pAddr, size: small }] : []),
-    ...(p?.mobile ? [{ t: `MOBILE NO: ${p.mobile}`, font: f.b, size: fs }] : []),
+    ...(pAddr && show.address !== false ? [{ t: pAddr, size: small }] : []),
+    ...(p?.mobile && show.phone !== false ? [{ t: `MOBILE NO: ${p.mobile}`, font: f.b, size: fs }] : []),
   ] : [
     ...sel.lead,
-    ...(d.full.sellerAddress ? [{ t: d.full.sellerAddress, size: small }] : []),
-    ...(d.full.sellerPhone ? [{ t: `MOBILE NO: ${d.full.sellerPhone}`, font: f.b, size: fs }] : []),
-    ...(withGst && d.shipper.gstin ? [{ t: `GSTIN: ${d.shipper.gstin}`, size: small }] : []),
+    ...(d.full.sellerAddress && show.address !== false ? [{ t: d.full.sellerAddress, size: small }] : []),
+    ...(d.full.sellerPhone && show.phone !== false ? [{ t: `MOBILE NO: ${d.full.sellerPhone}`, font: f.b, size: fs }] : []),
+    ...(withGst && d.shipper.gstin && show.gst !== false ? [{ t: `GSTIN: ${d.shipper.gstin}`, size: small }] : []),
   ];
   if (!block(x0, y - sel.h, selW, lH - sel.h, sellerLines(true), false)) block(x0, y - sel.h, selW, lH - sel.h, sellerLines(false), false);
   // the order number as a barcode when it is short enough to scan; always as text
-  const ordLines = wrap(d.orderNumber, f.b, small, ordW - 2 * pad).slice(0, 2);
-  const invLine = d.invoiceNumber ? 1 : 0;
+  const showOrd = show.orderNumber !== false;
+  const ordLines = showOrd ? wrap(d.orderNumber, f.b, small, ordW - 2 * pad).slice(0, 2) : [];
+  const invLine = d.invoiceNumber && showOrd ? 1 : 0;
   const ordTextH = (ordLines.length + invLine) * small * LH;
   const obH = lH - 2 * pad - ordTextH - 1;
-  const drewOrd = bars(d.orderNumber, x0 + selW + pad, y - pad - obH, ordW - 2 * pad, obH, 0.3);
+  // the barcode holds the order number, so it goes too when the number is hidden
+  const drewOrd = showOrd && show.orderBarcode !== false && bars(d.orderNumber, x0 + selW + pad, y - pad - obH, ordW - 2 * pad, obH, 0.3);
   let oy = drewOrd ? y - pad - obH - 1 : y - (lH - ordTextH - small * LH) / 2;
-  if (!drewOrd) { oy -= small * LH; centre("Order ID", x0 + selW, ordW, oy + small * 0.24, small, f.r); }
+  if (!drewOrd && showOrd) { oy -= small * LH; centre("Order ID", x0 + selW, ordW, oy + small * 0.24, small, f.r); }
   for (const l of ordLines) { oy -= small * LH; centre(l, x0 + selW + pad, ordW - 2 * pad, oy + small * 0.24, small, f.b); }
   if (invLine) { oy -= small * LH; centre(`Inv: ${d.invoiceNumber}`, x0 + selW + pad, ordW - 2 * pad, oy + small * 0.24, small, f.r); }
   y -= lH;
 
   // ---- products: name | qty | price | total
   const thH = mm(ROWS.th), trH = mm(ROWS.tr);
-  const cols = [W * 0.6, W * 0.1, W * 0.15, W * 0.15];
+  // amounts hidden: the name takes the place of the price columns
+  const priced = show.amount !== false;
+  const cols = priced ? [W * 0.6, W * 0.1, W * 0.15, W * 0.15] : [W * 0.88, W * 0.12];
   const colX = cols.map((_, i) => x0 + cols.slice(0, i).reduce((a, b) => a + b, 0));
   page.drawRectangle({ x: x0, y: y - thH, width: W, height: thH, color: tone });
   const hs = Math.min(fs, thH * 0.62);
-  ["Product Name", "Qty.", "Price", "Total"].forEach((h, i) => {
+  ["Product Name", "Qty.", "Price", "Total"].slice(0, cols.length).forEach((h, i) => {
     const tw = f.b.widthOfTextAtSize(h, hs);
     page.drawText(h, { x: i === 0 ? colX[i] + pad : colX[i] + (cols[i] - tw) / 2, y: y - thH + (thH - hs) / 2 + hs * 0.15, size: hs, font: f.b, color: white });
   });
@@ -261,7 +271,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const money = (p: number) => rupees(p).replace(/^Rs\. /, "");
   const row = (cells: string[], bold = false) => {
     const size = Math.min(small, trH * 0.68), ty = y - trH + (trH - size) / 2 + size * 0.15;
-    cells.forEach((c, i) => {
+    cells.slice(0, cols.length).forEach((c, i) => {
       const font = bold || i === 3 ? f.b : f.r, s = fit(c, font, size, cols[i] - 2 * pad), tw = font.widthOfTextAtSize(s, size);
       page.drawText(s, { x: i === 0 ? colX[i] + pad : i === 1 ? colX[i] + (cols[i] - tw) / 2 : colX[i] + cols[i] - pad - tw, y: ty, size, font, color: black });
     });
@@ -280,12 +290,13 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const pickupLines = (withName: boolean) => () => prov ? [
     // the account itself and its default warehouse — the same on every label, whichever location the parcel left from
     { t: prov.name.toUpperCase(), font: f.b, size: fs },
-    ...(prov.address ? [{ t: prov.address, size: small }] : []),
-    ...(withName && prov.phone ? [{ t: `MOBILE: ${prov.phone}`, font: f.b, size: fs }] : []),
+    ...(prov.address && show.address !== false ? [{ t: prov.address, size: small }] : []),
+    ...(withName && prov.phone && show.phone !== false ? [{ t: `MOBILE: ${prov.phone}`, font: f.b, size: fs }] : []),
   ] : [
-    ...(withName && d.full.pickupName ? [{ t: d.full.pickupName.toUpperCase(), font: f.b, size: fs }] : []),
-    { t: pAddr || d.full.sellerAddress || "-", size: small },
-    ...(p?.mobile ? [{ t: `MOBILE: ${p.mobile}`, font: f.b, size: fs }] : []),
+    // address hidden: the business name, not the warehouse's own label (often a person or a place)
+    ...(show.address === false ? [{ t: d.shipper.company.toUpperCase(), font: f.b, size: fs }] : withName && d.full.pickupName ? [{ t: d.full.pickupName.toUpperCase(), font: f.b, size: fs }] : []),
+    { t: show.address === false ? RETURN_ADDRESS_HIDDEN : pAddr || d.full.sellerAddress || "-", size: small },
+    ...(p?.mobile && show.phone !== false ? [{ t: `MOBILE: ${p.mobile}`, font: f.b, size: fs }] : []),
   ];
   if (!block(x0, y - pk, W, uH - pk, pickupLines(true), false)) block(x0, y - pk, W, uH - pk, pickupLines(false), true);
   y -= uH;

@@ -1,7 +1,7 @@
 import type { PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { code128Bars } from "@/lib/code128";
-import { BRAND_LINE, layoutBrandText } from "@/lib/label-brand";
+import { BIG_LOGO, BRAND_LINE, type LabelPrintFields, RETURN_ADDRESS_HIDDEN, layoutBrandText } from "@/lib/label-brand";
 import { LABEL_TERMS, LABEL_TERMS_PLAIN } from "@/lib/order-view";
 import { B2B_HANDOVER, type Box, PT } from "./sheet";
 
@@ -23,6 +23,10 @@ export type TableLabel = {
   extraCodes?: string[];
   /** The courier's 2D code as dark-pixel runs [x, y, length] of its image, redrawn exactly (vector, any size). */
   matrix?: { w: number; h: number; runs: Array<[number, number, number]> } | null;
+  /** What the customer switched off in its Label setting (false = not printed; missing = printed). */
+  show?: Partial<LabelPrintFields>;
+  /** The customer's logo / brand name gets a wider, taller area, as far as the label has room for it. */
+  bigLogo?: boolean;
 };
 
 const MIN_FONT = 5, MIN_MODULE_MM = 0.19;
@@ -87,7 +91,9 @@ export function drawSellerMark(page: PDFPage, bold: PDFFont, m: SellerMark, area
 
 export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logos: { vs: PDFImage | null; carrier: PDFImage | null; seller?: SellerMark | null; plain?: boolean }, d: TableLabel, box: Box): string | null {
   let err: string | null = null;
-  const terms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
+  const baseTerms = logos.plain ? LABEL_TERMS_PLAIN : LABEL_TERMS;
+  // no return address on the label: the note does not point to one
+  const terms = d.show?.address === false ? { ...baseTerms, full: baseTerms.full.replace("the pickup address above", "the pickup address") } : baseTerms;
   const black = rgb(0, 0, 0), grey = rgb(0.35, 0.35, 0.35);
   const fixedMm = ROWS.a + ROWS.b + ROWS.c + ROWS.d + ROWS.e + ROWS.g;
   const k = Math.min(box.w / PT / REF_W, box.h / PT / (fixedMm + F_MIN + FOOT), 1.3);
@@ -101,8 +107,11 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   // about the courier label's proportions (height ≈ 1.25 × width); any spare height stays below for the notes
   const extras = (d.extraCodes ?? []).slice(0, 2);
   const xH = mm(9) * extras.length;
-  const fH = Math.min(Math.max(mm(F_MIN), box.h - mm(fixedMm) - xH - mm(FOOT)), Math.max(mm(F_MIN), mm(REF_W * 1.25 - fixedMm) - xH));
-  const tableH = mm(fixedMm) + xH + fH;
+  const show = d.show ?? {};
+  // the bigger logo area only takes height the label has to spare
+  const aH = mm(ROWS.a) + (d.bigLogo ? Math.min(mm(BIG_LOGO.extraMm), Math.max(0, box.h - mm(fixedMm + F_MIN + FOOT) - xH)) : 0);
+  const fixedH = mm(fixedMm - ROWS.a) + aH;
+  const fH = Math.min(Math.max(mm(F_MIN), box.h - fixedH - xH - mm(FOOT)), Math.max(mm(F_MIN), mm(REF_W * 1.25 - fixedMm) - xH));
   const half = W * 0.5;
 
   const rect = (x: number, y: number, w: number, h: number) => page.drawRectangle({ x, y, width: w, height: h, borderColor: black, borderWidth: line });
@@ -129,24 +138,24 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
 
   let y = top;
   // ---- A: Vishwaship logo | Date / ID
-  const aH = mm(ROWS.a);
-  rect(x0, y - aH, half, aH); rect(x0 + half, y - aH, W - half, aH / 2); rect(x0 + half, y - aH, W - half, aH);
+  const logoW = d.bigLogo ? W * BIG_LOGO.share : half;
+  rect(x0, y - aH, logoW, aH); rect(x0 + logoW, y - aH, W - logoW, aH / 2); rect(x0 + logoW, y - aH, W - logoW, aH);
   if (logos.seller) {
     // the customer's own logo (or brand name) is the main mark; Vishwaship's logo sits small at the side of the date row
-    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - aH + pad, w: half - 2 * pad, h: aH - 2 * pad }, "center");
-    cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
+    drawSellerMark(page, f.b, logos.seller, { x: x0 + pad, y: y - aH + pad, w: logoW - 2 * pad, h: aH - 2 * pad }, "center");
+    cell(x0 + logoW, y, W - logoW, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
     if (logos.vs) {
-      const cw = W - half, ch = aH / 2;
+      const cw = W - logoW, ch = aH / 2;
       const room = cw - 2 * pad - f.r.widthOfTextAtSize(ansi(`Date: ${d.date}`), small) - pad;
       const vh0 = ch - 2 * pad * 0.8;
       const vw = Math.min(room, cw * 0.5, (vh0 * logos.vs.width) / logos.vs.height), vh = (vw * logos.vs.height) / logos.vs.width;
       if (vw > 0) page.drawImage(logos.vs, { x: x0 + W - pad - vw, y: y - ch + (ch - vh) / 2, width: vw, height: vh });
     }
   } else {
-    if (logos.vs) image(logos.vs, x0, y, half, aH); else cell(x0, y, half, aH, [{ t: "vishwaship.com", font: f.b, size: big, center: true }]);
-    cell(x0 + half, y, W - half, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
+    if (logos.vs) image(logos.vs, x0, y, logoW, aH); else cell(x0, y, logoW, aH, [{ t: "vishwaship.com", font: f.b, size: big, center: true }]);
+    cell(x0 + logoW, y, W - logoW, aH / 2, [{ t: `Date: ${d.date}`, size: small }]);
   }
-  cell(x0 + half, y - aH / 2, W - half, aH / 2, [{ t: `${d.idLabel}: ${d.parentId}`, font: f.b, size: small }]);
+  cell(x0 + logoW, y - aH / 2, W - logoW, aH / 2, [{ t: `${d.idLabel}: ${d.parentId}`, font: f.b, size: small }]);
   y -= aH;
 
   // ---- B: mode + payment | order / master / PIN
@@ -172,8 +181,9 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
       { t: d.service, size: small, center: true },
     ], false);
   }
-  cell(x0 + half, y, W - half, third, [{ t: `OID: ${d.orderNumber}`, size: small }]);
-  cell(x0 + half, y - third, W - half, third, [{ t: d.masterId ? `Master: ${d.masterId}` : `Invoice: ${d.invoiceNumber || "-"}`, size: small }]);
+  if (show.orderNumber !== false) cell(x0 + half, y, W - half, third, [{ t: `OID: ${d.orderNumber}`, size: small }]);
+  // the master waybill is the courier's number: it always prints
+  if (d.masterId || show.orderNumber !== false) cell(x0 + half, y - third, W - half, third, [{ t: d.masterId ? `Master: ${d.masterId}` : `Invoice: ${d.invoiceNumber || "-"}`, size: small }]);
   cell(x0 + half, y - 2 * third, W - half, third, [{ t: `${d.to.pincode ?? ""} ${(d.to.city ?? "").toUpperCase()}`, font: f.b, size: fs }]);
   y -= bH;
 
@@ -242,7 +252,7 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
     { t: [t.line1, line2].filter(Boolean).join(", "), size: Math.max(MIN_FONT, fs * sc) },
     { t: `${[t.city, t.state].filter(Boolean).join(", ")}, IN`, size: Math.max(MIN_FONT, fs * sc) },
     { t: `PIN ${t.pincode ?? ""}`, font: f.b, size: Math.max(MIN_FONT + 1, big * sc) },
-    ...(t.mobile ? [{ t: `Phone: ${t.mobile}`, size: Math.max(MIN_FONT, fs * sc) }] : []),
+    ...(t.mobile && show.buyerPhone !== false ? [{ t: `Phone: ${t.mobile}`, size: Math.max(MIN_FONT, fs * sc) }] : []),
   ];
   // a long address (or the courier's extra barcodes above it) never stops the label: the row first grows into the
   // label's spare height (the footnote is dropped if it must), then the text gets smaller, down to the smallest size
@@ -261,7 +271,7 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
       || cell(x0 + leftW, y, W - leftW, fRow, [{ t: "DOCUMENT", font: f.b, size: fs, center: true }, { t: "Staple with the invoice", font: f.b, size: small, center: true }], false);
   } else {
     const paste = d.mode === "B2B" ? [{ t: B2B_HANDOVER.labelShort(d.carton, d.cartons), font: f.b, size: small, center: true }] : [];
-    const prod = [...paste, { t: d.products || "-", size: small, center: true }, { t: `Inv ${d.invoiceNumber || "-"}`, size: small, center: true }, { t: rupees(d.invoicePaise), size: small, center: true }];
+    const prod = [...paste, { t: d.products || "-", size: small, center: true }, ...(show.orderNumber !== false ? [{ t: `Inv ${d.invoiceNumber || "-"}`, size: small, center: true }] : []), ...(show.amount !== false ? [{ t: rupees(d.invoicePaise), size: small, center: true }] : [])];
     if (!cell(x0 + leftW, y, W - leftW, fRow, prod, false)) cell(x0 + leftW, y, W - leftW, fRow, [...paste, { t: d.products.split(",")[0] || "-", size: small, center: true }], false);
   }
   y -= fRow;
@@ -270,11 +280,10 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   const gH = mm(ROWS.g);
   rect(x0, y - gH, W, gH);
   const p = d.shipper.pickup;
-  const ret = [d.shipper.company, p?.line1, p?.line2, p?.city, p?.state, p?.pincode].filter(Boolean).join(", ");
-  if (!cell(x0, y, W, gH, [{ t: "Return address :", font: f.b, size: small }, { t: `${ret}${d.shipper.gstin ? ` | GSTIN ${d.shipper.gstin}` : ""}`, size: small }], false))
+  const ret = show.address === false ? `${d.shipper.company}. ${RETURN_ADDRESS_HIDDEN}` : [d.shipper.company, p?.line1, p?.line2, p?.city, p?.state, p?.pincode].filter(Boolean).join(", ");
+  if (!cell(x0, y, W, gH, [{ t: "Return address :", font: f.b, size: small }, { t: `${ret}${d.shipper.gstin && show.gst !== false ? ` | GSTIN ${d.shipper.gstin}` : ""}`, size: small }], false))
     cell(x0, y, W, gH, [{ t: "Return address :", font: f.b, size: small }, { t: ret, size: small }]);
   y -= gH;
-  void tableH;
 
   // ---- footnote under the table: B2B handover + terms, only what fits
   const footH = box.y + box.h - (top - y) > 0 ? y - box.y : 0;
