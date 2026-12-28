@@ -39,7 +39,7 @@ export const e164 = (mobile: string) => { const m = normMobile(mobile); return /
 export const windowOpen = (lastIn: Date | null | undefined, now = Date.now()) => !!lastIn && now - lastIn.getTime() < WA_WINDOW_MS;
 
 type Cfg = Record<string, string>;
-async function graph<T>(cfg: Cfg, path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ ok: boolean; status: number; j: T & { error?: { message?: string; error_user_msg?: string; code?: number } } }> {
+export async function graph<T>(cfg: Cfg, path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ ok: boolean; status: number; j: T & { error?: { message?: string; error_user_msg?: string; code?: number } } }> {
   const r = await safeFetch(`${GRAPH}/${path}`, {
     method: init.method ?? "GET", allowedHosts: HOSTS, timeoutMs: init.timeoutMs ?? 20_000,
     headers: { authorization: `Bearer ${cfg.accessToken}`, ...(init.body ? { "content-type": "application/json" } : {}) },
@@ -48,7 +48,7 @@ async function graph<T>(cfg: Cfg, path: string, init: { method?: string; body?: 
   const j = (await r.json().catch(() => ({}))) as T & { error?: { message?: string; error_user_msg?: string; code?: number } };
   return { ok: r.ok && !j.error, status: r.status, j };
 }
-const metaError = (j: { error?: { message?: string; error_user_msg?: string } }, status: number) =>
+export const metaError = (j: { error?: { message?: string; error_user_msg?: string } }, status: number) =>
   `WhatsApp: ${j.error?.error_user_msg ?? j.error?.message ?? `HTTP ${status}`}`.slice(0, 300);
 
 type RawTemplate = { name: string; status: string; language: string; category: string; components?: Array<{ type: string; format?: string; text?: string; buttons?: Array<{ text?: string }> }> };
@@ -204,7 +204,7 @@ export async function sendSession(leadId: string, text: string, by: string, medi
 }
 
 // ---------- webhook (messages to / statuses from the CRM number) ----------
-type WaMsg = { from?: string; id?: string; type?: string; context?: { id?: string }; text?: { body?: string }; image?: { caption?: string }; video?: { caption?: string };
+export type WaMsg = { from?: string; id?: string; type?: string; context?: { id?: string }; text?: { body?: string }; image?: { caption?: string }; video?: { caption?: string };
   document?: { caption?: string; filename?: string }; audio?: unknown; sticker?: unknown; location?: { name?: string; address?: string };
   button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }; reaction?: { emoji?: string };
   /** Set when the chat was opened from a Click-to-WhatsApp ad (or a Page post): which ad it came from. */
@@ -223,7 +223,7 @@ export function adReferral(m: WaMsg): { campaign: string; adName: string | null;
   };
 }
 type WaStatus = { id?: string; status?: string; errors?: Array<{ title?: string; message?: string }> };
-type WaValue = { metadata?: { phone_number_id?: string }; contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>; messages?: WaMsg[]; statuses?: WaStatus[] };
+export type WaValue = { metadata?: { phone_number_id?: string }; contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>; messages?: WaMsg[]; statuses?: WaStatus[] };
 
 /** What a message says, as text for the timeline. */
 export function messageText(m: WaMsg): string {

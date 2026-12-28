@@ -3419,3 +3419,41 @@ export const franchiseLiteReceipts = pgTable("franchise_lite_receipts", {
   data: jsonb("data").notNull(), totalPaise: paise("total_paise").notNull(),
   updatedBy: text("updated_by"), createdAt: created(), updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("franchise_lite_receipts_shipment").on(t.shipmentId), uniqueIndex("franchise_lite_receipts_seq").on(t.orgId, t.fy, t.seq)]);
+
+// ---------- Client CRM (owner 2026-12-29, migration 0146): a customer account's own leads, chats, staff and connections ----------
+export const ccrmSettings = pgTable("ccrm_settings", {
+  orgId: text("org_id").primaryKey().references(() => orgs.id), lastLeadNo: integer("last_lead_no").notNull().default(0),
+  autoAssign: boolean("auto_assign").notNull().default(false), messages: jsonb("messages"), updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+/** Sales staff of the account: users.kind = "client_staff" (users.org_id stays empty), own login at /client-crm/login/. */
+export const ccrmMembers = pgTable("ccrm_members", {
+  userId: text("user_id").primaryKey().references(() => users.id), orgId: text("org_id").notNull().references(() => orgs.id),
+  /** manager | executive */ role: text("role").notNull().default("executive"),
+  getsLeads: boolean("gets_leads").notNull().default(true), active: boolean("active").notNull().default(true), createdAt: created(),
+}, (t) => [index("ccrm_members_org").on(t.orgId)]);
+export const ccrmLeads = pgTable("ccrm_leads", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), leadNo: integer("lead_no").notNull(),
+  name: text("name").notNull(), mobile: text("mobile"), email: text("email"), city: text("city"), company: text("company"), interest: text("interest"),
+  source: text("source").notNull().default("manual"), campaign: text("campaign"), adName: text("ad_name"), formName: text("form_name"), answers: jsonb("answers").notNull().default([]),
+  /** new | follow_up | potential | won | closed */ stage: text("stage").notNull().default("new"), closeReason: text("close_reason"), quality: text("quality").notNull().default("unrated"),
+  assignedTo: text("assigned_to"), assignedAt: ts("assigned_at"),
+  callAttempts: integer("call_attempts").notNull().default(0), lastCallAt: ts("last_call_at"), lastCallOutcome: text("last_call_outcome"), nextFollowUpAt: ts("next_follow_up_at"), lastNote: text("last_note"),
+  lastWaInAt: ts("last_wa_in_at"), waUnread: integer("wa_unread").notNull().default(0), waOptOutAt: ts("wa_opt_out_at"),
+  wonAt: ts("won_at"), /** Orders booked after this make the lead a customer. */ wonFrom: ts("won_from").notNull().defaultNow(),
+  createdBy: text("created_by"), lastActivityAt: ts("last_activity_at").notNull().defaultNow(), createdAt: created(), updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("ccrm_leads_org_id").on(t.orgId, t.id), uniqueIndex("ccrm_leads_no").on(t.orgId, t.leadNo), index("ccrm_leads_stage").on(t.orgId, t.stage, t.assignedTo), index("ccrm_leads_mobile").on(t.orgId, t.mobile)]);
+export const ccrmActivities = pgTable("ccrm_activities", {
+  id: id(), orgId: text("org_id").notNull(), leadId: text("lead_id").notNull(), kind: text("kind").notNull(), body: text("body"), meta: jsonb("meta").notNull().default({}), byUserId: text("by_user_id"), createdAt: created(),
+}, (t) => [index("ccrm_activities_lead_at").on(t.leadId, t.createdAt), index("ccrm_activities_org_at").on(t.orgId, t.kind, t.createdAt)]);
+export const ccrmConnections = pgTable("ccrm_connections", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), /** meta | meta_login | whatsapp */ kind: text("kind").notNull(), /** Page ID or phone number ID */ externalId: text("external_id").notNull(),
+  name: text("name").notNull(), /** encryptJson: tokens and app secret, never sent to a browser */ secretEnc: text("secret_enc").notNull(), config: jsonb("config").notNull().default({}), webhookKey: text("webhook_key").notNull(),
+  lastOkAt: ts("last_ok_at"), lastEventAt: ts("last_event_at"), lastError: text("last_error"), createdBy: text("created_by"), createdAt: created(), updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("ccrm_connections_one").on(t.orgId, t.kind, t.externalId), uniqueIndex("ccrm_connections_key").on(t.webhookKey), index("ccrm_connections_ext").on(t.kind, t.externalId)]);
+export const ccrmMetaLeads = pgTable("ccrm_meta_leads", {
+  orgId: text("org_id").notNull().references(() => orgs.id), metaLeadId: text("meta_lead_id").notNull(), leadId: text("lead_id").notNull(), createdAt: created(),
+}, (t) => [primaryKey({ columns: [t.orgId, t.metaLeadId] })]);
+export const ccrmMessages = pgTable("ccrm_messages", {
+  id: id(), orgId: text("org_id").notNull().references(() => orgs.id), leadId: text("lead_id"), mobile: text("mobile").notNull(), name: text("name"), /** in | out */ direction: text("direction").notNull(), body: text("body").notNull(),
+  waMsgId: text("wa_msg_id"), status: text("status"), error: text("error"), byUserId: text("by_user_id"), createdAt: created(),
+}, (t) => [uniqueIndex("ccrm_messages_wa").on(t.orgId, t.waMsgId), index("ccrm_messages_chat").on(t.orgId, t.mobile, t.createdAt)]);

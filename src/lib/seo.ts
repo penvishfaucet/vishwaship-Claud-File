@@ -45,7 +45,7 @@ export const PUBLIC_PAGES: Array<{ path: string; name: string; about: string; pr
 ];
 
 /** Areas search engines and AI crawlers should not visit (accounts, consoles, APIs, one-time links). */
-export const PRIVATE_PATHS = ["/admin/", "/portal/", "/franchise/", "/api/", "/pay/", "/t/", "/r/", "/forgot-password/", "/account-deletion/", "/app/"];
+export const PRIVATE_PATHS = ["/admin/", "/portal/", "/franchise/", "/client-crm/", "/api/", "/pay/", "/t/", "/r/", "/forgot-password/", "/account-deletion/", "/app/"];
 
 /**
  * Per-page metadata: its own title/description, canonical link on the main domain and matching Open Graph / X

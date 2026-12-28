@@ -10,10 +10,10 @@ import { type Permission, type StaffRole, can, joinRoles } from "./rbac";
 import { staffMfaOn } from "./staff-mfa";
 
 // candidate = a job applicant in the internal portal's candidate area (/candidate), added with migration 0084
-const COOKIE = { customer: "vs_cs", staff: "vs_ss", franchise: "vs_fs", candidate: "vs_cd" } as const;
-const TTL = { customer: 14 * 86400_000, staff: 12 * 3600_000, franchise: 7 * 86400_000, candidate: 7 * 86400_000 };
+const COOKIE = { customer: "vs_cs", staff: "vs_ss", franchise: "vs_fs", candidate: "vs_cd", client_staff: "vs_cc" } as const; // client_staff = sales staff of a customer's own CRM (/client-crm/, migration 0145)
+const TTL = { customer: 14 * 86400_000, staff: 12 * 3600_000, franchise: 7 * 86400_000, candidate: 7 * 86400_000, client_staff: 14 * 86400_000 };
 
-export type Kind = "customer" | "staff" | "franchise" | "candidate";
+export type Kind = "customer" | "staff" | "franchise" | "candidate" | "client_staff";
 
 export interface SessionUser {
   sessionId: string;

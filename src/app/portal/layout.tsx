@@ -41,6 +41,7 @@ import { popupToShow } from "@/server/customer-popup";
 import { CustomerPopup } from "@/components/portal/CustomerPopup";
 import { AGREEMENT_VERSION } from "@/lib/client-agreement";
 import { walletHoldSummary } from "@/server/wallet-hold";
+import { WorkPill } from "@/components/sales360/WorkPill";
 
 export const dynamic = "force-dynamic";
 
@@ -165,6 +166,7 @@ export default async function PortalLayout({ children }: { children: React.React
       {kycPending && !viewingAsAdmin && !apology && !showDue && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && (!viewingAsAdmin || customerView) && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && (!viewingAsAdmin || customerView) && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
+      {f.modules.client_crm.enabled && !viewingAsFranchise && <WorkPill uid={ctx.session.userId} />}
       {!viewingAsAdmin && <AppBeta where="portal" />}
       {/* the key drops what a page already loaded (e.g. rates with our cost) when staff switch the view */}
       <Fragment key={customerView ? "customer" : "own"}><LiteProvider margin={lite}>{children}</LiteProvider></Fragment>

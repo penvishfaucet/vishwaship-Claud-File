@@ -5,6 +5,7 @@ import type { AccountRate } from "@/lib/account-rate";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { s3post } from "./S360Client";
+import { useCrmEnv } from "./crm-env";
 import { post } from "@/components/crm-app/ui";
 import { CallDetailsFields, NO_DETAILS, VoiceButton, withDetails } from "@/components/crm-app/CallHelp";
 
@@ -82,6 +83,7 @@ export const avColor = (n: string) => AV[[...n].reduce((t, ch) => t + ch.charCod
 
 /** Manager: pick a salesman for this lead right on the card. */
 export function AssignInline({ c, people, done }: { c: WCard; people: Opt[]; done: (text: string) => void }) {
+  const env = useCrmEnv();
   const [to, setTo] = useState(c.ownerId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -92,7 +94,7 @@ export function AssignInline({ c, people, done }: { c: WCard; people: Opt[]; don
       </select>
       <button className="s3-btn sm pri" disabled={busy || to === c.ownerId || (!c.ownerId && !to)} onClick={async () => {
         setBusy(true); setErr("");
-        const r = await s3post({ op: "assign", id: c.id, to });
+        const r = await s3post({ op: "assign", id: c.id, to }, env.api);
         setBusy(false);
         if (r.ok) done(r.message); else setErr(r.message);
       }}>{c.ownerId ? "Reassign" : "Assign"}</button>
@@ -201,6 +203,7 @@ function Chips({ opts, v, set, label }: { opts: Opt[]; v: string; set: (k: strin
 }
 
 export function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind; p: WorkProps; close: () => void; done: (moved: boolean, text: string) => void }) {
+  const env = useCrmEnv();
   const [callNote, setCallNote, clearCall] = useDraft(c.id, "call");
   const [note, setNote, clearNote] = useDraft(c.id, "note");
   const [details, setDetails] = useState(NO_DETAILS);
@@ -217,7 +220,7 @@ export function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind;
   const [err, setErr] = useState("");
   const send = async (body: Record<string, unknown>, moved: boolean, after?: () => void) => {
     setBusy(true); setErr("");
-    const r = await s3post({ id: c.id, ...body });
+    const r = await s3post({ id: c.id, ...body }, env.api);
     setBusy(false);
     if (!r.ok) { setErr(r.message); return; }
     after?.();
@@ -288,7 +291,7 @@ export function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind;
       <textarea className="input" rows={7} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={1500} placeholder="Type the message…" aria-label="Message to send" />
       <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
         <a className="s3-btn wa" style={{ flex: 1, textAlign: "center" }} href={waUrl(c.wa, custom.trim())} target="_blank" rel="noopener noreferrer" onClick={() => send({ op: "wa_opened", ...(step && step === c.msgs + 1 ? { step } : {}) }, false)}>3. Open {c.name.split(" ")[0]}&apos;s chat{step && step === c.msgs + 1 ? ` (counts as Message ${step})` : ""}</a>
-        <Link className="s3-btn" href={`/admin/sales360/lead/${c.id}/#wa`}>Previous conversations</Link>
+        <Link className="s3-btn" href={`${env.leadBase}${c.id}/#wa`}>Previous conversations</Link>
       </div>
       {step && step !== c.msgs + 1 && <p className="s3-muted" style={{ margin: "6px 0 0" }}>{step <= c.msgs ? `Message ${step} was already sent.` : `Send Message ${c.msgs + 1} first — messages count in order.`}</p>}
       <p className="s3-muted" style={{ marginTop: 8 }}>WhatsApp opens this customer&apos;s chat with the message typed in — press send there. Your edits here do not change the saved message.</p>
@@ -350,10 +353,11 @@ export function Sheets({ c, kind, p, close, done }: { c: WCard; kind: SheetKind;
         <AssignInline c={c} people={p.people} done={(t) => done(false, t)} />
       </>}
       <div className="s3w-list" style={{ marginTop: 12 }}>
-        <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/`}><b>View details</b><span>Profile, timeline, quotations, account</span></Link>
+        <Link className="s3w-li" href={`${env.leadBase}${c.id}/`}><b>View details</b><span>{env.client ? "Details, form answers, history, WhatsApp" : "Profile, timeline, quotations, account"}</span></Link>
         {c.account?.canOpen && <Link className="s3w-li" href={`/admin/sales360/customer/${c.account.id}/`}><b>Customer profile</b><span>Pricing, wallet, KYC</span></Link>}
-        {!c.account && p.people && <div className="s3w-li"><b>Customer profile</b><span>Opens after this person makes a Vishwaship account</span></div>}
-        <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/#profile`}><b>Correct business / shipping type</b><span>If the form answer was wrong</span></Link>
+        {!env.client && !c.account && p.people && <div className="s3w-li"><b>Customer profile</b><span>Opens after this person makes a Vishwaship account</span></div>}
+        {env.client ? <Link className="s3w-li" href={`${env.leadBase}${c.id}/#profile`}><b>Correct the details</b><span>Name, mobile, city, what they want</span></Link>
+          : <Link className="s3w-li" href={`/admin/sales360/lead/${c.id}/#profile`}><b>Correct business / shipping type</b><span>If the form answer was wrong</span></Link>}
       </div>
       {errLine}
     </Sheet>

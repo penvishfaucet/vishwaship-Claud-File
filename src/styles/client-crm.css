@@ -1,0 +1,23 @@
+/* A customer account's own CRM (/portal/crm/, /client-crm/): what sales360.css and simple-crm.css do not have. */
+.cc-page{max-width:1240px;margin:0 auto;padding:16px}
+.cc-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));align-items:end;margin:8px 0}
+.cc-f{display:grid;gap:4px;font-size:13px;min-width:0}.cc-f>span{color:#5b6b85}
+.cc-form .s3-msg{grid-column:1/-1}
+.cc-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.cc-check{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:8px 0;cursor:pointer}.cc-check input{width:20px;height:20px;flex:none;margin:0}.cc-check small{display:block;color:#5b6b85;margin-top:2px}
+.cc-staff{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));margin-top:10px}
+.cc-staff article{border:1px solid #e3e8f0;border-radius:12px;padding:12px}.cc-staff article.off{background:#f5f7fb}.cc-staff header{display:flex;justify-content:space-between;gap:8px;align-items:center}.cc-staff p{margin:4px 0 8px;overflow-wrap:anywhere}
+.cc-red.s3-btn{background:#b42318;border-color:#b42318;color:#fff}
+.cc-url{overflow-wrap:anywhere}
+.cc-status{display:grid;gap:3px;border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:14px;background:#fff8f2;border:1px solid #fed7aa;overflow-wrap:anywhere}.cc-status.ok{background:#f1fbf5;border-color:#bfe5cc}.cc-status.bad{background:#fef3f2;border-color:#fecdca}.cc-status span{color:#44546f;font-size:13px}
+.cc-how{margin-top:12px;border-top:1px solid #e3e8f0;padding-top:8px}.cc-how summary{cursor:pointer;font-weight:600;font-size:14px;padding:6px 0}.cc-how ol{padding-left:20px;font-size:13.5px;display:grid;gap:6px;line-height:1.5}
+.cc-hook{background:#f5f7fb;border-radius:12px;padding:12px;margin-top:12px;font-size:13.5px;display:grid;gap:4px}.cc-hook p{margin:0 0 6px}.cc-hook code{background:#fff;border:1px solid #e3e8f0;border-radius:8px;padding:8px;overflow-wrap:anywhere;user-select:all}
+.cc-msg{display:grid;gap:6px;margin-bottom:12px;justify-items:start}.cc-msg .input{width:100%}
+.cc-chat{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow-y:auto;background:#f0f4f3;border-radius:12px;padding:12px;margin-bottom:8px}
+.cc-b{align-self:flex-start;max-width:85%;background:#fff;border-radius:12px;padding:8px 10px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}.cc-b.out{align-self:flex-end;background:#d9fdd3}.cc-b small{display:block;color:#5b6b85;font-size:11.5px;margin-top:3px}.cc-b .cc-bad{color:#b42318}
+.cc-send{display:flex;gap:8px;align-items:end}.cc-send .input{flex:1;min-width:0}
+.cc-prev{white-space:pre-wrap;background:#f5f7fb;border-radius:10px;padding:10px;font-size:13.5px}
+.cc-scroll{overflow-x:auto}
+.cc-list{list-style:none;margin:0;padding:0;display:grid}.cc-list li{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #e3e8f0;font-size:14px}.cc-list li>div{min-width:0;overflow-wrap:anywhere}.cc-list small{display:block;color:#5b6b85}
+.cc-list li:first-child{border-top:0}
+.sc-boxes:not(.sc-sub)>.sc-box:only-child{max-width:420px}

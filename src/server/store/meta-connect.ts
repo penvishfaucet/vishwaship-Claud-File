@@ -42,15 +42,15 @@ async function graph<T>(path: string, token: string): Promise<T> {
 
 // ---------- OAuth ----------
 const stateSecret = () => process.env.APP_ENCRYPTION_KEY ?? "dev";
-export function metaAuthUrl(orgId: string) {
+export function metaAuthUrl(orgId: string, o: { redirect?: string; scopes?: string[] } = {}) {
   if (!metaAppConfigured()) return null;
   const payload = `${orgId}.${Date.now() + 10 * 60_000}.${randomToken(8)}`;
   const state = `${Buffer.from(payload).toString("base64url")}.${hmacSha256Hex(stateSecret(), payload)}`;
   const u = new URL(`https://www.facebook.com/${process.env.META_GRAPH_VERSION || "v23.0"}/dialog/oauth`);
   u.searchParams.set("client_id", process.env.META_APP_ID!);
-  u.searchParams.set("redirect_uri", redirectUri());
+  u.searchParams.set("redirect_uri", o.redirect ?? redirectUri());
   u.searchParams.set("state", state);
-  u.searchParams.set("scope", META_SCOPES.join(","));
+  u.searchParams.set("scope", (o.scopes ?? META_SCOPES).join(","));
   u.searchParams.set("response_type", "code");
   return u.toString();
 }

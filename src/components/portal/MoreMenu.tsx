@@ -31,6 +31,7 @@ export const SECTIONS = (supportPhone: string): Section[] => [
     { kind: "link", key: "password", label: "Change Password", href: "/portal/settings/#password", icon: KeyRound },
   ] },
   { key: "ops", title: "Shipping Operations", rows: [
+    { kind: "nav", id: "client_crm" },
     { kind: "nav", id: "same_day" },
     { kind: "nav", id: "franchise_lite" },
     { kind: "nav", id: "pickups" },

@@ -10,7 +10,7 @@ type At = { x: number; y: number };
 /** The running work as a small green window on every other screen (owner 2026-12-26): drag it anywhere, tap it to go back to the same lead. */
 function Pill({ uid }: { uid: string }) {
   const w = useWork(uid), path = usePathname() ?? "", working = useSearchParams()?.get("work") === "1";
-  const onWork = working && path.includes("/sales360/simple");
+  const onWork = working && (path.includes("/sales360/simple") || /^\/(portal\/crm|client-crm)\/?$/.test(path));
   const router = useRouter();
   const el = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<At | null>(null);

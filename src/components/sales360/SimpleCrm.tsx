@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { LiveSheetCard } from "./LiveSheetCard";
 import { type BoxKey, callResultsFor, canMoveTo, nth } from "@/lib/simple-crm";
+import { CLIENT_CALL_RESULTS } from "@/lib/client-crm";
+import { useCrmEnv } from "./crm-env";
 import { placeOf, readWork, saveWork, useWork } from "./work-session";
 import { AssignInline, I, Sheet, type SheetKind, Sheets, type WCard, type WorkProps, avColor, initials, useDraft } from "./S360Work";
 
@@ -16,6 +18,7 @@ export type SimpleCard = WCard & {
   source: string; came: string; city: string;
   callN: number; lastCall: string; missed: boolean; msgN: number; lastMsg: string;
   talks: Array<{ kind: string; text: string; at: string; by: string }>;
+  /** A customer account's lead: what they want. */ wants?: string;
 };
 type Person = { id: string; name: string; open: number };
 type Shared = Pick<WorkProps, "stages" | "closeReasons" | "outcomes" | "presets" | "messages" | "priorities" | "planMessages" | "me">;
@@ -32,9 +35,11 @@ const STEPS = [
   ["ready", "first_call"], ["need_call", "not_connected", "potential", "junk"], ["kyc_pending", "kyc_done", "converted"],
 ];
 const STEP_TITLE = ["1 · New leads", "2 · After the first WhatsApp / call", "3 · Customer account"];
+/** A customer account's own CRM: its third step is the order, also set by hand. */
+const CLIENT_AFTER = [...AFTER_CALL, { key: "converted", label: "🎉 Order received" }] as const;
 const TALK_ICON: Record<string, string> = { call: "📞", note: "📝", whatsapp: "💬", wa_out: "💬", wa_in: "📩" };
 
-async function post(body: Record<string, unknown>, url = "/api/admin/sales360/simple/") {
+async function post(body: Record<string, unknown>, url: string) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => null); // keepalive: still saved when the phone opens another app
   if (!r) return { ok: false, message: "No internet: not saved, try again" };
   const j = await r.json().catch(() => ({}));
@@ -44,7 +49,9 @@ async function post(body: Record<string, unknown>, url = "/api/admin/sales360/si
 export function SimpleCrm(p: {
   boxes: Box[]; steps: Array<{ n: number; label: string; count: number }>; step: number; box: string; cards: SimpleCard[]; total: number; page: number; pages: number; q: string; owner: string; work: boolean; manager: boolean; people: Person[]; uid: string;
   live: { on: boolean; last: string } | null; shared: Shared;
+  /** Only this lead's card, with all its buttons (lead page). */ single?: boolean; /** Instead of Admin's tools under the list. */ tools?: React.ReactNode;
 }) {
+  const env = useCrmEnv(), after = env.client ? CLIENT_AFTER : AFTER_CALL;
   const router = useRouter();
   const [sel, setSel] = useState<string[]>([]);
   const [to, setTo] = useState("");
@@ -57,7 +64,7 @@ export function SimpleCrm(p: {
   const href = (o: Record<string, string | number>) => {
     const s = new URLSearchParams();
     for (const [k, x] of Object.entries({ box: p.box, step: p.step || "", q: p.q, owner: p.owner, ...o })) if (x !== "" && !(k === "page" && Number(x) <= 1)) s.set(k, String(x));
-    return `/admin/sales360/simple/?${s}`;
+    return `${env.home}?${s}`;
   };
 
   // Start Working: the leads as they were at the start, so a lead that changed its box does not shift the others
@@ -100,25 +107,25 @@ export function SimpleCrm(p: {
   async function assign(ids: string[], person: string) {
     if (!person) return setMsg({ ok: false, text: "Pick a salesman first" });
     setBusy(true);
-    const r = await post({ op: "bulk_assign", ids, to: person }, "/api/admin/sales360");
+    const r = await post({ op: "bulk_assign", ids, to: person }, env.api);
     done(r.ok, r.ok ? `${ids.length} lead${ids.length > 1 ? "s" : ""} given to ${p.people.find((x) => x.id === person)?.name ?? "the salesman"}` : r.message);
   }
   async function move(ids: string[], box: string, note = "") {
     setBusy(true);
     let ok = 0; let err = "";
-    for (const id of ids) { const r = await post({ op: "move", id, box, note }); if (r.ok) ok++; else err = r.message; }
+    for (const id of ids) { const r = await post({ op: "move", id, box, note }, env.simpleApi); if (r.ok) ok++; else err = r.message; }
     const label = p.boxes.find((b) => b.key === box)?.label ?? box;
     done(!err, err ? `${ok ? `${ok} moved. ` : ""}${err}` : `${ok} lead${ok > 1 ? "s" : ""} moved to ${label}`, true);
   }
   async function undo(id: string) {
     setBusy(true);
-    const r = await post({ op: "undo_call", id });
+    const r = await post({ op: "undo_call", id }, env.simpleApi);
     done(r.ok, r.message);
   }
   const allowed = (k: BoxKey) => k !== p.box && canMoveTo(p.box as BoxKey, k, p.manager);
   async function call(id: string, result: string, note: string, when: string) {
     setBusy(true);
-    const r = await post({ op: "call", id, result, note, at: when });
+    const r = await post({ op: "call", id, result, note, at: when }, env.simpleApi);
     done(r.ok, r.message, true);
     return r.ok;
   }
@@ -127,7 +134,7 @@ export function SimpleCrm(p: {
   const view = (c: SimpleCard, work = false) => (
     <LeadCard key={c.id} c={c} work={work} manager={p.manager} canMove={canMove} people={people} busy={busy}
       checked={sel.includes(c.id)} onCheck={!work && (p.manager || canMove) ? () => setSel((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id])) : undefined}
-      potential={p.box === "potential"} canBack={AFTER_CALL.some((m) => allowed(m.key)) || p.manager}
+      potential={p.box === "potential"} canBack={after.some((m) => allowed(m.key)) || p.manager}
       onSheet={(kind) => { setSaid(null); setSheet({ id: c.id, kind }); }} onAssigned={(t) => done(true, t, p.box === "ready")} onCall={(result, note, when) => call(c.id, result, note, when)} />
   );
   const sheetCard = sheet && (p.cards.find((c) => c.id === sheet.id) ?? queue.find((c) => c.id === sheet.id));
@@ -143,7 +150,7 @@ export function SimpleCrm(p: {
               <button className="s3-btn pri" disabled={busy || said.trim().length < 3} onClick={() => move([sheetCard.id], "potential", said)}>Move to Potential</button>
               <button className="s3-btn" onClick={() => setSaid(null)}>Back</button>
             </> : <>
-            {AFTER_CALL.filter((m) => allowed(m.key)).map((m) => <button key={m.key} className="s3w-li" disabled={busy} onClick={() => (m.key === "potential" ? setSaid("") : move([sheetCard.id], m.key))}><b>{m.label}</b></button>)}
+            {after.filter((m) => allowed(m.key)).map((m) => <button key={m.key} className="s3w-li" disabled={busy} onClick={() => (m.key === "potential" ? setSaid("") : move([sheetCard.id], m.key))}><b>{m.label}</b></button>)}
             {p.manager && sheetCard.callN > 0 && <button className="s3w-li" disabled={busy} onClick={() => undo(sheetCard.id)}><b>↩ Take back the last call</b><span>{nth(sheetCard.callN)} call was saved by mistake</span></button>}
             {p.manager && p.box !== "ready" && p.box !== "first_call" && <button className="s3w-li" disabled={busy} onClick={() => move([sheetCard.id], "first_call")}><b>↩ First call pending</b><span>Same salesman, calls counted from the start</span></button>}
             {p.manager && p.box !== "ready" && <button className="s3w-li" disabled={busy} onClick={() => move([sheetCard.id], "ready")}><b>↩ Ready to Assign</b><span>Takes the salesman off this lead</span></button>}
@@ -154,6 +161,7 @@ export function SimpleCrm(p: {
     </>
   );
 
+  if (p.single) return <div className="sc">{p.cards.map((c) => view(c))}{extras}</div>;
   if (p.work && at < 0) return <p className="sc-note" role="status">Opening your lead…</p>;
   if (p.work) {
     const c = queue[at];
@@ -179,8 +187,8 @@ export function SimpleCrm(p: {
   return (
     <div className="sc">
       {saved?.paused && <div className="sc-paused"><span>⏸ <b>Work paused</b> at lead {saved.n} of {saved.total} · {saved.name}</span><Link className="s3-btn sm pri" href={saved.href} prefetch={false}>▶ Continue</Link></div>}
-      <form className="sc-search" action="/admin/sales360/simple/" role="search">
-        <input className="input" name="q" defaultValue={p.q} placeholder="Search name, mobile, city, VS-1048" aria-label="Search all leads" />
+      <form className="sc-search" action={env.home} role="search">
+        <input className="input" name="q" defaultValue={p.q} placeholder={env.client ? "Search name, mobile, city, L-12" : "Search name, mobile, city, VS-1048"} aria-label="Search all leads" />
         {p.manager && (
           <select className="input" name="owner" defaultValue={p.owner} aria-label="Salesman" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
             <option value="">All salesmen</option><option value="none">No salesman</option>
@@ -188,12 +196,12 @@ export function SimpleCrm(p: {
           </select>
         )}
         <button className="s3-btn">Search</button>
-        {(p.q || p.owner) && <Link className="s3-btn" href="/admin/sales360/simple/" prefetch={false}>✕ Clear</Link>}
+        {(p.q || p.owner) && <Link className="s3-btn" href={env.home} prefetch={false}>✕ Clear</Link>}
       </form>
 
       {STEPS.map((keys, i) => (
         <section key={i} className="sc-step">
-          <h3>{STEP_TITLE[i]}</h3>
+          <h3>{env.client && i === 2 ? "3 · Customers" : STEP_TITLE[i]}</h3>
           <div className="sc-boxes">
             {p.boxes.filter((b) => (keys as readonly string[]).includes(b.key)).map((b) => { const k = b.key; return (
               <Link key={k} href={`${href({ box: k, step: "" })}#leads`} className={`sc-box ${b.tone} ${p.box === k ? "on" : ""}`} aria-current={p.box === k ? "true" : undefined} prefetch={false}>
@@ -231,7 +239,7 @@ export function SimpleCrm(p: {
                 </select>
                 <button className="s3-btn sm pri" disabled={busy} onClick={() => assign(sel, to)}>Assign</button>
               </>}
-              {canMove && p.box !== "ready" && AFTER_CALL.filter((m) => m.key !== "potential" && allowed(m.key)).map((m) => <button key={m.key} className="s3-btn sm" disabled={busy} onClick={() => move(sel, m.key)}>{m.label}</button>)}
+              {canMove && p.box !== "ready" && after.filter((m) => m.key !== "potential" && allowed(m.key)).map((m) => <button key={m.key} className="s3-btn sm" disabled={busy} onClick={() => move(sel, m.key)}>{m.label}</button>)}
               {canMove && p.manager && p.box !== "ready" && <button className="s3-btn sm" disabled={busy} onClick={() => move(sel, "ready")}>↩ Ready to Assign</button>}
             </>}
           </div>
@@ -247,7 +255,8 @@ export function SimpleCrm(p: {
         )}
       </section>
 
-      {p.manager && (
+      {p.tools}
+      {p.manager && !env.client && (
         <details className="sc-tools">
           <summary>⚙ Excel, Google Sheet and settings</summary>
           <ExcelBar onDone={(t, ok) => done(ok, t)} />
@@ -271,6 +280,7 @@ function LeadCard({ c, work, potential, canBack, manager, canMove, people, busy,
   c: SimpleCard; work: boolean; potential: boolean; /** Some move is open to this person. */ canBack: boolean; manager: boolean; canMove: boolean; people: WorkProps["people"]; busy: boolean; checked: boolean; onCheck?: () => void;
   onSheet: (k: SheetKind) => void; onAssigned: (text: string) => void; onCall: (result: string, note: string, at: string) => Promise<boolean>;
 }) {
+  const env = useCrmEnv();
   const [open, setOpen] = useState(work);
   const [note, setNote, clearNote] = useDraft(c.id, "simple-call"); // kept if the phone reloads the page after the call
   const [at, setAt] = useState("");
@@ -284,16 +294,16 @@ function LeadCard({ c, work, potential, canBack, manager, canMove, people, busy,
         {onCheck && <input type="checkbox" className="s3w-check" checked={checked} onChange={onCheck} aria-label={`Select ${c.name}`} />}
         <span className="s3w-av" style={{ background: avColor(c.name) }} aria-hidden>{initials(c.name)}</span>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <Link className="s3w-name" href={`/admin/sales360/lead/${c.id}/`} prefetch={false}>{c.name}</Link>
+          <Link className="s3w-name" href={`${env.leadBase}${c.id}/`} prefetch={false}>{c.name}</Link>
           <div className="s3w-sub">{c.company && c.company !== c.name ? <span>{I.shop} {c.company}</span> : null}{c.mobile ? <span>{I.phone} {c.mobile}</span> : null}</div>
         </div>
         {c.priorityLabel && <span className={`s3-pill ${c.priorityTone}`}>{c.priorityLabel}</span>}
       </header>
-      <div className="s3w-tags">
+      {env.client ? c.wants && <div className="s3w-tags"><span className="s3w-tag biz">{c.wants}</span></div> : <div className="s3w-tags">
         {c.business && <span className="s3w-tag biz">{c.business}</span>}
         <span className="s3w-tag ship">{c.ship}</span>
         <span className="s3w-tag vol">📦 {c.volume} orders/mo</span>
-      </div>
+      </div>}
       <p className="sc-from">{[c.ref, c.city, c.source, `came ${c.came}`].filter(Boolean).join(" · ")}</p>
       <div className={`s3w-call ${c.callN ? (c.missed ? "cl-na" : "sc-ok") : "cl-none"}`}>{c.callN ? `📞 ${nth(c.callN)} call done${c.lastCall ? ` (${c.lastCall})` : ""}` : "📞 Not called yet"}</div>
       <div className={`s3w-call ${c.msgN ? "sc-ok" : "cl-none"}`}>{c.msgN ? `💬 ${nth(c.msgN)} message sent${c.lastMsg ? ` (${c.lastMsg})` : ""}` : "💬 No message yet"}</div>
@@ -328,7 +338,7 @@ function LeadCard({ c, work, potential, canBack, manager, canMove, people, busy,
             <label>Next call (optional) <input className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></label>
           </div>
           <div className="sc-call-res">
-            {callResultsFor(!!c.account).map((x) => (
+            {(env.client ? CLIENT_CALL_RESULTS : callResultsFor(!!c.account)).map((x) => (
               <button key={x.key} className="s3-btn" disabled={busy} onClick={async () => { if (x.talk && note.trim().length < 3) { setNeedNote(true); return; } if (await onCall(x.key, note, x.time ? at : "")) { clearNote(); setAt(""); if (!work) setOpen(false); } }}>{x.label}</button>
             ))}
           </div>
@@ -340,7 +350,8 @@ function LeadCard({ c, work, potential, canBack, manager, canMove, people, busy,
   );
 }
 
-function ExcelBar({ onDone }: { onDone: (text: string, ok: boolean) => void }) {
+export function ExcelBar({ onDone }: { onDone: (text: string, ok: boolean) => void }) {
+  const env = useCrmEnv();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [errs, setErrs] = useState<Array<{ row: number; lead: string; message: string }>>([]);
@@ -348,17 +359,17 @@ function ExcelBar({ onDone }: { onDone: (text: string, ok: boolean) => void }) {
     setBusy(true); setErrs([]);
     const fd = new FormData();
     fd.set("file", f);
-    const r = await fetch("/api/admin/sales360/simple/", { method: "POST", body: fd });
+    const r = await fetch(env.simpleApi, { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (file.current) file.current.value = "";
     if (!r.ok) return onDone(j.error?.message ?? "Upload failed", false);
     setErrs(j.errors ?? []);
-    onDone(`Excel applied: ${j.moved} moved, ${j.assigned} assigned${j.notes ? `, ${j.notes} notes` : ""}${j.errors?.length ? ` · ${j.errors.length} rows not applied (see below)` : ""}`, true);
+    onDone(`Excel applied: ${j.moved} moved, ${j.assigned} assigned${j.added ? `, ${j.added} new leads` : ""}${j.notes ? `, ${j.notes} notes` : ""}${j.errors?.length ? ` · ${j.errors.length} rows not applied (see below)` : ""}`, true);
   }
   return (
     <div className="sc-excel">
-      <a className="s3-btn" href="/api/admin/sales360/simple/">⬇ Download Excel</a>
+      <a className="s3-btn" href={env.simpleApi}>⬇ Download Excel</a>
       <label className={`s3-btn pri ${busy ? "disabled" : ""}`}>
         {busy ? "Uploading…" : "⬆ Upload Excel"}
         <input ref={file} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />

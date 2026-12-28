@@ -89,6 +89,19 @@ registerHandler("metaleads.poll", async (): Promise<JobResult> => {
   return { done: true };
 });
 
+/** clientcrm.* — Meta lead forms of the customer accounts that have their own CRM (server/client-crm/meta.ts). */
+registerHandler("clientcrm.poll", async (p): Promise<JobResult> => {
+  const { pollConnection } = await import("@/server/client-crm/meta");
+  await pollConnection(String((p as { connectionId: string }).connectionId)); // the reason of a failure is shown in the CRM; the next poll is in 5 minutes
+  return { done: true };
+});
+registerHandler("clientcrm.lead", async (p, attempt): Promise<JobResult> => {
+  const { deliverClientLead } = await import("@/server/client-crm/meta");
+  const x = p as { connectionId: string; leadId: string };
+  try { await deliverClientLead(x.connectionId, x.leadId); return { done: true }; }
+  catch (e) { return attempt >= 6 ? { dead: (e as Error).message } : { retryInSec: Math.min(3600, 30 * 2 ** attempt), error: (e as Error).message }; }
+});
+
 /** metaleads.lead — one Meta lead added to Admin → CRM Leads (once per lead). */
 /** crm.auto_intro — the automatic first WhatsApp to a new ad lead (when switched on in CRM → Messages). */
 registerHandler("crm.auto_intro", async (p, attempt): Promise<JobResult> => {
@@ -289,6 +302,7 @@ export async function scheduleSweeps() {
     const { activeService } = await import("@/server/integrations/services");
     if (await activeService("meta_leads")) await enqueue("metaleads.poll", {}, { dedupeKey: `metaleads.poll:${Math.floor(minute / 5)}` });
   } catch (e) { console.error("[meta leads]", (e as Error).message); }
+  if (minute % 5 === 2) { try { await (await import("@/server/client-crm/meta")).schedulePolls(Math.floor(minute / 5)); } catch (e) { console.error("[client crm]", (e as Error).message); } }
   // CRM Leads: a lead whose mobile has signed up as a customer becomes "Signed up"
   if (minute % 5 === 0) { try { const { sweepSignedUp } = await import("@/server/crm/leads"); await sweepSignedUp(); } catch (e) { console.error("[crm]", (e as Error).message); } }
   try { await sweepNoResponse(); } catch (e) { console.error("[cod no-response]", (e as Error).message); }

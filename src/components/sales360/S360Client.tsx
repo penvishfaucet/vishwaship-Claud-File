@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 /** Sales360 client pieces. All rules are checked again on the server (POST /api/admin/sales360). */
-export async function s3post(body: Record<string, unknown>): Promise<{ ok: boolean; message: string; nextId?: string | null }> {
-  const r = await fetch("/api/admin/sales360", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: JSON.stringify(body).length < 60_000 });
+export async function s3post(body: Record<string, unknown>, url = "/api/admin/sales360"): Promise<{ ok: boolean; message: string; nextId?: string | null }> {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: JSON.stringify(body).length < 60_000 });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, message: r.ok ? j.message ?? "Saved" : j.error?.message ?? "Something went wrong", nextId: j.nextId ?? null };
 }

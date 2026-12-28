@@ -12,11 +12,13 @@ export type WorkSession = {
 };
 const key = (uid: string) => `s3-work:${uid}`;
 const EV = "s3-work";
+/** Admin's CRM, and a customer account's own CRM (owner and staff). */
+const HOMES = ["/admin/sales360/simple/", "/portal/crm/", "/client-crm/"];
 const has = () => typeof window !== "undefined";
 
 function raw(uid: string) { try { return has() ? localStorage.getItem(key(uid)) : null; } catch { return null; } }
 function parse(s: string | null): WorkSession | null {
-  try { const w = s ? (JSON.parse(s) as WorkSession) : null; return w && typeof w.id === "string" && w.href?.startsWith("/admin/sales360/simple/?") ? w : null; } catch { return null; }
+  try { const w = s ? (JSON.parse(s) as WorkSession) : null; return w && typeof w.id === "string" && HOMES.some((h) => w.href?.startsWith(`${h}?`)) ? w : null; } catch { return null; }
 }
 export const readWork = (uid: string) => parse(raw(uid));
 export function saveWork(uid: string, w: WorkSession | null) {
