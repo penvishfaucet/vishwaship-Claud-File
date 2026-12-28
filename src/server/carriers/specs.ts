@@ -305,6 +305,25 @@ export const CARRIER_SPECS: Record<string, CarrierSpec> = {
     },
     serviceNotes: { B2C: "Single-package parcels, Prepaid and COD. Couriers (e.g. DTDC Surface, Delhivery Surface, Shadowfax) come from the rate reply; restrict them below if needed. Freight (B2B) is not in the BlitzShipz API." },
   },
+  fship: {
+    adapter: "fship", name: "Fship", route: "aggregator", services: ["B2C"], build: "implemented",
+    hosts: { test: ["fship.in"], live: ["fship.in"] },
+    defaultBaseUrl: { test: "https://capi-qc.fship.in/api", live: "https://capi.fship.in/api" },
+    fields: [
+      { key: "signature", label: "Client key (signature)", secret: true, help: "Fship panel → Settings → API Details → Client Key. The staging key is printed in their API guide." },
+    ],
+    sandbox: true,
+    webhooks: "No webhook in the API guide — tracking is polled every 10 minutes.",
+    docs: "Fship API Integration Guide V1.2.3.3 (PDF from the owner, 2026-12-29), checked against their staging server the same day: getallcourier, addwarehouse, ratecalculator, createforwardorder, registerpickup, trackinghistory, cancelorder, reattemptorder.",
+    missing: {
+      quote: "Live rates by PIN code, one call for all couriers, cached 10 minutes. Read as including GST, as on their staging server (the guide says excluding): confirm with one prepaid and one COD Rate check. Not offered for values of ₹50,000 or more (no e-way bill field in the API).",
+      book: "Priced again → booked in one call, never sent twice: Fship makes a second AWB for a repeated order. Without a clear answer the money stays on hold and the order shows in Order Exceptions; look for the order number in the Fship panel.",
+      label: "Their label link is used when it opens; otherwise the Vishwaship label is drawn with the AWB Fship gave.",
+      cancel: "Only in Booked or Manifested state.",
+      reverse: "Reverse orders exist in the API; not connected yet.",
+    },
+    serviceNotes: { B2C: "Single-package parcels, Prepaid and COD. Couriers (e.g. Delhivery, DTDC Surface, Ekart, Amazon) come from the rate reply; restrict them below if needed. The guide has no B2B." },
+  },
   tci: {
     adapter: "tci", name: "TCI Express", route: "direct", services: ["B2B"], build: "documentation_required",
     hosts: { test: [], live: [] }, baseUrlEditable: true,
@@ -379,6 +398,7 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
   "dtdc:B2C": "VIDT001B2C",
   "quickpost:B2C": "VIQP001B2C", "quickpost_b2b:B2B": "VIQP002B2B",
   "blitzshipz:B2C": "VIBZ001B2C",
+  "fship:B2C": "F001B2C", // owner 2026-12-29: a new code starting with F
 };
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {

@@ -1016,6 +1016,13 @@
       "when": 1800730000000,
       "tag": "0144_any_amount_recharge",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1800740000000,
+      "tag": "0145_fship_account",
+      "breakpoints": true
     }
   ]
 }

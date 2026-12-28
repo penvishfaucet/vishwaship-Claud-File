@@ -653,6 +653,14 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(r.notices.join()).toMatch(/courier's own label is included/);
   });
 
+  it("Fship's label link does not open: the Vishwaship label is drawn with the AWB Fship gave", async () => {
+    const sid = await ship({ mode: "B2C", provider: "fship", awb: "FSPP0004462070" });
+    carrierReply = [];
+    const r = await renderLabels(ORG, [sid], "thermal_4x6");
+    expect([r.labels, r.skipped]).toEqual([1, []]);
+    expect(await pdfPages(r.pdf!)).toHaveLength(1);
+  });
+
   it("the normal and Full details labels each come in two sizes (A4 · 4 per page, thermal 4 × 6), plus the courier's own label; older choices map to them", async () => {
     const { labelFormatsFor, normalizeLabelFormat } = await import("./formats");
     expect(labelFormatsFor("delhivery_b2b").map((x) => x.key)).toEqual(["a4_4up", "thermal_4x6", "full_a4_4up", "full_4x6", "original"]);

@@ -37,6 +37,7 @@ export const CARRIER_NATIVE: Record<string, LabelFormat[]> = {
   quickpost: ["thermal_4x6"],
   quickpost_b2b: ["thermal_4x6"],
   blitzshipz: ["thermal_4x6"],
+  fship: ["thermal_4x6"],
   ekart: ["thermal_4x6"],
   dtdc: ["thermal_4x6"],
 };

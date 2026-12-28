@@ -250,6 +250,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       // ---- Vishwaship label with the courier's own barcodes: read every label the courier made, one of ours per label
       const scans: PageScan[] = [];
       const got = await courierLabel(s, src.carrierFormat, scans, brand);
+      // Fship: its label link can expire or refuse us; their guide lets the client draw the label itself, with the AWB they gave
+      if (!got.doc && s.provider === "fship") { await fromBooking(); continue; }
       if (!got.doc) { skip(got.error, got.retryable); continue; }
       // one or more labels per courier page (Shipmozo puts a Delhivery B2B LR's labels on one sheet); every one must read
       if (!scans.length || scans.length < got.doc.getPageCount() || scans.some((x) => !x.codes.length)) {

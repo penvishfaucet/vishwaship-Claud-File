@@ -40,7 +40,7 @@ const MOVED = ["picked_up", "in_transit", "at_delivery_center", "out_for_deliver
  * Partners that pass on the courier's text. Their "Delivered" on the way back to the sender reads like a delivery to the
  * buyer; the other partners have their own code for a returned parcel.
  */
-const TEXT_ONLY = new Set(["shipmozo", "shipmozo_plus", "quickpost", "quickpost_b2b", "blitzshipz", "shiprocket"]);
+const TEXT_ONLY = new Set(["shipmozo", "shipmozo_plus", "quickpost", "quickpost_b2b", "blitzshipz", "fship", "shiprocket"]);
 
 type Line = { status: string; raw: string | null; location: string | null; at: Date };
 /**

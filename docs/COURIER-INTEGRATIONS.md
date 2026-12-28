@@ -124,6 +124,14 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Label `/labels/thermal` (PDF), cancel by AWB, webhook `ORDER_STATUS_UPDATE` → `/api/webhooks/tracking/<account id>/?token=<webhook token>` (switched off by them after 5 failures in a row).
 - Partner code VIBZ001B2C, margin key `blitzshipz`, default 20% (migration 0125).
 
+## Fship (implemented, `src/server/providers/fship.ts`, 2026-12-29)
+- Aggregator (hidden from customers), B2C only. Source: *Fship API Integration Guide* V1.2.3.3. Live `https://capi.fship.in/api`, staging `https://capi-qc.fship.in/api`, header `signature` (panel → Settings → API Details → Client Key).
+- **The same orderId sent twice makes two AWBs** (seen on staging), and orders can be found only by AWB. So `book` sends the order once; a timeout or 5xx is `ambiguous` (money on hold, Admin → Order Exceptions) and a person checks the Fship panel.
+- `/ratecalculator` returns every courier with `shipping_charge` and `cod_charge` (always filled in, added only on COD). Amounts are read as **including GST** (staging amounts are whole rupees × 1.18; the guide says excluding). Switch in Service settings.
+- Booking: `/addwarehouse` (once per pickup address) → priced again → `/createforwardorder`. Email is required. Pickup `/registerpickup` runs after booking and gives the same pickup back when repeated. NDR `/reattemptorder` (re-attempt, change-address, change-phone, rto).
+- providerOrderRef `FS:<apiorderid>|<label link>`. When the label link does not open, the Vishwaship label is drawn from the booking.
+- Partner code F001B2C, margin key `fship`: Gold 20%, Gold Plus 15%, Smart Saver 13% (migration 0145).
+
 ## India Post (implemented, `src/server/providers/indiapost.ts`, 2026-12-08)
 Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Integrations – Approach Document* (updated 30.07.2026). Partner code `VIIP001B2C`; margin key `indiapost` (Admin → Pricing default, Customers → Pricing per client).
 - **Environments:** UAT `https://test.cept.gov.in/beextcustomer` is approved in code. The production address arrives with the production credentials after UAT sign-off and IP whitelisting — add it to `hosts.live` / `INDIAPOST_BASE.live` then.
