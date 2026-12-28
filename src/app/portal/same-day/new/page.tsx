@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { SameDayForm } from "@/components/portal/sameday/SameDayForm";
 import { getDb, schema } from "@/server/db/client";
 import { hasFeature } from "@/server/features";
+import { isAdminView } from "@/server/finance/admin-view-costs";
 import { portalContext } from "@/server/portal/context";
 import { SAME_DAY, lastPins } from "@/server/same-day/service";
 import { isReady, sameDaySettings } from "@/server/same-day/settings";
@@ -19,7 +20,7 @@ export default async function NewSameDay() {
   return (
     <>
       <div className="page-h"><div><h1>New Same Day delivery</h1><p className="small muted" style={{ margin: "4px 0 0" }}>One pickup, one delivery, in the same city. The driver comes as soon as you book.</p></div></div>
-      <SameDayForm walletPaise={ctx.walletAvailable} adminView={!!ctx.session.impersonatorId && ctx.session.impersonatorKind === "staff"}
+      <SameDayForm walletPaise={ctx.walletAvailable} adminView={isAdminView(ctx.session)}
         pickups={list.map((w) => ({ id: w.id, label: w.label, name: w.contactName, mobile: w.mobile, line1: w.line1, line2: w.line2, pincode: w.pincode, city: w.city, pin: pins[w.id] ?? null }))} />
     </>
   );

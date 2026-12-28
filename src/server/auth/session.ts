@@ -31,6 +31,20 @@ export interface SessionUser {
   impersonatorId: string | null;
   /** "franchise" when a franchise user opened this customer session: KYC, bank, courier keys and webhooks stay closed. */
   impersonatorKind: "staff" | "franchise" | null;
+  /** Staff chose "Customer view" in this Login-as-customer session: show only what the customer sees. Never set for anyone else. */
+  customerPreview?: boolean;
+}
+
+/**
+ * "Customer view" switch of a staff Login-as-customer session (owner 2026-12-29). The value names the session it was
+ * chosen in, so opening another account starts in Admin view again. It can only hide staff figures, never show them.
+ */
+const PREVIEW_COOKIE = "vs_cv";
+const previewValue = (sessionId: string) => sessionId.slice(0, 24);
+export async function setCustomerPreview(s: SessionUser, on: boolean) {
+  const jar = await cookies();
+  if (!on || s.impersonatorKind !== "staff") { jar.delete(PREVIEW_COOKIE); return; }
+  jar.set(PREVIEW_COOKIE, previewValue(s.sessionId), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
 }
 
 export async function createSession(userId: string, kind: Kind, meta: { ip?: string; ua?: string; mfaPassed?: boolean; impersonatorId?: string; impersonatorKind?: "staff" | "franchise"; ttlMs?: number }) {
@@ -109,7 +123,9 @@ const loadSession = cache(async (kind: Kind): Promise<SessionUser | null> => {
   if (!row || !row.u.active || row.u.kind !== kind) return null;
   // staff only: customer logins never depend on the staff tables
   const [joining] = kind === "staff" ? await db.select({ mustSign: schema.staffJoinings.mustSign }).from(schema.staffJoinings).where(eq(schema.staffJoinings.userId, row.u.id)) : [];
+  const staffView = kind === "customer" && !!row.s.impersonatorId && row.s.impersonatorKind !== "franchise";
   return {
+    customerPreview: staffView && (await cookies()).get(PREVIEW_COOKIE)?.value === previewValue(row.s.id),
     sessionId: row.s.id, userId: row.u.id, kind, name: row.u.name, email: row.u.email, orgId: row.u.orgId,
     role: joinRoles(row.u.staffRole, row.u.extraRoles), mfaPassed: row.s.mfaPassed, mustResetPassword: row.u.mustResetPassword, mustSign: joining?.mustSign ?? false, impersonatorId: row.s.impersonatorId ?? null,
     impersonatorKind: row.s.impersonatorId ? (row.s.impersonatorKind === "franchise" ? "franchise" : "staff") : null,

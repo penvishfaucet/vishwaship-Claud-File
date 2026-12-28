@@ -24,3 +24,10 @@ export function inFreeTrial(cfg: FreeTrialConfig, orgCreatedAt: Date, at = new D
   const w = freeTrialWindow(cfg, orgCreatedAt);
   return !!w && at >= w.from && at < w.until;
 }
+
+/** What a client is told about the free month: running with the days left, or over since when. */
+export function freeTrialStatus(w: { from: Date; until: Date } | null, at = new Date()): { state: "running" | "over"; daysLeft: number; until: Date } | null {
+  if (!w || at < w.from) return null;
+  const left = w.until.getTime() - at.getTime();
+  return left > 0 ? { state: "running", daysLeft: Math.ceil(left / 86_400_000), until: w.until } : { state: "over", daysLeft: 0, until: w.until };
+}

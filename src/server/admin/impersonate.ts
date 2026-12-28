@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { audit } from "@/server/audit";
-import { createSession, destroySession, readSession, requireStaff } from "@/server/auth/session";
+import { createSession, destroySession, readSession, requireStaff, setCustomerPreview } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { ipFromHeaders } from "@/server/security/rate-limit";
 
@@ -37,6 +37,13 @@ export async function loginAsCustomer(fd: FormData) {
 function portalNext(v: FormDataEntryValue | null | undefined): string {
   const p = typeof v === "string" ? v.trim() : "";
   return /^\/portal\/[A-Za-z0-9_\-/]*$/.test(p) && !p.includes("//") ? p : "/portal/";
+}
+
+/** Admin view <-> Customer view inside a staff "Login as customer" session. The page that is open renders again in the new view. */
+export async function switchPortalView(fd: FormData) {
+  const c = await readSession("customer");
+  if (!c?.impersonatorId || c.impersonatorKind !== "staff") redirect("/portal/");
+  await setCustomerPreview(c, fd.get("view") === "customer");
 }
 
 /** Leave the customer account and go back to that customer's admin page. */

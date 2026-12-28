@@ -1,3 +1,4 @@
+import { FreeTrialNote } from "@/components/portal/FreeTrialNote";
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { CodActions } from "@/components/portal/CodActions";
@@ -41,6 +42,7 @@ export default async function CodPage({ searchParams }: { searchParams: Promise<
   return (
     <>
       <Link className="small link-navy" href="/portal/notifications/?tab=whatsapp">← Shipping Notifications</Link>
+      <FreeTrialNote orgId={ctx.org.id} credits={ctx.credits} perMessage={cfg.credits} />
       <CodSetup enabled={(setting ? setting.enabled : codOn) && included} included={included} msg={msg} businessName={ctx.org.businessName} defaultPhone={wh?.mobile ?? ""}
         credits={ctx.credits} perMessage={cfg.credits} paisePerCredit={price.paisePerCredit} expiryHours={Math.round(cfg.expiryMinutes / 60)} noReplyText={NO_REPLY[cfg.noReply]}
         demo={mode === "demo"} live={mode === "live"} />

@@ -37,7 +37,8 @@ import { TodayStrip } from "@/components/portal/daily/TodayStrip";
 import { FirstRunChecklist } from "@/components/portal/daily/FirstRunChecklist";
 import { HelpTip } from "@/components/portal/daily/HelpTip";
 import { AdminCost } from "@/components/portal/AdminCost";
-import { costsForShipments, isAdminView, type OrderCost } from "@/server/finance/admin-view-costs";
+import { costsForShipments, isAdminView, partnersForShipments, type OrderCost } from "@/server/finance/admin-view-costs";
+import { PartnerTag } from "@/components/portal/PartnerTag";
 
 const CARDS: Array<{ key: BucketKey; icon: typeof Boxes; tone: string }> = [
   { key: "new", icon: PackagePlus, tone: "blue" },
@@ -173,6 +174,7 @@ async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r
   const [txns, recent] = await Promise.all([walletId ? db.select().from(schema.ledgerEntries).where(and(eq(schema.ledgerEntries.walletId, walletId), gte(schema.ledgerEntries.createdAt, r.from), lte(schema.ledgerEntries.createdAt, r.to))).orderBy(desc(schema.ledgerEntries.createdAt)).limit(7) : [], listOrders(orgId, { from: r.fromStr, to: r.toStr, pageSize: 8 })]);
   // Admin view only (staff "Login as customer", owner 2026-12-12): courier cost + profit per order and for the period
   const costs = adminView ? await costsForShipments(orgId, recent.rows.map((o) => o.shipmentId)).catch(() => ({} as Record<string, OrderCost>)) : null;
+  const via = adminView ? await partnersForShipments(orgId, recent.rows.map((o) => o.shipmentId)).catch(() => null) : null;
   const period = adminView ? await periodProfit(orgId, r).catch(() => null) : null;
   const donutTotal = DONUT.reduce((t, d) => t + counts[d.key], 0);
   // donut geometry
@@ -241,7 +243,7 @@ async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r
               return (
                 <li key={o.orderId}><Link href={`/portal/orders/${o.orderId}/`}>
                   <span className="ro-l"><b>{o.orderNumber}</b><span className="tiny muted">{c.name}{c.city ? ` · ${c.city}` : ""}{o.awb ? ` · AWB ${o.awb}` : ""}</span></span>
-                  <span className="ro-r">{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}<span className="tiny">{o.paymentType === "cod" ? `COD ${formatINR(o.codAmount)}` : o.paymentType === "fod" ? "FOD" : "Prepaid"} · {dt(o.createdAt)}</span>{costs && o.shipmentId && <AdminCost c={costs[o.shipmentId]} compact />}</span>
+                  <span className="ro-r">{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}<span className="tiny">{o.paymentType === "cod" ? `COD ${formatINR(o.codAmount)}` : o.paymentType === "fod" ? "FOD" : "Prepaid"} · {dt(o.createdAt)}</span>{via && o.shipmentId && <PartnerTag p={via[o.shipmentId]} />}{costs && o.shipmentId && <AdminCost c={costs[o.shipmentId]} compact />}</span>
                 </Link></li>
               );
             })}
@@ -253,7 +255,7 @@ async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r
               const logo = o.carrierCode ? carrierLogo(o.carrierCode) : null;
               return (
                 <tr key={o.orderId}>
-                  <td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link></td>
+                  <td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link>{via && o.shipmentId && <div><PartnerTag p={via[o.shipmentId]} /></div>}</td>
                   <td className="small"><span className="id-row">{o.awb ? <><AwbLink value={o.awb} href={portalTrackHref(o.awb)} /><CopyBtn value={o.awb} label="AWB" /></> : <span className="mono">{o.lr ?? "—"}</span>}</span>{o.lr && o.lr !== o.awb && o.awb ? <div className="tiny muted">LR {o.lr}</div> : null}</td>
                   <td className="small">{c.name}<div className="tiny muted">{c.city}</div></td>
                   <td>{logo ? <img className="clogo-sm" src={logo} alt={o.carrierName ?? ""} title={o.carrierName ?? ""} /> : <span className="small muted">{o.carrierName ?? "—"}</span>}</td>
@@ -279,6 +281,7 @@ async function Analytics({ adminView, orgId, hasStore, walletId, counts, href, r
 async function OrderStatus({ adminView, orgId, counts, stage, r, rq }: { adminView?: boolean; orgId: string; counts: Record<BucketKey, number>; stage: BucketKey; r: ReturnType<typeof dashRange>; rq: string }) {
   const list = await listOrders(orgId, { bucket: stage, from: r.fromStr, to: r.toStr, pageSize: 20 });
   const costs = adminView ? await costsForShipments(orgId, list.rows.map((o) => o.shipmentId)).catch(() => ({} as Record<string, OrderCost>)) : null;
+  const via = adminView ? await partnersForShipments(orgId, list.rows.map((o) => o.shipmentId)).catch(() => null) : null;
   return (
     <>
       <nav className="pipeline mb16" aria-label="Order pipeline">
@@ -293,7 +296,7 @@ async function OrderStatus({ adminView, orgId, counts, stage, r, rq }: { adminVi
         {list.rows.length === 0 ? <div className="empty"><p className="muted small">No orders at this stage in the selected dates.</p></div> : (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Order ID</th><th>AWB / LR</th><th>Recipient</th><th>Courier</th><th>Status</th><th>Date</th>{costs && <th>Cost / Profit <span className="tiny muted">(Admin)</span></th>}</tr></thead>
-            <tbody>{list.rows.map((o) => <tr key={o.orderId}><td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link></td><td className="mono small">{o.awb ?? o.lr ?? "—"}</td><td className="small">{(o.consignee as { name: string }).name}</td><td className="small">{o.carrierName ?? "—"}</td><td>{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}</td><td className="small">{dt(o.createdAt)}</td>{costs && <td>{o.shipmentId && costs[o.shipmentId] ? <AdminCost c={costs[o.shipmentId]} compact /> : <span className="tiny muted">—</span>}</td>}</tr>)}</tbody>
+            <tbody>{list.rows.map((o) => <tr key={o.orderId}><td><Link className="b link-navy" href={`/portal/orders/${o.orderId}/`}>{o.orderNumber}</Link>{via && o.shipmentId && <div><PartnerTag p={via[o.shipmentId]} /></div>}</td><td className="mono small">{o.awb ?? o.lr ?? "—"}</td><td className="small">{(o.consignee as { name: string }).name}</td><td className="small">{o.carrierName ?? "—"}</td><td>{o.status ? <StatusChip status={o.status} /> : <span className="chip c-draft">{o.orderStatus.replace(/_/g, " ")}</span>}</td><td className="small">{dt(o.createdAt)}</td>{costs && <td>{o.shipmentId && costs[o.shipmentId] ? <AdminCost c={costs[o.shipmentId]} compact /> : <span className="tiny muted">—</span>}</td>}</tr>)}</tbody>
           </table></div>
         )}
         {list.total > list.rows.length && <p className="small" style={{ padding: "8px 16px" }}><Link className="link" href={`/portal/orders/?bucket=${stage}&${rq}`}>View all {list.total} →</Link></p>}

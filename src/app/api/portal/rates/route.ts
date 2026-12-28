@@ -6,6 +6,7 @@ import { MSG, PublicRatesInput, pinView, publicRates } from "@/server/quotes/pub
 import { hasFeature } from "@/server/features";
 import { chargeableKg } from "@/lib/payment";
 import { pickedPlanPricing } from "@/server/pricing/rate-plan-picker";
+import { isAdminView } from "@/server/finance/admin-view-costs";
 import { rateLimit } from "@/server/security/rate-limit";
 
 /**
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   }
   try {
     // courier cost only when staff opened this account in Admin view (impersonation), never for the customer
-    const adminView = !!s.impersonatorId && s.impersonatorKind === "staff";
+    const adminView = isAdminView(s);
     // "Rates of which plan?" (owner 2026-12-17): only for accounts with the switch; anyone else gets their own rates
     const wanted = (body as { ratePlanId?: unknown } | null)?.ratePlanId;
     const planId = typeof wanted === "string" && wanted && (await hasFeature(s.orgId, "rate_plan_picker")) ? wanted : null;
