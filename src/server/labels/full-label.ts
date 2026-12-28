@@ -103,8 +103,8 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
     page.drawImage(img, { x: x + (w - img.width * s) / 2, y: yTop - h + (h - img.height * s) / 2, width: img.width * s, height: img.height * s });
   };
   /** Code 128 centred in an area; false (nothing drawn) when its bars would be too thin to scan, unless forced. */
-  const bars = (value: string, x: number, yBottom: number, w: number, h: number, maxModMm = 0.42, force = false) => {
-    const c = code128Bars(ansi(value));
+  const bars = (value: string, x: number, yBottom: number, w: number, h: number, maxModMm = 0.42, force = false, compact = false) => {
+    const c = code128Bars(ansi(value), compact);
     const bw = Math.min(w, c.modules * maxModMm * PT), mod = bw / c.modules;
     if (!force && (mod < MIN_MODULE_MM * PT || h < 3 * PT)) return false;
     const bx = x + (w - bw) / 2;
@@ -246,7 +246,7 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   const ordTextH = (ordLines.length + invLine) * small * LH;
   const obH = lH - 2 * pad - ordTextH - 1;
   // the barcode holds the order number, so it goes too when the number is hidden
-  const drewOrd = showOrd && show.orderBarcode !== false && bars(d.orderNumber, x0 + selW + pad, y - pad - obH, ordW - 2 * pad, obH, 0.3);
+  const drewOrd = showOrd && show.orderBarcode !== false && bars(d.orderNumber, x0 + selW + pad, y - pad - obH, ordW - 2 * pad, obH, 0.3, false, true); // digits in pairs: VS + 10 digits is too wide for an A4 slot otherwise
   let oy = drewOrd ? y - pad - obH - 1 : y - (lH - ordTextH - small * LH) / 2;
   if (!drewOrd && showOrd) { oy -= small * LH; centre("Order ID", x0 + selW, ordW, oy + small * 0.24, small, f.r); }
   for (const l of ordLines) { oy -= small * LH; centre(l, x0 + selW + pad, ordW - 2 * pad, oy + small * 0.24, small, f.b); }

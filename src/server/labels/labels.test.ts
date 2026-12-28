@@ -72,7 +72,10 @@ function decodeBarcodes(page: Awaited<ReturnType<typeof pdfPages>>[number]): str
     if (codes[0] !== 104 || codes.some((c) => c < 0)) continue;
     const data = codes.slice(1, -1), check = codes.at(-1)!;
     if ((104 + data.reduce((s, c, i) => s + c * (i + 1), 0)) % 103 !== check) continue;
-    out.push(data.map((c) => String.fromCharCode(c + 32)).join(""));
+    // set B, with switches to set C (digit pairs) and back
+    let setC = false, s = "";
+    for (const c of data) { if (!setC && c === 99) setC = true; else if (setC && c === 100) setC = false; else s += setC ? String(c).padStart(2, "0") : String.fromCharCode(c + 32); }
+    out.push(s);
   }
   return out;
 }
@@ -693,6 +696,19 @@ describe("Full details label", { timeout: 30_000 }, () => {
     for (const p of pages) for (const it of p.items) { expect(it.transform[4]).toBeGreaterThan(5 * PT); expect(it.transform[5]).toBeGreaterThan(5 * PT); }
     expect(decodeBarcodes(pages[1]).filter((c) => /^2200/.test(c))).toHaveLength(1);
     expect(r.skipped).toEqual([]);
+  });
+
+  it("a real order number (VS + 10 digits) prints as a scannable barcode on A4 and on 4 × 6", async () => {
+    const sid = await ship({ mode: "B2C", provider: "bluedart" });
+    const [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.id, sid));
+    for (const no of ["VS4777728158", "VS477772815", "BLOO1025", "12345678A9876"]) {
+      await db.update(schema.orders).set({ orderNumber: no }).where(eq(schema.orders.id, s.orderId));
+      for (const f of ["full_a4_4up", "full_4x6"] as const) {
+        const r = await renderLabels(ORG, [sid], f);
+        if (no === "VS4777728158") await save(`order_barcode_${f}`, r.pdf!);
+        expect(decodeBarcodes((await pdfPages(r.pdf!))[0]).sort(), `${no} ${f}`).toEqual([s.awb!, no].sort());
+      }
+    }
   });
 
   it("a very long address still prints (smaller), and the customer's own logo / brand name leads the header", async () => {

@@ -28,16 +28,37 @@ export function code128Svg(text: string, opts: { height?: number; module?: numbe
 }
 
 /**
+ * Code values (start included, no checksum) with runs of 4+ digits packed two to a symbol (set C), so a number like
+ * VS4777728158 needs about a quarter less width. Standard Code 128: scanners read the same text.
+ */
+function compactCodes(text: string): number[] {
+  const codes = [104];
+  for (const part of text.split(/(\d{4,})/)) {
+    if (!/^\d{4,}$/.test(part)) { for (const ch of part) codes.push(ch.charCodeAt(0) - 32); continue; }
+    let digits = part;
+    if (digits.length % 2) { codes.push(digits.charCodeAt(0) - 32); digits = digits.slice(1); }
+    codes.push(99); // switch to set C
+    for (let i = 0; i < digits.length; i += 2) codes.push(Number(digits.slice(i, i + 2)));
+    codes.push(100); // back to set B
+  }
+  // nothing follows the last digits: no need to switch back
+  if (/\d{4,}$/.test(text)) codes.pop();
+  return codes;
+}
+
+/**
  * Code 128-B as bar runs in module units: { bars: [startModule, widthModules][], modules } where
  * `modules` includes a 10-module quiet zone on each side. Used to draw barcodes into PDFs.
+ * `compact` packs digits in pairs (narrower); for our own codes only, the courier's stay as they are.
  */
-export function code128Bars(text: string): { bars: Array<[number, number]>; modules: number } {
-  const codes = [104];
+export function code128Bars(text: string, compact = false): { bars: Array<[number, number]>; modules: number } {
+  let codes = [104];
   for (const ch of text) {
     const c = ch.charCodeAt(0);
     if (c < 32 || c > 126) throw new Error("Code128-B supports printable ASCII only");
     codes.push(c - 32);
   }
+  if (compact) codes = compactCodes(text);
   codes.push(codes.reduce((s, c, i) => s + c * (i === 0 ? 1 : i), 0) % 103, 106);
   let x = 10;
   const bars: Array<[number, number]> = [];
