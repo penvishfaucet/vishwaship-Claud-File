@@ -417,9 +417,14 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
   } else if (pickOn) {
     // owner 2026-12-11: the same courier service from several partners → only the partner that earns Vishwaship the most
     // (among partners without a refusal warning; a warned offer stays only when no other partner has that service)
-    const clean = pickMostProfitable(all.filter((o) => !o.warning));
+    // Our own courier accounts (Delhivery B2B, Delhivery B2C …) are never hidden by it: on a COD order "Delhivery B2B Surface
+    // (LTL)" 5,368 gave way to a partner's "Delhivery B2B LTL" 7,193, though the Rate Calculator (prepaid) showed it
+    // (Ekkam, owner 2026-12-28: every courier the calculator shows must also stand in the booking)
+    const own = all.filter((o) => CARRIER_SPECS[o.provider]?.route === "direct");
+    const partners = all.filter((o) => !own.includes(o));
+    const clean = pickMostProfitable(partners.filter((o) => !o.warning));
     const covered = new Set(clean.map(serviceClass));
-    picked = [...clean, ...pickMostProfitable(all.filter((o) => o.warning && !covered.has(serviceClass(o))))];
+    picked = [...own, ...clean, ...pickMostProfitable(partners.filter((o) => o.warning && !covered.has(serviceClass(o))))];
   } else {
     // the same courier service from two accounts (e.g. "Delhivery Heavy MPS" on both Shipmozo accounts): the cheaper one,
     // preferring the account without a refusal warning
