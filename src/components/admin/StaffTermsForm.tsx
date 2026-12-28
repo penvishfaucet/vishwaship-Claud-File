@@ -9,7 +9,7 @@ type Props = {
   /** % of freight every salesman gets (Sales Team rule), shown next to the commission fields. */
   freightPct: number;
   /** Add a new person: also name, email, mobile and roles. */
-  add?: { roles: string[]; titles: Record<string, string>; role: string; mobileNeeded: boolean };
+  add?: { roles: string[]; titles: Record<string, string>; role: string; mobileNeeded: boolean; /** Details to start with (a person who is registered again). */ person?: { name: string; email: string; mobile: string; extra: string[] } };
   /** Change the terms of this person. */
   userId?: string; signed?: boolean; sales?: boolean;
 };
@@ -35,7 +35,7 @@ export function RolePicker({ roles, main, extra, onChange, lock }: { roles: stri
 /** Pay, leave and work terms printed in the agreement (Admin → Staff & Roles). What was typed stays when something has to be corrected. */
 export function StaffTermsForm({ action, terms, freightPct, add, userId, signed, sales }: Props) {
   const [state, run, busy] = useActionState(action, undefined);
-  const [role, setRole] = useState(add?.role ?? ""), [extra, setExtra] = useState<string[]>([]);
+  const [role, setRole] = useState(add?.role ?? ""), [extra, setExtra] = useState<string[]>(add?.person?.extra ?? []);
   const [title, setTitle] = useState(add ? add.titles[add.role] ?? "" : terms.jobTitle);
   const isSales = add ? [role, ...extra].includes("sales") : !!sales || !!terms.rep;
   function pick(r: string, x: string[]) {
@@ -52,9 +52,9 @@ export function StaffTermsForm({ action, terms, freightPct, add, userId, signed,
       {userId && <input type="hidden" name="userId" value={userId} />}
       {add && <>
         <div style={grid}>
-          <div className="field"><label htmlFor="st-name">Full name</label><input id="st-name" name="name" className="input" required maxLength={80} placeholder="In English letters" /></div>
-          <div className="field"><label htmlFor="st-email">Email (the joining mail goes here)</label><input id="st-email" name="email" type="email" className="input" required /><span className="tiny muted">This is also the Login ID.</span></div>
-          <div className="field"><label htmlFor="st-mobile">Mobile{add.mobileNeeded ? "" : " (for OTP login)"}</label><input id="st-mobile" name="mobile" className="input" inputMode="numeric" maxLength={14} required={add.mobileNeeded} placeholder="10-digit mobile" /></div>
+          <div className="field"><label htmlFor="st-name">Full name</label><input id="st-name" name="name" className="input" required maxLength={80} defaultValue={add.person?.name} placeholder="In English letters" /></div>
+          <div className="field"><label htmlFor="st-email">Email (the joining mail goes here)</label><input id="st-email" name="email" type="email" className="input" required defaultValue={add.person?.email} /><span className="tiny muted">This is also the Login ID.</span></div>
+          <div className="field"><label htmlFor="st-mobile">Mobile{add.mobileNeeded ? "" : " (for OTP login)"}</label><input id="st-mobile" name="mobile" className="input" inputMode="numeric" maxLength={14} required={add.mobileNeeded} defaultValue={add.person?.mobile} placeholder="10-digit mobile" /></div>
         </div>
         <RolePicker roles={add.roles} main={role} extra={extra} onChange={pick} />
       </>}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { audit } from "@/server/audit";
 import { hasRole, joinRoles, ROLE_PERMISSIONS, rolesOf, type StaffRole } from "@/server/auth/rbac";
@@ -24,20 +25,25 @@ async function otpStep(fd: FormData) {
   redirect("/admin/staff/?ok=1");
 }
 
-export default async function Staff({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string; role?: string; add?: string }> }) {
+export default async function Staff({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string; role?: string; add?: string; deleted?: string; files?: string; again?: string }> }) {
   const sp = await searchParams;
   const me = await requireStaff("staff.manage");
   const [otpOn, noMobile, all, d] = await Promise.all([staffMfaOn(), staffWithoutMobile(), staffList(), termsDefaults()]);
   const staff = all.filter((r) => !sp.role || hasRole(joinRoles(r.user.staffRole, r.user.extraRoles), sp.role as StaffRole));
-  const addRole = ROLES.includes(sp.add as StaffRole) ? sp.add! : "sales";
+  // after "Reset": the Add form starts with the details of the person who was just deleted
+  let again: { name: string; email: string; mobile: string; role: string; extra: string[] } | null = null;
+  if (sp.again) try { again = JSON.parse((await cookies()).get("vs_staff_again")?.value ?? "null"); } catch { again = null; }
+  if (again && all.some((r) => r.user.email === again!.email)) again = null; // already registered again
+  const addRole = ROLES.includes(sp.add as StaffRole) ? sp.add! : again && ROLES.includes(again.role as StaffRole) ? again.role : "sales";
   return (
     <>
       <div className="page-h"><h1>Staff &amp; Roles</h1></div>
-      <details className="card mb12" style={{ padding: 16 }} open={!!sp.add || undefined}>
+      <details className="card mb12" style={{ padding: 16 }} open={!!sp.add || !!again || undefined}>
         <summary className="b" style={{ cursor: "pointer" }}>+ Add a staff member</summary>
         <p className="small muted" style={{ margin: "8px 0 12px" }}>They get an employee ID and a mail with a link to set their own password. Then they fill in the KYC form, read and sign the agreement with these pay terms, and their account opens. From then on they start and end every day with a selfie.</p>
-        <StaffTermsForm action={addStaffAction} terms={d.terms} freightPct={d.freightPct} add={{ roles: ROLES, titles: d.titles, role: addRole, mobileNeeded: otpOn }} />
+        <StaffTermsForm action={addStaffAction} terms={d.terms} freightPct={d.freightPct} add={{ roles: ROLES, titles: d.titles, role: addRole, mobileNeeded: otpOn, person: again ?? undefined }} />
       </details>
+      {sp.deleted && <p className="note small mb12" role="status">{sp.deleted} is deleted. The email and mobile can be registered again.{again ? " Fill in the form above to register the person from zero." : ""}{sp.files ? " Some stored photos could not be deleted now; they are listed in the audit log." : ""}</p>}
       {sp.ok && <p className="note small mb12" role="status">Saved.</p>}
       {sp.err && <p className="err small" role="alert">{{ role: "Choose at least one role. The owner role cannot be mixed with others.", lastday: "Choose today or an earlier day as the last working day.", self: "You can’t change your own role or deactivate yourself.", mobile: "Enter a valid 10-digit Indian mobile number (or leave it empty).", mobile_taken: "Another staff user already has this mobile number.", mobile_needed: "OTP login is ON, so every staff member needs a mobile number.", otp_owner: "Only the owner can change this.", otp_sms: "Mobile OTP (Firebase) is switched off in API Keys & Services. Turn it on first.", otp_mobiles: "Add the mobile number of every active staff member first.", otp_self: "Check the OTP on your own mobile first." }[sp.err]}</p>}
       <p className="small muted mb12">Staff sign in on the Admin login page with <b>Continue with Google</b> (a Google account with the email below), {otpOn ? <>or email + password, and then enter the <b>OTP sent to their mobile</b> below.</> : <><b>Login with Mobile OTP</b> (the mobile below), or email + password.</>} No authenticator app is needed.</p>
@@ -62,6 +68,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
             <td><div className="row" style={{ gap: 4 }}>
               <form action={manageStaff}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="op" value="revoke" /><button className="btn btn-sm btn-outline">Revoke sessions</button></form>
               {u.id !== me.userId && <form action={manageStaff}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="op" value={u.active ? "deactivate" : "activate"} /><button className={u.active ? "btn btn-sm btn-red" : "btn btn-sm btn-green"}>{u.active ? "Deactivate" : "Activate"}</button></form>}
+              {me.role === "owner" && u.id !== me.userId && <Link className="btn btn-sm btn-outline t-debit" href={`/admin/staff/${u.id}/delete/`}>Delete / Reset</Link>}
             </div></td>
           </tr>
         ))}</tbody></table></div>

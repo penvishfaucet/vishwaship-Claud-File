@@ -95,6 +95,11 @@ export default async function StaffJoiningPage({ params, searchParams }: { param
           <StaffTermsForm action={saveTermsAction} terms={formTerms} freightPct={d.freightPct} sales={sales} userId={u.id} />
         </>}
       </section>
+      {me.role === "owner" && u.id !== me.userId && <section className="card" style={{ padding: 16 }}>
+        <h2 style={{ fontSize: 17, margin: "0 0 4px" }}>Delete or reset</h2>
+        <p className="small muted">Removes the login and all data of {u.name}, so that the person can be registered again from zero. You see everything before you confirm.</p>
+        <Link className="btn btn-red" href={`/admin/staff/${u.id}/delete/`}>Delete / Reset…</Link>
+      </section>}
     </div>
   );
 }
