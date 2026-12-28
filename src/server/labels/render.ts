@@ -197,9 +197,9 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const logo = carrierLogoFor(s.carrierName);
       if (layoutFormat === "a4_doc") {
         const look = ((await orgSetting<Record<string, unknown>>(org.id, "invoice_settings")) ?? {}) as { businessName?: string; gstin?: string; address?: string; phone?: string; prefix?: string; footer?: string; signatureText?: string; showHsn?: boolean };
-        const items = ((o.products ?? []) as Array<{ name?: string; qty?: number; unitPrice?: number; hsn?: string }>).filter((x) => x?.name).map((x) => ({ name: String(x.name), hsn: x.hsn, qty: Number(x.qty) || 1, unitPrice: Number(x.unitPrice) || 0 }));
+        const items = ((o.products ?? []) as Array<{ name?: string; qty?: number; unitPrice?: number; hsn?: string; discount?: number; taxBps?: number }>).filter((x) => x?.name).map((x) => ({ name: String(x.name), hsn: x.hsn, qty: Number(x.qty) || 1, unitPrice: Number(x.unitPrice) || 0, discount: Number(x.discount) || 0, taxBps: Number(x.taxBps) || 0 }));
         invoices.set(s.id, {
-          seller: { name: look.businessName || inv(org.id).businessName || org.businessName, gstin: look.gstin || inv(org.id).gstin || org.gstin || null, phone: look.phone,
+          seller: { name: look.businessName || inv(org.id).businessName || org.businessName, gstin: look.gstin || inv(org.id).gstin || org.gstin || null, phone: look.phone, state: pickup?.state,
             address: look.address || (pickup ? [pickup.line1, pickup.line2, pickup.city, pickup.state, pickup.pincode].filter(Boolean).join(", ") : "") },
           number: `${look.prefix ?? ""}${o.invoiceNumber ?? o.orderNumber}`, date: o.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }),
           orderNumber: o.orderNumber, buyer: o.consignee as Addr, buyerGstin: o.buyerGstin ?? null, items,

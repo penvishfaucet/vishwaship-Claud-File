@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
+import { saleTotals } from "@/lib/sale-lines";
 import { statusLabel } from "@/lib/status";
 import { partnerCodeFor } from "@/server/carriers/specs";
 
@@ -47,6 +48,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
   // products and invoice totals
   type P = { name: string; sku?: string; hsn?: string; qty: number; unitPrice: number; discount?: number; taxBps?: number; lineTotal?: number };
   const products = ((order.products ?? []) as P[]).map((p) => ({ ...p, lineTotal: p.lineTotal ?? p.qty * p.unitPrice - (p.discount ?? 0) }));
+  const bill = saleTotals(products);
   const subTotal = meta.productsTotalPaise ?? products.reduce((t, p) => t + p.lineTotal, 0);
   const shippingCharges = meta.shippingChargesPaise ?? 0;
   const grandTotal = meta.grandTotalPaise ?? subTotal + shippingCharges;
@@ -133,7 +135,7 @@ export async function orderSummary(orderId: string, opts: { orgId?: string; cust
     direction: order.direction,
     receiver: { name: c.name, mobile: c.mobile, altMobile: (c as { altMobile?: string }).altMobile, email: c.email, address: addr(c) } satisfies Addr,
     billing: meta.billing && !meta.billingSame ? ({ name: meta.billing.name, mobile: meta.billing.mobile, email: meta.billing.email, address: addr(meta.billing) } satisfies Addr) : null,
-    products, subTotal, shippingCharges, grandTotal,
+    products, bill: bill.discount || bill.tax ? { gross: bill.gross, discount: bill.discount, taxable: bill.taxable, tax: bill.tax } : null, subTotal, shippingCharges, grandTotal,
     other: { createdAt: order.createdAt, rovType: meta.rovType ?? null, reseller: org?.businessName ?? null, gstin: order.buyerGstin ?? org?.gstin ?? null, freightPayer: shipment?.freightPayer ?? null, receiverFreight: shipment?.receiverFreightPaise ?? 0 },
     transactions: { lines, total: charged, split, partnerCode },
     activity, tracking,

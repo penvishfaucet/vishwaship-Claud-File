@@ -57,7 +57,7 @@ export const SHIPMENT_COLUMNS: Col[] = [
   { key: "warehouse", label: "Warehouse", get: (r) => (r.o.pickupSnapshot as { label?: string; pincode?: string } | null)?.label ?? "" },
   { key: "delivered_at", label: "Delivered (IST)", get: (r) => ist(r.deliveredAt ?? (r.s?.status === "delivered" ? r.s.lastEventAt : null)) },
   { key: "carrier_kg", label: "Courier-measured kg", get: (r) => (r.s?.carrierWeightGrams ? (r.s.carrierWeightGrams / 1000).toFixed(2) : "") },
-  { key: "order_value", label: "Order value (INR)", get: (r) => rs((r.o.products as Array<{ qty: number; unitPrice: number }>).reduce((t, p) => t + p.qty * p.unitPrice, 0)) },
+  { key: "order_value", label: "Order value (INR)", get: (r) => rs((r.o.products as Array<{ qty: number; unitPrice: number; lineTotal?: number }>).reduce((t, p) => t + (p.lineTotal ?? p.qty * p.unitPrice), 0)) },
 ];
 const pick = (keys: string[]) => keys.map((k) => SHIPMENT_COLUMNS.find((c) => c.key === k)!).filter(Boolean);
 

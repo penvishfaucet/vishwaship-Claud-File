@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/server/db/client";
 import { rupeesToPaise } from "@/lib/money";
+import { storedProduct } from "@/lib/sale-lines";
 import { newId } from "@/server/util/ids";
 import { pickupSnapshot } from "@/server/warehouses";
 
@@ -28,7 +29,10 @@ export const OrderInput = z.object({
     line1: z.string().trim().min(1, "Please enter Address line 1").min(3, "Address line 1 is too short").max(200), line2: z.string().trim().max(200).optional(),
     pincode: pin, city: z.string().trim().min(2).max(60), state: z.string().trim().min(2).max(60),
   }),
-  products: z.array(z.object({ name: z.string().trim().min(1).max(120), sku: z.string().max(60).optional(), qty: z.number().int().min(1).max(10_000), unitPriceRupees: z.number().min(0), hsn: z.string().max(10).optional() })).min(1).max(100),
+  products: z.array(z.object({ name: z.string().trim().min(1).max(120), sku: z.string().max(60).optional(), qty: z.number().int().min(1).max(10_000), unitPriceRupees: z.number().min(0), hsn: z.string().max(10).optional(),
+    /** optional: discount on the whole line, and tax % added on the amount left after it */
+    discountRupees: z.number().min(0).optional(), taxPct: z.number().min(0).max(40).optional(),
+  }).refine((p) => rupeesToPaise(p.discountRupees ?? 0) <= p.qty * rupeesToPaise(p.unitPriceRupees), { path: ["discountRupees"], message: "Discount can't be more than the product amount" })).min(1).max(100),
   packages: z.array(z.object({ count: z.number().int().min(1).max(500), lengthCm: z.number().positive().max(500), breadthCm: z.number().positive().max(500), heightCm: z.number().positive().max(500), weightKg: z.number().positive().max(5000) })).min(1).max(50),
   invoiceNumber: z.string().max(40).optional(),
   ewayBill: z.string().regex(/^$|^\d{12}$/, "E-way bill must be 12 digits").optional(),
@@ -60,7 +64,7 @@ export async function createOrder(orgId: string, input: z.infer<typeof OrderInpu
     status: input.saveAs === "draft" ? "draft" : codHold ? "cod_hold" : "ready", mode: input.mode, direction: input.direction, paymentType: input.paymentType,
     codAmountPaise: collectsCod(input.paymentType, rupeesToPaise(input.codAmountRupees)) ? rupeesToPaise(input.codAmountRupees) : 0,
     declaredValuePaise: rupeesToPaise(input.declaredValueRupees), warehouseId: wh.id, pickupSnapshot: pickupSnapshot(wh), consignee: input.consignee,
-    products: input.products.map((p) => ({ name: p.name, sku: p.sku, qty: p.qty, unitPrice: rupeesToPaise(p.unitPriceRupees), hsn: p.hsn })),
+    products: input.products.map(storedProduct),
     invoiceNumber: input.invoiceNumber, ewayBill: input.ewayBill || null, buyerGstin: input.buyerGstin || null,
   });
   for (const p of input.packages) {
@@ -111,7 +115,7 @@ export async function updateOrder(orgId: string, orderId: string, input: z.infer
     status: input.saveAs === "draft" ? "draft" : codHold ? "cod_hold" : "ready",
     codAmountPaise: collectsCod(input.paymentType, rupeesToPaise(input.codAmountRupees)) ? rupeesToPaise(input.codAmountRupees) : 0,
     declaredValuePaise: rupeesToPaise(input.declaredValueRupees), warehouseId: wh.id, pickupSnapshot: pickupSnapshot(wh), consignee: input.consignee,
-    products: input.products.map((p) => ({ name: p.name, sku: p.sku, qty: p.qty, unitPrice: rupeesToPaise(p.unitPriceRupees), hsn: p.hsn })),
+    products: input.products.map(storedProduct),
     invoiceNumber: input.invoiceNumber, ewayBill: input.ewayBill || null, buyerGstin: input.buyerGstin || null,
   }).where(eq(schema.orders.id, o.id));
   await db.delete(schema.packages).where(eq(schema.packages.orderId, o.id));

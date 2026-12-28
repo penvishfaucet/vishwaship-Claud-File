@@ -98,7 +98,7 @@ function content(base: string): Block[] {
       ["codAmountRupees", "Required for cod"],
       ["declaredValueRupees", "Invoice value; B2B above Rs 50,000 needs ewayBill"],
       ["consignee", "name, mobile (10 digits), email?, line1, line2?, pincode, city, state"],
-      ["products[]", "name, qty, unitPriceRupees, sku?, hsn? (1-100 items)"],
+      ["products[]", "name, qty, unitPriceRupees, sku?, hsn?, discountRupees?, taxPct? (1-100 items)"],
       ["packages[]", "count, lengthCm, breadthCm, heightCm, weightKg (1-50 rows)"],
       ["direction", "forward (default) or reverse"],
       ["invoiceNumber, ewayBill, buyerGstin", "Optional"],

@@ -40,6 +40,11 @@ button.op-addon:hover{background:#e2e7ee}
 .op-add:hover{filter:brightness(1.1)}
 .op-total{display:flex;justify-content:flex-end;gap:48px;margin-top:18px;font-size:15px}
 .op-total span{font-weight:700}
+.op-unit{border:0;border-left:1px solid var(--line,#d6dae2);background:#eef1f5;color:#344054;font:inherit;padding:0 10px;cursor:pointer}
+.op-bill{margin:18px 0 0 auto;width:min(100%,300px);font-size:13.5px}
+.op-bill > div{display:flex;justify-content:space-between;gap:16px;padding:3px 0}
+.op-bill dd{margin:0}
+.op-bill + .op-total{margin-top:6px}
 
 /* file pickers */
 .op-file{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px dashed #8aa0b8;border-radius:10px;cursor:pointer;color:#475467;font-size:13px;font-weight:500!important;overflow:hidden}

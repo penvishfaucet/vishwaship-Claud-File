@@ -65,7 +65,7 @@ export interface BookRequest {
   pickup: Address & { providerWarehouseRef?: string };
   consignee: Address;
   packages: PackageInput[];
-  products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string }>;
+  products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string; /** on the whole line */ discount?: Paise }>;
   invoiceNumber?: string;
   ewayBill?: string;
   /** B2B: "carrier" = Vishwaship Secure, book at carrier's risk. */

@@ -17,7 +17,8 @@ import { PlanPriceChart, planCondition } from "@/components/public/PlanPriceChar
 import { PLAN_LABEL, type PlanInfoView, type PlanKey } from "@/lib/plans";
 import { bestCarrierOf, BuyerInsight, CarrierInsight, statFor, useInsights } from "@/components/portal/DeliveryInsights";
 import { carrierKey } from "@/lib/carrier-key";
-import { ewayRequired, validEway } from "@/lib/order-form";
+import { ewayRequired, toPaise, validEway } from "@/lib/order-form";
+import { SALE_TAX_RATES, discountPaise, saleTotals } from "@/lib/sale-lines";
 import { OWNER_LABEL, SECURE_LABEL, SECURE_TERMS_DOC, SECURE_TERMS_VERSION, secureAllowed, secureFeeText } from "@/lib/secure";
 import { orderText, sortForDisplay, pushLabel, pushedOffer } from "@/lib/push-courier";
 import { PushBadge } from "@/components/PushBadge";
@@ -27,7 +28,10 @@ import { LiteMarginButton } from "@/components/portal/lite/LiteMarginButton";
 type WH = { id: string; label: string; city: string; pincode: string; verified: boolean; isDefault: boolean; mobileMasked?: string };
 type Addr = { label: string; line1: string; line2?: string; pincode: string; city: string; state: string };
 type Pkg = { count: string; l: string; b: string; h: string; w: string };
-type Prod = { name: string; qty: string; price: string; hsn: string };
+type Prod = { name: string; qty: string; price: string; hsn: string; /** optional: discount on the line (₹, or % when discPct) and tax % */ disc: string; discPct: boolean; tax: string };
+const NEW_PROD: Prod = { name: "", qty: "1", price: "", hsn: "", disc: "", discPct: false, tax: "" };
+const grossOf = (p: Prod) => Math.round(Number(p.qty) || 0) * toPaise(p.price);
+const discountOf = (p: Prod) => discountPaise(p.disc, p.discPct, grossOf(p));
 export type Library = {
   buyers: Array<{ id: string; name: string; mobile: string; email: string; addresses: Array<{ label: string; line1: string; line2?: string; pincode: string; city: string; state: string }> }>;
   products: Array<{ id: string; name: string; sku: string; price: number; hsn: string; weightKg: number; l: number; b: number; h: number }>;
@@ -105,7 +109,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const [docFiles, setDocFiles] = useState<{ eway: File | null; invoice: File | null }>({ eway: null, invoice: null });
   const [docsSent, setDocsSent] = useState<{ eway?: string; invoice?: string }>({});
   const [panels, setPanels] = useState({ order: true, invoice: true });
-  const [products, setProducts] = useState<Prod[]>(dr?.products.length ? dr.products : [{ name: "", qty: "1", price: "", hsn: "" }]);
+  const [products, setProducts] = useState<Prod[]>(dr?.products.length ? dr.products : [NEW_PROD]);
   const [pkgs, setPkgs] = useState<Pkg[]>(dr?.pkgs.length ? dr.pkgs : props.initial.packages?.length ? props.initial.packages : [defBox && !props.initial.weightKg ? { ...defBox.pkg } : { count: "1", l: "20", b: "15", h: "10", w: props.initial.weightKg ?? "0.5" }]);
 
   const [offers, setOffers] = useState<OfferView[] | null>(null);
@@ -144,7 +148,9 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
   const chargeKg = Math.max(weights.actual, weights.vol);
   const fodOk = fodAllowed(chargeKg);
   useEffect(() => { if (!fodOk && freight === "fod") { setFreight("prepaid"); setFodNote(`FOD is ${FOD_RULE_TEXT.toLowerCase()}, so freight is set to Prepaid.`); } }, [fodOk, freight]);
-  const grandTotal = products.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
+  // products − discount + tax (both optional): the same maths as the saved order and the printed invoice
+  const bill = saleTotals(products.map((p) => ({ qty: Number(p.qty) || 0, unitPrice: toPaise(p.price), discount: discountOf(p), taxBps: Math.round((Number(p.tax) || 0) * 100) })));
+  const grandTotal = bill.total / 100;
   const declaredValue = Number(declared) || grandTotal;
   // E-Way Bill number + copy are shown only while the invoice value is ₹50,000 or more (owner 2026-12-08)
   const ewayNeed = ewayRequired(Math.round(declaredValue * 100));
@@ -270,6 +276,7 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) return "Choose the order date.";
       if (orderDate > todayIst) return "Order date cannot be in the future.";
       if (products.some((p) => !p.name.trim() || !(Number(p.qty) > 0))) return "Each product needs a name and quantity.";
+      if (products.some((p) => Number(p.disc) < 0 || discountOf(p) > grossOf(p))) return "Discount can't be more than the product amount.";
       if (pkgs.some((p) => !(Number(p.count) > 0 && Number(p.l) > 0 && Number(p.b) > 0 && Number(p.h) > 0 && Number(p.w) > 0))) return "Each box needs length, breadth, height and weight.";
       if (!(declaredValue > 0)) return "Enter the declared (invoice) value.";
       if (codOn && !(Number(cod) > 0)) return "Enter the COD amount to collect.";
@@ -351,8 +358,8 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       orderNumber: orderNumber.trim() || undefined, mode, direction: props.direction, paymentType: payment, saveAs: as,
       codAmountRupees: codOn ? Number(cod) || 0 : 0, declaredValueRupees: declaredValue, warehouseId,
       consignee: { ...c, mobile: c.mobile, altMobile: c.altMobile.trim() || undefined, email: c.email || undefined, line2: c.line2 || undefined },
-      products: (as === "draft" && !named.length ? [{ name: "Item", qty: "1", price: "", hsn: "" }] : as === "draft" ? named : products)
-        .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined })),
+      products: (as === "draft" && !named.length ? [{ ...NEW_PROD, name: "Item" }] : as === "draft" ? named : products)
+        .map((p) => ({ name: p.name, qty: Number(p.qty) || 1, unitPriceRupees: Number(p.price) || 0, hsn: p.hsn || undefined, discountRupees: discountOf(p) ? discountOf(p) / 100 : undefined, taxPct: Number(p.tax) || undefined })),
       packages: cmPkgs.map((p) => ({ count: Number(p.count), lengthCm: p.l, breadthCm: p.b, heightCm: p.h, weightKg: Number(p.w) })),
       orderDate, referenceId: referenceId.trim(), invoiceNumber: invoice || undefined, ewayBill: ewayNeed ? eway || undefined : undefined, tagIds, saveBuyer,
       rovType: mode === "B2B" ? rov : "owner", secureTermsVersion: mode === "B2B" && rov === "carrier" ? SECURE_TERMS_VERSION : undefined,
@@ -613,10 +620,28 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                             </div></div>
                           <div className="field"><label htmlFor={`pp${i}`}>Unit Price</label>
                             <div className="op-join"><span className="op-addon pre" aria-hidden>₹</span><input id={`pp${i}`} className="input" type="number" min="0" placeholder="Unit Price" value={p.price} onChange={(e) => setProd(i, { price: e.target.value })} /></div></div>
+                          <div className="field"><label htmlFor={`pd${i}`}>Discount <span className="muted">(optional)</span></label>
+                            <div className="op-join"><input id={`pd${i}`} className="input" type="number" min="0" step="any" placeholder="0" value={p.disc} onChange={(e) => setProd(i, { disc: e.target.value })} aria-invalid={discountOf(p) > grossOf(p) || undefined} />
+                              <select className="op-unit" aria-label="Discount in rupees or percent" value={p.discPct ? "pct" : "rs"} onChange={(e) => setProd(i, { discPct: e.target.value === "pct" })}><option value="rs">₹</option><option value="pct">%</option></select></div>
+                            {discountOf(p) > grossOf(p) && <span className="tiny t-debit">More than the product amount.</span>}</div>
+                          <div className="field"><label htmlFor={`pt${i}`}>Tax / GST <span className="muted">(optional)</span></label>
+                            <select id={`pt${i}`} className="input" value={p.tax} onChange={(e) => setProd(i, { tax: e.target.value })}>
+                              <option value="">No tax</option>
+                              {[...new Set([...SALE_TAX_RATES.map(String), ...(p.tax ? [p.tax] : [])])].map((r) => <option key={r} value={r}>{r}%</option>)}
+                            </select>
+                            {p.tax && <span className="tiny muted">Added on the price after discount.</span>}</div>
                         </div>
                       </div>
                     ))}
-                    <div className="op-add-row"><button type="button" className="op-add" aria-label="Add another product" title="Add another product" onClick={() => setProducts([...products, { name: "", qty: "1", price: "", hsn: "" }])}><Plus size={18} /></button></div>
+                    <div className="op-add-row"><button type="button" className="op-add" aria-label="Add another product" title="Add another product" onClick={() => setProducts([...products, NEW_PROD])}><Plus size={18} /></button></div>
+                    {(bill.discount > 0 || bill.tax > 0) && (
+                      <dl className="op-bill">
+                        <div><dt>Products</dt><dd>{formatINR(bill.gross)}</dd></div>
+                        {bill.discount > 0 && <div><dt>Discount</dt><dd>− {formatINR(bill.discount)}</dd></div>}
+                        {bill.tax > 0 && <div><dt>Taxable value</dt><dd>{formatINR(bill.taxable)}</dd></div>}
+                        {bill.byRate.map((r) => <div key={r.bps}><dt>Tax {r.bps / 100}%</dt><dd>{formatINR(r.tax)}</dd></div>)}
+                      </dl>
+                    )}
                     <div className="op-total"><span>Grand Total:</span><b>{formatINR(Math.round(grandTotal * 100))}</b></div>
                   </div>
                 )}
@@ -720,6 +745,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                       <label htmlFor="ca">COD amount to collect (₹) <span aria-hidden className="t-debit">*</span></label>
                       <input id="ca" className="input" type="number" min="1" inputMode="decimal" value={cod} onChange={(e) => setCod(e.target.value)} placeholder="e.g. 2500" style={{ maxWidth: 220 }} />
                       <span className="tiny muted">The receiver pays exactly this amount to the courier, and it is remitted to you. The courier&apos;s COD fee, if any, is shown with the courier rates in the next step — it is not taken from this amount.</span>
+                      {(bill.discount > 0 || bill.tax > 0) && Number(cod) !== declaredValue && <button type="button" className="btn btn-sm btn-outline" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={() => setCod(String(declaredValue))}>Use invoice value {formatINR(Math.round(declaredValue * 100))}</button>}
                       {freight === "fod" && <span className="tiny" style={{ color: "#0057B8" }}>FOD + COD is delivered by Delhivery B2B only.</span>}
                     </div>
                   )}

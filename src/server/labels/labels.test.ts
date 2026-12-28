@@ -290,6 +290,12 @@ describe("A4 sheets for one shipment", { timeout: 30_000 }, () => {
     expect(inv.transform[5]).toBeLessThan(p.h / 2);
     for (const t of ["cut here", "Penvish Bath Fittings LLP", "05ABCPZ9876K1Z2", "Bill / ship to", "Shree Balaji Traders Pvt Ltd", "Steel Almirah", "Office Chair", "Rs. 25,000.00", "Rs. 50,000.00", "Total Rs. 75,000.00", "COD"]) expect(p.text).toContain(t);
     expect(p.text).not.toContain("1,234.56"); // the COD amount (₹1,234.56) is never printed
+    // optional discount + tax on a product: own columns and lines, inside the lower half
+    const sidT = await ship({ mode: "B2C", provider: "bluedart" });
+    await db.update(schema.orders).set({ products: [{ name: "Steel Almirah", hsn: "9403", qty: 2, unitPrice: 25_000_00, discount: 5_000_00, taxBps: 1800, lineTotal: 53_100_00 }, { name: "Office Chair", qty: 1, unitPrice: 25_000_00 }] }).where(eq(schema.orders.id, sidT.replace("s", "o")));
+    const [pt] = await pdfPages((await renderLabels(ORG, [sidT], "a4_doc")).pdf!);
+    for (const t of ["TAX INVOICE", "Discount", "- Rs. 5,000.00", "Taxable value", "Rs. 70,000.00", "IGST 18%", "Rs. 8,100.00", "Total Rs. 78,100.00"]) expect(pt.text).toContain(t);
+    expect(p.text).not.toMatch(/TAX INVOICE|Taxable|Discount/);
     // B2B, 3 cartons: sheet 1 = shipment document + invoice (stapled together), sheet 2 = the 3 carton labels
     const sid3 = await ship({ boxes: 3, pieces: ["7710001", "7710002", "7710003"] });
     const p3 = await pdfPages((await renderLabels(ORG, [sid3], "a4_doc")).pdf!);

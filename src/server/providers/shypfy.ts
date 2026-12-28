@@ -345,7 +345,7 @@ export function parseShypfyWebhook(body: unknown): Result<PushedUpdate[]> {
 export function shypfyB2cBody(ctx: ProviderContext, req: BookRequest, courierGroup: string | null) {
   const p = req.packages[0];
   const cod = req.paymentType === "cod";
-  const items = req.products.length ? req.products : [{ name: "Goods", qty: 1, unitPrice: req.declaredValue, sku: undefined, hsn: undefined }];
+  const items = req.products.length ? req.products : [{ name: "Goods", qty: 1, unitPrice: req.declaredValue, sku: undefined, hsn: undefined, discount: 0 }];
   const value = rupees(req.declaredValue || req.codAmount || items.reduce((t, x) => t + x.unitPrice * x.qty, 0));
   const pickupAddr = clean([req.pickup.line1, req.pickup.line2, req.pickup.city, req.pickup.state, req.pickup.pincode].filter(Boolean).join(", "), 300);
   return {
@@ -362,7 +362,7 @@ export function shypfyB2cBody(ctx: ProviderContext, req: BookRequest, courierGro
       address: clean([req.consignee.line1, req.consignee.line2].filter(Boolean).join(", "), 300), city: clean(req.consignee.city, 60), state: clean(req.consignee.state, 60), country: "India",
     },
     pickup_location: { name: req.pickup.providerWarehouseRef }, return_location: { name: req.pickup.providerWarehouseRef },
-    items: items.map((x) => ({ product_name: clean(x.name, 100) || "Goods", ...(x.sku ? { sku: clean(x.sku, 40) } : {}), quantity: x.qty, taxable_value: Math.max(1, rupees(x.unitPrice * x.qty)) })),
+    items: items.map((x) => ({ product_name: clean(x.name, 100) || "Goods", ...(x.sku ? { sku: clean(x.sku, 40) } : {}), quantity: x.qty, taxable_value: Math.max(1, rupees(x.unitPrice * x.qty - (x.discount ?? 0))) })),
     ...(req.ewayBill && /^\d{12}$/.test(req.ewayBill) ? { ewbn: req.ewayBill } : {}),
     ...(courierGroup ? { courier_group: courierGroup } : {}),
   };

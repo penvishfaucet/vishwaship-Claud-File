@@ -1,5 +1,6 @@
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { rgb } from "pdf-lib";
+import { saleTaxLines, saleTotals } from "@/lib/sale-lines";
 
 /** A4 sheet layouts for labels (one shipment per sheet) and the shipper's invoice block (A4 · label + invoice). */
 export const PT = 72 / 25.4;
@@ -14,9 +15,9 @@ const rupees = (p: number) => `Rs. ${(p / 100).toLocaleString("en-IN", { minimum
 
 /** The shipper's invoice printed under the label. Amounts in paise. Never carries the COD amount. */
 export interface InvoiceBlock {
-  seller: { name: string; address: string; gstin: string | null; phone?: string };
+  seller: { name: string; address: string; gstin: string | null; phone?: string; state?: string };
   number: string; date: string; orderNumber: string; buyer: Addr; buyerGstin: string | null;
-  items: Array<{ name: string; hsn?: string; qty: number; unitPrice: number }>; payment: string; shippedVia: string; ewayBill: string | null;
+  items: Array<{ name: string; hsn?: string; qty: number; unitPrice: number; discount?: number; taxBps?: number }>; payment: string; shippedVia: string; ewayBill: string | null;
   footer?: string; signature?: string; showHsn: boolean;
 }
 
@@ -62,9 +63,16 @@ export function drawInvoice(page: PDFPage, f: { r: PDFFont; b: PDFFont }, d: Inv
   const right = (t: string, xr: number, size: number, font = f.r, color = ink) => { const s = ansi(t); page.drawText(s, { x: xr - font.widthOfTextAtSize(s, size), y, size, font, color }); };
   page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: line, borderWidth: 0.6 });
 
+  // Discount / tax columns and lines appear only when the order uses them; a plain order prints as before
+  const t = saleTotals(d.items), disc = t.discount > 0, tax = t.tax > 0;
+  const sums: Array<[string, string]> = [
+    ...(disc ? [["Products", rupees(t.gross)], ["Discount", `- ${rupees(t.discount)}`]] as Array<[string, string]> : []),
+    ...(tax ? [["Taxable value", rupees(t.taxable)], ...saleTaxLines(t.byRate, { sellerGstin: d.seller.gstin, sellerState: d.seller.state, deliveryState: d.buyer.state }).map((x) => [x.label, rupees(x.amount)])] as Array<[string, string]> : []),
+  ];
+
   // header: seller on the left, INVOICE + numbers on the right
   const leftW = box.w * 0.6;
-  y -= 12; text(d.seller.name, x0, 11, f.b, ink, leftW); right("INVOICE", x1, 13, f.b);
+  y -= 12; text(d.seller.name, x0, 11, f.b, ink, leftW); right(tax && d.seller.gstin ? "TAX INVOICE" : "INVOICE", x1, 13, f.b);
   y -= 11; text(d.seller.address, x0, 7.5, f.r, mut, leftW); right(`No. ${d.number}`, x1, 8, f.b);
   y -= 10; text([d.seller.gstin ? `GSTIN ${d.seller.gstin}` : "", d.seller.phone ?? ""].filter(Boolean).join("  |  "), x0, 7.5, f.r, mut, leftW); right(`Date ${d.date}`, x1, 8);
   y -= 10; right(`Order ${d.orderNumber}`, x1, 8);
@@ -84,25 +92,31 @@ export function drawInvoice(page: PDFPage, f: { r: PDFFont; b: PDFFont }, d: Inv
 
   // items
   y -= 14;
-  const cAmt = x1 - 3, cRate = x1 - 70, cQty = x1 - 135;
+  const cAmt = x1 - 3, cTax = x1 - 70, cNet = cTax - (tax ? 35 : 0), cDisc = cNet - (tax ? 65 : 0), cRate = cDisc - (disc ? 60 : 0), cQty = cRate - 65;
   const cHsn = d.showHsn ? cQty - 75 : cQty - 10;
   page.drawRectangle({ x: x0, y: y - 3, width: x1 - x0, height: 13, color: rgb(0.94, 0.95, 0.97) });
   text("Item", x0 + 3, 7.5, f.b, ink, cHsn - x0 - 8);
   if (d.showHsn) text("HSN", cHsn, 7.5, f.b, ink, 60);
-  right("Qty", cQty, 7.5, f.b); right("Rate", cRate, 7.5, f.b); right("Amount", cAmt, 7.5, f.b);
-  const footerSpace = 46;
+  right("Qty", cQty, 7.5, f.b); right("Rate", cRate, 7.5, f.b);
+  if (disc) right("Discount", cDisc, 7.5, f.b);
+  if (tax) { right("Taxable", cNet, 7.5, f.b); right("Tax", cTax, 7.5, f.b); }
+  right("Amount", cAmt, 7.5, f.b);
+  const footerSpace = 46 + sums.length * 10;
   const room = Math.max(1, Math.floor((y - (box.y + pad + footerSpace)) / 11) - 1);
   const shown = d.items.length > room ? d.items.slice(0, Math.max(0, room - 1)) : d.items;
-  for (const it of shown) {
+  for (const [n, it] of shown.entries()) {
     y -= 11;
     text(it.name, x0 + 3, 8, f.r, ink, cHsn - x0 - 8);
     if (d.showHsn) text(it.hsn ?? "", cHsn, 8, f.r, ink, 60);
-    right(String(it.qty), cQty, 8); right(rupees(it.unitPrice), cRate, 8); right(rupees(it.qty * it.unitPrice), cAmt, 8);
+    right(String(it.qty), cQty, 8); right(rupees(it.unitPrice), cRate, 8); right(rupees(t.rows[n].total), cAmt, 8);
+    if (disc) right(rupees(t.rows[n].gross - t.rows[n].net), cDisc, 8);
+    if (tax) { right(rupees(t.rows[n].net), cNet, 8); right(`${(it.taxBps ?? 0) / 100}%`, cTax, 8); }
   }
   if (shown.length < d.items.length) { y -= 11; text(`+${d.items.length - shown.length} more item(s) - see the full invoice`, x0 + 3, 7.5, f.r, mut); }
   if (!d.items.length) { y -= 11; text("No item details on this order", x0 + 3, 8, f.r, mut); }
   y -= 6; page.drawLine({ start: { x: x0, y }, end: { x: x1, y }, thickness: 0.5, color: line });
-  y -= 12; right(`Total  ${rupees(d.items.reduce((t, i) => t + i.qty * i.unitPrice, 0))}`, cAmt, 9.5, f.b);
+  for (const [label, v] of sums) { y -= 10; right(label, cAmt - 80, 8, f.r, mut); right(v, cAmt, 8); }
+  y -= 12; right(`Total  ${rupees(t.total)}`, cAmt, 9.5, f.b);
 
   // footer
   y = box.y + pad + 14;

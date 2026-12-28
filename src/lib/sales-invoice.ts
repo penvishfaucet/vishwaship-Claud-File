@@ -1,4 +1,5 @@
 import { formatINR } from "@/lib/money";
+import { saleTaxLines, saleTotals } from "@/lib/sale-lines";
 
 /** Seller → buyer sales invoice HTML. Used by the real invoice download and by the settings preview. */
 export interface InvoiceLook {
@@ -9,29 +10,36 @@ export interface InvoiceLook {
 }
 export interface InvoiceData {
   number: string; date: string; consignee: { name: string; line1: string; city: string; state: string; pincode: string }; buyerGstin?: string | null;
-  items: Array<{ name: string; qty: number; unitPrice: number; hsn?: string }>; payment: string; shippedVia?: string; ewayBill?: string | null;
+  items: Array<{ name: string; qty: number; unitPrice: number; hsn?: string; discount?: number; taxBps?: number }>; /** seller's state, when there is no GSTIN to read it from */ sellerState?: string; payment: string; shippedVia?: string; ewayBill?: string | null;
 }
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const safeColor = (c?: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : "#0b1f3a");
 const safeLogo = (l?: string) => (l && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(l) ? l : "");
 
 export function invoiceBodyHtml(look: InvoiceLook, d: InvoiceData) {
-  const total = d.items.reduce((t, i) => t + i.qty * i.unitPrice, 0);
+  const t = saleTotals(d.items);
+  // Discount / tax columns appear only when the order uses them; a plain order prints as before
+  const disc = t.discount > 0, tax = t.tax > 0;
+  const td = (v: string) => `<td class="r">${esc(v)}</td>`;
   const col = safeColor(look.color);
   const logo = safeLogo(look.logo);
   const hsn = look.showHsn !== false;
+  const span = 3 + (hsn ? 1 : 0) + (disc ? 1 : 0) + (tax ? 3 : 0);
+  const sumRow = (label: string, v: string) => `<tr><td colspan="${span}" class="r">${esc(label)}</td>${td(v)}</tr>`;
+  const sums = (disc ? sumRow("Products", formatINR(t.gross)) + sumRow("Discount", `- ${formatINR(t.discount)}`) : "")
+    + (tax ? sumRow("Taxable value", formatINR(t.taxable)) + saleTaxLines(t.byRate, { sellerGstin: look.gstin, sellerState: d.sellerState, deliveryState: d.consignee.state }).map((x) => sumRow(x.label, formatINR(x.amount))).join("") : "");
   const tpl = look.template === "modern" || look.template === "minimal" ? look.template : "classic";
   // Logo box (height × max width). Big enough that a square logo still reads clearly on A4.
   const [lh, lw] = look.logoSize === "s" ? [64, 200] : look.logoSize === "l" ? [120, 320] : [90, 260];
   return `<div class="inv t-${tpl}" style="--c:${col}">
 <div class="hd"><div class="sl">${logo ? `<div class="lg"><img src="${logo}" alt="${esc(look.businessName)}" style="height:${lh}px;max-width:${lw}px"></div>` : ""}<div class="sd"><div class="bn">${esc(look.businessName)}</div>
 <div>${esc(look.address ?? "")}</div>${look.gstin ? `<div>GSTIN ${esc(look.gstin)}</div>` : ""}${look.phone || look.email ? `<div>${esc([look.phone, look.email].filter(Boolean).join(" · "))}</div>` : ""}</div></div>
-<div class="r"><h2>Invoice</h2><div>No. ${esc(`${look.prefix ?? ""}${d.number}`)}</div><div>Date ${esc(d.date)}</div></div></div>
+<div class="r"><h2>${tax && look.gstin ? "Tax Invoice" : "Invoice"}</h2><div>No. ${esc(`${look.prefix ?? ""}${d.number}`)}</div><div>Date ${esc(d.date)}</div></div></div>
 <div class="g"><div><b>Bill / ship to</b><br>${esc(d.consignee.name)}<br>${esc(d.consignee.line1)}, ${esc(d.consignee.city)}, ${esc(d.consignee.state)} ${esc(d.consignee.pincode)}${d.buyerGstin ? `<br>GSTIN ${esc(d.buyerGstin)}` : ""}</div>
 <div><b>Payment</b><br>${esc(d.payment)}${d.shippedVia ? `<br>${esc(d.shippedVia)}` : ""}${d.ewayBill ? `<br>E-way bill ${esc(d.ewayBill)}` : ""}</div></div>
-<table><thead><tr><th>Item</th>${hsn ? "<th>HSN</th>" : ""}<th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
-${d.items.map((i) => `<tr><td>${esc(i.name)}</td>${hsn ? `<td>${esc(i.hsn ?? "")}</td>` : ""}<td class="r">${i.qty}</td><td class="r">${esc(formatINR(i.unitPrice))}</td><td class="r">${esc(formatINR(i.qty * i.unitPrice))}</td></tr>`).join("")}
-<tr><th colspan="${hsn ? 4 : 3}" class="r">Total</th><th class="r">${esc(formatINR(total))}</th></tr></tbody></table>
+<table><thead><tr><th>Item</th>${hsn ? "<th>HSN</th>" : ""}<th class="r">Qty</th><th class="r">Rate</th>${disc ? `<th class="r">Discount</th>` : ""}${tax ? `<th class="r">Taxable value</th><th class="r">Tax %</th><th class="r">Tax</th>` : ""}<th class="r">Amount</th></tr></thead><tbody>
+${d.items.map((i, n) => `<tr><td>${esc(i.name)}</td>${hsn ? `<td>${esc(i.hsn ?? "")}</td>` : ""}<td class="r">${i.qty}</td>${td(formatINR(i.unitPrice))}${disc ? td(formatINR(t.rows[n].gross - t.rows[n].net)) : ""}${tax ? td(formatINR(t.rows[n].net)) + td(`${(i.taxBps ?? 0) / 100}%`) + td(formatINR(t.rows[n].tax)) : ""}${td(formatINR(t.rows[n].total))}</tr>`).join("")}
+${sums}<tr><th colspan="${span}" class="r">Total</th><th class="r">${esc(formatINR(t.total))}</th></tr></tbody></table>
 <div class="ft"><div>${esc(look.footer ?? "")}</div><div class="r"><div style="height:36px"></div>${esc(look.signatureText ?? "Authorised signatory")}<br>for ${esc(look.businessName)}</div></div>
 <div class="vs">Shipped with <img src="/brand/vishwaship-logo-transparent.png" alt="Vishwaship" height="30"> vishwaship.com</div></div>`;
 }

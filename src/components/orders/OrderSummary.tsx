@@ -85,6 +85,11 @@ export function OrderSummary({ s, back, actions, orderActions, trackHref, awbHre
               )) : <tr><td colSpan={8} className="muted small">No products listed.</td></tr>}</tbody>
             </table></div>
             <dl className="os-totals">
+              {s.bill && <>
+                <div><dt>Products:</dt><dd>{formatINR(s.bill.gross)}</dd></div>
+                {s.bill.discount > 0 && <div><dt>Discount:</dt><dd>− {formatINR(s.bill.discount)}</dd></div>}
+                {s.bill.tax > 0 && <><div><dt>Taxable Value:</dt><dd>{formatINR(s.bill.taxable)}</dd></div><div><dt>Tax:</dt><dd>{formatINR(s.bill.tax)}</dd></div></>}
+              </>}
               <div><dt>Sub Total:</dt><dd>{formatINR(s.subTotal)}</dd></div>
               <div><dt>Shipping Charges:</dt><dd>{formatINR(s.shippingCharges)}</dd></div>
               <div className="b"><dt>Grand Total:</dt><dd>{formatINR(s.grandTotal)}</dd></div>
