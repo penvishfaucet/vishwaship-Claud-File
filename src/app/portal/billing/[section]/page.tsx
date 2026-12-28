@@ -1,4 +1,5 @@
 import { HelpTip } from "@/components/portal/daily/HelpTip";
+import { FreeTrialNote } from "@/components/portal/FreeTrialNote";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -280,6 +281,7 @@ async function Credits({ orgId, balance, wallet }: { orgId: string; balance: num
   const [price, cod, costs] = await Promise.all([creditPrice(), codSettings(), getSetting("notification_credit_cost", { whatsapp: 1 } as Record<string, number>)]);
   return (
     <>
+      <FreeTrialNote orgId={orgId} credits={balance} perMessage={Number(costs.value.whatsapp ?? 1)} />
       <BuyCredits balance={balance} walletPaise={wallet} gstBps={Number(gst?.value ?? 1800)} packs={packs.map((p) => ({ id: p.id, credits: p.credits, unitPricePaise: p.unitPricePaise }))}
         price={price} perMessage={{ cod: cod.credits, whatsapp: Number(costs.value.whatsapp ?? 1) }} />
       <div className="card p0 tbl-wrap mt12">

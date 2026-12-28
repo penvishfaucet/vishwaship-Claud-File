@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { FreeTrialNote } from "@/components/portal/FreeTrialNote";
 import { NotificationTab } from "@/components/portal/NotificationTab";
 import { getDb, schema } from "@/server/db/client";
+import { orgFreeTrialWindow } from "@/server/free-trial";
 import { eventIncluded, resolveFeatures } from "@/server/features";
-import { WA_EVENT_LABEL, whatsappMode } from "@/server/whatsapp/service";
+import { creditCost, WA_EVENT_LABEL, whatsappMode } from "@/server/whatsapp/service";
 import { CHANNELS, NOTIFY_EVENTS } from "@/server/notifications/events";
 import { portalContext } from "@/server/portal/context";
 import { ORG_SETTING_SCHEMAS } from "@/lib/org-settings";
@@ -52,6 +54,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
     mode: await whatsappMode(),
     log: await db.select().from(schema.whatsappMessages).where(eq(schema.whatsappMessages.orgId, ctx.org.id)).orderBy(desc(schema.whatsappMessages.createdAt)).limit(30),
   } : null;
+  const freeWindow = wa ? await orgFreeTrialWindow(ctx.org.id) : null;
   return (
     <>
       <div className="page-h">
@@ -65,6 +68,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         {CHANNELS.map((c) => <Link key={c} href={`/portal/notifications/?tab=${c}`} className={tab === c ? "on" : ""}>{LABEL[c]}</Link>)}
         <Link href="/portal/notifications/cod/">COD Confirmation</Link>
       </nav>
+      <FreeTrialNote orgId={ctx.org.id} credits={ctx.credits} perMessage={await creditCost("order_placed")} />
       {wa && (
         <section className="card mb12" style={{ padding: 14 }}>
           <div className="row between wrap" style={{ gap: 10 }}>
@@ -85,7 +89,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           <h2 className="b small card-h" style={{ margin: 0 }}>WhatsApp message log</h2>
           {wa.log.length === 0 ? <p className="small muted" style={{ padding: 16 }}>No WhatsApp messages yet.</p> : (
             <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Time</th><th>Event</th><th>Recipient</th><th>Status</th><th>Buyer reply</th><th>Credits</th></tr></thead>
-              <tbody>{wa.log.map((m) => <tr key={m.id}><td className="small">{m.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td className="small">{WA_EVENT_LABEL[m.event as keyof typeof WA_EVENT_LABEL] ?? m.event}{m.isDemo && <span className="chip c-draft" style={{ marginLeft: 6 }}>demo</span>}</td><td className="small mono">{m.recipientMasked}</td><td><span className={`chip ${m.status === "failed" ? "c-failed" : m.status === "skipped" ? "c-draft" : "c-active"}`}>{m.status}</span>{m.error && <div className="tiny muted">{m.error}</div>}</td><td className="small">{m.buyerResponse ? (m.buyerResponse === "confirm" ? "Confirm Order" : "Cancel Order") : "—"}</td><td>{m.creditsCharged}</td></tr>)}</tbody></table></div>
+              <tbody>{wa.log.map((m) => <tr key={m.id}><td className="small">{m.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td className="small">{WA_EVENT_LABEL[m.event as keyof typeof WA_EVENT_LABEL] ?? m.event}{m.isDemo && <span className="chip c-draft" style={{ marginLeft: 6 }}>demo</span>}</td><td className="small mono">{m.recipientMasked}</td><td><span className={`chip ${m.status === "failed" ? "c-failed" : m.status === "skipped" ? "c-draft" : "c-active"}`}>{m.status}</span>{m.error && <div className="tiny muted">{m.error}</div>}</td><td className="small">{m.buyerResponse ? (m.buyerResponse === "confirm" ? "Confirm Order" : "Cancel Order") : "—"}</td><td>{m.creditsCharged}{freeWindow && m.creditsCharged === 0 && ["sent", "delivered", "read"].includes(m.status) && m.createdAt >= freeWindow.from && m.createdAt < freeWindow.until ? <span className="tiny muted"> · free month</span> : null}</td></tr>)}</tbody></table></div>
           )}
         </section>
       ) : <section className="card p0 mt16">
