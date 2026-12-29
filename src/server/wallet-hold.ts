@@ -10,18 +10,15 @@ import { formatINR } from "@/lib/money";
  * API, store / auto-assign, prepaid, COD and FoD alike (FoD reserves nothing, so the old balance check never stopped it).
  * The order is not failed silently: it is marked "on hold" in orders.meta.walletHold with the reason, shown in the
  * portal, and "Book held orders" books them once the wallet is back to ₹0 or more.
- * Owner 2026-12-13 (second step): shipments already booked but NOT picked up yet (booked / pickup_pending) are cancelled
- * with the courier automatically (cancelForNegativeWallet, every 5 minutes and before each COD payout run); the normal
- * cancel refund goes back into the wallet and covers the loss. Owner 2026-12-26 (Ekkam: five shipments cancelled for
- * −₹120.12): only as many as the dues need — the balance is read again before every cancel and it stops at ₹0. Those orders go back on hold ("Cancelled: wallet was
- * negative — recharge and book again") and "Book held orders" books them again once the wallet is ≥ ₹0. Picked-up
- * shipments are never touched; the customer sees them in a popup with a time limit to recharge (walletDue below). What is still negative after that is recovered from COD payouts (src/server/cod/payouts.ts).
+ * OWNER RULE 2026-12-29: a shipment that is already booked is NEVER cancelled, held or stopped because of a negative wallet
+ * (the automatic cancel of 13 Dec is gone). The customer is only warned: popup, bell and WhatsApp with a time limit to
+ * recharge (walletDue / noticeWalletDue below). What stays negative is recovered from COD payouts (src/server/cod/payouts.ts).
  * Owner switch: module "negative_wallet_credit" (Admin → Customers → customer → Features), off by default, lets one
  * trusted account keep booking on credit.
  */
 
 export type WalletHold = { at: string; balancePaise: number; quoteId?: string | null; totalPaise?: number | null;
-  /** set when a booked shipment was cancelled automatically because the wallet was negative */
+  /** old orders only (13 to 29 Dec 2026): the booked shipment was cancelled automatically because the wallet was negative */
   cancelled?: { awb: string | null; at: string; refundedPaise: number } };
 export type WalletGate =
   | { blocked: false; balancePaise: number; credit: boolean }
@@ -94,8 +91,8 @@ export async function walletHoldSummary(orgId: string) {
     due: gate.blocked ? await walletDue(orgId) : null };
 }
 
-/** Time to recharge before the parcels already with the courier may be put on hold (owner 2026-12-26). */
-export const RECHARGE_HOURS = 24;
+/** Time to recharge named in the warning (owner 2026-12-29: 6 to 7 hours; it was 24). Nothing is held when it ends. */
+export const RECHARGE_HOURS = 6;
 const MOVING = ["picked_up", "in_transit", "at_delivery_center", "out_for_delivery", "ndr"];
 
 export type WalletDue = { spell: string; noticeAt: string | null; deadline: string; over: boolean;
@@ -116,7 +113,7 @@ export async function walletDue(orgId: string, now = Date.now()): Promise<Wallet
   const db = await getDb();
   const spell = await negativeSpell(orgId);
   const [[n], rows] = await Promise.all([
-    db.select({ at: schema.inAppAlerts.createdAt }).from(schema.inAppAlerts).where(eq(schema.inAppAlerts.id, `al_wdue_${spell}`)),
+    db.select({ at: schema.inAppAlerts.createdAt }).from(schema.inAppAlerts).where(eq(schema.inAppAlerts.id, `al_wdue6_${spell}`)),
     db.select({ orderId: schema.shipments.orderId, orderNumber: schema.orders.orderNumber, awb: schema.shipments.awb, courier: schema.shipments.carrierName, status: schema.shipments.status, consignee: schema.orders.consignee })
       .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
       .where(and(eq(schema.shipments.orgId, orgId), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, MOVING))).orderBy(schema.shipments.createdAt),
@@ -128,9 +125,12 @@ export async function walletDue(orgId: string, now = Date.now()): Promise<Wallet
 
 const istTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
+/** A warning with a 6-hour limit starts only when the customer is awake: 9 AM to 8 PM. */
+const awake = (now: number) => { const h = new Date(now + 5.5 * 3600_000).getUTCHours(); return h >= 9 && h < 20; };
+
 /**
- * Once per negative spell: the customer's bell (+ app push) starts the time limit. Past it and still negative with parcels
- * on the way → the owner's bell. The parcels are not stopped at the courier by this software: no partner API can do it.
+ * Once per negative spell: the customer's bell (+ app push) and WhatsApp start the time limit. Past it and still negative →
+ * the owner's bell, once, so that somebody calls. No parcel is held or cancelled (owner 2026-12-29).
  */
 export async function noticeWalletDue(orgId: string, now = Date.now()) {
   const gate = await walletGate(orgId);
@@ -138,14 +138,47 @@ export async function noticeWalletDue(orgId: string, now = Date.now()) {
   const db = await getDb();
   const d = await walletDue(orgId, now);
   const n = d.moving.length;
-  if (!d.noticeAt) {
-    await db.insert(schema.inAppAlerts).values({ id: `al_wdue_${d.spell}`, orgId, kind: "billing", href: `/portal/recharge/?amount=${Math.ceil(gate.duePaise / 100)}`, createdAt: new Date(now),
-      title: `Your wallet is negative (−${formatINR(gate.duePaise)}). Please add money by ${istTime(d.deadline)}${n ? `, otherwise your ${n} shipment(s) on the way may be put on hold` : " to book new shipments"}.` }).onConflictDoNothing();
-  } else if (d.over && n) {
-    const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
-    await db.insert(schema.staffAlerts).values({ id: `sal_wdue_${d.spell}`, kind: "wallet_negative", href: `/admin/customers/${orgId}/`, perm: "finance.read",
-      title: `${org?.name ?? orgId}: wallet still −${formatINR(gate.duePaise)} after ${RECHARGE_HOURS} h. ${n} shipment(s) on the way can be put on hold with the courier [${d.moving.map((m) => m.awb ?? m.orderNumber).join(", ")}]`.slice(0, 250) }).onConflictDoNothing();
+  if (awake(now)) {
+    if (!d.noticeAt) {
+      await db.insert(schema.inAppAlerts).values({ id: `al_wdue6_${d.spell}`, orgId, kind: "billing", href: `/portal/recharge/?amount=${Math.ceil(gate.duePaise / 100)}`, createdAt: new Date(now),
+        title: `Your wallet is negative (−${formatINR(gate.duePaise)}). Please add money by ${istTime(d.deadline)}${n ? `, otherwise your ${n} shipment(s) on the way may be put on hold` : " to book new shipments"}.` }).onConflictDoNothing();
+    }
+    await warnOnWhatsApp(orgId, gate.duePaise, d, now).catch((e) => console.error("[wallet due whatsapp]", orgId, (e as Error).message));
   }
+  if (d.noticeAt && d.over) {
+    const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+    await db.insert(schema.staffAlerts).values({ id: `sal_wdue6_${d.spell}`, kind: "wallet_negative", href: `/admin/customers/${orgId}/`, perm: "finance.read",
+      title: `${org?.name ?? orgId}: wallet still −${formatINR(gate.duePaise)}, ${RECHARGE_HOURS} h after the warning. Please call the customer. ${n} shipment(s) on the way keep moving.`.slice(0, 250) }).onConflictDoNothing();
+  }
+}
+
+/**
+ * The same warning on WhatsApp, once per spell. The template is used once Meta has approved it; before that a normal message
+ * goes only when the customer wrote to us in the last 24 hours. Not possible yet → tried again on the next round.
+ */
+async function warnOnWhatsApp(orgId: string, duePaise: number, d: WalletDue, now: number) {
+  const { crmWaConfig, sendSession, sendTemplate } = await import("@/server/crm/whatsapp");
+  if (!(await crmWaConfig())) return;
+  const db = await getDb();
+  const A = schema.crmActivities;
+  const [sent] = await db.select({ id: A.id }).from(A).innerJoin(schema.crmLeads, eq(schema.crmLeads.id, A.leadId))
+    .where(and(eq(schema.crmLeads.orgId, orgId), eq(A.kind, "wa_out"), sql`${A.meta}->>'walletDue' = ${d.spell}`)).limit(1);
+  if (sent) return;
+  const { CRM_EXTRA_TEMPLATES, leadForOrg } = await import("@/server/crm/onboarding-wa");
+  const leadId = await leadForOrg(orgId, "Wallet negative");
+  if (!leadId) return;
+  // sent late (template approved hours after the bell): the customer still gets the full time, on every screen
+  const late = Date.parse(d.deadline) - now < (RECHARGE_HOURS - 2) * 3600_000;
+  const values = { due: formatINR(duePaise), deadline: istTime(late ? new Date(now + RECHARGE_HOURS * 3600_000).toISOString() : d.deadline) };
+  const t = CRM_EXTRA_TEMPLATES.walletNegative, meta = { walletDue: d.spell };
+  let r = await sendTemplate(leadId, t.name, "", undefined, meta, values);
+  if (!r.ok) {
+    const { getLead } = await import("@/server/crm/leads");
+    const first = ((await getLead(leadId))?.name ?? "").trim().split(/\s+/)[0] || "there";
+    const text = Object.entries({ name: first, ...values }).reduce((x, [k, v]) => x.replaceAll(`{{${k}}}`, v), t.body);
+    r = await sendSession(leadId, `${text}\n\n${t.button.url}`, "", undefined, meta);
+  }
+  if (r.ok && late) await db.update(schema.inAppAlerts).set({ createdAt: new Date(now) }).where(eq(schema.inAppAlerts.id, `al_wdue6_${d.spell}`));
 }
 
 export type HeldBookResult = { id: string; orderNumber: string; ok: boolean; message: string };
@@ -186,100 +219,10 @@ export async function negativeWalletAccounts() {
   return out;
 }
 
-export type AutoCancelResult = { orgId: string; cancelled: Array<{ orderId: string; orderNumber: string; awb: string | null; refundedPaise: number }>; failed: Array<{ orderId: string; orderNumber: string; awb: string | null; message: string }>; balanceBefore: number; balanceAfter: number };
-
-const RETRY_FAILED_AFTER_MS = 6 * 3600_000;
-
-/**
- * Wallet below zero (and no credit switch): cancel shipments the courier has not picked up yet, through the normal cancel
- * flow (refund to wallet), and put their orders back on hold to be booked again after a recharge. Only what the dues need:
- * the balance is read before each cancel, and the cheapest shipment that covers the rest goes first (none covers it alone:
- * the biggest). A wallet back at ₹0 or more keeps every other booking.
- * A shipment the courier refuses to cancel (e.g. already picked up) is left as it is, logged, and tried again only after 6 h.
- */
-export async function cancelForNegativeWallet(orgId: string): Promise<AutoCancelResult | null> {
-  const gate = await walletGate(orgId);
-  if (!gate.blocked) return null; // ≥ ₹0, or the owner allowed credit for this account
-  const db = await getDb();
-  const ships = await db.select({ id: schema.shipments.id, orderId: schema.shipments.orderId, awb: schema.shipments.awb, quoteId: schema.shipments.quoteId, sellPaise: schema.shipments.sellPaise,
-    orderNumber: schema.orders.orderNumber, meta: schema.orders.meta })
-    .from(schema.shipments).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
-    .where(and(eq(schema.shipments.orgId, orgId), eq(schema.shipments.bookingStatus, "confirmed"), inArray(schema.shipments.status, ["booked", "pickup_pending"]), eq(schema.orders.status, "booked")))
-    .orderBy(schema.shipments.createdAt);
-  const out: AutoCancelResult = { orgId, cancelled: [], failed: [], balanceBefore: gate.balancePaise, balanceAfter: gate.balancePaise };
-  if (!ships.length) return out;
-  const { cancelOrder } = await import("@/server/shipments/cancel");
-  const { audit } = await import("@/server/audit");
-  const reason = "Wallet negative: not picked up yet, cancelled automatically (refund covers the dues)";
-  const left = ships.filter((sh) => {
-    const at = (sh.meta as { walletCancelFailedAt?: unknown } | null)?.walletCancelFailedAt;
-    return !(typeof at === "string" && Date.now() - Date.parse(at) < RETRY_FAILED_AFTER_MS);
-  }).sort((x, y) => x.sellPaise - y.sellPaise);
-  while (left.length) {
-    const now = await walletGate(orgId);
-    if (!now.blocked) break;
-    const covers = left.findIndex((x) => x.sellPaise >= now.duePaise);
-    const [sh] = left.splice(covers >= 0 ? covers : left.length - 1, 1);
-    const meta = (sh.meta ?? {}) as Record<string, unknown>;
-    const r = await cancelOrder({ orgId, orderId: sh.orderId, actorUserId: null, actorKind: "system", reason, notifyBuyer: false });
-    if (!r.ok) {
-      out.failed.push({ orderId: sh.orderId, orderNumber: sh.orderNumber, awb: sh.awb, message: r.message });
-      await db.update(schema.orders).set({ meta: { ...meta, walletCancelFailedAt: new Date().toISOString() } }).where(eq(schema.orders.id, sh.orderId));
-      continue;
-    }
-    // back on hold (bookable again after a recharge) instead of staying cancelled
-    const [w] = await db.select({ posted: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
-    const [cur] = await db.select({ meta: schema.orders.meta }).from(schema.orders).where(eq(schema.orders.id, sh.orderId));
-    const m = { ...((cur?.meta ?? {}) as Record<string, unknown>) };
-    delete m.walletCancelFailedAt;
-    const hold: WalletHold = { at: new Date().toISOString(), balancePaise: w?.posted ?? 0, quoteId: sh.quoteId, totalPaise: sh.sellPaise || null, cancelled: { awb: sh.awb, at: new Date().toISOString(), refundedPaise: r.refundedPaise } };
-    await db.update(schema.orders).set({ status: "ready", meta: { ...m, walletHold: hold } }).where(and(eq(schema.orders.id, sh.orderId), eq(schema.orders.status, "cancelled")));
-    out.cancelled.push({ orderId: sh.orderId, orderNumber: sh.orderNumber, awb: sh.awb, refundedPaise: r.refundedPaise });
-  }
-  const [w] = await db.select({ posted: schema.wallets.postedPaise }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
-  out.balanceAfter = w?.posted ?? 0;
-  if (out.cancelled.length || out.failed.length) {
-    await audit({ actorKind: "system", orgId, action: "wallet.negative_auto_cancel", details: out as unknown as Record<string, unknown> });
-    await notifyAutoCancel(out).catch((e) => console.error("[wallet auto-cancel notice]", (e as Error).message));
-  }
-  return out;
-}
-
-/** Customer: bell (+ app push) and email. Owner: staff alert. */
-async function notifyAutoCancel(r: AutoCancelResult) {
-  const db = await getDb();
-  const { newId } = await import("@/server/util/ids");
-  const [org] = await db.select({ name: schema.orgs.businessName }).from(schema.orgs).where(eq(schema.orgs.id, r.orgId));
-  const refunded = r.cancelled.reduce((t, c) => t + c.refundedPaise, 0);
-  const list = r.cancelled.map((c) => `${c.orderNumber}${c.awb ? ` (AWB ${c.awb})` : ""}`).join(", ");
-  if (r.cancelled.length) {
-    const after = r.balanceAfter < 0 ? `still −${formatINR(-r.balanceAfter)}: recharge to book them again` : `now ${formatINR(r.balanceAfter)}: book them again`;
-    await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "billing",
-      title: `${r.cancelled.length} shipment(s) not picked up yet were cancelled because your wallet was negative (−${formatINR(-r.balanceBefore)}). ${formatINR(refunded)} refunded; wallet ${after}.`.slice(0, 250), href: "/portal/orders/" });
-    try {
-      const { clientEmail } = await import("@/server/client-email");
-      const to = await clientEmail(r.orgId);
-      if (to) {
-        const { sendEmail } = await import("@/server/email/service");
-        await sendEmail({ event: "wallet_negative_cancel", to, toKind: "client", orgId: r.orgId, dedupeKey: `wallet_negative_cancel:${r.orgId}:${r.cancelled.map((c) => c.orderId).sort().join(",")}`.slice(0, 250),
-          vars: { customer_name: org?.name ?? "", balance_before: `−${formatINR(-r.balanceBefore)}`, refunded: formatINR(refunded), balance_after: r.balanceAfter < 0 ? `−${formatINR(-r.balanceAfter)}` : formatINR(r.balanceAfter),
-            shipment_list: r.cancelled.map((c) => `• ${c.orderNumber}${c.awb ? ` — AWB ${c.awb}` : ""}`).join("\n"), tracking_link: `${(process.env.APP_URL ?? "https://vishwaship.in").replace(/\/+$/, "")}/portal/recharge/` } });
-      }
-    } catch (e) { console.error("[wallet auto-cancel email]", (e as Error).message); }
-  }
-  await db.insert(schema.staffAlerts).values({ id: newId("sal"), kind: "wallet_negative", href: `/admin/customers/${r.orgId}/`, perm: "finance.read",
-    title: `Negative wallet ${org?.name ?? r.orgId} (−${formatINR(-r.balanceBefore)}): ${r.cancelled.length} pickup-pending shipment(s) cancelled, ${formatINR(refunded)} refunded${list ? ` [${list}]` : ""}${r.failed.length ? `; ${r.failed.length} could not be cancelled` : ""}`.slice(0, 200) });
-}
-
-/** Sweep: every account below zero (credit-switch accounts are skipped inside). */
+/** Every 5 minutes: warn every account below zero (accounts with the credit switch are skipped inside). */
 export async function sweepNegativeWallets() {
   const db = await getDb();
-  const rows = await db.select({ orgId: schema.wallets.orgId }).from(schema.wallets).where(lt(schema.wallets.postedPaise, 0));
-  const out: AutoCancelResult[] = [];
-  for (const r of rows) {
-    try { const x = await cancelForNegativeWallet(r.orgId); if (x) out.push(x); }
-    catch (e) { console.error("[wallet auto-cancel]", r.orgId, (e as Error).message); }
+  for (const r of await db.select({ orgId: schema.wallets.orgId }).from(schema.wallets).where(lt(schema.wallets.postedPaise, 0))) {
     try { await noticeWalletDue(r.orgId); } catch (e) { console.error("[wallet due notice]", r.orgId, (e as Error).message); }
   }
-  return out;
 }

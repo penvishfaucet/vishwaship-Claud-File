@@ -4,7 +4,8 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import type { JobResult } from "@/server/jobs/runner";
 import { withLedger } from "@/server/ledger/db-store";
-import { release, settle } from "@/server/ledger/wallet";
+import { release } from "@/server/ledger/wallet";
+import { chargeBooking } from "./charge";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import { newId } from "@/server/util/ids";
 
@@ -60,9 +61,10 @@ export async function reconcileBooking(p: ReconcilePayload, attempt: number): Pr
   const r = await ad.lookupBooking(await providerContext(acct), { vishwashipOrderId: bookingRef ?? orderId, providerOrderRef: existing?.providerOrderRef ?? undefined });
   if (!r.ok) return later(r.error.message);
   if (r.value && r.value.state === "confirmed") {
-    const priced = quote.priced as { carrierName: string; costPreTax: number; chargeableWeightGrams: number };
+    const priced = quote.priced as { carrierName: string; costPreTax: number; chargeableWeightGrams: number; payer?: { sender: number; receiver: number } };
+    const senderPays = existing?.sellPaise ?? priced.payer?.sender ?? quote.totalPaise, fod = order.paymentType === "fod";
     const shipmentId = existing?.id ?? newId("shp");
-    if (reservationId) await withLedger((s) => settle(s, { walletId: wallet.id, reservationId, idempotencyKey: `settle:${reservationId}`, refType: "shipment", refId: shipmentId, memo: `Shipping charge ${order.orderNumber} (reconciled)` }));
+    if (reservationId) await chargeBooking({ orgId: order.orgId, walletId: wallet.id, reservationId, shipmentId, amountPaise: senderPays, orderNumber: `${order.orderNumber} (reconciled)`, awb: null });
     if (existing) {
       const mine = await db.update(S).set({ bookingStatus: "confirmed", providerOrderRef: r.value.providerOrderRef || existing.providerOrderRef, awb: r.value.awb ?? existing.awb, lrNumber: r.value.lrNumber ?? existing.lrNumber, pieceIds: r.value.pieceIds ?? existing.pieceIds, labelStatus: r.value.labelAvailable ? "available" : existing.labelStatus, lastSyncError: null })
         .where(and(eq(S.id, existing.id), eq(S.bookingStatus, existing.bookingStatus))).returning({ id: S.id });
@@ -72,7 +74,8 @@ export async function reconcileBooking(p: ReconcilePayload, attempt: number): Pr
       await db.insert(S).values({
         id: shipmentId, orgId: order.orgId, orderId, providerAccountId: acct.id, provider: acct.adapter, carrierCode: quote.carrierCode, carrierName: priced.carrierName,
         serviceName: quote.serviceName, providerOrderRef: r.value.providerOrderRef, awb: r.value.awb, lrNumber: r.value.lrNumber ?? null, bookingStatus: "confirmed",
-        status: "booked", quoteId, sellPaise: quote.totalPaise, costPaise: priced.costPreTax, reservationId, chargeableWeightGrams: priced.chargeableWeightGrams,
+        status: "booked", quoteId, sellPaise: senderPays, costPaise: priced.costPreTax, reservationId,
+        freightPayer: fod ? "receiver" : "sender", receiverFreightPaise: priced.payer?.receiver ?? 0, fodStatus: fod ? "pending_collection" : null, chargeableWeightGrams: priced.chargeableWeightGrams,
       });
     }
     if (r.value.carrierChargePaise != null) await (await import("@/server/booking/service")).recordCarrierCharge(shipmentId, r.value.carrierChargePaise, priced.costPreTax);

@@ -9,7 +9,8 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { InsufficientBalanceError, release, reserve, settle } from "@/server/ledger/wallet";
+import { InsufficientBalanceError, release, reserve } from "@/server/ledger/wallet";
+import { chargeBooking } from "./charge";
 import { withLedger } from "@/server/ledger/db-store";
 import { adapterFor, providerContext } from "@/server/providers/registry";
 import type { BookRequest, QuoteRequest } from "@/server/providers/types";
@@ -166,7 +167,10 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   // the old one is settled, and reusing its id would replay the old ledger entries and book the shipment free.
   const [{ n: cancelledBefore }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.shipments).where(and(eq(schema.shipments.orderId, order.id), eq(schema.shipments.bookingStatus, "cancelled")));
   const rebook = cancelledBefore ? `_r${cancelledBefore}` : ""; // also keeps reconcile / store-push jobs of the new attempt from being deduped away
-  const reservationId = senderPays > 0 ? `res_${order.id}_${quote.id}${rebook}` : null;
+  // EVERY attempt gets its own hold and its own reconcile job (Ekkam, 7 Dec 2026: the first try was refused and its hold
+  // released; the second try on the same rate reused that dead hold, so the courier booked and the wallet paid nothing).
+  const attempt = `${rebook}_${newId("t", 6)}`;
+  const reservationId = senderPays > 0 ? `res_${order.id}_${quote.id}${attempt}` : null;
   try {
     if (reservationId) await withLedger((s) => reserve(s, { walletId: wallet.id, amount: senderPays, reservationId, idempotencyKey: `reserve:${reservationId}`, refType: "order", refId: order.id, memo: `Hold for ${order.orderNumber}` }));
   } catch (e) {
@@ -200,7 +204,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     const ambiguous = res.error.category === "timeout" || res.error.category === "ambiguous" || res.error.category === "upstream";
     if (ambiguous) {
       await db.update(schema.orders).set({ status: "needs_reconcile" }).where(eq(schema.orders.id, order.id));
-      await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${rebook}` }).onConflictDoNothing();
+      await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${attempt}` }).onConflictDoNothing();
       await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.ambiguous", targetType: "order", targetId: order.id, details: { provider: acct.adapter, message: res.error.message } });
       return { ok: false, code: "ambiguous", message: "The courier did not confirm in time. Funds stay on hold while we check with the courier — no duplicate booking will be made." };
     }
@@ -237,10 +241,11 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   if (!priced.etaDays) await (await import("@/server/tracking/eta")).fillMissingEta(shipmentId).catch((e) => console.error("[missing eta]", (e as Error).message));
   if (b.carrierChargePaise != null) await recordCarrierCharge(shipmentId, b.carrierChargePaise, priced.costPreTax);
   if (b.state === "confirmed") {
-    if (reservationId) await withLedger((s) => settle(s, { walletId: wallet.id, reservationId, idempotencyKey: `settle:${reservationId}`, refType: "shipment", refId: shipmentId, memo: `Shipping charge ${order.orderNumber}${b.awb ? ` · ${b.awb}` : ""}` }));
+    // never throws: the courier has the parcel, so the booking is finished in any case; a failed charge is taken by the 5-minute check
+    if (reservationId) await chargeBooking({ orgId: args.orgId, walletId: wallet.id, reservationId, shipmentId, amountPaise: senderPays, orderNumber: order.orderNumber, awb: b.awb });
   } else {
     // Async manifestation (e.g. Delhivery B2B): keep the hold until lookup confirms.
-    await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, shipmentId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${rebook}` }).onConflictDoNothing();
+    await db.insert(schema.jobs).values({ id: newId("job"), queue: "booking.reconcile", payload: { orderId: order.id, quoteId: quote.id, reservationId, shipmentId, bookingRef: `${order.id}${rebook}` }, dedupeKey: `reconcile:${order.id}:${quote.id}${attempt}` }).onConflictDoNothing();
   }
   await db.update(schema.orders).set({ status: "booked" }).where(eq(schema.orders.id, order.id));
   await (await import("@/server/wallet-hold")).clearHold(order.id);

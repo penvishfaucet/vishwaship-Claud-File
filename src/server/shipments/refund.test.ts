@@ -30,6 +30,8 @@ async function ship(over: Partial<typeof schema.shipments.$inferInsert> = {}) {
   const k = ++n, id = `s${k}`, no = `VSMX${k}AB`, awb = `15329146${1000000 + k}`;
   await db.insert(schema.orders).values({ id: `o${k}`, orgId: "org", orderNumber: no, mode: "B2C", paymentType: "prepaid", declaredValuePaise: 1000, consignee: { name: "x" }, status: "booked" });
   await db.insert(schema.shipments).values({ id, orgId: "org", orderId: `o${k}`, providerAccountId: "pa", provider: "shipmozo", carrierCode: "xb", carrierName: "Xpressbees", serviceName: "5Kg", awb, bookingStatus: "confirmed", status: "cancelled", quoteId: "q", sellPaise: 25_240, costPaise: 18_600, chargeableWeightGrams: 5000, createdAt: new Date(Date.now() - 86400_000), ...over });
+  // the charge the wallet paid when it was booked: only that can come back
+  await db.insert(schema.ledgerEntries).values({ id: `le_${id}`, walletId: "w", kind: "reserve_settle", amountPaise: -(over.sellPaise ?? 25_240), idempotencyKey: `settle:${id}`, refType: "shipment", refId: id, balanceAfterPaise: 0, reservedAfterPaise: 0 });
   return { id, no, awb };
 }
 const hand = (memo: string, amount = 25_240, dir: "credit" | "debit" = "credit") => withLedger((s) => dir === "credit"

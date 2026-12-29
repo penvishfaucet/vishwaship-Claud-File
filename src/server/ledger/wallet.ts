@@ -106,7 +106,12 @@ export async function debit(store: LedgerStore, a: Common & { amount: Paise; kin
 /** Hold funds before calling the carrier. */
 export async function reserve(store: LedgerStore, a: Common & { amount: Paise; reservationId: string }) {
   const dup = await store.findByIdempotencyKey(a.idempotencyKey);
-  if (dup) return { entry: dup, replayed: true };
+  if (dup) {
+    // a replay is only right while that hold is still there; one already released or settled holds no money (Ekkam, 7 Dec 2026)
+    const r = await store.findOpenReservation(a.reservationId);
+    if (r?.status !== "open") throw new Error(`Reservation ${a.reservationId} is already ${r?.status ?? "gone"}: a new booking attempt needs its own hold`);
+    return { entry: dup, replayed: true };
+  }
   const w = await store.lockWallet(a.walletId);
   if (available(w) < a.amount) throw new InsufficientBalanceError(a.amount, available(w));
   const entry = await append(store, w, { kind: "reserve", amount: 0, holdDelta: a.amount, idempotencyKey: a.idempotencyKey, reservationId: a.reservationId, refType: a.refType, refId: a.refId, memo: a.memo });
@@ -125,6 +130,23 @@ export async function settle(store: LedgerStore, a: Common & { reservationId: st
   const entry = await append(store, w, { kind: "reserve_settle", amount: -r.amount, holdDelta: -r.amount, idempotencyKey: a.idempotencyKey, reservationId: a.reservationId, refType: a.refType, refId: a.refId, memo: a.memo });
   await store.setReservationStatus(a.reservationId, "settled", r.amount);
   return { entry, replayed: false };
+}
+
+/**
+ * The courier HAS the booking, so the customer is charged, always and once: from the hold when it is open, else straight
+ * from the wallet (it may go below zero; the money is owed). Before this a lost hold meant a parcel sent for free.
+ */
+export async function settleOrCharge(store: LedgerStore, a: Common & { reservationId: string; amount: Paise }) {
+  if (a.amount <= 0) throw new Error("Charge must be positive");
+  const w = await store.lockWallet(a.walletId); // first the lock: two callers at once must not both charge
+  const dup = await store.findByIdempotencyKey(a.idempotencyKey);
+  if (dup) return { entry: dup, replayed: true, held: true };
+  const r = await store.findOpenReservation(a.reservationId);
+  const held = r?.status === "open";
+  const amount = held ? r.amount : a.amount;
+  const entry = await append(store, w, { kind: "reserve_settle", amount: -amount, holdDelta: held ? -amount : 0, idempotencyKey: a.idempotencyKey, reservationId: a.reservationId, refType: a.refType, refId: a.refId, memo: a.memo });
+  await store.setReservationStatus(a.reservationId, "settled", amount);
+  return { entry, replayed: false, held };
 }
 
 /** Booking definitively failed: release the hold. Ambiguous outcomes must NOT call this; they go to reconciliation. */

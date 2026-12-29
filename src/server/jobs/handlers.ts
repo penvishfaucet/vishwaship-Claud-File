@@ -396,9 +396,12 @@ export async function scheduleSweeps() {
   // weight discrepancies not debited yet: debit the client wallet now (once per discrepancy)
   try { const { chargeDueDisputes } = await import("@/server/weight/service"); await chargeDueDisputes(); await (await import("@/server/weight/courier-dispute")).sweepUnsentDisputes(); }
   catch (e) { console.error("[weight]", (e as Error).message); }
-  // Owner 2026-12-13: wallet below zero → cancel its shipments not picked up yet (refund covers the dues), every 5 minutes
-  try { await enqueue("wallet.negative_cancel", {}, { dedupeKey: `wallet.negative_cancel:${Math.floor(minute / 5)}` }); }
-  catch (e) { console.error("[wallet.negative_cancel]", (e as Error).message); }
+  // Owner 2026-12-29: wallet below zero → the customer is warned (popup, bell, WhatsApp); no shipment is held or cancelled
+  try { await enqueue("wallet.negative_notice", {}, { dedupeKey: `wallet.negative_notice:${Math.floor(minute / 5)}` }); }
+  catch (e) { console.error("[wallet.negative_notice]", (e as Error).message); }
+  // Owner 2026-12-29: every booked shipment must have its charge in the wallet, every 5 minutes
+  try { await enqueue("booking.charge_check", {}, { dedupeKey: `booking.charge_check:${Math.floor((minute + 2) / 5)}` }); }
+  catch (e) { console.error("[booking.charge_check]", (e as Error).message); }
   // Owner 2026-12-17: Pickup Guarantee question after a missed pickup, and "Call me" requests past their time, every 10 minutes
   try { await enqueue("pickup.guarantee", {}, { dedupeKey: `pickup.guarantee:${Math.floor(minute / 10)}` }); }
   catch (e) { console.error("[pickup.guarantee]", (e as Error).message); }
@@ -832,7 +835,13 @@ registerHandler("cod.shipmozo_sync", async (): Promise<JobResult> => ({ done: tr
 
 // ---------- Internal Management Portal ----------
 /** team.automation — one round of the automation engine. team.notify — retry of one portal notification. */
-registerHandler("wallet.negative_cancel", async (): Promise<JobResult> => {
+registerHandler("booking.charge_check", async (): Promise<JobResult> => {
+  const r = await (await import("@/server/booking/charge")).checkBookingCharges();
+  if (r.charged.length || r.failed.length || r.stuck.length) console.log("[booking charge check]", JSON.stringify(r).slice(0, 1000));
+  return { done: true };
+});
+
+registerHandler("wallet.negative_notice", async (): Promise<JobResult> => {
   await (await import("@/server/wallet-hold")).sweepNegativeWallets();
   return { done: true };
 });

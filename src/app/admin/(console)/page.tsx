@@ -39,7 +39,7 @@ async function NegativeWallets() {
   const total = rows.reduce((t, r) => t + Math.max(0, -r.balancePaise), 0);
   return (
     <section className="card mb12 bl-red" style={{ padding: "10px 14px" }} aria-label="Negative wallets">
-      <div className="small"><b>Negative wallets / held orders: {rows.length} account(s), −{formatINR(total)} owed.</b> New bookings are held and shipments not picked up yet are cancelled automatically (refund covers the dues) until they recharge; the rest is recovered from COD.</div>
+      <div className="small"><b>Negative wallets / held orders: {rows.length} account(s), −{formatINR(total)} owed.</b> They cannot book new shipments until they recharge. Booked shipments go on as normal; the customer gets a warning (popup and WhatsApp). The rest is recovered from COD.</div>
       <div className="small mt8 row wrap" style={{ gap: "4px 14px" }}>
         {rows.map((r) => (
           <Link key={r.orgId} className="link-navy" href={`/admin/customers/${r.orgId}/`}>

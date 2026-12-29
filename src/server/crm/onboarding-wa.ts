@@ -109,6 +109,28 @@ export const CRM_EXTRA_TEMPLATES: Record<string, PhotoTemplate> = {
     footer: "Vishwaship · Pickup Guarantee",
     button: { text: "Answer now", url: "https://vishwaship.in/portal/pickup-check/" },
   },
+  /** Wallet below zero (src/server/wallet-hold.ts), sent by itself; staff should not send it by hand (it needs the amount). */
+  walletNegative: {
+    name: "vishwaship_wallet_negative_v1",
+    fallbacks: [],
+    label: "Wallet negative: recharge within 6 hours (automatic)",
+    image: "/wa/crm-wallet-negative.jpg",
+    vars: ["name", "due", "deadline"],
+    sample: { name: "Ravi", due: "₹250.00", deadline: "29 Dec, 6:00 pm" },
+    category: "UTILITY",
+    body: [
+      "Hello {{name}} 👋",
+      "",
+      "⚠️ *Your Vishwaship wallet balance is negative by {{due}}.*",
+      "",
+      "⏰ Please recharge your wallet by *{{deadline}}*.",
+      "After this time, your shipments in transit may be put on hold.",
+      "",
+      "Tap the button below to recharge. If you need any help, simply reply to this message 🙏",
+    ].join("\n"),
+    footer: "Vishwaship · Wallet alert",
+    button: { text: "Recharge now", url: "https://vishwaship.in/portal/recharge/" },
+  },
   kycReminder: {
     name: "vishwaship_kyc_reminder_v2",
     fallbacks: ["vishwaship_kyc_reminder_v1"],
@@ -378,25 +400,32 @@ export async function sendSignupWelcome(leadId: string): Promise<SendResult | nu
 export async function sendKycApproved(orgId: string): Promise<SendResult | null> {
   try {
     if (!(await onboardingSettings()).kycApproved || !(await crmWaConfig())) return null;
-    const db = await getDb();
-    const [org] = await db.select({ businessName: schema.orgs.businessName, name: schema.orgs.name }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
-    const [u] = await db.select({ name: schema.users.name, mobile: schema.users.mobile, email: schema.users.email }).from(schema.users)
-      .where(and(eq(schema.users.orgId, orgId), eq(schema.users.kind, "customer"))).orderBy(asc(schema.users.createdAt)).limit(1);
-    if (!org || !u?.mobile) return { ok: false, message: "The customer has no mobile number" };
-    const business = org.businessName || org.name;
-    let [lead] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.orgId, orgId)).limit(1);
-    if (!lead) {
-      const made = await createLead({ name: u.name, mobile: u.mobile, email: u.email, company: business, source: "website", campaign: "KYC approved", newAccount: true }, null);
-      await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, made.id));
-      lead = { id: made.id };
-    }
-    const l = await getLead(lead.id);
-    if (l && !l.company) await db.update(schema.crmLeads).set({ company: business }).where(eq(schema.crmLeads.id, lead.id));
-    const r = await sendOnce(lead.id, "kycApproved");
+    const leadId = await leadForOrg(orgId, "KYC approved");
+    if (!leadId) return { ok: false, message: "The customer has no mobile number" };
+    const r = await sendOnce(leadId, "kycApproved");
     if (r && !r.ok) console.warn("[onboarding-wa] kyc", orgId, r.message);
     return r;
   } catch (e) {
     console.error("[onboarding-wa] kyc", (e as Error).message);
     return null;
   }
+}
+
+/** The customer's CRM lead, on which our WhatsApp messages to them are kept; one is made if missing. null = no mobile number. */
+export async function leadForOrg(orgId: string, campaign: string): Promise<string | null> {
+  const db = await getDb();
+  const [org] = await db.select({ businessName: schema.orgs.businessName, name: schema.orgs.name }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
+  const [u] = await db.select({ name: schema.users.name, mobile: schema.users.mobile, email: schema.users.email }).from(schema.users)
+    .where(and(eq(schema.users.orgId, orgId), eq(schema.users.kind, "customer"))).orderBy(asc(schema.users.createdAt)).limit(1);
+  if (!org || !u?.mobile) return null;
+  const business = org.businessName || org.name;
+  let [lead] = await db.select({ id: schema.crmLeads.id }).from(schema.crmLeads).where(eq(schema.crmLeads.orgId, orgId)).limit(1);
+  if (!lead) {
+    const made = await createLead({ name: u.name, mobile: u.mobile, email: u.email, company: business, source: "website", campaign, newAccount: true }, null);
+    await db.update(schema.crmLeads).set({ orgId, updatedAt: new Date() }).where(eq(schema.crmLeads.id, made.id));
+    lead = { id: made.id };
+  }
+  const l = await getLead(lead.id);
+  if (l && !l.company) await db.update(schema.crmLeads).set({ company: business }).where(eq(schema.crmLeads.id, lead.id));
+  return lead.id;
 }

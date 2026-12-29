@@ -71,7 +71,7 @@ export function parseTemplate(t: RawTemplate): CrmWaTemplate {
 export async function approvedTemplates(cfg?: Cfg | null): Promise<{ ok: true; templates: CrmWaTemplate[] } | { ok: false; message: string }> {
   const c = cfg ?? (await crmWaConfig());
   if (!c) return { ok: false, message: "Connect WhatsApp for CRM in Admin → API Keys & Services first" };
-  const r = await graph<{ data?: RawTemplate[] }>(c, `${encodeURIComponent(c.wabaId)}/message_templates?fields=name,status,language,category,components&limit=100`);
+  const r = await graph<{ data?: RawTemplate[] }>(c, `${encodeURIComponent(c.wabaId)}/message_templates?fields=name,status,language,category,components&limit=250`);
   if (!r.ok) return { ok: false, message: metaError(r.j, r.status) };
   return { ok: true, templates: (r.j.data ?? []).filter((t) => t.status === "APPROVED").map(parseTemplate) };
 }
@@ -154,7 +154,8 @@ const typingPause = () => new Promise<void>((r) => setTimeout(r, TYPING_PAUSE_MS
 export type SendResult = { ok: true; message: string } | { ok: false; message: string };
 
 /** Send an approved template (first message / outside the 24-hour window). Photo / video header uses the saved link. */
-export async function sendTemplate(leadId: string, templateName: string, by: string, mediaOverride?: string, extraMeta: Record<string, unknown> = {}): Promise<SendResult> {
+export async function sendTemplate(leadId: string, templateName: string, by: string, mediaOverride?: string, extraMeta: Record<string, unknown> = {},
+  /** values the lead does not hold (e.g. an amount), by variable name */ given: Record<string, string> = {}): Promise<SendResult> {
   const cfg = await crmWaConfig();
   if (!cfg) return { ok: false, message: "WhatsApp for CRM is not connected (Admin → API Keys & Services)" };
   const lead = await getLead(leadId);
@@ -171,7 +172,7 @@ export async function sendTemplate(leadId: string, templateName: string, by: str
     mediaUrl = mediaOverride?.trim() || (await getSetting<CrmWaMedia>(MEDIA_SETTING, {})).value[t.name]?.url || (await import("./onboarding-wa")).builtinTemplatePhoto(t.name);
     if (!mediaUrl || !MEDIA_RE.test(mediaUrl)) return { ok: false, message: `Add the ${t.header === "VIDEO" ? "video" : "photo"} link for “${t.name}” in CRM Leads → WhatsApp settings` };
   }
-  const values = fillVars(t, lead);
+  const values = fillVars(t, lead).map((v, i) => given[t.vars[i]] ?? v);
   const r = await graph<{ messages?: Array<{ id: string }> }>(cfg, `${encodeURIComponent(cfg.phoneNumberId)}/messages`, { method: "POST", body: templatePayload(e164(lead.mobile), t, values, mediaUrl) });
   const id = r.j.messages?.[0]?.id;
   if (!r.ok || !id) return { ok: false, message: metaError(r.j, r.status) };

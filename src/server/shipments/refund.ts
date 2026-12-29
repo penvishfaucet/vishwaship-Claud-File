@@ -35,11 +35,21 @@ export async function handRefundPaise(walletId: string, ship: Ship, orderNumber:
   return Math.max(0, rows.filter((r) => namesCancelled(r.memo ?? "", ship.awb, orderNumber)).reduce((t, r) => t + r.paise, 0));
 }
 
+/** Shipping charge the wallet really paid for this shipment. */
+export async function freightTakenPaise(shipmentId: string): Promise<number> {
+  const S = schema.shipments;
+  const [r] = await (await getDb()).select({ p: sql<string>`coalesce(sum(-${L.amountPaise}), 0)` }).from(L).innerJoin(S, eq(S.id, shipmentId))
+    .where(and(eq(L.kind, "reserve_settle"), sql`(${L.refId} = ${S.id} or ${L.reservationId} = ${S.reservationId})`));
+  return Number(r?.p ?? 0);
+}
+
 /** The only way a cancelled shipment is refunded. Returns what was credited now (0 = it was already refunded). */
 export async function refundCancelledShipment(orgId: string, ship: Ship, orderNumber: string, memo = "Refund: shipment cancelled"): Promise<number> {
   const [w] = await (await getDb()).select({ id: schema.wallets.id }).from(schema.wallets).where(eq(schema.wallets.orgId, orgId));
   if (!w || ship.sellPaise <= 0) return 0;
-  const due = ship.sellPaise - (await handRefundPaise(w.id, ship, orderNumber));
+  // never more than the wallet paid: a shipment whose charge was never taken gets nothing "back" (2026-12-29)
+  const paid = Math.min(ship.sellPaise, await freightTakenPaise(ship.id));
+  const due = paid - (await handRefundPaise(w.id, ship, orderNumber));
   if (due <= 0) return 0;
   const r = await withLedger((s) => credit(s, { walletId: w.id, amount: due, kind: "refund_credit", idempotencyKey: `refund:cancel:${ship.id}`, refType: "shipment", refId: ship.id, memo: `${memo}${ship.awb ? ` · ${ship.awb}` : ""}` }));
   return r.replayed ? 0 : due;

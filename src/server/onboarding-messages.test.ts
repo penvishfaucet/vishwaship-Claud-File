@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/server/db/client", () => ({ getDb: vi.fn(), schema: {} }));
+vi.mock("@/server/db/client", async () => ({ getDb: vi.fn(), schema: await vi.importActual("@/server/db/schema") }));
 
 describe("onboarding WhatsApp templates", async () => {
   const { ONBOARDING_TEMPLATES } = await import("./crm/onboarding-wa");

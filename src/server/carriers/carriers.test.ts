@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import * as schema from "@/server/db/schema";
 
 // Real Postgres (PGlite + project migrations) with a scripted Shipmozo API behind safeFetch.
@@ -427,102 +427,114 @@ describe("booking through Shipmozo", () => {
     expect(await jsonOrNull(new Response("<html> <head><title>504 Gateway Time-out</title></head> <body><center><h1>504 Gateway Time-out</h1></center></body> </html>"))).toEqual({ raw: "504 Gateway Time-out" });
     expect(await jsonOrNull(new Response("plain text"))).toEqual({ raw: "plain text" });
   });
-  it("wallet below zero (owner 2026-12-13, step 2): shipments not picked up are cancelled with the courier, refunded, put on hold, and booked again — and charged again — after recharge", async () => {
-    const wh = await import("@/server/wallet-hold");
-    const posted = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0].postedPaise;
-    // two booked shipments: one still waiting for pickup, one already picked up (must never be touched)
-    const q1 = await newOrder("ord_ac1");
-    expect(await bookOrder({ orgId: ORG, orderId: "ord_ac1", quoteId: q1, actorUserId: "usr_c" })).toMatchObject({ ok: true });
-    const q2 = await newOrder("ord_ac2");
-    expect(await bookOrder({ orgId: ORG, orderId: "ord_ac2", quoteId: q2, actorUserId: "usr_c" })).toMatchObject({ ok: true });
-    // every other booked shipment of this account counts as picked up for this test (restored at the end)
-    const others = (await db.select().from(schema.shipments).where(and(eq(schema.shipments.orgId, ORG), eq(schema.shipments.status, "booked")))).filter((x) => x.orderId !== "ord_ac1");
-    for (const x of others) await db.update(schema.shipments).set({ status: "in_transit" }).where(eq(schema.shipments.id, x.id));
-    const [s1] = await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, "ord_ac1"));
-    const keep = await posted();
-    // wallet ≥ 0: nothing happens
-    expect(await wh.cancelForNegativeWallet(ORG)).toBeNull();
-    // weight discrepancy pushes the wallet to −₹700
-    await db.update(schema.wallets).set({ postedPaise: -700_00 }).where(eq(schema.wallets.id, "wal_a"));
-    // owner's credit switch: the account is skipped
-    await db.insert(schema.featureOverrides).values({ id: "fo_neg2", orgId: ORG, module: "negative_wallet_credit", enabled: true });
-    expect(await wh.cancelForNegativeWallet(ORG)).toBeNull();
-    await db.delete(schema.featureOverrides).where(eq(schema.featureOverrides.id, "fo_neg2"));
-    const before = calls.length;
-    const swept = await wh.sweepNegativeWallets();
-    const r = swept.find((x) => x.orgId === ORG)!;
-    expect(r.cancelled.map((c) => c.orderNumber)).toEqual(["ord_ac1"]);
-    expect(r.failed).toEqual([]);
-    expect(calls.slice(before).filter((c) => c.url.endsWith("/cancel-order"))).toHaveLength(1);
-    expect(await posted()).toBe(-700_00 + s1.sellPaise); // the normal cancel refund covers part of the dues
-    expect(r.balanceAfter).toBe(-700_00 + s1.sellPaise);
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.id, s1.id)))[0]).toMatchObject({ status: "cancelled", bookingStatus: "cancelled" });
-    expect((await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, "ord_ac2")))[0].status).toBe("in_transit");
-    const [o1] = await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_ac1"));
-    expect(o1.status).toBe("ready");
-    expect((o1.meta as { walletHold: { cancelled: { awb: string } } }).walletHold.cancelled.awb).toBe(s1.awb);
-    expect((await wh.heldOrders(ORG)).find((h) => h.id === "ord_ac1")).toMatchObject({ cancelled: true, cancelledAwb: s1.awb });
-    // the order screen treats it as not booked (Book button) and the list puts it back in New
-    const { orderSummary } = await import("@/server/orders/summary");
-    expect((await orderSummary("ord_ac1", { orgId: ORG, customerSafe: true }))!.shipment).toBeNull();
-    // customer bell + owner alert
-    expect((await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).some((a) => /cancelled because your wallet was negative/.test(a.title))).toBe(true);
-    expect((await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.kind, "wallet_negative")))).toHaveLength(1);
-    // a second sweep does nothing more
-    expect((await wh.cancelForNegativeWallet(ORG))?.cancelled ?? []).toEqual([]);
-    // recharge → "Book held orders" books it again on a fresh courier booking and charges it again (no free reship)
-    await db.update(schema.wallets).set({ postedPaise: keep }).where(eq(schema.wallets.id, "wal_a"));
-    const res = await wh.bookHeldOrders(ORG, "usr_c");
-    expect(res.results.find((x) => x.orderNumber === "ord_ac1")).toMatchObject({ ok: true });
-    expect(await debits("ord_ac1")).toBe(2); // first booking + the new booking
-    expect(await posted()).toBe(keep - s1.sellPaise);
-    expect((await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_ac1")))[0].status).toBe("booked");
-    for (const x of others) await db.update(schema.shipments).set({ status: x.status }).where(eq(schema.shipments.id, x.id));
+  it("the same rate tried again after the courier refused (Ekkam VSMXDBJME1, 7 Dec 2026): a new hold, charged once, order finished", async () => {
+    const wallet = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0];
+    const quoteId = await newOrder("ord_again");
+    const start = await wallet();
+    const book = () => bookOrder({ orgId: ORG, orderId: "ord_again", quoteId, actorUserId: "usr_c" });
+    script = (url, body) => (url.endsWith("/assign-courier") ? { result: "0", message: "Courier did not accept the order" } : shipmozoHappy(url, body));
+    for (let i = 0; i < 2; i++) {
+      expect((await book()).ok).toBe(false);
+      expect(await wallet()).toMatchObject({ postedPaise: start.postedPaise, reservedPaise: start.reservedPaise });
+    }
+    script = shipmozoHappy;
+    expect(await book()).toMatchObject({ ok: true, state: "confirmed" });
+    const [s] = await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, "ord_again"));
+    expect(await wallet()).toMatchObject({ postedPaise: start.postedPaise - s.sellPaise, reservedPaise: start.reservedPaise });
+    expect(await debits("ord_again")).toBe(1);
+    expect((await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_again")))[0].status).toBe("booked");
+    // pressed twice at the same moment: one booking, one charge
+    const q2 = await newOrder("ord_twice");
+    const two = await Promise.all([1, 2].map(() => bookOrder({ orgId: ORG, orderId: "ord_twice", quoteId: q2, actorUserId: "usr_c" })));
+    expect(two.filter((r) => r.ok)).toHaveLength(1);
+    expect(await debits("ord_twice")).toBe(1);
   });
-  it("negative wallet (owner 2026-12-26, Ekkam): only what the dues need is cancelled; popup data, time limit, owner alert", async () => {
+  it("a booked shipment without its charge is found and charged once, with an alert; never an old or a cancelled one", async () => {
+    const C = await import("@/server/booking/charge");
+    const { reserve, release } = await import("@/server/ledger/wallet");
+    const posted = async () => (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0].postedPaise;
+    const later = Date.now() + 3600_000;
+    await C.checkBookingCharges(later); // whatever other tests left behind
+    const quoteId = await newOrder("ord_free");
+    await db.update(schema.orders).set({ status: "booking" }).where(eq(schema.orders.id, "ord_free")); // cut off after the shipment was saved
+    const row = { id: "shp_free", orgId: ORG, orderId: "ord_free", providerAccountId: SM_B2C, provider: "shipmozo", carrierCode: "delhivery", carrierName: "Delhivery", serviceName: "Surface", status: "booked", bookingStatus: "confirmed", awb: "FREE1", quoteId,
+      sellPaise: 698_43, costPaise: 538_08, chargeableWeightGrams: 5000, reservationId: "res_ord_free_x" };
+    await db.insert(schema.shipments).values([row, { ...row, id: "shp_old", awb: "FREE2", reservationId: "res_old", createdAt: new Date("2026-12-07T14:31:33Z") },
+      { ...row, id: "shp_canc", awb: "FREE3", reservationId: "res_canc", status: "cancelled", bookingStatus: "cancelled" }]);
+    await withLedger((s) => reserve(s, { walletId: "wal_a", amount: 698_43, reservationId: "res_ord_free_x", idempotencyKey: "reserve:res_ord_free_x" }));
+    await withLedger((s) => release(s, { walletId: "wal_a", reservationId: "res_ord_free_x", idempotencyKey: "release:res_ord_free_x" }));
+    const before = await posted();
+    expect((await C.checkBookingCharges()).charged).toEqual([]); // a booking still running is left alone
+    expect(await C.checkBookingCharges(later)).toMatchObject({ charged: ["ord_free"], failed: [] });
+    expect(await posted()).toBe(before - 698_43);
+    expect((await C.checkBookingCharges(later)).charged).toEqual([]);
+    expect(await posted()).toBe(before - 698_43);
+    expect((await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_free")))[0].status).toBe("booked");
+    expect((await db.select().from(schema.staffAlerts).where(eq(schema.staffAlerts.kind, "booking_charge"))).filter((a) => a.id === "bchg_shp_free")).toHaveLength(1);
+    // cancelled later: what was paid comes back; what was never paid does not
+    const { refundCancelledShipment } = await import("@/server/shipments/refund");
+    expect(await refundCancelledShipment(ORG, { ...row, id: "shp_old", createdAt: new Date() }, "ord_free")).toBe(0);
+    expect(await refundCancelledShipment(ORG, { ...row, createdAt: new Date() }, "ord_free")).toBe(698_43);
+    // cut off while the courier was being asked: money stays on hold, one alert
+    await newOrder("ord_cut");
+    await db.update(schema.orders).set({ status: "booking" }).where(eq(schema.orders.id, "ord_cut"));
+    await withLedger((s) => reserve(s, { walletId: "wal_a", amount: 100_00, reservationId: "res_ord_cut_q_t1", idempotencyKey: "reserve:res_ord_cut_q_t1" }));
+    expect((await C.checkBookingCharges(later)).stuck).toEqual(["ord_cut"]);
+    await C.checkBookingCharges(later);
+    expect((await db.select().from(schema.staffAlerts)).filter((a) => a.id === "bstuck_ord_cut")).toHaveLength(1);
+    await withLedger((s) => release(s, { walletId: "wal_a", reservationId: "res_ord_cut_q_t1", idempotencyKey: "release:res_ord_cut_q_t1" }));
+    await db.delete(schema.shipments).where(eq(schema.shipments.orderId, "ord_free"));
+  });
+  it("an order booked again after a cancel is charged again", async () => {
+    const { cancelOrder } = await import("@/server/shipments/cancel");
+    const quoteId = await newOrder("ord_re");
+    const book = () => bookOrder({ orgId: ORG, orderId: "ord_re", quoteId, actorUserId: "usr_c" });
+    expect(await book()).toMatchObject({ ok: true });
+    expect(await cancelOrder({ orgId: ORG, orderId: "ord_re", actorUserId: "usr_c", actorKind: "customer" })).toMatchObject({ ok: true, state: "cancelled" });
+    await db.update(schema.orders).set({ status: "ready" }).where(eq(schema.orders.id, "ord_re"));
+    expect(await book()).toMatchObject({ ok: true });
+    expect(await debits("ord_re")).toBe(2);
+  });
+  it("negative wallet (owner 2026-12-29): no booked shipment is cancelled or held; the customer is warned once with 6 hours, then the owner once", async () => {
     const wh = await import("@/server/wallet-hold");
     const wallet = async (postedPaise: number) => { await db.update(schema.wallets).set({ postedPaise }).where(eq(schema.wallets.id, "wal_a")); };
     const keep = (await db.select().from(schema.wallets).where(eq(schema.wallets.id, "wal_a")))[0].postedPaise;
-    const ids = ["ord_mc1", "ord_mc2", "ord_mc3"];
+    const ids = ["ord_mc1", "ord_mc2"];
     for (const id of ids) expect(await bookOrder({ orgId: ORG, orderId: id, quoteId: await newOrder(id), actorUserId: "usr_c" })).toMatchObject({ ok: true });
     const others = (await db.select().from(schema.shipments).where(eq(schema.shipments.orgId, ORG))).filter((x) => !ids.includes(x.orderId));
     for (const x of others) await db.update(schema.shipments).set({ status: "delivered" }).where(eq(schema.shipments.id, x.id));
-    // charges ₹5,000, ₹150, ₹900; dues ₹120.12 → only the ₹150 one goes
-    for (const [i, p] of [5000_00, 150_00, 900_00].entries()) await db.update(schema.shipments).set({ sellPaise: p }).where(eq(schema.shipments.orderId, ids[i]));
-    await wallet(-120_12);
-    const r = (await wh.cancelForNegativeWallet(ORG))!;
-    expect(r.cancelled.map((c) => c.orderNumber)).toEqual(["ord_mc2"]);
-    expect(r.balanceAfter).toBe(29_88);
-    const st = async (id: string) => (await db.select().from(schema.shipments).where(eq(schema.shipments.orderId, id)))[0].status;
-    expect([await st("ord_mc1"), await st("ord_mc3")]).not.toContain("cancelled");
-    // fine again, but too little for the held order: the banner says how much is missing
-    const s = (await wh.walletHoldSummary(ORG))!;
-    expect(s).toMatchObject({ blocked: false, due: null, shortPaise: 150_00 - 29_88 });
-    // negative, with parcels already on the way: nothing cancelled, notice once, time limit, then the owner once
     await db.update(schema.shipments).set({ status: "in_transit" }).where(eq(schema.shipments.orderId, "ord_mc1"));
-    await db.update(schema.shipments).set({ status: "in_transit" }).where(eq(schema.shipments.orderId, "ord_mc3"));
+    const rows = async () => (await db.select().from(schema.shipments).where(eq(schema.shipments.orgId, ORG))).filter((x) => ids.includes(x.orderId)).map((x) => [x.orderId, x.status, x.bookingStatus]).sort();
+    const was = await rows(), before = calls.length;
     await wallet(-500_00);
-    const t0 = Date.now();
-    await wh.noticeWalletDue(ORG, t0); await wh.noticeWalletDue(ORG, t0 + 60_000);
-    const bells = (await db.select().from(schema.inAppAlerts).where(eq(schema.inAppAlerts.orgId, ORG))).filter((x) => x.id.startsWith("al_wdue_"));
-    expect(bells).toHaveLength(1);
-    expect(bells[0].title).toMatch(/−₹500\.00.*2 shipment\(s\) on the way may be put on hold/);
-    const due = await wh.walletDue(ORG, t0 + 3600_000);
-    expect(due).toMatchObject({ over: false, deadline: new Date(t0 + 24 * 3600_000).toISOString() });
-    expect(due.moving.map((m) => m.orderNumber).sort()).toEqual(["ord_mc1", "ord_mc3"]);
-    const alerts = async () => (await db.select().from(schema.staffAlerts)).filter((x) => x.id.startsWith("sal_wdue_")).length;
+    await wh.sweepNegativeWallets();
+    await (await import("@/server/cod/payouts")).createPayoutRun(null, [ORG]);
+    expect(await rows()).toEqual(was);
+    expect(calls.slice(before).filter((c) => /cancel/.test(c.url))).toEqual([]);
+    await db.delete(schema.inAppAlerts).where(like(schema.inAppAlerts.id, "al_wdue%"));
+    // at night nothing starts; from 9 AM the bell comes once
+    const nine = Date.parse("2026-12-30T09:00:00+05:30"), h = 3600_000;
+    const bells = async () => (await db.select().from(schema.inAppAlerts).where(like(schema.inAppAlerts.id, "al_wdue%")));
+    await wh.noticeWalletDue(ORG, nine - 6 * h);
+    expect(await bells()).toHaveLength(0);
+    await wh.noticeWalletDue(ORG, nine); await wh.noticeWalletDue(ORG, nine + 60_000);
+    expect(await bells()).toHaveLength(1);
+    expect((await bells())[0].title).toMatch(/−₹500\.00.*1 shipment\(s\) on the way may be put on hold/);
+    expect(await wh.walletDue(ORG, nine + h)).toMatchObject({ over: false, deadline: new Date(nine + 6 * h).toISOString(), moving: [{ orderNumber: "ord_mc1" }] });
+    const alerts = async () => (await db.select().from(schema.staffAlerts)).filter((x) => x.id.startsWith("sal_wdue")).length;
     expect(await alerts()).toBe(0);
-    await wh.noticeWalletDue(ORG, t0 + 25 * 3600_000); await wh.noticeWalletDue(ORG, t0 + 26 * 3600_000);
+    await wh.noticeWalletDue(ORG, nine + 7 * h); await wh.noticeWalletDue(ORG, nine + 8 * h);
     expect(await alerts()).toBe(1);
+    expect(await rows()).toEqual(was);
     // recharged: no popup, no notice
     await wallet(keep);
     expect((await wh.walletHoldSummary(ORG))?.due ?? null).toBeNull();
     // a new spell begins at the debit that crossed zero; a part recharge does not start it again
+    const t0 = Date.now();
     const E = (id: string, bal: number, min: number) => ({ id, walletId: "wal_b", kind: "adjustment_debit", amountPaise: 1, idempotencyKey: id, balanceAfterPaise: bal, reservedAfterPaise: 0, createdAt: new Date(t0 + min * 60_000) });
     await db.insert(schema.ledgerEntries).values([E("le_1", -5, 1), E("le_2", 10, 2), E("le_3", -90, 3), E("le_4", -40, 4)]);
     expect((await wh.walletDue(OTHER)).spell).toBe("le_3");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.walletId, "wal_b"));
-    await db.update(schema.orders).set({ status: "cancelled" }).where(eq(schema.orders.id, "ord_mc2"));
     for (const x of others) await db.update(schema.shipments).set({ status: x.status }).where(eq(schema.shipments.id, x.id));
   });
   it("a timeout keeps the hold and reconciles by order reference instead of re-booking", async () => {
@@ -532,7 +544,7 @@ describe("booking through Shipmozo", () => {
     expect(r).toMatchObject({ ok: false, code: "ambiguous" });
     const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, "ord_2"));
     expect(o.status).toBe("needs_reconcile");
-    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `reconcile:ord_2:${quoteId}`));
+    const [job] = await db.select().from(schema.jobs).where(like(schema.jobs.dedupeKey, `reconcile:ord_2:${quoteId}%`));
     expect(job.queue).toBe("booking.reconcile");
     expect(await debits("ord_2")).toBe(0);
   });
