@@ -67,6 +67,8 @@ export interface BookRequest {
   packages: PackageInput[];
   products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string; /** on the whole line */ discount?: Paise }>;
   invoiceNumber?: string;
+  /** Date of the seller's invoice: the day the order was made, as our invoice prints it. */
+  invoiceDate?: Date;
   ewayBill?: string;
   /** GSTIN of the customer who ships, when their account has one. */
   sellerGstin?: string;

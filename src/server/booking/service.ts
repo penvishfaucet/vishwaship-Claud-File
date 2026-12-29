@@ -191,7 +191,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     declaredValue: order.declaredValuePaise, ...((priced as { secure?: unknown }).secure ? { rov: "carrier" as const } : {}),
     pickup: { name: wh.contactName, mobile: wh.mobile, line1: wh.line1, line2: wh.line2 ?? undefined, pincode: wh.pincode, city: wh.city, state: wh.state, providerWarehouseRef },
     consignee, packages: pkgs.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
-    products: (order.products as BookRequest["products"]) ?? [], invoiceNumber: order.invoiceNumber ?? undefined, ewayBill: order.ewayBill ?? undefined, sellerGstin: seller?.gstin ?? undefined,
+    products: (order.products as BookRequest["products"]) ?? [], invoiceNumber: order.invoiceNumber ?? undefined, invoiceDate: order.createdAt, ewayBill: order.ewayBill ?? undefined, sellerGstin: seller?.gstin ?? undefined,
   };
 
   let res;

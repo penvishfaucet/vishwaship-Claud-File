@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { OPERATOR } from "@/lib/company";
 import type { ComponentCode, ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { mapQuickpostStatus, parseQuickpostTrack } from "./quickpost";
@@ -27,7 +26,7 @@ import {
  * providerOrderRef = "QPB:<orderId>". Units: Vishwaship g / mm / paise → QuickPost kg / cm / ₹.
  */
 export const QUICKPOST_B2B_BASE = "https://api.shipexindia.com/v1/api/external/b2b";
-const VOL_DIVISOR = 5000;
+const VOL_DIVISOR = 4500; // 5000 until their document of December 2026
 
 type Fail = { ok: false; code: string | null; error: { category: ErrorCategory; message: string; retryable: boolean } };
 const fail = (category: ErrorCategory, message: string, retryable = false, code: string | null = null): Fail => ({ ok: false, code, error: { category, message: message.slice(0, 300), retryable } });
@@ -111,14 +110,20 @@ const rateBody = (req: QuoteRequest) => ({
 });
 
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
+const INVOICE_NO = /^[A-Za-z0-9/-]{1,16}$/;
+/** Invoice number in QuickPost's form (GST rule: at most 16 of A-Z 0-9 - /): the seller's own, else our order number, as our invoice prints it. */
+export function b2bInvoiceNumber(req: Pick<BookRequest, "invoiceNumber" | "orderNumber" | "vishwashipOrderId">): string {
+  const own = [req.invoiceNumber, req.orderNumber].map((x) => String(x ?? "").trim());
+  return own.find((x) => INVOICE_NO.test(x)) ?? (own.map((x) => x.replace(/[^A-Za-z0-9/-]/g, "").slice(-16).replace(/^[/-]+/, "")).find(Boolean) || req.vishwashipOrderId.replace(/[^A-Za-z0-9]/g, "").slice(-16));
+}
+const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
 /**
  * createOrder body from a real booking, without the shipmentId.
- * otherDetails must carry something: QuickPost answers "otherDetails is required" when it is left out AND when all of it
- * is blank (2026-12-29), though its document calls it optional. Sent as QuickPost's own panel does (reseller name, GSTIN,
- * e-way bill); `plain` = only the two documented fields, with the GSTIN of the QuickPost account holder (Vishwaship)
- * when the customer has none — used only after the first form was refused.
+ * otherDetails.invoiceNumber and invoiceDate are a must in their current document (panel → Settings → API & Webhooks →
+ * API documentation, read 2026-12-29; the document of 2026-12-17 did not have them).
  */
-export function b2bOrderBody(req: BookRequest, plain = false) {
+export function b2bOrderBody(req: BookRequest) {
   const value = orderValue(req);
   const priced = req.products.length > 0 && req.products.length <= 50 && req.products.every((p) => p.unitPrice > 0 && p.qty >= 1);
   const items = priced ? req.products : [{ name: req.products.map((p) => p.name).join(", ") || "Goods", qty: 1, unitPrice: value, sku: undefined, hsn: req.products[0]?.hsn }];
@@ -136,7 +141,7 @@ export function b2bOrderBody(req: BookRequest, plain = false) {
     // COD must equal products − discount + other charges: the difference to the amount to collect goes into one of them
     paymentDetails: { method: req.paymentType === "cod" ? "COD" : "Prepaid", amount: rupees(value), totalDiscount: rupees(Math.max(0, sum - value)), otherCharges: rupees(Math.max(0, value - sum)) },
     rovType: rovType(req),
-    otherDetails: plain ? { gstin: gstin || OPERATOR.gstin, ewaybill } : { resellerName: clean(req.pickup.name, 60) || "Seller", gstin, ewaybill },
+    otherDetails: { gstin, ewaybill, invoiceNumber: b2bInvoiceNumber(req), invoiceDate: istDay(req.invoiceDate ?? new Date()) },
   };
 }
 
@@ -205,14 +210,12 @@ export const quickpostB2bAdapter: ShippingAdapter = {
     const quoted = Number(m[1]), service = m[2];
 
     // 1. the order (free; the same content always finds the same order, so a retry is safe)
-    let body = b2bOrderBody(req);
+    const body = b2bOrderBody(req);
     let orderId: string | null = null;
     for (let n = 0; n < 4 && !orderId; n++) {
       const make = () => call(ctx, "POST", "/createOrder", { shipmentId: b2bShipmentId(req.vishwashipOrderId, body, n), ...body }, 25_000);
       let c = await make();
       if (!c.ok && (c.error.category === "timeout" || c.error.category === "upstream")) c = await make();
-      // refused over otherDetails: no order was made, so ask once more with the other form
-      if (!c.ok && /other\s?details|reseller|gstin/i.test(c.error.message)) { body = b2bOrderBody(req, true); c = await make(); }
       // no booking was asked for yet: say so plainly instead of leaving the customer's money on hold
       if (!c.ok) return c.error.category === "timeout" || c.error.category === "upstream" ? fail("validation", "The courier partner is not responding — nothing was booked, please try again in a few minutes", true) : c;
       const id = firstString(c.json, ["data.orderId"]);

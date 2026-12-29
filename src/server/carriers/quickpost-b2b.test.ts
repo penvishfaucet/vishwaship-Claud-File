@@ -119,26 +119,22 @@ describe("QuickPost B2B booking", () => {
       expect(f.hits.some((h) => h.path === "/orderBooking")).toBe(false);
     }
   });
-  it("otherDetails always carries something: QuickPost calls it missing when it is absent or all blank", async () => {
-    const filled = (h: Hit) => Object.values(h.body!.otherDetails ?? {}).some(Boolean);
-    const strict = { "/createOrder": (h: Hit) => (filled(h) ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
-    for (const [x, want] of [[{ ewayBill: undefined }, { resellerName: "A", gstin: "", ewaybill: "" }], [{ ewayBill: "123", sellerGstin: "05czspp7978k3z3" }, { resellerName: "A", gstin: "05CZSPP7978K3Z3", ewaybill: "" }], [{ sellerGstin: "wrong" }, { resellerName: "A", gstin: "", ewaybill: "123456789012" }]] as const) {
-      const { ctx, hits } = fake(strict);
-      expect(await ad.book(ctx, { ...BREQ, ...x })).toMatchObject({ ok: true, value: { awb: "GT123456", state: "confirmed" } });
-      expect(hits[0].body!.otherDetails).toEqual(want);
-      expect(hits).toHaveLength(3);
-    }
+  it("always sends the invoice number and date QuickPost asks for, in its form", async () => {
+    const at = new Date("2026-12-28T20:00:00Z"); // 29 Dec, 1:30 am in India
+    const strict = { "/createOrder": (h: Hit) => { const o = h.body!.otherDetails; return /^[A-Za-z0-9/-]{1,16}$/.test(o?.invoiceNumber ?? "") && /^\d{4}-\d\d-\d\d$/.test(o?.invoiceDate ?? "") ? created : err(400, "VALIDATION_ERROR", "otherDetails.invoiceNumber is required; otherDetails.invoiceDate is required"); }, "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
+    const { ctx, hits } = fake(strict);
+    expect(await ad.book(ctx, { ...BREQ, ewayBill: undefined, invoiceNumber: "INV/26/0042", invoiceDate: at, sellerGstin: "05czspp7978k3z3" })).toMatchObject({ ok: true, value: { awb: "GT123456", state: "confirmed" } });
+    expect(hits[0].body!.otherDetails).toEqual({ gstin: "05CZSPP7978K3Z3", ewaybill: "", invoiceNumber: "INV/26/0042", invoiceDate: "2026-12-29" });
+    const plain = fake(strict);
+    expect((await ad.book(plain.ctx, { ...BREQ, sellerGstin: "wrong" })).ok).toBe(true);
+    expect(plain.hits[0].body!.otherDetails).toMatchObject({ gstin: "", ewaybill: "123456789012", invoiceNumber: "VS1" });
   });
-  it("reseller name not counted by QuickPost: asked once more with a GSTIN, never booked twice; still refused → its own words", async () => {
-    const needsGstin = { "/createOrder": (h: Hit) => (h.body!.otherDetails.gstin ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
-    const f = fake(needsGstin);
-    expect((await ad.book(f.ctx, { ...BREQ, ewayBill: undefined })).ok).toBe(true);
-    expect(f.hits.map((h) => h.path)).toEqual(["/createOrder", "/createOrder", "/serviceableCourierServices/rate", "/orderBooking"]);
-    expect(f.hits[1].body!.otherDetails).toEqual({ gstin: "05CZSPP7978K3Z3", ewaybill: "" });
-    const never = fake({ "/createOrder": err(400, "VALIDATION_ERROR", "otherDetails is required") });
-    const r = await ad.book(never.ctx, BREQ);
-    expect(!r.ok && r.error.message).toBe("otherDetails is required");
-    expect(never.hits).toHaveLength(2);
+  it("invoice number: too long or odd ones fall back to our order number, then are shortened", () => {
+    const n = (invoiceNumber: string | undefined, orderNumber: string) => Q.b2bInvoiceNumber({ invoiceNumber, orderNumber, vishwashipOrderId: "ord_1" });
+    expect(n(undefined, "VSMXSJEHDA")).toBe("VSMXSJEHDA");
+    expect(n("407-0702126-6751556", "VSMXSJEHDA")).toBe("VSMXSJEHDA");
+    expect(n(undefined, "407-0702126-6751556")).toBe("0702126-6751556");
+    expect(n("  ", "#")).toBe("ord1");
   });
   it("COD: products − discount + other = the amount to collect; ids change with the content, not between retries", () => {
     const less = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1400000 }), more = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1600050 });
