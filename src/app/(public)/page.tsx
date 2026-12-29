@@ -1,3 +1,4 @@
+import { snowSeason } from "@/lib/festive";
 import Link from "next/link";
 import { ArrowRight, Bell, Boxes, Check, IndianRupee, MapPin, Package, PackageSearch, Scale, ScrollText, Truck, Warehouse } from "lucide-react";
 import { CountUp, RotatingWords } from "@/components/site/HeroMotion";
@@ -33,6 +34,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="h6-bg" aria-hidden="true"><i className="d1" /><i className="d2" /><i className="d3" /></div>
         <div className="w-wrap h6-in">
           <div className="h6-txt">
+            {snowSeason() && <div><span className="ny"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">{[0, 60, 120, 180, 240, 300].map((r) => <path key={r} transform={`rotate(${r} 12 12)`} d="M12 12V2.5M12 6l-2.4-2M12 6l2.4-2" />)}</svg>Happy New Year 2027</span></div>}
             <span className="h6-kicker"><i aria-hidden="true" />Your Pan-India shipping partner</span>
             <h1 id="hero-h" className="h6-title">
               <span className="l1">{h.heroLine1.split(" ").map((w, i) => <span key={i} className="w" style={{ animationDelay: `${0.1 + i * 0.08}s` }}>{w} </span>)}</span>

@@ -25,3 +25,9 @@ export function currentFestival(now: Date = new Date()): Festival | null {
 export function isChristmasSeason(now: Date = new Date()): boolean {
   return currentFestival(now)?.kind === "christmas";
 }
+
+/** Snow behind the public website, not the portals (owner 2026-12-29): only this season, gone at midnight (India) after 1 January 2027. */
+export const SNOW_ENDS = Date.UTC(2027, 0, 1, 18, 30);
+export function snowSeason(now: Date = new Date()): boolean {
+  return now.getTime() < SNOW_ENDS;
+}
