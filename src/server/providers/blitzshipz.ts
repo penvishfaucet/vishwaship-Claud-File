@@ -35,7 +35,7 @@ const VOL_DIVISOR = 5000;
 const SLAB_GRAMS = 500;
 const EWAY_FROM_PAISE = 50_000_00;
 
-type Fail = { ok: false; status: number; error: { category: ErrorCategory; message: string; retryable: boolean } };
+type Fail = { ok: false; status: number; error: { category: ErrorCategory; message: string; retryable: boolean; detail?: string } };
 const fail = (category: ErrorCategory, message: string, retryable = false, status = 0): Fail => ({ ok: false, status, error: { category, message: message.slice(0, 300), retryable } });
 
 /* ---------- request budget (their limit: 100 per 15 minutes) ---------- */
@@ -227,21 +227,50 @@ export function createdOrderId(j: unknown): string | null {
   return walk(j, true, 0);
 }
 
-/** Price of one courier for a created order (GST-inclusive as sent), or null when it is not offered. */
+/**
+ * Price of one courier for a created order (GST-inclusive as sent), or null when it is not offered.
+ * Documented as `totalAmount`; their panel's own reply for a real order says `amount` (DT 54.28, seen 2026-12-29).
+ * Lists are basePricing[] / advancePricing[], or vendors[] with one basePricing / advancePricing object each.
+ */
 export function orderRate(j: unknown, code: string): number | null {
-  const top = j as { data?: { rates?: unknown }; rates?: unknown } | null;
-  const rates = (top?.data?.rates ?? top?.rates ?? {}) as Record<string, unknown>;
-  for (const list of [rates.basePricing, rates.advancePricing]) for (const x of Array.isArray(list) ? list : []) {
-    if (firstString(x, ["vendorCode"]) !== code) continue;
-    const paise = amountToPaise(firstString(x, ["totalAmount"]));
-    if (paise > 0) return paise;
+  type Obj = Record<string, unknown>;
+  const top = (j ?? {}) as Obj, data = (top.data && typeof top.data === "object" ? top.data : {}) as Obj;
+  for (const r of [data.rates, top.rates, data, top] as Array<Obj | null | undefined>) {
+    if (!r || typeof r !== "object") continue;
+    const vendors = Array.isArray(r.vendors) ? (r.vendors as Array<Obj | null>) : [];
+    const lists = [r.basePricing, r.advancePricing, ...vendors.flatMap((v) => [v?.basePricing, v?.advancePricing].map((x) => (x && !Array.isArray(x) ? [{ vendorCode: v?.vendorCode, ...(x as Obj) }] : x)))];
+    for (const list of lists) for (const x of Array.isArray(list) ? list : []) {
+      if (firstString(x, ["vendorCode"])?.toLowerCase() !== code.toLowerCase()) continue;
+      const paise = amountToPaise(firstString(x, ["totalAmount", "amount"]));
+      if (paise > 0) return paise;
+    }
   }
   return null;
 }
 
+/** Field names of a reply, no values: kept in the audit log when a reply cannot be read. */
+export const replyShape = (j: unknown, depth = 0): string => {
+  if (Array.isArray(j)) return `[${j.length ? replyShape(j[0], depth + 1) : ""}]`;
+  if (!j || typeof j !== "object") return typeof j;
+  return depth > 4 ? "{…}" : `{${Object.entries(j).slice(0, 14).map(([k, v]) => `${/^C[A-Z]\d+$/.test(k) ? "<order>" : k}:${replyShape(v, depth + 1)}`).join(",")}}`;
+};
+
 const awbText = (s: string | null | undefined) => { const t = String(s ?? "").trim(); return /^[A-Za-z0-9-]{5,40}$/.test(t) && /\d/.test(t) ? t : null; };
 /** "Order already live! Waybill: 123" → 123 */
 export const liveWaybill = (msg: string) => awbText(/waybill\s*[:#-]*\s*([A-Za-z0-9-]+)/i.exec(msg)?.[1]);
+
+/** AWB of one order in a generate-awb reply: documented as data.awbs[orderId]; also read as a waybill field. */
+export function replyAwb(j: unknown, orderId: string): string | null {
+  const top = (j ?? {}) as Record<string, unknown>, data = (top.data && typeof top.data === "object" ? top.data : {}) as Record<string, unknown>;
+  for (const d of [data, top]) {
+    const mine = (d.awbs as Record<string, unknown> | undefined)?.[orderId];
+    for (const x of [typeof mine === "object" ? firstString(mine, ["waybill", "awb"]) : mine, firstString(d, ["waybill"]), firstString(d, ["awb"])]) {
+      const awb = awbText(x == null ? null : String(x));
+      if (awb && awb !== orderId) return awb;
+    }
+  }
+  return null;
+}
 
 /** BlitzShipz statuses: Manifested = handed to the courier for pickup, Dispatched = out for delivery, Pending = delivery failed (NDR). */
 export function mapBlitzshipzStatus(raw: string, rto = false): NormalizedStatus {
@@ -355,7 +384,10 @@ export const blitzshipzAdapter: ShippingAdapter = {
     rr ??= await call(ctx, "book", "POST", "/rates", { orderId }, { timeoutMs: 20_000 });
     if (!rr.ok) return nothing(rr.error);
     const total = orderRate(rr.json, code);
-    if (total === null) return fail("validation", `${name} is no longer offered for this shipment — nothing was booked, please refresh rates`);
+    if (total === null) {
+      const f = fail("validation", `${name} is no longer offered for this shipment — nothing was booked, please refresh rates`);
+      return { ...f, error: { ...f.error, detail: `rates reply for ${code}: ${replyShape(rr.json)}`.slice(0, 600) } };
+    }
     if (total > quoted + 100) return fail("validation", `${name} now costs more than quoted — nothing was booked, please refresh rates`);
 
     // 3. book. Asking again is safe: a live order answers with its waybill instead of shipping twice.
@@ -363,8 +395,7 @@ export const blitzshipzAdapter: ShippingAdapter = {
     let b = await ask();
     if (!b.ok && b.status === 500) b = await ask();
     if (b.ok) {
-      const awbs = (b.json as { data?: { awbs?: Record<string, unknown> } } | null)?.data?.awbs ?? {};
-      const awb = awbText(String(awbs[orderId] ?? ""));
+      const awb = replyAwb(b.json, orderId);
       if (awb) return booked(ctx, orderId, awb, total);
       const failed = (b.json as { data?: { failed?: unknown[] } } | null)?.data?.failed;
       const why = Array.isArray(failed) && failed.length ? firstString(failed[0], ["message", "reason", "error"]) : null;

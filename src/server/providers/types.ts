@@ -21,7 +21,7 @@ export type ErrorCategory =
 
 export type Result<T> =
   | { ok: true; value: T; correlationId?: string }
-  | { ok: false; error: { category: ErrorCategory; message: string; retryable: boolean }; correlationId?: string };
+  | { ok: false; error: { category: ErrorCategory; message: string; retryable: boolean; /** for staff (audit log) only, never shown to the customer */ detail?: string }; correlationId?: string };
 
 export const unsupported = <T>(op: string): Result<T> => ({
   ok: false, error: { category: "unsupported", message: `${op} is not supported by this provider account`, retryable: false },

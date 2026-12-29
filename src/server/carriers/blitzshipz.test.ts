@@ -203,6 +203,27 @@ describe("BlitzShipz booking", () => {
     }
   });
 
+  it("reads the price as their live system sends it (amount, not totalAmount), in every known layout", async () => {
+    const dt = { standered: "BUSINESS_PRO", vendorCode: "DT", amount: 89.09, zone: "ZONED", weight: 0.5, rto: 54.28 }, xb = { vendorCode: "XB", amount: 48.38 };
+    const layouts = [{ data: { rates: { basePricing: [xb, dt], advancePricing: [] } } }, { data: { basePricing: [xb, dt] } }, { basePricing: [xb], advancePricing: [dt] }, { data: { rates: { vendors: [{ vendorName: "DTDC", vendorCode: "DT", basePricing: { amount: 89.09 }, advancePricing: null }] } } }];
+    for (const json of layouts) {
+      B._resetBlitzshipz();
+      const { ctx, hits } = fakeCtx(routes({ "POST /rates": () => ({ json }) }));
+      expect(await bz.book(ctx, BREQ)).toMatchObject({ ok: true, value: { awb: "7D113288136", carrierChargePaise: 75_50 } });
+      expect(hits.at(-1)!.body).toEqual({ vendorCode: "DT", weight: 0.5, amount: 89.09 });
+    }
+    B._resetBlitzshipz();
+    const f = fakeCtx(routes({ "POST /rates": () => ({ json: { data: { rates: { basePricing: [xb] } }, name: "Asha" } }) }));
+    const r = await bz.book(f.ctx, BREQ);
+    expect(!r.ok && r.error).toMatchObject({ message: expect.stringMatching(/no longer offered/), detail: expect.stringContaining("basePricing:[{vendorCode:string,amount:number}]") });
+    expect(JSON.stringify(r)).not.toContain("Asha");
+  });
+
+  it("reads the AWB in other layouts, never takes the order number for it", () => {
+    for (const j of [{ awbs: { CX1234: "7D113" } }, { data: { awbs: { CX1234: { waybill: "7D113" } } } }, { data: { waybill: "7D113", awb: "CX1234" } }]) expect(B.replyAwb(j, "CX1234")).toBe("7D113");
+    expect(B.replyAwb({ success: true, awb: "CX1234", data: {} }, "CX1234")).toBeNull();
+  });
+
   it("finds an address that exists already; a full plan is said plainly", async () => {
     const a = fakeCtx(routes({ "POST /warehouses": () => ({ status: 409, json: { message: "Warehouse already exists!" } }) }));
     expect((await bz.book(a.ctx, BREQ)).ok).toBe(true);

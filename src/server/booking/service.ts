@@ -224,7 +224,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
       return { ok: false, code: "not_serviceable", message: nsz && side === "d" ? nszMessage(name, pin) : serviceabilityMessage(name, side, pin) };
     }
     // the courier's own words are kept, so a refusal can be looked up later
-    await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.failed", targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, category: res.error.category, message: res.error.message } });
+    await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.failed", targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, category: res.error.category, message: res.error.message, ...(res.error.detail ? { detail: res.error.detail } : {}) } });
     return { ok: false, code: res.error.category === "unsupported" ? "unsupported" : "provider_failed", message: res.error.message };
   }
 
