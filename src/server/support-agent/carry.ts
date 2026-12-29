@@ -9,7 +9,7 @@ import { newId } from "@/server/util/ids";
 import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
 import { ticketStates } from "@/server/support/state";
-import { type IssueType, partnerLabel } from "@/lib/support-agent";
+import { type IssueType, partnerLabel, reminderLimit } from "@/lib/support-agent";
 import { aiReady, reviewTicket } from "./ai";
 import { AGENT_USER, accountFacts, autoSend, complaintBrief, customerName, getAgentSettings, handleTicket, raiseWithPartner, setEscalationStatus, staffAlert } from "./agent";
 import { cancelNote, factSheet, shipmentFacts } from "./context";
@@ -150,7 +150,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
       return "customer";
     }
     if (r.verdict === "courier" && f) {
-      const silent = esc?.status === "awaiting_reply" && !esc.nextFollowUpAt && esc.followUps >= settings.maxFollowUps;
+      const silent = esc?.status === "awaiting_reply" && !esc.nextFollowUpAt && esc.followUps >= reminderLimit(esc.issueType, settings.maxFollowUps);
       let on: TicketCare["on"] = "courier", { why, next } = r, hindi: { why: string; next: string } | undefined;
       if (silent) {
         on = "team"; why = `${partnerLabel(f.provider)} has not answered ${esc!.followUps} reminders (complaint ${esc!.ref})`;

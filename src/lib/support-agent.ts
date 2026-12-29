@@ -19,6 +19,14 @@ export const ISSUE_TYPES = [
 ] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number]["key"];
 export const ISSUE_KEYS = ISSUE_TYPES.map((i) => i.key) as [IssueType, ...IssueType[]];
+/**
+ * Pickup, delivery and return problems: the courier partner is mailed and reminded, the owner is not (owner 2026-12-29).
+ * Loss, damage, money and weight are not here: those can need his decision.
+ */
+export const COURIER_ISSUES: readonly string[] = ["pickup_delayed", "in_transit_delayed", "delivery_delayed", "fake_attempt", "reattempt", "delivered_not_received", "rto_delayed", "rto_request", "pod_request"] satisfies IssueType[];
+/** Reminders before a person is asked to call the partner. */
+export const COURIER_REMINDERS = 10;
+export const reminderLimit = (issue: string, max: number) => (max > 0 && COURIER_ISSUES.includes(issue) ? Math.max(max, COURIER_REMINDERS) : max);
 export const issueLabel = (k: string) => ISSUE_TYPES.find((i) => i.key === k)?.label ?? k;
 export const issueEnglish = (k: string) => ISSUE_TYPES.find((i) => i.key === k)?.en ?? "Shipment issue";
 

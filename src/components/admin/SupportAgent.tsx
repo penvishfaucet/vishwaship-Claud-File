@@ -212,7 +212,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
       </fieldset>
       <div className="field"><label htmlFor="s-team">Team emails for new tickets and the 9 AM list <span className="tiny muted">(empty = every staff member who can reply to tickets)</span></label>
         <input id="s-team" name="team" className="input" defaultValue={s.teamEmails.join(", ")} placeholder="support@yourcompany.com, owner@gmail.com" disabled={!write} /></div>
-      <div className="field"><label htmlFor="s-ocall">ज़रूरी ग्राहकों की मेल <span className="tiny muted">(परेशान ग्राहक, बात करने की माँग, 1 घंटे से जवाब नहीं, खराब रेटिंग, छूटी कॉल; मेल में कॉल, WhatsApp और चैट के बटन होते हैं। खाली = बंद)</span></label>
+      <div className="field"><label htmlFor="s-ocall">ज़रूरी ग्राहकों की मेल <span className="tiny muted">(सिर्फ़ जब ग्राहक को “हमारी टीम बताएगी” कहना पड़े, वह किसी से बात या कॉल माँगे, कॉल छूटे, या 1 घंटे तक जवाब न जाए। पिकअप और डिलीवरी की मेल कूरियर पार्टनर को जाती है; मेल में कॉल, WhatsApp और चैट के बटन होते हैं। खाली = बंद)</span></label>
         <input id="s-ocall" name="ocall" className="input" defaultValue={(s.ownerCallEmails ?? []).join(", ")} placeholder="owner@gmail.com" disabled={!write} /></div>
       <div className="field"><label htmlFor="s-copy">Copy (CC) to me <span className="tiny muted">(on every mail to a courier partner, and when a customer&apos;s ticket is received or solved)</span></label>
         <input id="s-copy" name="copy" className="input" defaultValue={(s.copyEmails ?? []).join(", ")} placeholder="owner@gmail.com, contact@yourcompany.com" disabled={!write} />
@@ -236,7 +236,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
           <datalist id="s-mbs">{mailboxes.map((m) => <option key={m.id} value={m.email} />)}</datalist>
           {s.senderEmail && !mailboxes.some((m) => m.ready && m.email.toLowerCase() === s.senderEmail) && <span className="tiny t-debit">Not connected yet: add it under “Your mailboxes” with its App Password. Until then mails go from the default mailbox.</span>}</div>
         <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-fh">Follow up after (hours)</label><input id="s-fh" name="fh" type="number" min={4} max={168} className="input" defaultValue={s.followUpHours} disabled={!write} /></div>
-        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most</label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
+        <div className="field" style={{ flex: "0 1 170px" }}><label htmlFor="s-mf">Follow-ups at most <span className="tiny muted">(pickup, delivery, return: at least 10)</span></label><input id="s-mf" name="mf" type="number" min={0} max={5} className="input" defaultValue={s.maxFollowUps} disabled={!write} /></div>
       </div>
       <details>
         <summary className="small"><b>Our account with each partner</b> (registered email, account name / customer ID) <span className="tiny muted">({new Set([...Object.keys(s.accountEmails ?? {}), ...Object.keys(s.customerIds ?? {})]).size} saved)</span></summary>

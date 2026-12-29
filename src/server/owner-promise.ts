@@ -4,11 +4,16 @@ import { and, asc, desc, eq, gt, inArray, isNull, like, ne, notInArray, sql } fr
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { nextReminder, teamPromise } from "@/lib/owner-call";
+import type { TicketCare } from "@/lib/support";
+import { COURIER_ISSUES } from "@/lib/support-agent";
 
 /**
  * OWNER RULE 2026-12-28: when a customer is told "our team is checking and will tell you", the owner gets that ticket by
  * mail at once, and reminders after 2, 3 and 4 hours and then every 2 hours, until a person has answered the customer,
  * the ticket is solved, or he presses "Ho gaya" in the mail. Never leave such a promise without him knowing.
+ *
+ * Since 2026-12-29 not for a pickup, delivery or return problem that is already with the courier partner: the partner is
+ * reminded instead, and the owner hears of it only when it really needs our team (`force`).
  *
  * One chain of "owner.promise" jobs per promise: step 0 is the mail, each step plans the next one. The sweep every
  * 5 minutes starts a chain that was missed, so a lost job never means a lost customer.
@@ -31,6 +36,20 @@ async function handledAt(ticketId: string) {
   return r?.at ?? null;
 }
 
+/** The courier partner has this parcel's pickup / delivery / return problem and has not answered yet. */
+async function withCourier(t: typeof T.$inferSelect): Promise<boolean> {
+  if (!t.shipmentId || (t.care as TicketCare | null)?.on === "team") return false;
+  const db = await getDb(), E = schema.partnerEscalations, X = schema.supportAgentMessages;
+  const [e] = await db.select().from(E).where(and(eq(E.shipmentId, t.shipmentId), inArray(E.status, ["draft", "awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
+  if (!e || e.status === "replied" || !COURIER_ISSUES.includes(e.issueType)) return false;
+  if (e.status === "awaiting_reply" && e.lastSentAt) return true;
+  // waits for the daily mail; while the mails are paused the partner knows nothing, so the owner still has to
+  const { getAgentSettings } = await import("@/server/support-agent/agent");
+  if ((await getAgentSettings()).partnerMails !== "digest") return false;
+  const [held] = await db.select({ id: X.id }).from(X).where(and(eq(X.escalationId, e.id), eq(X.status, "held"))).limit(1);
+  return !!held;
+}
+
 /**
  * Starts the mails for a ticket when a promise is open on it. `force`: only the team can go on (a person was asked for,
  * a voice message, a money decision), whatever the words of the answer were. Never throws.
@@ -51,6 +70,7 @@ export async function watchPromise(ticketId: string, opts: { force?: boolean; no
     if (hit && opts.maxAgeH && now.getTime() - hit.createdAt.getTime() > opts.maxAgeH * H) return false;
     const asked = msgs.filter((m) => m.authorKind === "customer").at(-1);
     if (!hit && !(opts.force && asked && asked.createdAt.getTime() > done)) return false;
+    if (!opts.force && hit && !isAck(hit) && (await withCourier(t))) return false;
     const { enqueue } = await import("@/server/jobs/runner");
     const key = hit?.id ?? `care_${asked!.id}`;
     // a minute and a half: a mail about the same answer (upset, wants a person) that is just being written goes first

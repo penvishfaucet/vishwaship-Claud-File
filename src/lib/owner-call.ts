@@ -16,6 +16,11 @@ export const OWNER_CALL_REASONS = {
   promise: { title: "Grahak ko bola hai ki hamari team batayegi", next: "Grahak ko abhi jawab dijiye: support chat kholkar likhiye ya call kar lijiye." },
 } as const;
 export type OwnerCallReason = keyof typeof OWNER_CALL_REASONS;
+/**
+ * OWNER RULE 2026-12-29: too many mails confused him. He hears only what cannot go on without him: "our team will tell
+ * you", a person or a call was asked for, or no answer reached the customer. An upset customer or a bad rating alone is no mail.
+ */
+export const OWNER_CALL_MUTED: OwnerCallReason[] = ["upset", "rating"];
 
 /** One mail per ticket / caller in this time, however often they write or call. */
 export const OWNER_CALL_QUIET_H = 6;

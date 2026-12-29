@@ -107,6 +107,39 @@ describe("the chain", () => {
   });
 });
 
+describe("a problem that is with the courier partner (owner 2026-12-29)", () => {
+  const E = schema.partnerEscalations;
+  async function parcel(issueType: string, a: { status?: string; sent?: boolean; held?: boolean } = {}) {
+    const id = await ticket(), k = `s_${id}`;
+    await db.update(schema.tickets).set({ shipmentId: k }).where(eq(schema.tickets.id, id));
+    await db.insert(E).values({ id: `e_${id}`, ref: `VSE-${id}`, shipmentId: k, awb: k, provider: "velocity", issueType, subject: "x", status: a.status ?? "awaiting_reply", lastSentAt: a.sent === false ? null : new Date(), createdBy: AI } as never);
+    if (a.held) await db.insert(schema.supportAgentMessages).values({ id: `h_${id}`, kind: "partner_email", escalationId: `e_${id}`, body: "x", status: "held", createdBy: AI } as never);
+    return id;
+  }
+  it.each(["pickup_delayed", "delivery_delayed", "reattempt"])("%s: no mail to the owner, also not from the sweep", async (issue) => {
+    const id = await parcel(issue); await say(id, SAYS);
+    expect(await jobs()).toHaveLength(0); expect(await P.sweepPromises()).toBe(0);
+    expect(await P.watchPromise(id, { force: true })).toBe(true); // it really needs the team
+  });
+  it("loss, damage, money and a courier that has answered still reach him", async () => {
+    for (const x of [await parcel("lost"), await parcel("damaged"), await parcel("cod_remittance"), await parcel("delivery_delayed", { status: "replied" })]) await say(x, SAYS);
+    expect(await jobs()).toHaveLength(4);
+  });
+  it("mails paused: the partner knows nothing, so he is told; with the daily mail he is not", async () => {
+    await saveAgentSettings({ partnerMails: "hold" }, "s1");
+    await say(await parcel("pickup_delayed", { status: "draft", sent: false, held: true }), SAYS); expect(await jobs()).toHaveLength(1);
+    await saveAgentSettings({ partnerMails: "digest" }, "s1");
+    await say(await parcel("pickup_delayed", { status: "draft", sent: false, held: true }), SAYS); expect(await jobs()).toHaveLength(1);
+    await saveAgentSettings({ partnerMails: "hold" }, "s1");
+  });
+  it("an upset customer or a bad rating alone queues no mail; a wish to talk does", async () => {
+    const { queueOwnerCall } = await import("./owner-call"), id = await ticket();
+    for (const reason of ["upset", "rating", "person"] as const) await queueOwnerCall({ reason, ticketId: id });
+    const q = await db.select().from(schema.jobs).where(eq(schema.jobs.queue, "owner.call"));
+    expect(q.map((j) => (j.payload as { reason: string }).reason)).toEqual(["person"]);
+  });
+});
+
 describe("Ho gaya button", () => {
   it("only asks when opened, stops on the press, and refuses another ticket's signature", async () => {
     const id = await ticket(); await say(id, SAYS); const [j] = await jobs();

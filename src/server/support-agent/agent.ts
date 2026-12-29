@@ -9,7 +9,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, HELD_NOTE, knownSender, mailWaits, type PartnerMails, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, HELD_NOTE, knownSender, mailWaits, type PartnerMails, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel, reminderLimit } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -842,7 +842,7 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   await typing.stop();
   const s = await sendDraft(replyId, {}, AGENT_USER);
   // only a person can go on: the owner is reminded until somebody has answered, whatever words the answer used
-  if (call && call !== "upset") await watchPromise(ticketId, { force: true });
+  if (call) await watchPromise(ticketId, { force: true });
   // off the open list, unless this chat still holds another parcel's problem; a new message here opens it again
   if (s.ok && same && (!row.shipmentId || row.shipmentId === t.shipmentId)) {
     await db.update(schema.tickets).set({ status: "resolved" }).where(and(eq(schema.tickets.id, ticketId), eq(schema.tickets.status, "open"),
@@ -877,7 +877,7 @@ export async function sweepFollowUps(now = new Date()) {
     noMails ? sql`exists (select 1 from support_agent_messages m where m.escalation_id = ${E.id} and m.kind = 'partner_email' and m.status = 'sent' and jsonb_array_length(m.to_emails) = 0)` : undefined)).limit(50);
   let drafted = 0;
   for (const esc of due) {
-    if (esc.followUps >= settings.maxFollowUps) {
+    if (esc.followUps >= reminderLimit(esc.issueType, settings.maxFollowUps)) {
       await db.update(schema.partnerEscalations).set({ nextFollowUpAt: null, replySummary: esc.replySummary ?? `No reply after ${esc.followUps} follow-up(s) — please call the partner.`, updatedAt: now }).where(eq(schema.partnerEscalations.id, esc.id));
       await staffAlert(`${partnerLabel(esc.provider)} has not answered ${esc.followUps} reminder(s) on AWB ${esc.awb}: please call them`, `/admin/support-agent/?esc=${esc.id}`);
       continue;

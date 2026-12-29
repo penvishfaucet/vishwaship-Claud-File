@@ -2,11 +2,11 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNull, like, ne, not, notInArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { categoryLabel } from "@/lib/support";
-import { OWNER_CALL_QUIET_H, OWNER_CALL_REASONS, OWNER_CALL_STRONG, ownerCallMobile, type OwnerCallReason, ownerCallWhatsApp } from "@/lib/owner-call";
+import { OWNER_CALL_MUTED, OWNER_CALL_QUIET_H, OWNER_CALL_REASONS, OWNER_CALL_STRONG, ownerCallMobile, type OwnerCallReason, ownerCallWhatsApp } from "@/lib/owner-call";
 
 /**
- * Mail to the owner about a customer he should talk to himself: upset, asks for a person, needs something only the team
- * can do, waits too long, rated badly, a missed or requested call. Address: Admin → Support Agent → Settings.
+ * Mail to the owner about a customer he should talk to himself: asks for a person, needs something only the team can do,
+ * waits too long, a missed or requested call (not for OWNER_CALL_MUTED). Address: Admin → Support Agent → Settings.
  * Runs as job "owner.call", so a slow mail server never slows a customer's answer; a failed mail is tried again.
  */
 const T = schema.tickets, M = schema.ticketMessages, L = schema.emailLogs;
@@ -18,6 +18,7 @@ const subjectOf = (n: OwnerCall) => n.ticketId ?? n.careCallId ?? n.callbackId ?
 
 /** Never throws: the mail must not fail the ticket or the call. */
 export async function queueOwnerCall(n: OwnerCall, now = new Date()) {
+  if (OWNER_CALL_MUTED.includes(n.reason)) return;
   try {
     const { enqueue } = await import("@/server/jobs/runner");
     await enqueue("owner.call", n as unknown as Record<string, unknown>, { dedupeKey: `owner.call:${n.reason}:${subjectOf(n)}:${Math.floor(now.getTime() / (OWNER_CALL_QUIET_H * H))}` });
