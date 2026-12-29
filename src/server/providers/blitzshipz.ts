@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { ProviderQuote } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName, mapShipmozoStatus } from "./shipmozo";
@@ -13,6 +13,8 @@ import {
  *   Rates    POST /serviceability-rates { originPincode, destinationPincode, paymentMode, weight, … } → data.couriers[] { vendorCode, vendorName, serviceable, tat, rate.totalAmount }
  *   Pickup   POST /warehouses · GET /warehouses (stored name = "<business id> - <name>")
  *   Order    POST /orders → awb = their order id (CX… / CD…), nothing booked yet
+ *            The live reply is not the documented one (2026-12-29: order made in the panel, no number where we read it), see createdOrderId.
+ *            Without a number: POST /rates/by-reference { referenceNumber } → orderId + rates; refused when two orders share the reference.
  *   Re-rate  POST /rates { orderId } → data.rates.basePricing[] / advancePricing[] { vendorCode, totalAmount }
  *   Book     POST /orders/{orderId}/generate-awb { vendorCode, weight, amount } → data.awbs[orderId]. An order already live is refused
  *            with its waybill (409), so asking twice can never ship twice.
@@ -186,8 +188,8 @@ async function pickupWarehouse(ctx: ProviderContext, p: BookRequest["pickup"]): 
   return full ? keep(full) : r.ok ? fail("validation", "The courier partner did not save the pickup address", true) : r;
 }
 
-/** POST /orders body. The order total must equal what is collected on COD. */
-export function blitzshipzOrderBody(req: BookRequest, warehouse: string) {
+/** POST /orders body. The order total must equal what is collected on COD. `reference` is new for every attempt, so it always means one order. */
+export function blitzshipzOrderBody(req: BookRequest, warehouse: string, reference: string) {
   const value = shipmentValue(req);
   const priced = req.products.length > 0 && req.products.every((p) => p.unitPrice > 0 && p.qty >= 1);
   const items = priced ? req.products : [{ name: req.products.map((p) => p.name).join(", ") || "Goods", qty: 1, unitPrice: value, sku: undefined }];
@@ -197,7 +199,7 @@ export function blitzshipzOrderBody(req: BookRequest, warehouse: string) {
   return {
     warehouseName: warehouse, sellerName: clean(req.pickup.name, 100) || "Seller", sellerAddress: clean([req.pickup.line1, req.pickup.line2, req.pickup.city].filter(Boolean).join(", "), 250),
     dropName: clean(d.name, 100) || "Customer", dropAddress: clean([d.line1, d.line2].filter(Boolean).join(", "), 300), dropCity: clean(d.city, 60), dropState: clean(d.state, 60),
-    ...(d.email ? { dropEmail: clean(d.email, 100) } : {}), dropMobile: phone10(d.mobile), dropPincode: Number(d.pincode), referenceNumber: req.vishwashipOrderId,
+    ...(d.email ? { dropEmail: clean(d.email, 100) } : {}), dropMobile: phone10(d.mobile), dropPincode: Number(d.pincode), referenceNumber: reference,
     totalTaxes: 0, totalAmount: rupees(value), fragile: false, paymentMode: req.paymentType === "cod" ? "COD" : "Prepaid",
     items: items.map((x, i) => ({ sku: clean(x.sku, 40) || `ITEM${i + 1}`, name: clean(x.name, 100) || "Goods", itemName: clean(x.name, 100) || "Goods", quantity: Math.max(1, x.qty), unitPrice: rupees(x.unitPrice), taxAmount: 0, length: 0, breadth: 0, height: 0, weight: 0 })),
     l: L, b: B, h: H, volumentricWeight: Math.round(((L * B * H) / VOL_DIVISOR) * 1000) / 1000, actualWeight: Math.max(0.001, p.actualWeightGrams / 1000), // "volumentric" is their spelling
@@ -205,9 +207,30 @@ export function blitzshipzOrderBody(req: BookRequest, warehouse: string) {
   };
 }
 
+const ORDER_NO = /\bC[A-Z]\d{4,12}\b/;
+/**
+ * Their order number (CX… / CD…) in a create or by-reference reply: the documented places first, then any order-id / awb
+ * field at any depth, then the message. Other fields are never read: a product code of the customer could look the same.
+ */
+export function createdOrderId(j: unknown): string | null {
+  const direct = firstString(j, ["data.orderId", "orderId", "awb", "data.awb"]);
+  if (direct && /^[A-Za-z0-9_-]{3,40}$/.test(direct)) return direct;
+  const walk = (v: unknown, named: boolean, depth: number): string | null => {
+    if (typeof v === "string") return named ? ORDER_NO.exec(v)?.[0] ?? null : null;
+    if (!v || typeof v !== "object" || depth > 6) return null;
+    for (const [k, x] of Object.entries(v)) {
+      const hit = walk(x, Array.isArray(v) ? named : /^(_?id|awbs?|awb_?(no|number)|order_?(ids?|no|number)|message|data|order)$/i.test(k), depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(j, true, 0);
+}
+
 /** Price of one courier for a created order (GST-inclusive as sent), or null when it is not offered. */
 export function orderRate(j: unknown, code: string): number | null {
-  const rates = ((j as { data?: { rates?: unknown } } | null)?.data?.rates ?? {}) as Record<string, unknown>;
+  const top = j as { data?: { rates?: unknown }; rates?: unknown } | null;
+  const rates = (top?.data?.rates ?? top?.rates ?? {}) as Record<string, unknown>;
   for (const list of [rates.basePricing, rates.advancePricing]) for (const x of Array.isArray(list) ? list : []) {
     if (firstString(x, ["vendorCode"]) !== code) continue;
     const paise = amountToPaise(firstString(x, ["totalAmount"]));
@@ -316,13 +339,20 @@ export const blitzshipzAdapter: ShippingAdapter = {
     // 1. pickup address and order (free)
     const wh = await pickupWarehouse(ctx, req.pickup);
     if (!wh.ok) return nothing(wh.error);
-    const o = await call(ctx, "book", "POST", "/orders", blitzshipzOrderBody(req, wh.value), { timeoutMs: 25_000 });
+    const reference = `${req.vishwashipOrderId}-${randomBytes(3).toString("hex")}`;
+    const o = await call(ctx, "book", "POST", "/orders", blitzshipzOrderBody(req, wh.value, reference), { timeoutMs: 25_000 });
     if (!o.ok) return nothing(o.error);
-    const orderId = firstString(o.json, ["data.orderId", "orderId", "awb", "data.awb"]);
-    if (!orderId || !/^[A-Za-z0-9_-]{3,40}$/.test(orderId)) return fail("validation", "The courier partner returned no order number — nothing was booked, please try again", true);
+    let orderId = createdOrderId(o.json);
+    let rr: Reply | Fail | null = null;
+    if (!orderId) {
+      rr = await call(ctx, "book", "POST", "/rates/by-reference", { referenceNumber: reference }, { timeoutMs: 20_000 });
+      if (!rr.ok) return nothing(rr.error);
+      orderId = createdOrderId(rr.json);
+    }
+    if (!orderId) return fail("validation", "The courier partner returned no order number — nothing was booked, please try again", true);
 
     // 2. loss guard: the real order must not cost more than the customer was quoted
-    const rr = await call(ctx, "book", "POST", "/rates", { orderId }, { timeoutMs: 20_000 });
+    rr ??= await call(ctx, "book", "POST", "/rates", { orderId }, { timeoutMs: 20_000 });
     if (!rr.ok) return nothing(rr.error);
     const total = orderRate(rr.json, code);
     if (total === null) return fail("validation", `${name} is no longer offered for this shipment — nothing was booked, please refresh rates`);

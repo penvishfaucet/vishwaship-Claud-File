@@ -168,10 +168,39 @@ describe("BlitzShipz booking", () => {
     const r = await bz.book(ctx, BREQ);
     expect(r.ok && r.value).toEqual({ providerOrderRef: "BZ:CX123456", awb: "7D113288136", carrierChargePaise: 75_50, state: "confirmed", labelAvailable: true });
     expect(hits.map((h) => h.path)).toEqual(["/warehouses", "/orders", "/rates", "/orders/CX123456/generate-awb"]);
-    expect(hits[1].body).toMatchObject({ warehouseName: `USR01742 - ${WH}`, dropMobile: "9123456780", dropPincode: 400001, paymentMode: "COD", totalAmount: 1000, shippingCost: 2, discountAmount: 0, referenceNumber: "ord_b1", l: 10, b: 10, h: 10, actualWeight: 0.5, items: [{ quantity: 2, unitPrice: 499 }] });
+    expect(hits[1].body).toMatchObject({ warehouseName: `USR01742 - ${WH}`, dropMobile: "9123456780", dropPincode: 400001, paymentMode: "COD", totalAmount: 1000, shippingCost: 2, discountAmount: 0, referenceNumber: expect.stringMatching(/^ord_b1-[0-9a-f]{6}$/), l: 10, b: 10, h: 10, actualWeight: 0.5, items: [{ quantity: 2, unitPrice: 499 }] });
     expect(hits[3].body).toEqual({ vendorCode: "DT", weight: 0.5, amount: 89.09 });
     await bz.book(ctx, BREQ);
     expect(hits.filter((h) => h.path === "/warehouses")).toHaveLength(1);
+  });
+
+  it("finds the order number wherever the create reply puts it, never in a product code", async () => {
+    const same = [{ success: true, data: { order: { orderId: "CX123456" } } }, { data: [{ order_id: "CX123456" }] }, { status: 200, data: "CX123456" }, { success: true, message: "Order CX123456 created successfully" }, { data: { awbs: ["CX123456"] } }];
+    for (const json of same) {
+      B._resetBlitzshipz();
+      const { ctx, hits } = fakeCtx(routes({ "POST /orders": () => ({ json }) }));
+      expect(await bz.book(ctx, BREQ)).toMatchObject({ ok: true, value: { awb: "7D113288136", providerOrderRef: "BZ:CX123456" } });
+      expect(hits.map((h) => h.path)).toEqual(["/warehouses", "/orders", "/rates", "/orders/CX123456/generate-awb"]);
+    }
+    expect(B.createdOrderId({ success: true, data: { items: [{ sku: "CX999999", name: "CD55555" }], referenceNumber: "CX777777" } })).toBeNull();
+  });
+
+  it("no number in the create reply: asks by our own reference, new for each attempt, and still guards the price", async () => {
+    const quiet = { "POST /orders": () => ({ json: { success: true, message: "Order created successfully" } }) };
+    const byRef = (totalAmount: number) => () => ({ json: { data: { orderId: "CX123456", rates: { basePricing: [{ vendorCode: "DT", totalAmount }] } } } });
+    const { ctx, hits } = fakeCtx(routes({ ...quiet, "POST /rates/by-reference": byRef(89.09) }));
+    expect(await bz.book(ctx, BREQ)).toMatchObject({ ok: true, value: { awb: "7D113288136", providerOrderRef: "BZ:CX123456" } });
+    expect(hits.map((h) => h.path)).toEqual(["/warehouses", "/orders", "/rates/by-reference", "/orders/CX123456/generate-awb"]);
+    expect(hits[2].body).toEqual({ referenceNumber: hits[1].body!.referenceNumber });
+    await bz.book(ctx, BREQ);
+    const refs = hits.filter((h) => h.path === "/orders").map((h) => h.body!.referenceNumber);
+    expect(new Set(refs).size).toBe(2);
+    for (const answer of [byRef(99), () => ({ status: 404, json: { message: "Order not found for referenceNumber" } }), () => ({ json: { success: true } })]) {
+      B._resetBlitzshipz();
+      const f = fakeCtx(routes({ ...quiet, "POST /rates/by-reference": answer }));
+      expect((await bz.book(f.ctx, BREQ)).ok).toBe(false);
+      expect(f.hits.some((h) => h.path.endsWith("/generate-awb"))).toBe(false);
+    }
   });
 
   it("finds an address that exists already; a full plan is said plainly", async () => {
