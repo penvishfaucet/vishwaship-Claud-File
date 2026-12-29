@@ -977,7 +977,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       </header>
       {admin && <div className="oc-cust"><Building2 size={15} aria-hidden /> <Link href={`/admin/customers/${r.customer.id}/`}>{r.customer.name}</Link></div>}
       {r.weight && <div className="oc-wd"><WeightMark r={r} /></div>}
-      {!admin && r.photos && <div className="oc-wd"><PhotosButton r={r} open={open} /></div>}
+      {!admin && r.photos && <div className="oc-photos"><PhotosButton r={r} open={open} /></div>}
       <div className="oc-mid">
         <div className="oc-svc">{s ? (s.serviceName && s.serviceName !== s.carrierName ? `${s.carrierName} ${s.serviceName}` : s.carrierName) : "Courier not assigned"}</div>
         {s && <PartnerBtn s={s} />}

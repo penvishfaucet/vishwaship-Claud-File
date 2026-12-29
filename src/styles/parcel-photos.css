@@ -26,6 +26,9 @@
 .pp-btn.ask{border-color:#f59e0b;background:#fff4e0;color:#8a3b00}
 .pp-btn.ok{border-color:#86d3a2;background:#e9f9ef;color:#14532d}
 .pp-btn:hover{filter:brightness(.97)}
+/* mobile order card: in the middle, in line with the courier name below it */
+.oc-photos{display:flex;justify-content:center;padding:2px 0 4px}
+.oc-photos .pp-btn{margin-top:0;min-height:34px;padding:5px 14px;font-size:12.5px;justify-content:center}
 .pp-bar{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border:1px solid #f5c26b;border-radius:12px;background:#fff8ec;color:#5b2c00;font-size:13.5px;line-height:1.4}
 .pp-bar>span{flex:1}
 .pp-bar>svg{flex:none}
