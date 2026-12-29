@@ -63,3 +63,19 @@ button.op-addon:hover{background:#e2e7ee}
   .op-grid > *{grid-column:auto!important}
   .op-total{gap:16px}
 }
+
+/* Create Order: autofill from an uploaded invoice (owner 2026-12-29) */
+.inv-fill{background:var(--card,#fff);border:2px dashed #8aa0b8;border-radius:12px;padding:16px 18px}
+.inv-fill.drag{border-color:var(--navy,#0b2c6a);background:#f3f7fd}
+.inv-fill-row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.inv-fill h2{font-size:16px;margin:0 0 4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inv-fill p{margin:0}
+.inv-fill p.mt8{margin-top:8px}
+.inv-fill-tag{display:inline-flex;gap:3px;align-items:center;background:var(--orange,#f0712c);color:#fff;border-radius:99px;padding:2px 9px;font-size:11px;font-weight:700}
+.inv-fill-act{display:flex;flex-direction:column;gap:4px;align-items:center}
+.inv-fill-done{background:#f0fdf4;border:1px solid #86d9a4;border-radius:10px;padding:10px 12px;color:#14532d}
+.inv-fill-done .mt4{margin-top:4px}
+.inv-spin{animation:inv-spin 1s linear infinite}
+@keyframes inv-spin{to{transform:rotate(360deg)}}
+@media (max-width:560px){.inv-fill-act,.inv-fill-act .btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.inv-spin{animation:none}}

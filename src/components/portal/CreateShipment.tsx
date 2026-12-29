@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronDown, FileText, MapPin, Minus, Package, Plus, RefreshCw, Shuffle, Trash2, Upload, X } from "lucide-react";
 import { AddressForm, type SavedWarehouse } from "@/components/portal/AddressForm";
+import { InvoiceAutofill } from "@/components/portal/InvoiceAutofill";
+import type { ScanResult } from "@/lib/invoice-scan";
+import { stateCodeOf } from "@/lib/gst";
 import { bookingFetch } from "@/lib/booking-fetch";
 import { formatINR } from "@/lib/money";
 import { ParcelPicture, ParcelWeights, useDimFocus } from "@/components/ParcelSize";
@@ -54,7 +57,7 @@ export type DraftOrder = {
   products: Prod[]; pkgs: Pkg[];
 };
 
-export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number; plan?: PlanKey }; draft?: DraftOrder; startCourier?: boolean }; library?: Library }) {
+export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b2bThresholdGrams: number; direction: "forward" | "reverse"; initial: { destination?: string; weightKg?: string; mode?: "B2B" | "B2C"; payment?: "prepaid" | "cod" | "fod"; codAmount?: string; packages?: Pkg[]; calc?: { carrierCode: string; serviceName: string; totalPaise: number; plan?: PlanKey }; draft?: DraftOrder; startCourier?: boolean }; library?: Library; /** invoice autofill is offered (Claude key set) */ invoiceScan?: boolean }) {
   const dr = props.initial.draft;
   const lib = props.library ?? { buyers: [], products: [], presets: [], tags: [] };
   const myPresets: Array<{ label: string; pkg: Pkg }> = lib.presets.map((p) => ({ label: `${p.name} ${p.l}×${p.b}×${p.h}`, pkg: { count: "1", l: String(p.l), b: String(p.b), h: String(p.h), w: String(Math.max(p.tareKg, 0.1)) } }));
@@ -233,6 +236,28 @@ export function CreateShipment(props: { warehouses: WH[]; walletPaise: number; b
       } else { setMatch(null); setMatchState("none"); }
     } catch { if (latestMobile.current === m) { setMatch(null); setMatchState("idle"); } }
   }
+  /** the state printed on the uploaded bill, kept to catch a misread PIN code */
+  const [billPlace, setBillPlace] = useState<{ pincode: string; state: string } | null>(null);
+  /** Uploaded invoice → form. The receiver is replaced as a whole, so two customers' details never mix. */
+  function fillFromInvoice(s: ScanResult, file: File) {
+    const n = s.consignee;
+    if (n.name || n.line1 || n.pincode) {
+      latestMobile.current = n.mobile; latestPin.current = n.pincode;
+      setMatch(null); setMatchState("idle"); setPinState("idle"); setPinNote(false); setFe({});
+      setC({ ...n });
+      setBillPlace(n.pincode && n.state ? { pincode: n.pincode, state: n.state } : null);
+      if (n.pincode) void lookupPin(n.pincode);
+    }
+    if (s.products.length) { setProducts(s.products); setDeclared(s.declared); }
+    setInvoice(s.invoiceNumber); setEway(s.ewayBill); setReferenceId(s.referenceId);
+    if (s.invoiceDate) setOrderDate(s.invoiceDate);
+    const bx = s.boxes;
+    if (bx) setPkgs((l) => [{ ...l[0], count: bx.count, w: bx.w || l[0].w }]);
+    setDocFiles((x) => ({ ...x, invoice: file })); setDocsSent((x) => ({ ...x, invoice: undefined }));
+    setOffers(null); setSelected(null); setErr(null);
+  }
+  const billState = billPlace && billPlace.pincode === c.pincode ? stateCodeOf(billPlace.state) : null;
+  const pinMismatch = !!billState && pinState === "idle" && !!stateCodeOf(c.state) && stateCodeOf(c.state) !== billState;
   const setMobile = (raw: string) => {
     setC((s) => ({ ...s, mobile: raw }));
     const m = raw.replace(/\D/g, "").replace(/^(91|0)(?=[6-9]\d{9}$)/, "");
@@ -484,6 +509,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
         <div className="col" style={{ gap: 16 }}>
           {step === 0 && (
             <>
+              {props.invoiceScan && <InvoiceAutofill onFill={fillFromInvoice} />}
               <section className="card" style={{ padding: 18 }}>
                 <h2 className="b" style={{ fontSize: 15, marginTop: 0 }}>Pickup</h2>
                 <div className="grid2 pickup-grid" style={{ gap: 12 }}>
@@ -571,6 +597,7 @@ Book at ${formatINR(j.error.newTotal)}?`)) throw new Error("Booking not submitte
                   <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="c2">Address line 2 (optional)</label><input id="c2" className="input" value={c.line2} onChange={(e) => setC({ ...c, line2: e.target.value })} /></div>
                   <div className="field"><label htmlFor="cp">PIN code <span aria-hidden className="t-debit">*</span></label><input id="cp" className={`input hl${fe.pin ? " invalid" : ""}`} inputMode="numeric" maxLength={6} aria-invalid={!!fe.pin} aria-describedby={fe.pin ? "cp-err" : undefined} value={c.pincode} onChange={(e) => setPin(e.target.value)} />
                     {pinState === "loading" && <span className="tiny muted">Finding city and state…</span>}
+                    {pinMismatch && <span className="field-err" role="alert">The bill says {billPlace!.state}, but this PIN code is in {c.state}. Please check the PIN code.</span>}
                     {pinNote && pinState === "idle" && !fe.pin && <span className="tiny muted" role="status">This PIN code is not in the India Post list. Check it and enter the city yourself — couriers may still deliver here.</span>}
                     {fe.pin && <span id="cp-err" className="field-err" role="alert">{fe.pin}{fe.pinRetry && <> <button type="button" className="linkbtn" onClick={() => lookupPin(c.pincode)}><RefreshCw size={12} /> Retry</button></>}</span>}</div>
                   <div className="field"><label htmlFor="cc">City / district <span aria-hidden className="t-debit">*</span></label><input id="cc" className="input" value={c.city} onChange={(e) => setC({ ...c, city: e.target.value })} /></div>

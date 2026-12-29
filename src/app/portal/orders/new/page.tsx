@@ -7,6 +7,7 @@ import { getDb, schema } from "@/server/db/client";
 import { portalContext } from "@/server/portal/context";
 import { getSetting } from "@/server/quotes/service";
 import { pickupOtpRequired } from "@/server/warehouses";
+import { aiReady } from "@/server/support-agent/ai";
 import { isPlanKey } from "@/lib/plans";
 
 /** Cartons carried over from the public Rate Calculator: "count*l*b*h*kg" items joined by "~". */
@@ -81,6 +82,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
             packages: parsePk(sp.pk), draft, startCourier: !!draft && sp.step === "courier",
             calc: sp.qc && sp.qs && /^[0-9]{1,9}$/.test(sp.qt ?? "") ? { carrierCode: sp.qc.slice(0, 60), serviceName: sp.qs.slice(0, 120), totalPaise: Number(sp.qt), ...(isPlanKey(sp.qp) ? { plan: sp.qp } : {}) } : undefined }}
           library={library}
+          invoiceScan={await aiReady()}
         />
       )}
     </>

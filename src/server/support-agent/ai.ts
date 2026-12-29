@@ -52,7 +52,9 @@ export async function testClaudeKey(apiKey: string): Promise<{ ok: boolean; mess
 }
 
 export type AiImage = { mime: "image/jpeg" | "image/png"; data: string };
-async function ask<T>(system: string, user: string, schema: Record<string, unknown>, parse: z.ZodType<T, z.ZodTypeDef, unknown>, images: AiImage[] = []): Promise<T> {
+/** an attachment for ask(): a photo, or a PDF (sent as a document) */
+export type AiFile = { mime: "image/jpeg" | "image/png" | "image/webp" | "application/pdf"; data: string };
+export async function ask<T>(system: string, user: string, schema: Record<string, unknown>, parse: z.ZodType<T, z.ZodTypeDef, unknown>, images: AiFile[] = []): Promise<T> {
   const client = await api();
   let res;
   try {
@@ -62,7 +64,9 @@ async function ask<T>(system: string, user: string, schema: Record<string, unkno
       system,
       output_config: { effort: "medium", format: { type: "json_schema", schema } },
       messages: [{ role: "user", content: images.length
-        ? [...images.map((x) => ({ type: "image" as const, source: { type: "base64" as const, media_type: x.mime, data: x.data } })), { type: "text" as const, text: user }]
+        ? [...images.map((x) => (x.mime === "application/pdf"
+          ? { type: "document" as const, source: { type: "base64" as const, media_type: x.mime, data: x.data } }
+          : { type: "image" as const, source: { type: "base64" as const, media_type: x.mime, data: x.data } })), { type: "text" as const, text: user }]
         : user }],
     });
   } catch (e) {
