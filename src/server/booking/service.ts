@@ -182,6 +182,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
   const pkgs = await db.select().from(schema.packages).where(eq(schema.packages.orderId, order.id));
   const priced = quote.priced as { providerQuoteRef?: string; carrierName: string; costPreTax: number; chargeableWeightGrams: number; etaDays?: number };
   const ctx = await providerContext(acct);
+  const [seller] = await db.select({ gstin: schema.orgs.gstin }).from(schema.orgs).where(eq(schema.orgs.id, args.orgId));
   const req: BookRequest = {
     // booked again after a cancel: a new reference, so the courier never hands back (or refuses as duplicate) the old booking
     vishwashipOrderId: `${order.id}${rebook}`, orderNumber: order.orderNumber,
@@ -190,7 +191,7 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
     declaredValue: order.declaredValuePaise, ...((priced as { secure?: unknown }).secure ? { rov: "carrier" as const } : {}),
     pickup: { name: wh.contactName, mobile: wh.mobile, line1: wh.line1, line2: wh.line2 ?? undefined, pincode: wh.pincode, city: wh.city, state: wh.state, providerWarehouseRef },
     consignee, packages: pkgs.map((p) => ({ count: p.count, lengthMm: p.lengthMm, breadthMm: p.breadthMm, heightMm: p.heightMm, actualWeightGrams: p.actualWeightGrams })),
-    products: (order.products as BookRequest["products"]) ?? [], invoiceNumber: order.invoiceNumber ?? undefined, ewayBill: order.ewayBill ?? undefined,
+    products: (order.products as BookRequest["products"]) ?? [], invoiceNumber: order.invoiceNumber ?? undefined, ewayBill: order.ewayBill ?? undefined, sellerGstin: seller?.gstin ?? undefined,
   };
 
   let res;
@@ -222,6 +223,8 @@ async function bookOrderInner(args: { orgId: string; orderId: string; quoteId: s
       const name = priced.carrierName || quote.serviceName || "This courier";
       return { ok: false, code: "not_serviceable", message: nsz && side === "d" ? nszMessage(name, pin) : serviceabilityMessage(name, side, pin) };
     }
+    // the courier's own words are kept, so a refusal can be looked up later
+    await audit({ actorUserId: args.actorUserId, actorKind: "customer", orgId: args.orgId, action: "booking.failed", targetType: "order", targetId: order.id, details: { provider: acct.adapter, carrierCode: quote.carrierCode, category: res.error.category, message: res.error.message } });
     return { ok: false, code: res.error.category === "unsupported" ? "unsupported" : "provider_failed", message: res.error.message };
   }
 

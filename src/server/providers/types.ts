@@ -68,6 +68,8 @@ export interface BookRequest {
   products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string; /** on the whole line */ discount?: Paise }>;
   invoiceNumber?: string;
   ewayBill?: string;
+  /** GSTIN of the customer who ships, when their account has one. */
+  sellerGstin?: string;
   /** B2B: "carrier" = Vishwaship Secure, book at carrier's risk. */
   rov?: "owner" | "carrier";
 }

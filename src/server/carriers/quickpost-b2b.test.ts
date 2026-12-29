@@ -119,13 +119,26 @@ describe("QuickPost B2B booking", () => {
       expect(f.hits.some((h) => h.path === "/orderBooking")).toBe(false);
     }
   });
-  it("without an e-way bill otherDetails still goes, blank: QuickPost refuses an order that leaves it out", async () => {
-    const strict = { "/createOrder": (h: Hit) => (h.body!.otherDetails ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
-    for (const ewayBill of [undefined, "", "123"]) {
+  it("otherDetails always carries something: QuickPost calls it missing when it is absent or all blank", async () => {
+    const filled = (h: Hit) => Object.values(h.body!.otherDetails ?? {}).some(Boolean);
+    const strict = { "/createOrder": (h: Hit) => (filled(h) ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
+    for (const [x, want] of [[{ ewayBill: undefined }, { resellerName: "A", gstin: "", ewaybill: "" }], [{ ewayBill: "123", sellerGstin: "05czspp7978k3z3" }, { resellerName: "A", gstin: "05CZSPP7978K3Z3", ewaybill: "" }], [{ sellerGstin: "wrong" }, { resellerName: "A", gstin: "", ewaybill: "123456789012" }]] as const) {
       const { ctx, hits } = fake(strict);
-      expect(await ad.book(ctx, { ...BREQ, ewayBill })).toMatchObject({ ok: true, value: { awb: "GT123456", state: "confirmed" } });
-      expect(hits[0].body!.otherDetails).toEqual({ gstin: "", ewaybill: "" });
+      expect(await ad.book(ctx, { ...BREQ, ...x })).toMatchObject({ ok: true, value: { awb: "GT123456", state: "confirmed" } });
+      expect(hits[0].body!.otherDetails).toEqual(want);
+      expect(hits).toHaveLength(3);
     }
+  });
+  it("reseller name not counted by QuickPost: asked once more with a GSTIN, never booked twice; still refused → its own words", async () => {
+    const needsGstin = { "/createOrder": (h: Hit) => (h.body!.otherDetails.gstin ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
+    const f = fake(needsGstin);
+    expect((await ad.book(f.ctx, { ...BREQ, ewayBill: undefined })).ok).toBe(true);
+    expect(f.hits.map((h) => h.path)).toEqual(["/createOrder", "/createOrder", "/serviceableCourierServices/rate", "/orderBooking"]);
+    expect(f.hits[1].body!.otherDetails).toEqual({ gstin: "05CZSPP7978K3Z3", ewaybill: "" });
+    const never = fake({ "/createOrder": err(400, "VALIDATION_ERROR", "otherDetails is required") });
+    const r = await ad.book(never.ctx, BREQ);
+    expect(!r.ok && r.error.message).toBe("otherDetails is required");
+    expect(never.hits).toHaveLength(2);
   });
   it("COD: products − discount + other = the amount to collect; ids change with the content, not between retries", () => {
     const less = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1400000 }), more = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1600050 });

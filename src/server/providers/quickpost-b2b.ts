@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { OPERATOR } from "@/lib/company";
 import type { ComponentCode, ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { mapQuickpostStatus, parseQuickpostTrack } from "./quickpost";
@@ -109,8 +110,15 @@ const rateBody = (req: QuoteRequest) => ({
   orderValue: rupees(orderValue(req)), packages: boxes(req.packages), rovType: rovType(req),
 });
 
-/** createOrder body from a real booking, without the shipmentId. */
-export function b2bOrderBody(req: BookRequest) {
+const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
+/**
+ * createOrder body from a real booking, without the shipmentId.
+ * otherDetails must carry something: QuickPost answers "otherDetails is required" when it is left out AND when all of it
+ * is blank (2026-12-29), though its document calls it optional. Sent as QuickPost's own panel does (reseller name, GSTIN,
+ * e-way bill); `plain` = only the two documented fields, with the GSTIN of the QuickPost account holder (Vishwaship)
+ * when the customer has none — used only after the first form was refused.
+ */
+export function b2bOrderBody(req: BookRequest, plain = false) {
   const value = orderValue(req);
   const priced = req.products.length > 0 && req.products.length <= 50 && req.products.every((p) => p.unitPrice > 0 && p.qty >= 1);
   const items = priced ? req.products : [{ name: req.products.map((p) => p.name).join(", ") || "Goods", qty: 1, unitPrice: value, sku: undefined, hsn: req.products[0]?.hsn }];
@@ -119,7 +127,8 @@ export function b2bOrderBody(req: BookRequest) {
     contactName: clean(a.name, 100) || "Customer", email: clean(a.email, 100) || "noreply@vishwaship.in", phoneNumber: phone10(a.mobile),
     address: clean([a.line1, a.line2].filter(Boolean).join(", "), 300), pinCode: a.pincode, city: clean(a.city, 60), state: clean(a.state, 60),
   });
-  const eway = String(req.ewayBill ?? "").replace(/\D/g, "");
+  const eway = String(req.ewayBill ?? "").replace(/\D/g, ""), ewaybill = eway.length === 12 ? eway : "";
+  const own = String(req.sellerGstin ?? "").trim().toUpperCase(), gstin = GSTIN.test(own) ? own : "";
   return {
     pickupAddress: addr(req.pickup), receiverAddress: addr(req.consignee),
     productDetails: items.map((p, i) => ({ name: clean(p.name, 100) || "Goods", quantity: p.qty, unitPrice: rupees(p.unitPrice), sku: clean(p.sku, 40) || `ITEM${i + 1}`, ...(p.hsn ? { hsn: clean(p.hsn, 12) } : {}) })),
@@ -127,8 +136,7 @@ export function b2bOrderBody(req: BookRequest) {
     // COD must equal products − discount + other charges: the difference to the amount to collect goes into one of them
     paymentDetails: { method: req.paymentType === "cod" ? "COD" : "Prepaid", amount: rupees(value), totalDiscount: rupees(Math.max(0, sum - value)), otherCharges: rupees(Math.max(0, value - sum)) },
     rovType: rovType(req),
-    // always sent, blank when there is nothing: QuickPost refuses the order with "otherDetails is required" (2026-12-29), though its document calls it optional
-    otherDetails: { gstin: "", ewaybill: eway.length === 12 ? eway : "" },
+    otherDetails: plain ? { gstin: gstin || OPERATOR.gstin, ewaybill } : { resellerName: clean(req.pickup.name, 60) || "Seller", gstin, ewaybill },
   };
 }
 
@@ -197,12 +205,14 @@ export const quickpostB2bAdapter: ShippingAdapter = {
     const quoted = Number(m[1]), service = m[2];
 
     // 1. the order (free; the same content always finds the same order, so a retry is safe)
-    const body = b2bOrderBody(req);
+    let body = b2bOrderBody(req);
     let orderId: string | null = null;
     for (let n = 0; n < 4 && !orderId; n++) {
       const make = () => call(ctx, "POST", "/createOrder", { shipmentId: b2bShipmentId(req.vishwashipOrderId, body, n), ...body }, 25_000);
       let c = await make();
       if (!c.ok && (c.error.category === "timeout" || c.error.category === "upstream")) c = await make();
+      // refused over otherDetails: no order was made, so ask once more with the other form
+      if (!c.ok && /other\s?details|reseller|gstin/i.test(c.error.message)) { body = b2bOrderBody(req, true); c = await make(); }
       // no booking was asked for yet: say so plainly instead of leaving the customer's money on hold
       if (!c.ok) return c.error.category === "timeout" || c.error.category === "upstream" ? fail("validation", "The courier partner is not responding — nothing was booked, please try again in a few minutes", true) : c;
       const id = firstString(c.json, ["data.orderId"]);
