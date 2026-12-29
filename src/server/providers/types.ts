@@ -65,7 +65,7 @@ export interface BookRequest {
   pickup: Address & { providerWarehouseRef?: string };
   consignee: Address;
   packages: PackageInput[];
-  products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string; /** on the whole line */ discount?: Paise }>;
+  products: Array<{ name: string; sku?: string; qty: number; unitPrice: Paise; hsn?: string; /** on the whole line */ discount?: Paise; /** the whole line after discount and tax, only when either is used */ lineTotal?: Paise }>;
   invoiceNumber?: string;
   /** Date of the seller's invoice: the day the order was made, as our invoice prints it. */
   invoiceDate?: Date;

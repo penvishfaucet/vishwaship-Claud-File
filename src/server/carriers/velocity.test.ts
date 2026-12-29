@@ -142,6 +142,40 @@ describe("Velocity booking", () => {
     expect(!r2.ok && r2.error).toMatchObject({ category: "validation" });
     expect(!r2.ok && r2.error.message).toMatch(/not serviceable/);
   });
+  it("COD above the order value and a taxed product still add up (Bloom & Grow, 29 Dec 2026)", async () => {
+    const book = async (over: object) => {
+      const { ctx, hits } = fakeCtx((h) => h.path === "/shipments" ? { json: { data: [] } } : h.path === "/forward-order" ? { json: { status: 1, payload: { shipment_id: "S", order_id: "O" } } } : { json: { status: 1, payload: { awb_code: "A1" } } });
+      expect((await vl.book(ctx, { ...BREQ, ...over } as never)).ok).toBe(true);
+      return hits.find((h) => h.path === "/forward-order")!.body as { order_items: Array<{ units: number; selling_price: number }>; sub_total: number; cod_collectible: number };
+    };
+    const sum = (b: { order_items: Array<{ units: number; selling_price: number }> }) => Math.round(b.order_items.reduce((t, x) => t + x.units * x.selling_price, 0) * 100) / 100;
+    const taxed = { products: [{ name: "JEWELRY", qty: 1, unitPrice: 67000, hsn: "7117", taxBps: 300, lineTotal: 69010 }], declaredValue: 69010 };
+    const b = await book({ ...taxed, codAmount: 77000 });
+    expect(b).toMatchObject({ sub_total: 770, cod_collectible: 770 });
+    expect(b.order_items.map((x) => x.selling_price)).toEqual([690.1, 79.9]);
+    expect(sum(b)).toBe(770);
+    // part already paid: the value stays, only the balance is collected
+    const part = await book({ ...taxed, codAmount: 20000 });
+    expect(part).toMatchObject({ sub_total: 690.1, cod_collectible: 200 });
+    expect(part.order_items).toHaveLength(1);
+    const pre = await book({ ...taxed, paymentType: "prepaid", codAmount: 0 });
+    expect(pre).toMatchObject({ sub_total: 690.1, cod_collectible: 0, payment_method: "PREPAID" });
+  });
+  it("a refusal shows the courier partner's own reason, never a bare HTTP 400, and keeps the reply for the audit log", async () => {
+    const refuse = async (json: unknown) => {
+      const { ctx } = fakeCtx((h) => (h.path === "/shipments" ? { json: { data: [] } } : { status: 400, json }));
+      const r = await vl.book(ctx, BREQ as never);
+      if (r.ok) throw new Error("booked");
+      expect(r.error.category).toBe("validation");
+      return r.error;
+    };
+    expect((await refuse({ errors: { billing_phone: ["is invalid"] } })).message).toBe("billing phone is invalid");
+    expect((await refuse({ error: { code: 12, message: "COD is above the order value" } })).message).toBe("COD is above the order value");
+    expect((await refuse({ errors: [{ field: "sub_total", message: "does not match" }] })).message).toBe("sub total does not match");
+    const none = await refuse({ status: 0, odd: 7 });
+    expect(none.message).toMatch(/without giving a reason \(HTTP 400\)/);
+    expect(none.detail).toBe('{"status":0,"odd":7}');
+  });
   it("refuses a quote without a Velocity carrier, an unregistered pickup, FOD and multi-box", async () => {
     const { ctx, hits } = fakeCtx(() => ({ json: {} }));
     for (const b of [{ ...BREQ, quote: { ...BREQ.quote, providerQuoteRef: "shiprocket:10" } }, { ...BREQ, pickup: { ...BREQ.pickup, providerWarehouseRef: undefined } }, { ...BREQ, paymentType: "fod" }, { ...BREQ, packages: [{ ...BREQ.packages[0], count: 2 }] }]) {

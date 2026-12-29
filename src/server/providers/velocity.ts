@@ -3,7 +3,7 @@ import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/eng
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { carrierFromName, mapShipmozoStatus } from "./shipmozo";
 import {
-  type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result, type ShippingAdapter,
+  type BookRequest, type BookResult, type NormalizedStatus, type ProviderContext, type PushedUpdate, type QuoteRequest, type Result, type ShippingAdapter,
   type TrackingEvent, unsupported, weightFields,
 } from "./types";
 
@@ -44,8 +44,25 @@ export const _resetVelocityAuth = () => authForm.clear();
 
 const vError = (j: unknown): string | null => {
   if (!j || typeof j !== "object") return null;
-  return (firstString(j, ["message", "error", "errors.0", "payload.message", "result.message", "raw"]) ?? null)?.slice(0, 240) ?? null;
+  const plain = firstString(j, ["message", "error", "errors.0", "payload.message", "result.message", "raw"]);
+  if (plain) return plain.slice(0, 240);
+  // field errors come nested: { errors: { billing_phone: ["is invalid"] } }, { error: { message } }, { errors: [{ field, message }] }
+  const o = j as Record<string, unknown>;
+  const words = [...new Set([o.errors, o.error, o.message, o.details, o.detail, (o.payload as Record<string, unknown> | null | undefined)?.errors].flatMap((x) => errorWords(x)))];
+  return words.length ? words.slice(0, 4).join("; ").slice(0, 240) : null;
 };
+
+/** Every text in a nested error value, with the field name it belongs to ("billing phone is invalid"). */
+function errorWords(v: unknown, field = "", depth = 0): string[] {
+  if (v == null || depth > 4) return [];
+  if (typeof v === "string") return v.trim() ? [`${field ? `${field.replace(/_/g, " ")} ` : ""}${v.trim()}`] : [];
+  if (Array.isArray(v)) return v.flatMap((x) => errorWords(x, field, depth + 1));
+  if (typeof v !== "object") return [];
+  const o = v as Record<string, unknown>;
+  const text = firstString(o, ["message", "msg", "detail", "description"]);
+  if (text) return errorWords(text, firstString(o, ["field", "param", "attribute"]) ?? field, depth + 1);
+  return Object.entries(o).flatMap(([k, x]) => (/^(code|status|status_code|type)$/.test(k) ? [] : errorWords(x, /^(errors?|details?|base)$/.test(k) ? field : k, depth + 1)));
+}
 
 async function call(ctx: ProviderContext, path: string, body: unknown, opts: { timeoutMs?: number; method?: string } = {}): Promise<Result<Record<string, unknown>>> {
   const key = ctx.secrets.apiKey?.trim();
@@ -72,7 +89,11 @@ async function call(ctx: ProviderContext, path: string, body: unknown, opts: { t
   if (!j || typeof j !== "object") return fail("upstream", `Courier partner returned an unreadable response (HTTP ${r.status})`, true);
   if (r.status === 404) return fail("not_found", vError(j) ?? "Not found");
   if (r.status === 422) return fail("validation", vError(j) ?? "Courier partner could not do this (HTTP 422)");
-  if (r.status >= 400) return fail("validation", vError(j) ?? `HTTP ${r.status}`);
+  if (r.status >= 400) {
+    // the reply itself is kept for the audit log, so a refusal without readable words can still be looked up
+    const f = fail("validation", vError(j) ?? `Courier partner refused these order details without giving a reason (HTTP ${r.status})`);
+    return { ok: false, error: { ...f.error, detail: JSON.stringify(j).slice(0, 500) } };
+  }
   // envelopes: { status: "SUCCESS" | "ERROR" }, { status: 1 | 0, payload }, { success: true | false }
   const st = j.status;
   if (st === "ERROR" || st === "FAILURE" || st === 0 || st === "0" || j.success === false) return fail("validation", vError(j) ?? "Courier partner refused the request");
@@ -311,6 +332,24 @@ export async function velocityShippingCharges(ctx: ProviderContext, awbs: string
   return { ok: true, value: out };
 }
 
+/**
+ * Products, order value and COD of one booking, so that they add up: a line's own discount / tax is part of its price,
+ * and COD above the order value (delivery charge the seller collects) is a line of its own. On 29 Dec 2026 an order of
+ * ₹690.10 with COD ₹770 was refused seven times with HTTP 400; every accepted COD order had COD = order value.
+ */
+export function velocityMoney(req: Pick<BookRequest, "products" | "declaredValue" | "codAmount" | "paymentType">) {
+  const cod = req.paymentType === "cod" ? req.codAmount : 0;
+  const value = req.declaredValue || cod;
+  const extra = cod > value ? cod - value : 0;
+  const products = req.products.length ? req.products : [{ name: "Goods", qty: 1, unitPrice: value }];
+  const items = products.map((x) => ({
+    name: clean(x.name, 100) || "Goods", sku: clean(x.sku ?? "", 40) || clean(x.name, 40) || "item", units: x.qty,
+    selling_price: rupees(x.lineTotal != null ? x.lineTotal / Math.max(1, x.qty) : x.unitPrice), ...(x.hsn ? { hsn: x.hsn } : {}),
+  }));
+  if (extra) items.push({ name: "Delivery and other charges", sku: "CHARGES", units: 1, selling_price: rupees(extra) });
+  return { order_items: items, sub_total: rupees(value + extra), cod_collectible: rupees(cod) };
+}
+
 export const velocityAdapter: ShippingAdapter = {
   key: "velocity",
   displayName: "Velocity",
@@ -373,7 +412,7 @@ export const velocityAdapter: ShippingAdapter = {
     if (req.paymentType === "fod") return fail("validation", "This courier partner does not offer freight on delivery");
     const p = req.packages[0];
     const cod = req.paymentType === "cod";
-    const items = req.products.length ? req.products : [{ name: "Goods", qty: 1, unitPrice: req.declaredValue }];
+    const money = velocityMoney(req);
     const [first, ...rest] = clean(req.consignee.name, 80).split(" ");
 
     let orderId: string | null = null, shipmentId: string | null = null;
@@ -386,8 +425,8 @@ export const velocityAdapter: ShippingAdapter = {
         billing_customer_name: first || "Customer", billing_last_name: rest.join(" "), billing_address: clean([req.consignee.line1, req.consignee.line2].filter(Boolean).join(", ")),
         billing_city: clean(req.consignee.city, 60), billing_pincode: req.consignee.pincode, billing_state: clean(req.consignee.state, 60), billing_country: "India",
         billing_email: req.consignee.email ?? "", billing_phone: digits10(req.consignee.mobile), shipping_is_billing: true, print_label: true,
-        order_items: items.map((x) => ({ name: clean(x.name, 100) || "Goods", sku: clean(x.sku ?? "", 40) || clean(x.name, 40) || "item", units: x.qty, selling_price: rupees(x.unitPrice), ...(x.hsn ? { hsn: x.hsn } : {}) })),
-        payment_method: cod ? "COD" : "PREPAID", sub_total: rupees(req.declaredValue || req.codAmount), cod_collectible: cod ? rupees(req.codAmount) : 0, shipping_charges: 0,
+        order_items: money.order_items,
+        payment_method: cod ? "COD" : "PREPAID", sub_total: money.sub_total, cod_collectible: money.cod_collectible, shipping_charges: 0,
         length: cm(p.lengthMm), breadth: cm(p.breadthMm), height: cm(p.heightMm), weight: kg(p.actualWeightGrams),
         ...(req.invoiceNumber ? { invoice_number: req.invoiceNumber } : {}), ...(req.ewayBill ? { ewaybill_no: req.ewayBill } : {}),
       }, { timeoutMs: 25_000 });
