@@ -112,6 +112,14 @@ describe("QuickPost booking", () => {
     expect(hits.find((h) => h.path === "/orderBooking")!.body).toEqual({ orderId: "566281", courierServiceName: "Dtdc Surface", courierId: "03" });
   });
 
+  it("amount = products − discount + other charges with tax, extra COD or a discount (Bloom & Grow, 29 Dec 2026)", () => {
+    const pay = (over: object) => Q.quickpostOrderBody({ ...BREQ, products: [{ name: "Studs", qty: 1, unitPrice: 8000 }], ...over } as never).paymentDetails;
+    expect(pay({ paymentType: "prepaid", codAmount: 0, declaredValue: 8240 })).toEqual({ method: "Prepaid", amount: 82.4, totalDiscount: 0, otherCharges: 2.4 });
+    expect(pay({ paymentType: "cod", codAmount: 10000, declaredValue: 8240 })).toEqual({ method: "COD", amount: 100, totalDiscount: 0, otherCharges: 20 });
+    expect(pay({ paymentType: "cod", codAmount: 5000, declaredValue: 8240 })).toEqual({ method: "COD", amount: 50, totalDiscount: 30, otherCharges: 0 });
+    expect(pay({ paymentType: "prepaid", codAmount: 0, declaredValue: 8000 })).toEqual({ method: "Prepaid", amount: 80, totalDiscount: 0, otherCharges: 0 });
+  });
+
   it("books nothing when the courier now costs more than quoted, or is gone", async () => {
     const dear = { data: [{ ...RATES.data[0], forward: { charges: 80, gst: 14.4, finalCharges: 94.4 } }] };
     const a = fakeCtx(routes({ rates: dear }));

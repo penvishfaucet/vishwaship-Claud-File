@@ -128,6 +128,8 @@ const packageDetails = (packages: QuoteRequest["packages"]) => {
 export function quickpostOrderBody(req: BookRequest) {
   const cod = req.paymentType === "cod";
   const items = req.products.length ? req.products : [{ name: "Goods", qty: 1, unitPrice: req.declaredValue, sku: undefined }];
+  const sum = items.reduce((t, x) => t + x.unitPrice * Math.max(1, x.qty), 0);
+  const amount = cod ? req.codAmount : req.declaredValue || sum;
   const addr = (a: BookRequest["consignee"]) => ({
     contactName: clean(a.name, 100) || "Customer", email: clean(a.email, 100) || "noreply@vishwaship.in", phoneNumber: phone10(a.mobile),
     address: clean([a.line1, a.line2].filter(Boolean).join(", "), 300), pinCode: a.pincode, city: clean(a.city, 60), state: clean(a.state, 60),
@@ -137,7 +139,8 @@ export function quickpostOrderBody(req: BookRequest) {
     pickupAddress: addr(req.pickup), receiverAddress: addr(req.consignee),
     productDetails: items.map((x, i) => ({ id: String(i + 1), quantity: Math.max(1, x.qty), name: clean(x.name, 100) || "Goods", sku: clean(x.sku ?? `ITEM${i + 1}`, 40), unitPrice: String(rupees(x.unitPrice)) })),
     packageDetails: packageDetails(req.packages),
-    paymentDetails: { method: cod ? "COD" : "Prepaid", amount: rupees(cod ? req.codAmount : req.declaredValue || items.reduce((t, x) => t + x.unitPrice * x.qty, 0)), totalDiscount: 0, otherCharges: 0 },
+    // they refuse an amount that is not products − discount + other charges (Bloom & Grow, 29 Dec 2026: 3% tax, "₹82.4 but it must be ₹80")
+    paymentDetails: { method: cod ? "COD" : "Prepaid", amount: rupees(amount), totalDiscount: rupees(Math.max(0, sum - amount)), otherCharges: rupees(Math.max(0, amount - sum)) },
   };
 }
 
