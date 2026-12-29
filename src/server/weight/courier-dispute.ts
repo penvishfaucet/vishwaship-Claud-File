@@ -121,6 +121,17 @@ export async function sendDisputeToCourier(id: string, actorUserId: string | nul
   return { ok: true, message: `Sent to ${sent.length} address${sent.length > 1 ? "es" : ""}${failed.length ? ` · failed: ${failed.join("; ")}` : ""}` };
 }
 
+/** The daily mail to the partner carried this shipment's dispute: recorded on it like a mail of its own. */
+export async function noteDisputeInDailyMail(shipmentId: string, to: string[]) {
+  const db = await getDb(), W = schema.weightDisputes;
+  for (const d of await db.select({ id: W.id, orgId: W.orgId, evidence: W.evidence }).from(W).where(and(eq(W.shipmentId, shipmentId), eq(W.status, "disputed")))) {
+    const by = ((d.evidence as Ev[]) ?? []).map((e) => e.by);
+    if (by.lastIndexOf("vishwaship") > by.lastIndexOf("seller")) continue; // a reminder
+    await db.update(W).set({ evidence: [...((d.evidence as Ev[]) ?? []), { label: "Sent to the courier (daily mail)", by: "vishwaship", at: new Date().toISOString(), to }] }).where(eq(W.id, d.id));
+    await audit({ actorKind: "system", orgId: d.orgId, action: "weight_dispute.sent_to_courier", targetType: "weight_dispute", targetId: d.id, details: { to: to.length, daily: true } });
+  }
+}
+
 /** One job per dispute the client raised (a second dispute on the same shipment is a new one). */
 export async function queueDispute(id: string, evidence: unknown) {
   const { enqueue } = await import("@/server/jobs/runner");

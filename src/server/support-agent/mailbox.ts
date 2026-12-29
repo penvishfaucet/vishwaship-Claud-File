@@ -19,7 +19,7 @@ export type MailboxInput = { label: string; email: string; displayName: string; 
 type Secrets = { password: string };
 
 export type MailFile = { filename: string; content: Buffer };
-export type OutMail = { from: string; to: string[]; cc: string[]; subject: string; text: string; messageId: string; inReplyTo?: string | null; references?: string[]; attachments?: MailFile[] };
+export type OutMail = { from: string; to: string[]; cc: string[]; subject: string; text: string; html?: string; messageId: string; inReplyTo?: string | null; references?: string[]; attachments?: MailFile[] };
 export type SendOutcome = { ok: true; messageId: string } | { ok: false; error: string };
 export type Transport = { send(m: OutMail): Promise<void>; verify(): Promise<void> };
 export type InMail = { uid: number; messageId: string | null; inReplyTo: string | null; references: string[]; from: string; subject: string; text: string; date: Date | null; attachments?: MailFile[] };
@@ -54,7 +54,7 @@ const realFactory: Factory = {
     return {
       async verify() { await (await get()).verify(); },
       async send(x) {
-        await (await get()).sendMail({ from: x.from, to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text: x.text, messageId: x.messageId,
+        await (await get()).sendMail({ from: x.from, to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text: x.text, ...(x.html ? { html: x.html } : {}), messageId: x.messageId,
           ...(x.inReplyTo ? { inReplyTo: x.inReplyTo } : {}), ...(x.references?.length ? { references: x.references } : {}), ...(x.attachments?.length ? { attachments: x.attachments } : {}) });
       },
     };

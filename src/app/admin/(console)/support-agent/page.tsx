@@ -6,6 +6,7 @@ import { getDb, schema } from "@/server/db/client";
 import { ESC_STATUS_LABEL, issueLabel, partnerLabel } from "@/lib/support-agent";
 import { activity, escalations, escalationThread, getAgentSettings, heldCounts, listContacts, pendingDrafts, recipientsFor } from "@/server/support-agent/agent";
 import { aiReady } from "@/server/support-agent/ai";
+import { dailyPreview } from "@/server/support-agent/digest";
 import { ticketPartners } from "@/server/support/courier-tickets";
 import type { TicketAttachment } from "@/lib/support";
 import { listMailboxes, publicMailbox } from "@/server/support-agent/mailbox";
@@ -13,7 +14,7 @@ import { listMailboxes, publicMailbox } from "@/server/support-agent/mailbox";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Support Agent (AI) — Vishwaship Admin" };
 
-const TABS = [["drafts", "To approve"], ["complaint", "AWB complaint"], ["complaints", "Complaints"], ["log", "Activity log"], ["settings", "Settings"]] as const;
+const TABS = [["drafts", "To approve"], ["complaint", "AWB complaint"], ["complaints", "Complaints"], ["daily", "Daily mail"], ["log", "Activity log"], ["settings", "Settings"]] as const;
 type Tab = (typeof TABS)[number][0];
 const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const fileNames = (v: unknown) => ((v as TicketAttachment[] | null) ?? []).map((x) => x.name);
@@ -92,6 +93,22 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
             </tr>
           ))}
         </tbody></table></div>
+      </div>
+    );
+  } else if (tab === "daily") {
+    const mails = await dailyPreview();
+    body = (
+      <div className="col" style={{ gap: 14 }}>
+        <p className="small muted" style={{ margin: 0 }}>This is how the daily mail would look right now. Opening this page sends nothing.{settings.partnerMails === "digest" ? ` The real one goes at ${settings.digestAt}, after the tracking is checked again.` : " The daily mail is OFF: switch it on in Settings."}</p>
+        {!mails.length && <div className="card empty"><p className="muted small">Nothing is open with any courier partner.</p></div>}
+        {mails.map((m) => (
+          <details key={m.key} className="card col" style={{ padding: 14, gap: 10 }} open={mails.length === 1}>
+            <summary><b>{m.name}</b> · {m.rows} shipment(s){m.later.length ? ` · ${m.later.length} moving today, not asked` : ""}{m.solved ? ` · ${m.solved} solved, left out` : ""}</summary>
+            <p className="tiny muted" style={{ margin: "8px 0" }}>To: {m.to.join(", ")}{m.cc.length ? ` · CC: ${m.cc.join(", ")}` : ""}{m.more ? ` · ${m.more} more wait for the next day` : ""}</p>
+            {m.mail ? <><p className="small" style={{ margin: "0 0 8px" }}><b>{m.mail.subject}</b></p>
+              <iframe title={`Daily mail to ${m.name}`} sandbox="" srcDoc={m.mail.html} style={{ width: "100%", height: 560, border: "1px solid var(--line, #d5dbe8)", background: "#fff" }} /></> : <p className="small muted">No mail: nothing to ask.</p>}
+          </details>
+        ))}
       </div>
     );
   } else if (tab === "log") {

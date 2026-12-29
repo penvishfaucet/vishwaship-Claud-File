@@ -131,6 +131,8 @@ export type AgentSettings = {
   partnerMails: PartnerMails;
   /** Time of the daily mail, IST ("09:30"). */
   digestAt: string;
+  /** When the daily mail was switched on: the first one goes at the next digestAt after it, never the moment the switch is pressed. */
+  digestSince?: string | null;
   /** With the daily mail: urgentIssue() cases still go at once on their own. */
   urgentMails: boolean;
 };

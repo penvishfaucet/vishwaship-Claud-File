@@ -446,7 +446,10 @@ export async function scheduleSweeps() {
   if (minute % 3 === 1 || minute % 30 === 17 || minute % 10 === 5 || minute % 10 === 8) {
     try {
       const { getAgentSettings } = await import("@/server/support-agent/agent");
-      if ((await getAgentSettings()).enabled) {
+      const agent = await getAgentSettings();
+      if (agent.enabled) {
+        // Owner 2026-12-29: one mail a day to each courier partner, from the time in the settings; the day's key makes it once a day
+        if (minute % 3 === 1 && agent.partnerMails === "digest" && (await import("@/server/support-agent/digest")).digestDue(agent, new Date())) await enqueue("support.digest", {}, { dedupeKey: `support.digest:${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)}` });
         if (minute % 3 === 1) await enqueue("support.inbox", {}, { dedupeKey: `support.inbox:3m:${Math.floor(minute / 3)}` });
         if (minute % 10 === 5) await enqueue("support.carry", {}, { dedupeKey: `support.carry:${Math.floor(minute / 10)}` });
         if (minute % 10 === 8) await enqueue("support.pickup_watch", {}, { dedupeKey: `support.pickup_watch:${Math.floor(minute / 10)}` });
@@ -563,6 +566,26 @@ registerHandler("support.carry", async (): Promise<JobResult> => {
 /** support.pickup_watch — bookings not picked up after 8 hours are raised with the courier; collected ones are closed. */
 registerHandler("support.pickup_watch", async (): Promise<JobResult> => {
   await (await import("@/server/support-agent/pickup-watch")).sweepPickupWatch();
+  return { done: true };
+});
+/** support.digest — once a day: one job per courier partner that has something open; support.digest_send — that partner's mail. */
+registerHandler("support.digest", async (): Promise<JobResult> => {
+  await (await import("@/server/support-agent/digest")).startDigests();
+  return { done: true };
+});
+registerHandler("support.digest_send", async (p): Promise<JobResult> => {
+  const j = p as { key?: string; day?: string };
+  const r = await (await import("@/server/support-agent/digest")).sendDigest(String(j.key ?? ""), String(j.day ?? ""));
+  return r === "retry" ? { retryInSec: 900, error: "The mailbox did not take the daily mail" } : { done: true };
+});
+/** support.raised_notice — the customer is told that the complaint left; support.digest_reply — the partner's answer on one AWB of the daily mail. */
+registerHandler("support.raised_notice", async (p): Promise<JobResult> => {
+  await (await import("@/server/support-agent/digest")).raisedNotice(String((p as { id?: string }).id ?? ""));
+  return { done: true };
+});
+registerHandler("support.digest_reply", async (p): Promise<JobResult> => {
+  const d = await import("@/server/support-agent/digest");
+  await d.digestReplyPart(p as Parameters<typeof d.digestReplyPart>[0]);
   return { done: true };
 });
 /** ndr.courier_mail — the customer's re-attempt / new address / return goes to the courier partner by mail. */

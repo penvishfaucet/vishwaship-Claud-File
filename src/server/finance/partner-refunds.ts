@@ -177,6 +177,17 @@ export async function askPartners(all: RefundDue[]) {
   }
 }
 
+/** For the daily mail (support-agent/digest.ts): what may be asked for now, by the same rules as the mail above. An old list is not used. */
+export async function refundsToAsk(now = new Date()): Promise<RefundDue[]> {
+  const last = await lastRefundCheck();
+  if (!last?.due.length || now.getTime() - new Date(last.at).getTime() > DAY) return [];
+  const before = await (await getDb()).select({ id: L.targetId, at: L.createdAt }).from(L).where(and(eq(L.action, ASKED), inArray(L.targetId, last.due.map((x) => x.orderId))));
+  return last.due.filter((x) => { const at = before.filter((b) => b.id === x.orderId).map((b) => b.at.getTime()); return at.length < MAX_ASKS && Math.max(0, ...at) < now.getTime() - (ASK_AGAIN_DAYS * DAY - 2 * 3600_000); });
+}
+export async function markRefundAsked(list: RefundDue[]) {
+  for (const x of list) await audit({ actorKind: "system", orgId: x.orgId, action: ASKED, targetType: "order", targetId: x.orderId, details: { awb: x.awb, provider: x.provider, paise: x.paise, daily: true } });
+}
+
 /** The whole check. `commit: false` only reads: no mail, nothing saved, nothing closed. */
 export async function checkPartnerRefunds(opts: { commit?: boolean; fetchImpl?: typeof fetch } = {}): Promise<RefundCheck> {
   const commit = opts.commit ?? true, res: RefundCheck = { at: new Date().toISOString(), sources: [], due: [] };

@@ -35,6 +35,19 @@ export function ndrMail(f: MailFacts, c: { kind: NdrKind; attempt: number; reaso
   };
 }
 
+/** The daily mail carried these requests: where no button in a panel is needed, the request is passed on now. */
+export async function ackNdrInDailyMail(messageIds: string[]) {
+  if (!messageIds.length) return;
+  const { PANEL_REATTEMPT } = await import("./panel-return");
+  const db = await getDb(), C = schema.ndrCases;
+  const rows = await db.select({ id: C.id, p: C.requestPayload, kind: C.requestedAction, provider: schema.shipments.provider }).from(C).innerJoin(schema.shipments, eq(schema.shipments.id, C.shipmentId))
+    .where(and(eq(C.status, "action_requested"), sql`${C.requestPayload}->>'mailId' in (${sql.join(messageIds.map((x) => sql`${x}`), sql`, `)})`));
+  for (const r of rows) {
+    const push = !!(r.p as CasePayload | null)?.manual && r.kind !== "rto" && !PANEL_REATTEMPT[r.provider];
+    await db.update(C).set({ ...(push ? { status: "acknowledged" } : {}), requestPayload: sql`coalesce(${C.requestPayload}, '{}'::jsonb) || ${JSON.stringify({ mailNote: "", ...(push ? { pushedAt: new Date().toISOString() } : {}) })}::jsonb` }).where(eq(C.id, r.id));
+  }
+}
+
 /** Job ndr.courier_mail. `asked` is the time of the request: each request is mailed once. */
 export async function mailNdrRequest(caseId: string, asked: string): Promise<"sent" | "waiting" | "skip"> {
   const db = await getDb();

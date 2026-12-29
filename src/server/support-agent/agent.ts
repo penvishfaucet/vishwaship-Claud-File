@@ -68,7 +68,9 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     partnerMails: (["hold", "digest", "each"] as PartnerMails[]).find((x) => x === v.partnerMails) ?? cur.partnerMails,
     digestAt: /^([01]\d|2[0-3]):[0-5]\d$/.test(v.digestAt ?? "") ? v.digestAt! : cur.digestAt,
     urgentMails: v.urgentMails ?? cur.urgentMails,
+    digestSince: cur.digestSince ?? null,
   };
+  if (next.partnerMails === "digest" && cur.partnerMails !== "digest") next.digestSince = new Date().toISOString();
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: KEY, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
   // back to one mail per issue: what waited does not leave in one burst, a person looks at it first
@@ -190,7 +192,7 @@ async function customerFiles(ticketId: string | null | undefined, escalationId: 
   }
   return out;
 }
-async function loadFiles(list: TicketAttachment[]): Promise<MailFile[]> {
+export async function loadFiles(list: TicketAttachment[]): Promise<MailFile[]> {
   if (!list.length) return [];
   const { getPrivate } = await import("@/server/storage");
   return Promise.all(list.map(async (x) => ({ filename: x.name, content: await getPrivate(x.key) })));
@@ -210,7 +212,7 @@ async function customerPictures(msgs: Array<{ authorKind: string; attachments: u
   return out;
 }
 /** Keep what the partner attached (POD, photos). The type is decided from the content; anything unknown is dropped. */
-async function storePartnerFiles(escId: string, files: MailFile[] | undefined): Promise<TicketAttachment[]> {
+export async function storePartnerFiles(escId: string, files: MailFile[] | undefined): Promise<TicketAttachment[]> {
   if (!files?.length) return [];
   const { sniffTicketFile } = await import("@/server/support/tickets");
   const { newKey, putPrivate } = await import("@/server/storage");
@@ -963,6 +965,8 @@ export async function handlePartnerMail(mailboxId: string, mail: { uid: number; 
   let esc: typeof schema.partnerEscalations.$inferSelect | undefined;
   const ref = REF_RE.exec(mail.subject)?.[1];
   if (ref) [esc] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.ref, `VSE-${ref.toUpperCase()}`));
+  // an answer to the daily mail names many parcels: it is taken apart AWB by AWB
+  if (!esc) { const d = await (await import("./digest")).handleDigestReply(mailboxId, mail); if (d !== null) return d; }
   if (!esc) {
     const ids = [mail.inReplyTo, ...mail.references].filter((x): x is string => !!x);
     if (ids.length) {
@@ -1020,9 +1024,9 @@ export async function pastePartnerReply(escId: string, text: string, by: string)
   return ok ? { ok: true } : { ok: false, message: "This answer is already saved" };
 }
 
-type Incoming = { text: string; from: string | null; subject: string; mailboxId: string | null; messageId: string | null; inReplyTo: string | null; dedupeKey: string; files?: MailFile[]; trusted: boolean; by?: string };
+type Incoming = { text: string; from: string | null; subject: string; mailboxId: string | null; messageId: string | null; inReplyTo: string | null; dedupeKey: string; files?: MailFile[]; /** Files saved already (an answer to the daily mail). */ stored?: TicketAttachment[]; trusted: boolean; by?: string };
 
-async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSelect, a: Incoming): Promise<boolean> {
+export async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSelect, a: Incoming): Promise<boolean> {
   const db = await getDb();
   // every courier answer reaches the customer: a complaint our team raised gets a ticket on the customer's account first
   if (!esc.ticketId && esc.shipmentId) {
@@ -1035,7 +1039,7 @@ async function ingestPartnerReply(esc: typeof schema.partnerEscalations.$inferSe
     await db.insert(schema.supportAgentMessages).values({ id: inId, kind: "partner_reply", direction: "in", escalationId: esc.id, ticketId: esc.ticketId, mailboxId: a.mailboxId, fromEmail: a.from, subject: a.subject,
       body: text || "(empty mail)", status: "received", messageId: a.messageId, inReplyTo: a.inReplyTo, dedupeKey: a.dedupeKey, createdBy: a.by ?? null });
   } catch (e) { if (isUnique(e)) return false; throw e; }
-  const files = await storePartnerFiles(esc.id, a.files);
+  const files = a.stored ?? (await storePartnerFiles(esc.id, a.files));
   if (files.length) await db.update(schema.supportAgentMessages).set({ attachments: files }).where(eq(schema.supportAgentMessages.id, inId));
 
   const settings = await getAgentSettings();
