@@ -4,6 +4,8 @@ import Link from "next/link";
 import { CheckCircle2, Hourglass, Scale, Wallet } from "lucide-react";
 import { desc, eq, inArray } from "drizzle-orm";
 import { dueText } from "@/server/weight/service";
+import { noPhotos, photoTotal } from "@/lib/parcel-photos";
+import { photoCounts } from "@/server/weight/parcel-photos";
 import { DisputeForm } from "@/components/portal/DisputeForm";
 import { formatINR } from "@/lib/money";
 import { getDb, schema } from "@/server/db/client";
@@ -23,6 +25,7 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
     .innerJoin(schema.shipments, eq(schema.shipments.id, schema.weightDisputes.shipmentId)).innerJoin(schema.orders, eq(schema.orders.id, schema.shipments.orderId))
     .where(eq(schema.weightDisputes.orgId, ctx.org.id)).orderBy(desc(schema.weightDisputes.createdAt)).limit(500);
   const pk = all.length ? await db.select().from(schema.packages).where(inArray(schema.packages.orderId, all.map((r) => r.o.id))) : [];
+  const photos = await photoCounts(all.map((r) => r.s.id));
   const now = new Date();
 
   // Everything each row / card shows, worked out once.
@@ -49,7 +52,7 @@ export default async function WeightDiscrepancyPage({ searchParams }: { searchPa
     const evidence = ev.length ? ev.map((e, i) => (
       <div key={i}>{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.label}</a> : e.label}{e.by === "seller" && e.claimedGrams ? ` (you: ${kg(e.claimedGrams)})` : ""}{e.urls?.map((u, j) => <a key={j} className="link" href={u} target="_blank" rel="noreferrer" style={{ marginLeft: 4 }}>[{j + 1}]</a>)}</div>
     )) : "—";
-    const form = (m: string) => (open ? <DisputeForm id={w.id} idSuffix={m} startOpen={false} declaredKg={Number(((actual || w.declaredGrams) / 1000).toFixed(2))} /> : null);
+    const form = (m: string) => (open ? <DisputeForm id={w.id} idSuffix={m} startOpen={false} savedPhotos={photoTotal(photos.get(s.id) ?? noPhotos())} declaredKg={Number(((actual || w.declaredGrams) / 1000).toFixed(2))} /> : null);
     const nBoxes = boxes.reduce((t, b) => t + b.count, 0);
     const dims = nBoxes === 1 ? `(${boxes[0].lengthMm / 10} × ${boxes[0].breadthMm / 10} × ${boxes[0].heightMm / 10}) cm` : nBoxes > 1 ? `${nBoxes} boxes` : null;
     const excess = Math.max(0, w.revisedChargeableGrams - s.chargeableWeightGrams);

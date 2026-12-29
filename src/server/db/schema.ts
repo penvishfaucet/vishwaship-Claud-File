@@ -510,6 +510,21 @@ export const weightDisputes = pgTable("weight_disputes", {
   createdAt: created(),
 }, (t) => [index("weight_disputes_shipment").on(t.shipmentId), index("weight_disputes_status_deadline").on(t.status, t.deadlineAt)]);
 
+/** Weight / size photos of the packed parcel, taken by the customer before pickup. Files in private storage; deleted 4 days after delivery. Migration 0148. */
+export const parcelPhotos = pgTable("parcel_photos", {
+  id: id(),
+  orgId: text("org_id").notNull().references(() => orgs.id),
+  orderId: text("order_id").notNull().references(() => orders.id),
+  shipmentId: text("shipment_id").notNull().references(() => shipments.id),
+  /** weight | size | parcel */
+  kind: text("kind").notNull(),
+  fileKey: text("file_key").notNull(),
+  mime: text("mime").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdBy: text("created_by"),
+  createdAt: created(),
+}, (t) => [index("parcel_photos_shipment").on(t.shipmentId)]);
+
 // ---------- wallet ----------
 export const wallets = pgTable("wallets", {
   id: id(),

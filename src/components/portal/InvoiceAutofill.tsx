@@ -2,26 +2,9 @@
 import { useRef, useState } from "react";
 import { FileUp, Loader2, Zap } from "lucide-react";
 import type { ScanResult } from "@/lib/invoice-scan";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 
 const MAX = 5 * 1024 * 1024, PHOTO_MAX = 25 * 1024 * 1024;
-
-/** Phone photos are made smaller before sending (faster, and under the 5 MB limit). Any problem → the original file. */
-async function shrink(f: File): Promise<File> {
-  if (!f.type.startsWith("image/") || f.size < 1024 * 1024) return f;
-  try {
-    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });
-    const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
-    const cv = document.createElement("canvas");
-    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
-    const g = cv.getContext("2d");
-    if (!g) return f;
-    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
-    g.drawImage(bmp, 0, 0, cv.width, cv.height);
-    bmp.close();
-    const b = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/jpeg", 0.88));
-    return b && b.size < f.size ? new File([b], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
-  } catch { return f; }
-}
 
 /** Create Order: upload the bill and the form fills itself (owner 2026-12-29). The file is also kept as the invoice copy. */
 export function InvoiceAutofill({ onFill }: { onFill: (s: ScanResult, file: File) => void }) {
@@ -38,7 +21,7 @@ export function InvoiceAutofill({ onFill }: { onFill: (s: ScanResult, file: File
     if (f.size > (photo ? PHOTO_MAX : MAX)) { setErr(photo ? "The photo is too big. Please upload one under 25 MB." : "The PDF is too big. Please upload one up to 5 MB."); return; }
     setBusy(true);
     try {
-      const small = await shrink(f);
+      const small = await shrinkPhoto(f);
       if (small.size > MAX) throw new Error("The photo is too big. Please upload one under 5 MB.");
       const fd = new FormData(); fd.set("file", small);
       const r = await fetch("/api/portal/orders/scan-invoice", { method: "POST", body: fd });

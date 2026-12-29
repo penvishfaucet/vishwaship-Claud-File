@@ -38,11 +38,23 @@ export async function saveCourierMailSettings(input: { to: string; cc: string },
 type Ev = { label?: string; by?: string; note?: string; claimedGrams?: number; urls?: string[]; at?: string; to?: string[] };
 
 /** Photos the client uploaded: they need our login to open, so they go with the mail as attachments (10 MB in all). */
-async function disputePhotos(d: { id: string; orgId: string }, urls: string[]) {
+async function disputePhotos(d: { id: string; orgId: string; shipmentId: string }, urls: string[]) {
   const { getPrivate } = await import("@/server/storage");
   const out: Array<{ filename: string; content: string; file: TicketAttachment }> = [];
   let size = 0;
+  const { photoIdOf, photosOf } = await import("./parcel-photos");
+  const parcel = urls.some(photoIdOf) ? await photosOf(d.shipmentId) : []; // taken by the customer before pickup
   for (const u of urls) {
+    const pp = parcel.find((x) => x.id === photoIdOf(u));
+    if (pp) {
+      try {
+        const b = await getPrivate(pp.fileKey), ext = pp.fileKey.split(".").pop()!, name = `${pp.kind}-photo-${out.length + 1}.${ext}`;
+        if (size + b.length > 10 * 1024 * 1024) break;
+        size += b.length;
+        out.push({ filename: name, content: b.toString("base64"), file: { key: pp.fileKey, name, mime: pp.mime, size: b.length, kind: "image" } });
+      } catch (e) { console.error("[weight dispute photo]", d.id, (e as Error).message); }
+      continue;
+    }
     const f = u.startsWith(`/api/portal/disputes/${d.id}/evidence?f=`) ? u.split("?f=")[1] : "";
     if (!/^[A-Za-z0-9]{6,40}\.(jpg|png|webp|pdf)$/.test(f)) continue;
     try {

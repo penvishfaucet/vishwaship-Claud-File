@@ -227,6 +227,8 @@ export async function raiseWeightDiscrepancy(a: { shipmentId: string; carrierGra
     try { const { resolveWeightDispute } = await import("@/server/admin/disputes"); await resolveWeightDispute(id, "charge", null); }
     catch (e) { console.error("[weight debit]", id, (e as Error).message); }
   }
+  // photos taken before pickup: checked by the job queue, and the dispute is raised for the customer when they prove the booked weight
+  try { await (await import("./parcel-photos")).queuePhotoCheck(id, sh.id); } catch (e) { console.error("[photo check]", id, (e as Error).message); }
   if (fod && r.receiverExtra > 0) await db.update(schema.shipments).set({ receiverFreightPaise: recvAfter }).where(eq(schema.shipments.id, sh.id));
 
   const kgs = (g: number) => `${(g / 1000).toFixed(2)} kg`;
