@@ -75,21 +75,22 @@ describe("when", () => {
 });
 
 describe("one mail", () => {
-  it("one per partner address with every open issue, one row per AWB; the second try of the day sends nothing", async () => {
+  it("one per category and partner address, one row per AWB; the second try of the day sends nothing", async () => {
     const a = await book(), b = await book({ status: "in_transit" }), c = await book({ provider: "shipmozo" }), d = await book({ provider: "shipmozo_plus" });
     await raise(a, "reattempt", "Dear Team,\n\nAlternate phone number: 9876543210"); await raise(a, "weight_dispute", "Shipper's remarks: box is 2 kg"); await raise(b, "delivery_delayed"); await raise(c, "reattempt"); await raise(d, "reattempt");
     expect(sent).toHaveLength(0);
     const preview = await D.dailyPreview(NOW);
-    expect(preview.map((p) => [p.name, p.rows])).toEqual([["Velocity", 2], ["Shipmozo + Shipmozo Plus", 2]]);
+    expect(preview.map((p) => [p.name, p.rows, p.mails.map((m) => `${m.category} ${m.rows}`)])).toEqual([["Velocity", 2, ["delivery 2", "other 1"]], ["Shipmozo + Shipmozo Plus", 2, ["delivery 2"]]]);
     expect((await db.select().from(M).where(eq(M.status, "held"))).length).toBe(5); // the preview changed nothing
     expect(await send()).toEqual(["sent", "sent"]);
     expect(await send()).toEqual([]); // nothing is due any more
-    expect(sent).toHaveLength(2);
-    const v = sent.find((m) => m.to[0] === "care@velocity.in")!;
+    expect(sent).toHaveLength(3);
+    const [v, w] = sent.filter((m) => m.to[0] === "care@velocity.in");
+    expect(w.subject).toMatch(/^Vishwaship Other issues: 1 shipment,/); expect(w.text).toContain("box is 2 kg"); expect(w.text).not.toContain("9876543210"); expect(v.text).not.toContain("box is 2 kg");
     expect(v.cc).toEqual(["boss@velocity.in", "me@vishwaship.in"]);
-    expect(v.subject).toMatch(/^Vishwaship: 2 open shipments, 30 Dec 2026 \[VSD-[A-Z0-9]{6}\]$/);
+    expect(v.subject).toMatch(/^Vishwaship Delivery issues: 2 shipments, 30 Dec 2026 \[VSD-[A-Z0-9]{6}\]$/);
     expect(v.text.match(/^AWB AWB7/gm)).toHaveLength(2);
-    expect(v.text).toContain("9876543210"); expect(v.text).toContain("box is 2 kg"); expect(v.text).toContain("acc@x.in"); expect(v.html).toContain("<table");
+    expect(v.text).toContain("9876543210"); expect(v.text).toContain("acc@x.in"); expect(v.html).toContain("<table");
     const e = await esc(a);
     expect(e).toMatchObject({ status: "awaiting_reply", followUps: 0 }); expect(e.lastSentAt).toEqual(NOW);
     expect(await db.select().from(M).where(eq(M.status, "held"))).toHaveLength(0);
@@ -116,7 +117,7 @@ describe("one mail", () => {
     await raise(p, "pickup_delayed");
     onRefresh = async (id) => { const st = { [a]: "delivered", [b]: "out_for_delivery", [p]: "in_transit" }[id]; if (st) await db.update(S).set({ status: st, ...(st === "delivered" ? { deliveredAt: NOW } : {}) }).where(eq(S.id, id)); };
     expect(await send()).toEqual(["sent"]);
-    expect(sent[0].subject).toContain("1 open shipment,");
+    expect(sent[0].subject).toContain("1 shipment,");
     expect(sent[0].text).toContain((await esc(c)).awb);
     expect((await esc(a)).status).toBe("closed"); expect((await esc(p)).status).toBe("closed");
     expect((await esc(b)).status).toBe("draft");
@@ -156,7 +157,7 @@ describe("one mail", () => {
     const r = await book({ bookingStatus: "cancelled", status: "cancelled" });
     await db.insert(schema.pricingSettings).values({ key: "partner_refund_check", value: { last: { at: NOW.toISOString(), sources: [], due: [{ shipmentId: r, orderId: r.replace("s", "o"), orgId: "org", provider: "velocity", awb: "X", orderNumber: "Y", paise: 5900 }] } } });
     expect(await send()).toEqual(["sent"]);
-    expect(sent[0].text).toContain("You billed 5.00 kg, the booked weight is 2.00 kg"); expect(sent[0].text).toMatch(/shipping charge of ₹59/);
+    expect(sent).toHaveLength(1); expect(sent[0].text).toContain("You billed 5.00 kg, the booked weight is 2.00 kg"); expect(sent[0].text).toMatch(/shipping charge of ₹59/);
     const [d] = await db.select().from(schema.weightDisputes);
     expect((d.evidence as Array<{ by: string }>).map((e) => e.by)).toEqual(["seller", "vishwaship"]);
     expect((await D.collectDigests(new Date(NOW.getTime() + 3600_000))).flatMap((x) => x.entries)).toHaveLength(0);
@@ -167,8 +168,18 @@ describe("one mail", () => {
     expect(await send()).toEqual(["retry"]); expect((await esc(a)).lastSentAt).toBeNull();
     broken = false;
     expect(await send()).toEqual(["sent"]); expect(sent).toHaveLength(1);
+    // a new problem of the same category waits for tomorrow, another category still goes today
+    await raise(await book(), "reattempt"); await raise(await book(), "rto_request");
+    expect(await send()).toEqual(["sent"]); expect(sent.map((m) => /Vishwaship (\w+)/.exec(m.subject)![1])).toEqual(["Delivery", "RTO"]);
+    await db.delete(M).where(like(M.dedupeKey, "%:rto"));
     expect(await db.select().from(M).where(eq(M.kind, "partner_digest"))).toHaveLength(1);
   });
+});
+
+it("a parcel in two of the mails is counted as one reminder a day", async () => {
+  const a = await book(); await raise(a, "reattempt"); await raise(a, "weight_dispute"); await send();
+  sent.length = 0; await send(new Date(NOW.getTime() + 86_400_000));
+  expect(sent).toHaveLength(2); expect((await esc(a)).followUps).toBe(1);
 });
 
 describe("the answer", () => {

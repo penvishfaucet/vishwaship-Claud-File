@@ -104,9 +104,16 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
         {mails.map((m) => (
           <details key={m.key} className="card col" style={{ padding: 14, gap: 10 }} open={mails.length === 1}>
             <summary><b>{m.name}</b> · {m.rows} shipment(s){m.later.length ? ` · ${m.later.length} moving today, not asked` : ""}{m.solved ? ` · ${m.solved} solved, left out` : ""}</summary>
-            <p className="tiny muted" style={{ margin: "8px 0" }}>To: {m.to.join(", ")}{m.cc.length ? ` · CC: ${m.cc.join(", ")}` : ""}{m.more ? ` · ${m.more} more wait for the next day` : ""}</p>
-            {m.mail ? <><p className="small" style={{ margin: "0 0 8px" }}><b>{m.mail.subject}</b></p>
-              <iframe title={`Daily mail to ${m.name}`} sandbox="" srcDoc={m.mail.html} style={{ width: "100%", height: 560, border: "1px solid var(--line, #d5dbe8)", background: "#fff" }} /></> : <p className="small muted">No mail: nothing to ask.</p>}
+            <p className="tiny muted" style={{ margin: "8px 0" }}>To: {m.to.join(", ")}</p>
+            {!m.mails.length && <p className="small muted">No mail: nothing to ask.</p>}
+            {m.mails.map((c) => (
+              <details key={c.category} style={{ marginTop: 8 }}>
+                <summary><b>{c.title}</b> · {c.rows} AWB</summary>
+                <p className="small" style={{ margin: "8px 0 4px" }}><b>{c.subject}</b></p>
+                <p className="tiny muted" style={{ margin: "0 0 8px" }}>{c.cc.length ? `CC: ${c.cc.join(", ")}` : "No CC"}{c.more ? ` · ${c.more} more wait for the next day` : ""}</p>
+                <iframe title={`${c.title} to ${m.name}`} sandbox="" srcDoc={c.html} style={{ width: "100%", height: 520, border: "1px solid var(--line, #d5dbe8)", background: "#fff" }} />
+              </details>
+            ))}
           </details>
         ))}
       </div>
@@ -169,7 +176,7 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
         {TABS.map(([k, l]) => <a key={k} href={`/admin/support-agent/?tab=${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{l}{k === "drafts" && drafts.length ? ` (${drafts.length})` : ""}</a>)}
       </nav>
       {settings.partnerMails !== "each" && <p className="note small" style={{ margin: "0 0 12px" }}>
-        {settings.partnerMails === "hold" ? <><b>Mails to courier partners are PAUSED.</b> New issues are saved and nothing is lost.</> : <><b>One mail a day</b> to each courier partner at {settings.digestAt}.</>}{" "}
+        {settings.partnerMails === "hold" ? <><b>Mails to courier partners are PAUSED.</b> New issues are saved and nothing is lost.</> : <><b>Once a day, one mail per category</b> to each courier partner at {settings.digestAt}.</>}{" "}
         {held.length ? <>Waiting now: {held.map((h) => `${partnerLabel(h.provider)} ${h.n}`).join(", ")}.</> : "Nothing is waiting."}
       </p>}
       {body}

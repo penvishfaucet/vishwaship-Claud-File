@@ -2,28 +2,37 @@ import { formatINR } from "@/lib/money";
 import { ISSUE_KEYS } from "@/lib/support-agent";
 
 /**
- * The daily mail to a courier partner (owner 2026-12-29): how it looks, and how an answer to it is taken apart again.
+ * The daily mails to a courier partner (owner 2026-12-29: one mail per category, so that whoever opens it sees every AWB of
+ * that problem): how they look, and how an answer to it is taken apart again.
  * Pure code: no database and no mail server, so the admin preview, the tests and the real mail are always the same.
  */
 export type DigestIssue = (typeof ISSUE_KEYS)[number] | "refund";
-export type DigestGroup = "cancel" | "pickup" | "delivery" | "delayed" | "weight" | "refund" | "other";
+export type DigestGroup = "cancel" | "pickup" | "delivery" | "delayed" | "rto" | "weight" | "refund" | "other";
 
-/** In the order of the mail: what is lost first when nobody acts today comes first. */
-export const DIGEST_GROUPS: Array<{ key: DigestGroup; title: string }> = [
-  { key: "cancel", title: "Cancel before pickup" },
-  { key: "pickup", title: "Pickup not done" },
-  { key: "delivery", title: "Not delivered / re-attempt" },
-  { key: "delayed", title: "Delayed in transit" },
-  { key: "weight", title: "Weight dispute" },
-  { key: "refund", title: "Refund not received" },
-  { key: "other", title: "Other" },
+/** One mail each, at most once a day; a category with nothing open sends none. */
+export type DigestCategory = "pickup" | "delivery" | "rto" | "other";
+export const DIGEST_CATEGORIES: Array<{ key: DigestCategory; title: string }> = [
+  { key: "pickup", title: "Pickup issues" }, { key: "delivery", title: "Delivery issues" }, { key: "rto", title: "RTO issues" }, { key: "other", title: "Other issues" },
+];
+
+/** The sections, most urgent first: what is lost first when nobody acts today comes first. */
+export const DIGEST_GROUPS: Array<{ key: DigestGroup; title: string; mail: DigestCategory }> = [
+  { key: "cancel", title: "Cancel before pickup", mail: "pickup" },
+  { key: "pickup", title: "Pickup not done", mail: "pickup" },
+  { key: "delivery", title: "Not delivered / re-attempt", mail: "delivery" },
+  { key: "delayed", title: "Delayed in transit", mail: "delivery" },
+  { key: "rto", title: "Return to seller (RTO)", mail: "rto" },
+  { key: "weight", title: "Weight dispute", mail: "other" },
+  { key: "refund", title: "Refund not received", mail: "other" },
+  { key: "other", title: "Other", mail: "other" },
 ];
 const GROUP_OF: Record<DigestIssue, DigestGroup> = {
   cancel_request: "cancel", pickup_delayed: "pickup", reattempt: "delivery", fake_attempt: "delivery", delivered_not_received: "delivery",
-  in_transit_delayed: "delayed", delivery_delayed: "delayed", lost: "delayed", rto_delayed: "delayed", weight_dispute: "weight", refund: "refund",
-  damaged: "other", cod_remittance: "other", pod_request: "other", rto_request: "other", other: "other",
+  in_transit_delayed: "delayed", delivery_delayed: "delayed", lost: "delayed", rto_delayed: "rto", weight_dispute: "weight", refund: "refund",
+  damaged: "other", cod_remittance: "other", pod_request: "other", rto_request: "rto", other: "other",
 };
 export const groupOf = (issue: DigestIssue) => GROUP_OF[issue];
+export const categoryOf = (issue: DigestIssue) => DIGEST_GROUPS.find((g) => g.key === GROUP_OF[issue])!.mail;
 
 /** One sentence each. Delivery first: a parcel without scans is to be traced and delivered, never "confirmed as lost" (owner 2026-12-20). */
 export const ASK: Record<DigestIssue, string> = {
@@ -74,9 +83,10 @@ export function groupRows(rows: DigestRow[]) {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const HOW = "One line per AWB in your reply is enough, for example: “<AWB> - picked up today, 4 PM”. Please write the AWB with every answer, so that it reaches the right customer.";
 
-export function digestMail(a: { rows: DigestRow[]; ref: string; now: Date; account?: string | null; signature?: string }) {
+export function digestMail(a: { category: DigestCategory; rows: DigestRow[]; ref: string; now: Date; account?: string | null; signature?: string }) {
   const groups = groupRows(a.rows), n = a.rows.length, day = date(a.now);
-  const intro = `This is our one mail of the day with every open shipment. Solved ones are already left out.`;
+  const title = DIGEST_CATEGORIES.find((c) => c.key === a.category)!.title;
+  const intro = `These are all our shipments with open ${title.replace("Pickup", "pickup").replace("Delivery", "delivery").replace("Other", "other")} today. Solved ones are already left out. Other kinds of problems come in their own mail.`;
   const count = groups.map((g) => `${g.title}: ${g.rows.length}`);
   const tail = [a.account?.trim(), a.signature?.trim()].filter((x): x is string => !!x);
   const text = [`Ref ${a.ref}`, "Dear Team,", intro, count.join("\n"), HOW,
@@ -94,7 +104,7 @@ export function digestMail(a: { rows: DigestRow[]; ref: string; now: Date; accou
     + `<p style="background:#f1f4fa;padding:10px 12px">${esc(HOW)}</p>`
     + groups.map((g, i) => `<h3 style="margin:22px 0 8px;font-size:16px;color:#051C46">${i + 1}. ${esc(g.title)} (${g.rows.length})</h3><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;font-size:13px"><thead><tr>${head}</tr></thead><tbody>${g.rows.map(tr).join("")}</tbody></table>`).join("")
     + tail.map((t) => `<p>${esc(t).replace(/\n/g, "<br>")}</p>`).join("") + `</div>`;
-  return { subject: `Vishwaship: ${n} open shipment${n === 1 ? "" : "s"}, ${day} [${a.ref}]`, text, html };
+  return { subject: `Vishwaship ${title}: ${n} shipment${n === 1 ? "" : "s"}, ${day} [${a.ref}]`, text, html };
 }
 
 // ------------------------------------------------------------------ what a longer mail said, in one or two lines

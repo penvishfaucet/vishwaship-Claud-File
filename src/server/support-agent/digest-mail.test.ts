@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailOf, digestAnswer, digestMail, type DigestRow, isAutoAck, rowText, splitReply } from "./digest-mail";
+import { categoryOf, detailOf, digestAnswer, digestMail, type DigestRow, isAutoAck, rowText, splitReply } from "./digest-mail";
 
 const now = new Date("2026-12-30T09:30:00+05:30");
 const row = (awb: string, o: Partial<DigestRow> = {}): DigestRow => ({ awb, aliases: [], courier: "Delhivery", orderNumber: `VS-${awb}`, orderRef: null, bookedAt: new Date("2026-12-26T12:00:00+05:30"), daysOpen: 1, lines: [{ issue: "pickup_delayed", problem: "Not picked up." }], detail: "", files: 0, theirRef: null, ...o });
@@ -8,16 +8,17 @@ const split = (t: string, ...a: string[]) => Object.fromEntries(splitReply(t, R(
 
 describe("the mail", () => {
   it("groups by problem, oldest first, one row per AWB, HTML escaped, never says lost", () => {
-    const m = digestMail({ now, ref: "VSD-ABC234", account: "Our registered email ID: a@b.in", signature: "Regards,\nVishwaship", rows: [
-      row("P1"), row("P9", { daysOpen: 4 }), row("L1", { lines: [{ issue: "lost", problem: "No movement, the parcel must be traced." }] }), row("C1", { lines: [{ issue: "cancel_request", problem: "Cancelled <b>" }], detail: "x & y" }) ] });
-    expect(m.subject).toBe("Vishwaship: 4 open shipments, 30 Dec 2026 [VSD-ABC234]");
+    const m = digestMail({ category: "pickup", now, ref: "VSD-ABC234", account: "Our registered email ID: a@b.in", signature: "Regards,\nVishwaship", rows: [
+      row("P1"), row("P9", { daysOpen: 4 }), row("C1", { lines: [{ issue: "cancel_request", problem: "Cancelled <b>" }], detail: "x & y" }) ] });
+    expect(m.subject).toBe("Vishwaship Pickup issues: 3 shipments, 30 Dec 2026 [VSD-ABC234]");
     const at = (s: string) => m.text.indexOf(s);
     expect(at("1. CANCEL BEFORE PICKUP (1)")).toBeGreaterThan(0);
     expect(at("2. PICKUP NOT DONE (2)")).toBeGreaterThan(at("1. CANCEL"));
     expect(at("AWB P9")).toBeLessThan(at("AWB P1"));
     expect(m.text.split("AWB P1 ").length).toBe(2);
     expect(m.html).toContain("Cancelled &lt;b&gt;"); expect(m.html).toContain("x &amp; y");
-    expect(m.text).not.toMatch(/confirm.{0,20}lost/i);
+    expect(rowText(row("L1", { lines: [{ issue: "lost", problem: "x" }] }))).not.toMatch(/lost/i);
+    expect(["cancel_request", "reattempt", "lost", "rto_request", "rto_delayed", "weight_dispute", "refund", "pod_request"].map((i) => categoryOf(i as "other"))).toEqual(["pickup", "delivery", "delivery", "rto", "rto", "other", "other", "other"]);
     expect(m.text.trim().endsWith("Regards,\nVishwaship")).toBe(true);
     expect(m.text.startsWith("Ref VSD-ABC234")).toBe(true);
   });

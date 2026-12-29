@@ -185,7 +185,7 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const mode = String(fd.get("mode"));
-    if (fd.get("pm") === "digest" && s.partnerMails !== "digest" && !confirm("From now on every courier partner gets one mail a day with all open issues. Start?")) return;
+    if (fd.get("pm") === "digest" && s.partnerMails !== "digest" && !confirm("From now on every courier partner gets its mails once a day, one per category (Pickup, Delivery, RTO, Other). Start?")) return;
     if (fd.get("pm") === "each" && s.partnerMails !== "each" && !confirm("Every issue will be mailed to the partner on its own again, with reminders. Switch back?")) return;
     if (mode === "auto" && s.mode !== "auto" && !confirm("Fully automatic: the AI will reply to customers and mail courier partners without asking you. Switch on?")) return;
     setBusy(true);
@@ -225,9 +225,9 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
       <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
         <legend className="small"><b>Mails to courier partners</b></legend>
         <label className="check small"><input type="radio" name="pm" value="hold" defaultChecked={s.partnerMails === "hold"} disabled={!write} /> <span><b>Paused</b>: no automatic mail leaves. Every issue is saved and waits.</span></label>
-        <label className="check small"><input type="radio" name="pm" value="digest" defaultChecked={s.partnerMails === "digest"} disabled={!write} /> <span><b>One mail a day</b> per partner, with everything still open at that moment. Look at it first: the Daily mail tab.</span></label>
+        <label className="check small"><input type="radio" name="pm" value="digest" defaultChecked={s.partnerMails === "digest"} disabled={!write} /> <span><b>Once a day, one mail per category</b> (Pickup, Delivery, RTO, Other) to each partner, with everything still open at that moment. Look at it first: the Daily mail tab.</span></label>
         <label className="check small"><input type="radio" name="pm" value="each" defaultChecked={s.partnerMails === "each"} disabled={!write} /> One mail per issue at once, with reminders (the old way)</label>
-        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}><label className="small" htmlFor="s-da">Time of the daily mail (IST)</label><input id="s-da" name="da" type="time" className="input" style={{ width: 130 }} defaultValue={s.digestAt} disabled={!write} />
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}><label className="small" htmlFor="s-da">Time of the daily mails (IST)</label><input id="s-da" name="da" type="time" className="input" style={{ width: 130 }} defaultValue={s.digestAt} disabled={!write} />
           <label className="check small"><input type="checkbox" name="um" defaultChecked={s.urgentMails} disabled={!write} /> With the daily mail: a cancellation before pickup and a QuickPost weight dispute (24 hours) still go at once</label></div>
       </fieldset>
       <div className="row wrap" style={{ gap: 10 }}>

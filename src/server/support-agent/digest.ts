@@ -10,14 +10,16 @@ import type { RefundDue } from "@/server/finance/partner-refunds";
 import { newId } from "@/server/util/ids";
 import { accountLines, getAgentSettings, ingestPartnerReply, loadFiles, partnerMailbox, recipientsFor, staffAlert, storePartnerFiles, tellCustomerRaised } from "./agent";
 import { type ShipmentFacts, shipmentFacts } from "./context";
-import { amount, detailOf, digestAnswer, digestMail, type DigestIssue, type DigestLine, type DigestRow, groupOf, DIGEST_GROUPS, isAutoAck, rowText, splitReply } from "./digest-mail";
+import { amount, categoryOf, detailOf, DIGEST_CATEGORIES, type DigestCategory, digestAnswer, digestMail, type DigestIssue, type DigestRow, groupOf, DIGEST_GROUPS, isAutoAck, rowText, splitReply } from "./digest-mail";
 import { type MailFile, newMessageId, sendFromMailbox } from "./mailbox";
 import { pickupNotDue, PRE_PICKUP } from "./pickup-timing";
 
 /**
- * One mail a day to each courier partner (owner 2026-12-29), only while partnerMails is "digest".
+ * Once a day to each courier partner, one mail per category: Pickup, Delivery, RTO, Other (owner 2026-12-29), only while
+ * partnerMails is "digest". A category with nothing open sends no mail.
  *  - In it: every complaint whose mail waits ("held"), every complaint mailed before that is still not answered, and refunds
- *    their books still owe us. One row per AWB. Two of our accounts at the same address (Shipmozo and Plus) share one mail.
+ *    their books still owe us. One row per AWB in a mail; a parcel with a delivery problem and a weight dispute
+ *    stands in both mails, each with its own point. Two of our accounts at one address (Shipmozo and Plus) share the mails.
  *  - Just before sending the courier is asked for fresh tracking: solved ones are closed and left out, a parcel that is out for
  *    delivery or moved today is not complained about today.
  *  - What was sent is written on every complaint, so replies, tickets and weight disputes go on as with single mails.
@@ -89,14 +91,17 @@ function problemText(issue: DigestIssue, f: ShipmentFacts): string {
 // ------------------------------------------------------------------ what goes in
 
 type Item = { esc: Esc; held: Msg[]; use: Msg[]; drop: Msg[] };
-type Entry = { row: DigestRow; shipmentId: string; provider: string; items: Item[]; refund: RefundDue | null; files: TicketAttachment[]; cc: string[] };
-export type Digest = { key: string; to: string[]; cc: string[]; providers: string[]; entries: Entry[]; later: string[]; solved: Array<Item & { why: string }>; more: number; shipmentIds: string[] };
+type Line = DigestRow["lines"][number] & { item: Item | null };
+/** One parcel in one mail. `items[].use`: only the waiting mails about this category. */
+type Entry = { category: DigestCategory; row: DigestRow; shipmentId: string; provider: string; items: Item[]; refund: RefundDue | null; files: TicketAttachment[]; cc: string[] };
+export type Digest = { key: string; to: string[]; cc: string[]; providers: string[]; entries: Entry[]; later: string[]; solved: Array<Item & { why: string }>; shipmentIds: string[] };
 
 const files = (m: Msg) => (m.attachments as TicketAttachment[] | null) ?? [];
-const issueOf = (m: Msg, e: Esc) => (m.issueType ?? e.issueType) as DigestIssue;
 /** Their mails are fixed texts: only the labelled lines (new address, phone, correct weight) are taken from them. */
 const BOTS: string[] = [PICKUP_BOT, CANCEL_BOT, NDR_BOT];
 const KNOWN = new Set<string>(ISSUE_KEYS);
+const known = (i: string) => (KNOWN.has(i) ? i : "other") as DigestIssue;
+const issueOf = (m: Msg, e: Esc) => known(m.issueType ?? e.issueType);
 
 /** Everything that is open now, per partner address. Reads only. */
 export async function collectDigests(now = new Date(), settings?: AgentSettings): Promise<Digest[]> {
@@ -124,7 +129,7 @@ export async function collectDigests(now = new Date(), settings?: AgentSettings)
     return r;
   };
   const digest = (to: string[], cc: string[], provider: string) => {
-    const key = keyOf(to), d = out.get(key) ?? { key, to, cc: [], providers: [], entries: [], later: [], solved: [], more: 0, shipmentIds: [] };
+    const key = keyOf(to), d = out.get(key) ?? { key, to, cc: [], providers: [], entries: [], later: [], solved: [], shipmentIds: [] };
     d.cc = CC_NOT_TO(to, [...d.cc, ...cc]);
     if (!d.providers.includes(provider)) d.providers.push(provider);
     out.set(key, d);
@@ -149,14 +154,13 @@ export async function collectDigests(now = new Date(), settings?: AgentSettings)
     const points: Point[] = [];
     for (const x of list) {
       for (const m of x.held) points.push({ issue: issueOf(m, x.esc), at: m.createdAt, item: x, msg: m });
-      if (x.esc.lastSentAt) for (const issue of new Set([x.esc.issueType, ...sentIssues.filter((i) => i.id === x.esc.id).map((i) => i.issue!)]))
-        if (!points.some((p) => p.item === x && p.issue === issue)) points.push({ issue: issue as DigestIssue, at: x.esc.lastSentAt, item: x, msg: null });
+      if (x.esc.lastSentAt) for (const issue of new Set([x.esc.issueType, ...sentIssues.filter((i) => i.id === x.esc.id).map((i) => i.issue!)].map(known)))
+        if (!points.some((p) => p.item === x && p.issue === issue)) points.push({ issue, at: x.esc.lastSentAt, item: x, msg: null });
     }
     points.sort((a, b) => b.at.getTime() - a.at.getTime());
     const open: Point[] = [];
     let later = false, move = false;
     for (const p of points) {
-      if (!KNOWN.has(p.issue)) p.issue = "other";
       let st = issueState(p.issue, f, p.item.esc.createdAt, now);
       // the customer's ticket is solved: only money and a running cancellation go on
       if (st !== "solved" && !["weight_dispute", "cod_remittance", "cancel_request", "pickup_delayed"].includes(p.issue) && p.item.esc.ticketId && doneTickets.has(p.item.esc.ticketId)) st = "solved";
@@ -173,38 +177,42 @@ export async function collectDigests(now = new Date(), settings?: AgentSettings)
       if (!waits) d.solved.push({ ...x, why: points.some((p) => p.item === x && issueState(p.issue, f, x.esc.createdAt, now) !== "solved") ? (x.esc.ticketId && doneTickets.has(x.esc.ticketId) ? "The customer's ticket is solved" : "Replaced by a newer request")
         : f.status === "delivered" ? "Delivered" : f.status === "cancelled" || f.bookingStatus !== "confirmed" ? "The booking was cancelled" : `Solved: ${f.status.replace(/_/g, " ")}` });
     }
-    const lines: DigestLine[] = open.map((p) => ({ issue: p.issue, problem: problemText(p.issue, f) }));
-    if (refund) lines.push({ issue: "refund", problem: `Cancelled, but the shipping charge of ${amount(refund.paise)} has not come back to our wallet.` });
+    const lines: Line[] = open.map((p) => ({ issue: p.issue, problem: problemText(p.issue, f), item: p.item }));
+    if (refund) lines.push({ issue: "refund", problem: `Cancelled, but the shipping charge of ${amount(refund.paise)} has not come back to our wallet.`, item: null });
     if (!lines.length) { if (later) d.later.push(f.awb); continue; }
-    const rank = (i: DigestIssue) => DIGEST_GROUPS.findIndex((g) => g.key === groupOf(i));
     lines.sort((a, b) => rank(a.issue) - rank(b.issue));
-    const use = [...live].flatMap((x) => x.use);
-    const details = use.map((m) => detailOf(m.body, f.awb, !BOTS.includes(m.createdBy ?? ""), [s.signature, accountLines(provider, s) ?? ""])).filter(Boolean);
-    const attach = use.flatMap(files).filter((x, i, l) => l.findIndex((y) => y.key === x.key) === i);
-    const from = Math.min(...[...live].map((x) => x.esc.createdAt.getTime()), now.getTime());
-    d.entries.push({
-      shipmentId, provider, items: [...live], refund, files: attach, cc: CC_NOT_TO(to, own),
-      row: { awb: f.awb, aliases: [f.lrNumber, f.orderNumber, f.providerOrderRef].filter((x): x is string => !!x && x !== f.awb), courier: f.courier, orderNumber: f.orderNumber, orderRef: f.providerOrderRef, bookedAt: f.bookedAt,
-        daysOpen: Math.round((Date.parse(istDay(now)) - Date.parse(istDay(new Date(from)))) / DAY), lines, detail: [...new Set(details)].join(" "), files: attach.length, theirRef: [...live].map((x) => x.esc.partnerRef).find(Boolean) ?? null },
-    });
+    for (const { key: category } of DIGEST_CATEGORIES) {
+      const here = lines.filter((l) => categoryOf(l.issue) === category);
+      if (!here.length) continue;
+      const mine = (x: Item) => x.use.filter((m) => categoryOf(issueOf(m, x.esc)) === category);
+      const parts = [...live].filter((x) => here.some((l) => l.item === x) || mine(x).length).map((x) => ({ ...x, use: mine(x) })), use = parts.flatMap((x) => x.use);
+      const details = use.map((m) => detailOf(m.body, f.awb, !BOTS.includes(m.createdBy ?? ""), [s.signature, accountLines(provider, s) ?? ""])).filter(Boolean);
+      const attach = use.flatMap(files).filter((x, i, l) => l.findIndex((y) => y.key === x.key) === i);
+      const from = Math.min(...parts.map((x) => x.esc.createdAt.getTime()), now.getTime());
+      d.entries.push({
+        category, shipmentId, provider, items: parts, refund: here.some((l) => l.issue === "refund") ? refund : null, files: attach, cc: CC_NOT_TO(to, use.flatMap((m) => m.toEmails as string[])),
+        row: { awb: f.awb, aliases: [f.lrNumber, f.orderNumber, f.providerOrderRef].filter((x): x is string => !!x && x !== f.awb), courier: f.courier, orderNumber: f.orderNumber, orderRef: f.providerOrderRef, bookedAt: f.bookedAt,
+          daysOpen: Math.round((Date.parse(istDay(now)) - Date.parse(istDay(new Date(from)))) / DAY), lines: here.map(({ issue, problem }) => ({ issue, problem })), detail: [...new Set(details)].join(" "), files: attach.length, theirRef: parts.map((x) => x.esc.partnerRef).find(Boolean) ?? null },
+      });
+    }
   }
-  for (const d of out.values()) {
-    d.entries.sort((a, b) => rankOf(a) - rankOf(b) || b.row.daysOpen - a.row.daysOpen);
-    d.more = Math.max(0, d.entries.length - MAX_ROWS);
-    d.entries = d.entries.slice(0, MAX_ROWS);
-    // the desk a waiting mail was meant for (Delhivery's weight team) reads the one mail too
-    d.cc = CC_NOT_TO(d.to, [...d.cc, ...d.entries.flatMap((x) => x.cc)]);
-  }
+  for (const d of out.values()) d.entries.sort((a, b) => rank(a.row.lines[0].issue) - rank(b.row.lines[0].issue) || b.row.daysOpen - a.row.daysOpen);
   return [...out.values()].sort((a, b) => b.entries.length - a.entries.length);
 }
-const rankOf = (x: Entry) => DIGEST_GROUPS.findIndex((g) => g.key === groupOf(x.row.lines[0].issue));
+const rank = (i: DigestIssue) => DIGEST_GROUPS.findIndex((g) => g.key === groupOf(i));
+/** The mails of one partner, one per category. A waiting mail meant for another desk (Delhivery's weight team) puts that desk in CC. */
+function mailsOf(d: Digest) {
+  return DIGEST_CATEGORIES.map((c) => { const all = d.entries.filter((x) => x.category === c.key), entries = all.slice(0, MAX_ROWS); return { ...c, entries, more: all.length - entries.length, cc: CC_NOT_TO(d.to, [...d.cc, ...entries.flatMap((x) => x.cc)]) }; }).filter((m) => m.entries.length);
+}
+type CategoryMail = ReturnType<typeof mailsOf>[number];
 const accounts = (d: Digest, s: AgentSettings) => [...new Set(d.providers.map((p) => { const l = accountLines(p, s); return l && d.providers.length > 1 ? `${partnerLabel(p)}:\n${l}` : l; }).filter((x): x is string => !!x))].join("\n\n") || null;
 
 /** Admin → Support Agent → Daily mail: the mails as they would leave now, from the tracking already stored. Sends and saves nothing. */
 export async function dailyPreview(now = new Date()) {
   const s = await getAgentSettings();
-  return (await collectDigests(now, s)).map((d) => ({ key: d.key, name: d.providers.map(partnerLabel).join(" + "), to: d.to, cc: [...d.cc, ...ownerCopies(s, [...d.to, ...d.cc])], rows: d.entries.length, solved: d.solved.length, later: d.later, more: d.more,
-    mail: d.entries.length ? digestMail({ rows: d.entries.map((x) => x.row), ref: "VSD-PREVIEW", now, account: accounts(d, s), signature: s.signature }) : null }));
+  return (await collectDigests(now, s)).map((d) => ({ key: d.key, name: d.providers.map(partnerLabel).join(" + "), to: d.to, rows: new Set(d.entries.map((x) => x.shipmentId)).size, solved: d.solved.length, later: d.later,
+    mails: mailsOf(d).map((m) => ({ category: m.key, title: m.title, rows: m.entries.length, more: m.more, cc: [...m.cc, ...ownerCopies(s, [...d.to, ...m.cc])],
+      ...digestMail({ category: m.key, rows: m.entries.map((x) => x.row), ref: "VSD-PREVIEW", now, account: accounts(d, s), signature: s.signature }) })) }));
 }
 
 // ------------------------------------------------------------------ sending
@@ -234,17 +242,11 @@ async function refresh(ids: string[]) {
   await Promise.all(Array.from({ length: process.env.DATABASE_URL ? 5 : 1 }, lane));
 }
 
-/** Job support.digest_send: the mail of one partner. "retry" = the mailbox did not take it, try again soon. */
-export async function sendDigest(key: string, day: string, now = new Date()): Promise<"sent" | "nothing" | "off" | "already" | "retry" | "failed"> {
+type Outcome = "sent" | "nothing" | "off" | "already" | "retry" | "failed";
+/** Job support.digest_send: the mails of one partner. "retry" = the mailbox did not take one of them, try that one again soon. */
+export async function sendDigest(key: string, day: string, now = new Date()): Promise<Outcome> {
   const s = await getAgentSettings();
   if (!on(s) || day !== istDay(now)) return "off";
-  const db = await getDb(), dedupeKey = `digest:${day}:${key}`;
-  const [was] = await db.select().from(M).where(eq(M.dedupeKey, dedupeKey));
-  // "sending" = a run stopped half way: nobody knows whether it left, so it is not sent twice
-  if (was && was.status !== "failed") {
-    if (was.status === "sending") { await db.update(M).set({ status: "discarded", error: "Stopped while sending: check the Sent folder" }).where(eq(M.id, was.id)); await staffAlert("The daily mail to a courier partner stopped while sending. Check the Sent folder of the mailbox"); }
-    return "already";
-  }
   const first = (await collectDigests(now, s)).find((d) => d.key === key);
   if (!first) return "nothing";
   await refresh(first.shipmentIds);
@@ -252,13 +254,26 @@ export async function sendDigest(key: string, day: string, now = new Date()): Pr
   const d = (await collectDigests(now, s)).find((x) => x.key === key);
   if (!d) return "nothing";
   for (const x of d.solved) await closeSolved(x, now);
-  if (!d.entries.length) return "nothing";
-  const mailbox = await partnerMailbox(s), name = d.providers.map(partnerLabel).join(" + ");
+  // a complaint that stands in two of the mails is counted as asked once
+  const asked = new Set<string>(), done: Outcome[] = [];
+  for (const m of mailsOf(d)) done.push(await sendCategory(d, m, day, s, now, asked));
+  return (["retry", "failed", "sent", "already"] as const).find((o) => done.includes(o)) ?? "nothing";
+}
+
+async function sendCategory(d: Digest, c: CategoryMail, day: string, s: AgentSettings, now: Date, asked: Set<string>): Promise<Outcome> {
+  const db = await getDb(), dedupeKey = `digest:${day}:${d.key}:${c.key}`, name = `${d.providers.map(partnerLabel).join(" + ")} (${c.title})`;
+  const [was] = await db.select().from(M).where(eq(M.dedupeKey, dedupeKey));
+  // "sending" = a run stopped half way: nobody knows whether it left, so it is not sent twice
+  if (was && was.status !== "failed") {
+    if (was.status === "sending") { await db.update(M).set({ status: "discarded", error: "Stopped while sending: check the Sent folder" }).where(eq(M.id, was.id)); await staffAlert(`The daily mail to ${name} stopped while sending. Check the Sent folder of the mailbox`); }
+    return "already";
+  }
+  const mailbox = await partnerMailbox(s);
   if (!mailbox) { await staffAlert(`The daily mail to ${name} could not be sent: no mailbox is connected`); return "failed"; }
 
   const attachments: MailFile[] = [];
   let size = 0;
-  for (const x of d.entries) {
+  for (const x of c.entries) {
     let n = 0;
     for (const file of x.files) {
       if (size + file.size > FILES_TOTAL) continue;
@@ -268,15 +283,15 @@ export async function sendDigest(key: string, day: string, now = new Date()): Pr
     if (n < x.files.length) x.row.detail = `${x.row.detail} ${x.files.length - n} more file(s) on request.`.trim();
     x.row.files = n;
   }
-  const ref = was?.subject ? /VSD-[A-Z0-9]{6}/.exec(was.subject)?.[0] ?? newDigestRef() : newDigestRef();
-  const mail = digestMail({ rows: d.entries.map((x) => x.row), ref, now, account: accounts(d, s), signature: s.signature });
+  const ref = /VSD-[A-Z0-9]{6}/.exec(was?.subject ?? "")?.[0] ?? newDigestRef();
+  const mail = digestMail({ category: c.key, rows: c.entries.map((x) => x.row), ref, now, account: accounts(d, s), signature: s.signature });
   const id = was?.id ?? newId("sam"), messageId = newMessageId(mailbox.email, ref), tries = Number(/try (\d+)/.exec(was?.aiNote ?? "")?.[1] ?? 0) + 1;
-  const set = { status: "sending", toEmails: d.to, ccEmails: d.cc, subject: mail.subject, body: mail.text, mailboxId: mailbox.id, fromEmail: mailbox.email, messageId, aiNote: `${name}: ${d.entries.length} shipment(s), try ${tries}`, error: null };
+  const set = { status: "sending", toEmails: d.to, ccEmails: c.cc, subject: mail.subject, body: mail.text, mailboxId: mailbox.id, fromEmail: mailbox.email, messageId, aiNote: `${name}: ${c.entries.length} shipment(s), try ${tries}`, error: null };
   const claimed = was ? await db.update(M).set(set).where(and(eq(M.id, id), eq(M.status, "failed"))).returning({ id: M.id })
     : await db.insert(M).values({ id, kind: "partner_digest", language: "English", dedupeKey, createdBy: "system:digest", approvedBy: "system:digest", ...set }).onConflictDoNothing().returning({ id: M.id });
   if (!claimed.length) return "already";
-  const copies = ownerCopies(s, [mailbox.email, ...d.to, ...d.cc]);
-  const r = await sendFromMailbox(mailbox, { to: d.to, cc: [...d.cc, ...copies], subject: mail.subject, text: mail.text, html: mail.html, messageId, attachments });
+  const copies = ownerCopies(s, [mailbox.email, ...d.to, ...c.cc]);
+  const r = await sendFromMailbox(mailbox, { to: d.to, cc: [...c.cc, ...copies], subject: mail.subject, text: mail.text, html: mail.html, messageId, attachments });
   if (!r.ok) {
     await db.update(M).set({ status: "failed", error: r.error }).where(eq(M.id, id));
     if (tries < TRIES) return "retry";
@@ -284,8 +299,8 @@ export async function sendDigest(key: string, day: string, now = new Date()): Pr
     return "failed";
   }
   await db.update(M).set({ status: "sent", sentAt: new Date() }).where(eq(M.id, id));
-  await audit({ actorKind: "system", action: "support_agent.daily_mail_sent", targetType: "support_agent_message", targetId: id, details: { partners: d.providers, rows: d.entries.length, solved: d.solved.length, later: d.later.length, to: d.to, cc: d.cc, copies } });
-  await recordSent(d, id, mailbox, s, now);
+  await audit({ actorKind: "system", action: "support_agent.daily_mail_sent", targetType: "support_agent_message", targetId: id, details: { partners: d.providers, category: c.key, rows: c.entries.length, to: d.to, cc: c.cc, copies } });
+  await recordSent(d, c, id, mailbox, s, now, asked);
   return "sent";
 }
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -299,18 +314,20 @@ async function closeSolved(x: Item & { why: string }, now: Date) {
 }
 
 /** The mail left: every complaint in it gets its own line of the story, exactly as if it had been mailed alone. */
-async function recordSent(d: Digest, digestId: string, mailbox: { id: string; email: string }, s: AgentSettings, now: Date) {
+async function recordSent(d: Digest, c: CategoryMail, digestId: string, mailbox: { id: string; email: string }, s: AgentSettings, now: Date, asked: Set<string>) {
   const db = await getDb(), { enqueue } = await import("@/server/jobs/runner"), called: string[] = [], ndr: string[] = [];
-  for (const x of d.entries) {
+  for (const x of c.entries) {
     try {
       const text = rowText(x.row);
       for (const it of x.items) {
         const mine = it.use.find((m) => m.kind === "partner_email") ?? it.use[0], rest = it.held.filter((m) => m !== mine && (it.use.includes(m) || it.drop.includes(m)));
-        const base = { status: "sent", sentAt: now, body: text, toEmails: d.to, ccEmails: d.cc, mailboxId: mailbox.id, fromEmail: mailbox.email, approvedBy: "system:digest", error: null, dedupeKey: `vsd:${digestId}:${it.esc.id}` };
+        const base = { status: "sent", sentAt: now, body: text, toEmails: d.to, ccEmails: c.cc, mailboxId: mailbox.id, fromEmail: mailbox.email, approvedBy: "system:digest", error: null, dedupeKey: `vsd:${digestId}:${it.esc.id}` };
         if (mine) await db.update(M).set({ ...base, attachments: x.row.files ? x.files : [] }).where(eq(M.id, mine.id));
-        else await db.insert(M).values({ id: newId("sam"), kind: "partner_followup", escalationId: it.esc.id, ticketId: it.esc.ticketId, subject: it.esc.subject, language: "English", issueType: it.esc.issueType, createdBy: "system:digest", ...base }).onConflictDoNothing();
+        else await db.insert(M).values({ id: newId("sam"), kind: "partner_followup", escalationId: it.esc.id, ticketId: it.esc.ticketId, subject: it.esc.subject, language: "English", issueType: x.row.lines[0].issue, createdBy: "system:digest", ...base }).onConflictDoNothing();
         if (rest.length) await db.update(M).set({ status: "discarded", error: "Part of the same row in the daily mail" }).where(and(inArray(M.id, rest.map((m) => m.id)), eq(M.status, "held")));
         ndr.push(...it.use.map((m) => m.id));
+        if (asked.has(it.esc.id)) continue;
+        asked.add(it.esc.id);
         const again = !!it.esc.lastSentAt, n = it.esc.followUps + (again ? 1 : 0);
         // the next daily mail asks again, unless they answer
         await db.update(E).set({ status: "awaiting_reply", mailboxId: mailbox.id, lastSentAt: now, followUps: n, nextFollowUpAt: new Date(now.getTime() + 20 * H), updatedAt: now }).where(and(eq(E.id, it.esc.id), inArray(E.status, ["draft", "awaiting_reply", "replied"])));
@@ -318,7 +335,7 @@ async function recordSent(d: Digest, digestId: string, mailbox: { id: string; em
         // a first mail: the customer is told now, not before
         if (!again) await enqueue("support.raised_notice", { id: it.esc.id }, { dedupeKey: `support.raised_notice:${it.esc.id}` });
       }
-      if (x.row.lines.some((l) => l.issue === "weight_dispute")) await (await import("@/server/weight/courier-dispute")).noteDisputeInDailyMail(x.shipmentId, [...d.to, ...d.cc]);
+      if (x.row.lines.some((l) => l.issue === "weight_dispute")) await (await import("@/server/weight/courier-dispute")).noteDisputeInDailyMail(x.shipmentId, [...d.to, ...c.cc]);
       if (x.refund) await (await import("@/server/finance/partner-refunds")).markRefundAsked([x.refund]);
     } catch (e) { console.error("[daily mail] record", x.row.awb, (e as Error).message); }
   }
