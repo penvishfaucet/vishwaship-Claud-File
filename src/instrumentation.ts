@@ -10,7 +10,14 @@ export async function register() {
   if (process.env.DATABASE_URL) {
     const { runRelease } = await import("./server/db/release");
     try {
-      await runRelease();
+      // Next.js answers no request until this function returns, so the wait has a limit: a slow database must not hang the whole site.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const release = runRelease();
+      release.catch(() => {}); // a failure after the limit is not an unhandled rejection
+      await Promise.race([
+        release,
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("still running after 60 s, pages open meanwhile")), 60_000); }),
+      ]).finally(() => clearTimeout(timer));
     } catch (e) {
       console.error("[release] FAILED:", (e as Error).message);
     }
