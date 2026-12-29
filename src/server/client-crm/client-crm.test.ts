@@ -31,6 +31,7 @@ vi.mock("@/server/security/safe-fetch", async (real) => ({
 }));
 const { hmacSha256Hex } = await import("@/server/security/crypto");
 const C = await import("./core"), Meta = await import("./meta"), Wa = await import("./whatsapp"), Conn = await import("./connections"), Actor = await import("./actor"), View = await import("./view");
+const { hasFeature } = await import("@/server/features");
 const portal = await import("@/app/api/portal/crm/route"), staffApi = await import("@/app/api/client-crm/route"), hook = await import("@/app/api/webhooks/client-whatsapp/[key]/route");
 const { SimpleBoxes } = { SimpleBoxes: (await import("@/lib/client-crm")).CLIENT_BOXES };
 
@@ -54,6 +55,7 @@ beforeAll(async () => {
   const parts = readFileSync("migrations/0146_client_crm.sql", "utf8").split("--> statement-breakpoint").filter((s) => /INSERT INTO "feature_overrides"/i.test(s));
   expect(parts.length).toBe(1);
   await db.execute(sql.raw(parts[0]));
+  await db.insert(schema.featureOverrides).values({ id: "fo_off", orgId: "off", module: "client_crm", enabled: false }); // switched off by Admin
   asOwner("a");
   for (const [k, role, m] of [["s1", "executive", "9811111111"], ["s2", "executive", "9822222222"], ["mgr", "manager", "9833333333"]]) await call(portal, { op: "staff_add", name: k, mobile: m, role, password: "password-1" });
   asOwner("b");
@@ -66,8 +68,14 @@ const act = async (n: string) => (await Actor.memberActor(staff[n], n))!;
 
 describe("who gets in", () => {
   it("the migration switches on only the two accounts", async () => {
-    const on = await db.select({ o: schema.featureOverrides.orgId }).from(schema.featureOverrides).where(eq(schema.featureOverrides.module, "client_crm"));
+    const on = await db.select({ o: schema.featureOverrides.orgId }).from(schema.featureOverrides).where(and(eq(schema.featureOverrides.module, "client_crm"), eq(schema.featureOverrides.enabled, true)));
     expect(on.map((x) => x.o).sort()).toEqual(["a", "b"]);
+  });
+  it("every other customer has it too, until Admin switches it off for the account or for all", async () => {
+    expect(await hasFeature("x", "client_crm")).toBe(true); expect(await hasFeature("off", "client_crm")).toBe(false);
+    await db.insert(schema.featureOverrides).values({ id: "fo_all", orgId: null, module: "client_crm", enabled: false });
+    expect(await hasFeature("x", "client_crm")).toBe(false); expect(await hasFeature("a", "client_crm")).toBe(true);
+    await db.delete(schema.featureOverrides).where(eq(schema.featureOverrides.id, "fo_all"));
   });
   it("nobody without a login, no account without the switch, no franchise", async () => {
     expect((await call(portal, { op: "meta_sync" })).status).toBe(401);

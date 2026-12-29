@@ -32,8 +32,8 @@ export const MODULES = [
   { key: "any_amount_recharge", label: "Wallet recharge of any amount (no ₹500 minimum)", default: false, needsPlan: true },
   // Owner 2026-12-26: chosen accounts add their own margin; every rate shows it, the breakup is hidden until opened, and they make their own receipts.
   { key: "franchise_lite", label: "Franchise Lite: own margin on every rate, hidden price breakup, own receipts", default: false, needsPlan: true },
-  // Owner 2026-12-29: the account's own CRM (src/server/client-crm), tried on Penvish Bath Fitting and Ganga Super Collection first.
-  { key: "client_crm", label: "Own CRM: leads, calling, sales staff, Meta lead forms and WhatsApp", default: false, needsPlan: true },
+  // Owner 2026-12-29: the account's own CRM (src/server/client-crm), tried on Penvish Bath Fitting and Ganga Super Collection first; for every customer since 2026-12-30.
+  { key: "client_crm", label: "Own CRM: leads, calling, sales staff, Meta lead forms and WhatsApp", default: true, needsPlan: false },
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number]["key"];

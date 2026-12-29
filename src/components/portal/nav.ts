@@ -126,7 +126,7 @@ export function visibleNav(mods: ModuleState, labels: Record<string, string>): A
     const m = mods[l.module];
     if (!m) return (l.module as string) === "early_cod_offer" ? null : { ...l, label }; // Early COD: hidden unless the server says it is offered
     if (m.enabled) return { ...l, label };
-    if (l.module === "same_day_porter" || l.module === "franchise_lite" || l.module === "client_crm") return null; // only on chosen accounts: hidden, never offered as an upgrade
+    if (l.module === "same_day_porter" || l.module === "franchise_lite" || l.module === "client_crm") return null; // switched off for this account: hidden, never offered as an upgrade
     return m.lockable ? { ...l, label, locked: true, href: `/portal/upgrade/?module=${l.module}` } : null;
   };
   return CUSTOMER_NAV_GROUPS.flatMap((e): Array<NavEntry & { locked?: boolean }> => {
