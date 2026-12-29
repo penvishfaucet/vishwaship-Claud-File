@@ -119,6 +119,14 @@ describe("QuickPost B2B booking", () => {
       expect(f.hits.some((h) => h.path === "/orderBooking")).toBe(false);
     }
   });
+  it("without an e-way bill otherDetails still goes, blank: QuickPost refuses an order that leaves it out", async () => {
+    const strict = { "/createOrder": (h: Hit) => (h.body!.otherDetails ? created : err(400, "VALIDATION_ERROR", "otherDetails is required")), "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
+    for (const ewayBill of [undefined, "", "123"]) {
+      const { ctx, hits } = fake(strict);
+      expect(await ad.book(ctx, { ...BREQ, ewayBill })).toMatchObject({ ok: true, value: { awb: "GT123456", state: "confirmed" } });
+      expect(hits[0].body!.otherDetails).toEqual({ gstin: "", ewaybill: "" });
+    }
+  });
   it("COD: products − discount + other = the amount to collect; ids change with the content, not between retries", () => {
     const less = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1400000 }), more = Q.b2bOrderBody({ ...BREQ, paymentType: "cod", codAmount: 1600050 });
     expect(less.paymentDetails).toEqual({ method: "COD", amount: 14000, totalDiscount: 1000, otherCharges: 0 });

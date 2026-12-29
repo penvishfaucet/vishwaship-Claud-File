@@ -127,7 +127,8 @@ export function b2bOrderBody(req: BookRequest) {
     // COD must equal products − discount + other charges: the difference to the amount to collect goes into one of them
     paymentDetails: { method: req.paymentType === "cod" ? "COD" : "Prepaid", amount: rupees(value), totalDiscount: rupees(Math.max(0, sum - value)), otherCharges: rupees(Math.max(0, value - sum)) },
     rovType: rovType(req),
-    ...(eway.length === 12 ? { otherDetails: { ewaybill: eway } } : {}),
+    // always sent, blank when there is nothing: QuickPost refuses the order with "otherDetails is required" (2026-12-29), though its document calls it optional
+    otherDetails: { gstin: "", ewaybill: eway.length === 12 ? eway : "" },
   };
 }
 
