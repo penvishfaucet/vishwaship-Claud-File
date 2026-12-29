@@ -234,9 +234,16 @@ export const quickpostB2bAdapter: ShippingAdapter = {
     // 2. loss guard: the real order must not cost more than the customer was quoted
     const rr = await call(ctx, "POST", "/serviceableCourierServices/rate", { orderId: idValue(orderId) }, 20_000);
     if (!rr.ok) return fail(rr.error.category === "not_serviceable" ? "not_serviceable" : "validation", `${rr.error.message} — nothing was booked`, rr.error.retryable, rr.code);
-    const row = ratesOf(rr.json).find((p) => sameName(p.name, service));
+    const rows = ratesOf(rr.json), row = rows.find((p) => sameName(p.name, service));
+    // /rateCalculator also lists couriers that have not confirmed the PINs yet (odaConfirmed: false, "Tentative" in their
+    // panel); for a real order the ones that refuse drop out. Refreshing brings the same tentative rate back, so say
+    // "not serviceable": booking/service.ts then remembers it and warns in the rates for this PIN (carriers/nsz.ts).
+    if (!row && rows.length) return fail("validation", `${service} is not serviceable for pincode ${req.consignee.pincode} — nothing was booked`);
     if (!row) return fail("validation", `${service} is no longer offered for this shipment — nothing was booked, please refresh rates`);
-    if (row.prePaise > quoted + 100) return fail("validation", `${service} now costs more than quoted — nothing was booked, please refresh rates`);
+    if (row.prePaise > quoted + 100) {
+      const oda = row.components.find((c) => c.code === "oda")?.amount ?? 0;
+      return fail("validation", oda > 0 ? `${service} adds a remote-area (ODA) charge for these PIN codes, so it costs more than quoted — nothing was booked, please choose another courier` : `${service} now costs more than quoted — nothing was booked, please refresh rates`);
+    }
 
     // 3. book: from here an unclear answer stays pending until lookupBooking knows
     const b = await call(ctx, "POST", "/orderBooking", { orderId: idValue(orderId), courierServiceName: row.name }, 45_000);

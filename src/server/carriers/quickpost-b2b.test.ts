@@ -119,6 +119,17 @@ describe("QuickPost B2B booking", () => {
       expect(f.hits.some((h) => h.path === "/orderBooking")).toBe(false);
     }
   });
+  it("a tentative rate the courier refuses for the real order is a PIN refusal, an added ODA charge is named", async () => {
+    const { isServiceabilityError, rejectedPin } = await import("@/server/carriers/nsz");
+    const run = async (rows: unknown[]) => { const f = fake({ "/createOrder": created, "/serviceableCourierServices/rate": rates(rows), "/orderBooking": booked }); const r = await ad.book(f.ctx, BREQ); expect(f.hits.some((h) => h.path === "/orderBooking")).toBe(false); return r.ok ? "" : r.error.message; };
+    const refused = await run([{ ...ROW, courierServiceName: "Gati B2B" }]);
+    expect(isServiceabilityError(refused)).toBe(true);
+    expect(rejectedPin(refused, "110020", "400093")).toEqual({ side: "d", pin: "400093" });
+    const oda = await run([{ ...ROW, charges: { ...ROW.charges, odaCharges: 800, subtotal: 1583.6 } }]);
+    expect(oda).toContain("ODA");
+    expect(isServiceabilityError(oda)).toBe(false);
+    expect(isServiceabilityError(await run([]))).toBe(false); // an empty list says nothing about the courier
+  });
   it("always sends the invoice number and date QuickPost asks for, in its form", async () => {
     const at = new Date("2026-12-28T20:00:00Z"); // 29 Dec, 1:30 am in India
     const strict = { "/createOrder": (h: Hit) => { const o = h.body!.otherDetails; return /^[A-Za-z0-9/-]{1,16}$/.test(o?.invoiceNumber ?? "") && /^\d{4}-\d\d-\d\d$/.test(o?.invoiceDate ?? "") ? created : err(400, "VALIDATION_ERROR", "otherDetails.invoiceNumber is required; otherDetails.invoiceDate is required"); }, "/serviceableCourierServices/rate": rates(), "/orderBooking": booked };
