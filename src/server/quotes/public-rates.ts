@@ -125,6 +125,7 @@ export interface RatesOptions { orgId?: string | null; franchise?: boolean; mark
   /** Only these shipment types (ads landing page: one, by weight). */ modes?: Array<"B2C" | "B2B">;
   /** Exact margin per adapter on the courier rate (ads landing page). */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> };
   /** Exact prices of a customised rate link, or of the plan picked on the portal calculator (with orgId): nothing saved, no Bronze / Silver / Gold. */ linkPricing?: import("@/server/quotes/service").LinkPricing;
+  /** Plan comparison: courier answers shared between the plans (src/server/pricing/plan-compare.ts). */ answers?: import("@/server/quotes/service").CourierAnswers;
   /** Staff in Admin view of a customer's portal only (owner 2026-12-12): add the courier cost to every offer. Never for a customer. */ withCost?: boolean }
 
 /** Courier cost of an offer (what the courier partner charges us), for Admin view only: pre-GST, GST, total and per line. */
@@ -146,7 +147,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   const modes: Array<"B2C" | "B2B"> = ro.modes ?? (heavy ? ["B2B"] : v.direction === "reverse" ? ["B2C"] : ["B2C", "B2B"]);
   // every courier at Bronze / Silver / Gold (owner 2026-12-03); the headline price is Bronze
   const franchise = !!ro.franchise;
-  const opts: Parameters<typeof getQuotes>[2] = franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted, adapterMarginBps: ro.adapterMarginBps, linkPricing: ro.linkPricing } : ro.linkPricing ? { persist: false, linkPricing: ro.linkPricing } : { withPlans: true };
+  const opts: Parameters<typeof getQuotes>[2] = franchise ? { persist: false, markupBps: ro.markupBps ?? null, includeRestricted: !!ro.includeRestricted, adapterMarginBps: ro.adapterMarginBps, linkPricing: ro.linkPricing } : ro.linkPricing ? { persist: false, linkPricing: ro.linkPricing, answers: ro.answers } : { withPlans: true };
   const runs = ro.modes
     ? await Promise.all(ro.modes.map((mode) => getQuotes(toQuoteRequest({ ...v, mode }), ro.orgId ?? null, opts)))
     : [await bookingQuotes(toQuoteRequest({ ...v, mode: heavy ? "B2B" : "B2C" }), ro.orgId ?? null, opts)];

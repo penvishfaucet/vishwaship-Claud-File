@@ -24,7 +24,10 @@ type Offer = {
   plan?: PlanKey | null; plans?: Partial<Record<PlanKey, Omit<Offer, "source" | "plans">>>;
   /** Courier cost (paise) — sent by the server only in Admin view of a customer's portal (owner 2026-12-12). */
   cost?: { preTax: number; gst: number; total: number; lines: Record<string, number> };
+  /** Plan comparison page (/rate-calculator/, owner 2026-12-29): the same service at Gold / Gold Plus / Smart Saver. */
+  prices?: PlanPrice[];
 };
+type PlanPrice = { id: string; name: string; total: number; gst: number; sellingSubtotal: number; lines: Line[]; payer?: { sender: number; receiver: number } };
 type Service = { key: string; name: string; mode: "B2C" | "B2B"; state: "available" | "no_service" | "failed" | "not_offered" | "inactive" | "not_connected"; note?: string; count: number };
 type RatePlan = { id: string; name: string; kind: "zone" | "flat" | "allin"; sub?: string };
 type Saved = { origin: string; dest: string; boxes: Box[]; pay: Pay; cod: string; value?: string; /** unit of the box sizes (older saves: cm) */ unit?: DimUnit };
@@ -58,7 +61,7 @@ const STATE_TEXT: Record<Service["state"], string> = {
   not_offered: "Not offered for this payment mode", inactive: "Not switched on yet", not_connected: "Not connected yet",
 };
 
-export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine, ratePlans, plansOnly = false }: {
+export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", endpoint = "/api/public/rates", limit, presets, storeKey = STORE_KEY, fine, ratePlans, plansOnly = false, registerHref = "/signup/" }: {
   logos: Record<string, string>; signedIn?: boolean; loginHref?: string;
   /** Rates API: the website (default), the Franchise Rate List (margin-priced) or the Customer Portal (the account's prices). */
   endpoint?: string;
@@ -74,6 +77,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
   ratePlans?: RatePlan[];
   /** Sales360 (owner 2026-12-26): only the plans, no "My account" and no booking; the first plan is chosen. */
   plansOnly?: boolean;
+  /** Plan comparison page: where "Register free" goes (nothing is booked from there). */
+  registerHref?: string;
 }) {
   // Franchise Lite accounts see their own margin in every price; everywhere else this is off
   const lite = useLite();
@@ -243,6 +248,8 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
     }
   }
 
+  /** the plan whose breakdown is shown on the comparison page (the first one until another is tapped) */
+  const planOf = (o: Offer) => o.prices?.find((p) => p.id === pick[o.quoteId]) ?? o.prices?.[0];
   const picked = (o: Offer) => (o.plans && Object.values(o.plans).find((v) => v && v.quoteId === pick[o.quoteId])) || o;
   function continueToBook(o: Offer) {
     try { localStorage.setItem(storeKey, JSON.stringify({ origin, dest, boxes, unit, pay, cod, value } satisfies Saved)); } catch { /* ignore */ }
@@ -427,6 +434,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                 const logo = logos[o.carrierCode];
                 const isOpen = open === o.quoteId;
                 const fod = (o.payer?.receiver ?? 0) > 0;
+                const shown = planOf(o) ?? o;
                 return (
                   <article key={o.quoteId} className={`rc-offer${i === 0 ? " best" : ""}${push === o ? " push-on" : ""}`}>
                     {push === o && <PushBadge label={pushLabel(o, offers)} />}
@@ -441,10 +449,19 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                       {lowest && <li className="best">Lowest price</li>}
                       {o.isDemo && <li>Sample rate</li>}
                     </ul>
-                    <div className="price">
+                    {!o.prices && <div className="price">
                       <b>{formatINR(price(picked(o)))}</b>
                       <span>{fod ? `You pay ${formatINR(picked(o).payer!.sender)} · receiver ${formatINR(picked(o).payer!.receiver)}` : `incl. GST${o.plans && picked(o).plan ? ` · ${planInfo?.[picked(o).plan!].label ?? ""}` : ""}`}</span>
-                    </div>
+                    </div>}
+                    {o.prices && (
+                      <div className="rc-3" role="radiogroup" aria-label={`${o.carrierName} ${o.serviceName}: price on each plan`}>
+                        {o.prices.map((p) => (
+                          <button key={p.id} type="button" role="radio" aria-checked={shown === p} className={shown === p ? "on" : ""} onClick={() => setPick((x) => ({ ...x, [o.quoteId]: p.id }))}>
+                            <span>{p.name}</span><b>{formatINR(p.total)}</b><small>{fod && p.payer ? `receiver pays ${formatINR(p.payer.receiver)}` : "incl. GST"}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {o.cost && (
                       <div className="rc-admin-cost" style={{ ...(o.plans ? { gridColumn: "1 / -1" } : { gridArea: "plans" }), display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "center", padding: "7px 10px", borderRadius: 8, background: "#fff7ed", border: "1px dashed #f59e0b", fontSize: 13 }}>
                         <span style={{ fontWeight: 700, color: "#9a3412", fontSize: 11, letterSpacing: ".04em", textTransform: "uppercase" }}>Admin view only</span>
@@ -456,18 +473,18 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     {o.plans && !lite.on && <div className="plans"><PlanPriceChart plans={o.plans} info={planInfo} name={`${o.carrierName} ${o.serviceName}`} selected={picked(o).quoteId} onSelect={(id) => setPick((p) => ({ ...p, [o.quoteId]: id }))} /></div>}
                     <div className="acts">
                       {!lite.on && <button type="button" className="rc-link" aria-expanded={isOpen} aria-controls={`brk-${o.quoteId}`} onClick={() => setOpen(isOpen ? null : o.quoteId)}>
-                        {isOpen ? "Hide" : "View"} breakdown <ChevronDown size={16} aria-hidden="true" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />
+                        {isOpen ? "Hide" : "View"} breakdown{o.prices ? ` (${planOf(o)!.name})` : ""} <ChevronDown size={16} aria-hidden="true" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />
                       </button>}
                       {/* another plan's price cannot be booked from this account: booking uses the account's own rates */}
-                      {!shownPlan && <button type="button" className="w-btn navy sm" onClick={() => continueToBook(o)}>Continue to Book</button>}
+                      {o.prices ? <a className="w-btn navy sm" href={registerHref}>Register free</a> : !shownPlan && <button type="button" className="w-btn navy sm" onClick={() => continueToBook(o)}>Continue to Book</button>}
                     </div>
                     {lite.on && <div style={{ gridColumn: "1 / -1" }}><LiteBreakup payable={picked(o).total} fod={fod} lines={picked(o).lines} gst={picked(o).gst} /></div>}
                     {isOpen && !lite.on && (
                       <dl className="brk" id={`brk-${o.quoteId}`}>
-                        {o.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "#9a3412", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
-                        <div><dt>Subtotal</dt><dd>{formatINR(o.sellingSubtotal)}</dd></div>
-                        <div><dt>GST</dt><dd>{formatINR(o.gst)}</dd></div>
-                        <div className="t"><dt>Total payable</dt><dd>{formatINR(o.total)}</dd></div>
+                        {shown.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "#9a3412", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
+                        <div><dt>Subtotal</dt><dd>{formatINR(shown.sellingSubtotal)}</dd></div>
+                        <div><dt>GST</dt><dd>{formatINR(shown.gst)}</dd></div>
+                        <div className="t"><dt>Total payable</dt><dd>{formatINR(shown.total)}</dd></div>
                         {o.cost && <div style={{ color: "#9a3412" }}><dt>Courier cost incl. GST (Admin view)</dt><dd>{formatINR(o.cost.total)}</dd></div>}
                       </dl>
                     )}

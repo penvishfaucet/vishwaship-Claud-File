@@ -238,7 +238,10 @@ function secureOn(acct: Account) {
   return true;
 }
 
-export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing; /** false = cost lookups (Rate Studio, zone check): every partner's service, not only the most profitable one. */ partnerPick?: boolean } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
+/** Courier answers already asked for in this request, by account and shipment. */
+export type CourierAnswers = Map<string, Promise<Awaited<ReturnType<import("@/server/providers/types").ShippingAdapter["quote"]>>>>;
+
+export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: { persist?: boolean; onlyAccountId?: string; /** Franchise Rate List / rate link: exact margin on the courier cost instead of the markup rules (null = the rules). */ markupBps?: number | null; /** Personal Franchise Rate link with Shipora X switched on. */ includeRestricted?: boolean; /** false = never the Flat plan price (the Rate Chart builds from zone prices). */ flat?: boolean; /** Price at this plan (Bronze / Silver / Gold): the customer's choice, or a Rate Chart preview. */ plan?: import("@/lib/plans").PlanKey; /** Also price every plan (calculator and booking screen). */ withPlans?: boolean; /** Franchise Rate List ads landing page (owner 2026-12-05): exact margin per adapter on the courier's own rate — no base uplift, no rules, no plans. */ adapterMarginBps?: { default: number; byAdapter: Record<string, number> }; /** Customised rate link for a prospect (owner 2026-12-08): the Rate Studio margin table (with the safety uplift, as on its PDF), and its Flat price list or Forward + RTO cover when that plan was chosen. */ linkPricing?: LinkPricing; /** false = cost lookups (Rate Studio, zone check): every partner's service, not only the most profitable one. */ partnerPick?: boolean; /** Several plans priced for one shipment (plan comparison): the couriers' answers, shared so each courier is asked once. */ answers?: CourierAnswers } = {}): Promise<{ offers: QuoteOffer[]; errors: string[]; statuses: ServiceStatus[] }> {
   const persist = opts.persist ?? true;
   const allowed = await (await import("@/server/couriers")).courierFilter(orgId);
   const db = await getDb();
@@ -291,14 +294,22 @@ export async function getQuotes(req: QuoteRequest, orgId: string | null, opts: {
     const warnFor = (carrierCode: string) => nszPin
       ? `An earlier booking to PIN ${req.destinationPincode} was refused by this courier (non-serviceable zone). Booking may fail again — nothing is charged if it does.`
       : refused(carrierCode) ? `An earlier booking on this route was refused by this courier (PIN not serviceable). Booking may fail again — nothing is charged if it does.` : undefined;
+    const ask = (r: QuoteRequest) => {
+      const key = `${acct.id}|${JSON.stringify(r)}`;
+      const known = opts.answers?.get(key);
+      if (known) return known;
+      const p = providerContext(acct).then((c) => withTimeout(adapter.quote(c, r), QUOTE_TIMEOUT_MS, label));
+      opts.answers?.set(key, p);
+      return p;
+    };
     let res;
     // COD / FOD: the prepaid quote for the same parcel, asked at the same time, separates the COD / FOD charge
     const needBase = req.paymentType === "cod" || req.paymentType === "fod" || (req.codAmount ?? 0) > 0;
     const basePromise = needBase
-      ? providerContext(acct).then((c) => withTimeout(adapter.quote(c, { ...req, paymentType: "prepaid", codAmount: 0 }), QUOTE_TIMEOUT_MS, label)).catch(() => null)
+      ? ask({ ...req, paymentType: "prepaid", codAmount: 0 }).catch(() => null)
       : Promise.resolve(null);
     try {
-      res = await withTimeout(adapter.quote(await providerContext(acct), req), QUOTE_TIMEOUT_MS, label);
+      res = await ask(req);
     } catch (e) {
       return { offers, error: `${label}: rate unavailable — ${(e as Error).message}`.slice(0, 200), status: st("failed", (e as Error).message, "timeout") };
     }

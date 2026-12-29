@@ -13,7 +13,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => db, schema }));
 vi.mock("@/server/audit", () => ({ audit: async () => undefined }));
 vi.mock("@/server/auth/session", () => ({ apiCustomer: async () => session }));
-vi.mock("@/server/security/rate-limit", () => ({ rateLimit: async () => ({ ok: true }) }));
+vi.mock("@/server/security/rate-limit", () => ({ rateLimit: async () => ({ ok: true }), clientIp: () => "1.1.1.1" }));
 vi.mock("@/server/pincode", () => ({ lookupPincode: async () => ({ status: "found", city: "X", state: "Y" }) }));
 
 const PL = await import("./price-lists");
@@ -73,6 +73,24 @@ describe("Rate Calculator plan choice (owner 2026-12-17)", () => {
       expect(r.text).not.toMatch(/cost|margin|markup|bps/i);
     }
     expect((await ask(ids.org_flat)).status).toBe(422);
+  }, 120_000);
+
+  it("the public plan comparison (owner 2026-12-29): each plan as an account on it pays, each courier asked once, nothing internal shown", async () => {
+    const { demoAdapter } = await import("@/server/providers/demo");
+    const { POST } = await import("@/app/api/public/plan-rates/route");
+    const spy = vi.spyOn(demoAdapter, "quote");
+    const r = await POST(new Request("http://x/", { method: "POST", body: JSON.stringify(body) }));
+    const asked = spy.mock.calls.map((c) => JSON.stringify(c[1]));
+    spy.mockRestore();
+    const text = await r.text();
+    expect(r.status).toBe(200);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked).size).toBe(asked.length);
+    const { offers } = JSON.parse(text) as { offers: Array<O & { prices: Array<{ name: string; total: number }> }> };
+    for (const [org, name] of [["org_gold", "Gold"], ["org_plus", "Gold Plus"]]) {
+      expect(prices(offers.map((o) => ({ ...o, total: o.prices.find((p) => p.name === name)!.total })))).toEqual(prices((await rates(org)).j.offers));
+    }
+    expect(text).not.toMatch(/cost|margin|markup|bps|Enterprise/i);
   }, 120_000);
 
   it("a Flat plan: asked to wait while its chart is built, then the Flat price of an account on it", async () => {
