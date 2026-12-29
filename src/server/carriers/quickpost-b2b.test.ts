@@ -63,7 +63,7 @@ describe("QuickPost B2B registration", () => {
     expect(getAdapter("quickpost_b2b")).toBe(ad);
     expect(CLIENT_MARGIN_PROVIDERS.some((p) => p.key === "quickpost_b2b" && p.mode === "B2B")).toBe(true);
     expect(serviceKey("quickpost_b2b", "B2B")).toBe("quickpost_b2b");
-    expect(sourceName("quickpost_b2b", "B2B", { service: "B2B" })).toBe("Partner network B2B · VIQP002B2B");
+    expect(sourceName("quickpost_b2b", "B2B", { service: "B2B" })).toBe("VIQP002B2B");
   });
 });
 

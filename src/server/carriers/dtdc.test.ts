@@ -61,7 +61,7 @@ describe("DTDC Direct registration", () => {
     expect(CLIENT_MARGIN_PROVIDERS.some((p) => p.key === "dtdc")).toBe(true);
     expect(EXPECTED_SERVICES.some((s) => s.key === "dtdc")).toBe(true);
     expect(serviceKey("dtdc", "B2C")).toBe("dtdc");
-    expect(sourceName("dtdc", "B2C", {})).toBe("DTDC Direct");
+    expect(sourceName("dtdc", "B2C", {})).toBe("VIDT001B2C");
     expect(pickMarkup([], "dtdc", "B2C", null)).toMatchObject({ bps: 2000 });
   });
 

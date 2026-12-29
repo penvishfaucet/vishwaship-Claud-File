@@ -16,7 +16,7 @@ import { bookingQuotes, modeByWeight } from "./booking-quotes";
 /**
  * Rate Calculator (website, portal, franchise): the shipment type follows the weight exactly as on the booking screen
  * (owner 2026-12-24): from the B2B weight B2B rates, below it B2C rates plus the real B2B services booking offers there.
- * Customer-facing names never reveal the aggregator Vishwaship books through (Shipmozo / Shipora X → "Partner network").
+ * Customer-facing names never reveal the aggregator Vishwaship books through (only the partner code is sent, owner 2026-12-29).
  */
 
 export const MSG = {
@@ -52,23 +52,23 @@ export type PublicRatesInput = z.infer<typeof PublicRatesInput>;
 
 /** The services the calculator compares (owner's list). */
 export const EXPECTED_SERVICES = [
-  { key: "delhivery_b2c", adapter: "delhivery_b2c", mode: "B2C", name: "Delhivery B2C" },
-  { key: "delhivery_b2b", adapter: "delhivery_b2b", mode: "B2B", name: "Delhivery B2B" },
-  { key: "shipmozo_b2c", adapter: "shipmozo", mode: "B2C", name: "Partner network B2C" },
-  { key: "shipmozo_b2b", adapter: "shipmozo", mode: "B2B", name: "Partner network B2B" },
-  { key: "shiprocket_b2c", adapter: "shiprocket", mode: "B2C", name: "Partner network B2C (2)" },
-  { key: "velocity_b2c", adapter: "velocity", mode: "B2C", name: "Partner network B2C (3)" },
-  { key: "shypfy_b2c", adapter: "shypfy", mode: "B2C", name: "Partner network B2C (4)" },
-  { key: "shypfy_b2b", adapter: "shypfy", mode: "B2B", name: "Partner network B2B (2)" },
-  { key: "indiapost", adapter: "indiapost", mode: "B2C", name: "India Post" },
-  { key: "ekart", adapter: "ekart", mode: "B2C", name: "Ekart Direct" },
-  { key: "dtdc", adapter: "dtdc", mode: "B2C", name: "DTDC Direct" },
-  { key: "quickpost_b2c", adapter: "quickpost", mode: "B2C", name: "Partner network B2C (5)" },
-  { key: "quickpost_b2b", adapter: "quickpost_b2b", mode: "B2B", name: "Partner network B2B (3)" },
-  { key: "blitzshipz_b2c", adapter: "blitzshipz", mode: "B2C", name: "Partner network B2C (6)" },
-  { key: "shipmozo_plus_b2c", adapter: "shipmozo_plus", mode: "B2C", name: "Partner network B2C (7)" },
-  { key: "fship_b2c", adapter: "fship", mode: "B2C", name: "Partner network B2C (8)" },
-  { key: "shipmozo_plus_b2b", adapter: "shipmozo_plus", mode: "B2B", name: "Partner network B2B (4)" },
+  { key: "delhivery_b2c", adapter: "delhivery_b2c", mode: "B2C" },
+  { key: "delhivery_b2b", adapter: "delhivery_b2b", mode: "B2B" },
+  { key: "shipmozo_b2c", adapter: "shipmozo", mode: "B2C" },
+  { key: "shipmozo_b2b", adapter: "shipmozo", mode: "B2B" },
+  { key: "shiprocket_b2c", adapter: "shiprocket", mode: "B2C" },
+  { key: "velocity_b2c", adapter: "velocity", mode: "B2C" },
+  { key: "shypfy_b2c", adapter: "shypfy", mode: "B2C" },
+  { key: "shypfy_b2b", adapter: "shypfy", mode: "B2B" },
+  { key: "indiapost", adapter: "indiapost", mode: "B2C" },
+  { key: "ekart", adapter: "ekart", mode: "B2C" },
+  { key: "dtdc", adapter: "dtdc", mode: "B2C" },
+  { key: "quickpost_b2c", adapter: "quickpost", mode: "B2C" },
+  { key: "quickpost_b2b", adapter: "quickpost_b2b", mode: "B2B" },
+  { key: "blitzshipz_b2c", adapter: "blitzshipz", mode: "B2C" },
+  { key: "shipmozo_plus_b2c", adapter: "shipmozo_plus", mode: "B2C" },
+  { key: "fship_b2c", adapter: "fship", mode: "B2C" },
+  { key: "shipmozo_plus_b2b", adapter: "shipmozo_plus", mode: "B2B" },
 ] as const;
 
 export type PublicServiceState = {
@@ -87,15 +87,9 @@ const FIXED_MODE: Record<string, "B2C" | "B2B"> = { delhivery_b2c: "B2C", delhiv
 export const serviceKey = (adapter: string, mode: "B2C" | "B2B") =>
   FIXED_MODE[adapter] ? adapter : adapter === "shiporax" ? `shipmozo_${mode.toLowerCase()}` : `${adapter}_${mode.toLowerCase()}`; // Shipora X is another partner-network route
 
-export function sourceName(adapter: string, mode: "B2C" | "B2B", config: Record<string, unknown> | null) {
-  if (adapter === "indiapost") return "India Post";
-  if (adapter === "ekart") return "Ekart Direct";
-  if (adapter === "dtdc") return "DTDC Direct";
-  if (FIXED_MODE[adapter] && adapter.startsWith("delhivery_")) return `Delhivery ${FIXED_MODE[adapter]}`;
-  if (adapter === "demo") return `Sample network ${mode}`;
-  const code = partnerCodeFor(adapter, config);
-  return `Partner network ${mode}${code ? ` · ${code}` : ""}`;
-}
+/** What a customer sees for the partner behind a rate: only its code, never its name (owner 2026-12-29). */
+export const sourceName = (adapter: string, mode: "B2C" | "B2B", config: Record<string, unknown> | null) =>
+  adapter === "demo" ? `Sample network ${mode}` : partnerCodeFor(adapter, config ?? { service: mode }) ?? "Courier partner";
 
 type Pin = { pin: string; result: PinResult };
 
@@ -160,7 +154,8 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
     .map((o: QuoteOffer) => (!ro.orgId && o.plans?.bronze ? { ...o.plans.bronze, plans: o.plans } : o)).sort(byCustomerPrice).map((o: QuoteOffer) => {
     const a = o.providerAccountId ? byId.get(o.providerAccountId) : undefined;
     const ad = a ? adapterOf(a) : "unknown";
-    return { ...presentOffer(o), source: { key: serviceKey(ad, o.mode), name: sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null) }, ...(ro.withCost ? { cost: offerCost(o) } : {}) };
+    const code = sourceName(ad, o.mode, (a?.configPublic as Record<string, unknown>) ?? null);
+    return { ...presentOffer(o), source: { key: code, name: code }, ...(ro.withCost ? { cost: offerCost(o) } : {}) };
   });
   const statuses = runs.flatMap((r) => r.statuses);
 
@@ -181,7 +176,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
       continue;
     }
     seen.add(key);
-    services.push({ key, mode: st.mode, name: sourceName(ad, st.mode, (a?.configPublic as Record<string, unknown>) ?? null).replace(/ · .*$/, ""), state, note: state === "available" ? undefined : st.message, count: st.count });
+    services.push({ key, mode: st.mode, name: sourceName(ad, st.mode, (a?.configPublic as Record<string, unknown>) ?? null), state, note: state === "available" ? undefined : st.message, count: st.count });
   }
   for (const e of EXPECTED_SERVICES) {
     if (seen.has(e.key)) continue;
@@ -191,7 +186,7 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
     if (!modes.includes(e.mode)) continue;
     const notOffered = v.paymentType === "fod" && e.mode === "B2C";
     services.push({
-      key: e.key, name: e.name, mode: e.mode, count: 0,
+      key: e.key, name: sourceName(e.adapter, e.mode, null), mode: e.mode, count: 0,
       state: notOffered ? "not_offered" : !connected ? "not_connected" : live ? "no_service" : "inactive",
       note: notOffered ? "FOD is only for B2B shipments" : !connected ? "Not connected yet" : live ? undefined : "Not switched on yet",
     });
@@ -199,7 +194,8 @@ export async function publicRates(v: PublicRatesInput, ro: RatesOptions = {}) {
   services.sort((a, b) => EXPECTED_SERVICES.findIndex((e) => e.key === a.key) - EXPECTED_SERVICES.findIndex((e) => e.key === b.key));
 
   const empty = offers.length ? null : emptyRouteMessage(statuses, v.originPincode, v.destinationPincode);
-  return { ok: true as const, offers, services, pins, empty, chargeableKg: chargeableKg(v.packages) };
+  // the keys name the partner: numbered before they leave the server
+  return { ok: true as const, offers, services: services.map((s, i) => ({ ...s, key: `s${i + 1}` })), pins, empty, chargeableKg: chargeableKg(v.packages) };
 }
 
 export const pinView = (p: PinResult) => p.status === "found" ? { city: p.city, state: p.state, locality: p.locality ?? null } : null;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: async () => { throw new Error("no db in this test"); }, schema: {} }));
-const { emptyRouteMessage, MSG, PublicRatesInput, offerCost, serviceKey, sourceName } = await import("./public-rates");
+const { emptyRouteMessage, MSG, EXPECTED_SERVICES, PublicRatesInput, offerCost, serviceKey, sourceName } = await import("./public-rates");
 const { boxTotals, boxesInCm } = await import("@/components/site/RateCalcV3");
 
 const O = "249402", D = "400001";
@@ -56,10 +56,12 @@ describe("service keys", () => {
 });
 
 describe("customer-facing source names", () => {
-  it("names Delhivery, never the aggregator", () => {
-    expect(sourceName("delhivery_b2b", "B2B", null)).toBe("Delhivery B2B");
-    expect(sourceName("shipmozo", "B2C", null)).toMatch(/^Partner network B2C/);
-    expect(sourceName("shiporax", "B2C", { partnerCode: "VSX" })).toBe("Partner network B2C · VSX");
+  it("is the partner code only, never a name", () => {
+    expect(sourceName("delhivery_b2b", "B2B", null)).toBe("DHL0002B2B");
+    expect(sourceName("shipmozo", "B2C", null)).toBe("VISW001B2C");
+    expect(sourceName("shiporax", "B2C", { partnerCode: "VSX" })).toBe("VSX");
+    expect(sourceName("blitzshipz", "B2C", { partnerCode: "BLITZSHIPZ00B2C" })).toBe("VIBZ001B2C");
+    for (const e of EXPECTED_SERVICES) expect(sourceName(e.adapter, e.mode, null)).toMatch(/^[A-Z]+\d+B2[BC]$/);
   });
 });
 

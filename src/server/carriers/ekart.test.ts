@@ -60,7 +60,7 @@ describe("Ekart Direct registration", () => {
     expect(CLIENT_MARGIN_PROVIDERS.some((p) => p.key === "ekart")).toBe(true);
     expect(EXPECTED_SERVICES.some((s) => s.key === "ekart")).toBe(true);
     expect(serviceKey("ekart", "B2C")).toBe("ekart");
-    expect(sourceName("ekart", "B2C", {})).toBe("Ekart Direct");
+    expect(sourceName("ekart", "B2C", {})).toBe("VIEK001B2C");
   });
 });
 

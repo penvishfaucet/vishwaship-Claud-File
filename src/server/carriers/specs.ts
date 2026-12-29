@@ -403,7 +403,8 @@ export const DEFAULT_PARTNER_CODES: Record<string, string> = {
 
 export function partnerCodeFor(adapter: string, config: Record<string, unknown> | null | undefined): string | null {
   const own = typeof config?.partnerCode === "string" ? config.partnerCode.trim() : "";
-  if (own) return own;
+  // customers see the code: one typed with the partner's name in it (BLITZSHIPZ00B2C) gives way to the default (owner 2026-12-29)
+  if (own && !own.toLowerCase().replace(/[^a-z0-9]/g, "").includes(adapter.split("_")[0])) return own;
   const service = config?.service === "B2B" || adapter === "delhivery_b2b" ? "B2B" : "B2C";
   return DEFAULT_PARTNER_CODES[`${adapter}:${service}`] ?? null;
 }

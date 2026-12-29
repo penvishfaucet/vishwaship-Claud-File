@@ -440,7 +440,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     {push === o && <PushBadge label={pushLabel(o, offers)} />}
                     <div className="who">
                       <span className="lg">{logo ? <img src={logo} alt="" /> : <span className="ini">{o.carrierName.slice(0, 2).toUpperCase()}</span>}</span>
-                      <span className="nm"><b>{o.carrierName} <span className={`rc-mode ${o.mode.toLowerCase()}`}>{o.mode}</span></b><span>{o.serviceName}</span>{!lite.on && <span className="src">via {o.source.name}</span>}</span>
+                      <span className="nm"><b>{o.carrierName} <span className={`rc-mode ${o.mode.toLowerCase()}`}>{o.mode}</span></b><span>{o.serviceName}</span>{!lite.on && <span className="src">Code: {o.source.name}</span>}</span>
                     </div>
                     <ul className="facts">
                       <li><Scale size={15} aria-hidden="true" />{kgText(o.chargeableWeightGrams / 1000)} kg chargeable</li>
