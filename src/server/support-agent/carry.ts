@@ -44,6 +44,12 @@ const noAnswerTicket = (language: string) => /hinglish/i.test(language)
     ? "नमस्ते,\n\nहमें इस टिकट पर आपसे माँगी गई जानकारी अभी तक नहीं मिली है, इसलिए हम इसे Solved कर रहे हैं।\n\nअगर समस्या अब भी है, तो बस इसी टिकट पर जवाब लिख दीजिए। टिकट दोबारा खुल जाएगा और हम आगे काम करेंगे।\n\nसादर,\nVishwaship Support Team"
     : "Hello,\n\nWe have not received the details we asked for on this ticket, so we are marking it as Solved.\n\nIf you still need help, simply reply on this ticket. It will open again and we will continue from there.\n\nWarm regards,\nVishwaship Support Team";
 
+async function isHeld(messageId: string) {
+  const X = schema.supportAgentMessages;
+  const [m] = await (await getDb()).select({ s: X.status }).from(X).where(eq(X.id, messageId));
+  return m?.s === "held";
+}
+
 /** `hindi`: the same reason for the owner's mail. */
 async function save(t: Ticket, care: TicketCare, hindi?: { why: string; next: string }) {
   const db = await getDb();
@@ -117,7 +123,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     const lastCustomer = msgs.filter((m) => m.authorKind === "customer").at(-1);
     const nudges = old && lastCustomer && lastCustomer.createdAt.getTime() < Date.parse(old.at) ? old.nudges : 0;
     const r = await reviewTicket({
-      chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f, now) : null,
+      partnerMails: settings.mode === "auto" ? settings.partnerMails : "each", chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f, now) : null,
       partner: f ? partnerLabel(f.provider) : null, complaint: esc ? await complaintBrief(esc) : null, nudges,
       customerName: await customerName(t, lastCustomer?.authorUserId ?? null), account: await accountFacts(t.orgId), others: await otherNews(t, now),
       messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" })),
@@ -155,6 +161,8 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
         wrote = true;
         const mail = await raiseWithPartner({ f, ticketId: id, issueType: r.issueType as IssueType, mail: { subject: r.partnerSubject, body: r.partnerBody } });
         const note = mail ? await autoSend(mail, settings) : "";
+        const later = mail && !note && settings.partnerMails !== "each" ? await isHeld(mail) : false;
+        if (later) { why = settings.partnerMails === "hold" ? "The courier complaint is saved but not sent: mails to courier partners are paused" : "The courier complaint goes with the next daily mail"; next = settings.partnerMails === "hold" ? "Call the courier partner or use their panel if it is urgent" : "Nothing to do, it goes by itself"; }
         if (note) { on = "team"; why = `The courier mail is not sent yet${note}`; next = "Check it in Support Agent → To approve"; hindi = { why: "Courier ko complaint ki mail abhi nahi gayi hai.", next: "Admin mein Support Agent → To approve kholkar mail bhej dijiye." }; }
       }
       if (r.customerMessage && speaks) await say(r.customerMessage);

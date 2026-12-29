@@ -51,7 +51,7 @@ export async function mailNdrRequest(caseId: string, asked: string): Promise<"se
 
   const kind = row.c.requestedAction as NdrKind, api = !p.manual;
   const { shipmentFacts } = await import("@/server/support-agent/context");
-  const { mailPartner } = await import("@/server/support-agent/agent");
+  const { getAgentSettings, mailPartner } = await import("@/server/support-agent/agent");
   let r: Awaited<ReturnType<typeof mailPartner>> = { messageId: null, sent: false, note: "Shipment record not found" };
   try {
     const f = await shipmentFacts(row.sh.id);
@@ -63,7 +63,7 @@ export async function mailNdrRequest(caseId: string, asked: string): Promise<"se
   const { PANEL_REATTEMPT, alertPanelReattempt } = await import("./panel-return");
   if (kind !== "rto" && !PANEL_REATTEMPT[row.sh.provider]) {
     if (r.sent) await db.update(C).set({ status: "acknowledged", requestPayload: merge({ pushedAt: new Date().toISOString() }) }).where(and(eq(C.id, caseId), eq(C.status, "action_requested")));
-    else await alertPanelReattempt(row.sh, caseId, kind, "", asked);
+    else if (!r.held || (await getAgentSettings()).partnerMails === "hold") await alertPanelReattempt(row.sh, caseId, kind, "", asked);
   }
   return r.sent ? "sent" : "waiting";
 }

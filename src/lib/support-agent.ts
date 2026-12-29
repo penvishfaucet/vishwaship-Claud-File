@@ -76,6 +76,20 @@ export const CANCEL_BOT = "system:cancel";
 export const PICKUP_WATCH_HOURS = 8;
 
 export type AgentMode = "approve" | "auto";
+/**
+ * How the automatic mails to courier partners leave (owner 2026-12-29: Velocity and QuickPost asked for one mail a day):
+ *   hold    nothing leaves by itself; every issue is recorded and waits (status "held")
+ *   digest  one mail per partner per day with everything still open (support-agent/digest.ts)
+ *   each    one mail per issue at once, as before 2026-12-29
+ * A mail a person sends by pressing Send always leaves.
+ */
+export type PartnerMails = "hold" | "digest" | "each";
+/** Cannot wait for the next daily mail: the rider may collect a cancelled parcel, QuickPost takes weight disputes for 24 hours only. */
+export const urgentIssue = (issue: string | null | undefined, provider: string) => issue === "cancel_request" || (issue === "weight_dispute" && provider.startsWith("quickpost"));
+/** Does an automatic mail about this issue have to wait? */
+export const mailWaits = (s: Pick<AgentSettings, "partnerMails" | "urgentMails">, issue: string | null | undefined, provider: string) =>
+  s.partnerMails === "hold" || (s.partnerMails === "digest" && !(s.urgentMails && urgentIssue(issue, provider)));
+export const HELD_NOTE: Record<PartnerMails, string> = { hold: "Mails to courier partners are paused: this one is saved and waits", digest: "Waits for the next daily mail to this partner", each: "" };
 export type AgentSettings = {
   /** Agent reads new tickets and drafts replies / partner mails. */
   enabled: boolean;
@@ -114,6 +128,11 @@ export type AgentSettings = {
   carry: boolean;
   /** A booking without a pickup scan after 8 hours is raised with the courier partner by itself (support-agent/pickup-watch.ts). */
   pickupWatch: boolean;
+  partnerMails: PartnerMails;
+  /** Time of the daily mail, IST ("09:30"). */
+  digestAt: string;
+  /** With the daily mail: urgentIssue() cases still go at once on their own. */
+  urgentMails: boolean;
 };
 
 /** Starting knowledge for the AI (Admin → Support Agent → Settings can change it). Only what is true of Vishwaship today. */
@@ -129,7 +148,7 @@ Support: customers raise tickets in Support; replies appear on the ticket and by
 export const AGENT_DEFAULTS: AgentSettings = {
   enabled: false, mode: "approve", mailboxId: null, senderEmail: "", accountEmails: {}, customerIds: {}, followUpHours: 24, maxFollowUps: 3,
   signature: "Regards,\nEscalations Team\nVishwaship",
-  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, ownerCallEmails: ["penvishecoproducts@gmail.com"], dailyDigest: true, carry: false, pickupWatch: true,
+  customerAutoReply: true, instantAck: true, knowledge: DEFAULT_KNOWLEDGE, teamEmails: [], copyEmails: [], copyReplies: false, ownerCallEmails: ["penvishecoproducts@gmail.com"], dailyDigest: true, carry: false, pickupWatch: true, partnerMails: "hold", digestAt: "09:30", urgentMails: false,
 };
 
 /** The owner's copies for one mail, without the addresses already on it. */

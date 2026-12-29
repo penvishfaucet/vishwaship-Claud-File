@@ -53,7 +53,7 @@ beforeAll(async () => {
   await db.insert(schema.users).values({ id: "u1", orgId: "org", kind: "customer", name: "Ramesh", email: "r@s.in" });
   await MB.saveMailbox(null, { label: "x", email: "us@gmail.com", displayName: "V", kind: "gmail", password: "abcd efgh ijkl mnop" }, "o");
   await A.saveContact({ provider: "shipmozo", to: "help@shipmozo.com", cc: "" }, "o");
-  await A.saveAgentSettings({ enabled: true, mode: "auto", carry: true }, "o");
+  await A.saveAgentSettings({ enabled: true, partnerMails: "each", mode: "auto", carry: true }, "o");
 });
 beforeEach(() => { review = base; calls = []; sent.length = 0; during = null; });
 

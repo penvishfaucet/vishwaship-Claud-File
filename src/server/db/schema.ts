@@ -3077,7 +3077,7 @@ export const partnerEscalations = pgTable("partner_escalations", {
  */
 export const supportAgentMessages = pgTable("support_agent_messages", {
   id: id(),
-  kind: text("kind").notNull(), // partner_email | partner_update | partner_followup | partner_reply | customer_reply
+  kind: text("kind").notNull(), // partner_email | partner_update | partner_followup | partner_digest | partner_reply | customer_reply
   direction: text("direction").notNull().default("out"), // out | in
   escalationId: text("escalation_id"),
   ticketId: text("ticket_id"),
@@ -3088,7 +3088,7 @@ export const supportAgentMessages = pgTable("support_agent_messages", {
   subject: text("subject"),
   body: text("body").notNull(),
   language: text("language"),
-  status: text("status").notNull().default("draft"), // draft | sending | sent | failed | discarded | received
+  status: text("status").notNull().default("draft"), // draft | held | sending | sent | failed | discarded | received
   aiGenerated: boolean("ai_generated").notNull().default(false),
   /** The agent's own short note for the owner (what it understood). */
   aiNote: text("ai_note"),
@@ -3099,6 +3099,8 @@ export const supportAgentMessages = pgTable("support_agent_messages", {
   /** Files on the mail (TicketAttachment[]): the customer's proof going out, or what the partner attached. */
   attachments: jsonb("attachments").notNull().default([]),
   dedupeKey: text("dedupe_key"),
+  /** What this mail to a partner is about (IssueType); null on older rows and on customer replies. */
+  issueType: text("issue_type"),
   createdBy: text("created_by"),
   approvedBy: text("approved_by"),
   sentAt: ts("sent_at"),

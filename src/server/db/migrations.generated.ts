@@ -2438,5 +2438,14 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800750000000,
   "hash": "b746f84dc0dc1e83973d276cbb52a5156c3c81c4dd74bf019560228c96e59a90"
+ },
+ {
+  "tag": "0147_partner_mail_issue",
+  "sql": [
+   "-- One mail per courier partner per day (owner 2026-12-29): what each mail to a partner is about, so that issues that wait can be grouped.\n-- Additive only. Rollback: rollback/0147_partner_mail_issue.sql\nALTER TABLE \"support_agent_messages\" ADD COLUMN IF NOT EXISTS \"issue_type\" text;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800760000000,
+  "hash": "c0d0d07fc7220fc1fe98795a0b0aafcf257de762788b177e5c16e1cb02d9ede9"
  }
 ];

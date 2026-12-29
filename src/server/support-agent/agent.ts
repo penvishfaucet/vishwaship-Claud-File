@@ -9,7 +9,7 @@ import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
 import { CHAT_CATEGORY } from "@/lib/support-chat";
-import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, knownSender, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
+import { AGENT_DEFAULTS, type AgentSettings, CATEGORY_ISSUE, EMAIL_RE, HELPDESK_SENDERS, PANEL_ONLY_RE, ISSUE_KEYS, CANCEL_BOT, NDR_BOT, PICKUP_BOT, HELD_NOTE, knownSender, mailWaits, type PartnerMails, type IssueType, issueEnglish, ownerCopies, parseEmails, partnerLabel } from "@/lib/support-agent";
 import { AgentAiError, type AiImage, aiReady, analyzeTicket, draftComplaint, readPartnerReply } from "./ai";
 import { aiTyping } from "@/server/support/typing";
 import { othersBrief, runningOthers } from "@/server/support/duplicates";
@@ -65,10 +65,15 @@ export async function saveAgentSettings(v: Partial<AgentSettings>, by: string) {
     dailyDigest: v.dailyDigest ?? cur.dailyDigest,
     carry: v.carry ?? cur.carry,
     pickupWatch: v.pickupWatch ?? cur.pickupWatch,
+    partnerMails: (["hold", "digest", "each"] as PartnerMails[]).find((x) => x === v.partnerMails) ?? cur.partnerMails,
+    digestAt: /^([01]\d|2[0-3]):[0-5]\d$/.test(v.digestAt ?? "") ? v.digestAt! : cur.digestAt,
+    urgentMails: v.urgentMails ?? cur.urgentMails,
   };
   const db = await getDb();
   await db.insert(schema.pricingSettings).values({ key: KEY, value: next }).onConflictDoUpdate({ target: schema.pricingSettings.key, set: { value: next, updatedAt: new Date() } });
-  await audit({ actorUserId: by, actorKind: "staff", action: "support_agent.settings", details: { enabled: next.enabled, mode: next.mode, mailbox: next.mailboxId, followUpHours: next.followUpHours, maxFollowUps: next.maxFollowUps } });
+  // back to one mail per issue: what waited does not leave in one burst, a person looks at it first
+  if (next.partnerMails === "each" && cur.partnerMails !== "each") await db.update(schema.supportAgentMessages).set({ status: "draft" }).where(eq(schema.supportAgentMessages.status, "held"));
+  await audit({ actorUserId: by, actorKind: "staff", action: "support_agent.settings", details: { partnerMails: next.partnerMails, digestAt: next.digestAt, urgentMails: next.urgentMails, enabled: next.enabled, mode: next.mode, mailbox: next.mailboxId, followUpHours: next.followUpHours, maxFollowUps: next.maxFollowUps } });
   return next;
 }
 
@@ -287,7 +292,7 @@ export async function createComplaint(a: ComplaintInput) {
   const msgId = newId("sam");
   const files = await customerFiles(a.ticketId, null, a.by === AGENT_USER || a.by === NDR_BOT ? a.pictures ?? [] : null);
   await db.insert(schema.supportAgentMessages).values({ id: msgId, attachments: files, kind: "partner_email", escalationId: escId, ticketId: a.ticketId ?? null, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null,
-    toEmails: to, ccEmails: cc, subject, body: withSignature(withAccount(mail.body, f.provider, settings), settings.signature), language: "English", status: "draft", aiGenerated: ai,
+    toEmails: to, ccEmails: cc, subject, body: withSignature(withAccount(mail.body, f.provider, settings), settings.signature), language: "English", status: "draft", issueType: issue, aiGenerated: ai,
     aiNote: [aiNote, !to.length ? noAddressNote(f.provider) : null].filter(Boolean).join(" ") || null, createdBy: a.by });
   await audit({ actorUserId: a.by.startsWith("system:") ? null : a.by, actorKind: a.by.startsWith("system:") ? "system" : "staff", orgId: f.orgId, action: "support_agent.complaint_drafted", targetType: "partner_escalation", targetId: escId, details: { awb: f.awb, issue, ai, ticket: a.ticketId ?? null } });
   if (issue === "rto_request") await panelReturn(f.shipmentId);
@@ -329,15 +334,17 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
   const { to, cc, mailbox } = await addressing(a.f.provider, a.f.carrierCode, settings);
   const attachments = await customerFiles(a.ticketId, open.id, a.pictures ?? []);
   const aiNote = to.length ? null : noAddressNote(a.f.provider);
-  const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]), inArray(M.status, ["draft", "failed"]))).orderBy(desc(M.createdAt)).limit(1);
+  // a mail held for the daily mail is replaced only by news on the same issue: a weight dispute never pushes out a re-attempt
+  const [waiting] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, open.id), inArray(M.kind, ["partner_email", "partner_update"]),
+    or(inArray(M.status, ["draft", "failed"]), and(eq(M.status, "held"), eq(M.issueType, a.issueType))))).orderBy(desc(M.createdAt)).limit(1);
   if (waiting) {
-    const u = await db.update(M).set({ body, attachments, ticketId: a.ticketId, aiNote, aiGenerated: true, status: "draft", error: null, ...(to.length ? { toEmails: to, ccEmails: cc } : {}) })
-      .where(and(eq(M.id, waiting.id), inArray(M.status, ["draft", "failed"]))).returning({ id: M.id });
+    const u = await db.update(M).set({ body, attachments, ticketId: a.ticketId, aiNote, aiGenerated: true, status: "draft", issueType: a.issueType, error: null, ...(to.length ? { toEmails: to, ccEmails: cc } : {}) })
+      .where(and(eq(M.id, waiting.id), inArray(M.status, ["draft", "failed", "held"]))).returning({ id: M.id });
     if (u.length) return waiting.id;
   }
   const id = newId("sam");
   await db.insert(M).values({ id, kind: "partner_update", escalationId: open.id, ticketId: a.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
-    subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body, attachments, language: "English", status: "draft", aiGenerated: true, aiNote, createdBy: AGENT_USER });
+    subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body, attachments, language: "English", status: "draft", issueType: a.issueType, aiGenerated: true, aiNote, createdBy: AGENT_USER });
   return id;
 }
 
@@ -345,30 +352,34 @@ export async function raiseWithPartner(a: { f: ShipmentFacts; ticketId: string; 
  * One automatic mail about a shipment to its courier partner: on the thread of the complaint already running, else as a new
  * complaint. A draft that waits there is left alone. Sent at once in auto mode; otherwise it waits in "To approve".
  */
-export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; mail: { subject: string; body: string }; onlyIfAddress?: boolean; files?: TicketAttachment[]; /** Instead of the saved contacts. */ address?: { to: string[]; cc: string[] } }): Promise<{ messageId: string | null; sent: boolean; note: string }> {
+export async function mailPartner(a: { f: ShipmentFacts; issueType: IssueType; mail: { subject: string; body: string }; onlyIfAddress?: boolean; files?: TicketAttachment[]; /** Instead of the saved contacts. */ address?: { to: string[]; cc: string[] }; /** The staff member who pressed Send; empty = automatic. */ by?: string | null; /** Author of an automatic mail. */ bot?: string }): Promise<{ messageId: string | null; sent: boolean; held?: boolean; note: string }> {
   const settings = await getAgentSettings();
   if (!settings.enabled) return { messageId: null, sent: false, note: "The support agent is switched off" };
   const found = await addressing(a.f.provider, a.f.carrierCode, settings), { mailbox } = found, { to, cc } = a.address?.to.length ? a.address : found;
   if (!to.length && a.onlyIfAddress) return { messageId: null, sent: false, note: `No escalation email set for ${partnerLabel(a.f.provider)}` };
   const db = await getDb();
-  const E = schema.partnerEscalations;
-  const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), inArray(E.status, ["awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
+  const E = schema.partnerEscalations, Msg = schema.supportAgentMessages, bot = a.bot ?? NDR_BOT;
+  // while mails wait, the complaint that waits is the running one: a second issue joins it instead of opening another
+  const waits = !a.by && settings.mode === "auto" && !!to.length && mailWaits(settings, a.issueType, a.f.provider);
+  const [open] = await db.select().from(E).where(and(eq(E.shipmentId, a.f.shipmentId), or(inArray(E.status, ["awaiting_reply", "replied"]),
+    waits ? and(eq(E.status, "draft"), sql`exists (select 1 from support_agent_messages h where h.escalation_id = ${E.id} and h.status = 'held')`) : undefined))).orderBy(desc(E.createdAt)).limit(1);
   let messageId: string;
   if (open) {
+    if (waits) await db.update(Msg).set({ status: "discarded", error: "Replaced by a newer request" }).where(and(eq(Msg.escalationId, open.id), eq(Msg.status, "held"), eq(Msg.kind, "partner_update"), eq(Msg.issueType, a.issueType)));
     messageId = newId("sam");
     await db.insert(schema.supportAgentMessages).values({ id: messageId, kind: "partner_update", escalationId: open.id, ticketId: open.ticketId, mailboxId: mailbox?.id ?? null, fromEmail: mailbox?.email ?? null, toEmails: to, ccEmails: cc,
-      subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body: withSignature(withAccount(a.mail.body, a.f.provider, settings), settings.signature), language: "English", status: "draft",
-      aiNote: to.length ? null : noAddressNote(a.f.provider), createdBy: NDR_BOT });
+      subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body: withSignature(withAccount(a.mail.body, a.f.provider, settings), settings.signature), language: "English", status: "draft", issueType: a.issueType,
+      aiNote: to.length ? null : noAddressNote(a.f.provider), createdBy: bot });
   } else {
-    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: NDR_BOT, draft: a.mail, useAi: false });
+    const c = await createComplaint({ shipmentId: a.f.shipmentId, issueType: a.issueType, by: bot, draft: a.mail, useAi: false });
     if (!c.ok) return { messageId: null, sent: false, note: c.message };
     messageId = c.messageId;
   }
   if (a.files?.length || a.address?.to.length) await db.update(schema.supportAgentMessages).set({ attachments: a.files ?? [], toEmails: to, ccEmails: cc, ...(to.length ? { aiNote: null } : {}) }).where(eq(schema.supportAgentMessages.id, messageId));
   if (!to.length) return { messageId, sent: false, note: noAddressNote(a.f.provider) };
   if (settings.mode !== "auto") return { messageId, sent: false, note: "Waiting for approval in Support Agent" };
-  const r = await sendDraft(messageId, {}, NDR_BOT);
-  return { messageId, sent: r.ok, note: r.ok ? "" : r.message.slice(0, 200) };
+  const r = await sendDraft(messageId, {}, a.by || bot);
+  return { messageId, sent: r.ok, held: !r.ok && !!r.held, note: r.ok ? "" : r.message.slice(0, 200) };
 }
 
 const istStamp = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -383,7 +394,8 @@ export async function complaintBrief(e: typeof schema.partnerEscalations.$inferS
   const db = await getDb();
   const M = schema.supportAgentMessages;
   const msgs = await db.select().from(M).where(and(eq(M.escalationId, e.id), inArray(M.status, ["sent", "received"]), ne(M.kind, "customer_reply"))).orderBy(desc(M.createdAt)).limit(last);
-  return [`Issue: ${issueEnglish(e.issueType)} · ${e.lastReplyAt ? "partner has replied" : "waiting for the partner's reply"}`,
+  const [held] = await db.select({ id: M.id }).from(M).where(and(eq(M.escalationId, e.id), eq(M.status, "held"))).limit(1);
+  return [`Issue: ${issueEnglish(e.issueType)} · ${e.lastReplyAt ? "partner has replied" : e.lastSentAt ? "waiting for the partner's reply" : "recorded, NOT sent to the partner yet"}${held && e.lastSentAt ? " · our newest mail is recorded but NOT sent yet" : ""}`,
     ...msgs.reverse().map((m) => `<${m.direction === "in" ? "partner_reply" : "our_mail"}>\n${istStamp(m.sentAt ?? m.createdAt)}${m.direction === "out" && (m.attachments as TicketAttachment[])?.length ? ` · ${(m.attachments as TicketAttachment[]).length} file(s) attached` : ""}\n${m.body.slice(0, 1500)}\n</${m.direction === "in" ? "partner_reply" : "our_mail"}>`)].join("\n");
 }
 
@@ -395,12 +407,12 @@ export type Edits = { to?: string | string[]; cc?: string | string[]; subject?: 
  * Send a draft (owner's "Approve & send", or the agent in auto mode). A draft is claimed once (draft/failed → sending),
  * so two clicks never send twice. Partner mails go from the mailbox; customer replies are posted on the ticket.
  */
-export async function sendDraft(id: string, edits: Edits, by: string): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function sendDraft(id: string, edits: Edits, by: string): Promise<{ ok: true } | { ok: false; message: string; held?: boolean }> {
   const db = await getDb();
   const [m] = await db.select().from(schema.supportAgentMessages).where(eq(schema.supportAgentMessages.id, id));
   if (!m || m.direction !== "out") return { ok: false, message: "Message not found" };
   if (m.status === "sent") return { ok: false, message: "Already sent" };
-  if (m.status !== "draft" && m.status !== "failed") return { ok: false, message: `This message is ${m.status}` };
+  if (m.status !== "draft" && m.status !== "failed" && m.status !== "held") return { ok: false, message: `This message is ${m.status}` };
   const body = (edits.body ?? m.body).trim();
   if (!body) return { ok: false, message: "The message is empty" };
   const settings = await getAgentSettings();
@@ -429,13 +441,18 @@ export async function sendDraft(id: string, edits: Edits, by: string): Promise<{
   const to = edits.to !== undefined ? parseEmails(edits.to) : parseEmails(m.toEmails as string[]);
   const cc = (edits.cc !== undefined ? parseEmails(edits.cc) : parseEmails(m.ccEmails as string[])).filter((e) => !to.includes(e));
   if (!to.length) return { ok: false, message: "Add the partner's escalation email in “To”" };
+  // the one gate for every automatic mail to a partner (owner 2026-12-29): it is kept, never lost, and the customer is not told it went
+  if (by.startsWith("system:") && mailWaits(settings, m.issueType ?? esc.issueType, esc.provider)) {
+    await db.update(schema.supportAgentMessages).set({ status: "held", error: null, toEmails: to, ccEmails: cc }).where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed", "held"])));
+    return { ok: false, held: true, message: HELD_NOTE[settings.partnerMails] };
+  }
   const mailbox = await partnerMailbox(settings);
   if (!mailbox) return { ok: false, message: "Add your mailbox first: Support Agent → Settings → Mailboxes" };
   const earlier = await db.select({ mid: schema.supportAgentMessages.messageId, dir: schema.supportAgentMessages.direction, subject: schema.supportAgentMessages.subject }).from(schema.supportAgentMessages)
     .where(and(eq(schema.supportAgentMessages.escalationId, esc.id), isNotNull(schema.supportAgentMessages.messageId))).orderBy(asc(schema.supportAgentMessages.createdAt));
   const subject = withRef(withTheirTicket((edits.subject ?? m.subject ?? esc.subject).trim() || esc.subject, m.kind === "partner_email" ? null : earlier.filter((x) => x.dir === "in").at(-1)?.subject), esc.ref);
   const claimed = await db.update(schema.supportAgentMessages).set({ status: "sending", toEmails: to, ccEmails: cc, subject, body, mailboxId: mailbox.id, fromEmail: mailbox.email, approvedBy: by })
-    .where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed"]))).returning({ id: schema.supportAgentMessages.id });
+    .where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed", "held"]))).returning({ id: schema.supportAgentMessages.id });
   if (!claimed.length) return { ok: false, message: "Already being sent" };
   // thread follow-ups under the earlier mails of this complaint
   const refs = earlier.map((x) => x.mid!).filter(Boolean);
@@ -533,7 +550,7 @@ export async function ticketForComplaint(escId: string): Promise<string | null> 
 }
 
 /** Tells the customer on their ticket, once per complaint, after it has really gone out. Never throws: the complaint is already sent. */
-async function tellCustomerRaised(escalationId: string) {
+export async function tellCustomerRaised(escalationId: string) {
   try {
     const db = await getDb();
     const [e] = await db.select().from(schema.partnerEscalations).where(eq(schema.partnerEscalations.id, escalationId));
@@ -559,7 +576,7 @@ export async function markRaisedInPanel(id: string, partnerRef: string, by: stri
   if (!m?.escalationId || m.direction !== "out" || m.kind === "customer_reply") return { ok: false, message: "Complaint not found" };
   const ref = partnerRef.trim().slice(0, 60) || null, now = new Date();
   const done = await db.update(M).set({ status: "sent", sentAt: now, toEmails: [], ccEmails: [], error: null, approvedBy: by, aiNote: `Raised in the partner's panel${ref ? ` · their ticket ${ref}` : ""}` })
-    .where(and(eq(M.id, id), inArray(M.status, ["draft", "failed"]))).returning({ id: M.id });
+    .where(and(eq(M.id, id), inArray(M.status, ["draft", "failed", "held"]))).returning({ id: M.id });
   if (!done.length) return { ok: false, message: "Already sent" };
   const settings = await getAgentSettings();
   await db.update(E).set({ status: "awaiting_reply", lastSentAt: now, nextFollowUpAt: new Date(now.getTime() + settings.followUpHours * 3600_000), updatedAt: now, ...(ref ? { partnerRef: ref } : {}) }).where(eq(E.id, m.escalationId));
@@ -570,7 +587,7 @@ export async function markRaisedInPanel(id: string, partnerRef: string, by: stri
 
 export async function discardDraft(id: string, by: string) {
   const db = await getDb();
-  const r = await db.update(schema.supportAgentMessages).set({ status: "discarded", approvedBy: by }).where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed"]))).returning({ esc: schema.supportAgentMessages.escalationId, kind: schema.supportAgentMessages.kind });
+  const r = await db.update(schema.supportAgentMessages).set({ status: "discarded", approvedBy: by }).where(and(eq(schema.supportAgentMessages.id, id), inArray(schema.supportAgentMessages.status, ["draft", "failed", "held"]))).returning({ esc: schema.supportAgentMessages.escalationId, kind: schema.supportAgentMessages.kind });
   // a complaint whose first mail is thrown away was never raised
   if (r[0]?.kind === "partner_email" && r[0].esc) await db.update(schema.partnerEscalations).set({ status: "closed", updatedAt: new Date() }).where(and(eq(schema.partnerEscalations.id, r[0].esc), eq(schema.partnerEscalations.status, "draft")));
   await audit({ actorUserId: by, actorKind: "staff", action: "support_agent.draft_discarded", targetId: id });
@@ -676,7 +693,7 @@ async function linkFromText(t: LinkRow, said: string[]): Promise<{ t: LinkRow; u
 export async function autoSend(messageId: string, settings: AgentSettings): Promise<string> {
   if (settings.mode !== "auto") return " — courier complaint waiting for your approval";
   const s = await sendDraft(messageId, {}, AGENT_USER);
-  if (s.ok) return "";
+  if (s.ok || s.held) return ""; // held: nothing for a person to do, it leaves with the daily mail
   const db = await getDb();
   await db.update(schema.supportAgentMessages).set({ aiNote: sql`coalesce(${schema.supportAgentMessages.aiNote}, '') || ${` Auto-send stopped: ${s.message}`}` }).where(eq(schema.supportAgentMessages.id, messageId));
   return " — the courier complaint could not be sent automatically";
@@ -745,6 +762,7 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   // the customer's other running tickets on this parcel: the same complaint is worked on only once
   let others = await runningOthers(t, t.shipmentId !== row.shipmentId);
   const analyze = async (pick: boolean) => analyzeTicket({
+      partnerMails: settings.mode === "auto" ? settings.partnerMails : "each",
       chat: t.category === CHAT_CATEGORY, running: await othersBrief(others),
       late, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f) : null,
       recent: pick ? recent : null, images,
@@ -851,7 +869,10 @@ export async function sweepFollowUps(now = new Date()) {
   const settings = await getAgentSettings();
   if (!settings.enabled) return { drafted: 0 };
   const db = await getDb();
-  const due = await db.select().from(schema.partnerEscalations).where(and(eq(schema.partnerEscalations.status, "awaiting_reply"), lte(schema.partnerEscalations.nextFollowUpAt, now))).limit(50);
+  // no reminder mails while mails wait or go once a day; what staff must look at in a partner's panel still rings
+  const E = schema.partnerEscalations, noMails = settings.mode === "auto" && settings.partnerMails !== "each";
+  const due = await db.select().from(E).where(and(eq(E.status, "awaiting_reply"), lte(E.nextFollowUpAt, now),
+    noMails ? sql`exists (select 1 from support_agent_messages m where m.escalation_id = ${E.id} and m.kind = 'partner_email' and m.status = 'sent' and jsonb_array_length(m.to_emails) = 0)` : undefined)).limit(50);
   let drafted = 0;
   for (const esc of due) {
     if (esc.followUps >= settings.maxFollowUps) {
@@ -906,6 +927,7 @@ export async function retryFailedMails(now = new Date()) {
     }
     const r = await sendDraft(m.id, {}, AGENT_USER);
     if (r.ok) { sent++; continue; }
+    if (r.held) continue;
     const late = "still not sent after 6 hours";
     if (now.getTime() - m.createdAt.getTime() > 6 * 3600_000 && !m.aiNote?.includes(late)) {
       await db.update(M).set({ aiNote: `${m.aiNote ?? ""} ${late}`.trim().slice(0, 600) }).where(eq(M.id, m.id));
@@ -1130,7 +1152,12 @@ async function solveTicket(ticketId: string, escId: string) {
 
 export async function pendingDrafts(limit = 100) {
   const db = await getDb();
-  return db.select().from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.direction, "out"), inArray(schema.supportAgentMessages.status, ["draft", "failed"]))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(limit);
+  return db.select().from(schema.supportAgentMessages).where(and(eq(schema.supportAgentMessages.direction, "out"), ne(schema.supportAgentMessages.kind, "partner_digest"), inArray(schema.supportAgentMessages.status, ["draft", "failed"]))).orderBy(desc(schema.supportAgentMessages.createdAt)).limit(limit);
+}
+/** Mails that wait while partner mails are paused (or for the daily mail), per partner. */
+export async function heldCounts(): Promise<Array<{ provider: string; n: number }>> {
+  const db = await getDb(), M = schema.supportAgentMessages, E = schema.partnerEscalations;
+  return db.select({ provider: E.provider, n: sql<number>`count(distinct ${E.id})::int` }).from(M).innerJoin(E, eq(E.id, M.escalationId)).where(eq(M.status, "held")).groupBy(E.provider).orderBy(E.provider);
 }
 export async function escalations(filter: "open" | "all" = "open", limit = 200) {
   const db = await getDb();

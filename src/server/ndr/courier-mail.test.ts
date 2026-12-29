@@ -49,7 +49,7 @@ beforeAll(async () => {
   await MB.saveMailbox(null, { label: "G", email: "owner@gmail.com", displayName: "V", kind: "gmail", password: "abcd efgh ijkl mnop" }, "own");
   await A.saveContact({ provider: "shipmozo", to: "help@shipmozo.com", cc: "" }, "own");
   await A.saveContact({ provider: "delhivery_b2b", to: "help@delhivery.test", cc: "" }, "own");
-  await A.saveAgentSettings({ enabled: true, mode: "auto", copyEmails: ["me@owner.test"] }, "own");
+  await A.saveAgentSettings({ enabled: true, partnerMails: "each", mode: "auto", copyEmails: ["me@owner.test"] }, "own");
 });
 beforeEach(() => { sent.length = 0; emails.length = 0; down = false; });
 

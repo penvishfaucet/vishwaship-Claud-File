@@ -42,7 +42,7 @@ beforeAll(async () => {
   await db.insert(schema.users).values({ id: "u1", orgId: "org", kind: "customer", name: "Ramesh", email: "ramesh@shree.in" });
   await MB.saveMailbox(null, { label: "G", email: "owner@gmail.com", displayName: "V", kind: "gmail", password: "abcd efgh ijkl mnop" }, "own");
   await A.saveContact({ provider: "shipmozo", to: "help@shipmozo.com", cc: "" }, "own");
-  await A.saveAgentSettings({ enabled: true, mode: "auto" }, "own");
+  await A.saveAgentSettings({ enabled: true, partnerMails: "each", mode: "auto" }, "own");
 });
 beforeEach(async () => { sent.length = 0; emails.length = 0; onRefresh = null; await db.update(S).set({ status: "delivered" }); await W.closeCollected(); });
 

@@ -25,7 +25,7 @@ let sweep: Record<string, unknown> = {};
 vi.mock("@/server/shipments/partner-cancel", () => ({ sweepShipmozoCancels: async () => ({ ok: true, message: "ok", refundDue: [], cancelledChecked: 0, ...sweep }) }));
 let to: string[] = ["help@partner.in"];
 const mails: Array<{ to: string[]; subject: string; text: string }> = [];
-vi.mock("@/server/support-agent/agent", () => ({ getAgentSettings: async () => ({ enabled: true, mode: "auto", signature: "Vishwaship" }), recipientsFor: async () => ({ to, cc: [] }), partnerMailbox: async () => ({ email: "me@x.in" }), accountLines: () => null }));
+vi.mock("@/server/support-agent/agent", () => ({ getAgentSettings: async () => ({ enabled: true, mode: "auto", partnerMails: "each", signature: "Vishwaship" }), recipientsFor: async () => ({ to, cc: [] }), partnerMailbox: async () => ({ email: "me@x.in" }), accountLines: () => null }));
 vi.mock("@/server/support-agent/mailbox", () => ({ newMessageId: () => "<m>", sendFromMailbox: async (_b: unknown, m: (typeof mails)[number]) => { mails.push(m); return { ok: true }; } }));
 
 const { checkPartnerRefunds, lastRefundCheck } = await import("./partner-refunds");

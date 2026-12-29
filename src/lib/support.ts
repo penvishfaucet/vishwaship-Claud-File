@@ -43,7 +43,7 @@ export function whyOpen(t: { care: unknown; updatedAt: Date }, state: TicketStat
   const c = t.care as TicketCare | null;
   if (c?.why && (state !== "pending" || c.on === "team") && t.updatedAt.getTime() <= Date.parse(c.at) + 10 * 60_000) return { on: c.on, why: c.why, next: c.next };
   if (state === "pending") return { on: "team", why: "The customer is waiting for our reply", next: "The AI answers by itself; reply here if it has not" };
-  if (state === "with_courier") return { on: "courier", why: "Waiting for the courier partner's reply", next: "Reminders go out by themselves" };
+  if (state === "with_courier") return { on: "courier", why: "Waiting for the courier partner's reply", next: "They are asked again as set in Support Agent → Settings → Mails to courier partners" };
   if (state === "courier_replied") return { on: "courier", why: "The courier partner has replied; not confirmed as solved yet", next: "Checked again by itself with the latest tracking" };
   return { on: "auto", why: "We have replied; not confirmed as solved yet", next: "Checked again by itself after a quiet day" };
 }

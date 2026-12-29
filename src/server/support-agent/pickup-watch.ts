@@ -53,7 +53,7 @@ export async function closeCollected(now = new Date()) {
   for (const { e, status, booking } of rows) {
     const cancelled = status === "cancelled" || booking !== "confirmed";
     await db.update(E).set({ status: cancelled ? "closed" : "resolved", nextFollowUpAt: null, replySummary: e.replySummary ?? (cancelled ? "The booking was cancelled" : "Picked up"), updatedAt: now }).where(eq(E.id, e.id));
-    await db.update(M).set({ status: "discarded" }).where(and(eq(M.escalationId, e.id), inArray(M.kind, ["partner_email", "partner_update", "partner_followup"]), inArray(M.status, ["draft", "failed"])));
+    await db.update(M).set({ status: "discarded" }).where(and(eq(M.escalationId, e.id), inArray(M.kind, ["partner_email", "partner_update", "partner_followup"]), inArray(M.status, ["draft", "failed", "held"])));
     await audit({ actorKind: "system", action: "support_agent.pickup_watch_closed", targetType: "partner_escalation", targetId: e.id, details: { awb: e.awb, status } });
     if (!e.ticketId) continue;
     // only the ticket this watch opened, and only while the customer has not written on it: their own question needs its own answer
@@ -81,7 +81,7 @@ async function due(now: Date, limit: number) {
 
 /** Every 10 minutes. */
 export async function sweepPickupWatch(now = new Date(), budgetMs = 50_000) {
-  const out = { closed: 0, sent: 0, waiting: 0, failed: 0 };
+  const out = { closed: 0, sent: 0, waiting: 0, failed: 0, held: 0 };
   const settings: AgentSettings = await getAgentSettings();
   if (!settings.enabled) return out;
   out.closed = await closeCollected(now);
@@ -108,6 +108,7 @@ export async function sweepPickupWatch(now = new Date(), budgetMs = 50_000) {
     const [m] = await db.select({ to: M.toEmails }).from(M).where(eq(M.id, c.messageId));
     if (settings.mode !== "auto" || !(m.to as string[]).length) { out.waiting++; byHand.set(f.provider, (byHand.get(f.provider) ?? 0) + 1); continue; }
     const r = await sendDraft(c.messageId, {}, PICKUP_BOT);
+    if (!r.ok && r.held) { out.held++; continue; } // recorded: partner mails are paused, or it goes with the daily mail
     if (!r.ok) { out.failed++; console.error("[pickup watch]", f.awb, r.message); break; } // the mailbox is blocked: failed mails are sent again by retryFailedMails
     out.sent++;
     // the first reminder goes the next morning at 10, later ones after the usual hours

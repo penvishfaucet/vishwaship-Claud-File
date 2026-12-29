@@ -137,7 +137,7 @@ export async function retryCancel(p: { orderId: string; shipmentId: string; by: 
     await log("shipment.cancel_failed", { error, mailed });
     const { hideProviders } = await import("@/server/customer-safe");
     await say(`${x.o.orderNumber}: ${hideProviders(`${x.s.carrierName} has not cancelled it yet. We asked them again and keep asking. Your refund comes automatically once it is cancelled.`)}`);
-    if (!mailed) await alertTeam(`The courier partner refuses a cancellation and could not be mailed: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
+    if (!mailed) await alertTeam(`The courier partner refuses a cancellation and was not mailed (no address, or partner mails are paused), please cancel it in their panel: ${x.o.orderNumber}, AWB ${x.s.awb ?? "-"} (${x.s.provider}). ${error}`);
   };
   /** The job queue ends a job after 8 tries: a raised cancellation goes on in a slow follow-up job until there is proof. */
   const keepWatching = async (error: string) => {

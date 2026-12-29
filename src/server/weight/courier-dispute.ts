@@ -93,7 +93,7 @@ export async function sendDisputeToCourier(id: string, actorUserId: string | nul
   const { shipmentFacts } = await import("@/server/support-agent/context");
   const f = await shipmentFacts(s.id);
   if (f) {
-    const m = await mailPartner({ f, issueType: "weight_dispute", address: cfg.to.length ? cfg : undefined, files: photos.map((p) => p.file), mail: { subject: `Weight dispute — AWB ${lr}`, body: [
+    const m = await mailPartner({ f, by: actorUserId, issueType: "weight_dispute", address: cfg.to.length ? cfg : undefined, files: photos.map((p) => p.file), mail: { subject: `Weight dispute — AWB ${lr}`, body: [
       "Dear Team,", "We dispute the extra weight charge on the shipment below. Please waive it and restore the original charged weight.",
       `AWB / LR: ${lr} (${s.carrierName})\nWeight at booking: ${vars.booked_weight}\nYour revised weight: ${vars.courier_weight}\nCorrect weight as per the shipper: ${vars.claimed_weight}`,
       `Shipper's remarks: ${vars.reason}`, [...links.length ? [`Proof: ${links.join(" ")}`] : [], ...photos.length ? [`Proof attached: ${photos.length} file(s) of the packed box.`] : []].join("\n"),
@@ -103,10 +103,12 @@ export async function sendDisputeToCourier(id: string, actorUserId: string | nul
       if (m.sent) { await note([...cfg.to, ...cfg.cc], x?.e); return { ok: true, message: "Sent to the courier partner" }; }
       // the draft waits in Support Agent: raised in the panel or approved there, its answer still settles this dispute
       if (x?.e) await db.update(schema.weightDisputes).set({ calc: { ...(d.calc as object), disputeEsc: x.e } }).where(eq(schema.weightDisputes.id, id));
+      if (m.held && (await getAgentSettings()).partnerMails === "digest") return { ok: true, message: m.note };
       return { ok: false, message: m.note || "It waits in Support Agent → To approve" };
     }
   }
   if (!cfg.to.length) return { ok: false, message: "No complaint email address is saved for this courier partner" };
+  if (!actorUserId && (await getAgentSettings()).partnerMails !== "each") return { ok: false, message: "Mails to courier partners are paused" };
   const { sendEmail } = await import("@/server/email/service");
   const sent: string[] = [], failed: string[] = [];
   const stamp = Date.now();

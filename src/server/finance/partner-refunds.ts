@@ -163,12 +163,14 @@ export async function askPartners(all: RefundDue[]) {
   const before = await db.select({ id: L.targetId, at: L.createdAt }).from(L).where(and(eq(L.action, ASKED), inArray(L.targetId, all.map((x) => x.orderId))));
   const asked = (x: RefundDue) => before.filter((b) => b.id === x.orderId).map((b) => b.at.getTime());
   const now = Date.now();
+  // paused, or part of the daily mail (support-agent/digest.ts reads the same list): nothing is mailed or counted as asked here
+  const s = await (await import("@/server/support-agent/agent")).getAgentSettings(), wait = s.partnerMails !== "each";
   for (const provider of [...new Set(all.map((x) => x.provider))]) {
     const ready = all.filter((x) => x.provider === provider && Math.max(0, ...asked(x)) < now - ASK_AGAIN_DAYS * DAY);
     const ask = ready.filter((x) => asked(x).length < MAX_ASKS).slice(0, 50), over = ready.filter((x) => asked(x).length >= MAX_ASKS);
     const names = (l: RefundDue[]) => `${l.length} cancelled shipment(s), ${formatINR(l.reduce((t, x) => t + x.paise, 0))}: ${l.map((x) => x.awb).join(", ")}`;
     if (over.length) await tellOwner(`${partnerLabel(provider)} has not refunded after ${MAX_ASKS} mails. ${names(over)}`);
-    if (!ask.length) continue;
+    if (!ask.length || wait) continue;
     const reminder = Math.max(...ask.map((x) => asked(x).length));
     if (!(await mailPartner(provider, ask, reminder))) { await tellOwner(`${partnerLabel(provider)} owes a refund and could not be mailed. ${names(ask)}`); continue; }
     for (const x of ask) await audit({ actorKind: "system", orgId: x.orgId, action: ASKED, targetType: "order", targetId: x.orderId, details: { awb: x.awb, provider, paise: x.paise } });

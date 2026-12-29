@@ -4,7 +4,7 @@ import { can } from "@/server/auth/rbac";
 import { requireStaff } from "@/server/auth/session";
 import { getDb, schema } from "@/server/db/client";
 import { ESC_STATUS_LABEL, issueLabel, partnerLabel } from "@/lib/support-agent";
-import { activity, escalations, escalationThread, getAgentSettings, listContacts, pendingDrafts, recipientsFor } from "@/server/support-agent/agent";
+import { activity, escalations, escalationThread, getAgentSettings, heldCounts, listContacts, pendingDrafts, recipientsFor } from "@/server/support-agent/agent";
 import { aiReady } from "@/server/support-agent/ai";
 import { ticketPartners } from "@/server/support/courier-tickets";
 import type { TicketAttachment } from "@/lib/support";
@@ -29,7 +29,7 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
   const s = await requireStaff("tickets.read");
   const write = can(s.role, "tickets.write"), settingsWrite = can(s.role, "integrations.write");
   const tab: Tab = sp.esc ? "complaints" : (TABS.find(([k]) => k === sp.tab)?.[0] ?? (sp.awb ? "complaint" : "drafts"));
-  const [settings, aiOn, drafts] = await Promise.all([getAgentSettings(), aiReady(), pendingDrafts()]);
+  const [settings, aiOn, drafts, held] = await Promise.all([getAgentSettings(), aiReady(), pendingDrafts(), heldCounts()]);
   const db = await getDb();
 
   let body: React.ReactNode = null;
@@ -151,6 +151,10 @@ export default async function SupportAgentPage({ searchParams }: { searchParams:
       <nav className="seg-tabs" aria-label="Support agent" style={{ marginBottom: 12 }}>
         {TABS.map(([k, l]) => <a key={k} href={`/admin/support-agent/?tab=${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{l}{k === "drafts" && drafts.length ? ` (${drafts.length})` : ""}</a>)}
       </nav>
+      {settings.partnerMails !== "each" && <p className="note small" style={{ margin: "0 0 12px" }}>
+        {settings.partnerMails === "hold" ? <><b>Mails to courier partners are PAUSED.</b> New issues are saved and nothing is lost.</> : <><b>One mail a day</b> to each courier partner at {settings.digestAt}.</>}{" "}
+        {held.length ? <>Waiting now: {held.map((h) => `${partnerLabel(h.provider)} ${h.n}`).join(", ")}.</> : "Nothing is waiting."}
+      </p>}
       {body}
     </>
   );

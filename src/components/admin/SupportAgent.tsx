@@ -185,11 +185,13 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const mode = String(fd.get("mode"));
+    if (fd.get("pm") === "digest" && s.partnerMails !== "digest" && !confirm("From now on every courier partner gets one mail a day with all open issues. Start?")) return;
+    if (fd.get("pm") === "each" && s.partnerMails !== "each" && !confirm("Every issue will be mailed to the partner on its own again, with reminders. Switch back?")) return;
     if (mode === "auto" && s.mode !== "auto" && !confirm("Fully automatic: the AI will reply to customers and mail courier partners without asking you. Switch on?")) return;
     setBusy(true);
     const r = await post({ op: "settings", enabled: fd.get("enabled") === "on", mode, senderEmail: String(fd.get("sender") ?? "").trim(),
       followUpHours: Number(fd.get("fh")), maxFollowUps: Number(fd.get("mf")), signature: String(fd.get("sig") ?? ""),
-      customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on", carry: fd.get("cr") === "on", pickupWatch: fd.get("pw") === "on",
+      customerAutoReply: fd.get("car") === "on", instantAck: fd.get("ack") === "on", dailyDigest: fd.get("dd") === "on", carry: fd.get("cr") === "on", pickupWatch: fd.get("pw") === "on", partnerMails: String(fd.get("pm")), digestAt: String(fd.get("da") ?? ""), urgentMails: fd.get("um") === "on",
       customerIds: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ci-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       accountEmails: Object.fromEntries(PARTNERS.map((p) => [p.key, String(fd.get(`ae-${p.key}`) ?? "").trim()]).filter(([, v]) => v)),
       teamEmails: String(fd.get("team") ?? ""), copyEmails: String(fd.get("copy") ?? ""), copyReplies: fd.get("cpr") === "on", ownerCallEmails: String(fd.get("ocall") ?? ""), knowledge: String(fd.get("kb") ?? "") });
@@ -219,6 +221,14 @@ export function AgentSettingsForm({ s, mailboxes, write, aiOn }: { s: AgentSetti
         <legend className="small"><b>Who sends courier complaints?</b></legend>
         <label className="check small"><input type="radio" name="mode" value="approve" defaultChecked={s.mode !== "auto"} disabled={!write} /> I approve every message (recommended) — the AI only drafts</label>
         <label className="check small"><input type="radio" name="mode" value="auto" defaultChecked={s.mode === "auto"} disabled={!write} /> Fully automatic — the AI sends replies and partner mails itself</label>
+      </fieldset>
+      <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
+        <legend className="small"><b>Mails to courier partners</b></legend>
+        <label className="check small"><input type="radio" name="pm" value="hold" defaultChecked={s.partnerMails === "hold"} disabled={!write} /> <span><b>Paused</b>: no automatic mail leaves. Every issue is saved and waits.</span></label>
+        <label className="check small"><input type="radio" name="pm" value="digest" defaultChecked={s.partnerMails === "digest"} disabled={!write} /> <span><b>One mail a day</b> per partner, with everything still open at that moment. Look at it first: the Daily mail tab.</span></label>
+        <label className="check small"><input type="radio" name="pm" value="each" defaultChecked={s.partnerMails === "each"} disabled={!write} /> One mail per issue at once, with reminders (the old way)</label>
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}><label className="small" htmlFor="s-da">Time of the daily mail (IST)</label><input id="s-da" name="da" type="time" className="input" style={{ width: 130 }} defaultValue={s.digestAt} disabled={!write} />
+          <label className="check small"><input type="checkbox" name="um" defaultChecked={s.urgentMails} disabled={!write} /> With the daily mail: a cancellation before pickup and a QuickPost weight dispute (24 hours) still go at once</label></div>
       </fieldset>
       <div className="row wrap" style={{ gap: 10 }}>
         <div className="field" style={{ flex: "1 1 240px" }}><label htmlFor="s-mb">Send all partner mails from</label>

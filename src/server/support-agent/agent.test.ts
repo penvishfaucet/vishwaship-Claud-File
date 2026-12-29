@@ -72,6 +72,8 @@ beforeAll(async () => {
   }
   const r = await MB.saveMailbox(null, { label: "Owner Gmail", email: "Owner@Gmail.com", displayName: "Vishwaship Escalations", kind: "gmail", password: "abcd efgh ijkl mnop" }, OWNER);
   expect(r.ok).toBe(true);
+  expect((await A.getAgentSettings()).partnerMails).toBe("hold"); // paused until the owner chooses (mail-pause.test.ts); here: one mail per issue
+  await A.saveAgentSettings({ partnerMails: "each" }, OWNER);
 });
 beforeEach(() => { sent.length = 0; failSend = false; });
 

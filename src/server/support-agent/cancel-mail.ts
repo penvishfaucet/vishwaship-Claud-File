@@ -1,8 +1,8 @@
 import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { CANCEL_BOT } from "@/lib/support-agent";
+import { CANCEL_BOT, mailWaits } from "@/lib/support-agent";
 import { getDb, schema } from "@/server/db/client";
-import { createComplaint, getAgentSettings, raiseWithPartner, sendDraft, ticketForComplaint } from "./agent";
+import { createComplaint, getAgentSettings, mailPartner, raiseWithPartner, sendDraft, ticketForComplaint } from "./agent";
 import { shipmentFacts, type ShipmentFacts } from "./context";
 
 /** The customer cancelled, the courier partner's API did not do it (owner 2026-12-24): their team is asked by mail. */
@@ -15,12 +15,19 @@ export function cancelMail(f: ShipmentFacts) {
   };
 }
 
-/** Sends it on the shipment's running complaint, or as a new one. False = not sent (agent off, no address, mailbox problem). */
-export async function mailCancel(shipmentId: string): Promise<boolean> {
+/**
+ * Sends it on the shipment's running complaint, or as a new one. "waits": it goes with the next daily mail. False = nobody at the
+ * partner is told (agent off, no address, mailbox problem, partner mails paused): the owner has to know, the parcel can still be collected.
+ */
+export async function mailCancel(shipmentId: string): Promise<boolean | "waits"> {
   const settings = await getAgentSettings();
   if (!settings.enabled) return false;
   const f = await shipmentFacts(shipmentId);
   if (!f) return false;
+  if (settings.mode === "auto" && mailWaits(settings, "cancel_request", f.provider)) {
+    const r = await mailPartner({ f, issueType: "cancel_request", mail: cancelMail(f), bot: CANCEL_BOT });
+    return r.sent || (r.held && settings.partnerMails === "digest" ? "waits" : false);
+  }
   const db = await getDb(), E = schema.partnerEscalations;
   const [open] = await db.select({ id: E.id }).from(E).where(and(eq(E.shipmentId, shipmentId), inArray(E.status, ["draft", "awaiting_reply", "replied"]))).orderBy(desc(E.createdAt)).limit(1);
   const ticketId = open ? await ticketForComplaint(open.id) : null;
