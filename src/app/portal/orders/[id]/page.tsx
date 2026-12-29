@@ -10,6 +10,9 @@ import { CallMeSlot } from "@/components/portal/CallMeSlot";
 import { PickupGuaranteeCard } from "@/components/portal/PickupGuaranteeCard";
 import { guaranteeFor } from "@/server/pickup-guarantee";
 import { ConfirmPartnerCancel } from "@/components/portal/ConfirmPartnerCancel";
+import { ParcelPhotos } from "@/components/portal/ParcelPhotos";
+import { type PhotoKind, canAddPhotos } from "@/lib/parcel-photos";
+import { photosOf } from "@/server/weight/parcel-photos";
 import { CancelOrder } from "@/components/portal/CancelOrder";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -80,6 +83,11 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   // Owner 2026-12-17: Pickup Guarantee and "Call me", only for accounts that have them
   const guarantee = shipment ? await guaranteeFor(ctx.org.id, order.id).catch(() => null) : null;
 
+  // Owner 2026-12-29: weight and size photos on every order
+  const photos = shipment ? (await photosOf(shipment.id)).map((p) => ({ id: p.id, kind: p.kind as PhotoKind })) : [];
+  const showPhotos = !!shipment && order.direction === "forward" && (canAddPhotos(shipment) || photos.length > 0);
+  const boxes = showPhotos ? await (await getDbTags()).select().from(schemaTags.packages).where(eqTags(schemaTags.packages.orderId, order.id)) : [];
+
   const liteOn = await hasFeature(ctx.org.id, "franchise_lite");
   const actions = <>
     {shipment
@@ -120,6 +128,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {guarantee && <PickupGuaranteeCard key={`${guarantee.shipmentId}-${guarantee.status}`} v={guarantee} />}
           <CallMeSlot orgId={ctx.org.id} userId={ctx.session.userId} orderId={order.id} topic={guarantee ? "pickup" : "delivery"} />
           {shipment?.awb && shipment.status !== "cancelled" && <section className="card" style={{ padding: 14 }} aria-label="Label and manifest"><ShipmentDocs shipmentId={shipment.id} awb={shipment.awb} formats={labelFormatsFor(shipment.provider, { customer: true })} /></section>}
+          {showPhotos && <section className="card" style={{ padding: 14 }} aria-label="Weight photos"><ParcelPhotos orderId={order.id} initial={{ photos, canAdd: canAddPhotos(shipment) }} bookedGrams={shipment.chargeableWeightGrams} boxes={boxes.map((b) => ({ count: b.count, l: b.lengthMm / 10, b: b.breadthMm / 10, h: b.heightMm / 10 }))} heading /></section>}
           <section className="card" style={{ padding: 14 }}><span className="small b" style={{ marginRight: 8 }}>Tags</span><OrderTagsEditor orderId={order.id} all={tagList} initial={(await tagsForOrders([order.id])).get(order.id)?.map((t) => t.id) ?? []} /></section>
           {shipment && (
             <div>

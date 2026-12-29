@@ -2447,5 +2447,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800760000000,
   "hash": "c0d0d07fc7220fc1fe98795a0b0aafcf257de762788b177e5c16e1cb02d9ede9"
+ },
+ {
+  "tag": "0148_parcel_photos",
+  "sql": [
+   "-- Weight and size photos of a packed parcel, uploaded by the customer before pickup (owner 2026-12-29): proof for a weight dispute.\n-- The files are in private storage; rows and files are deleted 4 days after delivery. Additive only. Rollback: rollback/0148_parcel_photos.sql\nCREATE TABLE IF NOT EXISTS \"parcel_photos\" (\n  \"id\" text PRIMARY KEY NOT NULL,\n  \"org_id\" text NOT NULL REFERENCES \"orgs\"(\"id\"),\n  \"order_id\" text NOT NULL REFERENCES \"orders\"(\"id\"),\n  \"shipment_id\" text NOT NULL REFERENCES \"shipments\"(\"id\"),\n  \"kind\" text NOT NULL,\n  \"file_key\" text NOT NULL,\n  \"mime\" text NOT NULL,\n  \"size_bytes\" integer NOT NULL,\n  \"created_by\" text,\n  \"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+   "\nCREATE INDEX IF NOT EXISTS \"parcel_photos_shipment\" ON \"parcel_photos\" (\"shipment_id\");\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800770000000,
+  "hash": "05a8390aa50c63c15f6c5697002864a8e7fd09645b751ef741b0349d59fdd87b"
  }
 ];

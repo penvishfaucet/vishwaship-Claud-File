@@ -6,6 +6,7 @@ import "@/styles/brand.css";
 import "@/styles/tracking.css";
 import "@/styles/order-summary.css";
 import "@/styles/order-panels.css";
+import "@/styles/parcel-photos.css";
 import "@/styles/cod-remittance.css";
 import "@/styles/mobile.css";
 import "@/styles/route-transition.css";

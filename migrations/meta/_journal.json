@@ -1037,6 +1037,13 @@
       "when": 1800760000000,
       "tag": "0147_partner_mail_issue",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1800770000000,
+      "tag": "0148_parcel_photos",
+      "breakpoints": true
     }
   ]
 }

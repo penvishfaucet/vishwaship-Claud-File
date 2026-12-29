@@ -180,3 +180,28 @@ export async function deleteBlob(key: string) {
   }
   await rm(safePath(key), { force: true });
 }
+
+/**
+ * Delete an object with all its versions. Backblaze B2 always keeps versions: a plain DELETE only hides the file there.
+ * Falls back to the plain delete when the store does not list versions.
+ */
+export async function deleteForever(key: string) {
+  const b = await s3();
+  if (b) {
+    try {
+      const res = await b.client.fetch(`${b.c.endpoint}/${encodeURIComponent(b.c.bucket)}?versions&prefix=${encodeURIComponent(safeKey(key))}`, { method: "GET" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      for (const v of versionsOf(await res.text(), key)) {
+        const d = await b.client.fetch(`${objectUrl(b.c, key)}?versionId=${encodeURIComponent(v)}`, { method: "DELETE" });
+        if (!d.ok && d.status !== 404) throw new Error(`HTTP ${d.status}`);
+      }
+      return;
+    } catch (e) { console.error("[storage] versions not deleted, file only hidden:", (e as Error).message); }
+  }
+  await deleteBlob(key);
+}
+/** Version ids of exactly this key in an S3 ListObjectVersions answer (files and delete markers). */
+export function versionsOf(xml: string, key: string): string[] {
+  return [...xml.matchAll(/<(Version|DeleteMarker)>([\s\S]*?)<\/\1>/g)].filter((m) => /<Key>([^<]*)<\/Key>/.exec(m[2])?.[1] === key)
+    .flatMap((m) => /<VersionId>([^<]+)<\/VersionId>/.exec(m[2])?.[1] ?? []);
+}

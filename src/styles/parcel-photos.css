@@ -1,0 +1,33 @@
+/* Weight and size photos of a packed parcel (Orders list, order page) */
+.pp{display:flex;flex-direction:column;gap:10px}
+.pp-h{font-size:16px;margin:0}
+.pp-why{display:flex;gap:9px;align-items:flex-start;margin:0;padding:10px 12px;border-radius:10px;background:#eef4ff;color:#0b2c6a;font-size:13.5px;line-height:1.45}
+.pp-why.ok{background:#e9f9ef;color:#14532d}
+.pp-why svg{flex:none;margin-top:1px}
+.pp-booked{margin:0;font-size:13px}
+.pp-kind{display:grid;grid-template-columns:auto 1fr auto;gap:8px 12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px}
+.pp-kind.has{border-color:#86d3a2}
+.pp-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#eef2f9;color:#0b2c6a}
+.pp-kind.has .pp-ico{background:#e9f9ef;color:#15803d}
+.pp-txt b,.pp-txt span{display:block}
+.pp-txt i{font-style:normal;font-weight:400}
+.pp-txt span{font-size:12.5px;line-height:1.4;opacity:.8}
+.pp-kind .btn{min-height:40px;white-space:nowrap}
+.pp-thumbs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px}
+.pp-thumbs>span{position:relative}
+.pp-thumbs img{display:block;width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#eef2f9}
+.pp-thumbs button{position:absolute;top:-8px;right:-8px;display:grid;place-items:center;width:28px;height:28px;border:2px solid #fff;border-radius:50%;background:#7f1d1d;color:#fff;cursor:pointer}
+.pp-spin{animation:pp-spin 1s linear infinite}
+@keyframes pp-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pp-spin{animation:none}}
+@media (max-width:480px){.pp-kind{grid-template-columns:auto 1fr}.pp-kind .btn{grid-column:1/-1;justify-content:center;min-height:44px}}
+
+.pp-btn{display:inline-flex;align-items:center;gap:6px;margin-top:6px;min-height:30px;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.pp-btn.ask{border-color:#f59e0b;background:#fff4e0;color:#8a3b00}
+.pp-btn.ok{border-color:#86d3a2;background:#e9f9ef;color:#14532d}
+.pp-btn:hover{filter:brightness(.97)}
+.pp-bar{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border:1px solid #f5c26b;border-radius:12px;background:#fff8ec;color:#5b2c00;font-size:13.5px;line-height:1.4}
+.pp-bar>span{flex:1}
+.pp-bar>svg{flex:none}
+.pp-bar .ov-btn{white-space:nowrap}
+@media (max-width:560px){.pp-bar{flex-wrap:wrap}.pp-bar>span{flex-basis:calc(100% - 40px)}.pp-bar .ov-btn{width:100%;justify-content:center}}

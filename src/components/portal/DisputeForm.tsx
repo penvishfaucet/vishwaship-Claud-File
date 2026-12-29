@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function DisputeForm({ id, declaredKg, idSuffix = "", startOpen = false }: { id: string; declaredKg: number; idSuffix?: string; startOpen?: boolean }) {
+export function DisputeForm({ id, declaredKg, idSuffix = "", startOpen = false, savedPhotos = 0 }: { id: string; declaredKg: number; idSuffix?: string; startOpen?: boolean; /** photos taken before pickup: the server attaches them */ savedPhotos?: number }) {
   const [open, setOpen] = useState(startOpen);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -31,6 +31,7 @@ export function DisputeForm({ id, declaredKg, idSuffix = "", startOpen = false }
       <input id={`kg-${id}${idSuffix}`} name="kg" type="number" step="0.01" min="0.01" defaultValue={declaredKg} className="input" required />
       <label className="tiny" htmlFor={`rs-${id}${idSuffix}`}>Why is the carrier weight wrong?</label>
       <textarea id={`rs-${id}${idSuffix}`} name="reason" className="input" rows={2} required minLength={10} maxLength={800} />
+      {savedPhotos > 0 && <span className="tiny green">Your {savedPhotos} photo{savedPhotos > 1 ? "s" : ""} from before pickup {savedPhotos > 1 ? "are" : "is"} attached automatically.</span>}
       <label className="tiny" htmlFor={`fl-${id}${idSuffix}`}>Photos of the packed box on a scale (up to 5; JPG, PNG or PDF, 5 MB each)</label>
       <input id={`fl-${id}${idSuffix}`} name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" className="input" />
       <label className="tiny" htmlFor={`ur-${id}${idSuffix}`}>Or photo / video links</label>

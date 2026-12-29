@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { etaView } from "@/lib/eta";
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Eye, FileText, Filter,
-  MessageCircle, PlusCircle, RefreshCw, Settings, Settings2, Tag, Truck, Upload, XCircle,
+  Camera, CheckCircle2, MessageCircle, PlusCircle, RefreshCw, Settings, Settings2, Tag, Truck, Upload, XCircle,
   ClipboardList, CopyPlus, LifeBuoy, MoreHorizontal, Package, Pencil, Receipt, SlidersHorizontal, Undo2, UserRound, Building2, ExternalLink,
 } from "lucide-react";
 import { DateRangePicker } from "@/components/portal/DateRangePicker";
@@ -19,6 +19,8 @@ import {
 } from "@/lib/order-view";
 import type { OrderFilters, OrderRow } from "@/server/orders/view";
 import { BreakdownDialog, CodDialog, PickupDialog, TrackDialog } from "./dialogs";
+import { PhotosDialog } from "@/components/portal/ParcelPhotos";
+import { photoTotal, photosDone } from "@/lib/parcel-photos";
 import { DailyManifest, openManifest } from "@/components/portal/ManifestActions";
 import { CodStatusText, CopyBtn, ago, inr, istDate, istTime, kg, useDismiss } from "./ui";
 import { openSupportChat } from "@/components/support-chat/PortalChat";
@@ -43,6 +45,8 @@ interface Props {
   admin?: { customers: Array<{ id: string; name: string }>; exportHref: string };
   /** Admin view of this customer (staff "Login as customer") only: courier cost + profit per shipment id. Never sent to a customer. */
   costs?: Record<string, OrderCost>;
+  /** Parcels waiting for pickup without weight / size photos (last 7 days). */
+  photosMissing?: number;
 }
 
 /** True inside Admin → Orders. Rows / menus switch links and hide customer-only actions. */
@@ -51,8 +55,8 @@ const AdminMode = createContext(false);
 const CostCtx = createContext<Record<string, OrderCost> | null>(null);
 const adminHref = (r: OrderRow) => (r.shipment ? `/admin/shipments/${r.shipment.id}/` : `/admin/customers/${r.customer.id}/`);
 
-type DialogState = null | { kind: "track"; shipmentId: string } | { kind: "cod" | "breakdown" | "pickup"; row: OrderRow };
-type Toast = null | { text: string; bad?: boolean; retry?: { ids: string[]; format: PrintFormat }; sub?: string[] };
+type DialogState = null | { kind: "track"; shipmentId: string } | { kind: "cod" | "breakdown" | "pickup" | "photos"; row: OrderRow };
+type Toast = null | { text: string; bad?: boolean; retry?: { ids: string[]; format: PrintFormat }; sub?: string[]; photos?: OrderRow };
 
 const SOURCE: Record<string, string> = { manual: "Custom", bulk: "Bulk Import", api: "API", shopify: "Shopify", woocommerce: "WooCommerce", cscart: "CS-Cart", amazon: "Amazon", flipkart: "Flipkart", meesho: "Meesho", custom: "Custom", online_store: "Online Store" };
 const SHIP_STATUSES = ["not_booked", "booked", "pickup_pending", "picked_up", "in_transit", "at_delivery_center", "out_for_delivery", "delivered", "ndr", "rto_initiated", "rto_in_transit", "rto_delivered", "cancelled", "lost"];
@@ -129,7 +133,7 @@ export function OrdersView(p: Props) {
       if (!r.ok) { setToast({ text: r.message, bad: true, retry: retry.length ? { ids: retry, format } : undefined, sub }); return; }
       setToast(r.skipped.length
         ? { text: `${r.pages} label page(s) ready. Not included: ${r.skipped.map((x) => `${x.orderNumber} (${x.reason})`).join("; ")}`, bad: true, retry: retry.length ? { ids: retry, format } : undefined, sub }
-        : { text: `${r.pages} label page(s) ready (${PRINT_FORMATS.find((x) => x.key === format)?.name}).`, sub });
+        : { text: `${r.pages} label page(s) ready (${PRINT_FORMATS.find((x) => x.key === format)?.name}).`, sub, photos: p.rows.find((x) => ids.length === 1 && x.shipment?.id === ids[0] && x.photos?.ask && !photosDone(x.photos.counts)) });
     } finally { setBusy(null); }
   }
   async function cancel(r: OrderRow) {
@@ -210,6 +214,13 @@ export function OrdersView(p: Props) {
         </div>
       </div>
       {!admin && <DailyManifest couriers={p.options.couriers} warehouses={p.options.warehouses} />}
+      {!admin && (f.photos || !!p.photosMissing) && (
+        <div className="pp-bar" role="status">
+          <Camera size={20} aria-hidden />
+          <span>{f.photos ? <><b>Parcels without weight photos.</b> Add them before pickup.</> : <><b>{p.photosMissing} {p.photosMissing === 1 ? "parcel needs" : "parcels need"} weight photos.</b> Add them before pickup: if the courier charges extra weight, we raise the dispute for you.</>}</span>
+          <Link className="ov-btn sm orange" href={f.photos ? path : `${path}?photos=missing`}>{f.photos ? "Show all orders" : "Add photos"}</Link>
+        </div>
+      )}
       {/* status tabs: one scrollable row with counts */}
       <nav className="oc-tabs ovt-m" aria-label="Order status">
         {TAB_GROUPS.flatMap((g) => g.tabs).map((t) => {
@@ -357,7 +368,8 @@ export function OrdersView(p: Props) {
       {dialog?.kind === "cod" && <CodDialog row={dialog.row} onClose={() => setDialog(null)} admin={admin} />}
       {dialog?.kind === "breakdown" && <BreakdownDialog row={dialog.row} onClose={() => setDialog(null)} admin={admin} />}
       {dialog?.kind === "pickup" && <PickupDialog row={dialog.row} onClose={() => setDialog(null)} admin={admin} />}
-      {toast && <div className={`ov-toast${toast.bad ? " bad" : ""}`} role={toast.bad ? "alert" : "status"}><span>{toast.text}{toast.sub?.map((x) => <small key={x} style={{ display: "block", opacity: 0.85, marginTop: 4 }}>{x}</small>)}</span>{toast.retry && <button type="button" className="ov-btn sm ghost" onClick={() => { const t = toast.retry!; setToast(null); void downloadLabels(t.ids, t.format); }}>Retry {toast.retry.ids.length > 1 ? `${toast.retry.ids.length} ` : ""}failed</button>}<button type="button" onClick={() => setToast(null)} aria-label="Dismiss">✕</button></div>}
+      {dialog?.kind === "photos" && <PhotosDialog row={dialog.row} onClose={() => { setDialog(null); refresh(); }} />}
+      {toast && <div className={`ov-toast${toast.bad ? " bad" : ""}`} role={toast.bad ? "alert" : "status"}><span>{toast.text}{toast.sub?.map((x) => <small key={x} style={{ display: "block", opacity: 0.85, marginTop: 4 }}>{x}</small>)}</span>{toast.photos && !admin && <button type="button" className="ov-btn sm orange" onClick={() => { const row = toast.photos!; setToast(null); setDialog({ kind: "photos", row }); }}><Camera size={14} aria-hidden /> Add weight photos</button>}{toast.retry && <button type="button" className="ov-btn sm ghost" onClick={() => { const t = toast.retry!; setToast(null); void downloadLabels(t.ids, t.format); }}>Retry {toast.retry.ids.length > 1 ? `${toast.retry.ids.length} ` : ""}failed</button>}<button type="button" onClick={() => setToast(null)} aria-label="Dismiss">✕</button></div>}
     </div>
     </CostCtx.Provider></AdminMode.Provider>
   );
@@ -643,6 +655,18 @@ function WeightMark({ r }: { r: OrderRow }) {
   );
 }
 
+/** Weight photos on every order: orange until the weight and size photos are there, green afterwards. */
+function PhotosButton({ r, open }: { r: OrderRow; open: (d: DialogState) => void }) {
+  if (useContext(AdminMode) || !r.photos) return null;
+  const { counts, ask } = r.photos, done = photosDone(counts), n = photoTotal(counts);
+  return (
+    <button type="button" className={`pp-btn ${done ? "ok" : ask ? "ask" : ""}`} onClick={() => open({ kind: "photos", row: r })}>
+      {done ? <CheckCircle2 size={15} aria-hidden /> : <Camera size={15} aria-hidden />}
+      {done ? `Weight photos added (${n})` : n ? `Add ${counts.weight ? "size" : "weight"} photo` : "Add weight photos"}
+    </button>
+  );
+}
+
 /** Order is held only for the buyer's WhatsApp COD reply — the seller may confirm it themselves and ship. */
 function canSellerConfirm(r: OrderRow) {
   if (r.orderStatus !== "cod_hold" || r.shipment || !r.codConfirmationId) return false;
@@ -772,6 +796,7 @@ function DesktopRow({ r, show, colCount, selected, onToggle, codLabel, open, bus
           <span className={`ov-badge ${b.cls}`}>{b.text}</span>
           <CodBadge r={r} open={open} />
           <WeightMark r={r} />
+          <PhotosButton r={r} open={open} />
           <RtoRiskBadge r={r} />
           {r.tags.length > 0 && <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>{r.tags.map((t) => <span key={t.id} className="ov-badge" style={{ background: t.color, color: "#fff" }}><Tag size={10} aria-hidden /> {t.name}</span>)}</div>}
         </td>
@@ -952,6 +977,7 @@ function ShipCard({ r, selected, onToggle, open, defaultLabel, onLabel, onCancel
       </header>
       {admin && <div className="oc-cust"><Building2 size={15} aria-hidden /> <Link href={`/admin/customers/${r.customer.id}/`}>{r.customer.name}</Link></div>}
       {r.weight && <div className="oc-wd"><WeightMark r={r} /></div>}
+      {!admin && r.photos && <div className="oc-wd"><PhotosButton r={r} open={open} /></div>}
       <div className="oc-mid">
         <div className="oc-svc">{s ? (s.serviceName && s.serviceName !== s.carrierName ? `${s.carrierName} ${s.serviceName}` : s.carrierName) : "Courier not assigned"}</div>
         {s && <PartnerBtn s={s} />}

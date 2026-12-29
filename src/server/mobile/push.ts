@@ -24,6 +24,7 @@ export const PUSH_COPY: Record<string, { title: string; channel: string }> = {
   wallet: { title: "Wallet update", channel: "wallet" },
   cod: { title: "COD remittance update", channel: "wallet" },
   billing: { title: "New billing document", channel: "wallet" },
+  photos: { title: "Add weight photos before pickup", channel: "shipments" },
   ticket: { title: "Support ticket update", channel: "support" },
   kyc: { title: "KYC update", channel: "account" },
   report: { title: "Your report is ready", channel: "account" },

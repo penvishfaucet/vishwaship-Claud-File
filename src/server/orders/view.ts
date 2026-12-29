@@ -8,6 +8,8 @@ import { type CodInputs, type TabKey, LEGACY_GROUP, PAGE_SIZES, STATUS_TAB, isTa
 import type { PricedQuote } from "@/server/pricing/engine";
 import { labelFormatsFor } from "@/server/labels/formats";
 import { bookedVia } from "@/server/carriers/booked-via";
+import { askForPhotos, canAddPhotos, noPhotos } from "@/lib/parcel-photos";
+import { photoCounts, photosMissing } from "@/server/weight/parcel-photos";
 import { hideProviders } from "@/server/customer-safe";
 
 const O = schema.orders, S = schema.shipments;
@@ -24,6 +26,8 @@ export interface OrderFilters {
   customer?: string;
   /** Admin quick filters: bookings still being confirmed, or in-transit shipments without a scan for 72 h. */
   exception?: "booking" | "stale";
+  /** Parcels waiting for pickup without weight / size photos. */
+  photos?: "missing";
   page: number; pageSize: number;
   /** One order by id (Android order detail): ignores the date range so older orders open too. Never parsed from URLs. */
   orderId?: string;
@@ -53,7 +57,7 @@ export function parseOrderFilters(sp: Record<string, string | undefined>): Order
     from: from > to ? to : from, to,
     ref: clean(sp.ref), awb: clean(sp.awb), q: clean(sp.q),
     courier: clean(sp.courier, 40), type: pick(sp.type, ["B2C", "B2B", "MPS"] as const), payment: pick(sp.payment, ["prepaid", "cod", "fod"] as const),
-    warehouse: clean(sp.warehouse, 40), status: clean(sp.status, 30), customer: clean(sp.customer, 64), exception: pick(sp.exception, ["booking", "stale"] as const), cod: clean(sp.cod, 30), tag: clean(sp.tag, 40), bucket: sp.bucket === "rto" ? "rto" : undefined,
+    warehouse: clean(sp.warehouse, 40), status: clean(sp.status, 30), customer: clean(sp.customer, 64), exception: pick(sp.exception, ["booking", "stale"] as const), photos: pick(sp.photos, ["missing"] as const), cod: clean(sp.cod, 30), tag: clean(sp.tag, 40), bucket: sp.bucket === "rto" ? "rto" : undefined,
     page: Math.max(1, Math.min(10_000, Number(sp.page) || 1)),
     pageSize: (PAGE_SIZES as readonly number[]).includes(size) ? size : 25,
   };
@@ -114,6 +118,7 @@ function baseConditions(orgId: string | null, f: OrderFilters): SQL[] {
   if (f.warehouse) c.push(eq(O.warehouseId, f.warehouse));
   if (f.status) c.push(f.status === "not_booked" ? isNull(S.id) : eq(S.status, f.status));
   if (f.cod && COD_SQL[f.cod]) c.push(sql`exists (select 1 from ${schema.codConfirmations} c where c.order_id = ${O.id} and ${COD_SQL[f.cod]})`);
+  if (f.photos) c.push(photosMissing());
   if (f.exception === "booking") c.push(inArray(S.bookingStatus, ["pending", "ambiguous"]));
   if (f.exception === "stale") c.push(and(inArray(S.status, ["in_transit", "picked_up"]), lte(S.lastEventAt, new Date(Date.now() - 72 * 3600_000)))!);
   if (f.tag && orgId) c.push(sql`exists (select 1 from ${schema.orderTagLinks} l join ${schema.orderTags} t on t.id = l.tag_id where l.order_id = ${O.id} and t.id = ${f.tag} and t.org_id = ${orgId})`);
@@ -165,7 +170,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
   const quoteIds = base.flatMap((r) => (r.s ? [r.s.quoteId] : []));
   const whIds = [...new Set(base.flatMap((r) => (r.o.warehouseId ? [r.o.warehouseId] : [])))];
   const none = <T,>(): T[] => [];
-  const [pkgs, quotes, warehouses, cods, msgs, disputes, lastEvents, tags] = await Promise.all([
+  const [pkgs, quotes, warehouses, cods, msgs, disputes, lastEvents, tags, photos] = await Promise.all([
     orderIds.length ? db.select().from(schema.packages).where(inArray(schema.packages.orderId, orderIds)) : none<typeof schema.packages.$inferSelect>(),
     quoteIds.length ? db.select({ id: schema.quotes.id, priced: schema.quotes.priced, total: schema.quotes.totalPaise }).from(schema.quotes).where(inArray(schema.quotes.id, quoteIds)) : none<{ id: string; priced: unknown; total: number }>(),
     whIds.length ? db.select().from(schema.warehouses).where(and(own(schema.warehouses.orgId), inArray(schema.warehouses.id, whIds))) : none<typeof schema.warehouses.$inferSelect>(),
@@ -177,6 +182,7 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       .from(schema.shipmentEvents).where(inArray(schema.shipmentEvents.shipmentId, shipIds)).orderBy(schema.shipmentEvents.shipmentId, desc(schema.shipmentEvents.occurredAt)) : none<{ shipmentId: string; location: string | null; at: Date; raw: string | null }>(),
     orderIds.length ? db.select({ orderId: schema.orderTagLinks.orderId, id: schema.orderTags.id, name: schema.orderTags.name, color: schema.orderTags.color }).from(schema.orderTagLinks)
       .innerJoin(schema.orderTags, eq(schema.orderTags.id, schema.orderTagLinks.tagId)).where(and(own(schema.orderTags.orgId), inArray(schema.orderTagLinks.orderId, orderIds))) : none<{ orderId: string; id: string; name: string; color: string }>(),
+    photoCounts(shipIds),
   ]);
   // Admin only: which courier partner each order was booked through (e.g. Shipmozo B2B, Delhivery B2B, Velocity B2C)
   const acctIds = !staff ? [] : [...new Set(base.flatMap((r) => (r.s ? [r.s.providerAccountId] : [])))];
@@ -254,6 +260,8 @@ export async function listOrderRows(orgId: string | null, f: OrderFilters, opts:
       cod: codIn, codConfirmationId: cod?.id ?? null, codDecidedAt: cod?.decidedAt?.toISOString() ?? null, codResponse: cod?.buyerResponse ?? null,
       tags: tags.filter((t) => t.orderId === o.id).map((t) => ({ id: t.id, name: t.name, color: t.color })),
       weight,
+      /** Weight / size photos of the packed parcel (null = this order cannot have any). */
+      photos: s && o.direction === "forward" && (canAddPhotos(s) || photos.has(s.id)) ? { counts: photos.get(s.id) ?? noPhotos(), ask: askForPhotos(s) } : null,
       rtoRisk: risks.get(o.id) ?? null,
     };
   });

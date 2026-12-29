@@ -336,6 +336,9 @@ export async function scheduleSweeps() {
   if (minute % 60 === 41) { try { const h = new Date(Date.now() + 5.5 * 3600_000).toISOString(); if (h.slice(11, 13) >= "09") await enqueue("fin.daily", {}, { dedupeKey: `fin.daily:${h.slice(0, 10)}` }); } catch (e) { console.error("[fin.daily]", (e as Error).message); } }
   // staff attendance selfies older than 180 days are deleted (the times stay)
   if (minute % 360 === 77) { try { await (await import("@/server/staff-attendance")).sweepPhotos(); } catch (e) { console.error("[staff selfies]", (e as Error).message); } }
+  // Owner 2026-12-29: parcel weight photos: reminder before pickup, and deleted 4 days after delivery
+  if (minute % 20 === 9) { try { await (await import("@/server/weight/parcel-photos")).remindMissingPhotos(); } catch (e) { console.error("[parcel photo reminder]", (e as Error).message); } }
+  if (minute % 60 === 23) { try { await (await import("@/server/weight/parcel-photos")).sweepParcelPhotos(); } catch (e) { console.error("[parcel photo clean-up]", (e as Error).message); } }
   if (minute % 60 === 17) { try { await (await import("@/server/sales360/quotes")).sweepQuotes(); } catch (e) { console.error("[sales360 quotes]", (e as Error).message); } }
   // franchise notifications (new customer, KYC, first shipment, NDR, weight, payout, follow-ups) and Meta Ads spend
   if (minute % 15 === 11) { try { await (await import("@/server/franchise/alerts")).sweepFranchiseAlerts(); } catch (e) { console.error("[franchise alerts]", (e as Error).message); } }
@@ -612,6 +615,12 @@ registerHandler("weight.shipmozo_sync", async (): Promise<JobResult> => {
 /** weight.send_dispute — a weight dispute the customer raised goes to the courier partner by mail. */
 registerHandler("weight.send_dispute", async (p): Promise<JobResult> => {
   await (await import("@/server/weight/courier-dispute")).forwardDispute(String((p as { id?: string }).id ?? ""));
+  return { done: true };
+});
+
+/** weight.photo_check — the customer's parcel photos are read when a courier charged more; a proven one is disputed for them. */
+registerHandler("weight.photo_check", async (p, attempt): Promise<JobResult> => {
+  await (await import("@/server/weight/parcel-photos")).checkPhotosFor(String((p as { id?: string }).id ?? ""), attempt);
   return { done: true };
 });
 
