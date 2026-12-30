@@ -11,11 +11,11 @@ html body .wv.v4{
 }
 
 /* ---------- top strip + header ---------- */
-.v4-top{background:#0b1f3a;color:#fff;font-size:13px}
+.v4-top{background:#0b1f3a;color:#fff;font-size:var(--t-s,13px)}
 .v4-top .in{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:40px}
 .v4-top a{color:#fff;font-weight:700;text-decoration:none;white-space:nowrap}
 .v4-top a:hover{color:#ffd9c4}
-@media (max-width:420px){.v4-top{font-size:11.5px}.v4-top .in{min-height:34px}}
+@media (max-width:420px){.v4-top{font-size:var(--t-s,11.5px)}.v4-top .in{min-height:34px}}
 html body .wv.v4 .w-head{background:var(--bg2);border-bottom-color:var(--ln)}
 html body .wv.v4 .w-nav a{color:var(--n);font-weight:600}
 html body .wv.v4 .w-nav a:hover{background:#efede6}
@@ -35,9 +35,9 @@ html body .wv.v4 .w-btn.out{color:var(--n);border-color:var(--n)}
 html body .wv.v4 .h5{background:var(--sky);color:var(--n)}
 html body .wv.v4 .h5::before{inset:auto auto -30% -12%;width:520px;height:520px;background:radial-gradient(closest-side,rgba(240,113,44,.10),rgba(240,113,44,0))}
 html body .wv.v4 .h5::after{content:"";position:absolute;right:-120px;top:-120px;width:460px;height:460px;border-radius:50%;border:70px solid rgba(29,58,107,.05);z-index:-1}
-html body .wv.v4 .h5-kicker{background:none;border:0;padding:0;color:var(--o2);font-size:12.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+html body .wv.v4 .h5-kicker{background:none;border:0;padding:0;color:var(--o2);font-size:var(--t-s,12.5px);font-weight:800;letter-spacing:.14em;text-transform:uppercase}
 html body .wv.v4 .h5-kicker i{width:7px;height:7px}
-html body .wv.v4 .h5 .w-slogan{color:var(--n);font-size:clamp(40px,5.2vw,74px);letter-spacing:-.04em}
+html body .wv.v4 .h5 .w-slogan{color:var(--n);font-size:var(--t-xl,clamp(40px,5.2vw,74px));letter-spacing:-.04em}
 html body .wv.v4 .h5 .w-slogan span{display:block}
 html body .wv.v4 .h5 .w-slogan .o{color:var(--o);position:relative;display:inline-block}
 /* road + bike under "We Ship It All." (BikeRoad.tsx); the plain line replaces it for reduced motion */
@@ -53,8 +53,8 @@ html body .wv.v4 .h5-login{color:var(--mut)}
 html body .wv.v4 .h5-login a{color:var(--o2)}
 html body .wv.v4 .h5-track{color:var(--n)}
 html body .wv.v4 .h5-track:hover{color:var(--o2)}
-.v4-checks{display:flex;flex-wrap:wrap;gap:8px 20px;list-style:none;margin:20px 0 0;padding:0;font-size:14px;color:#33405c;font-weight:600}
-.v4-checks li{display:inline-flex;align-items:center;gap:7px}
+.v4-checks{display:flex;flex-wrap:wrap;gap:8px var(--g24,20px);list-style:none;margin:var(--g24,20px) 0 0;padding:0;font-size:var(--t-s,14px);color:#33405c;font-weight:600}
+.v4-checks li{display:inline-flex;align-items:center;gap:var(--g8,7px)}
 .v4-checks svg{color:var(--o2)}
 html body .wv.v4 .h5-hl li{background:#fff;border-color:var(--ln);box-shadow:var(--sh)}
 html body .wv.v4 .h5-hl b{color:var(--n)}
@@ -63,11 +63,11 @@ html body .wv.v4 .h5-note{color:var(--mut)}
 html body .wv.v4 .h5-media{padding:0 12px}
 html body .wv.v4 .h5-frame{aspect-ratio:1/1;max-width:540px;margin-left:auto;border-radius:30px;border:0;background:var(--sky2);box-shadow:0 30px 70px rgba(11,31,58,.18)}
 html body .wv.v4 .h5-frame img{object-position:center 40%}
-.v4-badge{position:absolute;display:flex;align-items:center;gap:10px;background:#fff;color:var(--n);border-radius:14px;padding:10px 16px 10px 10px;box-shadow:0 14px 34px rgba(11,31,58,.16);font-size:14px;white-space:nowrap;z-index:2}
+.v4-badge{position:absolute;display:flex;align-items:center;gap:var(--g8,10px);background:#fff;color:var(--n);border-radius:14px;padding:var(--g8,10px) 16px var(--g8,10px) var(--g8,10px);box-shadow:0 14px 34px rgba(11,31,58,.16);font-size:var(--t-s,14px);white-space:nowrap;z-index:2}
 .v4-badge .ic{width:34px;height:34px;border-radius:10px;background:var(--os);color:var(--o2);display:flex;align-items:center;justify-content:center}
 .v4-badge.a{top:9%;left:-6px;animation:v4-pop .6s .8s cubic-bezier(.2,.9,.3,1.3) both,v4-float 5s 1.6s ease-in-out infinite}
 .v4-badge.b{bottom:15%;right:-2px;animation:v4-pop .6s 1s cubic-bezier(.2,.9,.3,1.3) both,v4-float 5s 2.4s ease-in-out infinite}
-.v4-cap{display:flex;justify-content:space-between;gap:12px;max-width:540px;margin:14px 0 0 auto;font-size:12.5px;color:var(--mut);font-weight:600}
+.v4-cap{display:flex;justify-content:space-between;gap:12px;max-width:540px;margin:var(--g16,14px) 0 0 auto;font-size:var(--t-s,12.5px);color:var(--mut);font-weight:600}
 @media (max-width:1023px){
   html body .wv.v4 .h5-frame{max-width:none;aspect-ratio:16/11;margin:0}
   html body .wv.v4 .h5-frame img{object-position:center 30%}
@@ -77,13 +77,13 @@ html body .wv.v4 .h5-frame img{object-position:center 40%}
   html body .wv.v4 .h5-media{padding:0}
   html body .wv.v4 .h5-frame{aspect-ratio:1/1.02;border-radius:24px}
   html body .wv.v4 .h5-frame img{object-position:center 30%}
-  .v4-badge{font-size:12.5px;padding:8px 12px 8px 8px}
+  .v4-badge{font-size:var(--t-s,12.5px);padding:8px 12px 8px 8px}
   .v4-badge .ic{width:28px;height:28px}
   .v4-badge.a{top:14px;left:10px}
   .v4-badge.b{bottom:14px;right:10px}
   .v4-cap{display:none}
   html body .wv.v4 .h5 .w-btn.sec{border-width:2px}
-  .v4-checks{font-size:13px;gap:6px 14px}
+  .v4-checks{font-size:var(--t-s,13px);gap:var(--g8,6px) var(--g16,14px)}
 }
 
 /* hero entrance: text from the left, photo from the right, badges pop in */
@@ -118,7 +118,7 @@ html body .wv.v4 .w-sec{background:transparent}
 html body .wv.v4 .w-sec.alt{background:var(--bg2)}
 html body .wv.v4 .w-strip{background:var(--bg2);border-bottom:1px solid var(--ln)}
 html body .wv.v4 .w-eyebrow{color:var(--o2);font-weight:800}
-html body .wv.v4 .w-h2{color:var(--n);font-weight:800;letter-spacing:-.03em;font-size:clamp(28px,3.4vw,44px)}
+html body .wv.v4 .w-h2{color:var(--n);font-weight:800;letter-spacing:-.03em;font-size:var(--t-xl,clamp(28px,3.4vw,44px))}
 html body .wv.v4 .w-card{border-color:var(--ln);box-shadow:var(--sh)}
 html body .wv.v4 .w-svc{background:#f1f5fb;border:1px solid #e1e8f2;box-shadow:none;transition:transform .25s,box-shadow .25s}
 html body .wv.v4 .w-svc.navy{background:#fff4ec;border-color:#fde1cf}
@@ -128,13 +128,13 @@ html body .wv.v4 .w-svc .ic,html body .wv.v4 .w-svc.navy .ic{background:#fff;col
 html body .wv.v4 .w-svc .tag{background:#fff;color:var(--n)}
 html body .wv.v4 .w-svc .more{color:var(--o2)!important;font-weight:700}
 html body .wv.v4 .w-svc.in:hover{transform:translateY(-4px);box-shadow:var(--sh2)}
-html body .wv.v4 .w-step{background:#fff;border:1px solid var(--ln);border-radius:18px;padding:22px;box-shadow:var(--sh)}
+html body .wv.v4 .w-step{background:#fff;border:1px solid var(--ln);border-radius:18px;padding:var(--g24,22px);box-shadow:var(--sh)}
 html body .wv.v4 .w-step .num{background:var(--os);color:var(--o2)}
 html body .wv.v4 .w-road::before{background:repeating-linear-gradient(90deg,#d6d2c6 0 18px,transparent 18px 30px)}
 /* the old navy "Features" band becomes a light-blue band with white cards */
 html body .wv.v4 .w-sec.dark{background:var(--sky)}
 html body .wv.v4 .w-sec.dark,html body .wv.v4 .w-sec.dark h1,html body .wv.v4 .w-sec.dark h2,html body .wv.v4 .w-sec.dark h3,html body .wv.v4 .w-sec.dark p,html body .wv.v4 .w-sec.dark li,html body .wv.v4 .w-sec.dark span,html body .wv.v4 .w-sec.dark small,html body .wv.v4 .w-sec.dark b{color:var(--n)}
-html body .wv.v4 .w-sec.dark .w-feat{background:#fff;border:1px solid #dde6f1;border-radius:18px;padding:22px;box-shadow:var(--sh)}
+html body .wv.v4 .w-sec.dark .w-feat{background:#fff;border:1px solid #dde6f1;border-radius:18px;padding:var(--g24,22px);box-shadow:var(--sh)}
 html body .wv.v4 .w-sec.dark .w-feat p{color:var(--mut)}
 html body .wv.v4 .w-sec.dark .w-feat .ic{background:var(--os);color:var(--o2)}
 /* closing CTA: navy box with a soft ring, like vishwaship.com */
@@ -196,7 +196,7 @@ html body .wv.v4 .w-drawer-wrap.open .w-drawer a.lnk:nth-child(n+6){animation-de
 .v4-tabbar{display:none}
 @media (max-width:719px){
   .v4-tabbar{position:fixed;left:0;right:0;bottom:0;z-index:90;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:rgba(255,255,255,.97);border-top:1px solid var(--ln);box-shadow:0 -8px 24px rgba(11,31,58,.08);padding:6px 4px calc(6px + env(safe-area-inset-bottom));animation:v4-in-up .5s .3s both}
-  .v4-tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border-radius:12px;font-size:11px;font-weight:700;color:#5a6478;text-decoration:none;transition:color .15s,background .15s}
+  .v4-tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border-radius:12px;font-size:var(--t-s,11px);font-weight:700;color:#5a6478;text-decoration:none;transition:color .15s,background .15s}
   .v4-tabbar a svg{transition:transform .2s}
   .v4-tabbar a.on{color:var(--o2);background:var(--os)}
   .v4-tabbar a.on svg{transform:translateY(-1px) scale(1.08)}

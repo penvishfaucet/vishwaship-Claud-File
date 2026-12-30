@@ -16,7 +16,7 @@ html body .wv.v5.v6 .h6{background:var(--n);color:#fff}
 html body .wv.v5.v6 .h6-bg{display:none}
 html body .wv.v5.v6 .h6-in{padding-bottom:clamp(96px,9vw,140px)}
 html body .wv.v5.v6 .h6-kicker{color:var(--pale)}
-html body .wv.v5.v6 .h6-title{color:#fff;margin-bottom:.8em;font-size:clamp(44px,6vw,86px)}
+html body .wv.v5.v6 .h6-title{color:#fff;margin-bottom:.8em;font-size:var(--t-xl,clamp(44px,6vw,86px))}
 html body .wv.v5.v6 .h6-title .o{color:#fff}
 html body .wv.v5.v6 .h6-rotline{color:#fff}
 html body .wv.v5.v6 .v6-rot{color:#FF9A66}
@@ -44,8 +44,8 @@ html body .wv.v5.v6 .v6-box{box-shadow:0 14px 34px rgba(0,8,28,.35)}
 html body .wv.v5.v6 .v6-box .ic{color:var(--n)}
 html body .wv.v5.v6 .v6-box .num{color:var(--n)}
 /* what is vishwaship */
-html body .wv.v5.v6 .v6-what{margin-top:-64px;border:0!important;border-radius:26px!important;padding:34px 38px;box-shadow:var(--sh2)!important}
-html body .wv.v5.v6 .v6-what p{font-size:16px;max-width:none}
+html body .wv.v5.v6 .v6-what{margin-top:-64px;border:0!important;border-radius:26px!important;padding:var(--g32,34px) var(--g40,38px);box-shadow:var(--sh2)!important}
+html body .wv.v5.v6 .v6-what p{font-size:var(--t-m,16px);max-width:none}
 html body .wv.v5.v6 .v6-what .ic{background:var(--n);color:#fff}
 html body .wv.v5.v6 .v6-what .more{color:var(--n)}
 html body .wv.v5.v6 .v6-what .more svg,html body .wv.v5.v6 .w-svc .more svg{color:var(--o2)}
@@ -53,21 +53,21 @@ html body .wv.v5.v6 .w-strip{border-bottom:0}
 html body .wv.v5.v6 .pc-arrow:hover,html body .wv.v5.v6 .pc-arrow:focus-visible{border-color:var(--n);color:var(--n)}
 /* growth package */
 html body .wv.v5.v6 .gp-home{background:var(--n);border-radius:34px;padding:clamp(28px,4.4vw,60px)}
-html body .wv.v5.v6 .gp-home h2{font-size:clamp(28px,3.6vw,46px);letter-spacing:-.03em}
+html body .wv.v5.v6 .gp-home h2{font-size:var(--t-xl,clamp(28px,3.6vw,46px));letter-spacing:-.03em}
 html body .wv.v5.v6 .gp-home .gp-eye{color:var(--pale)}
 html body .wv.v5.v6 .gp-home p span,html body .wv.v5.v6 .gp-home p b{color:#fff!important}
 html body .wv.v5.v6 .gp-btn.or{background:var(--o2);box-shadow:none}
 html body .wv.v5.v6 .gp-btn.or:hover{background:var(--o3)}
-html body .wv.v5.v6 .gp-mini div{background:#fff;border-color:#fff;color:var(--n);font-weight:700;border-radius:18px;padding:20px 10px}
+html body .wv.v5.v6 .gp-mini div{background:#fff;border-color:#fff;color:var(--n);font-weight:700;border-radius:18px;padding:var(--g24,20px) var(--g8,10px)}
 html body .wv.v5.v6 .gp-mini div:hover{background:#fff}
 html body .wv.v5.v6 .gp-mini svg{color:var(--n)}
 /* sections */
 html body .wv.v5.v6 .w-eyebrow{color:var(--n3)}
 html body .wv.v5.v6 .w-eyebrow::before{background:var(--o)}
-html body .wv.v5.v6 .w-h2{font-size:clamp(30px,4vw,54px);line-height:1.06}
+html body .wv.v5.v6 .w-h2{font-size:var(--t-xl,clamp(30px,4vw,54px));line-height:1.06}
 html body .wv.v5.v6 .w-svc{background:var(--sky);border:0;border-radius:30px;padding:clamp(26px,3.4vw,44px)}
-html body .wv.v5.v6 .w-svc .w-h3{font-size:clamp(24px,2.4vw,32px);letter-spacing:-.02em;font-weight:800}
-html body .wv.v5.v6 .w-svc p,html body .wv.v5.v6 .w-svc li{font-size:16px}
+html body .wv.v5.v6 .w-svc .w-h3{font-size:var(--t-l,clamp(24px,2.4vw,32px));letter-spacing:-.02em;font-weight:800}
+html body .wv.v5.v6 .w-svc p,html body .wv.v5.v6 .w-svc li{font-size:var(--t-m,16px)}
 html body .wv.v5.v6 .w-svc .ic{background:var(--n)!important;color:#fff!important;box-shadow:none}
 html body .wv.v5.v6 .w-svc .tag{color:var(--n)}
 html body .wv.v5.v6 .w-svc li svg{color:var(--n)}
@@ -84,17 +84,17 @@ html body .wv.v5.v6 .w-in{border-color:#8896B4}
 /* how it works */
 html body .wv.v5.v6 .w-road::before{background:repeating-linear-gradient(90deg,#A9B9D8 0 18px,transparent 18px 30px)}
 html body .wv.v5.v6 .w-truck [fill="#0b2c6a"],html body .wv.v5.v6 .w-truck [fill="#13294b"]{fill:#051C46}
-html body .wv.v5.v6 .w-step{border:0;background:var(--sky);box-shadow:none;border-radius:24px;padding:28px}
-html body .wv.v5.v6 .w-step .num{width:52px;height:52px;border-radius:50%;background:var(--n);color:#fff;font-size:22px;font-weight:800;margin-bottom:22px}
+html body .wv.v5.v6 .w-step{border:0;background:var(--sky);box-shadow:none;border-radius:24px;padding:var(--g32,28px)}
+html body .wv.v5.v6 .w-step .num{width:52px;height:52px;border-radius:50%;background:var(--n);color:#fff;font-size:var(--t-m,22px);font-weight:800;margin-bottom:var(--g24,22px)}
 html body .wv.v5.v6 .w-step .w-h3 svg{display:none}
-html body .wv.v5.v6 .w-step .w-h3,html body .wv.v5.v6 .w-feat .w-h3{font-size:22px;font-weight:800;letter-spacing:-.02em}
-html body .wv.v5.v6 .w-step p,html body .wv.v5.v6 .w-feat p{font-size:15.5px}
+html body .wv.v5.v6 .w-step .w-h3,html body .wv.v5.v6 .w-feat .w-h3{font-size:var(--t-m,22px);font-weight:800;letter-spacing:-.02em}
+html body .wv.v5.v6 .w-step p,html body .wv.v5.v6 .w-feat p{font-size:var(--t-m,15.5px)}
 /* features: full navy band */
 html body .wv.v5.v6 .w-sec.dark{background:var(--n)}
 html body .wv.v5.v6 .w-sec.dark .w-eyebrow{color:var(--pale)}
 html body .wv.v5.v6 .w-sec.dark .w-h2{color:#fff}
-html body .wv.v5.v6 .w-sec.dark .w-feat{border:0;border-radius:24px;padding:28px;box-shadow:none}
-html body .wv.v5.v6 .w-sec.dark .w-feat .ic{width:56px;height:56px;border-radius:16px;background:var(--n);color:#fff;margin-bottom:22px}
+html body .wv.v5.v6 .w-sec.dark .w-feat{border:0;border-radius:24px;padding:var(--g32,28px);box-shadow:none}
+html body .wv.v5.v6 .w-sec.dark .w-feat .ic{width:56px;height:56px;border-radius:16px;background:var(--n);color:#fff;margin-bottom:var(--g24,22px)}
 /* care, closing box, footer */
 html body .wv.v5.v6 .w-chip.o{background:var(--sky);color:var(--n);font-weight:700}
 html body .wv.v5.v6 .w-cta{background:var(--sky);border-radius:34px}
@@ -111,8 +111,8 @@ html body .wv.v5.v6 .w-foot b,html body .wv.v5.v6 .w-foot a:hover,html body .wv.
 html body .wv.v5.v6 .w-foot .logo img{content:url("/brand/vishwaship-logo-on-dark.png")}
 html body .wv.v5.v6 .w-foot .bottom{border-top-color:rgba(255,255,255,.2)}
 html body .wv.v5.v6 .v4-tabbar a.on{color:var(--n);background:var(--sky)}
-@media (max-width:1023px){html body .wv.v5.v6 .h6-in{padding-bottom:110px}}
-@media (max-width:719px){html body .wv.v5.v6 .h6-title{font-size:clamp(40px,12vw,54px)}html body .wv.v5.v6 .v6-what{margin-top:-52px;padding:24px 22px}html body .wv.v5.v6 .w-sec{padding-top:64px;padding-bottom:64px}html body .wv.v5.v6 .w-sec.tight{padding-top:0}html body .wv.v5.v6 .w-svc,html body .wv.v5.v6 .gp-home,html body .wv.v5.v6 .w-cta{border-radius:26px}}
+@media (max-width:1023px){html body .wv.v5.v6 .h6-in{padding-bottom:var(--g112,110px)}}
+@media (max-width:719px){html body .wv.v5.v6 .h6-title{font-size:var(--t-xl,clamp(40px,12vw,54px))}html body .wv.v5.v6 .v6-what{margin-top:-52px;padding:24px var(--g24,22px)}html body .wv.v5.v6 .w-sec{padding-top:64px;padding-bottom:64px}html body .wv.v5.v6 .w-sec.tight{padding-top:0}html body .wv.v5.v6 .w-svc,html body .wv.v5.v6 .gp-home,html body .wv.v5.v6 .w-cta{border-radius:26px}}
 /* v4's phone rule for .rv-l/.rv-r comes later than .rv.in and kept the cards 28px off; this puts them back */
 html.rv-on body .wv.v5.v6 .rv.in{transform:none}
 @media (max-width:719px){html body .wv.v5.v6 .h6-title{margin-bottom:1.05em}html body .wv.v5.v6 .v4-road{bottom:-.95em}}
@@ -127,4 +127,4 @@ html body .wv.v5.v6 .panda.live img{visibility:hidden}
 html body .wv.v5.v6 .v6-box.b1{top:-3%;left:-9%}
 html body .wv.v5.v6 .v6-box.b2{top:auto;bottom:-1%;right:-1%}
 html body .wv.v5.v6 .v6-box.b3{bottom:-1%;left:-2%}
-@media (max-width:719px){html body .wv.v5.v6 .h6-art{padding-top:58px}html body .wv.v5.v6 .v6-box.b1{top:22px;left:-2%}html body .wv.v5.v6 .v6-box.b2{display:none}html body .wv.v5.v6 .v6-box.b3{left:0}}
+@media (max-width:719px){html body .wv.v5.v6 .h6-art{padding-top:var(--g56,58px)}html body .wv.v5.v6 .v6-box.b1{top:22px;left:-2%}html body .wv.v5.v6 .v6-box.b2{display:none}html body .wv.v5.v6 .v6-box.b3{left:0}}

@@ -1,0 +1,112 @@
+/* Vishwaship public website v7 "premium" (owner 2026-12-30). Loaded last; active only inside .v7 (public layout).
+   1 hierarchy  2 spacing on an 8px grid (4 and 12 only inside small parts)  3 four text sizes
+   4 layered glass  5 ambient light.  Colours stay as v6: dark navy + white, orange only a little.
+   The older files read these tokens as var(--t-s,13px) / var(--g16,14px): without .v7 (portal, admin, sign-up)
+   the second value applies, so nothing changes there. No :is() here, the CSS bundler drops some of them. */
+
+html body .wv.v5.v6.v7{
+  /* the only four text sizes */
+  --t-xl:clamp(40px,5.2vw,72px);--t-l:clamp(28px,3vw,40px);--t-m:18px;--t-s:14px;
+  /* 8px grid */
+  --g4:4px;--g8:8px;--g12:12px;--g16:16px;--g24:24px;--g32:32px;--g40:40px;--g48:48px;--g56:56px;--g64:64px;--g72:72px;--g88:88px;--g112:112px;--g224:224px;--g272:272px;
+  /* glass, three layers: card, floating part, bar */
+  --gl-1:linear-gradient(160deg,rgba(255,255,255,.86),rgba(255,255,255,.62));
+  --gl-2:linear-gradient(160deg,rgba(255,255,255,.96),rgba(255,255,255,.82));
+  --gl-3:rgba(255,255,255,.88);
+  --gl-d:linear-gradient(160deg,rgba(255,255,255,.15),rgba(255,255,255,.06));
+  --gl-line:rgba(255,255,255,.95);--gl-dline:rgba(255,255,255,.22);
+  --e1:0 1px 2px rgba(5,28,70,.05),0 16px 40px -8px rgba(5,28,70,.12),inset 0 1px 0 #fff;
+  --e2:0 2px 4px rgba(5,28,70,.06),0 32px 64px -16px rgba(5,28,70,.24),inset 0 1px 0 #fff;
+  --blur:blur(16px) saturate(1.5);
+  position:relative;isolation:isolate;background:#f3f7fe;font-size:var(--t-s);
+}
+@media (max-width:719px){html body .wv.v5.v6.v7{--t-xl:clamp(36px,11vw,48px);--t-l:28px;--t-m:16px;--g88:64px;--g72:56px;--g56:48px}}
+
+/* ---------- 5 ambient light: soft light behind the whole page, moves slowly, never above content ---------- */
+html body .wv.v5.v6.v7::before{content:"";position:fixed;inset:-12%;z-index:-1;pointer-events:none;
+  background:radial-gradient(38% 42% at 14% 18%,rgba(112,160,246,.34),transparent 72%),radial-gradient(34% 40% at 88% 30%,rgba(150,184,248,.36),transparent 72%),radial-gradient(28% 30% at 78% 88%,rgba(254,101,25,.10),transparent 72%),radial-gradient(44% 40% at 24% 92%,rgba(126,170,248,.28),transparent 72%);
+  animation:v7-drift 32s ease-in-out infinite alternate}
+@keyframes v7-drift{from{transform:translate3d(-2%,-1%,0)}to{transform:translate3d(3%,2%,0)}}
+html body .wv.v5.v6.v7 #main .w-sec:not(.dark),html body .wv.v5.v6.v7 #main .w-strip,html body .wv.v5.v6.v7 #main .pg-hero,html body .wv.v5.v6.v7 #main .ab-hero,html body .wv.v5.v6.v7 #main .vs-sec,html body .wv.v5.v6.v7 #main>.w-sec[aria-labelledby=calc-h]{background:transparent}
+/* light inside the navy bands */
+html body .wv.v5.v6.v7:not(.snow-on) .h6,html body .wv.v5.v6.v7:not(.snow-on) #main .w-sec.dark{background:radial-gradient(48% 64% at 78% 36%,rgba(92,142,236,.5),transparent 72%),radial-gradient(40% 52% at 6% 4%,rgba(58,100,190,.5),transparent 72%),radial-gradient(28% 36% at 60% 104%,rgba(254,101,25,.18),transparent 72%),linear-gradient(180deg,#041536,#0a2660)}
+html body .wv.v5.v6.v7:not(.snow-on) .w-foot{background:radial-gradient(48% 72% at 84% 0%,rgba(72,118,210,.36),transparent 72%),linear-gradient(180deg,#0a2458,#04122f)}
+html body .wv.v5.v6.v7 .gp-home,html body .wv.v5.v6.v7 .w-svc.navy,html body .wv.v5.v6.v7 .w-quote{background:radial-gradient(56% 80% at 92% 4%,rgba(92,142,236,.5),transparent 72%),radial-gradient(40% 60% at 4% 104%,rgba(254,101,25,.16),transparent 72%),linear-gradient(160deg,#0a2660,#051C46);border:1px solid rgba(255,255,255,.16)!important;box-shadow:0 32px 64px -24px rgba(5,28,70,.55),inset 0 1px 0 rgba(255,255,255,.2)}
+
+/* ---------- 1 hierarchy: one strong heading, quiet text, small label ---------- */
+html body .wv.v5.v6.v7 .h6-title,html body .wv.v5.v6.v7 .pg-hero h1,html body .wv.v5.v6.v7 .ab-hero h1{font-size:var(--t-xl);line-height:1.04;letter-spacing:-.035em;font-weight:800}
+html body .wv.v5.v6.v7 .w-h2{font-size:var(--t-l);line-height:1.12;letter-spacing:-.028em;margin-top:var(--g16);max-width:24ch;text-wrap:balance}
+html body .wv.v5.v6.v7 .w-h3{font-size:var(--t-m);line-height:1.35;font-weight:800;letter-spacing:-.01em}
+html body .wv.v5.v6.v7 .w-svc .w-h3{font-size:var(--t-l);line-height:1.15;letter-spacing:-.025em}
+html body .wv.v5.v6.v7 .w-lead{font-size:var(--t-m);line-height:1.6;margin-top:var(--g16)}
+html body .wv.v5.v6.v7 .w-step p,html body .wv.v5.v6.v7 .w-feat p,html body .wv.v5.v6.v7 .w-svc li{font-size:var(--t-s);line-height:1.65}
+html body .wv.v5.v6.v7 .w-svc p,html body .wv.v5.v6.v7 .v6-what p{font-size:var(--t-m);line-height:1.6}
+html body .wv.v5.v6.v7 .w-eyebrow,html body .wv.v5.v6.v7 .h6-kicker{font-size:var(--t-s);letter-spacing:.1em;font-weight:700}
+
+html body .wv.v5.v6.v7 .gp-home h2,html body .wv.v5.v6.v7 .v6-what h2{font-size:var(--t-l);line-height:1.12;letter-spacing:-.028em}
+html body .wv.v5.v6.v7 .w-svc:not(.navy) .tag{background:var(--sky2)}
+
+html body .wv.v5.v6.v7 .w-btn,html body .wv.v5.v6.v7 .w-btn.pri.sm{font-size:var(--t-s)}
+html body .wv.v5.v6.v7 .w-btns .w-btn,html body .wv.v5.v6.v7 .w-form .w-btn.pri,html body .wv.v5.v6.v7 .w-trkform .w-btn.pri,html body .wv.v5.v6.v7 .gp-btn{font-size:var(--t-m)}
+
+html body .wv.v5.v6.v7 h1{text-wrap:balance}
+html body .wv.v5.v6.v7 .cc-ch b{font-weight:800}
+/* the "Download App" side tab keeps its own small size, so it does not cover the cards on phones */
+html body .wv.v5.v6.v7 .abp-side{--t-s:initial;--g8:initial;--g12:initial;--g16:initial}
+
+/* ---------- 2 spacing ---------- */
+html body .wv.v5.v6.v7 .w-sec{padding-top:80px;padding-bottom:80px}
+html body .wv.v5.v6.v7 .w-sec.tight{padding-top:0}
+html body .wv.v5.v6.v7 .w-grid2,html body .wv.v5.v6.v7 .w-grid3,html body .wv.v5.v6.v7 .w-grid4{gap:24px;margin-top:40px}
+html body .wv.v5.v6.v7 .w-steps{gap:24px}
+html body .wv.v5.v6.v7 .w-step,html body .wv.v5.v6.v7 .w-sec.dark .w-feat{padding:32px 24px;border-radius:24px}
+html body .wv.v5.v6.v7 .w-step .num,html body .wv.v5.v6.v7 .w-sec.dark .w-feat .ic{margin-bottom:24px}
+html body .wv.v5.v6.v7 .w-step .num{width:48px;height:48px;font-size:var(--t-m)}
+html body .wv.v5.v6.v7 .w-svc,html body .wv.v5.v6.v7 .w-cta{padding:40px;border-radius:32px}
+html body .wv.v5.v6.v7 .gp-home{padding:56px;border-radius:32px}
+html body .wv.v5.v6.v7 .v6-what{padding:32px;border-radius:24px!important}
+html body .wv.v5.v6.v7 .w-split .w-form{padding:32px;border-radius:24px}
+@media (max-width:719px){
+  html body .wv.v5.v6.v7 .w-sec{padding-top:56px;padding-bottom:56px}
+  html body .wv.v5.v6.v7 .w-grid2,html body .wv.v5.v6.v7 .w-grid3,html body .wv.v5.v6.v7 .w-grid4{gap:16px;margin-top:32px}
+  html body .wv.v5.v6.v7 .w-steps{gap:16px}
+  html body .wv.v5.v6.v7 .w-step,html body .wv.v5.v6.v7 .w-sec.dark .w-feat,html body .wv.v5.v6.v7 .w-svc,html body .wv.v5.v6.v7 .w-cta,html body .wv.v5.v6.v7 .gp-home,html body .wv.v5.v6.v7 .v6-what,html body .wv.v5.v6.v7 .w-split .w-form{padding:24px}
+}
+
+/* ---------- 4 layered glass ---------- */
+/* layer 1: cards */
+html body .wv.v5.v6.v7 .w-card:not(.navy):not(.w-lead-card),html body .wv.v5.v6.v7 .w-step,html body .wv.v5.v6.v7 .w-svc:not(.navy),html body .wv.v5.v6.v7 .w-cta{background:var(--gl-1);border:1px solid var(--gl-line)!important;box-shadow:var(--e1)!important;-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+html body .wv.v5.v6.v7 .v6-what{background:var(--gl-2)!important;box-shadow:var(--e2)!important}
+/* layer 1 on navy: dark glass, white words */
+html body .wv.v5.v6.v7 #main .w-sec.dark .w-feat,html body .wv.v5.v6.v7 .gp-mini div{background:var(--gl-d);border:1px solid var(--gl-dline);box-shadow:0 24px 48px -16px rgba(0,8,28,.5),inset 0 1px 0 rgba(255,255,255,.22);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+html body .wv.v5.v6.v7 #main .w-sec.dark .w-feat h3,html body .wv.v5.v6.v7 .gp-mini div,html body .wv.v5.v6.v7 .gp-mini svg{color:#fff}
+html body .wv.v5.v6.v7 #main .w-sec.dark .w-feat p{color:#D5DFF3}
+html body .wv.v5.v6.v7 #main .w-sec.dark .w-feat .ic{background:#fff;color:var(--n)}
+html body .wv.v5.v6.v7 #main .w-sec.dark .w-feat:hover,html body .wv.v5.v6.v7 .gp-mini div:hover{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.1))}
+/* layer 2: small parts that float above the hero picture */
+html body .wv.v5.v6.v7 .v6-box{background:var(--gl-2);border:1px solid var(--gl-line);box-shadow:0 24px 48px -8px rgba(0,8,28,.45),inset 0 1px 0 #fff;-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+html body .wv.v5.v6.v7 .h6-offers li{background:var(--gl-d);border-color:var(--gl-dline)}
+html body .wv.v5.v6.v7 .h6 .w-btn.sec{background:var(--gl-d)!important;border-color:rgba(255,255,255,.55)!important}
+html body .wv.v5.v6.v7 .h6 .w-btn.sec:hover{background:#fff!important;color:var(--n)!important}
+/* layer 3: header and phone tab bar. The header blur sits on ::before: on the header itself it would trap the fixed drawer */
+html body .wv.v5.v6.v7 .w-head{background:transparent;border-bottom:0;box-shadow:none}
+html body .wv.v5.v6.v7 .w-head::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--gl-3);border-bottom:1px solid rgba(5,28,70,.08);box-shadow:0 8px 32px -8px rgba(5,28,70,.14);-webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7)}
+html body .wv.v5.v6.v7 .w-btn.pri{box-shadow:0 12px 24px -8px rgba(209,74,9,.5),inset 0 1px 0 rgba(255,255,255,.28)}
+html body .wv.v5.v6.v7 .w-in,html body .wv.v5.v6.v7 .w-sel{background:rgba(255,255,255,.92)}
+@media (hover:hover){html body .wv.v5.v6.v7 .w-step,html body .wv.v5.v6.v7 .w-feat{transition:transform .25s,box-shadow .25s,background .25s}html body .wv.v5.v6.v7 .w-step:hover{transform:translateY(-4px);box-shadow:var(--e2)!important}}
+@media (max-width:719px){
+  html body .wv.v5.v6.v7 .v4-tabbar{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));padding:4px;border:1px solid var(--gl-line);border-radius:24px;background:rgba(255,255,255,.86);box-shadow:0 16px 40px -8px rgba(5,28,70,.32),inset 0 1px 0 #fff;-webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7)}
+  html body .wv.v5.v6.v7 .v4-tabbar a{border-radius:20px}
+  html body .wv.v5.v6.v7{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+  /* cheap phones: only the two bars blur, cards are plain see-through */
+  html body .wv.v5.v6.v7{--blur:none;--gl-1:linear-gradient(160deg,rgba(255,255,255,.95),rgba(255,255,255,.78))}
+  html body .wv.v5.v6.v7::before{animation:none}
+}
+@media (prefers-reduced-transparency:reduce){html body .wv.v5.v6.v7{--blur:none;--gl-1:#fff;--gl-2:#fff;--gl-3:#fff}}
+@media print{html body .wv.v5.v6.v7::before{display:none}html body .wv.v5.v6.v7{background:#fff}}
+/* rate list page: room for "Weight each (kg)" */
+@media (min-width:1024px){html body .wv.v5.v6.v7 .lc-box{grid-template-columns:48px 120px repeat(3,minmax(0,1fr)) 32px}}
+/* parts that carried their own sizes */
+html body .wv.v5.v6.v7 .gp-h2{font-size:var(--t-l);line-height:1.12}
+html body .wv.v5.v6.v7 .vs-wrap h3,html body .wv.v5.v6.v7 .vs-legal h2{font-size:var(--t-m)}
+html body .wv.v5.v6.v7 .vo-compact .tx b,html body .wv.v5.v6.v7 .tx b{font-size:inherit}

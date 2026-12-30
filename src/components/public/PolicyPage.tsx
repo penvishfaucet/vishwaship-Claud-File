@@ -6,7 +6,7 @@ import { t } from "@/server/content";
 function Body({ text }: { text: string }) {
   return <div className="mt16" style={{ lineHeight: 1.75 }}>{text.split(/\n\s*\n/).map((para, i) => {
     const [first, ...rest] = para.split("\n");
-    if (/^\d{1,2}\.\s+\S/.test(first)) return <div key={i} style={{ marginTop: 20 }}><h2 style={{ fontSize: 18, margin: "0 0 6px" }}>{first}</h2>{rest.length > 0 && <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{rest.join("\n")}</p>}</div>;
+    if (/^\d{1,2}\.\s+\S/.test(first)) return <div key={i} style={{ marginTop: 20 }}><h2 style={{ fontSize: "var(--t-m,18px)", margin: "0 0 6px" }}>{first}</h2>{rest.length > 0 && <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{rest.join("\n")}</p>}</div>;
     return <p key={i} style={{ whiteSpace: "pre-wrap", margin: "12px 0 0" }}>{para}</p>;
   })}</div>;
 }

@@ -46,7 +46,7 @@ export default async function CustomerCare({ searchParams }: { searchParams: Pro
           <h2 id="ho-h" className="w-h2" style={{ scrollMarginTop: 96 }}>{c.care.officeHeading}</h2>
           <div className="w-office">
             <div className="w-card addr">
-              <b style={{ fontSize: 18 }}><MapPin size={18} aria-hidden="true" style={{ verticalAlign: "-3px", color: "var(--o)", marginRight: 6 }} />{o.name}</b>
+              <b style={{ fontSize: "var(--t-m,18px)" }}><MapPin size={18} aria-hidden="true" style={{ verticalAlign: "-3px", color: "var(--o)", marginRight: 6 }} />{o.name}</b>
               <p style={{ margin: 0, lineHeight: 1.6 }}><b>{OPERATOR.name}</b><br />GSTIN: {OPERATOR.gstin}</p>
               <address>{o.lines.map((l, i) => <span key={i} style={{ display: "block" }}>{l}</span>)}</address>
               <div className="w-btns" style={{ marginTop: 4 }}>

@@ -34,7 +34,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
     <section className="w-sec" style={{ paddingTop: 48 }} aria-labelledby="trk-h">
       <div className="w-wrap" style={{ maxWidth: 880 }}>
         <span className="w-eyebrow">Track shipment</span>
-        <h1 id="trk-h" className="w-h2" style={{ fontSize: "clamp(30px,4vw,46px)" }}>Where is my shipment?</h1>
+        <h1 id="trk-h" className="w-h2" style={{ fontSize: "var(--t-xl,clamp(30px,4vw,46px))" }}>Where is my shipment?</h1>
         <p className="w-lead">Enter the AWB number from your label or SMS. Business (B2B) consignments can also be tracked by LR / LRN.</p>
         {!c.features.tracking ? (
           <p className="w-card" role="status" style={{ marginTop: 24, padding: 24 }}>{c.features.unavailableText}</p>

@@ -1,48 +1,48 @@
 /* Shipment tracking timeline + Proof of Delivery card (components/tracking/ShipmentTracking.tsx) */
 .st-card{padding:0;overflow:hidden}
-.st-h{display:flex;align-items:center;gap:10px;margin:0;padding:14px 16px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line,#e5e7eb)}
+.st-h{display:flex;align-items:center;gap:var(--g8,10px);margin:0;padding:var(--g16,14px) 16px;font-size:var(--t-m,15px);font-weight:700;border-bottom:1px solid var(--line,#e5e7eb)}
 .st-ico{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--orange-soft,#fdeee6);color:var(--orange,#C2410C);flex:none}
 .st-pad{padding:0 16px}
-.st-ship{padding:14px 16px 16px}
+.st-ship{padding:var(--g16,14px) 16px 16px}
 .st-ship+.st-ship{border-top:1px dashed var(--line,#e5e7eb)}
-.st-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;margin-bottom:10px}
-.st-chip{margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--gray-soft,#f1f2f4);color:var(--text,#051C46)}
-.st-pod{margin-top:14px;padding:12px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:var(--gray-soft,#f8f9fb)}
+.st-sub{display:flex;flex-wrap:wrap;align-items:center;gap:var(--g8,6px);font-size:var(--t-s,13px);margin-bottom:var(--g8,10px)}
+.st-chip{margin-left:auto;font-size:var(--t-s,11px);font-weight:700;padding:2px 8px;border-radius:999px;background:var(--gray-soft,#f1f2f4);color:var(--text,#051C46)}
+.st-pod{margin-top:var(--g16,14px);padding:12px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:var(--gray-soft,#f8f9fb)}
 .st-pod-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--text,#051C46)}
-.st-pod-body{display:flex;gap:14px;align-items:flex-start}
+.st-pod-body{display:flex;gap:var(--g16,14px);align-items:flex-start}
 .st-pod-prev{flex:none;display:grid;place-items:center;width:120px;height:120px;border-radius:10px;overflow:hidden;border:1px solid var(--line,#e5e7eb);background:#fff}
 .st-pod-prev img{width:100%;height:100%;object-fit:contain}
-.st-pod-pdf{font-weight:800;font-size:22px;color:var(--orange,#C2410C)}
-.st-pod-info{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-pod-pdf{font-weight:800;font-size:var(--t-m,22px);color:var(--orange,#C2410C)}
+.st-pod-info{display:flex;flex-direction:column;gap:var(--g8,10px);min-width:0}
 @media (max-width:480px){
-  .st-ship{padding:12px 12px 14px}
+  .st-ship{padding:12px 12px var(--g16,14px)}
   .st-h{padding:12px}
   .st-pod-body{flex-direction:column}
   .st-pod-prev{width:100%;height:180px}
 }
-.st-public .st-ship{padding:6px 0 0}
-.st-buyer .st-ship{padding:14px 0 0}
-.st-mode{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.st-public .st-ship{padding:var(--g8,6px) 0 0}
+.st-buyer .st-ship{padding:var(--g16,14px) 0 0}
+.st-mode{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:var(--t-s,11px);font-weight:700;padding:3px var(--g8,9px);border-radius:999px;white-space:nowrap}
 .st-mode.otp{background:#e0f2fe;color:#075985}
 .st-mode.pod{background:#dcfce7;color:#166534}
 .st-pod-h{flex-wrap:wrap}
 .st-dialog .st-ship{padding:0}
 /* Current status, last scan and the reason (last line) */
-.st-latest{margin:0 0 18px;padding:4px 14px;border-radius:14px;border:1px solid #cfe0fb;background:#f3f7fe;color:#051C46}
+.st-latest{margin:0 0 var(--g16,18px);padding:4px var(--g16,14px);border-radius:14px;border:1px solid #cfe0fb;background:#f3f7fe;color:#051C46}
 .st-latest.t-ok{border-color:#bfe6cc;background:#f1faf4}
 .st-latest.t-warn{border-color:#f3d9a6;background:#fff8ea}
 .st-latest.t-bad{border-color:#f3c1c1;background:#fef3f3}
 .st-latest dl{margin:0}
-.st-latest dl>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:9px 0;font-size:14px;line-height:1.4}
+.st-latest dl>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:var(--g8,10px);padding:var(--g8,9px) 0;font-size:var(--t-s,14px);line-height:1.4}
 .st-latest dl>div+div{border-top:1px solid rgba(5,28,70,.09)}
-.st-latest dt{color:#4b5160;font-size:13px;line-height:20px}
+.st-latest dt{color:#4b5160;font-size:var(--t-s,13px);line-height:20px}
 .st-latest dd{margin:0;color:#051C46;overflow-wrap:anywhere}
-.st-latest dd small{display:block;margin-top:2px;font-size:12.5px;color:#4b5160}
+.st-latest dd small{display:block;margin-top:2px;font-size:var(--t-s,12.5px);color:#4b5160}
 .st-latest .st-reason b{color:#8a4b04}
 .st-latest.t-bad .st-reason b{color:#b91c1c}
-.st-tag{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#fde7c2;color:#7a4405;vertical-align:1px}
+.st-tag{display:inline-block;margin-left:8px;padding:2px var(--g8,9px);border-radius:999px;font-size:var(--t-s,11px);font-weight:700;white-space:nowrap;background:#fde7c2;color:#7a4405;vertical-align:1px}
 /* Steps in one row; a phone shows the latest five (an RTO has up to seven, the older ones stay in the scans) */
-.st-steps{list-style:none;display:flex;margin:0 0 18px;padding:2px 0 4px;overflow-x:auto}
+.st-steps{list-style:none;display:flex;margin:0 0 var(--g16,18px);padding:2px 0 4px;overflow-x:auto}
 .st-step{position:relative;flex:1 0 76px;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 3px}
 .st-step:not(:first-child)::before{content:"";position:absolute;top:13px;right:calc(50% + 18px);width:calc(100% - 36px);height:4px;border-radius:2px;background:var(--line,#e5e7eb)}
 .st-step.done:not(:first-child)::before{background:#16a34a}
@@ -50,33 +50,33 @@
 .st-step.done .st-dot{background:#16a34a;border-color:#16a34a}
 .st-step.done.t-warn .st-dot{background:#b45309;border-color:#b45309}
 .st-step.done.t-bad .st-dot{background:#dc2626;border-color:#dc2626}
-.st-lbl{margin-top:7px;font-size:12.5px;font-weight:700;line-height:1.25;color:var(--text,#051C46)}
+.st-lbl{margin-top:var(--g8,7px);font-size:var(--t-s,12.5px);font-weight:700;line-height:1.25;color:var(--text,#051C46)}
 .st-step:not(.done) .st-lbl{color:var(--muted,#6b7183);font-weight:500}
-.st-at{margin-top:2px;font-size:11.5px;line-height:1.3;color:var(--muted,#6b7183)}
-@media (max-width:480px){.st-step{flex:1 1 0;min-width:0;padding:0 1px}.st-step:nth-last-child(n+6){display:none}.st-lbl{font-size:11px}.st-at{font-size:10.5px}}
+.st-at{margin-top:2px;font-size:var(--t-s,11.5px);line-height:1.3;color:var(--muted,#6b7183)}
+@media (max-width:480px){.st-step{flex:1 1 0;min-width:0;padding:0 1px}.st-step:nth-last-child(n+6){display:none}.st-lbl{font-size:var(--t-s,11px)}.st-at{font-size:var(--t-s,10.5px)}}
 /* One card per scan */
-.st-scans{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.st-scans li{display:grid;gap:7px;padding:12px 14px;border:1px solid #d6e2f5;border-radius:14px;background:#f8faff;font-size:13.5px;line-height:1.4;color:#051C46}
+.st-scans{list-style:none;margin:0;padding:0;display:grid;gap:var(--g8,10px)}
+.st-scans li{display:grid;gap:var(--g8,7px);padding:12px var(--g16,14px);border:1px solid #d6e2f5;border-radius:14px;background:#f8faff;font-size:var(--t-s,13.5px);line-height:1.4;color:#051C46}
 .st-scans li.now{border-color:#9dbbe9;background:#eef4ff}
 .st-scans li.why{border-color:#f0d29a}
-.st-row{display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;overflow-wrap:anywhere}
+.st-row{display:grid;grid-template-columns:16px minmax(0,1fr);gap:var(--g8,10px);align-items:start;overflow-wrap:anywhere}
 .st-row>svg{margin-top:1px;color:#4b5160}
-.st-act{font-size:14px;font-weight:700}
+.st-act{font-size:var(--t-s,14px);font-weight:700}
 .st-why{font-weight:700;color:#8a4b04}
 .st-why>svg{color:#b45309}
-.st-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-height:44px;margin-top:6px;border:0;background:none;color:#1d4ed8;font-size:13.5px;font-weight:600;cursor:pointer}
+.st-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-height:44px;margin-top:var(--g8,6px);border:0;background:none;color:#1d4ed8;font-size:var(--t-s,13.5px);font-weight:600;cursor:pointer}
 /* Portal > Track Order: shipment facts above the status */
-.trk-facts{display:grid;justify-items:center;gap:4px;margin:0;text-align:center;font-size:14px}
-.trk-facts>div{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
+.trk-facts{display:grid;justify-items:center;gap:4px;margin:0;text-align:center;font-size:var(--t-s,14px)}
+.trk-facts>div{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:var(--g8,6px)}
 .trk-facts dt{color:var(--muted,#4b5160)}
 .trk-facts dd{margin:0;font-weight:700;display:inline-flex;align-items:center;gap:4px}
 .trk-acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:12px 0 16px}
 .trk-acts>.row{margin-top:0}
 /* estimated delivery date, first line of every tracking view */
-.st-eta{display:flex;align-items:center;gap:12px;background:#EAF7EE;border:1px solid #BFE5CB;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#14532D}
+.st-eta{display:flex;align-items:center;gap:12px;background:#EAF7EE;border:1px solid #BFE5CB;border-radius:12px;padding:var(--g8,10px) var(--g16,14px);margin:0 0 12px;color:#14532D}
 .st-eta svg{flex:none}
 .st-eta div{display:flex;flex-direction:column;min-width:0}
-.st-eta span{font-size:13px}
-.st-eta b{font-size:20px;line-height:1.25;font-weight:700}
-.st-eta small{font-size:12px;opacity:.85}
+.st-eta span{font-size:var(--t-s,13px)}
+.st-eta b{font-size:var(--t-m,20px);line-height:1.25;font-weight:700}
+.st-eta small{font-size:var(--t-s,12px);opacity:.85}
 .st-eta.late{background:#FFF4E5;border-color:#FFD9A8;color:#7A3E00}

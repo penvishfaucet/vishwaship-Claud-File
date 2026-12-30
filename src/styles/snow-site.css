@@ -27,7 +27,7 @@ html body .wv.v5.v6.snow-on:has(#main>.h6) .w-split .w-form{box-shadow:0 22px 54
 html body .wv.v5.v6.snow-on:has(#main>.h6) .h6-txt{position:relative}
 html body .wv.v5.v6.snow-on:has(#main>.h6) .h6-txt::before{content:"";position:absolute;z-index:-1;inset:-30px -50px;background:radial-gradient(closest-side,rgba(6,27,70,.88),rgba(6,27,70,.7) 60%,transparent)}
 html body .wv.v5.v6.snow-on:has(#main>.h6) .h6-in{padding-bottom:clamp(190px,19vw,300px)}
-html body .wv.v5.v6.snow-on:has(#main>.h6) .ny{display:inline-flex;align-items:center;gap:9px;margin:0 0 18px;padding:8px 16px;border-radius:99px;color:#fff;font-weight:700;font-size:15px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.38);box-shadow:0 8px 24px rgba(0,8,28,.3)}
+html body .wv.v5.v6.snow-on:has(#main>.h6) .ny{display:inline-flex;align-items:center;gap:var(--g8,9px);margin:0 0 var(--g16,18px);padding:8px 16px;border-radius:99px;color:#fff;font-weight:700;font-size:var(--t-m,15px);background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.38);box-shadow:0 8px 24px rgba(0,8,28,.3)}
 html body .wv.v5.v6.snow-on:has(#main>.h6) .ny svg{width:18px;height:18px;animation:ny-turn 14s linear infinite}
 @keyframes ny-turn{to{transform:rotate(360deg)}}
 @media (max-width:719px){html body .wv.v5.v6.snow-on:has(#main>.h6) .h6-txt::before{inset:-20px -14px}html body .wv.v5.v6.snow-on:has(#main>.h6) #main .w-sec.dark,html body .wv.v5.v6.snow-on:has(#main>.h6) .w-foot{background-size:240% 50px,auto,auto}}

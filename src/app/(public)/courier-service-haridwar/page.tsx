@@ -56,7 +56,7 @@ export default async function HaridwarPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson([breadcrumbs([{ name: "Courier Service in Haridwar", path: "/courier-service-haridwar/" }]), faqLd]) }} />
       <section className="pg-hero" aria-labelledby="hw-h">
         <div className="w-wrap">
-          <nav aria-label="Breadcrumb" style={{ fontSize: 13.5, marginBottom: 10, color: "var(--mut)" }}>
+          <nav aria-label="Breadcrumb" style={{ fontSize: "var(--t-s,13.5px)", marginBottom: 10, color: "var(--mut)" }}>
             <Link href="/">Home</Link> <span aria-hidden="true">›</span> <span aria-current="page">Courier Service in Haridwar</span>
           </nav>
           <span className="w-eyebrow">Haridwar · Uttarakhand</span>
@@ -101,7 +101,7 @@ export default async function HaridwarPage() {
             {AREAS.map((a) => (
               <li key={a.name} className="w-card" style={{ padding: 18 }}>
                 <b style={{ display: "block" }}>{a.name}</b>
-                <span style={{ fontSize: 14, color: "var(--mut)" }}>{a.note}</span>
+                <span style={{ fontSize: "var(--t-s,14px)", color: "var(--mut)" }}>{a.note}</span>
                 <Link className="more" href={`/shipping-rate-calculator/?o=${a.pin}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8 }} aria-label={`Check courier rates from ${a.name} (PIN ${a.pin})`}>
                   Rates from {a.pin} <ArrowRight size={15} aria-hidden="true" />
                 </Link>

@@ -161,9 +161,9 @@ export default async function OnlineStoreLanding() {
           <div className="gp-price">
             <div className="l">
               <span className="gp-eye" style={{ color: "#FFB48A" }}>Refundable security deposit</span>
-              <div className="big">₹2,499 <span style={{ fontSize: 20, fontWeight: 500 }}>+ GST</span></div>
+              <div className="big">₹2,499 <span style={{ fontSize: "var(--t-m,20px)", fontWeight: 500 }}>+ GST</span></div>
               <div className="sub">One time · ₹0 monthly fee</div>
-              <div className="fee"><b>1.5%</b> <span style={{ color: "#fff" }}>+ GST only on delivered orders</span><div style={{ color: "#dbe6ff", fontSize: 13.5, marginTop: 4 }}>No fee on RTO or cancelled orders</div></div>
+              <div className="fee"><b>1.5%</b> <span style={{ color: "#fff" }}>+ GST only on delivered orders</span><div style={{ color: "#dbe6ff", fontSize: "var(--t-s,13.5px)", marginTop: 4 }}>No fee on RTO or cancelled orders</div></div>
               <div className="gp-btns"><Link className="gp-btn or" href={start}>Pay with Razorpay <ArrowRight size={18} aria-hidden="true" /></Link></div>
             </div>
             <div className="r">
@@ -193,11 +193,11 @@ export default async function OnlineStoreLanding() {
               <a key={t.key} className="gp-tile" href={`/s/demo/?theme=${t.key}`} target="_blank" rel="noopener" style={{ display: "block", textDecoration: "none" }}>
                 <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>{Object.entries(t.config.colors).map(([k, c]) => <span key={k} style={{ width: 28, height: 28, borderRadius: 8, background: c, border: "1px solid rgba(0,0,0,.12)" }} />)}</div>
                 <h3>{t.name}</h3><p>{t.tagline}</p>
-                <span style={{ color: "#C94A0A", fontWeight: 700, fontSize: 14 }}>Preview <ArrowRight size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /></span>
+                <span style={{ color: "#C94A0A", fontWeight: 700, fontSize: "var(--t-s,14px)" }}>Preview <ArrowRight size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /></span>
               </a>
             ))}
           </div>
-          <p style={{ marginTop: 14, color: "#3d4b66", fontSize: 14 }}><Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> SEO-ready, works on phones, tablets and computers. Connect your own domain any time.</p>
+          <p style={{ marginTop: 14, color: "#3d4b66", fontSize: "var(--t-s,14px)" }}><Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> SEO-ready, works on phones, tablets and computers. Connect your own domain any time.</p>
         </div>
       </section>
 

@@ -183,8 +183,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               return (
                 <li key={m.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 12px", borderBottom: "1px solid var(--ln)", flexWrap: "wrap" }}>
                   <span className="w-chip o" style={{ minWidth: 86, justifyContent: "center" }}>{m.region}</span>
-                  <span style={{ flex: "1 1 160px", minWidth: 0 }}><b style={{ display: "block" }}>{m.name}</b><span style={{ fontSize: 13.5, color: "var(--mut)" }}>{m.role}</span></span>
-                  {ph ? <a className="w-btn ghost sm" href={`tel:+91${ph}`} aria-label={`Call ${m.name}`}>Call</a> : <span style={{ fontSize: 13, color: "var(--mut)" }}>Number coming soon</span>}
+                  <span style={{ flex: "1 1 160px", minWidth: 0 }}><b style={{ display: "block" }}>{m.name}</b><span style={{ fontSize: "var(--t-s,13.5px)", color: "var(--mut)" }}>{m.role}</span></span>
+                  {ph ? <a className="w-btn ghost sm" href={`tel:+91${ph}`} aria-label={`Call ${m.name}`}>Call</a> : <span style={{ fontSize: "var(--t-s,13px)", color: "var(--mut)" }}>Number coming soon</span>}
                 </li>
               );
             })}
