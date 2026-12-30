@@ -8,6 +8,8 @@ import "@/styles/site-v2.css";
 import "@/styles/site-v3.css";
 import "@/styles/site-v4.css";
 import "@/styles/site-v5.css";
+import "@/styles/site-v6.css";
+import "@/styles/site-v7.css";
 import "@/styles/franchise.css";
 import "@/styles/franchise-live.css";
 import "@/styles/franchise-landing.css";
@@ -32,7 +34,7 @@ export async function SignupExtras() {
   const planName = gold?.listName ?? SIGNUP_PLAN_NAME;
   return (
     // the public site's wrapper classes, so the rate-list page styles apply as they do there
-    <div className="vs wv v4 v5"><div className="fr lp cr">
+    <div className="vs wv v4 v5 v6 v7"><div className="fr lp cr">
       <Reveal />
       <section className="cr-sec" id="calculator">
         <div className="w-wrap">
@@ -41,7 +43,7 @@ export async function SignupExtras() {
             <span className="lp-eyebrow">{gold ? `${planName} plan activated` : "Rate calculator"}</span>
             <h2>Check your rates before you sign up</h2>
             <p>Any pickup and delivery PIN code, any number of boxes and sizes — your price from every courier{gold ? <> at our <b>{planName}</b> plan</> : ""}. Prices include GST.</p>
-            <ul className="lp-trust" style={{ justifyContent: "center", margin: "0 0 16px" }}>
+            <ul className="lp-trust" style={{ justifyContent: "center", margin: "16px 0" }}>
               {TRUST.map(({ icon: Icon, label }) => <li key={label}><Icon size={15} aria-hidden="true" /> {label}</li>)}
             </ul>
             <div className="lp-card cr-calc">
