@@ -8,6 +8,7 @@ import { hasFeature } from "@/server/features";
 import { newId } from "@/server/util/ids";
 import { MEDIA_MAX_BYTES, ProductInput, StoreError, addCategory, saveProduct } from "./catalog";
 import { createStore, storeForOrg } from "./service";
+import { readPhoto } from "./media";
 
 /**
  * Store package import (Admin → Online Stores → Import package): a folder with manifest.json plus images that
@@ -102,9 +103,10 @@ export async function uploadPackageMedia(orgId: string, files: Array<{ name: str
     if (f.data.length > MEDIA_MAX_BYTES) throw new StoreError(`${f.name} is larger than 1.5 MB`);
     const mime = sniff(f.data);
     if (!mime) throw new StoreError(`${f.name} is not a JPG, PNG or WebP image`);
-    const same = await db.select({ id: schema.storeMedia.id, data: schema.storeMedia.data }).from(schema.storeMedia)
+    const same = await db.select({ id: schema.storeMedia.id, data: schema.storeMedia.data, storageKey: schema.storeMedia.storageKey }).from(schema.storeMedia)
       .where(and(eq(schema.storeMedia.storeId, s.id), eq(schema.storeMedia.sizeBytes, f.data.length)));
-    const hit = same.find((x) => Buffer.from(x.data as Uint8Array).equals(f.data));
+    let hit: (typeof same)[number] | undefined;
+    for (const x of same) if ((x.data ? Buffer.from(x.data) : (await readPhoto(x.id))?.data)?.equals(f.data)) { hit = x; break; }
     if (hit) { out[f.name] = hit.id; continue; }
     const id = newId("sm", 20);
     await db.insert(schema.storeMedia).values({ id, storeId: s.id, orgId, mime, sizeBytes: f.data.length, data: f.data });

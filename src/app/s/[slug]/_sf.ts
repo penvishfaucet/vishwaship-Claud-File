@@ -2,10 +2,8 @@ import "server-only";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
-import { getDb, schema } from "@/server/db/client";
 import { sized } from "@/lib/store-img";
-import { liveOrigin, storeByHost } from "@/server/store/domains";
+import { cachedLiveOrigin, cachedSlugByHost, cachedStorefront } from "@/server/store/public-cache";
 import { type Storefront, faviconUrl, loadStorefront } from "@/server/store/public";
 
 export type SfParams = Promise<{ slug: string }>;
@@ -16,8 +14,8 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 export const keepQs = (sf: Storefront) => (sf.demo ? `theme=${sf.themeKey}` : sf.preview ? "preview=1" : "");
 
 /** "~d" is the internal slug custom-domain requests are rewritten to (next.config.ts); the store comes from the Host. */
-export async function resolveSf(params: SfParams, searchParams?: SfSearch, opts: { allowUnavailable?: boolean } = {}): Promise<Storefront> {
-  const sf = await resolveAny(params, searchParams);
+export async function resolveSf(params: SfParams, searchParams?: SfSearch, opts: { allowUnavailable?: boolean; fresh?: boolean } = {}): Promise<Storefront> {
+  const sf = await resolveAny(params, searchParams, !!opts.fresh);
   // trial / plan over: every buyer page (custom domain or hosted link) shows the neutral "unavailable" page instead
   if (sf.unavailable && !opts.allowUnavailable) redirect(`${sf.base}/unavailable/`);
   return sf;
@@ -35,7 +33,9 @@ export function merchantHost(h: Headers): string {
   return (viaEdge ?? h.get("host") ?? "").trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<Storefront> {
+/** `fresh` reads the database (checkout); other buyer pages share a copy that is at most 20 seconds old. */
+async function resolveAny(params: SfParams, searchParams: SfSearch | undefined, fresh: boolean): Promise<Storefront> {
+  const load = fresh ? (s: string) => loadStorefront(s) : cachedStorefront;
   const { slug } = await params;
   const sp = searchParams ? await searchParams : {};
   const internal = (() => { try { return decodeURIComponent(slug); } catch { return slug; } })();
@@ -43,8 +43,8 @@ async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<St
   if (internal === "_domain" || internal === "~d") {
     const h = await headers();
     const host = merchantHost(h);
-    const id = host ? await storeByHost(host) : null;
-    if (!id) {
+    const domainSlug = host ? await cachedSlugByHost(host) : null;
+    if (!domainSlug) {
       // no secrets: only lengths / whether the key matched, so the host logs show why a merchant domain got 404
       const sent = (h.get("x-vs-edge-key") ?? "").trim();
       console.warn("[store domain 404]", JSON.stringify({ slug, host, storeHost: h.get("x-vs-store-host"), sentLen: sent.length,
@@ -52,16 +52,15 @@ async function resolveAny(params: SfParams, searchParams?: SfSearch): Promise<St
         runtimeMatch: sent === (process.env.STORE_EDGE_KEY ?? "").trim(), buildMatch: sent === (process.env.VS_EDGE_KEY_BUILD ?? "").trim() }));
       notFound();
     }
-    const db = await getDb();
-    const [s] = await db.select({ slug: schema.stores.slug }).from(schema.stores).where(eq(schema.stores.id, id));
-    const sf = s ? await loadStorefront(s.slug) : null;
+    const sf = await load(domainSlug);
     if (!sf) notFound();
     return { ...sf, base: "" };
   }
-  const sf = await loadStorefront(slug, { preview: one(sp.preview) === "1", demoTheme: one(sp.theme) || undefined });
+  const preview = one(sp.preview) === "1";
+  const sf = preview || slug === "demo" ? await loadStorefront(slug, { preview, demoTheme: one(sp.theme) || undefined }) : await load(slug);
   if (!sf) notFound();
   // buyers on the hosted link go to the merchant's own domain once it is live (the owner's preview / demo stay here)
-  if (!sf.preview && !sf.demo) return { ...sf, liveOrigin: await liveOrigin(sf.slug).catch(() => null) };
+  if (!sf.preview && !sf.demo) return { ...sf, liveOrigin: await cachedLiveOrigin(sf.slug).catch(() => null) };
   return sf;
 }
 
@@ -70,10 +69,7 @@ export const appUrl = () => (process.env.APP_URL ?? (process.env.NODE_ENV === "p
 /** Canonical origin+base: the primary verified custom domain (once SSL is active) or the hosted link. */
 export async function canonicalBase(sf: Storefront) {
   if (sf.demo) return `${appUrl()}/s/demo`;
-  const db = await getDb();
-  const [d] = await db.select({ host: schema.storeDomains.hostname }).from(schema.storeDomains)
-    .where(and(eq(schema.storeDomains.storeId, sf.id), eq(schema.storeDomains.isPrimary, true), eq(schema.storeDomains.status, "verified"), eq(schema.storeDomains.sslStatus, "active")));
-  return d ? `https://${d.host}` : `${appUrl()}/s/${sf.slug}`;
+  return (await cachedLiveOrigin(sf.slug)) ?? `${appUrl()}/s/${sf.slug}`;
 }
 
 export async function sfMeta(sf: Storefront, path: string, title?: string, description?: string): Promise<Metadata> {

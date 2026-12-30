@@ -5,6 +5,7 @@ import { audit } from "@/server/audit";
 import { hasFeature } from "@/server/features";
 import { apiError } from "@/server/http";
 import { StoreError } from "./catalog";
+import { touchStore } from "./hot-cache";
 
 export type StoreSession = { userId: string; orgId: string; impersonatorId: string | null };
 
@@ -13,6 +14,7 @@ export async function storeGuard(): Promise<{ s: StoreSession; err?: undefined }
   const s = await apiCustomer();
   if (!s) return { err: apiError(401, "unauthorized", "Please log in") };
   if (!(await hasFeature(s.orgId, "online_store"))) return { err: apiError(403, "forbidden", "Online Store is not included in your plan") };
+  touchStore(s.orgId); // buyers see the change at once, not after the storefront copy runs out
   return { s: { userId: s.userId, orgId: s.orgId, impersonatorId: s.impersonatorId } };
 }
 

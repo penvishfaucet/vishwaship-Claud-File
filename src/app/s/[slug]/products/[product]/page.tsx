@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AddToCart, DeliveryCheck, LinkedListings, ProductGallery, ReviewForm } from "@/components/store/StoreClient";
-import { productReviews } from "@/server/store/reviews";
+import { cachedReviews } from "@/server/store/public-cache";
 import { Price, ProductCard, Stars, StoreShell } from "@/components/store/Storefront";
 import { MiniRow } from "@/components/store/CartDrawer";
 import { bestSellers, mini } from "@/server/store/public";
@@ -33,7 +33,7 @@ export default async function ProductPage({ params, searchParams }: { params: P;
   const sameCat = p.categorySlug ? bestSellers(sf.products, 24, p.categorySlug).filter((x) => !skip.has(x.id)) : [];
   const related = [...sameCat, ...bestSellers(sf.products, 12).filter((x) => !skip.has(x.id) && !sameCat.includes(x))].slice(0, 4);
   const keep = keepQs(sf) ? `?${keepQs(sf)}` : "";
-  const reviews = sf.demo ? [] : await productReviews(sf.id, p.id);
+  const reviews = sf.demo ? [] : await cachedReviews(sf.id, p.id);
   const ld = {
     "@context": "https://schema.org", "@type": "Product", name: p.title, description: p.description, image: p.images,
     ...(p.attributes.length ? { additionalProperty: p.attributes.map((a) => ({ "@type": "PropertyValue", name: a.name, value: a.value })) } : {}),

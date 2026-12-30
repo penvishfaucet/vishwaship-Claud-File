@@ -2481,5 +2481,15 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800790000000,
   "hash": "8ba90644b6eb5bafc7baba3d5ec87737df982b3a279c5df1144de93d1fd94031"
+ },
+ {
+  "tag": "0151_store_photo_storage",
+  "sql": [
+   "-- Store photos: where the checked copy in the private file storage is. No row is changed or removed.\nALTER TABLE \"store_media\" ADD COLUMN IF NOT EXISTS \"storage_key\" text;\n",
+   "\nALTER TABLE \"store_media\" ALTER COLUMN \"data\" DROP NOT NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800800000000,
+  "hash": "f6e8b4df8926457f931d5068e79e76d75db11070d2ab71c436d3329e088955fb"
  }
 ];
