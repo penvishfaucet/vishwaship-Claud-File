@@ -110,3 +110,5 @@ html body .wv.v5.v6.v7 .w-in,html body .wv.v5.v6.v7 .w-sel{background:rgba(255,2
 html body .wv.v5.v6.v7 .gp-h2{font-size:var(--t-l);line-height:1.12}
 html body .wv.v5.v6.v7 .vs-wrap h3,html body .wv.v5.v6.v7 .vs-legal h2{font-size:var(--t-m)}
 html body .wv.v5.v6.v7 .vo-compact .tx b,html body .wv.v5.v6.v7 .tx b{font-size:inherit}
+/* tracking on phones: the five steps share one row, so their names keep the small size and never overlap */
+@media (max-width:719px){html body .wv.v5.v6.v7 .st-steps{--t-s:initial}}
