@@ -1044,6 +1044,13 @@
       "when": 1800770000000,
       "tag": "0148_parcel_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1800780000000,
+      "tag": "0149_bluedart_direct",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import { quickpostAdapter } from "./quickpost";
 import { quickpostB2bAdapter } from "./quickpost-b2b";
 import { blitzshipzAdapter } from "./blitzshipz";
 import { fshipAdapter } from "./fship";
+import { bluedartAdapter } from "./bluedart";
 import type { ProviderContext, ShippingAdapter } from "./types";
 import { CARRIER_SPECS } from "@/server/carriers/specs";
 
@@ -38,6 +39,7 @@ const ADAPTERS: Record<string, ShippingAdapter> = {
   quickpost_b2b: quickpostB2bAdapter,
   blitzshipz: blitzshipzAdapter,
   fship: fshipAdapter,
+  bluedart: bluedartAdapter,
 };
 
 /** Catalog shown in Admin > Integrations > Add. "adapter_required" providers cannot be enabled yet. */
@@ -58,7 +60,7 @@ export const PROVIDER_CATALOG = [
   { adapter: "blitzshipz", category: "shipping", name: "BlitzShipz (B2C)", status: "implemented" },
   { adapter: "fship", category: "shipping", name: "Fship (B2C)", status: "implemented" },
   { adapter: "tci", category: "shipping", name: "TCI Express", status: "adapter_required" },
-  { adapter: "bluedart", category: "shipping", name: "Blue Dart", status: "adapter_required" },
+  { adapter: "bluedart", category: "shipping", name: "Blue Dart Direct (B2C / B2B)", status: "implemented" },
   { adapter: "demo", category: "shipping", name: "Demo network (fixtures)", status: "demo" },
   { adapter: "razorpay", category: "payments", name: "Razorpay", status: "implemented" },
   { adapter: "cashfree", category: "payments", name: "Cashfree", status: "implemented" },

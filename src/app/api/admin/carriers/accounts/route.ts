@@ -22,6 +22,7 @@ import { quickpostRaw } from "@/server/providers/quickpost";
 import { quickpostB2bRaw } from "@/server/providers/quickpost-b2b";
 import { blitzshipzRaw } from "@/server/providers/blitzshipz";
 import { fshipRaw } from "@/server/providers/fship";
+import { bluedartRaw } from "@/server/providers/bluedart";
 import { indiaPostRaw } from "@/server/providers/indiapost";
 import { delhiveryB2bRaw } from "@/server/providers/delhivery-b2b";
 import { refreshFromCarrier } from "@/server/tracking/service";
@@ -32,6 +33,8 @@ import { registerWarehouseAt } from "@/server/carriers/automation";
 const id = z.string().min(3).max(64);
 const env = z.enum(["test", "live"]);
 const pin = z.string().regex(/^[1-9]\d{5}$/, "6-digit PIN");
+const bdPct = z.union([z.literal(""), z.coerce.number().min(0).max(300)]).default("");
+const bdCode = z.string().trim().max(2).regex(/^[A-Za-z0-9]*$/, "Blue Dart codes: letters and numbers only").default("");
 const bool = z.union([z.boolean(), z.literal("on"), z.literal("")]).transform((v) => v === true || v === "on");
 
 const Ops = z.discriminatedUnion("op", [
@@ -46,6 +49,9 @@ const Ops = z.discriminatedUnion("op", [
     b2bServiceType: z.enum(["SURFACE", "EXPRESS"]).default("SURFACE"), ekartSurface: bool.default(false), ekartExpress: bool.default(false),
     dtdcSmart: bool.default(false), dtdcPriority: bool.default(false), dtdcPremium: bool.default(false),
     dtdcCodFlat: z.union([z.literal(""), z.coerce.number().min(0).max(1000)]).default(""), dtdcCodPct: z.union([z.literal(""), z.coerce.number().min(0).max(20)]).default(""),
+    bdMonth: z.string().trim().regex(/^(\d{4}-(0[1-9]|1[0-2]))?$/, "Month as YYYY-MM, e.g. 2027-01").default(""), bdFuelAir: bdPct, bdFuelSurface: bdPct, bdCaf: bdPct, bdIncrease: z.union([z.literal(""), z.coerce.number().min(0).max(100)]).default(""),
+    bdFuelOnAll: bool.default(false), bdEcomDivisor: z.enum(["2700", "5000"]).default("2700"), bdAir: bool.default(false), bdSurface: bool.default(false),
+    bdProductAir: bdCode, bdPackAir: bdCode, bdProductSurface: bdCode, bdPackSurface: bdCode, bdCodesConfirmed: bool.default(false),
     probeQuotes: bool.default(false), qpUserId: z.string().trim().max(60).regex(/^[A-Za-z0-9_-]*$/, "User id: letters and numbers only").default(""), probePhone: z.string().trim().max(15).default(""),
     group_delhivery: z.string().trim().max(80).default(""), group_xpressbees: z.string().trim().max(80).default(""), group_movin: z.string().trim().max(80).default(""),
     webhookNote: z.string().trim().max(300).default(""), partnerCode: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/, "Letters, numbers, - and _ only").default("") }),
@@ -211,6 +217,14 @@ export async function POST(req: Request) {
         patch.dtdcCodFlat = b.dtdcCodFlat || null;
         patch.dtdcCodPct = b.dtdcCodPct || null;
       }
+      if (acct.adapter === "bluedart") {
+        if (!b.bdAir && !b.bdSurface) return apiError(422, "validation_error", "Tick at least one Blue Dart service");
+        if (b.bdMonth && (b.bdFuelAir === "" || b.bdFuelSurface === "" || b.bdCaf === "")) return apiError(422, "validation_error", "Enter all three: Air fuel %, Surface fuel % and CAF %");
+        const num = (v: number | "") => (v === "" ? null : v); // a typed 0 is a real figure, blank is "not known"
+        Object.assign(patch, { bdMonth: b.bdMonth || null, bdFuelAir: num(b.bdFuelAir), bdFuelSurface: num(b.bdFuelSurface), bdCaf: num(b.bdCaf), bdIncrease: num(b.bdIncrease), bdFuelOnAll: b.bdFuelOnAll,
+          bdEcomDivisor: b.bdEcomDivisor, bdAir: b.bdAir, bdSurface: b.bdSurface, bdProductAir: b.bdProductAir.toUpperCase() || "A", bdPackAir: b.bdPackAir.toUpperCase(),
+          bdProductSurface: b.bdProductSurface.toUpperCase() || "E", bdPackSurface: b.bdPackSurface.toUpperCase(), bdCodesConfirmed: b.bdCodesConfirmed });
+      }
       if (acct.adapter === "quickpost") {
         patch.probeQuotes = b.probeQuotes;
         patch.userId = b.qpUserId || null;
@@ -281,6 +295,7 @@ export async function POST(req: Request) {
         : acct.adapter === "quickpost_b2b" ? await quickpostB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "blitzshipz" ? await blitzshipzRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "fship" ? await fshipRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
+        : acct.adapter === "bluedart" ? await bluedartRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "indiapost" ? await indiaPostRaw(pctx, req).catch((e) => ({ error: (e as Error).message }))
         : acct.adapter === "delhivery_b2b" ? await delhiveryB2bRaw(pctx, req).catch((e) => ({ error: (e as Error).message })) : null;
       const r = await adapter!.quote(pctx, req);
@@ -295,7 +310,7 @@ export async function POST(req: Request) {
       const rows = r.value.map((q) => {
         const pre = q.components.reduce((t, c) => t + (q.taxInclusive ? Math.round((c.amount * 10000) / (10000 + q.taxRateBps)) : c.amount), 0);
         const withGst = pre + Math.round((pre * q.taxRateBps) / 10000);
-        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("dtdc:") ? q.providerQuoteRef.slice(5).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("blitzshipz:") || q.providerQuoteRef?.startsWith("fship:") ? q.providerQuoteRef.split(":")[1].toLowerCase() : null;
+        const courierId = q.providerQuoteRef?.startsWith("shipmozo_api:") || q.providerQuoteRef?.startsWith("shiprocket:") || q.providerQuoteRef?.startsWith("velocity:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("shypfy:") ? q.providerQuoteRef.slice(7).toLowerCase() : q.providerQuoteRef?.startsWith("ekart:") ? q.providerQuoteRef.slice(6).toLowerCase() : q.providerQuoteRef?.startsWith("dtdc:") ? q.providerQuoteRef.slice(5).toLowerCase() : q.providerQuoteRef?.startsWith("bluedart:") ? q.providerQuoteRef.slice(9).toLowerCase() : q.providerQuoteRef?.startsWith("quickpost:") ? q.providerQuoteRef.split(":")[1] : q.providerQuoteRef?.startsWith("blitzshipz:") || q.providerQuoteRef?.startsWith("fship:") ? q.providerQuoteRef.split(":")[1].toLowerCase() : null;
         const key = [courierId, q.serviceName.toLowerCase(), q.carrierName.toLowerCase()].find((k) => k && panel.has(k)) ?? null;
         const panelPaise = key ? Math.round(panel.get(key)! * 100) : null;
         const cmp = b.panelIncludesGst ? withGst : pre;

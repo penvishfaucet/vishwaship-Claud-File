@@ -68,6 +68,8 @@ export const EXPECTED_SERVICES = [
   { key: "blitzshipz_b2c", adapter: "blitzshipz", mode: "B2C" },
   { key: "shipmozo_plus_b2c", adapter: "shipmozo_plus", mode: "B2C" },
   { key: "fship_b2c", adapter: "fship", mode: "B2C" },
+  { key: "bluedart_b2c", adapter: "bluedart", mode: "B2C" },
+  { key: "bluedart_b2b", adapter: "bluedart", mode: "B2B" },
   { key: "shipmozo_plus_b2b", adapter: "shipmozo_plus", mode: "B2B" },
 ] as const;
 

@@ -583,7 +583,7 @@ describe("verification states", () => {
     expect(setupState(await get())).toBe("ready");
   });
   it("providers without an adapter stay in Documentation Required", async () => {
-    await db.insert(schema.providerAccounts).values({ id: "pa_bd", adapter: "bluedart", category: "shipping", label: "Blue Dart", mode: "test", status: "disabled", configPublic: { service: "B2C" } });
+    await db.insert(schema.providerAccounts).values({ id: "pa_bd", adapter: "tci", category: "shipping", label: "TCI Express", mode: "test", status: "disabled", configPublic: { service: "B2C" } });
     const [a] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, "pa_bd"));
     expect(setupState(a)).toBe("documentation_required");
   });

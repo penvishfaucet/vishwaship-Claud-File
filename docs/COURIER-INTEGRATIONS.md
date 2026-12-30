@@ -124,6 +124,18 @@ Aggregator, B2C parcels, one package per order. Base `https://shazam.velocity.in
 - Label `/labels/thermal` (PDF), cancel by AWB, webhook `ORDER_STATUS_UPDATE` → `/api/webhooks/tracking/<account id>/?token=<webhook token>` (switched off by them after 5 failures in a row).
 - Partner code VIBZ001B2C, margin key `blitzshipz`, default 20% (migration 0125).
 
+## Blue Dart Direct (implemented, `src/server/providers/bluedart.ts` + `bluedart-card.ts`, 2026-12-30)
+- The owner's own Blue Dart account, one provider account each for B2C (VIBD001B2C) and B2B (VIBD002B2B). API specs: developer.dhl.com. Written from the specs with faked replies; **no call to Blue Dart has been made yet**.
+- Login: `GET /in/transportation/token/v1/login` (ClientID, clientSecret) gives a JWT for all calls; Login ID + licence key travel in the body profile (tracking: in the query, as documented). The token path comes from a public client, not from the official page (login needed there).
+- **No rate API.** Rates = contract card (e-com Air / e-com lite Surface per 500 g; B2B Air / Surface per kg, 10 kg minimum) + fuel surcharge, CAF, IDC 5% (air), docket, FOV, ECC, RAS, OS/OW, VCHC, EDL.
+- **Every month:** Service settings → month, Air fuel %, Surface fuel %, CAF % (bluedart.com). In a month without figures there is no Blue Dart rate at all.
+- From January 2027 the card is raised by 12% (top of Blue Dart's announced 9–12%) until another figure is saved.
+- Doubts priced at the dearer reading until a bill shows otherwise: fuel also on CAF and IDC; the air fuel % on surface; e-com surface volumetric ÷2700; ECC on every B2B docket with an end in the North or J&K; metro pairs inside one region pay Metro; "intra city" only with the same district and the same first 3 PIN digits.
+- Extended delivery (B2B): km read from Blue Dart's transit-time reply; up to 100 km is priced, any other distance is shown as pending and cannot be booked.
+- Product codes: defaults A (air) / E (surface), sub-product P / C for e-com. Which code and pack type is billed at which contract rate is not documented: nothing can be booked until Admin ticks the confirmation.
+- Label: comes only in the booking reply, stored in private storage (`courier-labels/bluedart/`); without it the Vishwaship label is drawn with the waybill number.
+- Pickup is registered with the booking (no separate request). A booking without a clear answer is looked up by reference and stays on hold for staff, never released by itself.
+
 ## Fship (implemented, `src/server/providers/fship.ts`, 2026-12-29)
 - Aggregator (hidden from customers), B2C only. Source: *Fship API Integration Guide* V1.2.3.3. Live `https://capi.fship.in/api`, staging `https://capi-qc.fship.in/api`, header `signature` (panel → Settings → API Details → Client Key).
 - **The same orderId sent twice makes two AWBs** (seen on staging), and orders can be found only by AWB. So `book` sends the order once; a timeout or 5xx is `ambiguous` (money on hold, Admin → Order Exceptions) and a person checks the Fship panel.
@@ -157,7 +169,7 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 | Velocity B2C | API key (dashboard → Settings → API Keys), webhook token (your own random text) | Production only (no sandbox) |
 | Ekart Direct B2C | Client ID, API username, API password, webhook token | Production only (no sandbox) |
 | TCI Express B2B | API username, password, customer code | Sandbox + production |
-| Blue Dart B2C | Login ID, licence key, customer code, area code | Sandbox + production |
+| Blue Dart Direct B2C / B2B | Client ID, Client Secret, Login ID, licence key, customer code, area code | Sandbox + production |
 | India Post | API username, password, bulk customer id, contract ids, barcode series, webhook token | UAT (test.cept.gov.in) + production (address issued after sign-off) |
 
 ## Status (verified 2026-11-18)
@@ -171,6 +183,6 @@ Direct carrier (CEPT "beextcustomer" API). Source: *India Post – External Inte
 | **Velocity B2C** (2026-12-03) | No sandbox | Not run — no key saved yet | Owner saves the API key in Admin → Courier Integrations → Velocity → Credentials, then Test authentication, Rate check (GST basis) and one pilot booking. Tests: `src/server/carriers/velocity.test.ts`, `src/server/cod/velocity-cod.test.ts`. **Not activated.** |
 | **Ekart Direct B2C** | Implemented 2026-12-13 | — | Owner enters credentials, runs Test login + Rate check against the Ekart panel, then the first live booking verifies booking, label and tracking. |
 | **TCI Express B2B** | Documentation required | — | TCI API document for your customer code, rate API or contracted B2B rate card, docket/LR creation with package IDs, label, tracking, pickup. |
-| **Blue Dart B2C** | Documentation required | — | API gateway access for your customer code + area, contracted rate card, waybill API version + product codes, label, tracking, pickup registration. |
+| **Blue Dart Direct B2C / B2B** | Implemented 2026-12-30, never run against Blue Dart | — | Client ID / Secret (developer.dhl.com app), written product codes, one Rate check against Blue Dart's own price, first live booking. **Not activated.** |
 
 Automated tests (`src/server/carriers/carriers.test.ts`, 20): markup priority and ₹1,000 → ₹1,250 / ₹1,100 / ₹1,000; Shipmozo mapping incl. the live response shape; host/base-URL validation; a provider timing out leaves other quotes usable; B2C/B2B separation and pilot-only visibility; paused and unverified accounts never quote or book; booking sends the exact quoted courier_id; repeated clicks make one provider booking and one charge; timeouts reconcile instead of re-booking; price change asks before charging; verification states.

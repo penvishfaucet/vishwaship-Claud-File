@@ -241,8 +241,9 @@ export const DEFAULT_GLOBAL_BPS = 1000;
  * Owner 2026-12-18: DTDC Direct 20% (migration 0124 saves it as an editable row). BlitzShipz starts like DTDC and
  * QuickPost at 20% (migration 0125). Owner 2026-12-24: Delhivery B2C Direct 20% (migration 0137).
  * Owner 2026-12-29: Fship 20% on Gold, 15% Gold Plus, 13% Smart Saver (migration 0145).
+ * Blue Dart Direct starts at 20% like the other direct couriers (migration 0149).
  */
-export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000, delhivery_b2c: 2000, shipmozo_plus: 2500, fship: 2000 };
+export const BUILT_IN_PROVIDER_BPS: Record<string, Bps> = { velocity: 1500, dtdc: 2000, blitzshipz: 2000, delhivery_b2c: 2000, shipmozo_plus: 2500, fship: 2000, bluedart: 2000 };
 /** Provider + service default key, e.g. "shipmozo:B2C". */
 export const serviceMarkupKey = (adapter: string, mode: "B2C" | "B2B") => `${adapter}:${mode}`;
 
@@ -291,6 +292,8 @@ export const CLIENT_MARGIN_PROVIDERS: Array<{ key: string; label: string; adapte
   { key: "quickpost_b2b", label: "QuickPost B2B", adapter: "quickpost_b2b", mode: "B2B" },
   { key: "blitzshipz", label: "BlitzShipz B2C", adapter: "blitzshipz", mode: "B2C" },
   { key: "fship", label: "Fship B2C", adapter: "fship", mode: "B2C" },
+  { key: "bluedart:B2C", label: "Blue Dart Direct B2C", adapter: "bluedart", mode: "B2C" },
+  { key: "bluedart:B2B", label: "Blue Dart Direct B2B", adapter: "bluedart", mode: "B2B" },
 ];
 
 /**

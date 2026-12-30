@@ -275,8 +275,8 @@ describe("label formats", () => {
     expect(labelSource("demo", "thermal_4x6").kind).toBe("branded");
   });
   it("a courier without a label integration: Vishwaship label yes, carrier label not faked", () => {
-    expect(labelFormatsFor("bluedart").find((x) => x.key === "original")?.ok).toBe(false);
-    expect(labelFormatsFor("bluedart").filter((x) => x.key !== "original").every((x) => x.ok)).toBe(true);
+    expect(labelFormatsFor("tci").find((x) => x.key === "original")?.ok).toBe(false);
+    expect(labelFormatsFor("tci").filter((x) => x.key !== "original").every((x) => x.ok)).toBe(true);
     expect(labelFormatsFor("shipmozo").find((x) => x.key === "original")?.ok).toBe(true); // Shipmozo get-order-label (PNG)
   });
   it("fitScale", () => {
