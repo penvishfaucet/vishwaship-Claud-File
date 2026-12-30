@@ -7,12 +7,12 @@ import { type SfParams, type SfSearch, resolveSf, sfMeta } from "../_sf";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params, searchParams }: { params: SfParams; searchParams: SfSearch }) {
-  const m = await sfMeta(await resolveSf(params, searchParams), "/checkout/", "Checkout");
+  const m = await sfMeta(await resolveSf(params, searchParams, { fresh: true }), "/checkout/", "Checkout");
   return { ...m, robots: { index: false, follow: false } };
 }
 
 export default async function CheckoutPage({ params, searchParams }: { params: SfParams; searchParams: SfSearch }) {
-  const sf = await resolveSf(params, searchParams);
+  const sf = await resolveSf(params, searchParams, { fresh: true });
   const open = !sf.demo && !sf.preview && sf.status === "live" && sf.ordersOpen;
   const buyNow = (await searchParams).buy === "1";
   const me = open ? await currentBuyer(sf.id) : null;

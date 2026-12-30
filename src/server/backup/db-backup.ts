@@ -19,6 +19,8 @@ import { blobSize, deleteBlob, getBlob, putBlob } from "@/server/storage";
 /** Buyer details of Amazon API orders are left out of every backup (stores/amazon-data.ts). */
 export const KEEP_DAYS = 30;
 const BATCH = 2000;
+/** Tables with files inside their rows: a few at a time, else thousands of photos would fill the server's memory. */
+const SMALL_BATCH: Record<string, number> = { store_media: 10 };
 
 type Q = (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
 type PgPool = { connect(): Promise<{ query: Q; release(): void }> };
@@ -64,11 +66,12 @@ export async function dumpDatabase(now = new Date()): Promise<{ data: Buffer; in
     for (const name of names) {
       await write(`#table ${name}\n`);
       await q(`declare vs_backup no scroll cursor for select ${BACKUP_ROW[name] ?? "row_to_json(t)::text"} as j from public.${ident(name)} t`);
+      const size = SMALL_BATCH[name] ?? BATCH;
       for (;;) {
-        const batch = (await q(`fetch ${BATCH} from vs_backup`)).rows;
+        const batch = (await q(`fetch ${size} from vs_backup`)).rows;
         if (batch.length) await write(batch.map((r) => String(r.j)).join("\n") + "\n");
         rows += batch.length;
-        if (batch.length < BATCH) break;
+        if (batch.length < size) break;
       }
       await q("close vs_backup");
       tables++;

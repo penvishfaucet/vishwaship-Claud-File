@@ -2113,7 +2113,10 @@ export const storeMedia = pgTable("store_media", {
   orgId: text("org_id").notNull(),
   mime: text("mime").notNull(),
   sizeBytes: integer("size_bytes").notNull(),
-  data: bytea("data").notNull(),
+  /** Null = only in the file storage (storage_key). */
+  data: bytea("data"),
+  /** Set once an identical copy is in the private file storage (store/media.ts). */
+  storageKey: text("storage_key"),
   createdAt: created(),
 }, (t) => [index("store_media_store").on(t.storeId)]);
 

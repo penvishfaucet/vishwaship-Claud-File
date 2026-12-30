@@ -1051,6 +1051,13 @@
       "when": 1800780000000,
       "tag": "0149_bluedart_direct",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1800790000000,
+      "tag": "0150_store_photo_storage",
+      "breakpoints": true
     }
   ]
 }

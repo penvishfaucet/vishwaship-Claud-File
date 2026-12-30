@@ -473,6 +473,11 @@ export async function scheduleSweeps() {
     const { istDay } = await import("@/server/backup/db-backup");
     if (new Date(Date.now() + 5.5 * 3600_000).getUTCHours() >= 2) await enqueue("db.backup", {}, { dedupeKey: `db.backup:${istDay()}` });
   } catch (e) { console.error("[db backup]", (e as Error).message); }
+  // Store photos: a checked copy of each in the private file storage, a few every 5 minutes
+  if (minute % 5 === 2) {
+    try { await enqueue("store.photo_copy", {}, { dedupeKey: `store.photo_copy:${Math.floor(minute / 5)}` }); }
+    catch (e) { console.error("[store photos]", (e as Error).message); }
+  }
   // Amazon orders: buyer name, mobile and address removed 25 days after delivery (Amazon's limit is 30), once a day from 1 AM IST
   try {
     const { istDay } = await import("@/server/backup/db-backup");
@@ -492,6 +497,12 @@ registerHandler("db.backup", async (): Promise<JobResult> => {
   const r = await runDailyBackup();
   if (r.status === "busy") return { retryInSec: 300, error: "Backup still running" };
   if (r.status === "made") await audit({ actorKind: "system", action: "db.backup", details: { day: r.day, ...r.info, ms: r.ms } });
+  return { done: true };
+});
+
+/** store.photo_copy — copy the next store photos to the file storage. */
+registerHandler("store.photo_copy", async (): Promise<JobResult> => {
+  await (await import("@/server/store/media")).copyPhotosToStorage();
   return { done: true };
 });
 
