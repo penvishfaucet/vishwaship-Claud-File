@@ -5,6 +5,7 @@ import "@/styles/site-v5.css";
 import "@/styles/site-v6.css";
 import "@/styles/snow-site.css";
 import "@/styles/site-v7.css";
+import "@/styles/site-v8.css";
 import { Snowfall } from "@/components/Snowfall";
 import { snowSeason } from "@/lib/festive";
 import { SiteFooterV2, SiteHeaderV2 } from "@/components/site/SiteChromeV2";
@@ -41,7 +42,7 @@ export default async function PublicLayout({ children }: { children: React.React
   const acct = auth.customer ? "/portal/" : auth.staff ? "/admin/" : accountHref(links.customerLogin, "/login/");
   const snow = snowSeason(); // owner 2026-12-29: New Year snow until 1 January
   return (
-    <div className={`vs wv v4 v5 v6 v7${snow ? " snow-on" : ""}`}>
+    <div className={`vs wv v4 v5 v6 v7 v8${snow ? " snow-on" : ""}`}>
       {snow && <Snowfall />}
       {/* Organization + Haridwar LocalBusiness + WebSite structured data (logo, contact, address, hours, tracking search box). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(structuredData(office)) }} />

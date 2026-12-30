@@ -30,10 +30,10 @@ export function ChannelGuideView({ guide, compact = false }: { guide: ChannelGui
               <span aria-hidden style={{ width: 26, height: 26, borderRadius: "50%", background: s.app === "Vishwaship" ? "#F0712C" : "#0B6E99", color: "#fff", fontWeight: 700, fontSize: "var(--t-s,12px)", display: "flex", alignItems: "center", justifyContent: "center" }}>{n + 1}</span>
               <div style={{ fontSize: "var(--t-s,13px)", lineHeight: 1.45 }}>
                 <span className="tiny muted" style={{ display: "block" }}>{s.app}{s.path?.length ? ` › ${s.path.join(" › ")}` : ""}</span>
-                <b>{s.title}</b>{s.click ? <> — click <span style={{ background: "#FEF1E8", color: "#B24A0F", borderRadius: 4, padding: "0 5px", fontWeight: 600 }}>{s.click}</span></> : null}
-                {s.detail && <span style={{ display: "block", color: "#4a5470" }}>{s.detail}</span>}
-                {s.fields?.length ? <span style={{ display: "block", fontFamily: "ui-monospace,Consolas,monospace", fontSize: "var(--t-s,11.5px)", color: "#4a5470" }}>{s.fields.join(" · ")}</span> : null}
-                <span style={{ display: "block", color: "#6b7183", fontSize: "var(--t-s,12px)" }}>{s.hi}</span>
+                <b>{s.title}</b>{s.click ? <> — click <span style={{ background: "var(--m-fef1e8,#FEF1E8)", color: "var(--m-b24a0f,#B24A0F)", borderRadius: 4, padding: "0 5px", fontWeight: 600 }}>{s.click}</span></> : null}
+                {s.detail && <span style={{ display: "block", color: "var(--m-4a5470,#4a5470)" }}>{s.detail}</span>}
+                {s.fields?.length ? <span style={{ display: "block", fontFamily: "ui-monospace,Consolas,monospace", fontSize: "var(--t-s,11.5px)", color: "var(--m-4a5470,#4a5470)" }}>{s.fields.join(" · ")}</span> : null}
+                <span style={{ display: "block", color: "var(--m-6b7183,#6b7183)", fontSize: "var(--t-s,12px)" }}>{s.hi}</span>
               </div>
             </li>
           ))}

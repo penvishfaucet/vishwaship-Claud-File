@@ -10,6 +10,7 @@ import "@/styles/site-v4.css";
 import "@/styles/site-v5.css";
 import "@/styles/site-v6.css";
 import "@/styles/site-v7.css";
+import "@/styles/site-v8.css";
 import "@/styles/franchise.css";
 import "@/styles/franchise-live.css";
 import "@/styles/franchise-landing.css";
@@ -34,7 +35,7 @@ export async function SignupExtras() {
   const planName = gold?.listName ?? SIGNUP_PLAN_NAME;
   return (
     // the public site's wrapper classes, so the rate-list page styles apply as they do there
-    <div className="vs wv v4 v5 v6 v7"><div className="fr lp cr">
+    <div className="vs wv v4 v5 v6 v7 v8"><div className="fr lp cr">
       <Reveal />
       <section className="cr-sec" id="calculator">
         <div className="w-wrap">

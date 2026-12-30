@@ -17,7 +17,7 @@ export default function ConnectYourStore() {
           <p className="w-lead">Pick your platform, play the video or follow the numbered steps. No call with our team is needed — your orders start coming into Vishwaship as soon as you click Test &amp; connect.</p>
           <nav aria-label="Platforms" style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 18 }}>
             {CHANNEL_GUIDES.map((g) => (
-              <a key={g.key} href={`#${g.key}`} style={{ background: "#fff", border: "1px solid #e3e8f2", borderRadius: 12, padding: "10px 14px", display: "inline-flex", alignItems: "center" }}>
+              <a key={g.key} href={`#${g.key}`} style={{ background: "#fff", border: "1px solid var(--m-e3e8f2,#e3e8f2)", borderRadius: 12, padding: "10px 14px", display: "inline-flex", alignItems: "center" }}>
                 <ChannelLogo k={g.key} size="sm" />
               </a>
             ))}

@@ -4,22 +4,22 @@
 html body .vs.auth7{
   --t-xl:clamp(40px,4.2vw,56px);--t-l:clamp(28px,2.4vw,32px);--t-m:18px;--t-s:14px;
   --g8:8px;--g12:12px;--g16:16px;--g24:24px;--g40:40px;--g64:64px;--g88:88px;
-  --e1:0 1px 2px rgba(5,28,70,.05),0 16px 40px -8px rgba(5,28,70,.12),inset 0 1px 0 #fff;
-  --e2:0 2px 4px rgba(5,28,70,.06),0 32px 64px -16px rgba(5,28,70,.24),inset 0 1px 0 #fff;
-  position:relative;z-index:1;isolation:isolate;background:linear-gradient(#f3f7fe calc(100% - 160px),rgba(243,247,254,0));font-size:var(--t-s)} /* z-index: above the fixed light of the sections below the sign-up form */
+  --e1:0 1px 2px rgba(var(--mt-5-28-70,5,28,70),.05),0 16px 40px -8px rgba(var(--mt-5-28-70,5,28,70),.12),inset 0 1px 0 #fff;
+  --e2:0 2px 4px rgba(var(--mt-5-28-70,5,28,70),.06),0 32px 64px -16px rgba(var(--mt-5-28-70,5,28,70),.24),inset 0 1px 0 #fff;
+  position:relative;z-index:1;isolation:isolate;background:linear-gradient(var(--m-f3f7fe,#f3f7fe) calc(100% - 160px),rgba(var(--mt-243-247-254,243,247,254),0));font-size:var(--t-s)} /* z-index: above the fixed light of the sections below the sign-up form */
 @media (max-width:900px){html body .vs.auth7{--t-l:28px;--t-m:16px}}
 
 /* soft light; it fades at the bottom, so there is no line where the next section starts */
 html body .vs.auth7::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;-webkit-mask-image:linear-gradient(#000 calc(100% - 160px),transparent);mask-image:linear-gradient(#000 calc(100% - 160px),transparent);
-  background:radial-gradient(520px 480px at 96% 6%,rgba(112,160,246,.34),transparent 72%),radial-gradient(560px 520px at 54% 60%,rgba(150,184,248,.32),transparent 72%),radial-gradient(420px 360px at 92% 96%,rgba(254,101,25,.10),transparent 72%)}
-html body .vs.auth7 .auth .l{background:radial-gradient(56% 48% at 84% 28%,rgba(92,142,236,.5),transparent 72%),radial-gradient(48% 40% at 4% 0%,rgba(58,100,190,.5),transparent 72%),radial-gradient(40% 32% at 70% 104%,rgba(254,101,25,.18),transparent 72%),linear-gradient(160deg,#0a2660,#051C46 60%,#04122f)}
+  background:radial-gradient(520px 480px at 96% 6%,rgba(var(--mt-112-160-246,112,160,246),.34),transparent 72%),radial-gradient(560px 520px at 54% 60%,rgba(var(--mt-150-184-248,150,184,248),.32),transparent 72%),radial-gradient(420px 360px at 92% 96%,rgba(var(--mt-254-101-25,254,101,25),.10),transparent 72%)}
+html body .vs.auth7 .auth .l{background:radial-gradient(56% 48% at 84% 28%,rgba(var(--mt-92-142-236,92,142,236),.5),transparent 72%),radial-gradient(48% 40% at 4% 0%,rgba(var(--mt-58-100-190,58,100,190),.5),transparent 72%),radial-gradient(40% 32% at 70% 104%,rgba(var(--mt-254-101-25,254,101,25),.18),transparent 72%),linear-gradient(160deg,var(--m-0a2660,#0a2660),var(--m-051c46,#051C46) 60%,var(--m-04122f,#04122f))}
 html body .vs.auth7 .auth .ring{border-width:1px;border-color:rgba(255,255,255,.16);box-shadow:0 0 0 56px rgba(255,255,255,.03),0 0 0 57px rgba(255,255,255,.1)}
 
 /* left panel */
 html body .vs.auth7 .auth .l h2{font-size:var(--t-xl);line-height:1.06;letter-spacing:-.035em;font-weight:800;margin:var(--g88) 0 32px}
 html body .vs.auth7 .auth .l li{font-size:var(--t-m);line-height:1.5;gap:12px;margin-bottom:16px}
 html body .vs.auth7 .auth .l li svg{flex:none}
-html body .vs.auth7 .auth .awbcard{padding:16px 24px;gap:16px;border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(255,255,255,.88));box-shadow:0 32px 64px -16px rgba(0,8,28,.5)}
+html body .vs.auth7 .auth .awbcard{padding:16px 24px;gap:16px;border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(255,255,255,.88));box-shadow:0 32px 64px -16px rgba(var(--mt-0-8-28,0,8,28),.5)}
 html body .vs.auth7 .auth .awbcard b{font-size:var(--t-m)}
 
 /* the form: one glass card */
@@ -29,19 +29,19 @@ html body .vs.auth7 .auth h1{line-height:1.12;letter-spacing:-.028em;font-weight
 html body .vs.auth7 .auth h1+p{margin:8px 0 24px!important}
 html body .vs.auth7 .small,html body .vs.auth7 .tiny,html body .vs.auth7 .check{font-size:var(--t-s);line-height:1.5}
 html body .vs.auth7 .auth .form .col{gap:16px!important}
-html body .vs.auth7 .auth .seg{display:flex;width:100%!important;padding:4px;border-radius:12px;background:#E4ECF9;margin-bottom:32px}
-html body .vs.auth7 .auth .seg a{flex:1;width:auto!important;display:grid;place-items:center;min-height:44px;border-radius:8px;font-size:var(--t-s);font-weight:600;color:#46557A}
-html body .vs.auth7 .auth .seg a.on{background:#fff;color:#051C46;font-weight:700;box-shadow:0 1px 2px rgba(5,28,70,.08),0 4px 12px rgba(5,28,70,.1)}
-html body .vs.auth7 .auth .seg a:focus-visible{outline:3px solid #0057B8;outline-offset:2px}
+html body .vs.auth7 .auth .seg{display:flex;width:100%!important;padding:4px;border-radius:12px;background:var(--m-e4ecf9,#E4ECF9);margin-bottom:32px}
+html body .vs.auth7 .auth .seg a{flex:1;width:auto!important;display:grid;place-items:center;min-height:44px;border-radius:8px;font-size:var(--t-s);font-weight:600;color:var(--m-46557a,#46557A)}
+html body .vs.auth7 .auth .seg a.on{background:#fff;color:var(--m-051c46,#051C46);font-weight:700;box-shadow:0 1px 2px rgba(var(--mt-5-28-70,5,28,70),.08),0 4px 12px rgba(var(--mt-5-28-70,5,28,70),.1)}
+html body .vs.auth7 .auth .seg a:focus-visible{outline:3px solid var(--m-0057b8,#0057B8);outline-offset:2px}
 html body .vs.auth7 .field>label{font-size:var(--t-s);font-weight:600}
-html body .vs.auth7 .input,html body .vs.auth7 .select{min-height:48px;padding:8px 16px;border-radius:12px;border-color:#c3cfe3;background:#fff;font-size:16px}
-html body .vs.auth7 .input:focus,html body .vs.auth7 .select:focus{border-color:#0057B8;box-shadow:0 0 0 4px rgba(0,87,184,.14)}
+html body .vs.auth7 .input,html body .vs.auth7 .select{min-height:48px;padding:8px 16px;border-radius:12px;border-color:var(--m-c3cfe3,#c3cfe3);background:#fff;font-size:16px}
+html body .vs.auth7 .input:focus,html body .vs.auth7 .select:focus{border-color:var(--m-0057b8,#0057B8);box-shadow:0 0 0 4px rgba(var(--mt-0-87-184,0,87,184),.14)}
 html body .vs.auth7 .pw-wrap .input{padding-right:48px}
 html body .vs.auth7 .btn{min-height:48px;border-radius:12px;font-weight:700}
 html body .vs.auth7 .btn-lg{min-height:56px;font-size:var(--t-m)}
-html body .vs.auth7 .btn-google{min-height:48px;font-size:var(--t-s);box-shadow:0 1px 2px rgba(5,28,70,.05)}
+html body .vs.auth7 .btn-google{min-height:48px;font-size:var(--t-s);box-shadow:0 1px 2px rgba(var(--mt-5-28-70,5,28,70),.05)}
 html body .vs.auth7 .or-line{font-size:var(--t-s);margin:16px 0}
-html body .vs.auth7 .note{padding:12px 16px;border-radius:12px;background:#E9F0FC}
+html body .vs.auth7 .note{padding:12px 16px;border-radius:12px;background:var(--m-e9f0fc,#E9F0FC)}
 html body .vs.auth7 .note.row{align-items:flex-start;line-height:1.5;gap:8px!important}
 html body .vs.auth7 .note.row svg{flex:none;margin-top:2px}
 html body .vs.auth7 .su-chat{margin-top:24px;padding:16px;gap:16px;border-radius:16px}
@@ -51,8 +51,8 @@ html body .vs.auth7 .su-chat b{font-size:var(--t-m)}
 @media (max-width:900px){html body .vs.auth7 .auth .r{padding:32px 16px 88px;align-items:flex-start}}
 @media (max-width:560px){html body .vs.auth7 .auth .form{padding:24px;-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(255,255,255,.94)}}
 @media (prefers-reduced-transparency:reduce){html body .vs.auth7 .auth .form{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}}
-html body .vs.auth7 .auth .form .link{color:#C2410C}
+html body .vs.auth7 .auth .form .link{color:var(--m-c2410c,#C2410C)}
 /* same page colour under both parts of the sign-up page */
-html:has(.vs.auth7) body{background:#f3f7fe}
+html:has(.vs.auth7) body{background:var(--m-f3f7fe,#f3f7fe)}
 /* a button that is waiting for the number stays readable */
-html body .vs.auth7 .btn-orange:disabled{color:#46557A!important;opacity:1}
+html body .vs.auth7 .btn-orange:disabled{color:var(--m-46557a,#46557A)!important;opacity:1}

@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 
 /**
- * The Vishwaship panda in the Home hero. It is one picture (/brand/panda.webp) laid on a small WebGL mesh
+ * The Vishwaship panda in the Home hero. It is one picture (/brand/panda-mocha.webp) laid on a small WebGL mesh
  * that is bent every frame: he marches on the spot, tilts his head (a little towards the mouse), flicks his
  * ears, blinks and bounces the parcel. Without WebGL 2, or when the visitor prefers reduced motion, the plain
  * picture stays. Nothing is drawn while he is off screen. Points in the shaders are pixels of the 1122x1402 original.
@@ -140,7 +140,7 @@ export function Panda() {
     <>
       <div className="floor" aria-hidden="true" />
       <div className="panda" ref={ref}>
-        <img src="/brand/panda.webp" alt="Vishwaship panda in an orange cap carrying a parcel" width={898} height={1122} fetchPriority="high" decoding="async" />
+        <img src="/brand/panda-mocha.webp" alt="Vishwaship panda in a blue cap carrying a parcel" width={898} height={1122} fetchPriority="high" decoding="async" />
       </div>
     </>
   );

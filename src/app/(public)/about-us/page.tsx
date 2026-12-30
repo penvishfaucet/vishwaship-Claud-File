@@ -52,7 +52,7 @@ export default async function AboutPage({ searchParams }: { searchParams: Promis
         <div className="w-wrap">
           <div className="w-quote">
             <p className="w-slogan"><span>{c.home.heroLine1}</span><span className="o" style={{ color: "var(--o)" }}>{c.home.heroLine2}</span></p>
-            <p className="w-lead" style={{ margin: "18px auto 0", color: "#d6deec" }}>{a.closingText}</p>
+            <p className="w-lead" style={{ margin: "18px auto 0", color: "var(--m-d6deec,#d6deec)" }}>{a.closingText}</p>
             <div className="w-btns">
               <Link className="w-btn pri" href="/shipping-rate-calculator/">Check Your Rates <ArrowRight size={18} aria-hidden="true" /></Link>
               <Link className="w-btn sec" href="/customer-care/">Contact Support</Link>

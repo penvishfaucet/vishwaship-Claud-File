@@ -41,7 +41,7 @@ export function GrowthHomeTeaser() {
         <div>
           <span className="gp-eye">Vishwaship Growth Package</span>
           <h2>Create your online store &amp; boost your sales</h2>
-          <p>Website, ads, creatives and shipping — one team. <b style={{ color: "#fff" }}>₹0 monthly fee.</b> We earn only <b style={{ color: "#FFB48A" }}>1.5% on delivered orders.</b></p>
+          <p>Website, ads, creatives and shipping — one team. <b style={{ color: "#fff" }}>₹0 monthly fee.</b> We earn only <b style={{ color: "var(--m-ffb48a,#FFB48A)" }}>1.5% on delivered orders.</b></p>
           <div className="gp-btns">
             <Link className="gp-btn or" href="/online-store/">See the package</Link>
             <Link className="gp-btn wh" href="/online-store/#gp-price"><BadgeIndianRupee size={18} aria-hidden="true" />Pricing</Link>

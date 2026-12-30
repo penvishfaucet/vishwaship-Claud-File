@@ -50,19 +50,19 @@ export function GuideVideo({ guide, method = 0, autoPlay = false }: { guide: Cha
   const s = steps[i];
   if (!s) return null;
   const isVs = s.app === "Vishwaship";
-  const accent = isVs ? "#F0712C" : "#0B6E99";
+  const accent = isVs ? "var(--m-f0712c,#F0712C)" : "#0B6E99";
 
   return (
-    <div className="gv" style={{ borderRadius: 14, overflow: "hidden", background: "#0b1f3a", color: "#fff", boxShadow: "0 8px 28px rgba(11,31,58,.18)" }}>
+    <div className="gv" style={{ borderRadius: 14, overflow: "hidden", background: "var(--m-0b1f3a,#0b1f3a)", color: "#fff", boxShadow: "0 8px 28px rgba(11,31,58,.18)" }}>
       <style>{`
-        .gv-stage{position:relative;aspect-ratio:16/9;background:#eef2f8;color:#102a5c;overflow:hidden}
+        .gv-stage{position:relative;aspect-ratio:16/9;background:var(--m-eef2f8,#eef2f8);color:var(--m-102a5c,#102a5c);overflow:hidden}
         .gv-win{position:absolute;inset:4% 4% 15% 4%;background:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(16,42,92,.15);display:flex;flex-direction:column;overflow:hidden;animation:gv-in .45s ease}
-        .gv-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:#f4f6fb;border-bottom:1px solid #e3e8f2;font-size:clamp(9px,1.4vw,12px)}
+        .gv-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:#f4f6fb;border-bottom:1px solid var(--m-e3e8f2,#e3e8f2);font-size:clamp(9px,1.4vw,12px)}
         .gv-dot{width:9px;height:9px;border-radius:50%}
         .gv-body{flex:1;padding:clamp(10px,2.6vw,26px);display:flex;flex-direction:column;gap:clamp(6px,1.4vw,12px)}
-        .gv-crumb{font-size:clamp(9px,1.3vw,12px);color:#6b7183}
+        .gv-crumb{font-size:clamp(9px,1.3vw,12px);color:var(--m-6b7183,#6b7183)}
         .gv-title{font-size:clamp(13px,2.4vw,22px);font-weight:700;line-height:1.25;animation:gv-up .5s ease}
-        .gv-detail{font-size:clamp(10px,1.5vw,13px);color:#4a5470}
+        .gv-detail{font-size:clamp(10px,1.5vw,13px);color:var(--m-4a5470,#4a5470)}
         .gv-fields{display:flex;flex-wrap:wrap;gap:6px}
         .gv-field{font-family:ui-monospace,Consolas,monospace;font-size:clamp(9px,1.3vw,12px);background:#f1f4fa;border:1px dashed #b9c4da;border-radius:6px;padding:3px 8px}
         .gv-btn{align-self:flex-start;margin-top:auto;position:relative;border-radius:8px;color:#fff;font-weight:700;padding:clamp(6px,1.2vw,10px) clamp(12px,2vw,18px);font-size:clamp(10px,1.6vw,14px);animation:gv-pulse 1.6s ease-in-out infinite}
@@ -74,7 +74,7 @@ export function GuideVideo({ guide, method = 0, autoPlay = false }: { guide: Cha
         .gv-ctl button:hover{background:rgba(255,255,255,.12)}
         .gv-seg{flex:1;display:flex;gap:3px}
         .gv-seg span{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;cursor:pointer}
-        .gv-seg span i{display:block;height:100%;background:#F0712C}
+        .gv-seg span i{display:block;height:100%;background:var(--m-f0712c,#F0712C)}
         @keyframes gv-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
         @keyframes gv-up{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
         @keyframes gv-pulse{0%,100%{box-shadow:0 0 0 0 rgba(240,113,44,.55)}50%{box-shadow:0 0 0 10px rgba(240,113,44,0)}}

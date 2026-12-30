@@ -61,19 +61,19 @@ export function CookieConsent({ gaId, pixelId = null }: { gaId: string | null; p
     if (v === "denied" && (window.gtag || (window as unknown as { fbq?: unknown }).fbq)) window.location.reload(); // stop analytics already loaded on this page
   };
   return (
-    <div role="dialog" aria-live="polite" aria-label="Cookie settings" style={{ position: "fixed", left: 12, right: 12, bottom: 84, zIndex: 60, maxWidth: 560, margin: "0 auto", background: "#fff", color: "#051C46", border: "1px solid #d5dae5", borderRadius: 14, boxShadow: "0 10px 30px rgba(5,28,70,.18)", padding: "14px 16px", fontSize: "var(--t-s,14px)", lineHeight: 1.5 }}>
+    <div role="dialog" aria-live="polite" aria-label="Cookie settings" style={{ position: "fixed", left: 12, right: 12, bottom: 84, zIndex: 60, maxWidth: 560, margin: "0 auto", background: "#fff", color: "var(--m-051c46,#051C46)", border: "1px solid var(--m-d5dae5,#d5dae5)", borderRadius: 14, boxShadow: "0 10px 30px rgba(5,28,70,.18)", padding: "14px 16px", fontSize: "var(--t-s,14px)", lineHeight: 1.5 }}>
       {any ? (
         <>
-          <p style={{ margin: "0 0 10px" }}>We use necessary cookies to keep you signed in. With your permission we also use {gaId && pixelId ? "analytics and advertising cookies (Google Analytics, Meta Pixel)" : pixelId ? "advertising cookies (Meta Pixel)" : "analytics cookies (Google Analytics)"} to see which pages help people{pixelId ? " and which of our Facebook / Instagram ads work" : ""}. <Link href="/privacy/" style={{ color: "#051C46", textDecoration: "underline" }}>Privacy policy</Link></p>
+          <p style={{ margin: "0 0 10px" }}>We use necessary cookies to keep you signed in. With your permission we also use {gaId && pixelId ? "analytics and advertising cookies (Google Analytics, Meta Pixel)" : pixelId ? "advertising cookies (Meta Pixel)" : "analytics cookies (Google Analytics)"} to see which pages help people{pixelId ? " and which of our Facebook / Instagram ads work" : ""}. <Link href="/privacy/" style={{ color: "var(--m-051c46,#051C46)", textDecoration: "underline" }}>Privacy policy</Link></p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => choose("granted")} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "#051C46", color: "#fff", fontWeight: 700, cursor: "pointer" }}>Accept</button>
-            <button type="button" onClick={() => choose("denied")} style={{ padding: "9px 16px", borderRadius: 10, border: "1.5px solid #051C46", background: "#fff", color: "#051C46", fontWeight: 700, cursor: "pointer" }}>Only necessary</button>
+            <button type="button" onClick={() => choose("granted")} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "var(--m-051c46,#051C46)", color: "#fff", fontWeight: 700, cursor: "pointer" }}>Accept</button>
+            <button type="button" onClick={() => choose("denied")} style={{ padding: "9px 16px", borderRadius: 10, border: "1.5px solid var(--m-051c46,#051C46)", background: "#fff", color: "var(--m-051c46,#051C46)", fontWeight: 700, cursor: "pointer" }}>Only necessary</button>
           </div>
         </>
       ) : (
         <>
-          <p style={{ margin: "0 0 10px" }}>This site uses only necessary cookies (to keep you signed in). No analytics or advertising cookies are set. <Link href="/privacy/" style={{ color: "#051C46", textDecoration: "underline" }}>Privacy policy</Link></p>
-          <button type="button" onClick={() => setOpen(false)} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "#051C46", color: "#fff", fontWeight: 700, cursor: "pointer" }}>OK</button>
+          <p style={{ margin: "0 0 10px" }}>This site uses only necessary cookies (to keep you signed in). No analytics or advertising cookies are set. <Link href="/privacy/" style={{ color: "var(--m-051c46,#051C46)", textDecoration: "underline" }}>Privacy policy</Link></p>
+          <button type="button" onClick={() => setOpen(false)} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "var(--m-051c46,#051C46)", color: "#fff", fontWeight: 700, cursor: "pointer" }}>OK</button>
         </>
       )}
     </div>

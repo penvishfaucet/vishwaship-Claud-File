@@ -108,7 +108,7 @@ export default async function OnlineStoreLanding() {
           <h2 id="gp-money" className="gp-h2">We earn only when your order is delivered</h2>
           <div className="gp-flows" style={{ textAlign: "left" }}>
             <div className="gp-flow">
-              <h3><span className="b" style={{ background: "#1d3a8a" }}>PREPAID</span>Online payment</h3>
+              <h3><span className="b" style={{ background: "var(--m-1d3a8a,#1d3a8a)" }}>PREPAID</span>Online payment</h3>
               <div className="gp-steps">
                 <div className="gp-node"><span className="ic"><Smartphone size={18} aria-hidden="true" /></span>Buyer pays online</div>
                 <div className="gp-arrow" aria-hidden="true" />
@@ -118,7 +118,7 @@ export default async function OnlineStoreLanding() {
               </div>
             </div>
             <div className="gp-flow">
-              <h3><span className="b" style={{ background: "#C94A0A" }}>COD</span>Cash on delivery</h3>
+              <h3><span className="b" style={{ background: "var(--m-c94a0a,#C94A0A)" }}>COD</span>Cash on delivery</h3>
               <div className="gp-steps">
                 <div className="gp-node"><span className="ic"><MessageCircle size={18} aria-hidden="true" /></span>Buyer confirms on WhatsApp</div>
                 <div className="gp-arrow" aria-hidden="true" />
@@ -160,10 +160,10 @@ export default async function OnlineStoreLanding() {
           <div className="gp-center"><span className="gp-eye">Pricing</span><h2 id="gp-p" className="gp-h2">Simple and fair</h2></div>
           <div className="gp-price">
             <div className="l">
-              <span className="gp-eye" style={{ color: "#FFB48A" }}>Refundable security deposit</span>
+              <span className="gp-eye" style={{ color: "var(--m-ffb48a,#FFB48A)" }}>Refundable security deposit</span>
               <div className="big">₹2,499 <span style={{ fontSize: "var(--t-m,20px)", fontWeight: 500 }}>+ GST</span></div>
               <div className="sub">One time · ₹0 monthly fee</div>
-              <div className="fee"><b>1.5%</b> <span style={{ color: "#fff" }}>+ GST only on delivered orders</span><div style={{ color: "#dbe6ff", fontSize: "var(--t-s,13.5px)", marginTop: 4 }}>No fee on RTO or cancelled orders</div></div>
+              <div className="fee"><b>1.5%</b> <span style={{ color: "#fff" }}>+ GST only on delivered orders</span><div style={{ color: "var(--m-dbe6ff,#dbe6ff)", fontSize: "var(--t-s,13.5px)", marginTop: 4 }}>No fee on RTO or cancelled orders</div></div>
               <div className="gp-btns"><Link className="gp-btn or" href={start}>Pay with Razorpay <ArrowRight size={18} aria-hidden="true" /></Link></div>
             </div>
             <div className="r">
@@ -193,11 +193,11 @@ export default async function OnlineStoreLanding() {
               <a key={t.key} className="gp-tile" href={`/s/demo/?theme=${t.key}`} target="_blank" rel="noopener" style={{ display: "block", textDecoration: "none" }}>
                 <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>{Object.entries(t.config.colors).map(([k, c]) => <span key={k} style={{ width: 28, height: 28, borderRadius: 8, background: c, border: "1px solid rgba(0,0,0,.12)" }} />)}</div>
                 <h3>{t.name}</h3><p>{t.tagline}</p>
-                <span style={{ color: "#C94A0A", fontWeight: 700, fontSize: "var(--t-s,14px)" }}>Preview <ArrowRight size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /></span>
+                <span style={{ color: "var(--m-c94a0a,#C94A0A)", fontWeight: 700, fontSize: "var(--t-s,14px)" }}>Preview <ArrowRight size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /></span>
               </a>
             ))}
           </div>
-          <p style={{ marginTop: 14, color: "#3d4b66", fontSize: "var(--t-s,14px)" }}><Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> SEO-ready, works on phones, tablets and computers. Connect your own domain any time.</p>
+          <p style={{ marginTop: 14, color: "var(--m-3d4b66,#3d4b66)", fontSize: "var(--t-s,14px)" }}><Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> SEO-ready, works on phones, tablets and computers. Connect your own domain any time.</p>
         </div>
       </section>
 

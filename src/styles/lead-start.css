@@ -1,20 +1,20 @@
 /* /start/ — the short ad form. Brand navy + orange, one column, thumb-sized taps. */
-.ls{--n:#0b2c6a;--o:#f0712c;--o2:#d95f1d;--os:#fff1e8;--ink:#0f2a5a;--mut:#5b6478;--ln:#dfe3ec;min-height:100dvh;background:linear-gradient(180deg,#0b2c6a 0,#0b2c6a 268px,#f6f7fa 268px);color:var(--ink);font-family:var(--font-roboto),Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;padding:22px 14px 110px;color-scheme:light}
+.ls{--n:var(--m-0b2c6a,#0b2c6a);--o:var(--m-f0712c,#f0712c);--o2:var(--m-d95f1d,#d95f1d);--os:var(--m-fff1e8,#fff1e8);--ink:var(--m-0f2a5a,#0f2a5a);--mut:var(--m-5b6478,#5b6478);--ln:var(--m-dfe3ec,#dfe3ec);min-height:100dvh;background:linear-gradient(180deg,var(--m-0b2c6a,#0b2c6a) 0,var(--m-0b2c6a,#0b2c6a) 268px,#f6f7fa 268px);color:var(--ink);font-family:var(--font-roboto),Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;padding:22px 14px 110px;color-scheme:light}
 .ls *{box-sizing:border-box}
 .ls-wrap{max-width:460px;margin:0 auto}
 .ls-logo{display:flex;justify-content:center}
 .ls-logo img{height:62px;width:auto;display:block}
 .ls-head{color:#fff;margin:6px 2px 16px;text-align:center}
 .ls-head h1{font-size:25px;line-height:1.2;font-weight:800;margin:0;letter-spacing:-.01em}
-.ls-head h1 b{color:#ffb489}
-.ls-head p{margin:8px 0 0;font-size:14.5px;line-height:1.5;color:#d6def0}
-.ls-form{background:#fff;border-radius:18px;box-shadow:0 2px 4px rgba(11,44,106,.08),0 18px 40px rgba(11,44,106,.14);padding:18px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.ls-head h1 b{color:var(--m-ffb489,#ffb489)}
+.ls-head p{margin:8px 0 0;font-size:14.5px;line-height:1.5;color:var(--m-d6def0,#d6def0)}
+.ls-form{background:#fff;border-radius:18px;box-shadow:0 2px 4px rgba(var(--mt-11-44-106,11,44,106),.08),0 18px 40px rgba(var(--mt-11-44-106,11,44,106),.14);padding:18px 16px 16px;display:flex;flex-direction:column;gap:14px}
 .ls-in{display:flex;flex-direction:column;gap:6px}
 .ls-in>span,.ls-q legend{font-size:13.5px;font-weight:700;color:var(--ink);padding:0}
 .ls-in input{width:100%;height:48px;border:1.5px solid var(--ln);border-radius:12px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;outline:0}
-.ls-in input:focus{border-color:var(--o);box-shadow:0 0 0 3px rgba(240,113,44,.16)}
+.ls-in input:focus{border-color:var(--o);box-shadow:0 0 0 3px rgba(var(--mt-240-113-44,240,113,44),.16)}
 .ls-ph{display:flex;align-items:center;border:1.5px solid var(--ln);border-radius:12px;overflow:hidden}
-.ls-ph:focus-within{border-color:var(--o);box-shadow:0 0 0 3px rgba(240,113,44,.16)}
+.ls-ph:focus-within{border-color:var(--o);box-shadow:0 0 0 3px rgba(var(--mt-240-113-44,240,113,44),.16)}
 .ls-ph b{padding:0 12px;font-size:15px;color:var(--mut);border-right:1.5px solid var(--ln);height:48px;display:flex;align-items:center;background:#f6f7fa}
 .ls-ph input{border:0;border-radius:0;box-shadow:none!important}
 .ls-in em,.ls-q.bad legend::after{font-style:normal;font-size:12.5px;color:#c62828;font-weight:600}
@@ -40,7 +40,7 @@
 .ls-top{display:flex;align-items:center;gap:10px}
 .ls-back{width:34px;height:34px;flex:none;border:1.5px solid var(--ln);border-radius:50%;background:#fff;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .ls-back.ghost{border-color:transparent;cursor:default}
-.ls-bar{flex:1;height:6px;border-radius:99px;background:#e9ecf3;overflow:hidden}
+.ls-bar{flex:1;height:6px;border-radius:99px;background:var(--m-e9ecf3,#e9ecf3);overflow:hidden}
 .ls-bar i{display:block;height:100%;background:var(--o);border-radius:99px;transition:width .25s}
 .ls-count{font-size:12.5px;font-weight:700;color:var(--mut);min-width:26px;text-align:right}
 .ls-form .ls-q{display:flex;flex-direction:column;gap:12px;animation:ls-in .22s ease-out}
@@ -55,7 +55,7 @@
 .ls-head h1 span:nth-child(1){animation-delay:.15s}
 .ls-head h1 span:nth-child(2){animation-delay:.32s}
 .ls-head p{animation:ls-rise .55s cubic-bezier(.2,.8,.2,1) .5s both}
-.ls-head h1 b{background:linear-gradient(100deg,#ffb489 0,#ffb489 40%,#fff 50%,#ffb489 60%,#ffb489 100%);background-size:250% 100%;background-position:100% 0;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-shine 2.6s ease-in-out .9s infinite}
+.ls-head h1 b{background:linear-gradient(100deg,var(--m-ffb489,#ffb489) 0,var(--m-ffb489,#ffb489) 40%,#fff 50%,var(--m-ffb489,#ffb489) 60%,var(--m-ffb489,#ffb489) 100%);background-size:250% 100%;background-position:100% 0;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-shine 2.6s ease-in-out .9s infinite}
 .ls-form{animation:ls-rise .55s cubic-bezier(.2,.8,.2,1) .6s both}
 @keyframes ls-drop{from{opacity:0;transform:translateY(-14px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes ls-rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
@@ -67,18 +67,18 @@
 .ls-truck .box{position:absolute;left:0;top:0;width:96px;height:38px;background:#fff;border-radius:6px;display:flex;align-items:center;justify-content:center;padding:4px 6px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .ls-truck .box img{max-width:100%;max-height:100%;object-fit:contain;display:block}
 .ls-truck .cab{position:absolute;left:99px;top:10px;width:31px;height:28px;background:var(--o);border-radius:4px 12px 5px 4px}
-.ls-truck .cab i{position:absolute;right:4px;top:4px;width:13px;height:10px;background:#cfe6ff;border-radius:2px 7px 2px 2px}
-.ls-truck .wh{position:absolute;bottom:0;width:14px;height:14px;border-radius:50%;background:#1b2233;border:3px solid #8f9bb3;animation:ls-spin .5s linear infinite}
+.ls-truck .cab i{position:absolute;right:4px;top:4px;width:13px;height:10px;background:var(--m-cfe6ff,#cfe6ff);border-radius:2px 7px 2px 2px}
+.ls-truck .wh{position:absolute;bottom:0;width:14px;height:14px;border-radius:50%;background:var(--m-1b2233,#1b2233);border:3px solid var(--m-8f9bb3,#8f9bb3);animation:ls-spin .5s linear infinite}
 .ls-truck .wh.a{left:12px}.ls-truck .wh.b{left:66px}.ls-truck .wh.c{left:107px}
 @keyframes ls-drive{0%{left:-150px}29%{left:100%}100%{left:100%}}
-@media (prefers-reduced-motion:reduce){.ls-lane{display:none}.ls{background:linear-gradient(180deg,#0b2c6a 0,#0b2c6a 210px,#f6f7fa 210px)}}
+@media (prefers-reduced-motion:reduce){.ls-lane{display:none}.ls{background:linear-gradient(180deg,var(--m-0b2c6a,#0b2c6a) 0,var(--m-0b2c6a,#0b2c6a) 210px,#f6f7fa 210px)}}
 /* the delivery bike: logo box on the back, rider, two wheels */
 .ls-bike{width:96px}
 .ls-bike .box{width:52px;height:30px;top:2px;left:0;padding:3px 4px;border-radius:5px}
 .ls-bike .seat{position:absolute;left:8px;top:32px;width:66px;height:8px;background:var(--o);border-radius:4px 10px 4px 4px}
-.ls-bike .rider{position:absolute;left:56px;top:6px;width:14px;height:27px;background:#ffb489;border-radius:7px 7px 3px 3px;transform:rotate(12deg)}
+.ls-bike .rider{position:absolute;left:56px;top:6px;width:14px;height:27px;background:var(--m-ffb489,#ffb489);border-radius:7px 7px 3px 3px;transform:rotate(12deg)}
 .ls-bike .rider i{position:absolute;left:1px;top:-12px;width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--o)}
-.ls-bike .bar{position:absolute;left:76px;top:16px;width:4px;height:24px;background:#8f9bb3;border-radius:2px;transform:rotate(-18deg)}
+.ls-bike .bar{position:absolute;left:76px;top:16px;width:4px;height:24px;background:var(--m-8f9bb3,#8f9bb3);border-radius:2px;transform:rotate(-18deg)}
 .ls-bike .wh.a{left:6px}.ls-bike .wh.c{left:72px}
 /* after the form: thank-you screen with the same WhatsApp link */
 .ls-done{align-items:center;text-align:center;padding:26px 18px 20px}
@@ -86,8 +86,8 @@
 .ls-tick{width:58px;height:58px;border-radius:50%;background:#1fa855;color:#fff;font-size:30px;font-weight:800;display:flex;align-items:center;justify-content:center;animation:ls-drop .45s cubic-bezier(.2,.8,.2,1) both}
 .ls-sub{margin:0;font-size:14.5px;line-height:1.55;color:var(--mut)}
 /* name first, questions after: navy Continue, WhatsApp opens on the last answer */
-.ls-go.next{background:var(--n);box-shadow:0 8px 20px rgba(11,44,106,.28)}
-.ls-go.next:hover{background:#123a80}
+.ls-go.next{background:var(--n);box-shadow:0 8px 20px rgba(var(--mt-11-44-106,11,44,106),.28)}
+.ls-go.next:hover{background:var(--m-123a80,#123a80)}
 .ls-opening{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px 0 0;font-size:15px;font-weight:700;color:#178f47}
 .ls-form fieldset:disabled .ls-chips button{opacity:.6;cursor:default}
 .ls-safe svg{color:#1fa855;width:15px;height:15px;flex:none}

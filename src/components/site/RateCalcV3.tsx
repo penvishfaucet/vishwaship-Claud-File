@@ -464,7 +464,7 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     )}
                     {o.cost && (
                       <div className="rc-admin-cost" style={{ ...(o.plans ? { gridColumn: "1 / -1" } : { gridArea: "plans" }), display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "center", padding: "7px 10px", borderRadius: 8, background: "#fff7ed", border: "1px dashed #f59e0b", fontSize: 13 }}>
-                        <span style={{ fontWeight: 700, color: "#9a3412", fontSize: "var(--t-s,11px)", letterSpacing: ".04em", textTransform: "uppercase" }}>Admin view only</span>
+                        <span style={{ fontWeight: 700, color: "var(--m-9a3412,#9a3412)", fontSize: "var(--t-s,11px)", letterSpacing: ".04em", textTransform: "uppercase" }}>Admin view only</span>
                         <span title="The courier partner's own rate calculator shows the rate before GST; the partner debits it + 18% GST from our wallet.">Partner rate <b>{formatINR(o.cost.preTax)}</b> (as on the partner's panel, before GST) · we pay <b>{formatINR(o.cost.total)}</b> incl. GST</span>
                         <span>Customer pays <b>{formatINR(o.total)}</b></span>
                         <span style={{ color: o.total - o.cost.total >= 0 ? "#166534" : "#b91c1c" }}>Margin <b>{formatINR(o.total - o.cost.total)}</b>{o.cost.total > 0 ? ` (${(((o.total - o.cost.total) / o.cost.total) * 100).toFixed(1)}%)` : ""}</span>
@@ -481,11 +481,11 @@ export function RateCalcV3({ logos, signedIn = false, loginHref = "/login/", end
                     {lite.on && <div style={{ gridColumn: "1 / -1" }}><LiteBreakup payable={picked(o).total} fod={fod} lines={picked(o).lines} gst={picked(o).gst} /></div>}
                     {isOpen && !lite.on && (
                       <dl className="brk" id={`brk-${o.quoteId}`}>
-                        {shown.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "#9a3412", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
+                        {shown.lines.map((l) => <div key={l.code}><dt>{l.label}</dt><dd>{formatINR(l.sellPreTax)}{o.cost && o.cost.lines[l.code] != null && <small style={{ color: "var(--m-9a3412,#9a3412)", marginLeft: 6 }}>(cost {formatINR(o.cost.lines[l.code])})</small>}</dd></div>)}
                         <div><dt>Subtotal</dt><dd>{formatINR(shown.sellingSubtotal)}</dd></div>
                         <div><dt>GST</dt><dd>{formatINR(shown.gst)}</dd></div>
                         <div className="t"><dt>Total payable</dt><dd>{formatINR(shown.total)}</dd></div>
-                        {o.cost && <div style={{ color: "#9a3412" }}><dt>Courier cost incl. GST (Admin view)</dt><dd>{formatINR(o.cost.total)}</dd></div>}
+                        {o.cost && <div style={{ color: "var(--m-9a3412,#9a3412)" }}><dt>Courier cost incl. GST (Admin view)</dt><dd>{formatINR(o.cost.total)}</dd></div>}
                       </dl>
                     )}
                   </article>

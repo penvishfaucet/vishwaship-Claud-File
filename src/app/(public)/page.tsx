@@ -26,7 +26,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const signup = accountHref(c.links.signUp, "/signup/");
   const auth = await siteAuth();
   // The animated panda; a custom image uploaded in Admin → Website Content still wins.
-  const oldDefaults = ["", "/brand/hero-courier-desktop.webp", "/brand/hero-desktop.webp", "/brand/hero.jpg"];
+  const oldDefaults = ["", "/brand/hero-courier-desktop.webp", "/brand/hero-desktop.webp", "/brand/hero.jpg",
+    "/api/site-assets/sa_my7naa4dhxjn81z1ez3bu7snh562"]; // the navy + orange picture from before the Mocha Sky theme
   const heroImg = oldDefaults.includes(h.heroPosterUrl ?? "") ? null : h.heroPosterUrl;
   return (
     <>
