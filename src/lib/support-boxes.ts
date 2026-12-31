@@ -53,7 +53,7 @@ const WORDS: Array<[SupportBox, RegExp]> = [
   ["delivery", /deliver|delay|\blate\b|stuck|\bkab (tak|milega|aayega|pahuch)|kaha(n)? (hai|pahuch|hain)|where is|track|transit|movement|डिलीवर|डिलिवर|लेट|कब तक|कहां|कहाँ/i],
 ];
 /** Money, weight or a return "not received" is not a parcel the receiver did not get. */
-const NOT_THE_PARCEL = /remit|\bpais[ae]\b|payment|amount|refund|weight|charge|wallet|\bpod\b|\brto\b|\b[wv]apas\b|\bcod\b(?![^.!?\n]*(parcel|order|customer|receiver))|पैस[ाे]|भुगतान|रेमिट|वजन|वज़न|आरटीओ|वापस/i;
+export const NOT_THE_PARCEL = /remit|\bpais[ae]\b|payment|amount|refund|weight|charge|wallet|\bpod\b|\brto\b|\b[wv]apas\b|\bcod\b(?![^.!?\n]*(parcel|order|customer|receiver))|पैस[ाे]|भुगतान|रेमिट|वजन|वज़न|आरटीओ|वापस/i;
 const PRE_PICKUP = ["booked", "pickup_pending", "pickup_scheduled", "manifested"];
 
 /** Box by rules alone: the two "status is wrong" boxes first, then what the customer picked, their words, the parcel's status. */

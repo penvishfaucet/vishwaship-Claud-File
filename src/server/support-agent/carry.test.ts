@@ -146,3 +146,64 @@ describe("every ticket is carried to closed", () => {
     expect(whyOpen({ care, updatedAt: NOON }, "resolved")).toBeNull();
   });
 });
+
+describe("the AWB's own tracking settles a ticket", () => {
+  const scan = (status: string, at: Date, o: { source?: string; seen?: Date } = {}) => db.insert(schema.shipmentEvents).values({ id: `ev${n}_${status}_${at.getTime()}`, shipmentId: `s${n}`, dedupeKey: `d${n}_${status}_${at.getTime()}`, status, occurredAt: at, source: o.source ?? "poll", createdAt: o.seen ?? at });
+  const make = async (box: string, status: string, o: { text?: string; category?: string } = {}) => {
+    const id = await ticket({ idleH: 5, category: o.category });
+    await db.update(T).set({ box, boxBy: "rule" }).where(eq(T.id, id));
+    await db.update(schema.shipments).set({ status, lastSyncAt: NOON }).where(eq(schema.shipments.id, `s${n}`));
+    if (o.text) await db.update(M).set({ body: o.text }).where(eq(M.id, `m${n}a`));
+    return id;
+  };
+  const after = new Date(NOON.getTime() - 2 * H), before = new Date(NOON.getTime() - 20 * H); // the customer wrote 6 h before noon
+  const solve = async (id: string) => C.solveByTracking(await row(id) as never, NOON);
+
+  it("pickup done after the complaint: told in their language, Solved, the courier is no longer reminded, no AI", async () => {
+    const id = await make("pickup", "in_transit", { text: "Pickup abhi tak nahi hua" });
+    await scan("pickup_pending", before, { source: "manual" }); await scan("picked_up", after);
+    await db.insert(E).values([{ id: "p1", issueType: "pickup_delayed" }, { id: "p2", issueType: "weight_dispute" }].map((x) => ({ ...x, ref: `VSE-${x.id}`, shipmentId: `s${n}`, awb: `AWB${9000 + n}`, provider: "shipmozo", ticketId: id, status: "awaiting_reply", subject: "s", createdBy: "x" })));
+    expect(await solve(id)).toBe("picked_up");
+    expect((await row(id)).status).toBe("resolved");
+    expect((await lastMsg(id)).body).toMatch(/pickup kar liya hai[\s\S]*solved/);
+    expect((await db.select().from(E).where(eq(E.id, "p1")))[0].status).toBe("resolved");
+    expect((await db.select().from(E).where(eq(E.id, "p2")))[0].status).toBe("awaiting_reply");
+    expect(calls).toHaveLength(0);
+    expect(await solve(id)).toBeNull(); // once
+  });
+  it("delivered after the complaint: Solved by the 10-minute round, although the courier never answered", async () => {
+    const id = await make("delivery", "delivered", { text: "Not delivered yet, please check" });
+    await scan("delivered", after);
+    await C.verifyTickets(NOON);
+    expect((await row(id)).status).toBe("resolved");
+    expect((await lastMsg(id)).body).toContain("was delivered on 16 Dec 2026");
+  });
+  it("still on the way, or only our own pickup line: stays open", async () => {
+    expect(await solve(await make("delivery", "in_transit"))).toBeNull();
+    const id = await make("pickup", "pickup_pending"); await scan("pickup_pending", after);
+    expect(await solve(id)).toBeNull();
+  });
+  it("the customer wrote after the delivery scan: never closed by rule, the AI reads it at once", async () => {
+    const id = await make("delivery", "delivered", { text: "Parcel nahi mila" });
+    await scan("delivered", before);
+    expect(await solve(id)).toBeNull();
+    review = { ...base, why: "Receiver says not received" };
+    expect(await C.carryTicket(id, { now: NOON })).toBe("courier");
+    expect(await C.carryTicket(id, { now: new Date(NOON.getTime() + H) })).toBe("not_due"); // once for this status
+    expect((await row(id)).status).toBe("open");
+  });
+  it("shows delivered but not received, money, proof of delivery, another parcel: never closed by rule", async () => {
+    for (const [box, text] of [["not_received", "x"], ["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["delivery", "AWB9001 also not delivered"]]) {
+      const id = await make(box, "delivered", { text }); await scan("delivered", after);
+      expect(await solve(id), `${box} ${text}`).toBeNull();
+    }
+    const money = await make("delivery", "delivered", { category: "secure_claim" }); await scan("delivered", after);
+    expect(await solve(money)).toBeNull();
+  });
+  it("delivered but we showed in transit: solved when our status followed", async () => {
+    const id = await make("wrong_transit", "delivered", { text: "Parcel delivered ho gaya hai, status galat hai" });
+    await scan("delivered", before, { seen: after });
+    expect(await solve(id)).toBe("status_fixed");
+    expect((await lastMsg(id)).body).toContain("ab Delivered dikh raha hai");
+  });
+});

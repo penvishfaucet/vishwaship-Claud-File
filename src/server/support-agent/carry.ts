@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
@@ -14,6 +14,7 @@ import { aiReady, reviewTicket } from "./ai";
 import { AGENT_USER, accountFacts, autoSend, complaintBrief, customerName, getAgentSettings, handleTicket, raiseWithPartner, setEscalationStatus, staffAlert } from "./agent";
 import { cancelNote, factSheet, shipmentFacts } from "./context";
 import { pickupNote } from "./pickup-timing";
+import { ENDED_ISSUES, provedText, refreshForTickets, ticketProof, TRACKED_BOXES } from "./verify";
 
 /**
  * Every ticket is carried to closed (owner 2026-12-16). A ticket nobody has written on for a day is read again with
@@ -22,7 +23,7 @@ import { pickupNote } from "./pickup-timing";
  * A Solved ticket the customer does not answer is Closed after three days. What only a person can do goes to staff.
  */
 const H = 3600_000;
-const IDLE_H = 24, CUSTOMER_H = 48, NEWS_H = 3, CLOSE_H = 72, MAX_NUDGES = 2;
+const IDLE_H = 24, CUSTOMER_H = 48, NEWS_H = 3, CLOSE_H = 72, MAX_NUDGES = 2, TALKING_H = 0.5, MAX_SOLVED = 30;
 /** Money decisions: only staff (or their own flow) settle these. */
 const STAFF_ONLY: Record<string, { why: string; next: string }> = {
   wallet_recharge: { why: "Manual recharge is waiting for approval", next: "Check the payment in Recharges and approve or reject it" },
@@ -80,6 +81,46 @@ async function otherNews(t: Ticket, now: Date) {
   ].join("\n") || null;
 }
 
+/**
+ * The AWB's own tracking shows that the problem is gone: the customer is told and the ticket is Solved, whatever the courier
+ * partner has or has not answered (owner 2026-12-31). Null when the tracking does not settle it.
+ */
+export async function solveByTracking(t: Ticket, now = new Date()) {
+  if (t.status === "resolved" || t.status === "closed" || STAFF_ONLY[t.category]) return null;
+  const db = await getDb();
+  const msgs = (await db.select().from(M).where(eq(M.ticketId, t.id)).orderBy(asc(M.createdAt))).filter((m) => !isNote(m.clientId));
+  const p = await ticketProof(t, msgs);
+  if (p?.verdict !== "solved") return null;
+  // somebody of our team is writing with the customer right now
+  const last = msgs.at(-1)!;
+  if (last.authorKind === "staff" && !last.authorUserId.startsWith("system:") && now.getTime() - last.createdAt.getTime() < TALKING_H * H) return null;
+  const said = msgs.filter((m) => m.authorKind === "customer").slice(-3).map((m) => m.body).join("\n");
+  const { addMessage } = await import("@/server/support/tickets");
+  const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: provedText(p, t.awb ?? "", said), clientId: `proof_${p.kind}_${p.at.getTime()}`, status: "resolved" });
+  if (r.replay) return null;
+  await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: t.orgId, kind: "ticket", title: `Ticket ${t.number} is solved`, href: `/portal/support/${t.id}/` });
+  const why = p.kind === "picked_up" ? "Tracking shows the parcel was picked up" : p.kind === "status_fixed" ? "Our status now shows Delivered" : "Tracking shows the parcel was delivered";
+  await db.update(T).set({ care: { at: now.toISOString(), on: "customer", why, next: "Closes by itself after 3 days", nudges: 0, ship: p.status } satisfies TicketCare }).where(eq(T.id, t.id));
+  // no more reminders to the courier partner about it
+  const open = await db.select({ id: E.id }).from(E).where(and(eq(E.shipmentId, t.shipmentId!), inArray(E.status, ["awaiting_reply", "replied"]), inArray(E.issueType, ENDED_ISSUES[p.kind])));
+  for (const e of open) await setEscalationStatus(e.id, "resolved", AGENT_USER);
+  await audit({ actorKind: "system", orgId: t.orgId, action: "support_agent.ticket_solved", targetType: "ticket", targetId: t.id, details: { why, by: "tracking", at: p.at.toISOString() } });
+  return p.kind;
+}
+
+/** Every open ticket about a parcel against the parcel's status today. No AI: it works when Claude is down too. */
+export async function verifyTickets(now = new Date()) {
+  const db = await getDb();
+  const rows = await db.select().from(T).where(and(notInArray(T.status, ["resolved", "closed"]), isNotNull(T.shipmentId), inArray(T.box, TRACKED_BOXES))).orderBy(asc(T.updatedAt)).limit(500);
+  const asked = await refreshForTickets([...new Set(rows.map((t) => t.shipmentId!))], now);
+  let solved = 0;
+  for (const t of rows) {
+    if (solved >= MAX_SOLVED) break;
+    try { if (await solveByTracking(t, now)) solved++; } catch (e) { console.error("[verify]", t.number, (e as Error).message); }
+  }
+  return { checked: rows.length, asked, solved };
+}
+
 /** One ticket, one step towards closed. `force` (staff pressed "Check now") does not wait for the quiet period. */
 export async function carryTicket(id: string, opts: { force?: boolean; now?: Date } = {}): Promise<string> {
   const now = opts.now ?? new Date(), settings = await getAgentSettings(), db = await getDb();
@@ -95,6 +136,8 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
   const last = msgs.at(-1);
   if (!last) return "empty";
 
+  if ((settings.mode === "auto" || settings.customerAutoReply) && (await solveByTracking(t, now))) return "solved";
+
   // the customer is waiting for an answer: that comes before everything else
   if (last.authorKind === "customer") {
     if (!opts.force && now.getTime() - last.createdAt.getTime() < 20 * 60_000) return "fresh";
@@ -109,7 +152,9 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
   const [ship] = t.shipmentId ? await db.select({ status: schema.shipments.status }).from(schema.shipments).where(eq(schema.shipments.id, t.shipmentId)) : [];
   const idleH = (now.getTime() - last.createdAt.getTime()) / H, sinceH = old ? (now.getTime() - Date.parse(old.at)) / H : Infinity;
   const news = !!old && ((old.ship ?? null) !== (ship?.status ?? null) || (old.esc ?? null) !== (esc?.status ?? null));
-  const wait = news ? NEWS_H : old?.on === "customer" ? CUSTOMER_H : IDLE_H;
+  // the tracking says it is over but the customer said more: read now, once for this status
+  const look = (old?.ship ?? null) !== (ship?.status ?? null) && (await ticketProof(t, msgs))?.verdict === "look";
+  const wait = look ? TALKING_H : news ? NEWS_H : old?.on === "customer" ? CUSTOMER_H : IDLE_H;
   if (!opts.force && (idleH < wait || sinceH < wait)) return "not_due";
   if (!(await aiReady())) return "no_ai";
 
@@ -194,6 +239,8 @@ export async function carryTickets(now = new Date(), budgetMs = 50_000) {
   const closed = await closeSolved(now), hour = new Date(now.getTime() + 5.5 * H).getUTCHours();
   if (hour < 9 || hour >= 20) return { steps, closed };
   const db = await getDb(), start = Date.now();
+  const verified = settings.mode === "auto" || settings.customerAutoReply ? await verifyTickets(now) : null;
+  if (verified?.solved) steps.solved_by_tracking = verified.solved;
   const open = await db.select({ id: T.id }).from(T).where(notInArray(T.status, ["resolved", "closed"])).orderBy(asc(T.updatedAt)).limit(500);
   for (const t of open) {
     if (Date.now() - start > budgetMs) break;
