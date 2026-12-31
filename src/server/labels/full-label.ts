@@ -156,7 +156,9 @@ export function drawFullLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, logo
   // the main barcode never blocks the label: widen it to the whole row, and on a very small label draw it as dense as it has to be
   if (!bars(code, barX, barTop - barH, barW, barH, 0.5) && !bars(code, x0 + pad, barTop - barH, W - 2 * pad, barH, 0.5)) bars(code, x0 + pad, barTop - barH, W - 2 * pad, barH, 0.5, true);
   page.drawText(ansi(d.to.pincode ?? ""), { x: x0 + pad, y: y - aH + pad + small * 0.2, size: fs * 1.1, font: f.b, color: black });
-  if (code !== d.parentId) centre(code, barX, barW, y - aH + pad + small * 0.2, small, f.r);
+  // several boxes, each with its own AWB: the booking's (master) AWB too, as the courier prints it
+  if (d.idLabel === "AWB" && d.masterId) centre(`Master AWB: ${d.masterId}`, barX, barW, y - aH + pad + small * 0.2, small, f.b);
+  else if (code !== d.parentId) centre(code, barX, barW, y - aH + pad + small * 0.2, small, f.r);
   y -= aH;
 
   // ---- the courier's other barcodes (as on its label), each in its own row

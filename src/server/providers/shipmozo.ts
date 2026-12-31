@@ -2,6 +2,7 @@ import { courierDate } from "@/lib/eta";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { shipmozoPricedGrams } from "@/lib/shipmozo-size-weight";
 import { shipmozoB2cTakesB2b, shipmozoBooksBoxes, shipmozoBoxCheck } from "./shipmozo-rules";
+import { labelStrings } from "@/server/labels/strings";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { type BookResult, type NormalizedStatus, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
@@ -451,6 +452,14 @@ export const shipmozoAdapter: ShippingAdapter = {
   async label(ctx, ref, format) {
     const formatsAvailable = ["thermal_4x6" as const];
     if (!formatsAvailable.includes(format as "thermal_4x6")) return { ok: true, value: { formatsAvailable } };
+    // Several boxes: the usual label is ONE image with the master AWB only. The PDF (what the panel downloads) has a label
+    // per box, each with that box's own AWB (22784715049564: box 1 = …553, box 2 = …564). render.ts reads them from it.
+    if ((ref.boxes ?? 1) > 1) {
+      const p = await call(ctx, `/get-order-label/${encodeURIComponent(ref.awb)}?type_of_label=PDF`, { timeoutMs: 25_000 });
+      const files = p.ok ? labelStrings(p.value.data) : [];
+      if (files.length) return { ok: true, value: { images: files, formatsAvailable } };
+      console.error("[shipmozo label pdf]", ref.awb, p.ok ? "no file in the reply" : p.error.message);
+    }
     const r = await call(ctx, `/get-order-label/${encodeURIComponent(ref.awb)}`, { timeoutMs: 20_000 });
     if (!r.ok) return r;
     const rows = Array.isArray(r.value.data) ? r.value.data : [r.value.data];

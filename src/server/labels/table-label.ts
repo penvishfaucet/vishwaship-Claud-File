@@ -227,7 +227,7 @@ export function drawTableLabel(page: PDFPage, f: { r: PDFFont; b: PDFFont }, log
   const dH = mm(ROWS.d);
   rect(x0, y - dH, half, dH); rect(x0 + half, y - dH, W - half, dH);
   const boxText = d.kind === "document" ? "MPS: Documents" : `Box : ${d.carton}/${d.cartons}`;
-  const role = d.kind === "document" ? "CHILD" : d.cartons > 1 ? (d.carton === 1 ? "MASTER" : "CHILD") : `${d.weightKg.toFixed(2)} kg`;
+  const role = d.kind === "document" ? "CHILD" : d.cartons > 1 ? ((d.idLabel === "AWB" && d.masterId ? d.parentId === d.masterId : d.carton === 1) ? "MASTER" : "CHILD") : `${d.weightKg.toFixed(2)} kg`;
   cell(x0, y, half, dH, [{ t: boxText, font: f.b, size: fs, center: true }]);
   cell(x0 + half, y, W - half, dH, [{ t: role, font: f.b, size: fs, center: true }]);
   y -= dH;

@@ -606,6 +606,82 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     }
   });
 
+  /** Shipmozo's PDF for several boxes: per box its AWB barcode and the order id barcode, two labels on a page. */
+  async function shipmozoBoxPdf(codes: string[], orderId = "67811AP278198535071") {
+    const d = await PDFDocument.create();
+    const strip = async (c: string) => d.embedPng(Buffer.from((await courierPng([[c, 20]], { w: 700, h: 80 })).split(",")[1], "base64"));
+    const oid = await strip(orderId);
+    for (let i = 0; i < codes.length; i += 2) {
+      const pg = d.addPage([595, 842]);
+      for (const [k, c] of codes.slice(i, i + 2).entries()) { pg.drawImage(await strip(c), { x: 10 + k * 290, y: 500, width: 270, height: 30 }); pg.drawImage(oid, { x: 10 + k * 290, y: 200, width: 270, height: 30 }); }
+    }
+    return d.save();
+  }
+
+  it("Shipmozo MPS, several boxes: every box carries ITS OWN AWB as in Shipmozo's file, never the master on all (22784715049564, 2026-12-31)", async () => {
+    for (const codes of [["22784715049553", "22784715049564"], ["22784715049601", "22784715049612", "22784715049623"], ["22784715049704", "22784715049715", "22784715049726", "22784715049737"]]) {
+      const master = codes.at(-1)!;
+      const sid = await ship({ mode: "B2B", provider: "shipmozo_plus", awb: master, boxes: codes.length });
+      await db.update(schema.shipments).set({ lrNumber: null, serviceName: "Delhivery Heavy MPS." }).where(eq(schema.shipments.id, sid));
+      for (const f of ["thermal_4x6", "full_4x6"] as const) {
+        carrierReply = [async () => ({ ok: true, value: { images: [`data:application/pdf;base64,${Buffer.from(await shipmozoBoxPdf(codes)).toString("base64")}`], formatsAvailable: [] } })];
+        const r = await renderLabels(ORG, [sid], f);
+        expect(r.skipped).toEqual([]); expect(r.labels).toBe(codes.length);
+        const pages = await pdfPages(r.pdf!);
+        expect(pages.map((p) => decodeBarcodes(p).find((c) => /^\d{14}$/.test(c)))).toEqual(codes);
+        pages.forEach((p, i) => { expect(p.text).toMatch(new RegExp(`AWB[:#] ${codes[i]}`)); expect(p.text).toMatch(new RegExp(`Master(?: AWB)?: ${master}`)); expect(p.text).toMatch(new RegExp(`Box ?:? ${i + 1}(/| of )${codes.length}`)); });
+      }
+      for (const f of ["a4_4up", "full_a4_4up"] as const) {
+        carrierReply = [async () => ({ ok: true, value: { pdf: await shipmozoBoxPdf(codes), formatsAvailable: [] } })];
+        const all = (await pdfPages((await renderLabels(ORG, [sid], f)).pdf!)).map((p) => p.text).join(" ");
+        for (const c of codes) expect(all).toContain(c);
+      }
+    }
+  });
+
+  it("Shipmozo MPS, several boxes, only the master label came: no label with a wrong barcode, asked to try again", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "22784715049800", boxes: 2 });
+    await db.update(schema.shipments).set({ lrNumber: null, serviceName: "Delhivery Surface 10kg MPS" }).where(eq(schema.shipments.id, sid));
+    carrierReply = [async () => ({ ok: true, value: { images: [await courierPng([["22784715049800", 150]], { w: 812, h: 1218 })], formatsAvailable: [] } })];
+    const r = await renderLabels(ORG, [sid], "thermal_4x6");
+    expect(r.labels).toBe(0); expect(r.skipped[0]).toMatchObject({ retryable: true });
+  });
+
+  it("every other courier with several boxes: each box carries its own waybill, never one number on all when the boxes have their own", async () => {
+    const own = ["4400123456", "4400123457", "4400123458"]; let lr = "", k = 500999340800;
+    const main = async (sid: string) => { const r = await renderLabels(ORG, [sid], "thermal_4x6"); return { r, codes: r.pdf ? (await pdfPages(r.pdf)).map((p) => decodeBarcodes(p)[0]) : [] }; };
+    for (const provider of ["shypfy", "quickpost_b2b"]) {
+      // a label per box that shows the shared number first and the box's own waybill second
+      lr = String(k++);
+      let sid = await ship({ mode: "B2B", provider, awb: lr, boxes: 3, pieces: own });
+      carrierReply = [async () => ({ ok: true, value: { images: await Promise.all(own.map((c) => courierPng([[lr, 60], [c, 500]], { w: 812, h: 1218 }))), formatsAvailable: [] } })];
+      let x = await main(sid);
+      expect(x.r.skipped).toEqual([]); expect(x.codes).toEqual(own);
+      // one label only: the waybills that came with the booking
+      const one = [async () => ({ ok: true as const, value: { images: [await courierPng([[lr, 150]], { w: 812, h: 1218 })], formatsAvailable: [] } })];
+      lr = String(k++);
+      sid = await ship({ mode: "B2B", provider, awb: lr, boxes: 3, pieces: own });
+      carrierReply = [...one]; x = await main(sid);
+      expect(x.codes).toEqual(own);
+      // one label and not every box's waybill: no label rather than a wrong one
+      lr = String(k++);
+      sid = await ship({ mode: "B2B", provider, awb: lr, boxes: 3, pieces: own.slice(0, 2) });
+      carrierReply = [...one]; x = await main(sid);
+      expect(x.r.labels).toBe(0); expect(x.r.skipped[0]).toMatchObject({ retryable: true });
+    }
+  });
+
+  it("which barcode belongs to which box: own numbers, one docket number, docket + package numbers, and never a guess", async () => {
+    const { boxCodes } = await import("./box-codes");
+    const o = "61041AP583950092554";
+    expect(boxCodes(["1003", o, "1007", o], 2, "1007")).toEqual([["1003"], ["1007"]]);
+    expect(boxCodes(["500", o, "500", o, "500", o], 3, "500")).toEqual([["500"], ["500"], ["500"]]);
+    expect(boxCodes(["500", "81", "500", "82"], 2, "500")).toEqual([["81", "500"], ["82", "500"]]);
+    expect(boxCodes(["1003", o], 2, "1003")).toBeNull(); // fewer labels than boxes
+    expect(boxCodes(["1003", "1003", "1007"], 3, "1007")).toBeNull();
+    expect(boxCodes(["1003", "1004"], 2, "1007")).toBeNull(); // not this booking's file
+  });
+
   it("7 boxes, courier barcode unreadable: still 7 Vishwaship labels from the booking, each with the AWB", async () => {
     const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "410000487099", boxes: 7 });
     await db.update(schema.shipments).set({ lrNumber: null }).where(eq(schema.shipments.id, sid));

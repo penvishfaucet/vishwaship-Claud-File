@@ -80,3 +80,25 @@ describe("every box reaches Shipmozo", () => {
     expect(shipmozoBoxCheck({ volumetric_weight: "16200" }, [{ ...two[0], count: 2 }])).toBe("ok");
   });
 });
+
+// 22784715049564 (2026-12-31): the usual label has the master AWB only; the PDF has every box's own AWB
+describe("label of a booking with several boxes", () => {
+  const run = async (boxes: number | undefined, pdf: unknown) => {
+    const urls: string[] = [];
+    const fetch = async (u: string) => { urls.push(u); return new Response(JSON.stringify(u.includes("type_of_label=PDF") ? pdf : { result: "1", data: [{ label: "iVBORw0KGgo" + "A".repeat(300) }] }), { status: 200 }); };
+    const ctx = { accountId: "x", mode: "live", config: { service: "B2B" }, secrets: { publicKey: "pk", privateKey: "sk" }, fetch };
+    return { r: await shipmozoAdapter.label(ctx as never, { providerOrderRef: "o", awb: "22784715049564", boxes }, "thermal_4x6"), urls };
+  };
+  const link = "https://webparex-production-bucket.s3.ap-south-1.amazonaws.com/temp/Label_1.pdf";
+  it("asks for the PDF and takes it", async () => {
+    for (const data of [[{ label: link }], { file_url: link }, { download: true, file_url: link }]) {
+      const { r, urls } = await run(2, { result: "1", data });
+      expect(urls).toHaveLength(1); expect(r).toMatchObject({ ok: true, value: { images: [link] } });
+    }
+  });
+  it("one box: the usual label, no PDF request; a refused PDF falls back to it", async () => {
+    expect((await run(undefined, null)).urls.join()).not.toContain("type_of_label");
+    const { r, urls } = await run(2, { result: "0", message: "Error" });
+    expect(urls).toHaveLength(2); expect(r.ok && r.value.images).toHaveLength(1);
+  });
+});

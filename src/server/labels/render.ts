@@ -13,6 +13,7 @@ import { coverBranding } from "./cover";
 import { BRAND_REPLACEMENT, replaceBrandText } from "./brand-text";
 import { decodePng, findBrandInImage } from "./image-brand";
 import { type PageScan, mergeScans, scanLabelImage } from "./barcode-read";
+import { boxCodes } from "./box-codes";
 import { PDFArray, PDFName, PDFRawStream, PDFRef, type PDFDict, decodePDFRawStream } from "pdf-lib";
 import { CARRIER_LOGOS, type LabelLogo, VISHWASHIP_LOGO } from "./logos.generated";
 import { noteCapability } from "@/server/carriers/verification";
@@ -189,6 +190,11 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
         skip(`The courier has not sent the carton barcodes for all ${cartons} cartons yet — download the Carrier label, or retry later`, true);
         return;
       }
+      // boxes with numbers of their own, not all known: the shared number on every box would not scan as that box
+      if (!isB2B && cartons > 1 && pieceIds.length < cartons && (pieceIds.length > 1 || OWN_BOX_NUMBERS.test(s.serviceName ?? ""))) {
+        skip(`The courier has not sent the barcodes of all ${cartons} boxes yet — please try again in a few minutes`, true);
+        return;
+      }
       const pol = CARRIER_POLICY[s.provider];
       if (pol?.note) notices.add(`${s.carrierName}: ${pol.note}`);
       const meta = (o.meta ?? {}) as { grandTotalPaise?: number };
@@ -249,13 +255,28 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
     if (src.kind === "matched") {
       // ---- Vishwaship label with the courier's own barcodes: read every label the courier made, one of ours per label
       const scans: PageScan[] = [];
-      const got = await courierLabel(s, src.carrierFormat, scans, brand);
+      const many = await severalBoxes(s);
+      const drawn: string[] = [];
+      const got = await courierLabel(s, src.carrierFormat, scans, brand, many ? { boxes: many, drawn } : undefined);
+      // Shipmozo, several boxes: each box carries the barcode the courier gave THAT box, never the master AWB on all of them
+      const own = many && got.doc ? boxCodes(drawn, many, s.awb, s.providerOrderRef) : null;
+      if (many && got.doc && !own) {
+        if (drawn.length || got.sheet) {
+          // the courier's file is right but its boxes could not be told apart: that file itself, never a guessed barcode
+          notices.add(`${o.orderNumber}: the courier's own label is included for this shipment (it holds the barcode of each box).`);
+          try { await replaceBrandText(got.doc, s.provider, undefined, brand); } catch (e) { console.error("label brand text", s.id, (e as Error).message); }
+          await coverBranding(got.doc, s.provider, undefined, brand);
+          for (const pg of await doc.copyPages(got.doc, got.doc.getPageIndices())) doc.addPage(pg);
+          continue;
+        }
+        if (OWN_BOX_NUMBERS.test(s.serviceName ?? "")) { skip(`The courier has not sent the barcodes of all ${many} boxes yet — please try again in a few minutes`, true); continue; }
+      }
       // Fship: its label link can expire or refuse us; their guide lets the client draw the label itself, with the AWB they gave
       // Blue Dart: its label comes once, with the booking; without it the label is drawn with the waybill number it gave
       if (!got.doc && (s.provider === "fship" || s.provider === "bluedart")) { await fromBooking(); continue; }
       if (!got.doc) { skip(got.error, got.retryable); continue; }
       // one or more labels per courier page (Shipmozo puts a Delhivery B2B LR's labels on one sheet); every one must read
-      if (!scans.length || scans.length < got.doc.getPageCount() || scans.some((x) => !x.codes.length)) {
+      if (!own && (!scans.length || scans.length < got.doc.getPageCount() || scans.some((x) => !x.codes.length))) {
         // A single-AWB booking (not an LR with carton waybills): the courier scans the AWB it assigned, which the booking
         // holds — so the Vishwaship label is drawn from the booking, and the customer never gets the courier's own label
         // (owner 2026-12-09). The barcode is that same AWB, so it cannot mismatch.
@@ -279,7 +300,25 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       // scans that same number on every box, so every box gets its own label — "Box 1/7 … 7/7" — with exactly the
       // barcodes read from the courier's label. (Owner 2026-12-09: a 7-box order printed a single label.)
       const perBox = !isLR && scans.length === 1 && boxes > 1;
-      const labelScans = perBox ? Array.from({ length: boxes }, () => scans[0]) : scans;
+      const asScan = (codes: string[]): PageScan => ({ codes: codes.map((text, i) => ({ text, x0: 0, x1: codes.length - i, y0: 0, y1: 1 })), matrix: null });
+      const labelScans = own ? own.map(asScan) : perBox ? Array.from({ length: boxes }, () => scans[0]) : scans;
+      // another courier that gave each box a waybill with the booking, but one label: each box gets its own waybill
+      const pieces = [...new Set((Array.isArray(s.pieceIds) ? (s.pieceIds as unknown[]) : []).map(String).filter(Boolean))];
+      const pieceOf = perBox && !own && pieces.length === boxes ? pieces : null;
+      if (perBox && !own && !pieceOf && (pieces.length > 1 || OWN_BOX_NUMBERS.test(s.serviceName ?? ""))) {
+        // boxes with numbers of their own, but not all of them known here: one number is never copied to every box
+        skip(`The courier has not sent the barcodes of all ${boxes} boxes yet — please try again in a few minutes`, true);
+        continue;
+      }
+      // a label per box from the courier: the box's own waybill is the barcode to scan, not the number all boxes share
+      const taken = new Set<string>();
+      const pieceOn = (x: PageScan) => {
+        if (isLR || own || labelScans.length < 2) return undefined;
+        const mine = x.codes.map((c) => c.text).filter((t) => pieces.includes(t) && !taken.has(t));
+        const t = mine.find((v) => labelScans.filter((y) => y.codes.some((c) => c.text === v)).length === 1) ?? mine[0];
+        if (t) taken.add(t);
+        return t;
+      };
       const cartons = docIndex >= 0 ? scans.length - 1 : labelScans.length;
       // never silently fewer labels than boxes: say so when the courier's file does not cover every box
       if (boxes > 1 && cartons !== boxes) notices.add(`${o.orderNumber}: the courier's label file has ${cartons} label(s) for ${boxes} boxes. Please contact Vishwaship support before handover.`);
@@ -292,17 +331,18 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const bookedOn = s.createdAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
       if (isLR) notices.add(B2B_HANDOVER.notice);
       labelScans.forEach((scan, i) => {
-        const code = main(scan);
+        const code = own ? own[i][0] : pieceOf ? pieceOf[i] : pieceOn(scan) ?? main(scan);
+        const ownNumbers = !!own && own[0][0] !== own[1]?.[0]; // as the courier prints it: "AWB" = this box's number, "Master" = the booking's
         const l: BrandedLabel = {
           demo: false, carrier: s.carrierName, carrierLogo: logo, mode: isLR ? "B2B" : o.mode, service: s.serviceName,
           payment: paymentLabel(o.paymentType, o.codAmountPaise).toUpperCase(),
-          idLabel: isLR ? "LRN" : "AWB", parentId: isLR ? (s.lrNumber ?? s.awb!) : s.awb!, carton: i === docIndex ? 0 : i + 1, cartons,
+          idLabel: isLR ? "LRN" : "AWB", parentId: isLR ? (s.lrNumber ?? s.awb!) : ownNumbers ? code : s.awb!, carton: i === docIndex ? 0 : i + 1, cartons,
           cartonId: code, extraCodes: scan.codes.map((c) => c.text).filter((t) => t !== code),
           to: o.consignee as Addr,
           shipper: { company: inv(org.id).businessName || org.businessName, gstin: inv(org.id).gstin || org.gstin || null, pickup },
           orderNumber: o.orderNumber, invoiceNumber: o.invoiceNumber ?? null, invoicePaise: meta.grandTotalPaise ?? o.declaredValuePaise,
           products: productLine(products), weightKg: s.chargeableWeightGrams / 1000,
-          date: bookedOn, masterId: isLR && scans.length > 1 ? main(scans[0]) : null, // as the courier prints it (also on its document label)
+          date: bookedOn, masterId: isLR && scans.length > 1 ? main(scans[0]) : ownNumbers ? s.awb : null, // as the courier prints it (also on its document label)
           ...(i === docIndex ? { kind: "document" as const, ewayBill: o.ewayBill ?? null } : fullOf(o, org.id, pickup, pkgs)),
         };
         branded.push(l); brandedOf.set(l, s.id);
@@ -317,7 +357,8 @@ export async function renderLabels(orgId: string | null, shipmentIds: string[], 
       const size = PRINT_FORMATS.find((p) => p.key === src.carrierFormat)?.name ?? "A4";
       notices.add(`${s.carrierName}: the courier's label comes in ${size}, so it is downloaded in that size.`);
     }
-    const got = await courierLabel(s, src.carrierFormat, undefined, brand);
+    const manyBoxes = await severalBoxes(s);
+    const got = await courierLabel(s, src.carrierFormat, undefined, brand, manyBoxes ? { boxes: manyBoxes, drawn: [] } : undefined);
     if (!got.doc) { skip(got.error, got.retryable); continue; }
     // text first: it rewrites the page's own content, which would drop a cover drawn before it
     try { await replaceBrandText(got.doc, s.provider, undefined, brand); }
@@ -512,14 +553,14 @@ export async function renderSampleLabel(format: "a4_4up" | "thermal_4x6" | "full
  * The courier's own label for a shipment as a separate PDF (one page per page the courier made), or why not.
  * Read-only: asks the courier for the label; never books or charges. Records whether the courier's label works.
  */
-async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierFormat: LabelFormat, scans?: PageScan[], brand?: string): Promise<{ doc: PDFDocument; error?: never; retryable?: never } | { doc: null; error: string; retryable: boolean }> {
+async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierFormat: LabelFormat, scans?: PageScan[], brand?: string, many?: { boxes: number; drawn: string[] }): Promise<{ doc: PDFDocument; /** the courier's file with a label per box */ sheet?: boolean; error?: never; retryable?: never } | { doc: null; error: string; retryable: boolean }> {
   if (!s.awb) return { doc: null, error: "Label pending — the courier has not assigned the AWB / LRN yet", retryable: true };
   const db = await getDb();
   const [acct] = await db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, s.providerAccountId));
   const ad = acct && adapterFor(acct);
   if (!ad) return { doc: null, error: "Courier account unavailable — contact Vishwaship support", retryable: false };
   const ctx = await providerContext(acct);
-  const ref = { providerOrderRef: s.providerOrderRef ?? s.id, awb: s.awb };
+  const ref = { providerOrderRef: s.providerOrderRef ?? s.id, awb: s.awb, ...(many ? { boxes: many.boxes } : {}) };
   let lastErr = "", retryable = true;
   for (let attempt = 0; attempt < 2; attempt++) {
     // a second attempt asks the courier again: label links are short-lived and a fresh request returns new ones
@@ -529,11 +570,12 @@ async function courierLabel(s: typeof schema.shipments.$inferSelect, carrierForm
     try {
       // into a scratch file first, so a half-read label never leaves stray pages in the download
       const one = await PDFDocument.create();
-      scans?.splice(0);
-      if (await placeCarrierLabel(one, r.value, s.provider, scans, brand)) {
+      scans?.splice(0); many?.drawn.splice(0);
+      const sheet = { pdf: false, codes: many?.drawn ?? [] };
+      if (await placeCarrierLabel(one, r.value, s.provider, scans, brand, many ? sheet : undefined)) {
         await db.update(schema.shipments).set({ labelStatus: "available" }).where(eq(schema.shipments.id, s.id));
         await noteCapability(acct.id, "label", true, { evidence: `AWB ${s.awb}` });
-        return { doc: one };
+        return { doc: one, sheet: sheet.pdf };
       }
       lastErr = "The courier returned an empty label";
     } catch (e) {
@@ -556,7 +598,7 @@ function slotSize(format: PrintFormat): { w: number; h: number } {
 }
 
 /** Put the courier's label (PNG / JPEG / PDF bytes, base64 text, or HTTPS links) on pages at the courier's own size. */
-export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf?: Uint8Array; images?: string[] }, provider?: string, scans?: PageScan[], brand = BRAND_REPLACEMENT): Promise<number> {
+export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf?: Uint8Array; images?: string[] }, provider?: string, scans?: PageScan[], brand = BRAND_REPLACEMENT, sheet?: { pdf: boolean; codes: string[] }): Promise<number> {
   let added = 0;
   const fontsFor = new Map<boolean, PDFFont>();
   const fontFor = async (bold: boolean) => { if (!fontsFor.has(bold)) fontsFor.set(bold, await doc.embedFont(bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica)); return fontsFor.get(bold)!; };
@@ -593,6 +635,7 @@ export async function placeCarrierLabel(doc: PDFDocument, v: { url?: string; pdf
     if (isPdf) {
       const srcDoc = await PDFDocument.load(b, { ignoreEncryption: true });
       for (const p of await doc.copyPages(srcDoc, srcDoc.getPageIndices())) { doc.addPage(p); added++; }
+      if (sheet) { sheet.pdf = true; for (const i of srcDoc.getPageIndices()) sheet.codes.push(...(await drawnCodes(srcDoc, i))); }
       if (scans) for (const i of srcDoc.getPageIndices()) scans.push(...labelsOnPage((await pdfPageImages(srcDoc, i)).map((im) => scanLabelImage(im.rgba, im.width, im.height))));
       return;
     }
@@ -628,6 +671,98 @@ export function labelsOnPage(images: PageScan[]): PageScan[] {
   if (withCode.length >= 2 && withCode.every(waybill) && new Set(withCode.map((x) => x.codes[0].text.length)).size === 1
     && new Set(withCode.map((x) => x.codes[0].text)).size === withCode.length) return withCode.map((x) => ({ codes: x.codes, matrix: null }));
   return [mergeScans(images)];
+}
+
+/** Services whose boxes each have an AWB of their own: the master AWB is never printed on all of them. */
+const OWN_BOX_NUMBERS = /\bMPS\b/i;
+
+/** Boxes of a Shipmozo booking when there are several under one AWB; 0 for one box, other couriers, and LR bookings (their file already has every carton). */
+async function severalBoxes(s: typeof schema.shipments.$inferSelect): Promise<number> {
+  if (!isShipmozo(s.provider) || (!!s.lrNumber && s.lrNumber !== s.awb)) return 0;
+  const pk = await (await getDb()).select({ n: schema.packages.count }).from(schema.packages).where(eq(schema.packages.orderId, s.orderId));
+  const n = pk.reduce((t, x) => t + x.n, 0);
+  return n > 1 ? n : 0;
+}
+
+/** Every barcode a PDF page draws, in drawing order (an image drawn twice counts twice). */
+async function drawnCodes(doc: PDFDocument, index: number): Promise<string[]> {
+  const look = (v: unknown) => (v instanceof PDFRef ? doc.context.lookup(v) : v);
+  const node = doc.getPage(index).node;
+  const xo = look(node.Resources()?.get(PDFName.of("XObject"))) as PDFDict | undefined;
+  const c = look(node.Contents());
+  if (!xo || !("entries" in xo) || !c) return [];
+  const parts = (c instanceof PDFArray ? c.asArray().map(look) : [c]).filter((x): x is PDFRawStream => x instanceof PDFRawStream);
+  const content = parts.map((x) => Buffer.from(decodePDFRawStream(x).decode()).toString("latin1")).join("\n");
+  const read = new Map<string, string[]>();
+  const out: string[] = [];
+  for (const [, name] of content.matchAll(/\/([^\s/<>[\]()]+)\s+Do\b/g)) {
+    if (!read.has(name)) {
+      const st = look(xo.get(PDFName.of(name)));
+      let codes: string[] = [];
+      if (st instanceof PDFRawStream && String(st.dict.get(PDFName.of("Subtype"))) === "/Image") {
+        try { const im = await barcodePixels(st, look); if (im) codes = scanLabelImage(im.rgba, im.width, im.height).codes.map((x) => x.text); } catch { /* not a barcode we can read */ }
+      }
+      read.set(name, codes);
+    }
+    out.push(...read.get(name)!);
+  }
+  return out;
+}
+
+/** Small barcode images as Shipmozo's PDF stores them (PNG rows, a colour table, 1 or 8 bits, a soft mask), enlarged on white. */
+async function barcodePixels(st: PDFRawStream, look: (v: unknown) => unknown): Promise<{ width: number; height: number; rgba: Uint8Array } | null> {
+  const num = (d: PDFDict, k: string, or: number) => (look(d.get(PDFName.of(k))) as { asNumber?(): number } | undefined)?.asNumber?.() ?? or;
+  const grey = async (x: PDFRawStream): Promise<{ w: number; h: number; v: Uint8Array } | null> => {
+    const d = x.dict, w = num(d, "Width", 0), h = num(d, "Height", 0), bpc = num(d, "BitsPerComponent", 8);
+    if (!w || !h || w * h > 1_000_000) return null; // a logo or a full-page picture, not one of these barcodes
+    const v = new Uint8Array(w * h);
+    if (String(look(d.get(PDFName.of("Filter")))) === "/DCTDecode") {
+      const sharp = (await import("sharp")).default;
+      const { data, info } = await sharp(Buffer.from(x.contents)).greyscale().raw().toBuffer({ resolveWithObject: true });
+      for (let i = 0; i < w * h; i++) v[i] = data[i * info.channels];
+      return { w, h, v };
+    }
+    const cs = look(d.get(PDFName.of("ColorSpace")));
+    let table: Uint8Array | null = null, ch = String(cs) === "/DeviceRGB" ? 3 : 1;
+    if (cs instanceof PDFArray && String(cs.get(0)) === "/Indexed" && String(look(cs.get(1))) === "/DeviceRGB") {
+      const t = look(cs.get(3));
+      table = t instanceof PDFRawStream ? decodePDFRawStream(t).decode() : (t as { asBytes?(): Uint8Array }).asBytes?.() ?? null;
+      if (!table) return null;
+      ch = 1;
+    } else if (!["/DeviceRGB", "/DeviceGray"].includes(String(cs))) return null;
+    const parms = look(d.get(PDFName.of("DecodeParms"))) as PDFDict | undefined;
+    const png = !!parms && "entries" in parms && num(parms, "Predictor", 1) >= 10;
+    const raw = decodePDFRawStream(x).decode();
+    const line = Math.ceil((w * ch * bpc) / 8), px = Math.max(1, (ch * bpc) >> 3), step = line + (png ? 1 : 0);
+    if (raw.length < step * h) return null;
+    let prev = new Uint8Array(line);
+    for (let y = 0; y < h; y++) {
+      const row = raw.slice(y * step + (png ? 1 : 0), (y + 1) * step), f = png ? raw[y * step] : 0;
+      for (let i = 0; i < line && f; i++) {
+        const a = i >= px ? row[i - px] : 0, b = prev[i], c = i >= px ? prev[i - px] : 0;
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        row[i] += f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      for (let q = 0; q < w; q++) {
+        const s0 = bpc === 8 ? row[q * ch] : (row[(q * bpc) >> 3] >> (8 - bpc - ((q * bpc) & 7))) & ((1 << bpc) - 1);
+        v[y * w + q] = table ? table[s0 * 3] : bpc === 8 ? s0 : (s0 * 255) / ((1 << bpc) - 1);
+      }
+      prev = row;
+    }
+    return { w, h, v };
+  };
+  const im = await grey(st);
+  if (!im) return null;
+  const sm = look(st.dict.get(PDFName.of("SMask")));
+  const mask = sm instanceof PDFRawStream ? await grey(sm) : null;
+  // bars can be one pixel wide with no white margin: three times larger, with a margin, for the reader
+  const k = 3, m = 30, W = im.w * k + 2 * m, H = im.h * k + 2 * m, rgba = new Uint8Array(W * H * 4).fill(255);
+  for (let y = 0; y < im.h * k; y++) for (let x = 0; x < im.w * k; x++) {
+    const i = Math.floor(y / k) * im.w + Math.floor(x / k), a = mask && mask.w === im.w && mask.h === im.h ? mask.v[i] : 255;
+    const g = Math.round((im.v[i] * a + 255 * (255 - a)) / 255), o = ((y + m) * W + x + m) * 4;
+    rgba[o] = rgba[o + 1] = rgba[o + 2] = g;
+  }
+  return { width: W, height: H, rgba };
 }
 
 /** 8-bit RGB / grey Flate (or plain) and JPEG images drawn on a PDF page, as RGBA (soft masks applied); others are skipped. */
