@@ -7,12 +7,12 @@ import {
 
 /**
  * India Post (direct, CEPT "beextcustomer" API) — "India Post – External Integrations – Approach Document"
- * (Customer_Integrations_approach_document_31052026.docx, updated 30.07.2026, supplied by the owner 2026-12-08).
+ * (UAT_Domestic_Customer_Integration_approach_document-9.docx, updated 14.10.2026, mailed by CEPT 2026-12-31).
  *
  *   Base     https://test.cept.gov.in/beextcustomer (UAT). The production host is issued with the production
  *            credentials after UAT sign-off and IP whitelisting — it is approved in carriers/specs.ts only then.
- *   Auth     POST /v1/access/login { username, password } → data{ access_token, expires_in } — token lives 15 min,
- *            sent as `Authorization: Bearer`. Cached per account until 1 min before expiry, renewed once on a 401.
+ *   Auth     POST /v1/access/login { username, password } → data{ access_token, expires_in } — the token's own expires_in is followed
+ *            (the document says 10 hours; 15 min until October 2026), sent as `Authorization: Bearer`. Cached per account until 1 min before expiry, renewed once on a 401.
  *   Pincode  GET /v1/pincode-search?pincode=&office-type=post → [{ office_id, office_name, office_type_code,
  *            delivery_office_flag, is_rolled_out }] — a booking / NDD office must have delivery_office_flag true and
  *            office_type_code ≠ BPO.
@@ -26,6 +26,8 @@ import {
  *            The barcode (AWB) is ours: allocated from the series India Post assigned (S10 check digit).
  *   Track    POST /v1/tracking/bulk { bulk: [≤500 barcodes] } → data[{ booking_details, tracking_details[], del_status }]
  *   Webhook  { article_number, event_code, event_description, event_date, event_time, event_office_name, … }
+ *   Sizes    Documents: up to 500 g, 42 × 29 × 2 cm. Parcels: at least 14 × 9 × 1 cm, at most 150 cm a side.
+ *   Times    Tracking dates end in "Z" but are Indian time: the document shows one booking as 23:24:16+05:30 and 23:24:16Z.
  *   No cancel, label-by-barcode lookup, NDR or booking-lookup API in the document.
  *
  * Units: Vishwaship grams / mm / paise → India Post grams (whole numbers), cm, rupees.
@@ -141,6 +143,8 @@ const num = (v: unknown) => { const n = typeof v === "number" ? v : typeof v ===
 const cm = (mm: number) => Math.max(0, Math.round(mm) / 10);
 const digits10 = (s: string) => s.replace(/\D/g, "").slice(-10);
 const clean = (s: string | null | undefined, max = 80) => String(s ?? "").replace(/[<>"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+/** India Post accepts mobile numbers of 10 digits that start with 6, 7, 8 or 9. */
+const isMobile = (s: string) => /^[6-9]\d{9}$/.test(s);
 /** India Post rejects text fields shorter than 3 characters. */
 const atLeast3 = (s: string, fallback: string) => (s.length >= 3 ? s : fallback);
 
@@ -170,12 +174,45 @@ export function productsFor(grams: number, ndd: boolean, enabled?: string[]): Ip
   return all.filter((p) => grams <= IP_PRODUCTS[p].maxGrams && (!allow.size || allow.has(p)));
 }
 
+/** Longest side first, as India Post checks length, breadth and height separately; nothing is under 1 cm. */
+export function articleSize(p: { lengthMm: number; breadthMm: number; heightMm: number }) {
+  const [length, breadth, height] = [p.lengthMm, p.breadthMm, p.heightMm].sort((a, b) => b - a).map((mm) => Math.max(1, cm(mm)));
+  return { length, breadth, height };
+}
+
+/** The booking article_type for one parcel, or why India Post does not take this size in that product. */
+export function articleFor(product: IpProduct, p: QuoteRequest["packages"][number]): { type: string; doc: boolean } | { error: string } {
+  const doc = /DOC$/.test(product) || (product === "SP" && p.actualWeightGrams <= 500);
+  const { length, breadth, height } = articleSize(p);
+  const name = IP_PRODUCTS[product].name;
+  if (doc && (length > 42 || breadth > 29 || height > 2)) return { error: `${name} up to 500 g takes at most 42 × 29 × 2 cm` };
+  if (!doc && (length < 14 || breadth < 9)) return { error: `${name} needs a parcel of at least 14 × 9 × 1 cm` };
+  if (length > 150) return { error: `${name} takes at most 150 cm on a side` };
+  return { type: product === "SP" ? (doc ? "SP_INLAND_DOC" : "SP_INLAND_PARCEL") : product === "BP" ? "BUSINESS_PARCEL" : product, doc };
+}
+
+/** The whole address in up to three lines of 80 characters; null when it does not fit (never cut silently). */
+export function addressLines(line1: string, line2?: string): [string, string, string] | null {
+  const text = [clean(line1, 1000), clean(line2, 1000)].filter(Boolean).join(", ");
+  const lines: string[] = [];
+  let rest = text;
+  while (rest) {
+    const cut = rest.length <= 80 ? rest.length : rest.lastIndexOf(" ", 80);
+    lines.push(rest.slice(0, cut > 0 ? cut : 80).trim());
+    rest = rest.slice(cut > 0 ? cut : 80).trim();
+  }
+  const out = lines.length <= 3 ? lines : text.length <= 240 ? [text.slice(0, 80), text.slice(80, 160), text.slice(160)].map((l) => l.trim()) : null;
+  if (!out) return null;
+  const pad = (l: string | undefined) => (l ? atLeast3(l, `${l} --`) : "");
+  return [pad(out[0]) || "--", pad(out[1]), pad(out[2])];
+}
+
 export function tariffQuery(product: IpProduct, req: QuoteRequest, offices?: { from: string; to: string }): string {
-  const p = req.packages[0];
+  const p = req.packages[0], size = articleSize(p);
   const q = new URLSearchParams({
     "product-code": IP_PRODUCTS[product].code, weight: String(Math.max(1, Math.round(p.actualWeightGrams))),
     "source-pincode": req.originPincode, "destination-pincode": req.destinationPincode,
-    length: String(cm(p.lengthMm)), width: String(cm(p.breadthMm)), height: String(cm(p.heightMm)),
+    length: String(size.length), width: String(size.breadth), height: String(size.height),
   });
   if (IP_PRODUCTS[product].ndd && offices) { q.set("source-office-id", offices.from); q.set("destination-office-id", offices.to); }
   if (product === "24_SPP_PARSPL" && req.paymentType === "cod" && req.codAmount) { q.set("COD", "COD"); q.set("CODVALUE", String(Math.round(req.codAmount / 100))); }
@@ -219,10 +256,26 @@ export function pickOffice(rows: unknown): string | null {
   return /^\d{8}$/.test(id) ? id : null;
 }
 
-/** India Post event text (or webhook event_code) → Vishwaship status. Unknown text stays "booked". */
-export function mapIndiaPostEvent(raw: string, rts = false): NormalizedStatus {
-  const s = raw.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+/** The events listed in the document (tracking API and webhook), by their exact names. */
+const IP_EVENTS: Record<string, NormalizedStatus> = {
+  "pickup request raised": "pickup_pending", "pickup assigned": "pickup_pending",
+  // only the postman's pickup visit is cancelled, not the parcel
+  "item pickup cancelled": "pickup_pending",
+  "item pickedup": "picked_up", "item inducted": "picked_up", "item booked": "picked_up",
+  "item bagged": "in_transit", "item dispatched": "in_transit", "bag dispatch": "in_transit", "bag received": "in_transit", "item received": "in_transit",
+  "item redirected": "in_transit", "item received at destination": "at_delivery_center",
+  "item invoiced": "out_for_delivery", "taken out for delivery": "out_for_delivery",
+  "item kept on hold": "ndr", "item returned to sender": "rto_in_transit",
+  "item delivered": "delivered", "item delivered(addressee)": "delivered", "item delivered(sender)": "rto_delivered",
+};
+
+/** India Post event text (or webhook event_code) → Vishwaship status. Unknown text stays "booked"; the remark counts only then. */
+export function mapIndiaPostEvent(raw: string, rts = false, remark = ""): NormalizedStatus {
+  const known = IP_EVENTS[raw.toLowerCase().replace(/\s+/g, " ").replace(/ ?\( ?/g, "(").replace(/ \)/g, ")").trim()];
+  if (known) return !rts ? known : known === "delivered" || known === "rto_delivered" ? "rto_delivered" : "rto_in_transit";
+  const s = `${raw} ${remark}`.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return "booked";
+  if (/pickup cancel/.test(s)) return "pickup_pending";
   if (/cancel/.test(s)) return "cancelled";
   if (rts || /\brts\b|return to sender|returned to sender|redirect.*sender/.test(s)) return /deliver/.test(s) && !/not deliver|undeliver/.test(s) ? "rto_delivered" : "rto_in_transit";
   if (/out for delivery|taken out for delivery|sent out for delivery|item out for delivery/.test(s)) return "out_for_delivery";
@@ -252,10 +305,10 @@ export function parseIndiaPostTrack(j: unknown, awb: string) {
   const events: TrackingEvent[] = [];
   for (const e of (Array.isArray(row.tracking_details) ? row.tracking_details : []) as Array<Record<string, unknown>>) {
     const raw = firstString(e, ["event"]) ?? "";
-    const when = at(firstString(e, ["date"]));
+    const when = at(firstString(e, ["date"])?.replace(/Z$/i, "+05:30") ?? null); // Indian time, although marked "Z"
     if (!raw || !when) continue;
     const remark = firstString(e, ["remarks"]);
-    events.push({ status: mapIndiaPostEvent(`${raw} ${remark ?? ""}`.trim(), e.rts === true), rawStatus: raw.slice(0, 200), location: firstString(e, ["office"]) ?? undefined, occurredAt: when, ...(remark ? { remark: remark.slice(0, 200) } : {}) });
+    events.push({ status: mapIndiaPostEvent(raw, e.rts === true, remark ?? ""), rawStatus: raw.slice(0, 200), location: firstString(e, ["office"]) ?? undefined, occurredAt: when, ...(remark ? { remark: remark.slice(0, 200) } : {}) });
   }
   events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
   const del = firstString(row, ["del_status.del_status", "del_status"]) ?? "";
@@ -274,7 +327,7 @@ export function parseIndiaPostWebhook(body: unknown): Result<PushedUpdate[]> {
     const when = at(firstString(o, ["event_date"]), firstString(o, ["event_time"]));
     if (!awb || !desc || !when) continue;
     const reason = String(o.non_delivery_reason ?? "").trim();
-    out.push({ awb, events: [{ status: mapIndiaPostEvent(`${desc} ${o.event_code ?? ""} ${reason}`), rawStatus: desc.slice(0, 120), occurredAt: when, location: firstString(o, ["event_office_name"]) ?? undefined, ...(reason ? { remark: reason.slice(0, 200) } : {}) }] });
+    out.push({ awb, events: [{ status: mapIndiaPostEvent(desc, false, `${o.event_code ?? ""} ${reason}`), rawStatus: desc.slice(0, 120), occurredAt: when, location: firstString(o, ["event_office_name"]) ?? undefined, ...(reason ? { remark: reason.slice(0, 200) } : {}) }] });
   }
   return out.length ? { ok: true, value: out } : fail("validation", "Expected article_number, event_description and event_date");
 }
@@ -316,7 +369,9 @@ export const indiaPostAdapter: ShippingAdapter = {
     const grams = req.packages[0].actualWeightGrams;
     const products = productsFor(grams, ctx.config.ndd === true, ctx.config.products as string[] | undefined)
       // COD: only the 24 hr parcel tariff documents COD; the others are prepaid only.
-      .filter((p) => req.paymentType !== "cod" || p === "24_SPP_PARSPL");
+      .filter((p) => req.paymentType !== "cod" || p === "24_SPP_PARSPL")
+      // a size India Post refuses at booking is not offered at all
+      .filter((p) => !("error" in articleFor(p, req.packages[0])));
     if (!products.length) return { ok: true, value: [] };
     let offices: { from: string; to: string } | undefined;
     if (products.some((p) => IP_PRODUCTS[p].ndd)) {
@@ -349,9 +404,18 @@ export const indiaPostAdapter: ShippingAdapter = {
     if (req.paymentType !== "prepaid" && !(product === "24_SPP_PARSPL" && req.paymentType === "cod")) return fail("validation", "India Post: this product is prepaid only");
     const f = ipFields(ctx);
     const customerId = (f.customerId ?? "").replace(/\D/g, "");
-    const contract = (f[IP_PRODUCTS[product].contract] ?? "").replace(/\D/g, "");
+    // sandbox: one test contract covers every product (document of 14.10.2026); production uses each product's own
+    const contract = (f[IP_PRODUCTS[product].contract] || (ctx.mode === "test" ? f.contractSpeedPost : "") || "").replace(/\D/g, "");
     if (!/^\d{10}$/.test(customerId)) return fail("validation", "India Post customer id (10 digits) is not saved for this account");
     if (!/^\d{8}$/.test(contract)) return fail("validation", `India Post contract id for ${IP_PRODUCTS[product].name} is not saved for this account`);
+    const p = req.packages[0];
+    const article = articleFor(product, p);
+    if ("error" in article) return fail("validation", `India Post: ${article.error}`);
+    const senderMobile = digits10(req.pickup.mobile), receiverMobile = digits10(req.consignee.mobile);
+    if (!isMobile(senderMobile)) return fail("validation", "India Post needs a 10-digit pickup mobile number that starts with 6, 7, 8 or 9");
+    if (!isMobile(receiverMobile)) return fail("validation", "India Post needs a 10-digit receiver mobile number that starts with 6, 7, 8 or 9");
+    const s = addressLines(req.pickup.line1, req.pickup.line2), c = addressLines(req.consignee.line1, req.consignee.line2);
+    if (!s || !c) return fail("validation", `India Post takes an address of up to 240 characters — shorten the ${s ? "delivery" : "pickup"} address`);
     let officeId = (f.dropoffOfficeId ?? "").replace(/\D/g, "");
     if (!/^\d{8}$/.test(officeId)) {
       const o = await officeFor(ctx, req.pickup.pincode);
@@ -362,27 +426,23 @@ export const indiaPostAdapter: ShippingAdapter = {
     const { allocateIndiaPostBarcode } = await import("./indiapost-barcodes");
     const barcode = await allocateIndiaPostBarcode(ctx.accountId, ctx.mode, f.barcodeFrom, f.barcodeTo);
     if (!barcode.ok) return barcode;
-    const p = req.packages[0];
-    const doc = /DOC$/.test(product) || (product === "SP" && p.actualWeightGrams <= 500 && p.heightMm <= 20);
-    const articleType = product === "SP" ? (p.actualWeightGrams <= 500 ? "SP_INLAND_DOC" : "SP_INLAND_PARCEL") : product === "BP" ? "BUSINESS_PARCEL" : product;
-    const addr = (a: { line1: string; line2?: string }) => { const l1 = clean(a.line1, 80), l2 = clean(a.line2 ?? "", 80); return { l1: atLeast3(l1, `${l1} --`.slice(0, 80)), l2: l2.length >= 3 ? l2 : "" }; };
-    const s = addr(req.pickup), c = addr(req.consignee);
+    const size = articleSize(p);
     const cod = req.paymentType === "cod";
-    const article = {
+    const payload = {
       bulk_customer_id: customerId, contract_id: contract, barcode_no: barcode.value, pickup_or_dropoff: "DROPOFF", pickup_dropoff_office_id: Number(officeId),
-      article_type: articleType, physical_weight: Math.max(1, Math.round(p.actualWeightGrams)), shape_of_article: doc ? "DOC" : "NROL",
-      length: cm(p.lengthMm), breadth_diameter: cm(p.breadthMm), height: cm(p.heightMm),
+      article_type: article.type, physical_weight: Math.max(1, Math.round(p.actualWeightGrams)), shape_of_article: article.doc ? "DOC" : "NROL",
+      length: size.length, breadth_diameter: size.breadth, height: size.height,
       sender_name: atLeast3(clean(req.pickup.name), "Sender"), sender_company: atLeast3(clean(req.pickup.name), "Sender"),
-      sender_add_line_1: s.l1, sender_add_line_2: s.l2, sender_city: atLeast3(clean(req.pickup.city), clean(req.pickup.state) || "City"), sender_state: clean(req.pickup.state),
-      sender_pincode: req.pickup.pincode, sender_emailid: req.pickup.email && req.pickup.email.length >= 3 ? clean(req.pickup.email) : "", sender_mobile_no: digits10(req.pickup.mobile),
+      sender_add_line_1: s[0], sender_add_line_2: s[1], sender_add_line_3: s[2], sender_city: atLeast3(clean(req.pickup.city), clean(req.pickup.state) || "City"), sender_state: clean(req.pickup.state),
+      sender_pincode: req.pickup.pincode, sender_emailid: req.pickup.email && req.pickup.email.length >= 3 ? clean(req.pickup.email) : "", sender_mobile_no: senderMobile,
       receiver_name: atLeast3(clean(req.consignee.name), "Receiver"), receiver_company: atLeast3(clean(req.consignee.name), "Receiver"),
-      receiver_add_line_1: c.l1, receiver_add_line_2: c.l2, receiver_city: atLeast3(clean(req.consignee.city), clean(req.consignee.state) || "City"), receiver_state: clean(req.consignee.state),
-      receiver_pincode: req.consignee.pincode, receiver_emailid: req.consignee.email && req.consignee.email.length >= 3 ? clean(req.consignee.email) : "", receiver_mobile_no: digits10(req.consignee.mobile),
+      receiver_add_line_1: c[0], receiver_add_line_2: c[1], receiver_add_line_3: c[2], receiver_city: atLeast3(clean(req.consignee.city), clean(req.consignee.state) || "City"), receiver_state: clean(req.consignee.state),
+      receiver_pincode: req.consignee.pincode, receiver_emailid: req.consignee.email && req.consignee.email.length >= 3 ? clean(req.consignee.email) : "", receiver_mobile_no: receiverMobile,
       alt_address_flag: "FALSE", pickup_address_flag: "FALSE", drop_off_pincode: req.pickup.pincode,
       codr_cod: cod ? "COD" : "", value_for_codr_cod: cod ? (req.codAmount / 100).toFixed(2) : "",
       ack: "FALSE", reg: "FALSE", otp: product === "24_SPP_PARSPL" ? "TRUE" : "FALSE", bulk_reference: clean(req.vishwashipOrderId, 50),
     };
-    const r = await call(ctx, `/process-articles/${customerId}`, { method: "POST", body: { articles: [article] }, timeoutMs: 30_000 });
+    const r = await call(ctx, `/process-articles/${customerId}`, { method: "POST", body: { articles: [payload] }, timeoutMs: 30_000 });
     if (!r.ok) {
       if (r.error.category === "timeout" || r.error.category === "upstream") return { ok: false, error: { ...r.error, category: "ambiguous", message: `${r.error.message} (barcode ${barcode.value} — check it in India Post tracking before booking again)` } };
       return r;
