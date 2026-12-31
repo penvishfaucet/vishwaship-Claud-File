@@ -14,6 +14,7 @@ import "@/styles/app-mode.css";
 import "@/styles/parcel-size.css";
 import "@/styles/rahul.css";
 import "@/styles/hr.css";
+import "@/styles/full-width.css";
 import { Suspense } from "react";
 import { TableScroll } from "@/components/TableScroll";
 import { RouteTransition } from "@/components/RouteTransition";

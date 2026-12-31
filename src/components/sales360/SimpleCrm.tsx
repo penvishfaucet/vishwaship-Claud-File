@@ -199,18 +199,21 @@ export function SimpleCrm(p: {
         {(p.q || p.owner) && <Link className="s3-btn" href={env.home} prefetch={false}>✕ Clear</Link>}
       </form>
 
-      {STEPS.map((keys, i) => (
-        <section key={i} className="sc-step">
+      <div className="sc-flow"><div className="sc-steps">
+      {STEPS.map((keys, i) => { const boxes = p.boxes.filter((b) => (keys as readonly string[]).includes(b.key)); return (
+        // --n: the number of boxes, so that a step takes its share of the screen (full-width.css)
+        <section key={i} className="sc-step" style={{ "--n": boxes.length } as React.CSSProperties}>
           <h3>{env.client && i === 2 ? "3 · Customers" : STEP_TITLE[i]}</h3>
           <div className="sc-boxes">
-            {p.boxes.filter((b) => (keys as readonly string[]).includes(b.key)).map((b) => { const k = b.key; return (
+            {boxes.map((b) => { const k = b.key; return (
               <Link key={k} href={`${href({ box: k, step: "" })}#leads`} className={`sc-box ${b.tone} ${p.box === k ? "on" : ""}`} aria-current={p.box === k ? "true" : undefined} prefetch={false}>
                 <b>{b.n.toLocaleString("en-IN")}</b><span>{b.label}</span><small>{b.hint}</small>
               </Link>
             ); })}
           </div>
         </section>
-      ))}
+      ); })}
+      </div></div>
 
       <section className="sc-list" id="leads">
         <h2>{cur.label} <span className="s3-pill navy">{p.total.toLocaleString("en-IN")}</span></h2>

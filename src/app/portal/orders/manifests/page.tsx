@@ -13,7 +13,7 @@ export default async function ManifestsPage() {
   const ctx = await portalContext();
   const [rows, opts] = await Promise.all([listManifests(ctx.org.id, 200), filterOptions(ctx.org.id)]);
   return (
-    <div className="tk-page" style={{ maxWidth: 900 }}>
+    <div className="tk-page tk-wide">
       <header className="tk-top">
         <Link href="/portal/orders/" className="tk-back" aria-label="Back to orders"><ChevronLeft size={24} aria-hidden /></Link>
         <h1>Manifest History</h1>

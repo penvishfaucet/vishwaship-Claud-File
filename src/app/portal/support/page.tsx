@@ -47,7 +47,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
   const tabHref = (t: TicketTab, c: string | null = null) => { const p = new URLSearchParams({ ...(t !== "open" ? { tab: t } : {}), ...(q ? { q } : {}), ...(c ? { cat: c } : {}) }).toString(); return `/portal/support/${p ? `?${p}` : ""}`; };
 
   return (
-    <div className="tk-page">
+    <div className="tk-page tk-wide">
       <PartnerCard orgId={ctx.org.id} />
       <HelpTip screen="support" />
       <header className="tk-top">

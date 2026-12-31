@@ -9,7 +9,7 @@ type Conn = null | { adapter: string; hints: Record<string, string>; values: Rec
 /** Client page: connect their own WATI / AiSensy (WhatsApp) and Bolna (AI calling) — no Vishwaship charges. */
 export function OwnProviders({ fields, whatsapp, calling, codTemplateText }: { fields: Record<"wati" | "aisensy" | "bolna", Field[]>; whatsapp: Conn; calling: Conn; codTemplateText: { named: string; numbered: string; order: string } }) {
   return (
-    <div className="op-grid">
+    <div className="op-grid op-own">
       <Card kind="whatsapp" title="Your own WhatsApp" icon={<MessageCircle size={22} aria-hidden />} options={["wati", "aisensy"]} conn={whatsapp} fields={fields}
         intro="COD confirmations (and out-for-delivery updates) go from your own business WhatsApp number. No Vishwaship credits are used."
         steps={[
