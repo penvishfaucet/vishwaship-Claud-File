@@ -14,7 +14,7 @@ const oneSeries = (list: string[]) => {
  * Which barcodes belong to which box, from every barcode a courier's label file draws, in drawing order.
  *
  * Shipmozo's PDF has one label per box: the box's AWB, then the order id (e.g. "67811AP278198535071"). Delhivery MPS gives
- * each box its own AWB, Ekart B2B "2021328325-0001", XpressBees LTL "MPS53296250002311" (without a barcode of the docket);
+ * each box its own AWB, Ekart B2B "20213283250001", XpressBees LTL "MPS53296250002311" (without a barcode of the docket);
  * TCI prints one docket number on all of them. Either way each box must carry what the courier drew.
  * Returns one list per box (first = the barcode to scan), or null when the file does not clearly cover every box.
  */

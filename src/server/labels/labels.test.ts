@@ -641,8 +641,11 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
 
   it("Ekart B2B: each box's own packet number, drawn as bars, not as an image (2021328325, 2026-12-31)", async () => {
     const d = await PDFDocument.create();
-    const form = (code: string) => { let x = 0, dark = true, ops = ""; for (const w of [...widths(code)].map(Number)) { if (dark) ops += `${(x * 0.8).toFixed(1)} 0 ${(w * 0.8).toFixed(1)} 24 re\n`; x += w; dark = !dark; } return d.context.register(d.context.flateStream(ops + "f", { Type: "XObject", Subtype: "Form", BBox: [0, 0, x, 24] })); };
-    for (const box of ["2021328325-0001", "2021328325-0002"]) {
+    // the bars exactly as in Ekart's file for box 1 (x:width, three empty ones at the end)
+    const real = "0:1.6 2.4:0.8 4.8:2.4 8.8:1.6 12:0.8 14.4:2.4 17.6:1.6 20:2.4 24:0.8 26.4:1.6 30.4:1.6 32.8:1.6 35.2:0.8 36.8:3.2 41.6:0.8 44:2.4 48:0.8 49.6:1.6 52.8:1.6 55.2:1.6 58.4:1.6 61.6:1.6 64.8:1.6 67.2:1.6 70.4:0.8 72.8:1.6 76:0.8 79.2:1.6 83.2:2.4 86.4:0.8 88:1.6 89.6:0 89.6:0 89.6:0"
+      .split(" ").map((b) => `${b.split(":")[0]} 0 ${b.split(":")[1]} 24 re\n`).join("") + "f\n";
+    const form = (code: string) => { let x = 0, dark = true, ops = ""; for (const w of [...widths(code)].map(Number)) { if (dark) ops += `${(x * 0.8).toFixed(1)} 0 ${(w * 0.8).toFixed(1)} 24 re\n`; x += w; dark = !dark; } return d.context.register(d.context.flateStream(code.endsWith("50001") ? real : ops + "f", { Type: "XObject", Subtype: "Form", BBox: [0, 0, x, 24] })); };
+    for (const box of ["20213283250001", "20213283250002"]) {
       const pg = d.addPage([288, 432]);
       pg.node.setXObject(PDFName.of("Xf1"), form(box)); pg.node.setXObject(PDFName.of("Xf2"), form("2021328325"));
       const c = d.context.register(d.context.flateStream("q 1 0 0 1 20 300 cm /Xf1 Do Q q 1 0 0 1 20 100 cm /Xf2 Do Q"));
@@ -655,7 +658,7 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     const r = await renderLabels(ORG, [sid], "thermal_4x6");
     expect(r.notices.join()).not.toMatch(/courier's own label/);
     const pages = await pdfPages(r.pdf!);
-    expect(pages.map((p) => decodeBarcodes(p)[0])).toEqual(["2021328325-0001", "2021328325-0002"]);
+    expect(pages.map((p) => decodeBarcodes(p)[0])).toEqual(["20213283250001", "20213283250002"]);
     pages.forEach((p, i) => { expect(p.text).toContain("AWB: 2021328325"); expect(p.text).toMatch(new RegExp(`Box ?: ${i + 1}/2`)); });
   });
 
@@ -717,7 +720,7 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(boxCodes(["1003", "1003", "1007"], 3, "1007")).toBeNull();
     // no barcode of the docket itself (XpressBees LTL), or beside each box's own (Ekart B2B)
     expect(boxCodes(["MPS53296250001524", "MPS53296250001525"], 2, "953296260500742")).toEqual([["MPS53296250001524"], ["MPS53296250001525"]]);
-    expect(boxCodes(["2021328325-0001", "2021328325", "2021328325-0002", "2021328325"], 2, "2021328325")).toEqual([["2021328325-0001", "2021328325"], ["2021328325-0002", "2021328325"]]);
+    expect(boxCodes(["20213283250001", "2021328325", "20213283250002", "2021328325"], 2, "2021328325")).toEqual([["20213283250001", "2021328325"], ["20213283250002", "2021328325"]]);
     expect(boxCodes(["22784715049564", "KAN/PIN-561206"], 2, "22784715049564")).toBeNull(); // one label: its AWB and a routing code
   });
 

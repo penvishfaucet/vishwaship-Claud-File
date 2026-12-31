@@ -720,8 +720,8 @@ async function drawnCodes(doc: PDFDocument, index: number): Promise<string[]> {
 
 /** A barcode drawn as filled rectangles (Ekart B2B: "2.4 0 0.8 24 re" per bar), as pixels for the reader. */
 function drawnBars(content: string): { width: number; height: number; rgba: Uint8Array } | null {
-  const bars = [...content.matchAll(/(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+(-?[\d.]+)\s+re\b/g)].map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: Math.abs(+m[4]) }));
-  if (bars.length < 12 || bars.some((b) => !(b.w > 0) || b.y !== bars[0].y || b.h !== bars[0].h)) return null;
+  const bars = [...content.matchAll(/(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+(-?[\d.]+)\s+re\b/g)].map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: Math.abs(+m[4]) })).filter((b) => b.w > 0); // Ekart ends with bars of no width
+  if (bars.length < 12 || bars.some((b) => b.y !== bars[0].y || b.h !== bars[0].h)) return null;
   const module = Math.min(...bars.map((b) => b.w)), x0 = Math.min(...bars.map((b) => b.x)), x1 = Math.max(...bars.map((b) => b.x + b.w));
   const k = 4 / module, m = 48, W = Math.round((x1 - x0) * k) + 2 * m, H = 90;
   if (W > 6000) return null;
