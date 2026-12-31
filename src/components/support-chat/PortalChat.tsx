@@ -5,6 +5,7 @@ import { ArrowLeft, MessageCircleMore, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { bubbleDelay, chatBubbles, CHAT_GREETING, CHAT_GREETING_AWB, CHAT_TOPICS, type ChatSummary, type ChatTopic } from "@/lib/support-chat";
 import { STATE_LABEL, kindFromName } from "@/lib/support";
+import { SUPPORT_BOXES, supportBox } from "@/lib/support-boxes";
 import { TypingDots } from "./TypingDots";
 import { Avatar, Composer, Thread, type UiMessage, cid, listTime } from "./ui";
 
@@ -176,17 +177,25 @@ function Header({ online, typing, onClose, onBack, sub }: { online: boolean; typ
 }
 
 function ChatList({ chats, online, onClose, onPick, onNew }: { chats: ChatSummary[] | null; online: boolean; onClose: () => void; onPick: (c: ChatSummary) => void; onNew: () => void }) {
+  // small category filter (owner 2026-12-31), only when there are chats of more than one kind
+  const [cat, setCat] = useState<string | null>(null);
+  const cats = SUPPORT_BOXES.filter((b) => chats?.some((c) => c.box === b.key));
+  const shown = cat && cats.some((b) => b.key === cat) ? chats?.filter((c) => c.box === cat) : chats;
   return (
     <section className="wa-panel">
       <Header online={online} onClose={onClose} />
+      {cats.length > 1 && <div className="wa-cats" role="group" aria-label="Category">
+        <button type="button" className={shown === chats ? "on" : ""} aria-pressed={shown === chats} onClick={() => setCat(null)}>All</button>
+        {cats.map((b) => <button key={b.key} type="button" className={shown !== chats && cat === b.key ? "on" : ""} aria-pressed={shown !== chats && cat === b.key} onClick={() => setCat(b.key)}>{b.customer}</button>)}
+      </div>}
       <div className="wa-list">
         {chats === null && <p className="wa-empty">Loading…</p>}
         {chats?.length === 0 && <p className="wa-empty">No chats yet.</p>}
-        {chats?.map((c) => (
+        {shown?.map((c) => (
           <button key={c.id} type="button" className="wa-li" onClick={() => onPick(c)}>
             <Avatar size={44} />
             <span className="wa-li-m">
-              <span className="wa-li-r"><b>{c.awb ? `AWB ${c.awb}` : c.topic ?? "Support"}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
+              <span className="wa-li-r"><b>{c.awb ? `AWB ${c.awb}` : c.topic ?? supportBox(c.box).customer}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
               <span className="wa-li-r"><span className="wa-li-p">{c.last ? `${c.last.from === "customer" ? "You: " : ""}${c.last.body}` : c.topic ?? ""}</span>
                 <small className={`wa-closed tks-${c.state}`}>{STATE_LABEL[c.state]}</small>{c.unread > 0 && <i className="wa-un">{c.unread}</i>}</span>
             </span>

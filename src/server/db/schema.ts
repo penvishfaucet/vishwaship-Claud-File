@@ -767,9 +767,12 @@ export const tickets = pgTable("tickets", {
   care: jsonb("care"),
   firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
   assignedTo: text("assigned_to"),
+  /** Support boxes (0150): the kind of problem (lib/support-boxes.ts) and who chose it: rule, ai or staff. */
+  box: text("box"),
+  boxBy: text("box_by"),
   createdAt: created(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status), index("tickets_category_updated").on(t.category, t.updatedAt)]);
+}, (t) => [index("tickets_box_status").on(t.box, t.status), uniqueIndex("tickets_org_idem").on(t.orgId, t.idemKey), index("tickets_org_status").on(t.orgId, t.status), index("tickets_category_updated").on(t.category, t.updatedAt)]);
 
 export const ticketMessages = pgTable("ticket_messages", {
   id: id(),

@@ -5,6 +5,8 @@ import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
 import { watchPromise } from "@/server/owner-promise";
+import { boxOfIssue } from "@/lib/support-boxes";
+import { setBox } from "@/server/support/boxes";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, FILE_LIMITS, isVoiceNote, type TicketAttachment, type TicketCare } from "@/lib/support";
@@ -800,6 +802,8 @@ async function answerTicket(ticketId: string, opts: { settle?: boolean; draft?: 
   // the customer wrote again while Claude was thinking: that message's own job answers everything together
   const [newest] = await db.select({ at: schema.ticketMessages.createdAt }).from(schema.ticketMessages).where(and(eq(schema.ticketMessages.ticketId, ticketId), eq(schema.ticketMessages.authorKind, "customer"))).orderBy(desc(schema.ticketMessages.createdAt)).limit(1);
   if (newest && newest.at.getTime() > last.createdAt.getTime()) return { status: "superseded" };
+  const box = analysis.box ?? boxOfIssue(analysis.issueType);
+  if (box) await setBox(ticketId, box, "ai").catch((e) => console.error("[support boxes]", (e as Error).message));
   const same = others.find((x) => x.number === analysis.duplicateOf) ?? null;
   // the running ticket's number is always in the answer
   const answer = same && !analysis.customerReply.includes(same.number) ? `${analysis.customerReply}\n\nTicket ID: ${same.number}` : analysis.customerReply;

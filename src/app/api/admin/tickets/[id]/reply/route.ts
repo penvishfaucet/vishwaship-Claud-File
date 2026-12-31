@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { audit } from "@/server/audit";
 import { apiStaff } from "@/server/auth/session";
@@ -22,6 +23,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const r = await addMessage({ ticketId: id, userId: s.userId, authorKind: "staff", body: field(fd, "body"), file: fileField(fd, "file"), clientId: cid, status });
     if (!r.replay && r.orgId) {
       const db = await getDb();
+      await db.update(schema.tickets).set({ staffReadAt: new Date() }).where(eq(schema.tickets.id, id)); // read here = read in Support Chat too
       await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number} ${r.id ? "has a new reply" : `is ${r.status}`}`, href: `/portal/support/${id}/` });
       await audit({ actorUserId: s.userId, actorKind: "staff", orgId: r.orgId, action: "ticket.reply", targetType: "ticket", targetId: id, details: { status: r.status, message: !!r.id } });
     }

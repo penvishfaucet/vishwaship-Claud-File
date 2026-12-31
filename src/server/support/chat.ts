@@ -4,6 +4,8 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { customerStatus, fileLabel, isVoiceNote, type TicketAttachment, type TicketState } from "@/lib/support";
+import { supportBox } from "@/lib/support-boxes";
+import { type SupportActor, activeStaff, scopeOf } from "./boxes";
 import { ticketStates } from "./state";
 import { isTyping } from "./typing";
 import {
@@ -36,7 +38,7 @@ type TicketRow = typeof T.$inferSelect;
 
 function summary(t: TicketRow, last: { body: string; attachments: unknown; authorKind: string; authorUserId: string; createdAt: Date } | undefined, unread: number, state: TicketState): ChatSummary {
   return {
-    id: t.id, number: t.number, shipmentId: t.shipmentId, status: customerStatus(t.status), state, awb: t.awb, orderNumber: t.orderNumber, topic: chatTopic(t.chatTopic)?.label ?? null,
+    id: t.id, number: t.number, shipmentId: t.shipmentId, status: customerStatus(t.status), state, awb: t.awb, orderNumber: t.orderNumber, topic: chatTopic(t.chatTopic)?.label ?? null, box: supportBox(t.box).key,
     last: last ? { body: preview(last.body, last.attachments), from: fromOf(last), at: last.createdAt.toISOString() } : null,
     unread,
   };
@@ -204,26 +206,37 @@ export async function customerUnread(orgId: string) {
 
 export type InboxFilter = "open" | "closed" | "all";
 
-/** WhatsApp-Web-like inbox: chats with the customer's name, the last message and our unread count. */
-export async function staffInbox(a: { filter?: InboxFilter; q?: string; limit?: number } = {}) {
+/** Everything (null), or what a person given only some boxes may see. */
+type Scope = Pick<SupportActor, "only" | "userId"> | null;
+const within = (s: Scope | undefined) => (s ? scopeOf(s) : undefined);
+
+/**
+ * WhatsApp-Web-like inbox with the customer's name, the last message and our unread count. Since the boxes (owner 2026-12-31)
+ * every ticket is here, also those from the Raise Ticket form; `box`: one box, "mine" (given to me) or all.
+ */
+export async function staffInbox(a: { filter?: InboxFilter; q?: string; limit?: number; box?: string | null; actor?: Scope; userId?: string } = {}) {
   const db = await getDb();
-  const conds: SQL[] = [eq(T.category, CHAT_CATEGORY)];
+  const conds: Array<SQL | undefined> = [within(a.actor)];
+  if (a.box === "mine") conds.push(eq(T.assignedTo, a.userId ?? ""));
+  else if (a.box === "other") conds.push(or(eq(T.box, "other"), isNull(T.box)));
+  else if (a.box) conds.push(eq(T.box, a.box));
   if ((a.filter ?? "open") === "open") conds.push(notInArray(T.status, ["resolved", "closed"]));
   if (a.filter === "closed") conds.push(inArray(T.status, ["resolved", "closed"]));
   const q = (a.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
   if (q) { const like = `%${q}%`; conds.push(or(ilike(T.number, like), ilike(T.awb, like), ilike(T.orderNumber, like), ilike(schema.orgs.businessName, like), eq(schema.orgs.merchantId, q))!); }
-  const rows = await db.select({ t: T, business: schema.orgs.businessName, unread: unreadForStaff }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
+  const rows = await db.select({ t: T, business: schema.orgs.businessName, unread: unreadForStaff, person: schema.users.name }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).leftJoin(schema.users, eq(schema.users.id, T.assignedTo))
     .where(and(...conds)).orderBy(desc(T.updatedAt)).limit(a.limit ?? 200);
   const last = await lastMessages(rows.map((r) => r.t.id));
   const states = await ticketStates(rows.map((r) => r.t));
-  return rows.map((r) => ({ ...summary(r.t, last.get(r.t.id), Number(r.unread), states.get(r.t.id)!), business: r.business, orgId: r.t.orgId }));
+  return rows.map((r) => ({ ...summary(r.t, last.get(r.t.id), Number(r.unread), states.get(r.t.id)!), business: r.business, orgId: r.t.orgId, subject: r.t.subject, person: r.person ?? null }));
 }
 
 /** One chat for our team, with the customer and the shipment; opening it marks the customer's messages read. */
-export async function staffThread(ticketId: string, opts: { markRead?: boolean } = {}) {
+export async function staffThread(ticketId: string, opts: { markRead?: boolean; actor?: Scope } = {}) {
   const db = await getDb();
-  const [t] = await db.select().from(T).where(and(eq(T.id, ticketId), eq(T.category, CHAT_CATEGORY)));
+  const [t] = await db.select().from(T).where(and(eq(T.id, ticketId), within(opts.actor)));
   if (!t) return null;
+  const limited = !!opts.actor?.only;
   if (opts.markRead) {
     const now = new Date();
     await db.update(T).set({ staffReadAt: now }).where(eq(T.id, t.id));
@@ -245,33 +258,38 @@ export async function staffThread(ticketId: string, opts: { markRead?: boolean }
     }
   }
   return {
-    chat: { ...summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), business: org?.business ?? "", orgId: t.orgId, createdAt: t.createdAt.toISOString() },
-    customer: { business: org?.business ?? "", kyc: org?.kyc ?? "", name: owner?.name ?? null, email: owner?.email ?? null, mobile: owner?.mobile ?? null, walletPaise: Number(w?.p ?? 0) },
+    chat: { ...summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), business: org?.business ?? "", orgId: t.orgId, createdAt: t.createdAt.toISOString(), subject: t.subject, category: t.category, assignedTo: t.assignedTo },
+    /** a person given only some boxes: no wallet, no links to pages he cannot open, cannot give tickets to others */
+    limited, staff: limited ? [] : await activeStaff(),
+    customer: { business: org?.business ?? "", kyc: org?.kyc ?? "", name: owner?.name ?? null, email: owner?.email ?? null, mobile: owner?.mobile ?? null, walletPaise: limited ? null : Number(w?.p ?? 0) },
     shipment,
     messages: await threadMessages(t, "staff"),
   };
 }
 
 /** Our reply (text / file) and / or status change. The customer sees it in the portal at once (badge + popup) and by email. */
-export async function staffReply(a: { ticketId: string; userId: string; body: string; clientId: string; file?: File | null; status?: "open" | "resolved" | "closed" }) {
+export async function staffReply(a: { ticketId: string; userId: string; body: string; clientId: string; file?: File | null; status?: "open" | "resolved" | "closed"; actor?: Scope }) {
   const db = await getDb();
-  const [t] = await db.select({ id: T.id }).from(T).where(and(eq(T.id, a.ticketId), eq(T.category, CHAT_CATEGORY)));
+  const [t] = await db.select({ id: T.id, category: T.category }).from(T).where(and(eq(T.id, a.ticketId), within(a.actor)));
   if (!t) throw new TicketError(404, "Chat not found");
   if (a.body.trim().length > CHAT_MAX) throw new TicketError(400, `Messages can be up to ${CHAT_MAX} characters.`);
   const r = await addMessage({ ticketId: a.ticketId, userId: a.userId, authorKind: "staff", body: a.body, file: a.file, clientId: a.clientId, status: a.status });
   await db.update(T).set({ staffReadAt: new Date() }).where(eq(T.id, a.ticketId));
+  // a chat has its own badge and popup in the portal; a ticket from the form is told in the bell, as on the Tickets page
+  if (!r.replay && r.orgId && t.category !== CHAT_CATEGORY) await db.insert(schema.inAppAlerts).values({ id: newId("al"), orgId: r.orgId, kind: "ticket", title: `Ticket ${r.number} ${r.id ? "has a new reply" : `is ${r.status}`}`, href: `/portal/support/${a.ticketId}/` });
   if (!r.replay && r.orgId) await audit({ actorUserId: a.userId, actorKind: "staff", orgId: r.orgId, action: "ticket.reply", targetType: "ticket", targetId: a.ticketId, details: { via: "support_chat", status: r.status, message: !!r.id } });
   return r;
 }
 
-/** Admin watcher (badge + popup): chats with unread customer messages and the newest message. */
-export async function staffUnread() {
+/** Admin watcher (badge + popup): chats with unread customer messages and the newest message; for a person given boxes: all tickets he may see. */
+export async function staffUnread(actor: Scope = null) {
   const db = await getDb();
+  const mine = actor?.only ? scopeOf(actor) : eq(T.category, CHAT_CATEGORY);
   const [[row], [latest]] = await Promise.all([db.select({ chats: sql<number>`count(*) filter (where ${unreadForStaff} > 0)::int`, n: sql<number>`coalesce(sum(${unreadForStaff}), 0)::int` })
-    .from(T).where(and(eq(T.category, CHAT_CATEGORY), ne(T.status, "closed"))),
+    .from(T).where(and(mine, ne(T.status, "closed"))),
   db.select({ id: M.id, ticketId: M.ticketId, body: M.body, attachments: M.attachments, at: M.createdAt, business: schema.orgs.businessName, awb: T.awb })
     .from(M).innerJoin(T, eq(T.id, M.ticketId)).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId))
-    .where(and(eq(T.category, CHAT_CATEGORY), eq(M.authorKind, "customer"), gt(M.createdAt, sql`coalesce(${T.staffReadAt}, ${EPOCH})`)))
+    .where(and(mine, eq(M.authorKind, "customer"), gt(M.createdAt, sql`coalesce(${T.staffReadAt}, ${EPOCH})`)))
     .orderBy(desc(M.createdAt)).limit(1)]);
   return {
     chats: Number(row?.chats ?? 0), unread: Number(row?.n ?? 0),

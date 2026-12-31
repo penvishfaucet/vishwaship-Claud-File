@@ -4,6 +4,7 @@ import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
 import { newKey, putPrivate } from "@/server/storage";
 import { newId } from "@/server/util/ids";
+import { boxTicket } from "./boxes";
 import { sameComplaint } from "./duplicates";
 import { queueTicketNotice } from "./notify";
 import { routeTicket } from "@/lib/client-daily";
@@ -182,6 +183,7 @@ export async function createTicket(a: { orgId: string; userId: string; category:
     }
   }
   await db.insert(schema.ticketMessages).values({ id: newId("tm"), ticketId: id, authorUserId: a.userId, authorKind: "customer", body: comment, attachments, clientId: idem });
+  await boxTicket(id);
   await audit({ actorUserId: a.userId, actorKind: "customer", orgId: a.orgId, action: "ticket.create", targetType: "ticket", targetId: id, details: { category: a.category, ref: !!ref, files: attachments.length } });
   await queueAgent(id, "first");
   const [firstMsg] = await db.select({ id: schema.ticketMessages.id }).from(schema.ticketMessages).where(eq(schema.ticketMessages.ticketId, id)).limit(1);
@@ -217,6 +219,7 @@ export async function addMessage(a: { ticketId: string; userId: string; authorKi
       return { id: again?.id ?? null, replay: true };
     }
   }
+  if (msgId && !t.box) await boxTicket(t.id);
   // customer reply re-opens a resolved ticket; staff sets the status explicitly
   const status = a.authorKind === "staff" ? (a.status ?? (t.status === "closed" || t.status === "resolved" ? t.status : "open")) : t.status === "resolved" ? "open" : t.status;
   // Phase 3: the first reply by a person on our team is recorded once, so the reply-by time can be checked.
