@@ -82,5 +82,5 @@ export function boxByRules(t: { category: string; topic?: string | null; text: s
   return st || t.category === "shipment" ? "delivery" : "other";
 }
 /** Boxes somebody can be chosen for. */
-export const TEAM_BOX_KEYS = [...SUPPORT_BOXES.map((b) => b.key), CALL_BOX.key] as [TeamBox, ...TeamBox[]];
+export const TEAM_BOX_KEYS: [TeamBox, ...TeamBox[]] = [CALL_BOX.key, ...SUPPORT_BOXES.map((b) => b.key)];
 export const isTeamBox = (v: unknown): v is TeamBox => typeof v === "string" && (TEAM_BOX_KEYS as string[]).includes(v);
