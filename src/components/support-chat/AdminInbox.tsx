@@ -3,12 +3,13 @@ import "@/styles/simple-crm.css";
 import "@/styles/support-chat.css";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Info, Lock, MessageCircle, PhoneCall, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Info, Lock, MessageCircle, PhoneCall, RotateCcw, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STATE_LABEL } from "@/lib/support";
 import { CALL_BOX, isSupportBox, SOLVED_BOX, supportBox } from "@/lib/support-boxes";
 import type { ChatSummary } from "@/lib/support-chat";
 import { PlaceTicket, SupportBoxes } from "./SupportBoxes";
+import { SupportShare } from "./SupportShare";
 import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
 import { SwipeToast } from "./SwipeToast";
 import { ringCall, unlockSound } from "./call-ring";
@@ -70,6 +71,8 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [info, setInfo] = useState(false);
+  const [share, setShare] = useState(false);
+  const closeShare = useCallback(() => setShare(false), []);
   const qRef = useRef(q); qRef.current = q;
 
   const selRef = useRef(selected); selRef.current = selected;
@@ -104,10 +107,13 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
   };
 
   return (
+    <>
+    {share && <SupportShare box={isSupportBox(box) ? box : "all"} onClose={closeShare} />}
     <div className={`wai${selected ? " chat" : ""}${info ? " info" : ""}`}>
       <aside className="wai-side" aria-label="Chats">
         <div className="wai-sh">
           <Link className="sb-back-row" href="/admin/support-chat/"><ArrowLeft size={18} aria-hidden /> {title}</Link>
+          {(!box || isSupportBox(box)) && <button type="button" className="wai-btn sh-open" onClick={() => setShare(true)}><Send size={15} aria-hidden /> Send AWBs to partner</button>}
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search AWB, order, chat ID or customer" aria-label="Search chats" />
           {box !== "call" && box !== "solved" && <div className="wai-tabs" role="tablist">
             {(["open", "closed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f === "open" ? "Open" : f === "closed" ? "Closed" : "All"}</button>)}
@@ -139,6 +145,7 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
         {detail ? <Details d={detail} canWrite={canWrite} reload={async () => { await loadChat(); void loadList(); }} /> : <p className="wa-empty">Customer and AWB details show here.</p>}
       </aside>
     </div>
+    </>
   );
 }
 

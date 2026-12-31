@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { Bell, PhoneCall, Search, Users } from "lucide-react";
+import { Bell, PhoneCall, Search, Send, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CALL_BOX, SOLVED_BOX, SUPPORT_BOXES, type SupportBox, supportBox, type TeamBox } from "@/lib/support-boxes";
 
 import { ringCall, unlockSound } from "./call-ring";
+import { type ShareBox, SupportShare } from "./SupportShare";
 import { listTime } from "./ui";
 
 /**
@@ -21,6 +22,8 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
   const [d, setD] = useState<Overview | null>(null);
   const [err, setErr] = useState(false);
   const [team, setTeam] = useState<TeamBox | null>(null);
+  const [share, setShare] = useState<ShareBox | null>(null);
+  const closeShare = useCallback(() => setShare(null), []);
   const load = useCallback(async () => {
     try {
       const r = await fetch(URL_, { cache: "no-store" });
@@ -43,6 +46,7 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
       <div className="sb-top">
         <Link href={to("all")} className="sb-pill">All open tickets <b>{d.total}</b></Link>
         <Link href={to("mine")} className="sb-pill">Given to me <b>{d.mine}</b></Link>
+        {d.total > 0 && <button type="button" className="sb-pill" onClick={() => setShare("all")}><Send size={15} aria-hidden /> Send AWBs to partners</button>}
         <button type="button" className="sb-pill" onClick={() => { unlockSound(); setTimeout(() => ringCall(new Date(), true), 150); }}><Bell size={15} aria-hidden /> Test the ring</button>
       </div>
       <div className="sc-boxes sb-grid">
@@ -66,6 +70,7 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
               {d.staff
                 ? <button type="button" className="sb-team" onClick={() => setTeam(c.key)}><Users size={14} aria-hidden /> <span>{c.people.length ? c.people.map((p) => p.name).join(", ") : "Choose team"}</span></button>
                 : <p className="sb-team"><Users size={14} aria-hidden /> <span>{c.people.length ? c.people.map((p) => p.name).join(", ") : "Whole team"}</span></p>}
+              {c.open > 0 && <button type="button" className="sb-team sb-share" onClick={() => setShare(c.key)} aria-label={`Send ${b.label} to partners`}><Send size={14} aria-hidden /> <span>Send to partner</span></button>}
             </div>
           );
         })}
@@ -73,6 +78,7 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
           <Link href={to("solved")} className={`sc-box ${SOLVED_BOX.tone}`}><b>{d.solved.n}</b><span>{SOLVED_BOX.label}</span><small>{SOLVED_BOX.hint}</small>{d.solved.today > 0 && <small>{d.solved.today} today</small>}</Link>
         </div>
       </div>
+      {share && <SupportShare box={share} onClose={closeShare} />}
       {team && d.staff && <TeamDialog box={team} staff={d.staff} now={team === "call" ? d.call.people : d.boxes.find((b) => b.key === team)?.people ?? []} onClose={() => setTeam(null)} onSaved={() => { setTeam(null); void load(); }} />}
     </div>
   );

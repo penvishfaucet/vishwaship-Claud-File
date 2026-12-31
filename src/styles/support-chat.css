@@ -180,3 +180,39 @@ button.sb-pill{font-family:inherit;cursor:pointer}
 .sb-callbar>span{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .sb-callacts .wai-btn{min-height:40px}
 .wa-toast.admin.sb-calltoast{top:146px;border-left-color:#b91c1c;background:#fff5f5}
+/* Send to partner (owner 2026-12-31): AWBs per courier partner, ready message, mail, Excel */
+.sb-share{color:#a83a00!important;font-weight:600;padding-top:0}
+.sh-open{width:100%;min-height:40px;margin:6px 0}
+.sb-dlg.sh{width:min(720px,100%);max-height:92dvh;padding:0;gap:0;overflow:hidden}
+.sh-head{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 18px;border-bottom:1px solid #e3e8ee}
+.sh-head h2{flex:none}
+.sh-head select{flex:1;min-width:0;max-width:280px;margin-left:auto;min-height:42px;border:1px solid #d1d7db;border-radius:10px;padding:0 10px;background:#fff;font-size:14px;color:#0b2545}
+.sh-x{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:#41525d;cursor:pointer}
+.sh-body{overflow-y:auto;overscroll-behavior:contain;padding:14px 18px 18px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
+.sh-chips{display:flex;flex-wrap:wrap;gap:8px}
+.sh-chips button{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 14px;border-radius:21px;border:1px solid #d1d7db;background:#fff;color:#0b2545;font:inherit;font-size:14px;cursor:pointer}
+.sh-chips button[aria-pressed=true]{background:#051c46;border-color:#051c46;color:#fff}
+.sh-chips.small button{min-height:36px;padding:0 12px;font-size:13px}
+.sh-chips.small button[aria-pressed=true]{background:#e6efff;border-color:#1d4ed8;color:#0b2545}
+.sh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sh-bar label{display:flex;align-items:center;gap:10px;min-height:42px;flex:1 1 150px;font-size:14px;color:#0b2545;cursor:pointer}
+.sh input[type=checkbox]{flex:none;width:19px;height:19px}
+.sh .wai-btn{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
+.sh .wai-btn.sh-main{background:#051c46;border-color:#051c46;color:#fff}
+.sh-list{list-style:none;margin:0;padding:0;border:1px solid #e3e8ee;border-radius:12px;max-height:290px;overflow-y:auto}
+.sh-list li{display:flex;align-items:center;border-top:1px solid #eef1f5}
+.sh-list li:first-child{border-top:0}
+.sh-list label{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:9px 0 9px 12px;cursor:pointer}
+.sh-list label>span{min-width:0;display:grid;gap:1px}
+.sh-list b{font-size:15px;color:#0b2545;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.sh-list small{font-size:12.5px;color:#5b6b85;overflow-wrap:anywhere}
+.sh-list li.off b{color:#5b6b85;font-weight:500}
+.sh .sh-skip{color:#a83a00;font-weight:600;font-size:12.5px;margin:0}
+.sh-copy{flex:none;width:48px;height:48px;display:grid;place-items:center;border:0;background:none;color:#0b3d91;cursor:pointer}
+.sh-msg{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.sh-msg label{display:grid;gap:3px;font-size:12.5px;color:#5b6b85}
+.sh-msg input,.sh-msg textarea{width:100%;border:1px solid #d1d7db;border-radius:10px;padding:10px 12px;background:#fff;font:inherit;font-size:14px;line-height:1.45;color:#111b21}
+.sh-msg textarea{resize:vertical;min-height:180px}
+.sh-send{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.sh .sh-ok{padding:10px 12px;border-radius:10px;background:#e3f6ea;color:#12602d;font-size:14px}
+@media (max-width:600px){.sb-back.sh-back{padding:0;place-items:stretch}.sb-dlg.sh{width:100%;height:100dvh;max-height:none;border-radius:0}.sh-head{padding-left:14px}.sh-head h2{font-size:16px}.sh-body{padding:12px 14px calc(18px + env(safe-area-inset-bottom))}.sh-bar .wai-btn,.sh-send .wai-btn{flex:1 1 130px}.sh-bar label{flex-basis:100%}.sh-list{max-height:none}.sh-msg input,.sh-msg textarea,.sh-head select{font-size:16px}}
