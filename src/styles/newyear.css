@@ -64,6 +64,14 @@
   background: linear-gradient(180deg, #FFF3B0 0%, #FFD54A 45%, #E0A000 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 3px 0 rgba(120,70,0,.6)) drop-shadow(0 0 14px rgba(255,213,74,.45)); animation: ny-drop .6s cubic-bezier(.2,1.5,.4,1) both; }
 @keyframes ny-drop { from { opacity: 0; transform: translateY(-40px) scale(.5); } to { opacity: 1; transform: none; } }
+/* first login of the year: ribbon, and the last digit rolls from the old year to the new one */
+.ny-first { width: fit-content; margin: 8px auto 2px; padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #3A2500; background: linear-gradient(90deg, #FFE98A, #FFD54A); }
+.ny-year .ny-roll { position: relative; animation-delay: .95s; background: none; }
+.ny-roll i { display: block; font-style: normal; background: linear-gradient(180deg, #FFF3B0 0%, #FFD54A 45%, #E0A000 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ny-roll .ny-old { position: absolute; inset: 0; opacity: 0; animation: ny-old 2.1s ease-in both; }
+.ny-roll .ny-new { animation: ny-new .6s cubic-bezier(.2,1.6,.4,1) 2.1s both; }
+@keyframes ny-old { 0%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(60%) scale(.6); } }
+@keyframes ny-new { from { opacity: 0; transform: translateY(-70%) scale(.6); } to { opacity: 1; transform: none; } }
 .ny-scene .ny-sub { font-size: 15.5px; line-height: 1.55; margin: 0 0 6px; }
 .ny-scene .ny-sub b { color: #FFD54A; }
 .ny-scene .ny-sub2 { font-size: 14px; line-height: 1.5; margin: 0 0 16px; opacity: .9; }
@@ -78,5 +86,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ny-confetti, .ny-fireworks { display: none; }
-  .ny-strip-ico, .ny-strip-ico2, .ny-top, .ny-stars, .ny-card, .ny-year span, .ny-van, .ny-win-blink { animation: none; }
+  .ny-strip-ico, .ny-strip-ico2, .ny-top, .ny-stars, .ny-card, .ny-year span, .ny-roll i, .ny-van, .ny-win-blink { animation: none; }
 }

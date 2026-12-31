@@ -71,27 +71,28 @@ function Skyline() {
 
 /**
  * New Year greeting for the customer portal (same pattern as ChristmasGreeting).
- * - Once per login: fireworks over a night city, confetti, gold "Happy New Year <year>" card.
+ * - Fireworks over a night city, confetti, gold "Happy New Year <year>" card: once per login in December;
+ *   from 1 January once per customer, on the first visit of the year, also for those still signed in from December.
  * - Every page in the season: a slim festive strip at the top (can be closed for this login).
  */
-export function NewYearGreeting({ name, sessionKey, showScene, year }: { name: string; sessionKey: string; showScene: boolean; year: number }) {
+export function NewYearGreeting({ name, sessionKey, userKey, showScene, year, firstLogin, showStrip }: { name: string; sessionKey: string; userKey: string; showScene: boolean; year: number; firstLogin: boolean; showStrip: boolean }) {
   const [scene, setScene] = useState(false);
   const [strip, setStrip] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const sceneKey = `vs:ny${year}:scene:${sessionKey}`;
+  const sceneKey = firstLogin ? `vs:ny${year}:first:${userKey}` : `vs:ny${year}:scene:${sessionKey}`;
   const stripKey = `vs:ny${year}:strip:${sessionKey}`;
 
   useEffect(() => {
     let seenScene = false, hidStrip = false;
     try { seenScene = localStorage.getItem(sceneKey) === "1"; hidStrip = localStorage.getItem(stripKey) === "1"; } catch { /* storage blocked */ }
-    setStrip(!hidStrip);
+    setStrip(showStrip && !hidStrip);
     if (showScene && !seenScene) {
       setScene(true);
       const t = setTimeout(() => closeScene(), 12000); // closes by itself
       return () => clearTimeout(t);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneKey, stripKey, showScene]);
+  }, [sceneKey, stripKey, showScene, showStrip]);
 
   useEffect(() => {
     if (!scene) return;
@@ -132,9 +133,16 @@ export function NewYearGreeting({ name, sessionKey, showScene, year }: { name: s
           <div className="ny-card" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="ny-x" aria-label="Close" onClick={closeScene}><X size={18} /></button>
             <div className="ny-top" aria-hidden>🎉 ✨ 🎊</div>
+            {firstLogin && <div className="ny-first">Your first login of {year}</div>}
             <h2 id="ny-h" className="ny-title">Happy New Year</h2>
             <div className="ny-year" aria-label={String(year)}>
-              {String(year).split("").map((ch, i) => <span key={i} style={{ animationDelay: `${0.5 + i * 0.15}s` }}>{ch}</span>)}
+              {String(year).split("").map((ch, i) => {
+                const old = String(year - 1)[i];
+                // first login: the old year stands there, then its last digit rolls over to the new one
+                return firstLogin && old !== ch
+                  ? <span key={i} className="ny-roll" aria-hidden><i className="ny-old">{old}</i><i className="ny-new">{ch}</i></span>
+                  : <span key={i} style={{ animationDelay: `${0.5 + i * 0.15}s` }}>{ch}</span>;
+              })}
             </div>
             <p className="ny-sub">{first ? <>Dear <b>{first}</b>,<br /></> : null}Wishing you and your family a happy and prosperous New Year from all of us at Vishwaship!</p>
             <p className="ny-sub2">May the new year bring you more orders, on-time deliveries and new heights for your business. 🚀</p>

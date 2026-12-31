@@ -162,7 +162,7 @@ export default async function PortalLayout({ children }: { children: React.React
       {/* one message at a time: the others follow once the apology is closed */}
       {!viewingAsAdmin && <AgreementPopup version={AGREEMENT_VERSION} init={agreement?.init ?? null} auto={!apology} must={!!agreement?.must} updated={!!agreement?.latest} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {festival?.kind === "christmas" && <ChristmasGreeting name={ctx.session.name ?? ""} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
-      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
+      {festival?.kind === "newyear" && <NewYearGreeting name={ctx.session.name ?? ""} year={festival.year} firstLogin={festival.firstLogin} showStrip={festival.strip} userKey={sha256(ctx.session.userId).slice(0, 16)} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} showScene={!viewingAsAdmin && !apology && !showDue} />}
       {kycPending && !viewingAsAdmin && !apology && !showDue && <KycReminder step={ob.step as "profile" | "kyc" | "review" | "resubmit"} sessionKey={sha256(ctx.session.sessionId).slice(0, 16)} />}
       {kycPending && (!viewingAsAdmin || customerView) && <KycRunBar step={ob.step as "profile" | "kyc" | "review" | "resubmit"} />}
       {shippingOnly && (!viewingAsAdmin || customerView) && <GrowthRunBar portal href={f.modules.online_store.enabled ? "/portal/store/" : "/online-store/"} />}
