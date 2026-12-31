@@ -29,6 +29,8 @@ export const ENDED_ISSUES: Record<Proof["kind"], string[]> = {
 };
 /** They want something besides the parcel arriving. */
 const ASKS_MORE = /\bpod\b|proof|signature|sign copy|cancel|training|पीओडी|प्रूफ|कैंसल|कैंसिल|रद्द/i;
+/** "5 shipments not picked up": one AWB does not speak for all of them. */
+const SEVERAL = /\b([2-9]|\d{2,3}|two|three|four|five|all|both|dono|sabhi|teen|char|paanch)\s+(of\s+)?(the\s+|my\s+|our\s+)?(shipments?|parcels?|orders?|awbs?|consignments?|pickups?|packets?)\b|(दोनों|सभी|[2-9]|[०-९]+)\s*(पार्सल|ऑर्डर|शिपमेंट)/i;
 /** A longer chat than this is about more than one thing: the AI reads it. */
 const SHORT_CHAT = 6;
 
@@ -70,7 +72,7 @@ export async function ticketProof(t: Ticket, msgs: Message[]): Promise<Proof | n
   const text = [t.category === CHAT_CATEGORY ? "" : t.subject, ...mine.map((m) => m.body)].join("\n");
   const clear = !owed && kind !== "returned" && t.category !== "pod" && at > asked
     && !(t.category === CHAT_CATEGORY && mine.length > SHORT_CHAT)
-    && !NOT_THE_PARCEL.test(text) && !ASKS_MORE.test(text) && !(await namesAnother(t, mine.map((m) => m.body)));
+    && !NOT_THE_PARCEL.test(text) && !ASKS_MORE.test(text) && !SEVERAL.test(text) && !(await namesAnother(t, mine.map((m) => m.body)));
   return { verdict: clear ? "solved" : "look", kind, at, on: on ?? at, status: s.status };
 }
 

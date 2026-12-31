@@ -193,7 +193,7 @@ describe("the AWB's own tracking settles a ticket", () => {
     expect((await row(id)).status).toBe("open");
   });
   it("shows delivered but not received, money, proof of delivery, another parcel: never closed by rule", async () => {
-    for (const [box, text] of [["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["pickup", "please cancel this order"], ["delivery", "AWB9001 also not delivered"]]) {
+    for (const [box, text] of [["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["pickup", "please cancel this order"], ["pickup", "We had 5 shipments, none of them picked up"], ["pickup", "dono parcel ka pickup nahi hua"], ["delivery", "AWB9001 also not delivered"]]) {
       const id = await make(box, "delivered", { text }); await scan("delivered", after);
       expect(await solve(id), `${box} ${text}`).toBeNull();
     }
