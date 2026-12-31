@@ -1,7 +1,6 @@
 import { BrandLogo } from "@/components/BrandLogo";
 import Link from "next/link";
 import { CheckCircle2, Search } from "lucide-react";
-import "@/styles/auth-v7.css";
 
 /** Split auth layout matching vishwaship.com/login: brand/benefit panel left, form right. */
 export function AuthShell({ children, variant = "customer" }: { children: React.ReactNode; variant?: "customer" | "staff" | "franchise" }) {
@@ -11,7 +10,7 @@ export function AuthShell({ children, variant = "customer" }: { children: React.
       ? ["Your own referral link", "All your customers in one place", "Their shipments and wallet balances", "Business volume month by month"]
       : ["All customer shipments in one place", "Pricing, wallets and COD reconciliation", "KYC review and support queues", "Role-based access with audit trail"];
   return (
-    <div className={variant === "customer" ? "vs auth7" : "vs"}>
+    <div className="vs">
       <div className="auth">
         <div className="l">
           <Link href="/">

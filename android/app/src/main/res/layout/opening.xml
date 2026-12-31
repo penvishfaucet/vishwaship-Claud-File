@@ -1,68 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Opening screen: Vishwaship logo animation, then the customer portal opens. -->
+<!-- Opening screen: only the orange Vishwaship box logo, no words (owner 2027-01-01); then the customer portal opens. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/vs_white">
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+    <ImageView
+        android:id="@+id/logo"
+        android:layout_width="132dp"
+        android:layout_height="132dp"
         android:layout_gravity="center"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
-
-        <!-- The full logo, running in like a wave (WaveLogoView). -->
-        <in.vishwaship.app.WaveLogoView
-            android:id="@+id/logo"
-            android:layout_width="300dp"
-            android:layout_height="100dp" />
-
-        <FrameLayout
-            android:layout_width="220dp"
-            android:layout_height="4dp"
-            android:layout_marginTop="10dp">
-
-            <View
-                android:id="@+id/line"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@drawable/vs_line" />
-        </FrameLayout>
-
-        <!-- Tagline (same as the website hero), in Archivo like the site: small spaced capitals, then the promise. -->
-        <TextView
-            android:id="@+id/tagline"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:fontFamily="@font/archivo_semibold"
-            android:letterSpacing="0.32"
-            android:text="BIG &amp; SMALL"
-            android:textColor="#FF051C46"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tagline2"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="@font/archivo_extrabold"
-            android:letterSpacing="-0.01"
-            android:text="We Ship It All."
-            android:textColor="#FFFE6519"
-            android:textSize="28sp" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/secure"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="48dp"
-        android:drawablePadding="6dp"
-        android:gravity="center"
-        android:text="🔒  Secure · vishwaship.in"
-        android:textColor="#99051C46"
-        android:textSize="13sp" />
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitCenter"
+        android:src="@drawable/vs_box" />
 </FrameLayout>

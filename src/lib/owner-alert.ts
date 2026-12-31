@@ -3,8 +3,8 @@
  * The app shows tag "owner:alert:…" on its own channel with a 12 second ring (android/app AppDelegationService);
  * "owner:quiet:…" is an ordinary notification (night).
  */
-/** Offered only on Admin → App Notifications: customers on 2.2.1 need no update for it. */
-export const OWNER_ALERT_APP = { versionCode: 14, versionName: "2.3.0", file: "/downloads/vishwaship-2.3.0.apk" } as const;
+/** The first app version with the ring is 2.3.0 (14); older apps are offered the current APK here. */
+export const OWNER_ALERT_APP = { versionCode: 14, versionName: "2.4.0", file: "/downloads/vishwaship-2.4.0.apk" } as const;
 export const OWNER_ALERT_MAX = 5;
 
 /** The ring is for 8 am to 10 pm India time; at night the message comes with the phone's ordinary sound. */

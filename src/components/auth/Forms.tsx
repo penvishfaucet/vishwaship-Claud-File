@@ -135,7 +135,7 @@ export function LoginForm({ next, googleEnabled, googleFirebase, err, msg, linkE
   return (
     <>
       <Seg active="login" next={next} />
-      <h1 style={{ fontSize: "var(--t-l,24px)" }}>Welcome back</h1>
+      <h1 style={{ fontSize: 24 }}>Welcome back</h1>
       <p className="muted small" style={{ margin: "4px 0 18px" }}>Login with your email or mobile number</p>
       {linkEmail && <p className="note small mb12" role="status"><b>Link your Google account:</b> an account with {linkEmail} already exists. Log in with its password once to connect Google — your shipments, wallet and profile stay on this account.</p>}
       {err && GOOGLE_MSG[err] && <p className="err small" role="alert">{msg || GOOGLE_MSG[err]}</p>}
@@ -188,7 +188,7 @@ export function WelcomeDetailsForm({ init, mobileLocked, next }: { init: { name:
   const [state, action, pending] = useActionState(saveWelcomeDetails, undefined);
   return (
     <>
-      <h1 style={{ fontSize: "var(--t-l,24px)" }}>Almost done — tell us about your business</h1>
+      <h1 style={{ fontSize: 24 }}>Almost done — tell us about your business</h1>
       <p className="muted small" style={{ margin: "4px 0 18px" }}>We need these once, so our team can help you start shipping.</p>
       <form className="col" style={{ gap: 14 }} onSubmit={keepValues(action)}>
         <input type="hidden" name="next" value={next ?? ""} />
@@ -207,7 +207,7 @@ export function SignupForm({ next, googleEnabled, googleFirebase, phone }: { nex
   return (
     <>
       <Seg active="signup" next={next} />
-      <h1 style={{ fontSize: "var(--t-l,24px)" }}>Create your account</h1>
+      <h1 style={{ fontSize: 24 }}>Create your account</h1>
       <p className="muted small" style={{ margin: "4px 0 18px" }}>Verify your email to get started</p>
       <GoogleButton enabled={googleEnabled} firebase={googleFirebase} next={next} label="Continue with Google" />
       <PhoneOtpLogin config={phone ?? null} next={next} />
@@ -251,7 +251,7 @@ export function ForgotPasswordForm() {
   const { email, setEmail, sentTo, cool, busy, note, send, change, valid } = useEmailOtp("reset");
   return (
     <>
-      <h1 style={{ fontSize: "var(--t-l,24px)" }}>Reset your password</h1>
+      <h1 style={{ fontSize: 24 }}>Reset your password</h1>
       <p className="muted small" style={{ margin: "4px 0 18px" }}>We will email a 6-digit code to your registered email address.</p>
       <form className="col" style={{ gap: 14 }} onSubmit={keepValues(action)}>
         <div className="field">

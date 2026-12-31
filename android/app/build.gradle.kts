@@ -21,8 +21,9 @@ val signingProps = Properties().apply {
 // site can offer "New version available".
 // 2.3.0 (14): the owner's alert has its own ring. Offered only on Admin → App Notifications (src/lib/owner-alert.ts), so
 // customers on 2.2.1 are not asked to update for it.
-val appVersionCode = 14
-val appVersionName = "2.3.0"
+// 2.4.0 (15): opens with only the box logo, no words. Offered to everybody.
+val appVersionCode = 15
+val appVersionName = "2.4.0"
 
 android {
     namespace = "in.vishwaship.app"
