@@ -1,0 +1,116 @@
+"use client";
+import Link from "next/link";
+import { Search, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { SUPPORT_BOXES, type SupportBox, supportBox } from "@/lib/support-boxes";
+
+/**
+ * Admin → Support Chat, first screen (owner 2026-12-31): every open ticket sorted into boxes, like the Simple CRM. A box
+ * opens its tickets in the same WhatsApp-like chat. The owner and managers choose here who works each box.
+ */
+type Person = { id: string; name: string };
+type Overview = { boxes: Array<{ key: SupportBox; open: number; waiting: number; mine: number; people: Person[] }>; total: number; mine: number; staff?: Person[] };
+const URL_ = "/api/admin/support-chat/boxes/";
+const to = (b: string) => `/admin/support-chat/?b=${b}`;
+
+export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
+  const [d, setD] = useState<Overview | null>(null);
+  const [err, setErr] = useState(false);
+  const [team, setTeam] = useState<SupportBox | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(URL_, { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      setD(await r.json()); setErr(false);
+    } catch { setErr(true); }
+  }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 20_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  if (!d) return <p className="wa-empty" role="status">{err ? "Could not load the boxes. Trying again…" : "Loading…"}</p>;
+  return (
+    <div className="sb">
+      <form className="sb-search" role="search" onSubmit={(e) => { e.preventDefault(); const q = String(new FormData(e.currentTarget).get("q") ?? "").trim(); if (q) onSearch(q); }}>
+        <Search size={17} aria-hidden /><input name="q" type="search" placeholder="Search AWB, order, ticket ID or customer in all boxes" aria-label="Search all tickets" maxLength={60} />
+      </form>
+      <div className="sb-top">
+        <Link href={to("all")} className="sb-pill">All open tickets <b>{d.total}</b></Link>
+        <Link href={to("mine")} className="sb-pill">Given to me <b>{d.mine}</b></Link>
+      </div>
+      <div className="sc-boxes sb-grid">
+        {d.boxes.map((c) => {
+          const b = supportBox(c.key);
+          return (
+            <div key={c.key} className="sb-cell">
+              <Link href={to(c.key)} className={`sc-box ${b.tone}`}>
+                <b>{c.open}</b><span>{b.label}</span><small>{b.hint}</small>
+                {c.waiting > 0 && <small className="sb-wait">{c.waiting} waiting for our reply</small>}
+              </Link>
+              {d.staff
+                ? <button type="button" className="sb-team" onClick={() => setTeam(c.key)}><Users size={14} aria-hidden /> <span>{c.people.length ? c.people.map((p) => p.name).join(", ") : "Choose team"}</span></button>
+                : <p className="sb-team"><Users size={14} aria-hidden /> <span>{c.people.length ? c.people.map((p) => p.name).join(", ") : "Whole team"}</span></p>}
+            </div>
+          );
+        })}
+      </div>
+      {team && d.staff && <TeamDialog box={team} staff={d.staff} now={d.boxes.find((b) => b.key === team)?.people ?? []} onClose={() => setTeam(null)} onSaved={() => { setTeam(null); void load(); }} />}
+    </div>
+  );
+}
+
+function TeamDialog({ box, staff, now, onClose, onSaved }: { box: SupportBox; staff: Person[]; now: Person[]; onClose: () => void; onSaved: () => void }) {
+  const [on, setOn] = useState<string[]>(now.map((p) => p.id));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [onClose]);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await fetch(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ box, people: on }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message ?? "Not saved. Try again.");
+      onSaved();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="sb-back" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sb-dlg" role="dialog" aria-modal="true" aria-label={`Team for ${supportBox(box).label}`}>
+        <h2>{supportBox(box).label}: team</h2>
+        <p>Its tickets are shared out between these people, the one with the fewest open tickets gets the next. A salesman sees only the boxes chosen for them.</p>
+        <div className="sb-people">
+          {staff.map((p) => <label key={p.id}><input type="checkbox" checked={on.includes(p.id)} onChange={(e) => setOn((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} /> {p.name}</label>)}
+          {!staff.length && <p>No staff yet. Add people in Staff &amp; Roles.</p>}
+        </div>
+        {err && <p className="wa-err" role="alert">{err}</p>}
+        <div className="sb-acts"><button type="button" className="wai-btn" onClick={onClose}>Cancel</button><button type="button" className="wai-btn green" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save team"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+/** On an open ticket: its box and its person. A box chosen here is never changed by the machine again. */
+export function PlaceTicket({ id, box, assignedTo, staff, canWrite, limited, onDone }: { id: string; box: string; assignedTo: string | null; staff: Person[]; canWrite: boolean; limited: boolean; onDone: () => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (body: { box?: string; assignedTo?: string | null }) => {
+    setErr(null); setBusy(true);
+    try {
+      const r = await fetch(`/api/admin/support-chat/${id}/place/`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message ?? "Not saved. Try again.");
+      onDone();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="sb-place">
+      <label>Box<select value={box} disabled={!canWrite || busy} onChange={(e) => void save({ box: e.target.value })}>{SUPPORT_BOXES.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>
+      {!limited && <label>Given to<select value={assignedTo ?? ""} disabled={!canWrite || busy} onChange={(e) => void save({ assignedTo: e.target.value || null })}>
+        <option value="">Nobody</option>
+        {assignedTo && !staff.some((p) => p.id === assignedTo) && <option value={assignedTo}>Former staff</option>}
+        {staff.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select></label>}
+      {err && <p className="wa-err" role="alert">{err}</p>}
+    </div>
+  );
+}

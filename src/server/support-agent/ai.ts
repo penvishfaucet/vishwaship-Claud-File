@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { ISSUE_KEYS, ISSUE_TYPES, type PartnerMails } from "@/lib/support-agent";
+import { SUPPORT_BOXES, SUPPORT_BOX_KEYS, type SupportBox } from "@/lib/support-boxes";
 
 /**
  * The AI support agent's Claude calls. Each is one Messages API request with a JSON-schema answer (structured
@@ -91,6 +92,7 @@ const mailsNote = (m: PartnerMails | undefined) => (!m || m === "each" ? null
   : `COMPLAINT MAILS TO COURIERS ${m === "hold" ? "ARE PAUSED TODAY: a complaint is registered on our side but has NOT reached the courier" : "GO ONCE A DAY: a new complaint is registered now and reaches the courier with our next daily report"}. This overrides the wording rules above: never write that the courier was told, asked or contacted now, or that it is being taken up with them now. Say that the complaint is registered and that every update comes to them right here. Go on filling issueType, escalate and the partner mail as usual. This waiting alone is no reason for a call by the owner: do not write that our team is checking or will call because of it.`);
 
 const S = { type: "string" } as const;
+const BOX_LIST = SUPPORT_BOXES.map((b) => `${b.key} (${b.ai})`).join("; ");
 const ISSUE_LIST = ISSUE_TYPES.map((i) => `${i.key} (${i.en})`).join(", ");
 
 const COMMON = [
@@ -157,12 +159,13 @@ const ticketSystem = (chat: boolean) => [
   "10. ownerCall: can this go on ONLY with a person of our team? The owner then gets an urgent mail, and he wants no mail for anything you or the courier can settle. 'team': neither you nor the courier can do the next step: a refund, compensation or other money decision, a loss to the customer's business they want made good, a parcel the courier declared lost or damaged, a wrong charge, an account or KYC change, a special rate, a promise by our team not kept, a technical fault, a threat with a legal step or a public complaint. 'no': everything else. A pickup not done, a late, stuck or failed delivery, a re-attempt, a return or a POD is ALWAYS 'no', also when the customer is angry or asks again: the courier is mailed and reminded for it (escalate), and you calm the customer yourself.",
   "Write that our team is checking, will check or will tell them something ONLY when ownerCall is 'team' or wantsPerson is true, and always choose 'team' when you have to write it because the answer is not in your facts. For pickup, delivery and return problems never write it: say that the complaint is with the courier (or registered, when the mails wait) and that the update comes to them here.",
   "ownerWhy and ownerNext: only for the owner, never shown to the customer, in HINGLISH: everyday Hindi written in Latin letters ('Grahak 4 din se parcel ka wait kar raha hai'), never in Devanagari and never as English sentences, one or two short sentences each. ownerWhy: what the customer's problem is and since when. ownerNext: what he should say or do when he calls. Fill both when ownerCall is not 'no' or wantsPerson is true, otherwise empty strings. Do not tell the customer that the owner will call.",
+  `11. box: the kind of problem the customer has NOW, going by their newest message and the facts; it sorts the ticket for our team. One of: ${BOX_LIST}. When the customer says the parcel has reached the receiver while our status is still not delivered, always wrong_transit; when our status is delivered and the receiver did not get it, always not_received.`,
 ].join("\n");
 
 const TICKET_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["language", "understood", "issueType", "escalate", "customerReply", "partnerSubject", "partnerBody", "shipmentAwb", "courierPictures", "duplicateOf", "wantsPerson", "ownerCall", "ownerWhy", "ownerNext"],
-  properties: { ownerCall: { type: "string", enum: ["no", "team"] }, ownerWhy: S, ownerNext: S, wantsPerson: { type: "boolean" }, duplicateOf: S, shipmentAwb: S, courierPictures: { type: "array", items: { type: "integer" } }, language: S, understood: S, issueType: { type: "string", enum: ISSUE_KEYS }, escalate: { type: "boolean" }, customerReply: S, partnerSubject: S, partnerBody: S },
+  required: ["language", "understood", "issueType", "escalate", "customerReply", "partnerSubject", "partnerBody", "shipmentAwb", "courierPictures", "duplicateOf", "wantsPerson", "ownerCall", "ownerWhy", "ownerNext", "box"],
+  properties: { box: { type: "string", enum: SUPPORT_BOX_KEYS }, ownerCall: { type: "string", enum: ["no", "team"] }, ownerWhy: S, ownerNext: S, wantsPerson: { type: "boolean" }, duplicateOf: S, shipmentAwb: S, courierPictures: { type: "array", items: { type: "integer" } }, language: S, understood: S, issueType: { type: "string", enum: ISSUE_KEYS }, escalate: { type: "boolean" }, customerReply: S, partnerSubject: S, partnerBody: S },
 };
 const cut = (n: number) => z.string().transform((s) => s.trim().slice(0, n));
 const TicketAnalysis = z.object({
@@ -173,6 +176,7 @@ const TicketAnalysis = z.object({
   wantsPerson: z.boolean().optional().transform((x) => !!x),
   ownerCall: z.enum(["no", "team"]).default("no"), ownerWhy: cut(500).default(""), ownerNext: cut(400).default(""),
   customerReply: cut(3000), partnerSubject: cut(160), partnerBody: cut(6000),
+  box: z.enum(SUPPORT_BOX_KEYS).optional().catch(undefined),
 });
 export type TicketAnalysis = z.infer<typeof TicketAnalysis>;
 
@@ -204,6 +208,14 @@ export async function analyzeTicket(a: { chat?: boolean; partnerMails?: PartnerM
     `<customer_messages>\n${convo}\n</customer_messages>`,
   ].filter(Boolean).join("\n\n");
   return ask(ticketSystem(!!a.chat), user, TICKET_SCHEMA, TicketAnalysis, a.images);
+}
+
+/** Only the box of a ticket that the agent has not read (server/support/boxes.ts). */
+export async function chooseBox(a: { subject: string; category: string; said: string; status: string | null }): Promise<SupportBox> {
+  const r = await ask([COMMON, `Sort this customer support ticket by the kind of problem the customer has now. box is one of: ${BOX_LIST}.`].join("\n"),
+    [`Ticket category: ${a.category}`, a.status ? `Status of the parcel in our system: ${a.status.replace(/_/g, " ")}` : "No parcel is linked.", `<customer_messages>\n${a.subject}\n${a.said.slice(0, 4000)}\n</customer_messages>`].join("\n\n"),
+    { type: "object", additionalProperties: false, required: ["box"], properties: { box: { type: "string", enum: SUPPORT_BOX_KEYS } } }, z.object({ box: z.enum(SUPPORT_BOX_KEYS) }));
+  return r.box;
 }
 
 // ------------------------------------------------------------------ 1c. a quiet ticket: solved, or who does it wait for?

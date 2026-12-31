@@ -10,7 +10,7 @@ import { SidebarBrand } from "@/components/BrandLogo";
 
 type BellData = { items: Array<{ id: string; title: string; href: string | null; createdAt: string; unseen: boolean }>; unseen: number; pendingRecharges: number };
 
-export function AdminShell({ user, allowed, logout, children, bell, markSeen, navBadges }: { user: { name: string; role: string }; allowed: string[]; logout: () => Promise<void>; children: React.ReactNode; bell?: BellData; markSeen?: () => Promise<void>; navBadges?: Record<string, NavBadgeData> }) {
+export function AdminShell({ user, allowed, logout, children, bell, markSeen, navBadges, extra = [] }: { user: { name: string; role: string }; allowed: string[]; logout: () => Promise<void>; /** pages opened for this person besides the role */ extra?: string[]; children: React.ReactNode; bell?: BellData; markSeen?: () => Promise<void>; navBadges?: Record<string, NavBadgeData> }) {
   const [bellOpen, setBellOpen] = useState(false);
   const badge = bell?.unseen ?? 0;
   const path = usePathname();
@@ -35,7 +35,7 @@ export function AdminShell({ user, allowed, logout, children, bell, markSeen, na
         <SidebarBrand href="/admin/" label="ADMIN PORTAL" onClick={() => setDrawer(false)} />
         <nav>
           {ADMIN_NAV.map((g) => {
-            const items = g.items.filter((i) => allowed.includes(i.perm));
+            const items = g.items.filter((i) => allowed.includes(i.perm) || extra.includes(i.href));
             if (!items.length) return null;
             return (
               <div key={g.group}>

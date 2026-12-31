@@ -460,6 +460,11 @@ export async function scheduleSweeps() {
       }
     } catch (e) { console.error("[support agent]", (e as Error).message); }
   }
+  // Support boxes (owner 2026-12-31): every ticket in its box, every 5 minutes
+  if (minute % 5 === 4) {
+    try { await enqueue("support.boxes", {}, { dedupeKey: `support.boxes:${Math.floor(minute / 5)}` }); }
+    catch (e) { console.error("[support boxes]", (e as Error).message); }
+  }
   // Owner 2026-12-28: a customer waiting an hour for an answer → mail to the owner, every 5 minutes
   try { await enqueue("owner.call_sweep", {}, { dedupeKey: `owner.call_sweep:${Math.floor(minute / 5)}` }); }
   catch (e) { console.error("[owner call]", (e as Error).message); }
@@ -577,6 +582,12 @@ registerHandler("support.carry", async (): Promise<JobResult> => {
   await carryTickets();
   return { done: true };
 });
+/** support.boxes — tickets without a box get one. */
+registerHandler("support.boxes", async (): Promise<JobResult> => {
+  await (await import("@/server/support/boxes")).sweepBoxes();
+  return { done: true };
+});
+
 /** support.pickup_watch — bookings not picked up after 8 hours are raised with the courier; collected ones are closed. */
 registerHandler("support.pickup_watch", async (): Promise<JobResult> => {
   await (await import("@/server/support-agent/pickup-watch")).sweepPickupWatch();

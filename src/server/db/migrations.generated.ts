@@ -2479,5 +2479,17 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
   "bps": true,
   "folderMillis": 1800790000000,
   "hash": "f6e8b4df8926457f931d5068e79e76d75db11070d2ab71c436d3329e088955fb"
+ },
+ {
+  "tag": "0151_support_boxes",
+  "sql": [
+   "-- Support boxes (owner 2026-12-31): the box of each ticket and who chose it (rule | ai | staff).\n-- Two optional columns and an index; older tickets get their box from the app. Rollback: rollback/0151_support_boxes.down.sql\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"box\" text;\n",
+   "\nALTER TABLE \"tickets\" ADD COLUMN IF NOT EXISTS \"box_by\" text;\n",
+   "\nCREATE INDEX IF NOT EXISTS \"tickets_box_status\" ON \"tickets\" (\"box\", \"status\");\n",
+   "\n-- Tickets from the form now also show in the chat inbox, which counts unread messages: what is already there is not new\nUPDATE \"tickets\" SET \"staff_read_at\" = \"updated_at\" WHERE \"category\" <> 'chat' AND \"staff_read_at\" IS NULL;\n"
+  ],
+  "bps": true,
+  "folderMillis": 1800800000000,
+  "hash": "da1f50b91e30caa0ff1438ef205cfc0c2484b3febf8cc4a77e3f210a771b176f"
  }
 ];

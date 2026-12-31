@@ -1,23 +1,28 @@
 "use client";
+import "@/styles/simple-crm.css";
 import "@/styles/support-chat.css";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Info, Lock, MessageCircle, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STATE_LABEL } from "@/lib/support";
+import { isSupportBox, supportBox } from "@/lib/support-boxes";
 import type { ChatSummary } from "@/lib/support-chat";
+import { PlaceTicket, SupportBoxes } from "./SupportBoxes";
 import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
 import { SwipeToast } from "./SwipeToast";
 
 /**
  * Admin → Support Chat (owner 2026-12-06): WhatsApp-Web-like inbox. Chats on the left (unread first-class), the
  * conversation in the middle, the customer and the AWB on the right. Polls every 5 s (list) / 4 s (open chat).
+ * First the boxes (owner 2026-12-31), then ?b=<box | mine | all> = the tickets of that box.
  */
 
-type Row = ChatSummary & { business: string; orgId: string };
+type Row = ChatSummary & { business: string; orgId: string; subject: string; person: string | null };
 type Detail = {
-  chat: ChatSummary & { business: string; orgId: string; createdAt: string };
-  customer: { business: string; kyc: string; name: string | null; email: string | null; mobile: string | null; walletPaise: number };
+  chat: ChatSummary & { business: string; orgId: string; createdAt: string; subject: string; category: string; assignedTo: string | null };
+  limited: boolean; staff: Array<{ id: string; name: string }>;
+  customer: { business: string; kyc: string; name: string | null; email: string | null; mobile: string | null; walletPaise: number | null };
   shipment: null | { id: string; awb: string | null; carrier: string; service: string | null; status: string; orderNumber: string | null; orderId: string; payment: string; codPaise: number; consignee: string; city: string; pincode: string; bookedAt: string };
   messages: UiMessage[];
 };
@@ -47,9 +52,19 @@ async function once<T>(key: string, f: () => Promise<T | null>): Promise<T | nul
 export function AdminInbox({ canWrite }: { canWrite: boolean }) {
   const router = useRouter();
   const sp = useSearchParams();
+  // a link to one chat (popup, mail) opens it at once; otherwise the boxes come first
+  if (!sp.get("b") && !sp.get("c")) return <SupportBoxes onSearch={(q) => router.push(`/admin/support-chat/?b=all&q=${encodeURIComponent(q)}`)} />;
+  return <Inbox key={sp.get("b") ?? "all"} canWrite={canWrite} />;
+}
+
+function Inbox({ canWrite }: { canWrite: boolean }) {
+  const router = useRouter();
+  const sp = useSearchParams();
   const selected = sp.get("c");
-  const [filter, setFilter] = useState<"open" | "closed" | "all">("open");
-  const [q, setQ] = useState("");
+  const b = sp.get("b"), box = b === "mine" || isSupportBox(b) ? b : null;
+  const title = box === "mine" ? "Given to me" : box ? supportBox(box).label : "All tickets";
+  const [filter, setFilter] = useState<"open" | "closed" | "all">(sp.get("q") ? "all" : "open");
+  const [q, setQ] = useState(sp.get("q") ?? "");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [info, setInfo] = useState(false);
@@ -57,9 +72,9 @@ export function AdminInbox({ canWrite }: { canWrite: boolean }) {
 
   const selRef = useRef(selected); selRef.current = selected;
   const loadList = useCallback(async () => {
-    const r = await once("list", () => getJson<{ chats: Row[] }>(`/api/admin/support-chat/?filter=${filter}&q=${encodeURIComponent(qRef.current)}`));
+    const r = await once("list", () => getJson<{ chats: Row[] }>(`/api/admin/support-chat/?filter=${filter}${box ? `&box=${box}` : ""}&q=${encodeURIComponent(qRef.current)}`));
     if (r) setRows(r.chats);
-  }, [filter]);
+  }, [filter, box]);
   useEffect(() => {
     void loadList();
     const t = setInterval(() => { if (document.visibilityState === "visible") void loadList(); }, 5000);
@@ -90,6 +105,7 @@ export function AdminInbox({ canWrite }: { canWrite: boolean }) {
     <div className={`wai${selected ? " chat" : ""}${info ? " info" : ""}`}>
       <aside className="wai-side" aria-label="Chats">
         <div className="wai-sh">
+          <Link className="sb-back-row" href="/admin/support-chat/"><ArrowLeft size={18} aria-hidden /> {title}</Link>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search AWB, order, chat ID or customer" aria-label="Search chats" />
           <div className="wai-tabs" role="tablist">
             {(["open", "closed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f === "open" ? "Open" : f === "closed" ? "Closed" : "All"}</button>)}
@@ -97,14 +113,15 @@ export function AdminInbox({ canWrite }: { canWrite: boolean }) {
         </div>
         <div className="wa-list">
           {rows === null && <p className="wa-empty">Loading…</p>}
-          {rows?.length === 0 && <p className="wa-empty">No {filter === "all" ? "" : filter} chats{q ? ` for “${q}”` : ""}.</p>}
+          {rows?.length === 0 && <p className="wa-empty">No {filter === "all" ? "" : filter} tickets here{q ? ` for “${q}”` : ""}.</p>}
           {rows?.map((c) => (
             <button key={c.id} type="button" className={`wa-li${c.id === selected ? " on" : ""}`} onClick={() => pick(c.id)}>
               <span className="wa-av" style={{ width: 44, height: 44, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{c.business.slice(0, 1).toUpperCase()}</span>
               <span className="wa-li-m">
                 <span className="wa-li-r"><b>{c.business}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
-                <span className="wa-li-r"><span className="wa-li-p">{c.awb ? `AWB ${c.awb} · ` : ""}{c.last ? `${c.last.from === "support" ? "You: " : c.last.from === "bot" ? "Bot: " : ""}${c.last.body}` : ""}</span>
+                <span className="wa-li-r"><span className="wa-li-p">{c.awb ? `AWB ${c.awb} · ` : ""}{c.last ? `${c.last.from === "support" ? "You: " : c.last.from === "bot" ? "Bot: " : ""}${c.last.body}` : c.subject}</span>
                   <small className={`wa-closed tks-${c.state}`}>{STATE_LABEL[c.state]}</small>{c.unread > 0 && <i className="wa-un">{c.unread}</i>}</span>
+                {(!box || box === "mine" || c.person) && <span className="wa-li-r"><small className="sb-tag">{[!box || box === "mine" ? supportBox(c.box).label : null, c.person].filter(Boolean).join(" · ")}</small></span>}
               </span>
             </button>
           ))}
@@ -117,7 +134,7 @@ export function AdminInbox({ canWrite }: { canWrite: boolean }) {
       </div>
       <aside className="wai-info" aria-label="Customer and shipment">
         {info && <button type="button" className="wa-hbtn" style={{ color: "#54656f", float: "right" }} aria-label="Close details" onClick={() => setInfo(false)}><X size={18} /></button>}
-        {detail ? <Details d={detail} /> : <p className="wa-empty">Customer and AWB details show here.</p>}
+        {detail ? <Details d={detail} canWrite={canWrite} reload={async () => { await loadChat(); void loadList(); }} /> : <p className="wa-empty">Customer and AWB details show here.</p>}
       </aside>
     </div>
   );
@@ -182,7 +199,7 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
         <span className="wa-av" style={{ width: 38, height: 38, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{d.customer.business.slice(0, 1).toUpperCase()}</span>
         <div className="wa-ht">
           <b>{d.customer.business}</b>
-          <span>{d.chat.number}{d.chat.awb ? ` · AWB ${d.chat.awb}` : ""}{d.chat.topic ? ` · ${d.chat.topic}` : ""}</span>
+          <span>{d.chat.number}{d.chat.awb ? ` · AWB ${d.chat.awb}` : ""}{` · ${supportBox(d.chat.box).label}`}</span>
         </div>
         {canWrite && (closed
           ? <button type="button" className="wa-hbtn" title="Reopen chat" aria-label="Reopen chat" disabled={busy} onClick={() => void setStatus("open")}><RotateCcw size={19} /></button>
@@ -222,10 +239,13 @@ function DraftComposer({ text, onSend, onCancel, onTyping }: { text: string; onT
   );
 }
 
-function Details({ d }: { d: Detail }) {
+function Details({ d, canWrite, reload }: { d: Detail; canWrite: boolean; reload: () => Promise<void> }) {
   const s = d.shipment;
   return (
     <>
+      <h3>Ticket</h3>
+      <p style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}>{d.chat.subject}</p>
+      <PlaceTicket key={d.chat.id} id={d.chat.id} box={d.chat.box} assignedTo={d.chat.assignedTo} staff={d.staff} canWrite={canWrite} limited={d.limited} onDone={() => void reload()} />
       <h3>Customer</h3>
       <p style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 600 }}>{d.customer.business}</p>
       <div className="wai-kv">
@@ -233,10 +253,10 @@ function Details({ d }: { d: Detail }) {
         {d.customer.mobile && <><span>Mobile</span><b><a href={`tel:${d.customer.mobile}`}>{d.customer.mobile}</a></b></>}
         {d.customer.email && <><span>Email</span><b>{d.customer.email}</b></>}
         <span>KYC</span><b>{nice(d.customer.kyc || "—")}</b>
-        <span>Wallet</span><b>{inr(d.customer.walletPaise)}</b>
+        {d.customer.walletPaise !== null && <><span>Wallet</span><b>{inr(d.customer.walletPaise)}</b></>}
       </div>
       <div className="wai-acts">
-        <Link className="wai-btn" href={`/admin/customers/${d.chat.orgId}/`}>Open customer</Link>
+        {!d.limited && <Link className="wai-btn" href={`/admin/customers/${d.chat.orgId}/`}>Open customer</Link>}
         {d.customer.mobile && <a className="wai-btn" href={`https://wa.me/91${d.customer.mobile.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener">WhatsApp customer</a>}
       </div>
       <h3>Shipment</h3>
@@ -251,12 +271,10 @@ function Details({ d }: { d: Detail }) {
             <span>Receiver</span><b>{s.consignee}{s.city ? `, ${s.city}` : ""}{s.pincode ? ` ${s.pincode}` : ""}</b>
             <span>Booked</span><b>{new Date(s.bookedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</b>
           </div>
-          <div className="wai-acts">
-            {s.awb && <Link className="wai-btn green" href={`/admin/tickets/?q=${encodeURIComponent(s.awb)}`}>Full AWB details</Link>}
-            <Link className="wai-btn" href={`/admin/tickets/?open=${d.chat.id}`}>Open as ticket</Link>
-          </div>
+          {!d.limited && s.awb && <div className="wai-acts"><Link className="wai-btn green" href={`/admin/tickets/?q=${encodeURIComponent(s.awb)}`}>Full AWB details</Link></div>}
         </>
-      ) : <p className="small muted">General chat (no AWB attached).</p>}
+      ) : <p className="small muted">No AWB attached.</p>}
+      {!d.limited && <div className="wai-acts"><Link className="wai-btn" href={`/admin/tickets/?open=${d.chat.id}`}>Open as ticket</Link></div>}
       <h3>Chat</h3>
       <div className="wai-kv">
         <span>ID</span><b>{d.chat.number}</b>
