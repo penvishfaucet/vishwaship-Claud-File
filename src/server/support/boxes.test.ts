@@ -114,3 +114,23 @@ describe("support boxes", () => {
     expect((await B.sweepBoxes()).read).toBe(0);
   });
 });
+
+describe("Urgent call and Solved (owner 2026-12-31)", () => {
+  const promise = async (id: string) => { await db.insert(schema.ticketMessages).values({ id: `p_${id}`, ticketId: id, authorUserId: "system:support-agent", authorKind: "staff", body: "Our team will call you shortly." }); };
+  it("both boxes count and list their tickets; a salesman of the call box sees only those", async () => {
+    const { forgetCalls } = await import("@/server/owner-promise");
+    const a = await ticket({ box: "cod" }), b = await ticket({ box: "cod" }), c = await ticket({ box: "cod", status: "resolved" }), e = await ticket({ box: "cod", status: "closed" });
+    await promise(a); await promise(c); forgetCalls();
+    const own = (await actor("own", "owner"))!;
+    const o = await B.boxOverview(own);
+    expect(o.call).toMatchObject({ open: 1, people: [] }); expect(o.solved.n).toBe(2);
+    const list = async (box: string, who = own) => (await chat.staffInbox({ box, actor: who, userId: who.userId })).map((r) => r.id).sort();
+    expect(await list("call")).toEqual([a]); expect(await list("solved")).toEqual([c, e].sort()); expect(await list("cod")).toEqual([a, b].sort());
+    expect(await actor("s1", "sales")).toBeNull();
+    await B.saveBoxPeople("call", ["s1"], "own");
+    const s1 = (await actor("s1", "sales"))!;
+    expect(await list("call", s1)).toEqual([a]); expect(await B.maySee(s1, a)).toBe(true); expect(await B.maySee(s1, b)).toBe(false);
+    expect((await chat.staffCalls(s1)).list.map((x) => x.ticketId)).toEqual([a]);
+    expect((await chat.staffThread(a, { actor: s1 }))?.callSince).toBeTruthy(); expect((await chat.staffThread(b, { actor: own }))?.callSince).toBeNull();
+  });
+});

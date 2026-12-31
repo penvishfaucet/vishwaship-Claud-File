@@ -16,7 +16,8 @@ vi.mock("@/server/email/transport", () => ({
   senderVerification: async () => ({ status: "verified", detail: "" }),
 }));
 const P = await import("./owner-promise");
-const { nextReminder, teamPromise } = await import("@/lib/owner-call");
+const { callPromise, nextReminder, teamPromise } = await import("@/lib/owner-call");
+const { WANTS_PERSON } = await import("@/lib/support-boxes");
 const { saveAgentSettings } = await import("@/server/support-agent/agent");
 const { addMessage } = await import("@/server/support/tickets");
 const { GET, POST } = await import("@/app/api/public/owner-done/route");
@@ -151,5 +152,42 @@ describe("Ho gaya button", () => {
     expect(await P.promiseStep(j.p)).toBe("handled"); expect(await P.sweepPromises()).toBe(0); expect(sent).toHaveLength(0);
     await say(id, SAYS); // promised again later: starts again
     expect((await jobs()).filter((x) => x.status === "queued")).toHaveLength(1);
+  });
+});
+
+describe("the Urgent call box", () => {
+  const CALL = "Our team will call you shortly.";
+  beforeEach(async () => { P.forgetCalls(); await db.delete(schema.crmNotifications); });
+  const calls = async () => { P.forgetCalls(); return (await P.openCalls()).map((c) => c.ticketId); };
+  it.each([CALL, "Our team will be in touch with you as promised.", "The delay is Shadowfax's, and we will call you as soon as it is delivered.", "The call our team promised you is still pending, and I've flagged it to them again.", "Hamari team aapko jald call karegi.", "Hum aapse phone par baat karenge.", "हमारी टीम आपसे बात करेगी", "हम आपको कॉल करेंगे"])("a call is owed: %s", (x) => expect(callPromise(x)).toBe(true));
+  it.each(["The courier will call you before delivery.", "Please call us on 079-6586-5868.", "Our team is in touch with Delhivery.", "Delivery boy aapko call karega.", "कूरियर आपको कॉल करेगा", "Your parcel was delivered today."])("no call is owed: %s", (x) => expect(callPromise(x)).toBe(false));
+
+  it("holds the ticket until a person answers, it is solved, or Call done; the longest wait first", async () => {
+    const a = await ticket(), b = await ticket(), c = await ticket();
+    await say(a, CALL); await say(b, SAYS); await say(c, "Your parcel is at the Jaipur hub.");
+    expect(await calls()).toEqual([a, b]);
+    await say(b, "Maine check kar liya, refund ho gaya.", "u_staff"); expect(await calls()).toEqual([a]);
+    expect(await P.stopPromise(a, { userId: "u_staff" })).toBeTruthy(); expect(await calls()).toEqual([]);
+    await say(a, CALL); expect(await calls()).toEqual([a]); // promised again
+    await db.update(schema.tickets).set({ status: "resolved" }).where(eq(schema.tickets.id, a)); expect(await calls()).toEqual([]);
+  });
+  it("a customer who asked for a person is in it, another reason for the team is not", async () => {
+    const a = await ticket(), b = await ticket(), at = new Date().toISOString();
+    await db.update(schema.tickets).set({ care: { at, on: "team", why: WANTS_PERSON, next: "x", nudges: 0 } }).where(eq(schema.tickets.id, a));
+    await db.update(schema.tickets).set({ care: { at, on: "team", why: "The courier mail is not sent yet", next: "x", nudges: 0 } }).where(eq(schema.tickets.id, b));
+    expect(await calls()).toEqual([a]);
+    await P.stopPromise(a, { userId: "u_staff" }); expect(await calls()).toEqual([]);
+    expect((await db.select().from(schema.tickets).where(eq(schema.tickets.id, a)))[0].care).toBeNull();
+  });
+  it("rings the chosen team once per reminder, everybody who answers tickets when nobody is chosen, and nobody at night", async () => {
+    await db.insert(schema.users).values([{ id: "st_own", kind: "staff", name: "Own", staffRole: "owner" }, { id: "st_sales", kind: "staff", name: "Ravi", staffRole: "sales" }]).onConflictDoNothing();
+    const id = await ticket(); await say(id, CALL);
+    const [j] = await jobs(), noon = new Date("2027-01-05T12:00:00+05:30"), rung = async () => (await db.select().from(schema.crmNotifications)).map((r) => r.userId);
+    await P.promiseStep(j.p, new Date("2027-01-05T02:00:00+05:30")); expect(await rung()).toEqual([]);
+    await P.promiseStep(j.p, noon); await P.promiseStep(j.p, noon); expect(await rung()).toEqual(["st_own"]);
+    const { saveBoxPeople } = await import("@/server/support/boxes");
+    await saveBoxPeople("call", ["st_sales"], "st_own");
+    await P.promiseStep({ ...j.p, step: 1 }, noon); expect(await rung()).toEqual(["st_own", "st_sales"]);
+    const [n] = await db.select().from(schema.crmNotifications); expect(n).toMatchObject({ category: "escalation", href: `/admin/support-chat/?b=call&c=${id}` }); expect(n.title).toContain("Shree Traders");
   });
 });

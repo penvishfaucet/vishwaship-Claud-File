@@ -1,7 +1,7 @@
 import "server-only";
 import { apiStaff, requireStaff } from "@/server/auth/session";
 import { can, type StaffRole } from "@/server/auth/rbac";
-import { type SupportActor, givenSupport } from "./boxes";
+import { type SupportActor, callsOf, givenSupport } from "./boxes";
 
 /**
  * Who may open Support Chat: staff with the ticket permission see everything; anybody else (a salesman) only when the owner
@@ -12,7 +12,7 @@ export async function supportActor(s: { userId: string; name: string; role: Staf
   const write = can(s.role, "tickets.write");
   if (can(s.role, "tickets.read")) return { ...base, canWrite: write, canAssign: write && (can(s.role, "staff.manage") || can(s.role, "crm.manage")), only: null };
   const only = await givenSupport(s.userId);
-  return only ? { ...base, canWrite: true, canAssign: false, only } : null;
+  return only ? { ...base, canWrite: true, canAssign: false, only, calls: await callsOf(s.userId) } : null;
 }
 export async function apiSupport(): Promise<SupportActor | null> {
   const s = await apiStaff();

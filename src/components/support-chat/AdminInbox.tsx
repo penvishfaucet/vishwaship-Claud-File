@@ -3,14 +3,15 @@ import "@/styles/simple-crm.css";
 import "@/styles/support-chat.css";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Info, Lock, MessageCircle, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Info, Lock, MessageCircle, PhoneCall, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STATE_LABEL } from "@/lib/support";
-import { isSupportBox, supportBox } from "@/lib/support-boxes";
+import { CALL_BOX, isSupportBox, SOLVED_BOX, supportBox } from "@/lib/support-boxes";
 import type { ChatSummary } from "@/lib/support-chat";
 import { PlaceTicket, SupportBoxes } from "./SupportBoxes";
 import { Composer, Thread, type UiMessage, cid, listTime, timeOf } from "./ui";
 import { SwipeToast } from "./SwipeToast";
+import { ringCall, unlockSound } from "./call-ring";
 
 /**
  * Admin → Support Chat (owner 2026-12-06): WhatsApp-Web-like inbox. Chats on the left (unread first-class), the
@@ -21,6 +22,7 @@ import { SwipeToast } from "./SwipeToast";
 type Row = ChatSummary & { business: string; orgId: string; subject: string; person: string | null };
 type Detail = {
   chat: ChatSummary & { business: string; orgId: string; createdAt: string; subject: string; category: string; assignedTo: string | null };
+  /** The customer waits for a call of our team since then. */ callSince: string | null;
   limited: boolean; staff: Array<{ id: string; name: string }>;
   customer: { business: string; kyc: string; name: string | null; email: string | null; mobile: string | null; walletPaise: number | null };
   shipment: null | { id: string; awb: string | null; carrier: string; service: string | null; status: string; orderNumber: string | null; orderId: string; payment: string; codPaise: number; consignee: string; city: string; pincode: string; bookedAt: string };
@@ -61,8 +63,8 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
   const router = useRouter();
   const sp = useSearchParams();
   const selected = sp.get("c");
-  const b = sp.get("b"), box = b === "mine" || isSupportBox(b) ? b : null;
-  const title = box === "mine" ? "Given to me" : box ? supportBox(box).label : "All tickets";
+  const b = sp.get("b"), box = b === "mine" || b === "call" || b === "solved" || isSupportBox(b) ? b : null;
+  const title = box === "mine" ? "Given to me" : box === "call" ? CALL_BOX.label : box === "solved" ? SOLVED_BOX.label : box ? supportBox(box).label : "All tickets";
   const [filter, setFilter] = useState<"open" | "closed" | "all">(sp.get("q") ? "all" : "open");
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -107,13 +109,13 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
         <div className="wai-sh">
           <Link className="sb-back-row" href="/admin/support-chat/"><ArrowLeft size={18} aria-hidden /> {title}</Link>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search AWB, order, chat ID or customer" aria-label="Search chats" />
-          <div className="wai-tabs" role="tablist">
+          {box !== "call" && box !== "solved" && <div className="wai-tabs" role="tablist">
             {(["open", "closed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f === "open" ? "Open" : f === "closed" ? "Closed" : "All"}</button>)}
-          </div>
+          </div>}
         </div>
         <div className="wa-list">
           {rows === null && <p className="wa-empty">Loading…</p>}
-          {rows?.length === 0 && <p className="wa-empty">No {filter === "all" ? "" : filter} tickets here{q ? ` for “${q}”` : ""}.</p>}
+          {rows?.length === 0 && <p className="wa-empty">{box === "call" && !q ? "Nobody is waiting for a call." : <>No {filter === "all" ? "" : filter} tickets here{q ? ` for “${q}”` : ""}.</>}</p>}
           {rows?.map((c) => (
             <button key={c.id} type="button" className={`wa-li${c.id === selected ? " on" : ""}`} onClick={() => pick(c.id)}>
               <span className="wa-av" style={{ width: 44, height: 44, background: "#dfe5e7", color: "#54656f", fontWeight: 700 }}>{c.business.slice(0, 1).toUpperCase()}</span>
@@ -121,7 +123,7 @@ function Inbox({ canWrite }: { canWrite: boolean }) {
                 <span className="wa-li-r"><b>{c.business}</b><small className={c.unread ? "un" : ""}>{c.last ? listTime(c.last.at) : ""}</small></span>
                 <span className="wa-li-r"><span className="wa-li-p">{c.awb ? `AWB ${c.awb} · ` : ""}{c.last ? `${c.last.from === "support" ? "You: " : c.last.from === "bot" ? "Bot: " : ""}${c.last.body}` : c.subject}</span>
                   <small className={`wa-closed tks-${c.state}`}>{STATE_LABEL[c.state]}</small>{c.unread > 0 && <i className="wa-un">{c.unread}</i>}</span>
-                {(!box || box === "mine" || c.person) && <span className="wa-li-r"><small className="sb-tag">{[!box || box === "mine" ? supportBox(c.box).label : null, c.person].filter(Boolean).join(" · ")}</small></span>}
+                {(!box || !isSupportBox(box) || c.person) && <span className="wa-li-r"><small className="sb-tag">{[!box || !isSupportBox(box) ? supportBox(c.box).label : null, c.person].filter(Boolean).join(" · ")}</small></span>}
               </span>
             </button>
           ))}
@@ -183,6 +185,14 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
       return false;
     }
   };
+  const called = async (solved: boolean) => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await fetch(`/api/admin/support-chat/${id}/called/`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ solved }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message ?? "Not saved. Try again.");
+      await reload();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
   const setStatus = async (status: "open" | "closed") => {
     setBusy(true); setErr(null);
     const fd = new FormData();
@@ -206,6 +216,13 @@ function ChatPane({ d, canWrite, onBack, onInfo, reload }: { d: Detail | null; c
           : <button type="button" className="wa-hbtn" title="Close chat (solved)" aria-label="Close chat" disabled={busy} onClick={() => { if (confirm("Close this chat as solved? The customer can start a new chat any time.")) void setStatus("closed"); }}><Lock size={18} /></button>)}
         <button type="button" className="wa-hbtn" aria-label="Customer and AWB details" onClick={onInfo}><Info size={19} /></button>
       </header>
+      {d.callSince && <div className="sb-callbar">
+        <span><PhoneCall size={16} aria-hidden /> <b>Call {d.customer.name ?? d.customer.business}</b> Waiting since {listTime(d.callSince)}</span>
+        <span className="sb-callacts">
+          {d.customer.mobile && <a className="wai-btn green" href={`tel:${d.customer.mobile}`}>{d.customer.mobile}</a>}
+          {canWrite && <><button type="button" className="wai-btn" disabled={busy} onClick={() => void called(true)}>Call done, solved</button><button type="button" className="wai-btn" disabled={busy} onClick={() => void called(false)}>Call done, not solved yet</button></>}
+        </span>
+      </div>}
       <Thread messages={messages} mine={(m) => m.from !== "customer"}
         label={(m) => (m.from === "bot" ? "🤖 Bot" : m.from === "support" ? m.by ?? "Vishwaship" : null)}
         fileHref={(m, i) => (m.pending ? null : `/api/admin/tickets/${id}/files/?m=${m.id}&i=${i}`)} />
@@ -283,6 +300,42 @@ function Details({ d, canWrite, reload }: { d: Detail; canWrite: boolean; reload
         <span>Started</span><b>{new Date(d.chat.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}</b>
       </div>
     </>
+  );
+}
+
+type Call = { ticketId: string; key: string; since: string; business: string; number: string; awb: string | null };
+/** Every Admin page, also in a background tab: rings and shows a red popup for every new urgent call (owner 2026-12-31). */
+export function UrgentCallWatcher() {
+  const [calls, setCalls] = useState<Call[]>([]);
+  useEffect(() => {
+    const KEY = "vs-calls-rung";
+    const read = (): string[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? "[]") as string[]; } catch { return []; } };
+    let waiting = false;
+    const ring = () => { waiting = !ringCall(); };
+    // the browser plays nothing before the first click or key: a call that came earlier rings then
+    const unlock = () => { unlockSound(); if (waiting) setTimeout(ring, 200); };
+    const tick = async () => {
+      const r = await once("calls", () => getJson<{ calls?: { list: Call[] } }>("/api/admin/support-chat/?lite=1"));
+      if (!r?.calls) return;
+      const rung = read(), fresh = r.calls.list.filter((c) => !rung.includes(c.key));
+      setCalls((old) => [...old.filter((o) => r.calls!.list.some((c) => c.key === o.key)), ...fresh.filter((f) => !old.some((o) => o.key === f.key))]);
+      if (!fresh.length) return;
+      // written first, so a second tab of this computer does not ring too
+      try { localStorage.setItem(KEY, JSON.stringify([...rung, ...fresh.map((c) => c.key)].slice(-300))); } catch { /* ignore */ }
+      ring();
+    };
+    void tick();
+    const t = setInterval(tick, 30_000);
+    document.addEventListener("pointerdown", unlock); document.addEventListener("keydown", unlock);
+    return () => { clearInterval(t); document.removeEventListener("pointerdown", unlock); document.removeEventListener("keydown", unlock); };
+  }, []);
+  const c = calls[0];
+  if (!c) return null;
+  return (
+    <SwipeToast key={c.key} href={calls.length > 1 ? "/admin/support-chat/?b=call" : `/admin/support-chat/?b=call&c=${c.ticketId}`} className="wa-toast admin sb-calltoast" onClose={() => setCalls([])}>
+      <span className="wa-av" style={{ width: 36, height: 36, background: "#b91c1c", color: "#fff" }}><PhoneCall size={18} aria-hidden /></span>
+      <span className="wa-toast-t"><b>{calls.length > 1 ? `${calls.length} customers are waiting for our call` : `Urgent call: ${c.business}`}</b><span>{calls.length > 1 ? calls.slice(0, 4).map((x) => x.business).join(", ") : `${c.number}${c.awb ? `, AWB ${c.awb}` : ""}. We told them that our team will talk to them.`}</span></span>
+    </SwipeToast>
   );
 }
 

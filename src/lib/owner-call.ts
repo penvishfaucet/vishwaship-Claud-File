@@ -41,6 +41,18 @@ export function teamPromise(text: string): boolean {
     || /\b(we|i)('ll| will| are| am)\b.{0,60}\b(check|checking|look into|looking into|get back|let you know|find out)\b/i.test(x));
 }
 
+/** "Our team will call you / talk to you / be in touch with you": a call is owed, whoever has the parcel's problem. */
+export function callPromise(text: string): boolean {
+  return text.split(/[.!?।\n]+/).some((x) => {
+    if (/\b(courier|delhivery|blue ?dart|ekart|dtdc|shadowfax|xpressbees|amazon|delivery (boy|partner|agent|person|executive)|rider|hub)\b|कूरियर|हब/i.test(x) && !/\b(we|our team|hum|hamari)\b|हम/i.test(x)) return false;
+    return /\b(will|shall|promised)\b.{0,40}\b(call|contact|reach out to|speak (to|with)|talk (to|with)|touch with)\b.{0,12}\byou\b/i.test(x)
+      || /['’]ll\b.{0,40}\b(call|contact|speak (to|with)|talk (to|with))\b.{0,12}\byou\b/i.test(x)
+      || /\b(give you a call|call you back|you will (get|receive) a call)\b/i.test(x) || /\bcall\b.{0,30}\bpromised\b.{0,30}\bpending\b/i.test(x)
+      || /\baap(ko|se|ke saath)\b.{0,40}\b(call|phone|baat|sampark|contact)\b.{0,20}\b(kar(ega|egi|enge)|ho(gi|ga)|aa?yeg[ai])\b/i.test(x)
+      || /(आपको|आपसे).{0,40}(कॉल|फ़ोन|फोन|बात|संपर्क|सम्पर्क).{0,20}(करेगी|करेगा|करेंगे|होगी|आएगा|आएगी)/.test(x);
+  });
+}
+
 /** Reminders 2, 3 and 4 hours after the first mail, then every 2 hours; at night (10 pm to 8 am) they wait for the morning. */
 export function nextReminder(start: Date, step: number, now: Date): Date {
   const h = step <= 3 ? step + 1 : 4 + (step - 3) * 2;

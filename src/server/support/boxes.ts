@@ -3,7 +3,8 @@ import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL 
 import { audit } from "@/server/audit";
 import type { StaffRole } from "@/server/auth/rbac";
 import { getDb, schema } from "@/server/db/client";
-import { SUPPORT_BOXES, type SupportBox, boxByRules, isSupportBox } from "@/lib/support-boxes";
+import { SUPPORT_BOXES, type SupportBox, type TeamBox, boxByRules, isSupportBox, isTeamBox } from "@/lib/support-boxes";
+import { openCalls } from "@/server/owner-promise";
 import { ticketStates } from "./state";
 
 /**
@@ -15,14 +16,14 @@ import { ticketStates } from "./state";
 const T = schema.tickets, M = schema.ticketMessages;
 const KEY = "support_boxes";
 const DONE = ["resolved", "closed"];
-export type BoxPeople = Partial<Record<SupportBox, string[]>>;
+export type BoxPeople = Partial<Record<TeamBox, string[]>>;
 type Row = typeof T.$inferSelect;
 
 export async function boxPeople(): Promise<BoxPeople> {
   const db = await getDb();
   const [r] = await db.select({ v: schema.pricingSettings.value }).from(schema.pricingSettings).where(eq(schema.pricingSettings.key, KEY));
   const out: BoxPeople = {};
-  for (const [k, v] of Object.entries((r?.v as Record<string, unknown>) ?? {})) if (isSupportBox(k) && Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
+  for (const [k, v] of Object.entries((r?.v as Record<string, unknown>) ?? {})) if (isTeamBox(k) && Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
   return out;
 }
 export async function activeStaff() {
@@ -121,7 +122,7 @@ export async function sweepBoxes(limit = 10, now = new Date()) {
 
 // ------------------------------------------------------------------ who may see what
 
-export type SupportActor = { userId: string; name: string; role: StaffRole; canWrite: boolean; canAssign: boolean; /** null = every ticket; else only these boxes and the tickets given to this person */ only: SupportBox[] | null };
+export type SupportActor = { userId: string; name: string; role: StaffRole; canWrite: boolean; canAssign: boolean; /** null = every ticket; else only these boxes and the tickets given to this person */ only: SupportBox[] | null; /** the open urgent calls, for a person given only some boxes who also works that box */ calls?: string[] };
 export async function boxesOf(userId: string): Promise<SupportBox[]> {
   const all = await boxPeople();
   return SUPPORT_BOXES.filter((b) => all[b.key]?.includes(userId)).map((b) => b.key);
@@ -129,14 +130,18 @@ export async function boxesOf(userId: string): Promise<SupportBox[]> {
 /** Has this person (without the ticket permission) been given a box or a ticket? */
 export async function givenSupport(userId: string) {
   const only = await boxesOf(userId);
-  if (only.length) return only;
+  if (only.length || (await boxPeople()).call?.includes(userId)) return only;
   const [t] = await (await getDb()).select({ id: T.id }).from(T).where(and(eq(T.assignedTo, userId), notInArray(T.status, DONE))).limit(1);
   return t ? only : null;
 }
+/** The open urgent calls of a person given only some boxes; undefined = that box is not his. */
+export async function callsOf(userId: string) {
+  return (await boxPeople()).call?.includes(userId) ? (await openCalls()).map((c) => c.ticketId) : undefined;
+}
 /** The tickets this person may see. */
-export function scopeOf(a: Pick<SupportActor, "only" | "userId">): SQL | undefined {
+export function scopeOf(a: Pick<SupportActor, "only" | "userId" | "calls">): SQL | undefined {
   if (!a.only) return undefined;
-  return a.only.length ? or(inArray(T.box, a.only), eq(T.assignedTo, a.userId)) : eq(T.assignedTo, a.userId);
+  return or(eq(T.assignedTo, a.userId), a.only.length ? inArray(T.box, a.only) : undefined, a.calls?.length ? inArray(T.id, a.calls) : undefined);
 }
 export async function maySee(a: SupportActor, ticketId: string) {
   if (!a.only) return true;
@@ -150,9 +155,11 @@ export type BoxCard = { key: SupportBox; open: number; waiting: number; mine: nu
 export async function boxOverview(a: SupportActor) {
   await boxNew();
   const db = await getDb();
-  const [rows, people, staff] = await Promise.all([
+  const day = new Date(Math.floor((Date.now() + 330 * 60_000) / 86_400_000) * 86_400_000 - 330 * 60_000);
+  const [rows, people, staff, calls, [solved]] = await Promise.all([
     db.select({ id: T.id, status: T.status, shipmentId: T.shipmentId, box: T.box, assignedTo: T.assignedTo }).from(T).where(and(notInArray(T.status, DONE), scopeOf(a))),
-    boxPeople(), activeStaff(),
+    boxPeople(), activeStaff(), openCalls(),
+    db.select({ n: sql<number>`count(*)::int`, today: sql<number>`(count(*) filter (where ${T.updatedAt} >= ${day.toISOString()}::timestamptz))::int` }).from(T).where(and(inArray(T.status, DONE), scopeOf(a))),
   ]);
   const states = await ticketStates(rows);
   const cards: BoxCard[] = SUPPORT_BOXES.filter((b) => !a.only || a.only.includes(b.key) || rows.some((r) => r.box === b.key)).map((b) => {
@@ -160,11 +167,13 @@ export async function boxOverview(a: SupportActor) {
     return { key: b.key, open: list.length, waiting: list.filter((r) => states.get(r.id) === "pending").length, mine: list.filter((r) => r.assignedTo === a.userId).length,
       people: (people[b.key] ?? []).flatMap((id) => staff.filter((s) => s.id === id)).map((s) => ({ id: s.id, name: s.name })) };
   });
-  return { boxes: cards, total: rows.length, mine: rows.filter((r) => r.assignedTo === a.userId).length, ...(a.canAssign ? { staff } : {}) };
+  const mine = calls.filter((c) => rows.some((r) => r.id === c.ticketId));
+  const callers = (people.call ?? []).flatMap((id) => staff.filter((s) => s.id === id)).map((s) => ({ id: s.id, name: s.name }));
+  return { call: { open: mine.length, since: mine[0]?.since ?? null, people: callers }, solved: { n: Number(solved?.n ?? 0), today: Number(solved?.today ?? 0) }, boxes: cards, total: rows.length, mine: rows.filter((r) => r.assignedTo === a.userId).length, ...(a.canAssign ? { staff } : {}) };
 }
 
 /** The owner / a manager chooses who works a box. Its open tickets without a person, or of someone taken off, are shared out. */
-export async function saveBoxPeople(box: SupportBox, ids: string[], by: string) {
+export async function saveBoxPeople(box: TeamBox, ids: string[], by: string) {
   const db = await getDb(), staff = await activeStaff();
   const next = [...new Set(ids)].filter((id) => staff.some((s) => s.id === id)).slice(0, 20);
   const before = await db.transaction(async (tx) => {
@@ -174,6 +183,10 @@ export async function saveBoxPeople(box: SupportBox, ids: string[], by: string) 
     await tx.update(schema.pricingSettings).set({ value: { ...cur, [box]: next }, updatedAt: new Date() }).where(eq(schema.pricingSettings.key, KEY));
     return cur[box] ?? [];
   });
+  if (box === "call") { // everybody of it sees every call: whoever is free calls
+    await audit({ actorUserId: by, actorKind: "staff", action: "support_box.people", targetType: "support_box", targetId: box, details: { before, after: next } });
+    return { shared: 0 };
+  }
   const gone = before.filter((id) => !next.includes(id));
   const rows = await db.select({ id: T.id }).from(T).where(and(eq(T.box, box), notInArray(T.status, DONE), gone.length ? or(isNull(T.assignedTo), inArray(T.assignedTo, gone)) : isNull(T.assignedTo))).orderBy(asc(T.createdAt));
   for (const t of rows) await db.update(T).set({ assignedTo: await pickPerson(next) }).where(eq(T.id, t.id));

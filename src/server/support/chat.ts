@@ -1,4 +1,5 @@
 import "server-only";
+import { openCalls } from "@/server/owner-promise";
 import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, ilike, sql, type SQL } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import { getDb, schema } from "@/server/db/client";
@@ -207,7 +208,7 @@ export async function customerUnread(orgId: string) {
 export type InboxFilter = "open" | "closed" | "all";
 
 /** Everything (null), or what a person given only some boxes may see. */
-type Scope = Pick<SupportActor, "only" | "userId"> | null;
+type Scope = Pick<SupportActor, "only" | "userId" | "calls"> | null;
 const within = (s: Scope | undefined) => (s ? scopeOf(s) : undefined);
 
 /**
@@ -217,15 +218,20 @@ const within = (s: Scope | undefined) => (s ? scopeOf(s) : undefined);
 export async function staffInbox(a: { filter?: InboxFilter; q?: string; limit?: number; box?: string | null; actor?: Scope; userId?: string } = {}) {
   const db = await getDb();
   const conds: Array<SQL | undefined> = [within(a.actor)];
-  if (a.box === "mine") conds.push(eq(T.assignedTo, a.userId ?? ""));
+  const calls = a.box === "call" ? await openCalls() : null;
+  if (calls) conds.push(calls.length ? inArray(T.id, calls.map((c) => c.ticketId)) : sql`false`);
+  else if (a.box === "solved") conds.push(inArray(T.status, ["resolved", "closed"]));
+  else if (a.box === "mine") conds.push(eq(T.assignedTo, a.userId ?? ""));
   else if (a.box === "other") conds.push(or(eq(T.box, "other"), isNull(T.box)));
   else if (a.box) conds.push(eq(T.box, a.box));
-  if ((a.filter ?? "open") === "open") conds.push(notInArray(T.status, ["resolved", "closed"]));
+  if (a.box !== "solved" && (a.filter ?? "open") === "open") conds.push(notInArray(T.status, ["resolved", "closed"]));
   if (a.filter === "closed") conds.push(inArray(T.status, ["resolved", "closed"]));
   const q = (a.q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
   if (q) { const like = `%${q}%`; conds.push(or(ilike(T.number, like), ilike(T.awb, like), ilike(T.orderNumber, like), ilike(schema.orgs.businessName, like), eq(schema.orgs.merchantId, q))!); }
   const rows = await db.select({ t: T, business: schema.orgs.businessName, unread: unreadForStaff, person: schema.users.name }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).leftJoin(schema.users, eq(schema.users.id, T.assignedTo))
     .where(and(...conds)).orderBy(desc(T.updatedAt)).limit(a.limit ?? 200);
+  // the customer who waits longest for the call is first
+  if (calls) rows.sort((x, y) => calls.findIndex((c) => c.ticketId === x.t.id) - calls.findIndex((c) => c.ticketId === y.t.id));
   const last = await lastMessages(rows.map((r) => r.t.id));
   const states = await ticketStates(rows.map((r) => r.t));
   return rows.map((r) => ({ ...summary(r.t, last.get(r.t.id), Number(r.unread), states.get(r.t.id)!), business: r.business, orgId: r.t.orgId, subject: r.t.subject, person: r.person ?? null }));
@@ -260,6 +266,7 @@ export async function staffThread(ticketId: string, opts: { markRead?: boolean; 
   return {
     chat: { ...summary(t, undefined, 0, (await ticketStates([t])).get(t.id)!), business: org?.business ?? "", orgId: t.orgId, createdAt: t.createdAt.toISOString(), subject: t.subject, category: t.category, assignedTo: t.assignedTo },
     /** a person given only some boxes: no wallet, no links to pages he cannot open, cannot give tickets to others */
+    callSince: (await openCalls()).find((c) => c.ticketId === t.id)?.since ?? null,
     limited, staff: limited ? [] : await activeStaff(),
     customer: { business: org?.business ?? "", kyc: org?.kyc ?? "", name: owner?.name ?? null, email: owner?.email ?? null, mobile: owner?.mobile ?? null, walletPaise: limited ? null : Number(w?.p ?? 0) },
     shipment,
@@ -295,6 +302,15 @@ export async function staffUnread(actor: Scope = null) {
     chats: Number(row?.chats ?? 0), unread: Number(row?.n ?? 0),
     latest: latest ? { id: latest.id, ticketId: latest.ticketId, business: latest.business, awb: latest.awb, body: preview(latest.body, latest.attachments), at: latest.at.toISOString() } : null,
   };
+}
+
+/** Urgent calls for the watcher on every Admin page (it rings for a new one). */
+export async function staffCalls(actor: Scope = null) {
+  const db = await getDb(), all = await openCalls();
+  if (!all.length) return { n: 0, list: [] };
+  const rows = await db.select({ id: T.id, number: T.number, awb: T.awb, business: schema.orgs.businessName }).from(T).innerJoin(schema.orgs, eq(schema.orgs.id, T.orgId)).where(and(within(actor), inArray(T.id, all.map((c) => c.ticketId))));
+  const list = all.flatMap((c) => rows.filter((r) => r.id === c.ticketId).map((r) => ({ ticketId: r.id, key: c.key, since: c.since, business: r.business, number: r.number, awb: r.awb })));
+  return { n: list.length, list: list.slice(0, 50) };
 }
 
 /** "online" in the chat header: someone of our team has the Admin panel open right now (Team Live heartbeat). */

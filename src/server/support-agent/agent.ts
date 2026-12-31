@@ -5,7 +5,7 @@ import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
 import { watchPromise } from "@/server/owner-promise";
-import { boxOfIssue } from "@/lib/support-boxes";
+import { boxOfIssue, VOICE_ONLY, WANTS_PERSON } from "@/lib/support-boxes";
 import { setBox } from "@/server/support/boxes";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
@@ -723,8 +723,6 @@ async function raiseWithoutAi(t: { id: string; number: string; category: string;
  * job 20 s after it (queueAgent), so a job that finds a message still newer than SETTLE_MS (opts.settle) leaves it to that job.
  */
 const SETTLE_MS = 15_000;
-const WANTS_PERSON = "The customer asked to talk to a person";
-const VOICE_ONLY = "The customer sent a voice message without text";
 /** A recorded message whose words did not come with it: the AI cannot hear it, a person has to listen. */
 const unheard = (m: { authorKind: string; body: string; attachments: unknown }) => m.authorKind === "customer" && !m.body.trim() && ((m.attachments as TicketAttachment[]) ?? []).some(isVoiceNote);
 export async function handleTicket(ticketId: string, opts: { settle?: boolean; draft?: boolean } = {}): Promise<{ status: string }> {

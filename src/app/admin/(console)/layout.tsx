@@ -16,7 +16,7 @@ import { RenewalAlerts } from "@/components/admin/RenewalAlerts";
 import { renewalAlerts } from "@/server/admin/renewals";
 import { WorkPill } from "@/components/sales360/WorkPill";
 import { StaffHeartbeat } from "@/components/admin/StaffHeartbeat";
-import { SupportChatWatcher } from "@/components/support-chat/AdminInbox";
+import { SupportChatWatcher, UrgentCallWatcher } from "@/components/support-chat/AdminInbox";
 import { staffUnread } from "@/server/support/chat";
 import { supportActor } from "@/server/support/access";
 import { s360Role, stageCounts } from "@/server/sales360/core";
@@ -64,7 +64,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {children}
       <WorkPill uid={s.userId} />
       {!s.impersonatorId && <StaffHeartbeat />}
-      {support && <SupportChatWatcher />}
+      {support && <><SupportChatWatcher /><UrgentCallWatcher /></>}
       {PENDING_TICKETS_POPUP && tk && can(s.role, "tickets.write") && tk.count > 0 && <PendingTicketsPopup count={tk.count} waiting={tk.waiting} oldestSince={tk.oldest?.since ?? null} />}
     </AdminShell>
   );

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiError, parseJson } from "@/server/http";
-import { SUPPORT_BOX_KEYS } from "@/lib/support-boxes";
+import { TEAM_BOX_KEYS } from "@/lib/support-boxes";
 import { apiSupport } from "@/server/support/access";
 import { boxOverview, saveBoxPeople } from "@/server/support/boxes";
 
@@ -18,7 +18,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const a = await apiSupport();
   if (!a?.canAssign) return apiError(403, "forbidden", "Only the owner or a manager can choose the team of a box");
-  const p = await parseJson(req, z.object({ box: z.enum(SUPPORT_BOX_KEYS), people: z.array(z.string().max(64)).max(20) }));
+  const p = await parseJson(req, z.object({ box: z.enum(TEAM_BOX_KEYS), people: z.array(z.string().max(64)).max(20) }));
   if (!p.ok) return p.res;
   return NextResponse.json(await saveBoxPeople(p.data.box, p.data.people, a.userId));
 }

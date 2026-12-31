@@ -170,3 +170,13 @@ button.sb-team{cursor:pointer;color:#0b3d91}
 .wa-cats button.on,.tk-cats a.on{background:#0b2545;border-color:#0b2545;color:#fff}
 .tk-cats{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
 @media (max-width:600px){.sb-grid.sc-boxes{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sb-cell .sc-box{padding:10px 12px}}
+
+/* Urgent call box, bar and popup (owner 2026-12-31) */
+.sc-box.sb-call{background:#fdeaea}.sc-box.sb-call b{color:#b91c1c;display:flex;align-items:center;gap:8px}
+.sc-box.sb-call.now{background:#b91c1c;color:#fff}.sc-box.sb-call.now b,.sc-box.sb-call.now small.sb-wait{color:#fff}
+.sc-box.sb-call.now small{opacity:1}
+button.sb-pill{font-family:inherit;cursor:pointer}
+.sb-callbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#fdeaea;color:#7f1d1d;font-size:13.5px}
+.sb-callbar>span{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sb-callacts .wai-btn{min-height:40px}
+.wa-toast.admin.sb-calltoast{top:146px;border-left-color:#b91c1c;background:#fff5f5}

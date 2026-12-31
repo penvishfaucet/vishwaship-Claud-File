@@ -1,22 +1,26 @@
 "use client";
 import Link from "next/link";
-import { Search, Users } from "lucide-react";
+import { Bell, PhoneCall, Search, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { SUPPORT_BOXES, type SupportBox, supportBox } from "@/lib/support-boxes";
+import { CALL_BOX, SOLVED_BOX, SUPPORT_BOXES, type SupportBox, supportBox, type TeamBox } from "@/lib/support-boxes";
+
+import { ringCall, unlockSound } from "./call-ring";
+import { listTime } from "./ui";
 
 /**
  * Admin → Support Chat, first screen (owner 2026-12-31): every open ticket sorted into boxes, like the Simple CRM. A box
  * opens its tickets in the same WhatsApp-like chat. The owner and managers choose here who works each box.
  */
 type Person = { id: string; name: string };
-type Overview = { boxes: Array<{ key: SupportBox; open: number; waiting: number; mine: number; people: Person[] }>; total: number; mine: number; staff?: Person[] };
+const teamLabel = (b: TeamBox) => (b === "call" ? CALL_BOX.label : supportBox(b).label);
+type Overview = { call: { open: number; since: string | null; people: Person[] }; solved: { n: number; today: number }; boxes: Array<{ key: SupportBox; open: number; waiting: number; mine: number; people: Person[] }>; total: number; mine: number; staff?: Person[] };
 const URL_ = "/api/admin/support-chat/boxes/";
 const to = (b: string) => `/admin/support-chat/?b=${b}`;
 
 export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
   const [d, setD] = useState<Overview | null>(null);
   const [err, setErr] = useState(false);
-  const [team, setTeam] = useState<SupportBox | null>(null);
+  const [team, setTeam] = useState<TeamBox | null>(null);
   const load = useCallback(async () => {
     try {
       const r = await fetch(URL_, { cache: "no-store" });
@@ -39,8 +43,18 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
       <div className="sb-top">
         <Link href={to("all")} className="sb-pill">All open tickets <b>{d.total}</b></Link>
         <Link href={to("mine")} className="sb-pill">Given to me <b>{d.mine}</b></Link>
+        <button type="button" className="sb-pill" onClick={() => { unlockSound(); setTimeout(() => ringCall(new Date(), true), 150); }}><Bell size={15} aria-hidden /> Test the ring</button>
       </div>
       <div className="sc-boxes sb-grid">
+        <div className="sb-cell">
+          <Link href={to("call")} className={`sc-box sb-call${d.call.open ? " now" : ""}`}>
+            <b><PhoneCall size={20} aria-hidden /> {d.call.open}</b><span>{CALL_BOX.label}</span><small>{CALL_BOX.hint}</small>
+            {d.call.since && <small className="sb-wait">Waiting since {listTime(d.call.since)}</small>}
+          </Link>
+          {d.staff
+            ? <button type="button" className="sb-team" onClick={() => setTeam("call")}><Users size={14} aria-hidden /> <span>{d.call.people.length ? d.call.people.map((p) => p.name).join(", ") : "Whole support team"}</span></button>
+            : <p className="sb-team"><Users size={14} aria-hidden /> <span>{d.call.people.length ? d.call.people.map((p) => p.name).join(", ") : "Whole support team"}</span></p>}
+        </div>
         {d.boxes.map((c) => {
           const b = supportBox(c.key);
           return (
@@ -55,13 +69,16 @@ export function SupportBoxes({ onSearch }: { onSearch: (q: string) => void }) {
             </div>
           );
         })}
+        <div className="sb-cell">
+          <Link href={to("solved")} className={`sc-box ${SOLVED_BOX.tone}`}><b>{d.solved.n}</b><span>{SOLVED_BOX.label}</span><small>{SOLVED_BOX.hint}</small>{d.solved.today > 0 && <small>{d.solved.today} today</small>}</Link>
+        </div>
       </div>
-      {team && d.staff && <TeamDialog box={team} staff={d.staff} now={d.boxes.find((b) => b.key === team)?.people ?? []} onClose={() => setTeam(null)} onSaved={() => { setTeam(null); void load(); }} />}
+      {team && d.staff && <TeamDialog box={team} staff={d.staff} now={team === "call" ? d.call.people : d.boxes.find((b) => b.key === team)?.people ?? []} onClose={() => setTeam(null)} onSaved={() => { setTeam(null); void load(); }} />}
     </div>
   );
 }
 
-function TeamDialog({ box, staff, now, onClose, onSaved }: { box: SupportBox; staff: Person[]; now: Person[]; onClose: () => void; onSaved: () => void }) {
+function TeamDialog({ box, staff, now, onClose, onSaved }: { box: TeamBox; staff: Person[]; now: Person[]; onClose: () => void; onSaved: () => void }) {
   const [on, setOn] = useState<string[]>(now.map((p) => p.id));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -76,9 +93,9 @@ function TeamDialog({ box, staff, now, onClose, onSaved }: { box: SupportBox; st
   };
   return (
     <div className="sb-back" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="sb-dlg" role="dialog" aria-modal="true" aria-label={`Team for ${supportBox(box).label}`}>
-        <h2>{supportBox(box).label}: team</h2>
-        <p>Its tickets are shared out between these people, the one with the fewest open tickets gets the next. A salesman sees only the boxes chosen for them.</p>
+      <div className="sb-dlg" role="dialog" aria-modal="true" aria-label={`Team for ${teamLabel(box)}`}>
+        <h2>{teamLabel(box)}: team</h2>
+        <p>{box === "call" ? "Their phones and computers ring for every urgent call, and whoever is free calls. Nobody chosen: the owner and everybody who answers tickets." : "Its tickets are shared out between these people, the one with the fewest open tickets gets the next. A salesman sees only the boxes chosen for them."}</p>
         <div className="sb-people">
           {staff.map((p) => <label key={p.id}><input type="checkbox" checked={on.includes(p.id)} onChange={(e) => setOn((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} /> {p.name}</label>)}
           {!staff.length && <p>No staff yet. Add people in Staff &amp; Roles.</p>}

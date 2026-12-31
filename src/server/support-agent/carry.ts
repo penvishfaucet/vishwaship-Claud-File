@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from
 import { audit } from "@/server/audit";
 import { hideProviders } from "@/server/customer-safe";
 import { queueOwnerCall } from "@/server/owner-call";
-import { watchPromise } from "@/server/owner-promise";
+import { handledAt, watchPromise } from "@/server/owner-promise";
 import { getDb, schema } from "@/server/db/client";
 import { newId } from "@/server/util/ids";
 import { categoryLabel, STATE_LABEL, type TicketCare, whyOpen } from "@/lib/support";
@@ -173,12 +173,14 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
   try {
     const f = t.shipmentId ? await shipmentFacts(t.shipmentId, { refresh: true }) : null;
     const lastCustomer = msgs.filter((m) => m.authorKind === "customer").at(-1);
+    const called = await handledAt(id);
     const nudges = old && lastCustomer && lastCustomer.createdAt.getTime() < Date.parse(old.at) ? old.nudges : 0;
     const r = await reviewTicket({
       partnerMails: settings.mode === "auto" ? settings.partnerMails : "each", chat: t.category === CHAT_CATEGORY, now, category: categoryLabel(t.category), knowledge: settings.knowledge, facts: f ? factSheet(f) : null, cancelled: f ? await cancelNote(f) : null, pickup: f ? pickupNote(f, now) : null,
       partner: f ? partnerLabel(f.provider) : null, complaint: esc ? await complaintBrief(esc) : null, nudges,
       customerName: await customerName(t, lastCustomer?.authorUserId ?? null), account: await accountFacts(t.orgId), others: await otherNews(t, now),
-      messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" })),
+      messages: msgs.filter((m) => m.body.trim() || (m.attachments as unknown[]).length).map((m) => ({ who: m.authorKind === "customer" ? "customer" as const : "support" as const, at: m.createdAt, text: m.body.trim() || "(sent a file)" }))
+        .concat(called ? [{ who: "support" as const, at: called, text: "(Internal note, not seen by the customer: our team spoke to this customer on the phone now. Every call or answer promised before this is done; never say that a call is still pending.)" }] : []).sort((x, y) => x.at.getTime() - y.at.getTime()),
     });
     // the customer wrote while the AI was reading: their message gets its own answer
     const [newest] = await db.select({ id: M.id }).from(M).where(and(eq(M.ticketId, id), eq(M.authorKind, "customer"))).orderBy(desc(M.createdAt)).limit(1);

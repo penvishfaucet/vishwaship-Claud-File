@@ -18,6 +18,13 @@ export const SUPPORT_BOXES = [
   { key: "account", label: "Account issues", hint: "Login, KYC, wallet, recharge, panel", tone: "blue", customer: "Account", ai: "login, KYC, wallet, recharge, bank details, panel or app problem, integration, order entry" },
   { key: "other", label: "Other", hint: "Fits no other box", tone: "grey", customer: "Other", ai: "only when none of the others fits" },
 ] as const;
+/** Two more boxes on the first screen, across all kinds of problems (owner 2026-12-31). A ticket stays in its own box too. */
+export const CALL_BOX = { key: "call", label: "Urgent call", hint: "Our team promised to talk to them", tone: "red" } as const;
+export const SOLVED_BOX = { key: "solved", label: "Solved", hint: "Solved and closed tickets", tone: "green" } as const;
+/** The agent's notes that a person was asked for (support-agent/agent.ts). */
+export const WANTS_PERSON = "The customer asked to talk to a person", VOICE_ONLY = "The customer sent a voice message without text";
+export const CALL_REASONS: string[] = [WANTS_PERSON, VOICE_ONLY];
+export type TeamBox = SupportBox | "call";
 export type SupportBox = (typeof SUPPORT_BOXES)[number]["key"];
 export const SUPPORT_BOX_KEYS = SUPPORT_BOXES.map((b) => b.key) as [SupportBox, ...SupportBox[]];
 export const isSupportBox = (v: unknown): v is SupportBox => typeof v === "string" && (SUPPORT_BOX_KEYS as string[]).includes(v);
@@ -74,3 +81,6 @@ export function boxByRules(t: { category: string; topic?: string | null; text: s
   if (st.startsWith("rto")) return "rto";
   return st || t.category === "shipment" ? "delivery" : "other";
 }
+/** Boxes somebody can be chosen for. */
+export const TEAM_BOX_KEYS = [...SUPPORT_BOXES.map((b) => b.key), CALL_BOX.key] as [TeamBox, ...TeamBox[]];
+export const isTeamBox = (v: unknown): v is TeamBox => typeof v === "string" && (TEAM_BOX_KEYS as string[]).includes(v);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isSupportBox } from "@/lib/support-boxes";
 import { apiSupport } from "@/server/support/access";
 import { apiError } from "@/server/http";
-import { type InboxFilter, staffInbox, staffUnread } from "@/server/support/chat";
+import { type InboxFilter, staffCalls, staffInbox, staffUnread } from "@/server/support/chat";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +12,9 @@ export async function GET(req: Request) {
   if (!s) return apiError(403, "forbidden", "Not allowed");
   const url = new URL(req.url);
   const unread = await staffUnread(s);
-  if (url.searchParams.get("lite") === "1") return NextResponse.json(unread, { headers: { "cache-control": "no-store" } });
+  if (url.searchParams.get("lite") === "1") return NextResponse.json({ ...unread, calls: await staffCalls(s) }, { headers: { "cache-control": "no-store" } });
   const f = url.searchParams.get("filter");
   const filter: InboxFilter = f === "closed" || f === "all" ? f : "open";
-  const b = url.searchParams.get("box"), box = b === "mine" || isSupportBox(b) ? b : null;
+  const b = url.searchParams.get("box"), box = b === "mine" || b === "call" || b === "solved" || isSupportBox(b) ? b : null;
   return NextResponse.json({ ...unread, chats: await staffInbox({ filter, box, actor: s, userId: s.userId, q: url.searchParams.get("q") ?? "" }) }, { headers: { "cache-control": "no-store" } });
 }
