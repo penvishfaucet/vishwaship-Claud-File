@@ -40,7 +40,8 @@ async function openRows(a: SupportActor, box: ShareBox, now: Date) {
     const early = b === "pickup" && now < pickupComplaintAt({ createdAt: s.createdAt, pickupDate: s.pickupDate });
     out.set(key, {
       ticketId: t.id, number: t.number, box: b, provider: s.provider, partner: partnerLabel(s.provider), awb: s.awb, courier: s.carrierName, orderNumber: o.orderNumber, partnerRef: s.providerOrderRef,
-      business: business ?? "", status: s.status, bookedAt: s.createdAt.toISOString(), daysOpen: Math.max(0, Math.floor((now.getTime() - t.createdAt.getTime()) / 86_400_000)),
+      business: business ?? "", status: s.status, bookedAt: s.createdAt.toISOString(), /* a ticket can be older than its parcel (booked again): never more days than since the booking */
+      daysOpen: Math.max(0, Math.floor((now.getTime() - Math.max(t.createdAt.getTime(), s.createdAt.getTime())) / 86_400_000)),
       pickup: [str(from.city), str(from.pincode ?? from.pin)].filter(Boolean).join(" "), city: str(to.city), pincode: str(to.pincode), location: s.lastLocation,
       skip: s.bookingStatus === "cancelled" ? "Cancelled" : shareSkip(b, s.status) ?? (early ? "Pickup not due yet" : null),
     });

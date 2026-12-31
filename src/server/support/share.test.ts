@@ -66,6 +66,11 @@ describe("send to partner", () => {
     expect((await X.shareData(own, "all", NOW)).rows.map((r) => r.skip).sort()).toEqual(["Already picked up", "Pickup not due yet", "Shows Delivered now", null, null].sort());
   });
 
+  it("a ticket older than its booking counts the days from the booking", async () => {
+    await ticket("pickup", {}, { createdAt: new Date("2026-12-20T09:00:00+05:30") });
+    expect((await X.shareData(own, "pickup", NOW)).rows[0].daysOpen).toBe(3);
+  });
+
   it("a person with only some boxes sees only those and cannot mail", async () => {
     const a = await ticket("pickup", {}); await ticket("cod", { status: "delivered" });
     const d = await X.shareData(sales, "all", NOW);
