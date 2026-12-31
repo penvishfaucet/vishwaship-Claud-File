@@ -55,7 +55,7 @@ export function customerRto(a: { costPre: number; estimatePaise: number; markupB
 }
 
 /** "22 Dec 2026, 01:53 PM" (India time) → Date. */
-function panelDate(v: unknown): Date | null {
+export function panelDate(v: unknown): Date | null {
   const d = new Date(`${String(v ?? "").replace(",", "")} GMT+0530`);
   return Number.isNaN(d.getTime()) ? null : d;
 }

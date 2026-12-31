@@ -153,16 +153,18 @@ export async function financeLines(range: { from: Date; to: Date } | null, basis
 }
 
 /** Money outside shipments, one row per event, so any period can be added up from the same rows. */
-type Outside = { at: Date; orgId: string; kind: "store" | "store_cod" | "early_cod" | "discount" | "credit_note" | "razorpay" | "cashfree" | "commission"; paise: number };
+type Outside = { at: Date; orgId: string; kind: "store" | "store_cod" | "early_cod" | "discount" | "credit_note" | "razorpay" | "cashfree" | "commission" | "courier_cashback"; paise: number };
 async function outsideRows(range: { from: Date; to: Date } | null, orgId?: string): Promise<Outside[]> {
   const db = await getDb(), w = (c: string) => (range ? sql`and ${sql.raw(c)} >= ${range.from} and ${sql.raw(c)} <= ${range.to}` : sql``), o = (c: string) => (orgId ? sql`and ${sql.raw(c)} = ${orgId}` : sql``);
-  const [led, com, store, early] = await Promise.all([
+  const [led, com, store, early, cashback] = await Promise.all([
     db.execute(sql`select w.org_id, l.created_at as at, l.kind, l.amount_paise as amt, r.method, coalesce(r.discount_paise, 0) as disc, coalesce(r.paid_paise, r.payable_paise, r.amount_paise) as paid
       from ledger_entries l join wallets w on w.id = l.wallet_id left join recharges r on l.kind = 'recharge_credit' and r.id = l.ref_id
       where (l.kind in ('store_plan', 'store_fee', 'recharge_credit') or (l.kind = 'adjustment_credit' and coalesce(l.ref_type, '') <> 'staff')) ${w("l.created_at")} ${o("w.org_id")}`),
     db.execute(sql`select org_id, earned_at as at, amount_paise as amt from sales_commissions where status = 'earned' ${w("earned_at")} ${o("org_id")}`),
     db.execute(sql`select org_id, fee_charged_at as at, fee_paise as amt from store_orders where fee_via = 'cod' and coalesce(fee_paise, 0) > 0 and fee_charged_at is not null ${w("fee_charged_at")} ${o("org_id")}`),
     earlyCodFees({ orgId, from: range?.from ?? new Date(0), to: range?.to ?? new Date(Date.now() + 86400_000) }),
+    // given to us, not to a customer: left out of a single customer's figures
+    orgId ? Promise.resolve([]) : db.execute(sql`select at, amount_paise as amt from partner_wallet_moves where kind = 'cashback' ${w("at")}`),
   ]);
   const own = new Set(orgId ? [] : await ownAccountIds()), out: Outside[] = [];
   const add = (x: Row, kind: Outside["kind"], paise: number) => { if (paise) out.push({ at: new Date(x.at as string), orgId: String(x.org_id), kind, paise }); };
@@ -175,6 +177,7 @@ async function outsideRows(range: { from: Date; to: Date } | null, orgId?: strin
   for (const x of rowsOf(com)) add(x, "commission", n(x.amt));
   for (const x of rowsOf(store)) add(x, "store_cod", n(x.amt));
   for (const e of early) out.push({ at: e.at, orgId: e.orgId, kind: "early_cod", paise: e.totalPaise });
+  for (const x of rowsOf(cashback)) out.push({ at: new Date(x.at as string), orgId: "", kind: "courier_cashback", paise: n(x.amt) });
   return out.filter((x) => !own.has(x.orgId));
 }
 
@@ -207,6 +210,7 @@ export function statement(lines: Line[], outside: Outside[], expenses: Expense[]
     { key: "courier", label: "Forward courier cost", paise: sum(live, (l) => l.coFwd.pre) }, { key: "co_rto", label: "RTO courier cost", paise: sum(live, (l) => l.coRto.pre) }, { key: "co_weight", label: "Weight adjustment cost", paise: sum(live, (l) => l.coWeight.pre) },
     { key: "co_cod", label: "Courier COD handling", paise: sum(live, (l) => l.coCod.pre) }, { key: "co_other", label: "Other direct shipment cost", paise: sum(live, (l) => l.coOther.pre), note: "other courier charges, message and AI-call cost" },
     { key: "co_cancelled", label: "Cancelled, not returned by courier", paise: sum(gone, (l) => l.cost) },
+    { key: "co_cashback", label: "Less: courier partner cashback", paise: -total("courier_cashback"), note: "recharge cashback from Shipmozo, in full on the day it came into the wallet" },
   ];
   const ex = new Map<string, number>(); let credit = 0, lost = 0;
   for (const e of expenses) { const ok = rowGstCredit(e, { ads: c.ads, wa: c.wa }); if (ok) credit += e.gstPaise; else lost += e.gstPaise; ex.set(e.category, (ex.get(e.category) ?? 0) + e.amountPaise + (ok ? 0 : e.gstPaise)); }

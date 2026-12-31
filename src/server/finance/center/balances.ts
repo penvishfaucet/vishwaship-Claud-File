@@ -47,7 +47,7 @@ export async function courierWallets(asOf: string, from?: string) {
     const fund = await walletFund(w, ledger, until), calculated = began ? e.expectedPaise - rto : null;
     return { wallet: w, fund, /** our records differ from the partner by this much (+ = the partner has more) */ gap: r && fund.paise != null && calculated != null ? fund.paise - calculated : 0, postpaid: w.billing === "postpaid", calculated, shown: r ? { paise: n(r.actual_paise), at: new Date(r.at as string), status: String(r.status), source: String(r.source) } : null,
       hold: w.holdPaise, deposit: w.depositPaise, creditLimit: w.creditLimitPaise, termsAt: w.termsAt, refundPending: missing.reduce((t, m) => t + m.paise, 0), rtoOpen: Math.max(0, e.rtoOpenPaise - rto),
-      recharged: add(["recharge"]), deducted: -add(["booking", "weight"]), returned: add(["cancel_refund", "refund"]), adjusted: add(["adjustment"]), ledger: span,
+      recharged: add(["recharge"]), deducted: -add(["booking", "weight"]), returned: add(["cancel_refund", "refund", "cashback"]), adjusted: add(["adjustment"]), ledger: span,
       sync: w.lastSyncError ? `Failed: ${w.lastSyncError.slice(0, 80)}` : fund.basis === "live" ? "Live from the partner" : !r ? "Not synced" : stale ? "Old: type today's balance" : "Entered by staff", syncedAt: fund.at };
   }));
   const pre = out.filter((x) => !x.postpaid), known = (f: (x: (typeof out)[number]) => number | null) => { const v = out.map(f).filter((x): x is number => x != null); return v.length ? v.reduce((t, x) => t + x, 0) : null; };

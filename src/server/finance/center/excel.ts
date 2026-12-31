@@ -126,7 +126,8 @@ export async function workbook(s: Snapshot, b: Balances, f: Finding[]): Promise<
   const d1 = line("Forward courier cost", F(live("O"), item(n.direct, "courier")));
   line("RTO courier cost", F(live("U"), item(n.direct, "co_rto"))); line("Weight adjustment cost", F(live("AA"), item(n.direct, "co_weight"))); line("Courier COD handling", F(live("AC"), item(n.direct, "co_cod")));
   line("Other direct shipment cost", F(`${live("AE")}+${live("AT")}`, item(n.direct, "co_other")));
-  const d2 = line("Cancelled, not returned by courier", F(`SUMIFS(${span("O")},${span("K")},"Cancelled")`, item(n.direct, "co_cancelled")));
+  line("Cancelled, not returned by courier", F(`SUMIFS(${span("O")},${span("K")},"Cancelled")`, item(n.direct, "co_cancelled")));
+  const d2 = line("Less: courier partner cashback", R(item(n.direct, "co_cashback")), "recharge cashback, in full on the day it came into the wallet");
   const dir = line("TOTAL DIRECT COSTS", F(`SUM(B${d1}:B${d2})`, n.directTotal), "", { bold: true });
   const gross = line("C. GROSS PROFIT", F(`B${rev}-B${dir}`, n.gross), "", { bold: true });
   line("D. OPERATING EXPENSES", null, "change them in the two expense sheets", { head: true });

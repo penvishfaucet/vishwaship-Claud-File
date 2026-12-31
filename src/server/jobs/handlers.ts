@@ -671,6 +671,8 @@ registerHandler("finance.partner_wallets", async (): Promise<JobResult> => {
   const r = await syncPartnerWallets();
   const errs = r.filter((x) => x.error);
   if (errs.length) console.error("[partner wallets]", errs.map((x) => `${x.wallet}: ${x.error}`).join(" | "));
+  const cb = await (await import("@/server/finance/cashback")).syncCashback();
+  if (cb.failed.length) console.error("[cashback]", cb.failed.join(" | "));
   // IST 09:00–15:00 run only: one reminder a day
   const h = (new Date().getUTCHours() + 5.5) % 24;
   if (h >= 9 && h < 15) await staleReadingAlerts();

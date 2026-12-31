@@ -11,6 +11,7 @@ export async function syncAll(actor: string): Promise<LastSync> {
   const jobs: Array<[string, () => Promise<string>]> = [
     ["Recurring expenses", async () => `${await (await import("./recurring")).runSchedules()} new`],
     ["Courier wallets", async () => { await (await import("../partner-wallets")).syncPartnerWallets(); const { failed } = await (await import("../wallet-live")).refreshLive(); if (failed.length) throw new Error(failed.join("; ")); return "checked"; }],
+    ["Shipmozo cashback", async () => { const { added, failed } = await (await import("../cashback")).syncCashback(); if (failed.length) throw new Error(failed.join("; ")); return `${added} new`; }],
     ["Meta ads", async () => { const r = await (await import("../meta-ads")).syncMetaAds(); return r ? "updated" : "not connected"; }],
     ["WhatsApp bill", async () => { const r = await (await import("../meta-whatsapp-spend")).syncWhatsappSpend(); return r ? "updated" : "not connected"; }],
   ];

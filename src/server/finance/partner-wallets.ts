@@ -137,7 +137,7 @@ async function walletShipments(w: Wallet, until: Date, since = new Date(w.openin
   });
 }
 
-export type LedgerKind = "opening" | "booking" | "cancel_refund" | "weight" | "recharge" | "refund" | "adjustment";
+export type LedgerKind = "opening" | "booking" | "cancel_refund" | "weight" | "recharge" | "refund" | "adjustment" | "cashback";
 export type LedgerLine = { at: Date; kind: LedgerKind; amountPaise: number; balancePaise: number; awb: string | null; shipmentId: string | null; text: string; customer?: string };
 
 /** Weight extras the courier reported, one line per dispute, dated when Vishwaship recorded it (≈ when the partner took it). */
@@ -176,7 +176,7 @@ export async function walletLedger(w: Wallet, until = new Date()): Promise<Ledge
     if (s.cancelled && s.cancelAt && s.cancelAt >= from && s.cancelAt <= until) ev.push({ at: s.cancelAt, kind: "cancel_refund", amountPaise: s.forwardPaise, awb: s.awb ?? s.lr, shipmentId: s.shipmentId, text: `Cancelled — refund due${who}`, customer: s.customer });
   }
   for (const x of weights) ev.push({ at: x.at, kind: "weight", amountPaise: -x.paise, awb: x.awb, shipmentId: x.shipmentId, text: `Weight extra (courier re-weighed)${x.customer ? ` · ${x.customer}` : ""}`, customer: x.customer });
-  for (const m of moves) if (m.at <= until) ev.push({ at: m.at, kind: m.kind as LedgerKind, amountPaise: m.amountPaise, awb: null, shipmentId: null, text: [m.kind === "recharge" ? "Recharge" : m.kind === "refund" ? "Refund from partner" : "Adjustment", m.reference, m.note].filter(Boolean).join(" · ") });
+  for (const m of moves) if (m.at <= until) ev.push({ at: m.at, kind: m.kind as LedgerKind, amountPaise: m.amountPaise, awb: null, shipmentId: null, text: [m.kind === "recharge" ? "Recharge" : m.kind === "refund" ? "Refund from partner" : m.kind === "cashback" ? "Cashback from partner" : "Adjustment", m.reference, m.note].filter(Boolean).join(" · ") });
   ev.sort((a, b) => a.at.getTime() - b.at.getTime() || a.amountPaise - b.amountPaise);
   let bal = w.openingPaise;
   const out: LedgerLine[] = [{ at: from, kind: "opening", amountPaise: w.openingPaise, balancePaise: bal, awb: null, shipmentId: null, text: "Opening balance (confirmed in the partner panel)" }];
@@ -191,7 +191,7 @@ export async function expectedBalance(w: Wallet, until = new Date()): Promise<Ex
   const live = ships.filter((s) => !s.cancelled);
   const rto = live.filter((s) => s.rto);
   return {
-    openingPaise: w.openingPaise, movesPaise: sum("recharge") + sum("refund") + sum("adjustment"), recharges: ledger.filter((l) => l.kind === "recharge").length,
+    openingPaise: w.openingPaise, movesPaise: sum("recharge") + sum("refund") + sum("adjustment") + sum("cashback"), recharges: ledger.filter((l) => l.kind === "recharge").length,
     bookings: ledger.filter((l) => l.kind === "booking").length, bookingsPaise: -sum("booking") - sum("cancel_refund"), cancelled: ledger.filter((l) => l.kind === "cancel_refund").length,
     fod: live.filter((s) => s.forwardPaise === 0).length,
     weightPaise: -sum("weight"), weightCount: ledger.filter((l) => l.kind === "weight").length, rtoCount: rto.length, rtoOpenPaise: rto.reduce((t, s) => t + s.forwardPaise, 0),
@@ -301,7 +301,7 @@ export async function judgeWallet(w: Wallet) {
         .where(eq(schema.partnerStatementLines.id, l.id));
       if (PROBLEM_VERDICTS.includes(j.verdict as Verdict)) { newProblems++; problemPaise += j.verdict === "over" ? -j.diffPaise : -l.amountPaise; }
       // a recharge in the passbook that the owner did not record: record it, so the expected balance includes it
-      if (j.verdict === "recharge" && !recharges.some((m) => m.kind === "recharge" && Math.abs(m.amountPaise - l.amountPaise) <= 100 && Math.abs(m.at.getTime() - l.at.getTime()) < 3 * 86400_000)) {
+      if (j.verdict === "recharge" && !recharges.some((m) => (m.kind === "recharge" || m.kind === "cashback") && Math.abs(m.amountPaise - l.amountPaise) <= 100 && Math.abs(m.at.getTime() - l.at.getTime()) < 3 * 86400_000)) {
         await db.insert(schema.partnerWalletMoves).values({ id: newId("pwm"), walletId: w.id, kind: "recharge", amountPaise: l.amountPaise, at: l.at, reference: l.reference ?? `passbook ${l.extId}`.slice(0, 80), note: "From the partner passbook", createdBy: null });
       }
       // a refund for a shipment that is not cancelled (e.g. a dispute won) is money back: count it too

@@ -6,8 +6,9 @@ import { FinUpload } from "@/components/admin/FinUpload";
 import { formatINR } from "@/lib/money";
 import { istYmd, periodLabel } from "@/lib/fin";
 import { istFrom, istTo } from "@/lib/gst";
-import { EXPENSE_GROUPS, FREQUENCIES, GROUPS, changePct, groupOfCategory, nextDue, type Group } from "@/lib/finance-center";
+import { EXPENSE_GROUPS, FREQUENCIES, GROUPS, changePct, groupOfCategory, marginPct, nextDue, type Group } from "@/lib/finance-center";
 import { statusChip } from "@/lib/status";
+import { cashbackRates } from "@/server/finance/cashback";
 import { accountsWithoutWallet } from "@/server/finance/partner-wallets";
 import { liveStamp } from "@/server/finance/wallet-live";
 import { LiveWallets } from "@/components/admin/LiveWallets";
@@ -179,9 +180,14 @@ export async function Customers(p: TabProps) {
 }
 export async function Couriers({ s, sp, link, file, exports }: TabProps) {
   const cmp = (SORTS[sp.sort ?? ""] ?? SORTS.gross)[1], part = byPartner(s.lines).sort(cmp), cour = byCourier(s.lines).sort(cmp);
+  // the cashback share of what each account's parcels cost: only to compare partners, the profit above is not changed by it
+  const rates = await cashbackRates(), back = part.filter((p) => rates.has(p.id)).map((p) => { const r = rates.get(p.id)!, used = Math.round(s.lines.filter((l) => l.partnerId === p.id).reduce((t, l) => t + costIncl(l), 0) * r.rate); return { p, r, used }; });
   return <><Sorts sp={sp} link={link} />
     <div className="card mb12"><div className="card-h"><h2>By courier company</h2>{exports && <a className="link small" href={file("csv", "couriers")}>CSV</a>}</div><Table head={PHEAD} rows={cour.map((c) => prow(c, <Link className="link" href={link({ tab: "shipments", courier: c.name })}>{c.name}</Link>))} foot={pfoot(cour)} /></div>
-    <div className="card"><div className="card-h"><h2>By booking account</h2>{exports && <a className="link small" href={file("csv", "partners")}>CSV</a>}</div><Table head={PHEAD} rows={part.map((c) => prow(c, c.name))} foot={pfoot(part)} /><p className="tiny muted fc-pad">The same shipments seen by the account they were booked through. Do not add the two tables together.</p></div></>;
+    <div className="card"><div className="card-h"><h2>By booking account</h2>{exports && <a className="link small" href={file("csv", "partners")}>CSV</a>}</div><Table head={PHEAD} rows={part.map((c) => prow(c, c.name))} foot={pfoot(part)} /><p className="tiny muted fc-pad">The same shipments seen by the account they were booked through. Do not add the two tables together.</p></div>
+    {back.length > 0 && <div className="card mt12"><div className="card-h"><h2>With recharge cashback</h2></div><Table head={["Name", ["Cashback on recharges", "r"], ["Gross profit", "r"], ["Cashback used on these parcels", "r"], ["Profit with cashback", "r"], ["Margin", "r"], ["Margin with cashback", "r"]]}
+      rows={back.map(({ p, r, used }) => [p.name, pct(marginPct(r.cashback, r.recharged)), formatINR(p.gross), formatINR(used), <Tone key="t" p={p.gross + used} />, pct(p.marginPct), pct(marginPct(p.gross + used, p.revenue))])} />
+      <p className="tiny muted fc-pad">To compare partners: the cashback that belongs to the money these parcels used. Profit &amp; Loss counts the whole cashback on the day it came into the wallet, so the two differ until that money is spent.</p></div>}</>;
 }
 
 const CATS: Array<[string, string]> = Object.values(EXPENSE_GROUPS).flat().map((c) => [c, c]);
