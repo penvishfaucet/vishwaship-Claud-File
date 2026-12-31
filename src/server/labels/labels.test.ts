@@ -639,6 +639,42 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     }
   });
 
+  it("Ekart B2B: each box's own packet number, drawn as bars, not as an image (2021328325, 2026-12-31)", async () => {
+    const d = await PDFDocument.create();
+    const form = (code: string) => { let x = 0, dark = true, ops = ""; for (const w of [...widths(code)].map(Number)) { if (dark) ops += `${(x * 0.8).toFixed(1)} 0 ${(w * 0.8).toFixed(1)} 24 re\n`; x += w; dark = !dark; } return d.context.register(d.context.flateStream(ops + "f", { Type: "XObject", Subtype: "Form", BBox: [0, 0, x, 24] })); };
+    for (const box of ["2021328325-0001", "2021328325-0002"]) {
+      const pg = d.addPage([288, 432]);
+      pg.node.setXObject(PDFName.of("Xf1"), form(box)); pg.node.setXObject(PDFName.of("Xf2"), form("2021328325"));
+      const c = d.context.register(d.context.flateStream("q 1 0 0 1 20 300 cm /Xf1 Do Q q 1 0 0 1 20 100 cm /Xf2 Do Q"));
+      pg.node.set(PDFName.of("Contents"), c);
+    }
+    const pdf = await d.save();
+    const sid = await ship({ mode: "B2B", provider: "shipmozo_plus", awb: "2021328325", boxes: 2 });
+    await db.update(schema.shipments).set({ lrNumber: null, carrierName: "Ekart", serviceName: "Ekart B2B" }).where(eq(schema.shipments.id, sid));
+    carrierReply = [async () => ({ ok: true, value: { pdf, formatsAvailable: [] } })];
+    const r = await renderLabels(ORG, [sid], "thermal_4x6");
+    expect(r.notices.join()).not.toMatch(/courier's own label/);
+    const pages = await pdfPages(r.pdf!);
+    expect(pages.map((p) => decodeBarcodes(p)[0])).toEqual(["2021328325-0001", "2021328325-0002"]);
+    pages.forEach((p, i) => { expect(p.text).toContain("AWB: 2021328325"); expect(p.text).toMatch(new RegExp(`Box ?: ${i + 1}/2`)); });
+  });
+
+  it("an MPS order the courier booked as ONE box (22784714946653): no label, and it says to cancel and book again", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo_plus", awb: "22784714946653", boxes: 2 });
+    await db.update(schema.shipments).set({ lrNumber: null, serviceName: "Delhivery Heavy MPS." }).where(eq(schema.shipments.id, sid));
+    carrierReply = [async () => ({ ok: true, value: { pdf: await shipmozoBoxPdf(["22784714946653"]), formatsAvailable: [] } })];
+    const r = await renderLabels(ORG, [sid], "thermal_4x6");
+    expect(r.labels).toBe(0); expect(r.skipped[0]).toMatchObject({ retryable: false, reason: expect.stringMatching(/only 1 box in this booking.*order has 2/) });
+  });
+
+  it("one docket number and a one-label PDF for 7 boxes (TCI): 7 labels with that number", async () => {
+    const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "410000487123", boxes: 7 });
+    await db.update(schema.shipments).set({ lrNumber: null, carrierName: "TCI Express", serviceName: "TCI Express LTL" }).where(eq(schema.shipments.id, sid));
+    carrierReply = [async () => ({ ok: true, value: { pdf: await shipmozoBoxPdf(["410000487123"]), formatsAvailable: [] } })];
+    const pages = await pdfPages((await renderLabels(ORG, [sid], "thermal_4x6")).pdf!);
+    expect(pages.map((p) => decodeBarcodes(p)[0])).toEqual(Array(7).fill("410000487123"));
+  });
+
   it("Shipmozo MPS, several boxes, only the master label came: no label with a wrong barcode, asked to try again", async () => {
     const sid = await ship({ mode: "B2B", provider: "shipmozo", awb: "22784715049800", boxes: 2 });
     await db.update(schema.shipments).set({ lrNumber: null, serviceName: "Delhivery Surface 10kg MPS" }).where(eq(schema.shipments.id, sid));
@@ -679,7 +715,10 @@ describe("Vishwaship label with the courier's own barcodes (A4 · 4 per page, th
     expect(boxCodes(["500", "81", "500", "82"], 2, "500")).toEqual([["81", "500"], ["82", "500"]]);
     expect(boxCodes(["1003", o], 2, "1003")).toBeNull(); // fewer labels than boxes
     expect(boxCodes(["1003", "1003", "1007"], 3, "1007")).toBeNull();
-    expect(boxCodes(["1003", "1004"], 2, "1007")).toBeNull(); // not this booking's file
+    // no barcode of the docket itself (XpressBees LTL), or beside each box's own (Ekart B2B)
+    expect(boxCodes(["MPS53296250001524", "MPS53296250001525"], 2, "953296260500742")).toEqual([["MPS53296250001524"], ["MPS53296250001525"]]);
+    expect(boxCodes(["2021328325-0001", "2021328325", "2021328325-0002", "2021328325"], 2, "2021328325")).toEqual([["2021328325-0001", "2021328325"], ["2021328325-0002", "2021328325"]]);
+    expect(boxCodes(["22784715049564", "KAN/PIN-561206"], 2, "22784715049564")).toBeNull(); // one label: its AWB and a routing code
   });
 
   it("7 boxes, courier barcode unreadable: still 7 Vishwaship labels from the booking, each with the AWB", async () => {
