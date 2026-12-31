@@ -1,5 +1,5 @@
 import { CookieConsent } from "@/components/site/CookieConsent";
-import { B2bWhatsAppForm } from "@/components/lead-start/B2bWhatsAppForm";
+import { WhatsAppLeadForm } from "@/components/lead-start/WhatsAppLeadForm";
 import { activeService } from "@/server/integrations/services";
 import "@/styles/lead-start.css";
 
@@ -25,7 +25,7 @@ export default async function B2bWhatsAppPage() {
           <h1><span>B2B cargo <b>₹8/kg* se shuru</b></span> <span>Seedha WhatsApp par baat kijiye</span></h1>
           <p>Naam aur number bhariye, WhatsApp khul jayega.</p>
         </div>
-        <B2bWhatsAppForm />
+        <WhatsAppLeadForm page="b2b" />
         <ul className="ls-trust">
           <li>20+ courier partners</li>
           <li>Door-to-door pickup</li>

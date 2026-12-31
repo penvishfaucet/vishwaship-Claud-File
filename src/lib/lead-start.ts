@@ -1,6 +1,8 @@
+import { B2B_WHATSAPP } from "@/lib/b2b-whatsapp";
+
 /**
- * The short ad form at /start/ (owner 2026-12-10): four taps and a name, then WhatsApp opens with the answers typed.
- * Keys are stored on the CRM lead; labels are what the visitor sees and what arrives on WhatsApp.
+ * The ad page /start/: name + number, then WhatsApp (owner 2026-12-31). The lists below were its four questions until
+ * then; leads saved with them, and Sales360's filters, still use the keys and labels.
  */
 export const START_BUSINESS = [
   { k: "manufacturer", label: "Manufacturer" },
@@ -31,14 +33,6 @@ type Opt = ReadonlyArray<{ k: string; label: string }>;
 export const startLabel = (list: Opt, k: string) => list.find((o) => o.k === k)?.label ?? k;
 export const startKeys = <T extends Opt>(list: T) => list.map((o) => o.k) as [T[number]["k"], ...T[number]["k"][]];
 
-/** The message WhatsApp opens with, so the team sees every answer before the first reply. */
-export function startWhatsAppText(v: { name: string; business: string; weight: string; channel: string; volume: string }) {
-  return [
-    `Hi Vishwaship, I am ${v.name.trim()}.`,
-    `- Business: ${startLabel(START_BUSINESS, v.business)}`,
-    `- Parcel weight: ${startLabel(START_WEIGHT, v.weight)}`,
-    `- Sells through: ${startLabel(START_CHANNEL, v.channel)}`,
-    `- Monthly shipments: ${startLabel(START_VOLUME, v.volume)}`,
-    `Please share your shipping rates.`,
-  ].join("\n");
-}
+/** /start/ opens the owner's WhatsApp with this message; a phone-app number, so CRM gets the lead from the form, not the chat. */
+export const startWhatsAppLink = (name: string) =>
+  `https://wa.me/${B2B_WHATSAPP}?text=${encodeURIComponent(`Hello Vishwaship, I am ${name.trim()}. I want to know your shipping rates. Please share the details.`)}`;

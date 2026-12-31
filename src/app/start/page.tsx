@@ -1,5 +1,5 @@
 import { CookieConsent } from "@/components/site/CookieConsent";
-import { LeadStartForm } from "@/components/lead-start/LeadStartForm";
+import { WhatsAppLeadForm } from "@/components/lead-start/WhatsAppLeadForm";
 import { activeService } from "@/server/integrations/services";
 import "@/styles/lead-start.css";
 
@@ -11,10 +11,11 @@ const FLEET: Array<{ id: string; bike?: boolean }> = [
   { id: "ekart" }, { id: "amazon-shipping" }, { id: "india-post" },
 ];
 
-// The short form Meta ads open (owner 2026-12-10): no site menu, nothing to wander off to. Hidden from search.
+// The page Meta ads open: name + number → CRM lead → the owner's WhatsApp (owner 2026-12-31; before: 4 questions, then
+// sign-up. The team opens accounts itself now). No site menu, nothing to wander off to. Hidden from search.
 export const metadata = {
-  title: "Get your shipping rates — Vishwaship",
-  description: "Answer 4 quick questions, create your free account and see your shipping rates. 20+ courier partners, COD payout twice a week.",
+  title: "Shipping rates on WhatsApp — Vishwaship",
+  description: "Share your name and number, and get your shipping rates from the Vishwaship team on WhatsApp.",
   robots: { index: false, follow: false },
 };
 
@@ -31,8 +32,8 @@ export default async function StartPage() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <div className="ls-logo"><img src="/brand/vishwaship-logo-on-dark.png" alt="Vishwaship" width={190} height={62} /></div>
         <div className="ls-head">
-          <h1><span>Get your <b>shipping rates</b></span> <span>in 30 seconds</span></h1>
-          <p>A few taps, then create your free account and check your rates.</p>
+          <h1><span>Apne <b>shipping rates</b></span> <span>WhatsApp par paaiye</span></h1>
+          <p>Naam aur number bhariye, WhatsApp khul jayega.</p>
         </div>
         {/* partner trucks drive across, one after another (decorative) */}
         <div className="ls-lane" aria-hidden="true">
@@ -54,7 +55,7 @@ export default async function StartPage() {
             </div>
           ))}
         </div>
-        <LeadStartForm />
+        <WhatsAppLeadForm page="start" />
         <ul className="ls-trust">
           <li>20+ courier partners</li>
           <li>COD payout twice a week</li>
