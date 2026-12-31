@@ -11,6 +11,8 @@ import { SUPPORT_BOXES, SUPPORT_BOX_KEYS, type SupportBox } from "@/lib/support-
  * Key: Admin → API Keys & Services → Claude AI (falls back to the server's ANTHROPIC_API_KEY).
  */
 export const MODEL = "claude-opus-5-5";
+/** Only for choosing one word from a list that no customer reads (owner 2027-01-01, to save the API credit): 1/40 of MODEL's price. */
+export const LIGHT_MODEL = "claude-haiku-5-5";
 
 export async function claudeKey(): Promise<string> {
   try {
@@ -55,15 +57,16 @@ export async function testClaudeKey(apiKey: string): Promise<{ ok: boolean; mess
 export type AiImage = { mime: "image/jpeg" | "image/png"; data: string };
 /** an attachment for ask(): a photo, or a PDF (sent as a document) */
 export type AiFile = { mime: "image/jpeg" | "image/png" | "image/webp" | "application/pdf"; data: string };
-export async function ask<T>(system: string, user: string, schema: Record<string, unknown>, parse: z.ZodType<T, z.ZodTypeDef, unknown>, images: AiFile[] = []): Promise<T> {
+export async function ask<T>(system: string, user: string, schema: Record<string, unknown>, parse: z.ZodType<T, z.ZodTypeDef, unknown>, images: AiFile[] = [], opts: { light?: boolean } = {}): Promise<T> {
   const client = await api();
   let res;
   try {
     res = await client.beta.messages.create({
-      model: MODEL, max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      model: opts.light ? LIGHT_MODEL : MODEL, max_tokens: 16000,
+      // Haiku has no server-side fallback: a declined text is left to the caller's own rules
+      ...(opts.light ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
       system,
-      output_config: { effort: "medium", format: { type: "json_schema", schema } },
+      output_config: { effort: opts.light ? "low" : "medium", format: { type: "json_schema", schema } },
       messages: [{ role: "user", content: images.length
         ? [...images.map((x) => (x.mime === "application/pdf"
           ? { type: "document" as const, source: { type: "base64" as const, media_type: x.mime, data: x.data } }
@@ -214,7 +217,7 @@ export async function analyzeTicket(a: { chat?: boolean; partnerMails?: PartnerM
 export async function chooseBox(a: { subject: string; category: string; said: string; status: string | null }): Promise<SupportBox> {
   const r = await ask([COMMON, `Sort this customer support ticket by the kind of problem the customer has now. box is one of: ${BOX_LIST}.`].join("\n"),
     [`Ticket category: ${a.category}`, a.status ? `Status of the parcel in our system: ${a.status.replace(/_/g, " ")}` : "No parcel is linked.", `<customer_messages>\n${a.subject}\n${a.said.slice(0, 4000)}\n</customer_messages>`].join("\n\n"),
-    { type: "object", additionalProperties: false, required: ["box"], properties: { box: { type: "string", enum: SUPPORT_BOX_KEYS } } }, z.object({ box: z.enum(SUPPORT_BOX_KEYS) }));
+    { type: "object", additionalProperties: false, required: ["box"], properties: { box: { type: "string", enum: SUPPORT_BOX_KEYS } } }, z.object({ box: z.enum(SUPPORT_BOX_KEYS) }), [], { light: true });
   return r.box;
 }
 

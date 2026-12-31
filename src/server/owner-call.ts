@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, like, ne, not, notInArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, lt, ne, not, notInArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { categoryLabel } from "@/lib/support";
 import { OWNER_CALL_MUTED, OWNER_CALL_QUIET_H, OWNER_CALL_REASONS, OWNER_CALL_STRONG, ownerCallMobile, type OwnerCallReason, ownerCallWhatsApp } from "@/lib/owner-call";
@@ -89,6 +89,25 @@ const STATUS_HI: Record<string, string> = {
   booked: "Book hai, pickup baaki", pickup_pending: "Pickup baaki", picked_up: "Pickup ho gaya", in_transit: "Raaste mein", at_delivery_center: "Delivery center par", out_for_delivery: "Delivery ke liye nikla", delivered: "Delivered dikha raha hai",
   ndr: "Delivery nahi ho payi", rto: "Wapas aa raha hai", rto_initiated: "Wapsi shuru", rto_in_transit: "Wapas aa raha hai", rto_delivered: "Wapas pahunch gaya", cancelled: "Cancel", lost: "Gum ho gaya", damaged: "Damage hua",
 };
+/**
+ * One explanation per ticket, used again while nothing has changed on it: every reminder of an open promise asked Claude for
+ * the same text again (from 2026-12-28). After a day it is written anew, as "4 din se" grows old.
+ */
+const BRIEF_H = 24, briefKey = (ticketId: string) => `owner_brief:${ticketId}`;
+type SavedBrief = { state: string; at: string; brief: { problem: string; soFar: string; say: string } };
+async function savedBrief(ticketId: string, state: string, now: Date) {
+  const S = schema.pricingSettings;
+  const [r] = await (await getDb()).select({ v: S.value }).from(S).where(eq(S.key, briefKey(ticketId)));
+  const v = r?.v as SavedBrief | undefined;
+  return v && v.state === state && now.getTime() - Date.parse(v.at) < BRIEF_H * H ? v.brief : null;
+}
+async function saveBrief(ticketId: string, value: SavedBrief, now: Date) {
+  try {
+    const db = await getDb(), S = schema.pricingSettings;
+    await db.insert(S).values({ key: briefKey(ticketId), value, updatedAt: now }).onConflictDoUpdate({ target: S.key, set: { value, updatedAt: now } });
+    await db.delete(S).where(and(like(S.key, "owner\\_brief:%"), lt(S.updatedAt, new Date(now.getTime() - 7 * 24 * H))));
+  } catch (e) { console.error("[owner call] save brief", (e as Error).message); }
+}
 /** The whole problem for the call: parcel lines for the table, and the AI's explanation when it is available. */
 async function explain(n: OwnerCall, f: Facts, now: Date): Promise<{ parcel: string[]; brief: { problem: string; soFar: string; say: string } | null }> {
   if (!f.orgId) return { parcel: [], brief: null };
@@ -109,6 +128,11 @@ async function explain(n: OwnerCall, f: Facts, now: Date): Promise<{ parcel: str
     const { accountFacts, complaintBrief } = await import("@/server/support-agent/agent");
     const E = schema.partnerEscalations;
     const [esc] = s ? await (await getDb()).select().from(E).where(eq(E.shipmentId, s.shipmentId)).orderBy(desc(E.createdAt)).limit(1) : [];
+    // a call or a call-back has its own reason: only mails about the ticket itself share the text
+    const ticketId = n.ticketId && f.ticket ? n.ticketId : null, newest = f.msgs?.at(-1);
+    const state = [newest?.id, f.msgs?.length, s?.status, s?.lastEventAt?.getTime(), s?.lastLocation, esc?.id, esc?.status].map((x) => x ?? "").join("|");
+    const before = ticketId ? await savedBrief(ticketId, state, now) : null;
+    if (before) return { parcel, brief: before };
     const ask = ownerBrief({
       reason: OWNER_CALL_REASONS[n.reason].title, note: [n.why, ...f.about].filter(Boolean).join(" · ") || null, now, category: f.ticket ? categoryLabel(f.ticket.category) : null,
       facts: s ? factSheet(s, now) : null, complaint: esc ? await complaintBrief(esc) : null, account: await accountFacts(f.orgId), recent: s ? null : await recentShipments(f.orgId, 10),
@@ -117,6 +141,7 @@ async function explain(n: OwnerCall, f: Facts, now: Date): Promise<{ parcel: str
     // the mail is urgent: without an explanation in a minute it goes with the parcel and the customer's words
     let t: ReturnType<typeof setTimeout> | undefined;
     const brief = await Promise.race([ask, new Promise<null>((r) => { t = setTimeout(() => r(null), 60_000); })]).finally(() => clearTimeout(t));
+    if (brief && ticketId) await saveBrief(ticketId, { state, at: now.toISOString(), brief }, now);
     return { parcel, brief };
   } catch (e) { console.error("[owner call] brief", (e as Error).message); return { parcel, brief: null }; }
 }

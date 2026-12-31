@@ -849,6 +849,12 @@ describe("partner replies and follow-ups", () => {
     await shipment("2003", "shipmozo");
     const t = await createTicket({ orgId: ORG, userId: "u1", category: "pickup", ref: "AWB2003", comment: "Nobody came for pickup", idemKey: "idem-noai-0001" });
     const b = await createTicket({ orgId: ORG, userId: "u1", category: "billing", ref: "AWB2003", comment: "Wrong charge", idemKey: "idem-noai-0002" });
+    // sorting into a box is the one light job: the cheap model, no fallback list
+    let light: Req | null = null;
+    AI.__setAgentClient({ beta: { messages: { create: async (p: Req) => { light = p; return { stop_reason: "end_turn", content: [{ type: "text", text: '{"box":"pickup"}' }] }; } } } } as never);
+    expect(await AI.chooseBox({ subject: "Pickup", category: "shipment", said: "Pickup nahi hua", status: "booked" })).toBe("pickup");
+    expect(light).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "low" } });
+    expect(light).not.toHaveProperty("fallbacks"); expect(light).not.toHaveProperty("betas");
     AI.__setAgentClient(null);
     expect(await A.handleTicket(b.id)).toEqual({ status: "ack" });
     expect(sent).toHaveLength(0);

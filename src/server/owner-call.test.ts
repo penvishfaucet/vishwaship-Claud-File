@@ -122,6 +122,19 @@ describe("the whole problem is in the mail", () => {
     await db.insert(schema.careCalls).values({ id: "c9", callUuid: "c9", mobile: "9811100001", orgId: "o1", name: "Shree Traders", status: "missed" });
     expect(await O.sendOwnerCall({ reason: "missed_call", careCallId: "c9" })).toBe("sent");
     expect(sent[1].html).toContain("Parcel Jaipur hub par ruka hai."); expect(sent[1].html).toContain("/admin/tickets/?open=");
+    // reminders about the same ticket use the same explanation until something changes on it
+    const asks = asked.length;
+    const remind = (step: number, now = new Date()) => O.sendOwnerCall({ reason: "promise", ticketId: id, promise: { key: "k", step, hours: step + 1 } }, now);
+    for (const step of [1, 2, 3]) expect(await remind(step)).toBe("sent");
+    expect(asked.length).toBe(asks);
+    expect(sent.at(-1)!.html).toContain("Parcel Jaipur hub par ruka hai.");
+    await db.insert(schema.ticketMessages).values({ id: "again1", ticketId: id, authorUserId: "u1", authorKind: "customer", body: "Ab bhi nahi aaya" });
+    await remind(4); expect(asked.length).toBe(asks + 1); expect(asked.at(-1)).toContain("Ab bhi nahi aaya");
+    await db.update(schema.shipments).set({ status: "out_for_delivery" }).where(eq(schema.shipments.id, "shp1"));
+    await remind(5); expect(asked.length).toBe(asks + 2);
+    await remind(6, new Date(Date.now() + 25 * 3600_000)); expect(asked.length).toBe(asks + 3);
+    await db.update(schema.shipments).set({ status: "in_transit" }).where(eq(schema.shipments.id, "shp1"));
+    sent.length = 2;
     // AI down
     AI.__setAgentClient({ beta: { messages: { create: async () => { throw new Error("busy"); } } } } as never);
     const two = await ticket(); await db.update(schema.tickets).set({ shipmentId: "shp1" }).where(eq(schema.tickets.id, two));
