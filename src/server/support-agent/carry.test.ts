@@ -193,7 +193,7 @@ describe("the AWB's own tracking settles a ticket", () => {
     expect((await row(id)).status).toBe("open");
   });
   it("shows delivered but not received, money, proof of delivery, another parcel: never closed by rule", async () => {
-    for (const [box, text] of [["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["delivery", "AWB9001 also not delivered"]]) {
+    for (const [box, text] of [["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["pickup", "please cancel this order"], ["delivery", "AWB9001 also not delivered"]]) {
       const id = await make(box, "delivered", { text }); await scan("delivered", after);
       expect(await solve(id), `${box} ${text}`).toBeNull();
     }
@@ -208,6 +208,35 @@ describe("the AWB's own tracking settles a ticket", () => {
     const byStaff = await make("not_received", "delivered", { text: "not received" }); await scan("delivered", after);
     await db.update(T).set({ boxBy: "staff" }).where(eq(T.id, byStaff));
     expect(await solve(byStaff)).toBeNull();
+  });
+  it("opened by our own team, no word from the customer: solved after delivery, chased while it is not", async () => {
+    const make2 = async (status: string) => {
+      const id = await make("ndr", status, { category: "reattempt" });
+      await db.delete(M).where(eq(M.ticketId, id));
+      await db.insert(M).values({ id: `m${n}r`, ticketId: id, authorUserId: "system:x", authorKind: "staff", body: "Our team has raised this with the courier", clientId: `raised_${n}`, createdAt: new Date(NOON.getTime() - 30 * H) });
+      await db.update(T).set({ createdAt: new Date(NOON.getTime() - 30 * H) }).where(eq(T.id, id));
+      return id;
+    };
+    const done = await make2("delivered"); await scan("delivered", after);
+    expect(await solve(done)).toBe("delivered");
+    const open = await make2("ndr");
+    expect(await solve(open)).toBeNull();
+    expect(await C.carryTicket(open, { now: NOON })).toBe("courier");
+  });
+  it("something else is still owed to the customer: the parcel's arrival does not close it, a new status is read by the AI", async () => {
+    const id = await make("delivery", "delivered", { text: "Not delivered yet" }); await scan("delivered", after);
+    const care = { at: NOON.toISOString(), on: "team", why: "Training was promised", next: "x", nudges: 0, ship: "delivered" };
+    await db.update(T).set({ care }).where(eq(T.id, id));
+    expect(await solve(id)).toBeNull();
+    expect(await C.carryTicket(id, { now: NOON })).toBe("not_due");
+    await db.update(T).set({ care: { ...care, at: before.toISOString(), ship: "in_transit" } }).where(eq(T.id, id));
+    review = { ...base, verdict: "team" };
+    expect(await C.carryTicket(id, { now: NOON })).toBe("team");
+  });
+  it("pickup denied after a wrong scan: the next scan settles it, with the pickup date", async () => {
+    const id = await make("pickup", "in_transit", { text: "Pickup not done, wrong scan" });
+    await scan("picked_up", before); expect(await solve(id)).toBeNull();
+    await scan("in_transit", after); expect(await solve(id)).toBe("picked_up");
   });
   it("the box looks at the status of the day the customer wrote", async () => {
     const { boxTicket } = await import("@/server/support/boxes");

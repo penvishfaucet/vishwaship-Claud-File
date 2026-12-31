@@ -33,6 +33,13 @@ const T = schema.tickets, M = schema.ticketMessages, E = schema.partnerEscalatio
 type Ticket = typeof T.$inferSelect;
 const isNote = (clientId: string | null) => !!clientId && (clientId.startsWith("ack_") || clientId.startsWith("raised_"));
 
+/** The messages without our automatic notes. A ticket our team opened may hold nothing but such a note: then the note is what is there. */
+async function conversation(id: string) {
+  const all = await (await getDb()).select().from(M).where(eq(M.ticketId, id)).orderBy(asc(M.createdAt));
+  const real = all.filter((m) => !isNote(m.clientId));
+  return real.length ? real : all;
+}
+
 const noAnswerText = (language: string, chat: boolean) => (chat ? noAnswerChat(language) : noAnswerTicket(language));
 const noAnswerChat = (language: string) => /hinglish/i.test(language)
   ? "Aapka jawab nahi aaya, to abhi ke liye ise solved mark kar rahe hain.\n\nProblem abhi bhi ho to yahin likh dijiye, hum phir se dekh lenge."
@@ -88,12 +95,12 @@ async function otherNews(t: Ticket, now: Date) {
 export async function solveByTracking(t: Ticket, now = new Date()) {
   if (t.status === "resolved" || t.status === "closed" || STAFF_ONLY[t.category]) return null;
   const db = await getDb();
-  const msgs = (await db.select().from(M).where(eq(M.ticketId, t.id)).orderBy(asc(M.createdAt))).filter((m) => !isNote(m.clientId));
+  const msgs = await conversation(t.id);
   const p = await ticketProof(t, msgs);
   if (p?.verdict !== "solved") return null;
   // somebody of our team is writing with the customer right now
-  const last = msgs.at(-1)!;
-  if (last.authorKind === "staff" && !last.authorUserId.startsWith("system:") && now.getTime() - last.createdAt.getTime() < TALKING_H * H) return null;
+  const last = msgs.at(-1);
+  if (last?.authorKind === "staff" && !last.authorUserId.startsWith("system:") && now.getTime() - last.createdAt.getTime() < TALKING_H * H) return null;
   const said = msgs.filter((m) => m.authorKind === "customer").slice(-3).map((m) => m.body).join("\n");
   const { addMessage } = await import("@/server/support/tickets");
   const r = await addMessage({ ticketId: t.id, userId: AGENT_USER, authorKind: "staff", body: provedText(p, t.awb ?? "", said), clientId: `proof_${p.kind}_${p.at.getTime()}`, status: "resolved" });
@@ -132,7 +139,7 @@ export async function carryTicket(id: string, opts: { force?: boolean; now?: Dat
     if (old?.why !== fixed.why) await save(t, { at, on: "team", ...fixed, nudges: 0 });
     return "team";
   }
-  const msgs = (await db.select().from(M).where(eq(M.ticketId, id)).orderBy(asc(M.createdAt))).filter((m) => !isNote(m.clientId));
+  const msgs = await conversation(id);
   const last = msgs.at(-1);
   if (!last) return "empty";
 
