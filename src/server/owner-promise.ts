@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, like, ne, notInArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { callPromise, nextReminder, teamPromise } from "@/lib/owner-call";
+import { callPromise, nextReminder, owesCustomer, teamPromise } from "@/lib/owner-call";
 import { ownerAlertRings } from "@/lib/owner-alert";
 import type { TicketCare } from "@/lib/support";
 import { CALL_REASONS } from "@/lib/support-boxes";
@@ -69,7 +69,7 @@ export async function openCalls(now = new Date()): Promise<OpenCall[]> {
   for (const t of open) {
     const mine = msgs.filter((m) => m.ticketId === t.id), care = t.care as TicketCare | null;
     const done = Math.max(mine.filter(isAnswer).at(-1)?.createdAt.getTime() ?? 0, handled.get(t.id) ?? 0);
-    const said = mine.filter((m) => m.createdAt.getTime() > done && isPromise(m));
+    const said = mine.filter((m) => m.createdAt.getTime() > done && isPromise(m) && owesCustomer(m.body));
     const asked = care?.on === "team" && CALL_REASONS.includes(care.why) && Date.parse(care.at) > done;
     if (said.length && (said.some((m) => callPromise(m.body)) || !(await withCourier(t)))) list.push({ ticketId: t.id, key: said[0].id, since: said[0].createdAt.toISOString() });
     else if (asked) list.push({ ticketId: t.id, key: `care_${care!.at}`, since: care!.at });

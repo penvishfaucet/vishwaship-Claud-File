@@ -53,6 +53,17 @@ export function callPromise(text: string): boolean {
   });
 }
 
+/**
+ * For the Urgent call box: is it the customer our team owes an answer? "Our team is asking Blue Dart to start the return"
+ * or "please send the copy our team asked for" is our work with the courier, not a word to the customer.
+ */
+export function owesCustomer(text: string): boolean {
+  if (callPromise(text)) return true;
+  const COURIER = /\b(courier|delhivery|blue ?dart|ekart|dtdc|shadowfax|xpressbees|amazon|movin|gati|rivigo|india post)\b|कूरियर/i;
+  const WITH = /\b(ask(ing|ed)?|escalat\w*|tak(e|en|ing) (this|it|the matter) up|follow\w*|chas\w*|push\w*|press\w*|rais\w*|in touch with|contact\w*|baat kar|poo?ch\w*)\b|पूछ|बात कर/i;
+  return text.split(/[.!?।\n]+/).some((x) => teamPromise(x) && !(COURIER.test(x) && WITH.test(x)) && !/\bour team (has )?(asked|requested) (you )?(for|to)\b/i.test(x));
+}
+
 /** Reminders 2, 3 and 4 hours after the first mail, then every 2 hours; at night (10 pm to 8 am) they wait for the morning. */
 export function nextReminder(start: Date, step: number, now: Date): Date {
   const h = step <= 3 ? step + 1 : 4 + (step - 3) * 2;

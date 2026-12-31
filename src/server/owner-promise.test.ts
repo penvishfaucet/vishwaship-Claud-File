@@ -16,7 +16,7 @@ vi.mock("@/server/email/transport", () => ({
   senderVerification: async () => ({ status: "verified", detail: "" }),
 }));
 const P = await import("./owner-promise");
-const { callPromise, nextReminder, teamPromise } = await import("@/lib/owner-call");
+const { callPromise, nextReminder, owesCustomer, teamPromise } = await import("@/lib/owner-call");
 const { WANTS_PERSON } = await import("@/lib/support-boxes");
 const { saveAgentSettings } = await import("@/server/support-agent/agent");
 const { addMessage } = await import("@/server/support/tickets");
@@ -161,6 +161,10 @@ describe("the Urgent call box", () => {
   const calls = async () => { P.forgetCalls(); return (await P.openCalls()).map((c) => c.ticketId); };
   it.each([CALL, "Our team will be in touch with you as promised.", "The delay is Shadowfax's, and we will call you as soon as it is delivered.", "The call our team promised you is still pending, and I've flagged it to them again.", "Hamari team aapko jald call karegi.", "Hum aapse phone par baat karenge.", "हमारी टीम आपसे बात करेगी", "हम आपको कॉल करेंगे"])("a call is owed: %s", (x) => expect(callPromise(x)).toBe(true));
   it.each(["The courier will call you before delivery.", "Please call us on 079-6586-5868.", "Our team is in touch with Delhivery.", "Delivery boy aapko call karega.", "कूरियर आपको कॉल करेगा", "Your parcel was delivered today."])("no call is owed: %s", (x) => expect(callPromise(x)).toBe(false));
+
+  // the first real list (31 Dec): work with the courier is no word to the customer
+  it.each(["Our team is asking Blue Dart to start the Return to Origin (RTO) for this parcel and will update this ticket once they confirm.\n\nVishwaship Support Team", "Since you confirm the parcel was handed over, our team is taking this up with DTDC. Please also share the invoice and the signed manifest copy that our team asked for in the support chat.", "Hamari team yeh case Xpressbees ke saath escalate kar rahi hai."])("not owed to the customer: %s", (x) => expect(owesCustomer(x)).toBe(false));
+  it.each([SAYS, CALL, "I've told our team, and they'll reply to you here.", "Humari team ko bata diya hai, woh yahin aapko reply karenge. Blue Dart ke saath follow-up jaari hai.", "Account pe 'RTO nahi' wala lock lag sakta hai ya nahi, ye team se check karwa rahe hain.", "Regarding your earlier request for portal training, our team will get back to you on this ticket.", "Our team is checking whether a larger logo can be enabled for your account."])("owed to the customer: %s", (x) => expect(owesCustomer(x)).toBe(true));
 
   it("holds the ticket until a person answers, it is solved, or Call done; the longest wait first", async () => {
     const a = await ticket(), b = await ticket(), c = await ticket();
