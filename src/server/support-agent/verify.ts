@@ -18,7 +18,7 @@ type Message = { authorKind: string; body: string; attachments?: unknown; create
 export type Proof = { verdict: "solved" | "look"; kind: "picked_up" | "delivered" | "status_fixed" | "returned"; at: Date; status: string };
 
 /** Boxes whose problem the tracking can settle. */
-export const TRACKED_BOXES = ["pickup", "delivery", "ndr", "wrong_transit", "rto"];
+export const TRACKED_BOXES = ["pickup", "delivery", "ndr", "wrong_transit", "not_received", "rto"];
 /** Courier complaints that are over once this has happened. */
 export const ENDED_ISSUES: Record<Proof["kind"], string[]> = {
   picked_up: ["pickup_delayed"],
@@ -31,6 +31,8 @@ const CHAT_DAYS = 7;
 
 export async function ticketProof(t: Ticket, msgs: Message[]): Promise<Proof | null> {
   if (!t.shipmentId || !t.box || !TRACKED_BOXES.includes(t.box)) return null;
+  // a person of our team decided that the receiver did not get it
+  if (t.box === "not_received" && t.boxBy === "staff") return null;
   const db = await getDb(), S = schema.shipments, V = schema.shipmentEvents;
   const [s] = await db.select({ status: S.status, booking: S.bookingStatus, deliveredAt: S.deliveredAt }).from(S).where(and(eq(S.id, t.shipmentId), eq(S.orgId, t.orgId)));
   if (!s || s.booking !== "confirmed" || s.status === "cancelled") return null;
@@ -49,6 +51,7 @@ export async function ticketProof(t: Ticket, msgs: Message[]): Promise<Proof | n
     const scan = scans.find((x) => x.status === "delivered");
     // "it is delivered, you still show in transit": solved when our status followed, not when the parcel arrived
     if (t.box === "wrong_transit") { kind = "status_fixed"; at = scan?.seen; }
+    // "not received" too: written before the delivery scan it only meant "not here yet"; written after it, only the AI or a person decides
     else { kind = "delivered"; at = scan?.at ?? s.deliveredAt; }
   }
   if (!at) return null;

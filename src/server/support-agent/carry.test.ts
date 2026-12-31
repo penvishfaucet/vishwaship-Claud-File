@@ -193,12 +193,31 @@ describe("the AWB's own tracking settles a ticket", () => {
     expect((await row(id)).status).toBe("open");
   });
   it("shows delivered but not received, money, proof of delivery, another parcel: never closed by rule", async () => {
-    for (const [box, text] of [["not_received", "x"], ["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["delivery", "AWB9001 also not delivered"]]) {
+    for (const [box, text] of [["cod", "x"], ["weight", "x"], ["lost_damage", "x"], ["delivery", "Late, and refund my charge"], ["delivery", "Please send POD"], ["delivery", "AWB9001 also not delivered"]]) {
       const id = await make(box, "delivered", { text }); await scan("delivered", after);
       expect(await solve(id), `${box} ${text}`).toBeNull();
     }
     const money = await make("delivery", "delivered", { category: "secure_claim" }); await scan("delivered", after);
     expect(await solve(money)).toBeNull();
+  });
+  it("\"not received\" written before the delivery only meant late: solved; written after it, or set by our team: not by rule", async () => {
+    const id = await make("not_received", "delivered", { text: "parcel still not delivered" }); await scan("delivered", after);
+    expect(await solve(id)).toBe("delivered");
+    const real = await make("not_received", "delivered", { text: "Delivered dikha raha hai par mila nahi" }); await scan("delivered", before);
+    expect(await solve(real)).toBeNull();
+    const byStaff = await make("not_received", "delivered", { text: "not received" }); await scan("delivered", after);
+    await db.update(T).set({ boxBy: "staff" }).where(eq(T.id, byStaff));
+    expect(await solve(byStaff)).toBeNull();
+  });
+  it("the box looks at the status of the day the customer wrote", async () => {
+    const { boxTicket } = await import("@/server/support/boxes");
+    for (const [at, box] of [[after, "delivery"], [before, "not_received"]] as const) {
+      const id = await make("delivery", "delivered", { text: "parcel still not delivered" });
+      await db.update(T).set({ box: null, boxBy: null }).where(eq(T.id, id));
+      await db.update(schema.shipments).set({ deliveredAt: at }).where(eq(schema.shipments.id, `s${n}`));
+      await boxTicket(id);
+      expect((await row(id)).box).toBe(box);
+    }
   });
   it("delivered but we showed in transit: solved when our status followed", async () => {
     const id = await make("wrong_transit", "delivered", { text: "Parcel delivered ho gaya hai, status galat hai" });

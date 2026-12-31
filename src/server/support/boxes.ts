@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { audit } from "@/server/audit";
 import type { StaffRole } from "@/server/auth/rbac";
 import { getDb, schema } from "@/server/db/client";
@@ -70,10 +70,20 @@ async function said(ticketId: string) {
   const rows = await (await getDb()).select({ b: M.body }).from(M).where(and(eq(M.ticketId, ticketId), eq(M.authorKind, "customer"))).orderBy(asc(M.createdAt)).limit(6);
   return rows.map((r) => r.b).join("\n");
 }
+/**
+ * The parcel's status as it was for the customer when they last wrote: "not delivered yet", written two days before the
+ * delivery, is a late parcel and not "shows delivered, not received".
+ */
+async function statusThen(t: Row): Promise<string | null> {
+  if (!t.shipmentId) return null;
+  const db = await getDb(), S = schema.shipments;
+  const [s] = await db.select({ st: S.status, at: S.deliveredAt }).from(S).where(eq(S.id, t.shipmentId));
+  if (s?.st !== "delivered" || !s.at) return s?.st ?? null;
+  const [m] = await db.select({ at: M.createdAt }).from(M).where(and(eq(M.ticketId, t.id), eq(M.authorKind, "customer"))).orderBy(desc(M.createdAt)).limit(1);
+  return m && m.at < s.at ? "in_transit" : s.st;
+}
 async function rulesFor(t: Row): Promise<SupportBox> {
-  const db = await getDb();
-  const [s] = t.shipmentId ? await db.select({ st: schema.shipments.status }).from(schema.shipments).where(eq(schema.shipments.id, t.shipmentId)) : [];
-  return boxByRules({ category: t.category, topic: t.chatTopic, text: `${t.subject}\n${await said(t.id)}`, status: s?.st ?? null });
+  return boxByRules({ category: t.category, topic: t.chatTopic, text: `${t.subject}\n${await said(t.id)}`, status: await statusThen(t) });
 }
 /** Tickets without a box (older ones, or made by another part of the system): open ones first. */
 export async function boxNew(a: { orgId?: string; limit?: number } = {}) {
@@ -98,9 +108,8 @@ export async function sweepBoxes(limit = 10, now = new Date()) {
   let read = 0;
   for (const t of rows) {
     const text = await said(t.id);
-    const [s] = t.shipmentId ? await db.select({ st: schema.shipments.status }).from(schema.shipments).where(eq(schema.shipments.id, t.shipmentId)) : [];
     // nothing written by the customer (opened by our own watch): the rules already know it from the complaint
-    const box = text.trim() ? await chooseBox({ subject: t.subject, category: t.category, said: text, status: s?.st ?? null }).catch((e) => {
+    const box = text.trim() ? await chooseBox({ subject: t.subject, category: t.category, said: text, status: await statusThen(t) }).catch((e) => {
       console.error("[support boxes] ai", (e as Error).message);
       return /declined|cut off|unreadable|incomplete|no answer/.test((e as Error).message) ? (t.box as SupportBox) : null; // this text cannot be read: the rules' box stays
     }) : (t.box as SupportBox);
