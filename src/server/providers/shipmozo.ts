@@ -1,7 +1,7 @@
 import { courierDate } from "@/lib/eta";
 import type { ProviderQuote, ProviderQuoteComponent } from "@/server/pricing/engine";
 import { shipmozoPricedGrams } from "@/lib/shipmozo-size-weight";
-import { shipmozoB2cTakesB2b, shipmozoBooksBoxes } from "./shipmozo-rules";
+import { shipmozoB2cTakesB2b, shipmozoBooksBoxes, shipmozoBoxCheck } from "./shipmozo-rules";
 import { amountToPaise, firstString, jsonOrNull } from "./delhivery-common";
 import { type BookResult, type NormalizedStatus, type ProviderContext, type Result, type ShippingAdapter, type TrackingEvent, unsupported, weightFields } from "./types";
 
@@ -291,17 +291,19 @@ export const shipmozoAdapter: ShippingAdapter = {
     // LTL only for shipments the account can book: one box (several once multi-carton booking is verified). Live
     // 2026-11-22 (VSMWQRSR6P, 7 boxes): Shipmozo ignored the box list in push-order and made a one-package LR.
     const ltl = service === "B2B" && body.type_of_package !== "B2B" && ctx.config.ltlRates !== false && shipmozoBooksBoxes(req, ctx.config);
-    // the usual (MPS) rates for several boxes only once that multi-carton booking is verified — never a rate that cannot be booked
-    const baseBookable = shipmozoBooksBoxes(req, ctx.config);
+    // Several boxes: only the B2B cargo services, as in Shipmozo's own panel (it hides MPS for domestic orders). The MPS
+    // services (Delhivery Heavy MPS, Surface 10kg MPS) went to the courier as one box (VSMY6W19MI), so they are not offered.
+    const boxes = req.packages.reduce((t, p) => t + p.count, 0);
+    const baseBookable = shipmozoBooksBoxes(req, ctx.config) && (boxes <= 1 || body.type_of_package === "B2B");
     // nothing this account could book (several boxes, multi-carton booking not verified): no rate and no notice
     if (!baseBookable && !ltl) return { ok: true, value: [] };
     const [r, rl] = await Promise.all([
-      call(ctx, "/rate-calculator", { method: "POST", body: JSON.stringify(body) }),
+      baseBookable ? call(ctx, "/rate-calculator", { method: "POST", body: JSON.stringify(body) }) : Promise.resolve(null),
       ltl ? call(ctx, "/rate-calculator", { method: "POST", body: JSON.stringify({ ...body, type_of_package: "B2B" }) }) : Promise.resolve(null),
     ]);
-    if (!r.ok && !(rl && rl.ok)) return r;
+    if (!r?.ok && !rl?.ok) return (r ?? rl)!;
     const allRows: Array<{ row: Record<string, unknown>; ltl: boolean }> = [
-      ...(r.ok && baseBookable ? dataRows(r.value.data).map((row) => ({ row, ltl: false })) : []),
+      ...(r?.ok ? dataRows(r.value.data).map((row) => ({ row, ltl: false })) : []),
       ...(rl && rl.ok ? dataRows(rl.value.data).map((row) => ({ row, ltl: true })) : []),
     ];
     const allow = new Set(((ctx.config.courierIds as string[] | undefined) ?? []).map(String).filter(Boolean));
@@ -352,6 +354,8 @@ export const shipmozoAdapter: ShippingAdapter = {
     if (boxes > 1 && service === "B2C") return { ok: false, error: { category: "validation", message: "Courier partner B2C books one package per order — use B2B for multiple cartons", retryable: false } };
     if (boxes > 1 && !ctx.config.mpsBookingVerified) return { ok: false, error: { category: "unsupported", message: "Courier partner multi-carton booking needs Courier partner's B2B push-order fields (pending documentation)", retryable: false } };
     const big = [...req.packages].sort((a, b) => b.lengthMm * b.breadthMm * b.heightMm - a.lengthMm * a.breadthMm * a.heightMm)[0];
+    // a rate shown before 2026-12-31 (or saved earlier) for an MPS service: never booked with several boxes, see quote()
+    if (boxes > 1 && !ltl && ctx.config.typeOfPackage !== "B2B") return { ok: false, error: { category: "unsupported", message: `This service cannot take ${boxes} boxes in one booking. Refresh rates and choose another courier.`, retryable: false } };
     const orderId = smOrderId(req.vishwashipOrderId); // stable and globally unique → Shipmozo's duplicate check makes retries safe
 
     const push = await call(ctx, "/push-order", {
@@ -369,9 +373,9 @@ export const shipmozoAdapter: ShippingAdapter = {
         // Vishwaship Secure: Shipmozo's own panel sends the ROV choice as rov_charge_type on order create and on courier
         // assign (panel code, checked 2026-12-14; rov_type alone left VSMXMABJL7 at "ROV Owner")
         ...(req.rov === "carrier" ? { rov_charge_type: "ROV_CARRIER", rov_type: "ROV_CARRIER" } : {}),
-        // LTL cargo: the box list as rate-calculator takes it (the push-order reference lists one size only). Checked on the
-        // first live booking that Shipmozo shows every box; extra fields are ignored if Shipmozo does not use them.
-        ...(ltl ? {
+        // B2B cargo, and so every booking with several boxes, carries its box list. The push-order reference does not list
+        // these fields, but Shipmozo reads them (LTL orders of 2 to 12 boxes show the right count in its panel).
+        ...(ltl || boxes > 1 ? {
           type_of_package: "B2B", no_of_box: boxes,
           dimensions: req.packages.map((p) => ({ no_of_box: String(p.count), length: String(Math.ceil(p.lengthMm / 10)), width: String(Math.ceil(p.breadthMm / 10)), height: String(Math.ceil(p.heightMm / 10)), weight: String(p.actualWeightGrams) })),
         } : {}),
@@ -382,6 +386,21 @@ export const shipmozoAdapter: ShippingAdapter = {
     // call (assign-courier, schedule-pickup, get-order-detail, cancel) needs Shipmozo's id. push-order is not
     // idempotent (a second push creates a second order), so the id is carried in every result from here on.
     const smId = firstString(push.value.data, ["order_id"]) ?? orderId;
+
+    // Several boxes: before a courier is assigned (nothing is booked or charged yet), read the order back and make sure
+    // Shipmozo holds every box. A one-box order must never reach the courier: the pickup of the other boxes is refused.
+    if (boxes > 1) {
+      let check: ReturnType<typeof shipmozoBoxCheck> = "unknown";
+      for (let i = 0; i < 2 && check === "unknown"; i++) {
+        const back = await call(ctx, `/get-order-detail/${encodeURIComponent(smId)}`, { timeoutMs: 15_000 });
+        if (back.ok) check = shipmozoBoxCheck(detailRow(back.value.data), req.packages);
+      }
+      // B2B cargo is known to arrive with its boxes, so a reply without the figure does not stop it; a wrong count does
+      if (check === "wrong") {
+        console.error("[shipmozo boxes]", smId, `${boxes} boxes sent, the order holds another count`);
+        return { ok: false, error: { category: "validation", message: `This courier did not confirm all ${boxes} boxes, so nothing was booked or charged. Please choose another courier for this order.`, retryable: false } };
+      }
+    }
 
     // Vishwaship Secure: push-order has no ROV field — Shipmozo sets an order's ROV only from rate-calculator called WITH
     // its order id (Swagger, checked 2026-12-14; live VSMXM96YPR stayed "ROV Owner" without it). Re-rate this order at
